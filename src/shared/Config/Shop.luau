@@ -19,20 +19,20 @@ export type Product = {
 	name: string,
 	price: number,
 	desc: string,
-	kind: string, -- "IncomeMinutes" | "Boost" | "CashRain" | "SeasonFee" | "StreakSave"
-	amount: number, -- minutes of income / boost minutes / unused
+	kind: string, -- "IncomeMinutes" | "Boost" | "RaceBoost" | "SeasonFee" | "StreakSave"
+	amount: number, -- minutes of income / boost minutes / race prize multiplier / unused
 	icon: string,
 }
 
 local Shop = {}
 
 Shop.Passes = {
-	{ key = "FlyingCar", id = 0, name = "Aero-Formula", price = 999, icon = "Wing", desc = "A flying GP car. Fold the wheels and fly anywhere on the map. Earns like your best car." },
+	{ key = "FlyingCar", id = 0, name = "Aero-Formula", price = 999, icon = "Wing", desc = "A GP car that flies. Lift off anywhere on the map and land on any track. Earns like your best car." },
 	{ key = "CashX2", id = 0, name = "2x Cash", price = 299, icon = "X2", desc = "Double cash from every lap, drop and the Team Vault. Forever." },
 	{ key = "VIP", id = 0, name = "VIP Paddock Pass", price = 399, icon = "Crown", desc = "+20% cash, VIP lounge on the boulevard, gold name tag and gold livery." },
 	{ key = "Hypercar", id = 0, name = "Apex Hypercar", price = 499, icon = "Car", desc = "An exclusive closed-cockpit hypercar. Earns like your best car." },
 	{ key = "AutoCollect", id = 0, name = "Auto-Collect Vault", price = 199, icon = "Vault", desc = "Team Vault winnings go straight to your wallet, even while you race." },
-	{ key = "DropMagnet", id = 0, name = "Drop Magnet", price = 149, icon = "Magnet", desc = "Grab drops from three times further away." },
+	{ key = "PitWall", id = 0, name = "Pit Wall Pass", price = 149, icon = "Flag", desc = "+50% cash from every Grand Prix you race." },
 	{ key = "GoldLivery", id = 0, name = "Gold Livery", price = 149, icon = "Paint", desc = "Chrome-gold paint for every car you own." },
 	{ key = "NeonTrails", id = 0, name = "Neon Trails", price = 99, icon = "Spark", desc = "Team-colour light trails behind your car and your shoes." },
 	{ key = "TurboShoes", id = 0, name = "Turbo Shoes", price = 49, icon = "Shoe", desc = "+25% running speed on foot." },
@@ -44,7 +44,7 @@ Shop.Products = {
 	{ key = "Income360", id = 0, name = "Factory Deal", price = 599, kind = "IncomeMinutes", amount = 360, icon = "Cash", desc = "6 hours of your current income, right now." },
 	{ key = "Boost15", id = 0, name = "2x Boost (15 min)", price = 49, kind = "Boost", amount = 15, icon = "X2", desc = "Double cash for 15 minutes. Stacks with 2x Cash." },
 	{ key = "Boost60", id = 0, name = "2x Boost (1 hour)", price = 129, kind = "Boost", amount = 60, icon = "X2", desc = "Double cash for 1 hour. Stacks with 2x Cash." },
-	{ key = "CashRain", id = 0, name = "Cash Rain", price = 99, kind = "CashRain", amount = 0, icon = "Rain", desc = "Make it rain cash on the boulevard for everyone in the server." },
+	{ key = "RaceDay", id = 0, name = "Race Day Bonus", price = 99, kind = "RaceBoost", amount = 3, icon = "Flag", desc = "Triple the prize of your next Grand Prix." },
 	{ key = "SeasonFee", id = 0, name = "Pay the Season Fee", price = 299, kind = "SeasonFee", amount = 0, icon = "Trophy", desc = "Cover the New Season fee once your plot is complete." },
 	{ key = "StreakSave", id = 0, name = "Save My Streak", price = 49, kind = "StreakSave", amount = 0, icon = "Flame", desc = "Keep your daily streak after a missed day." },
 } :: { Product }
@@ -63,6 +63,6 @@ for _, p in Shop.Products do
 end
 
 Shop.TURBO_SHOES_MULT = 1.25
-Shop.DROP_MAGNET_RADIUS_MULT = 3
+Shop.PIT_WALL_PRIZE_MULT = 1.5
 
 return Shop

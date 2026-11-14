@@ -5,7 +5,8 @@ export type Trophy = { id: string, name: string, desc: string, stat: string, goa
 
 local Rewards = {}
 
--- stat keys: laps, vehicleOrder (highest ladder order owned), trackTier, rebirths, drops, bestLapTier
+-- stat keys: laps, vehicleOrder (highest ladder order owned), trackTier, rebirths,
+-- races (Grands Prix started), podiums, raceWins
 Rewards.Trophies = {
 	{ id = "lap1", name = "First Lap", desc = "Complete a lap.", stat = "laps", goal = 1, tier = "Bronze" },
 	{ id = "lap50", name = "Regular", desc = "Complete 50 laps.", stat = "laps", goal = 50, tier = "Bronze" },
@@ -19,8 +20,10 @@ Rewards.Trophies = {
 	{ id = "gp", name = "Grand Prix Host", desc = "Build the Grand Prix Circuit.", stat = "trackTier", goal = 4, tier = "Gold" },
 	{ id = "season2", name = "Second Season", desc = "Start a New Season.", stat = "rebirths", goal = 1, tier = "Silver" },
 	{ id = "season4", name = "Dynasty", desc = "Reach Season 4.", stat = "rebirths", goal = 3, tier = "Gold" },
-	{ id = "drops25", name = "Scavenger", desc = "Grab 25 drops.", stat = "drops", goal = 25, tier = "Bronze" },
-	{ id = "drops200", name = "Treasure Hunter", desc = "Grab 200 drops.", stat = "drops", goal = 200, tier = "Silver" },
+	{ id = "race1", name = "Lights Out", desc = "Start a Grand Prix.", stat = "races", goal = 1, tier = "Bronze" },
+	{ id = "podium1", name = "On the Podium", desc = "Finish a Grand Prix in the top three.", stat = "podiums", goal = 1, tier = "Silver" },
+	{ id = "win1", name = "Race Winner", desc = "Win a Grand Prix.", stat = "raceWins", goal = 1, tier = "Gold" },
+	{ id = "win10", name = "World Champion", desc = "Win 10 Grands Prix.", stat = "raceWins", goal = 10, tier = "Gold" },
 } :: { Trophy }
 
 Rewards.TrophyById = {} :: { [string]: Trophy }

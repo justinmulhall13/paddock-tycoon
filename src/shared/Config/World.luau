@@ -1,14 +1,22 @@
 --!strict
--- World layout: two rows of three plots facing "Paddock Boulevard", a public strip along world X.
--- Plot-local frame: +Z points away from the boulevard, the facility sits at the boulevard edge.
+-- World layout: two rows of three plots facing each other across the central Grand Prix
+-- circuit. Each row's doors open onto a promenade; the circuit (with the infield plaza, pits and
+-- grandstands) fills the space between the promenades.
+-- Plot-local frame: +Z points away from the centre, the facility sits at the promenade edge.
 
 local World = {}
 
 World.PLOT_SIZE_X = 640
 World.PLOT_SIZE_Z = 500
 World.PLOT_GAP = 40
-World.BOULEVARD_HALF_WIDTH = 70 -- boulevard spans world Z -70..70
-World.PLAZA_HALF_LENGTH = 130 -- central plaza (spawn, leaderboards, Robux showroom) X -130..130
+World.ROW_EDGE = 430 -- plot fences nearest the centre sit at world |Z| = 430
+World.PROMENADE_INNER = 380 -- promenades (doors open onto them) span |Z| 380..430
+World.CIRCUIT_HALF_X = 960 -- everything that belongs to the GP circuit stays inside |X| <= 960
+World.CIRCUIT_HALF_Z = 375 -- ... and |Z| <= 375 (catch fences, grandstands included)
+World.ISLAND_X = 1040 -- quay walls
+World.ISLAND_Z = World.ROW_EDGE + 500 + 2 -- 932: just past the plots' back fences
+-- Kept for older callers: the "boulevard" is now the promenade band.
+World.BOULEVARD_HALF_WIDTH = World.ROW_EDGE - World.PLOT_GAP / 2
 World.GROUND_Y = 0
 
 World.PLOT_COUNT = 6
@@ -17,7 +25,7 @@ World.PLOT_COUNT = 6
 export type PlotSpot = { index: number, x: number, z: number, yaw: number }
 World.Plots = {} :: { PlotSpot }
 do
-	local cz = World.BOULEVARD_HALF_WIDTH + World.PLOT_GAP / 2 + World.PLOT_SIZE_Z / 2
+	local cz = World.ROW_EDGE + World.PLOT_SIZE_Z / 2 -- 680
 	local step = World.PLOT_SIZE_X + World.PLOT_GAP
 	for i = 1, 6 do
 		local col = (i - 1) % 3 - 1 -- -1, 0, 1
@@ -33,10 +41,10 @@ do
 end
 
 World.WORLD_HALF_X = 1.5 * World.PLOT_SIZE_X + World.PLOT_GAP + 160
-World.WORLD_HALF_Z = World.BOULEVARD_HALF_WIDTH + World.PLOT_GAP + World.PLOT_SIZE_Z + 160
+World.WORLD_HALF_Z = World.ROW_EDGE + World.PLOT_SIZE_Z + 160
 World.FLIGHT_CEILING = 420 -- flying car height limit above ground
 
--- Owner door: the gap in each plot's fence on the boulevard side.
+-- Owner door: the gap in each plot's fence on the promenade side.
 World.DOOR_LOCAL_X = -235
 World.DOOR_WIDTH = 28
 

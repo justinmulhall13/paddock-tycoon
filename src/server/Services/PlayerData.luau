@@ -22,13 +22,16 @@ PlayerData.DEFAULT = {
 	owned = {}, -- [itemId] = true
 	rebirths = 0,
 	trophies = {}, -- [trophyId] = unix time
-	stats = { laps = 0, drops = 0, playSeconds = 0, cleanLaps = 0 },
+	stats = { laps = 0, drops = 0, playSeconds = 0, cleanLaps = 0 }, -- drops: legacy, unused
+	race = { started = 0, finishes = 0, wins = 0, podiums = 0, gpBest = 0, gpBestVehicle = "" }, -- gpBest seconds, 0 = none
 	bestLaps = {}, -- ["<trackId>/<vehicleId>"] = seconds
 	vault = 0,
 	boostSeconds = 0, -- remaining 2x boost time (only ticks while online)
-	daily = { streak = 0, lastDay = 0 },
+	daily = { streak = 0, lastDay = 0, saved = false },
+	seasonCredit = 0, -- prepaid New Season fees (Robux product)
+	raceBoosts = 0, -- "Race Day" products: each triples the prize of one race
 	receipts = {}, -- [purchaseId] = unix time
-	settings = { door = "Locked", music = 0.5, sfx = 1 },
+	settings = { door = "Locked", music = 0.5, sfx = 1, assists = "Standard", gearbox = "Auto", camera = "Chase" },
 	lastOnline = 0,
 }
 
@@ -93,6 +96,9 @@ local function replicatedSnapshot(s: Session): { [string]: any }
 		vault = d.vault,
 		boostSeconds = d.boostSeconds,
 		daily = d.daily,
+		seasonCredit = d.seasonCredit,
+		race = d.race,
+		raceBoosts = d.raceBoosts,
 		settings = d.settings,
 		passes = s.passes,
 		derived = s.derived,

@@ -1,0 +1,109 @@
+--!strict
+-- Cash purchases from the HQ tablet and the New Season (rebirth) flow.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Catalog = require(Shared.Config.Catalog)
+local Progress = require(Shared.Config.Progress)
+local Format = require(Shared.Util.Format)
+local Net = require(Shared.Net.Net)
+local PlayerData = require(script.Parent.PlayerData)
+local Plots = require(script.Parent.Plots)
+local PlotBuild = require(script.Parent.PlotBuild)
+local RewardService = require(script.Parent.RewardService)
+
+local Purchases = {}
+
+local lastBuy: { [Player]: number } = {}
+local seasonHooks: { (Player) -> () } = {}
+
+-- Other services (vehicles, AI) reset per-season state through this.
+function Purchases.onNewSeason(fn: (Player) -> ())
+	table.insert(seasonHooks, fn)
+end
+
+local function buy(player: Player, itemId: any): (boolean, string?)
+	if type(itemId) ~= "string" then
+		return false, "Bad item"
+	end
+	local now = os.clock()
+	if lastBuy[player] and now - lastBuy[player] < 0.15 then
+		return false, "Slow down"
+	end
+	lastBuy[player] = now
+	local s = PlayerData.get(player)
+	local plot = Plots.of(player)
+	if not s or not plot then
+		return false, "Still loading"
+	end
+	local ok, why = Progress.available(s.data.owned, s.data.rebirths, itemId)
+	if not ok then
+		return false, why
+	end
+	local it = Catalog.ById[itemId]
+	if not PlayerData.spend(player, it.price) then
+		return false, ("Need %s more"):format(Format.cash(it.price - s.data.cash))
+	end
+	s.data.owned[itemId] = true
+	PlayerData.patch(player, "owned")
+	PlayerData.refresh(player)
+	Net.event("Celebrate"):FireClient(player, "Purchase", itemId)
+	task.spawn(PlotBuild.rebuild, plot, true)
+	RewardService.check(player)
+	if Progress.isComplete(s.data.owned, s.data.rebirths) then
+		Net.event("Notify"):FireClient(player, "Plot complete! A New Season is ready at the HQ tablet.", "Gold")
+	end
+	return true, nil
+end
+
+-- New Season: needs a complete plot plus the season fee (or a prepaid fee).
+function Purchases.newSeason(player: Player, prepaid: boolean?): (boolean, string?)
+	local s = PlayerData.get(player)
+	local plot = Plots.of(player)
+	if not s or not plot then
+		return false, "Still loading"
+	end
+	local d = s.data
+	if not Progress.isComplete(d.owned, d.rebirths) then
+		return false, "Finish every upgrade first"
+	end
+	if d.rebirths >= Catalog.MAX_GATED_REBIRTH + 6 then
+		return false, "You've reached the final season"
+	end
+	local fee = Progress.seasonFee(d.rebirths)
+	if prepaid or d.seasonCredit > 0 then
+		if not prepaid then
+			d.seasonCredit -= 1
+		end
+	elseif not PlayerData.spend(player, fee) then
+		return false, ("Need %s more"):format(Format.cash(fee - d.cash))
+	end
+	d.rebirths += 1
+	d.owned = {}
+	d.cash = 0
+	d.vault = 0
+	for _, fn in seasonHooks do
+		task.spawn(fn, player)
+	end
+	for _, key in { "owned", "cash", "vault", "rebirths", "seasonFee", "seasonCredit" } do
+		PlayerData.patch(player, key)
+	end
+	PlayerData.refresh(player)
+	Net.event("Celebrate"):FireClient(player, "Season", tostring(d.rebirths + 1))
+	Net.event("Notify"):FireClient(player, ("Season %d begins! Lap cash is now %s."):format(d.rebirths + 1, Format.multiplier(1 + d.rebirths * Catalog.REBIRTH_MULT_STEP)), "Gold")
+	task.spawn(PlotBuild.rebuild, plot, true)
+	RewardService.check(player)
+	return true, nil
+end
+
+function Purchases.init()
+	Net.func("Buy").OnServerInvoke = buy
+	Net.func("NewSeason").OnServerInvoke = function(player: Player)
+		return Purchases.newSeason(player, false)
+	end
+	game:GetService("Players").PlayerRemoving:Connect(function(p)
+		lastBuy[p] = nil
+	end)
+end
+
+return Purchases

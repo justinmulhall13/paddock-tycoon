@@ -1,0 +1,543 @@
+# Grand Prix update: spec and module contracts
+
+Status: locked 2026-11-14. This file is the contract between the modules below. If you must
+deviate, keep the public names and shapes listed here, and record the deviation in your report.
+
+## 1. What changed (user decisions)
+
+- **Random drops are removed entirely.** No drop zones, drop models, DropService, Drops config,
+  Drop Magnet pass or Cash Rain product.
+- **There is a central Grand Prix circuit between the two plot rows.** It is a different, bigger
+  layout than any plot track, and everybody shares it.
+- **Races run every 15 minutes.** Players join during a registration window. Each brings their
+  fastest owned ground car. Grid order is reversed by top speed, so slow cars start at the front.
+  AI rivals fill small grids. Prizes are paid by finishing position; race cash replaces drop cash.
+- **Practice runs between races.** These are hot laps on the circuit. They are timed and recorded,
+  but pay no cash.
+- **Driving is realistic and physics-based:**
+  - raycast/spherecast suspension
+  - a tyre slip model (Pacejka-style) with load sensitivity and a friction circle
+  - engine torque curve, gearbox and RPM
+  - aero drag and downforce
+  - weight transfer (it emerges from the suspension)
+  - surface grip
+  - selectable assists (TC/ABS/stability)
+- **An RPM (tachometer) HUD shows in the bottom-right corner while driving.** Bicycles show cadence.
+- **Global leaderboards** are in the infield plaza:
+  - MOST SEASONS (rebirths)
+  - TOP EARNERS (money, i.e. lifetime cash)
+  - FASTEST LAP (GP circuit)
+
+  A big **LAP RECORD** board (all-time top 10 with car) stands beside the circuit's start/finish
+  straight.
+
+## 2. Units and scale
+
+- `Vehicles.DISPLAY_SPEED_SCALE = 1.6`: the HUD shows km/h = studs/s × 1.6.
+- **Vehicle dynamics use `VehicleSpecs.METERS_PER_STUD = 0.448`** (= 0.28 × 1.6), so a speed
+  shown in km/h is physically consistent.
+- All specs are in SI units (kg, m, N, N·m, W). Convert with S = 0.448: studs = m / S, and
+  studs/s² = (m/s²) / S.
+- **Cars feel real gravity: 9.81 m/s² = 21.9 studs/s².** The world gravity is 196.2, so the
+  controller adds an upward counter-force of `AssemblyMass × (workspace.Gravity − 9.81/S)` on the
+  chassis every frame while the car is driven. Characters keep world gravity.
+- **Forces in Roblox units.** Compute an acceleration in SI, convert it to studs/s², then multiply
+  by the assembly mass:
+  - per wheel: `F_rbx = (F_SI / specMassKg / S) × AssemblyMass`
+  - torques: `τ = Σ r_studs × F_rbx`
+
+  The chassis box has car-like dimensions, so the yaw/pitch/roll inertia ratios stay plausible.
+- **Car vmax (studs/s) in `Config/Vehicles.luau` stays the design ladder.** Gearing and drag in
+  VehicleSpecs must give a top speed within ±5 % of `vmax` on flat ground, in a straight line, with
+  Standard assists.
+
+## 3. Ownership: who writes which files
+
+| Builder | Owns (creates/edits) | Must not edit |
+|---|---|---|
+| A: physics core | `src/shared/Vehicle/VehicleSpecs.luau`, `src/shared/Vehicle/VehiclePhysics.luau`, `tools/test_physics.luau`, `tools/lib/rbxshim.luau` | anything else |
+| B1: drive controller | `src/client/Controllers/DriveController.luau`, `DriveInput.luau`, `DriveCamera.luau`, `VehicleFX.luau` | shared/server |
+| B2: HUD and race UI | `src/client/State.luau`, `src/client/UI/DriveHud.luau`, `src/client/UI/RaceHud.luau`, `src/client/Controllers/GhostCars.luau`, `src/client/Main.client.luau` | shared/server |
+| C: circuit and world | `src/shared/Config/Circuit.luau`, `src/shared/Track/CircuitPath.luau`, `src/shared/Track/TrackPath.luau` (generalise only; keep `get`/`nearest`/`sample` behaviour), `src/server/Build/Circuit.luau`, `src/server/Build/WorldHub.luau`, `tools/dev/preview_world.luau` | services, client |
+| D1: vehicles and races (server) | `src/server/Services/VehicleService.luau` (rewrite), `RaceService.luau`, `AIDrivers.luau`, `src/shared/Track/SpeedProfile.luau`, `src/shared/Config/Races.luau` (may append, e.g. AI names) | client, Build |
+| D2: platform and services | `src/server/Services/Leaderboards.luau`, `Monetization.luau`, `RewardService.luau`, `src/server/Main.server.luau`; delete `DropService.luau` and `src/shared/Config/Drops.luau`; edit `Economy.luau` (drop leftovers), `DESIGN.md` | client, Build, D1 files |
+
+These are already done and are binding:
+- `Net.luau` (remotes)
+- `World.luau` (layout constants)
+- `Races.luau` (config + types)
+- `Shop.luau` (PitWall pass, RaceDay product)
+- `Rewards.luau` (race trophies)
+- `PlayerData.DEFAULT` (`race`, `raceBoosts`, `settings.assists/gearbox/camera`)
+
+## 4. World layout (C)
+
+- **Plots.** Plot centres are at x ∈ {−680, 0, 680}, z = ±680 (`World.Plots`). Fences nearest the
+  centre are at |z| = 430 (`World.ROW_EDGE`). The owner doors are unchanged in plot-local space
+  (local x −235). `Plots.doorOutsideCFrame` lands at |z| ≈ 416, on the promenade.
+- **Promenades: |z| 380..430, x −1040..1040.**
+  - Paving, lamps with team banners, palms, benches, hedges (with gaps at doors) and the 4 food
+    trucks.
+  - Paved aprons at every door.
+  - Promenade railings or low walls along |z| = 380, with gaps only at the bridge stairs.
+  - Sea railings at the island ends.
+- **The circuit zone is |x| ≤ 960, |z| ≤ 375.** This holds the track, runoff, barriers, catch
+  fences, grandstands, pit building and infield.
+- **Circuit layout.**
+  - About 4,500–5,500 studs per lap. Width 44. Asphalt.
+  - A long main straight on the south side heading +X with the start/finish line near x = 0.
+  - A heavy braking zone into T1.
+  - A mix of fast sweepers, a chicane and at least one hairpin.
+  - Corner radii ≥ 35 studs.
+  - Defined as fillet-polygon points `{x, z, r}` in world space (same format as `Tracks`).
+  - Validate that the track never comes within `width + 2 × runoff` of itself except where
+    intended, and that every corner radius fits.
+- **Pit lane.**
+  - Inside the main straight, separated by a pit wall, with entry before the last corner and exit
+    after T1 or rejoining the straight.
+  - 6 team garages in the team colours, in a pit building behind the pit lane.
+  - The practice spawn is at the pit-lane exit.
+- **Grid.** 12 grid boxes, painted, 2 per row (staggered), behind the start line.
+- **Start gantry.** It spans the start line and carries 5 light pairs. Tag each light part
+  `RaceLight` with attribute `Index` 1..5 (two parts per index is fine). Lights are dark red by
+  default; the client lights them.
+- **Infield plaza.** The plaza moves from the old boulevard into the infield centre and carries:
+  - the trophy monument and dais
+  - the Robux showroom with 2 turntables
+  - the daily kiosk
+  - flagpoles and planters
+  - 3 leaderboards (see §9)
+  - `PlazaSpawn`
+
+  Keep the existing designs and their tags (DailyKiosk, ShowroomTurntable/ShowroomPlaque,
+  NightLight/NightNeon, BigScreen, FireworkSpot, Leaderboard). Reposition them; don't redesign
+  them unless they no longer fit.
+- **Two pedestrian footbridges** connect the north and the south promenade to the infield.
+  - Walkable by characters, with stairs or ramps at ≤ 35°.
+  - Cars pass under with ≥ 16 studs clearance.
+  - The south bridge also spans the pit lane.
+- **Grandstands** (seated, with roofs and team-colour seats) line the main straight (south side,
+  between the barrier and the promenade) and T1. At least one other stand goes in the infield.
+- **Barriers.**
+  - Tyre walls and armco, with catch fences on the straights.
+  - Invisible `CarBarrier` colliders (CollisionGroup "CarBarrier") all round the drivable area.
+  - Kerbs at every apex/exit with a `Grip` attribute of 0.9.
+  - Grass runoff (`Grip` 0.55) and gravel traps (Material Pebble, `Grip` 0.45, attribute
+    `Drag` 2.5) at the main braking zones.
+  - Driving surfaces must be CanQuery = true and CanCollide = true. Decorative parts the wheels
+    should not see get CanQuery = false.
+- **The racing surface top is at y = 0.6** (`CircuitPath.SURFACE_Y`), matching the plot tracks.
+- **No drop zones.** Remove `DropZones` from WorldHub.
+- **Island and sea bounds:** `World.ISLAND_X` and `World.ISLAND_Z` (quays, sea fill, lawn).
+- Day/night tags on every light source (NightLight on lights, NightNeon on neon).
+- **The all-angle review rule applies.** Run zscan and screenshot every structure from at least 6
+  angles plus aerial, and delete review sheets afterwards. Never let same-direction faces share a
+  plane: offsets must be ≥ 0.1, or faces must be opposite-facing.
+
+### CircuitPath API (C, shared, `src/shared/Track/CircuitPath.luau`)
+```lua
+CircuitPath.SURFACE_Y: number -- 0.6
+CircuitPath.get(): TrackPath.Path -- cached; frames in world space, frame 1 on the start line,
+	-- forward = direction of travel. path.track is a TrackTier-shaped table
+	-- { id = "PaddockGP", tier = -1, name = "Paddock Grand Prix", width = 44, surface = "Asphalt",
+	--   lapBase = 0, approxLength, points, sectors = { a, b } }
+CircuitPath.gridSlot(i: number): CFrame -- grid box i (1 = pole), on the surface, facing forward
+CircuitPath.pitExit(): CFrame -- practice spawn, on the pit-lane surface, facing the direction of travel
+CircuitPath.contains(pos: Vector3, margin: number?): boolean -- inside the drivable circuit zone
+	-- (track + runoff + pit lane), used by the server guard; margin grows the zone (+)
+CircuitPath.onPitLane(pos: Vector3): boolean
+CircuitPath.LIGHTS: Vector3 -- world position of the start gantry (for spectator camera / fx)
+```
+`TrackPath.nearest(path, pos, hint)` and `TrackPath.sample(path, distance, lateral)` must work on
+the circuit path. Generalise `TrackPath` with `TrackPath.fromTrack(track, toWorld, startPoint)`
+(or similar), and keep `TrackPath.get(origin, tier)` unchanged for plots.
+
+## 5. Vehicle model built by the server (D1: VehicleService)
+
+```
+Model "Vehicle_<UserId>"   attributes: IsVehicle=true, VehicleId, OwnerUserId, TeamId,
+                           Mode ("Plot" | "Practice" | "Race"), Flying (bool), Hold (bool)
+  Chassis (Part, PrimaryPart) invisible, CanCollide, CollisionGroup "Car", RootPriority 127,
+          Massless=false, CustomPhysicalProperties(density so mass is sane, friction 0.2,
+          elasticity 0, frictionWeight 1, elasticityWeight 1). Size = (car width × 0.9,
+          min(0.7, 2·(cogStuds − 0.15)), car length × 0.9) centred at the centre of mass
+          position (from spec.weightFront between the axles, spec.cogHeight above ground).
+    Attachment "COM" at the chassis centre
+    VectorForce "Force" (Attachment0 COM, RelativeTo World, ApplyAtCenterOfMass true, Force 0)
+    Torque "Torque" (Attachment0 COM, RelativeTo World, Torque 0)
+    Attachment "Mount_<W>" one per wheel (W = FL, FR, RL, RR; bikes F, R) at the wheel centre
+          in the modelled rest pose (wheel touching the ground), chassis-local.
+          Attributes: Radius (studs), Width (studs), Steer (bool), Drive (bool), Front (bool)
+  BodyRoot (Part) invisible, Massless, no collide/query/touch; Motor6D "BodyJoint"
+          (Part0 Chassis, Part1 BodyRoot) so the client can add visual lean/pitch
+  Body (Model)  visual parts (no wheels), welded to BodyRoot, Massless, CanCollide/CanQuery/
+          CanTouch false, CollisionGroup "Car"
+  Wheels (Folder) "Wheel_<W>" visual parts, Massless, no collide/query/touch, each with
+          Motor6D "Joint" (Part0 Chassis, Part1 wheel) whose C0 = mount CFrame and C1 chosen so
+          the joint frame is X = axle (towards car right), Y = up, Z = backwards.
+          The client sets Joint.Transform = CFrame.new(0, offset, 0) * CFrame.Angles(0, steer, 0)
+          * CFrame.Angles(spin, 0, 0) each frame.
+  DriverSeat (Seat) welded to Chassis at the cockpit/saddle position, Massless, no collide
+```
+- **Wheels come from the asset** (`ReplicatedStorage.Assets.Vehicles.<asset>`): any part named
+  `Wheel_FL`, `Wheel_FR`, `Wheel_RL`, `Wheel_RR` (bikes `Wheel_F`, `Wheel_R`). Otherwise use the
+  4 parts whose names contain "wheel"/"tyre"/"tire", classified by position. If none are found,
+  build placeholder cylinders from the spec. The axle axis is the wheel part's smallest size axis.
+- **Model pivot** = the ground point under the car centre, nose towards −Z.
+- **Seated character parts** are set Massless while seated and restored on exit, so the driver
+  doesn't move the centre of mass.
+- **Spawn order:** build anchored → PivotTo → parent → Sit → unanchor → SetNetworkOwner(driver).
+- `Hold = true` means the physics holds the car (brakes on, drive cut, engine can rev). It is used
+  on the race grid until lights out.
+- **The server guard** runs at 4 Hz per car:
+  - Mode Plot: inside the own plot (`Plots.contains(plot, pos, -4)`).
+  - Mode Practice/Race: inside `CircuitPath.contains(pos, 8)`.
+  - Flying: inside world bounds and the flight ceiling.
+  - Speed check: ≤ 1.35 × vmax + 20 for 4 consecutive checks, else reset.
+  - A reset for Plot puts the car back on the plot grid. For Practice/Race it uses the nearest
+    track frame position (2 studs up, facing forward, velocity zero).
+- **Server API (D1):**
+  ```lua
+  VehicleService.spawn(player, vehicleId): (ok, msg)      -- remote "SpawnVehicle" (plot grid / flying anywhere)
+  VehicleService.spawnAt(player, vehicleId, cf, mode: "Practice"|"Race"): Model?
+  VehicleService.despawn(player)
+  VehicleService.active(player): Model?
+  VehicleService.fastestGround(player): string?           -- highest vmax owned non-flying vehicle
+                                                           -- (pass vehicles count if owned)
+  ```
+- **Remotes handled by D1:** SpawnVehicle, ExitVehicle, Flight (toggle Flying if the FlyingCar pass
+  is owned), SetAssists (saves `settings.assists` and sets player attribute `Assists`). The player
+  attribute `Gearbox` is set from `settings.gearbox` on load; the client may toggle the gearbox
+  locally.
+
+## 6. Physics core (A)
+
+### VehicleSpecs (`src/shared/Vehicle/VehicleSpecs.luau`, pure Luau, no Roblox types)
+```lua
+VehicleSpecs.METERS_PER_STUD = 0.448
+VehicleSpecs.G = 9.81
+export type Spec = {
+	id: string, kind: "Car" | "Kart" | "Bike",
+	massKg: number, -- incl. driver
+	cogHeight: number, -- m
+	weightFront: number, -- static fraction on the front axle
+	wheelbase: number, trackFront: number, trackRear: number, -- m (fallback geometry)
+	wheelRadiusFront: number, wheelRadiusRear: number, wheelWidth: number, -- m
+	engine: { idleRpm: number, redlineRpm: number, limiterRpm: number, torque: { { number } }, -- {rpm, Nm}
+	          inertia: number, braking: number, powerW: number?, rider: boolean? },
+	gearbox: { ratios: { number }, reverse: number, final: number, shiftTime: number,
+	           upRpm: number, downRpm: number },
+	drive: "RWD" | "AWD",
+	tyre: { mu: number, loadSensitivity: number, lat: { B: number, C: number, E: number },
+	        long: { B: number, C: number, E: number }, rolling: number },
+	brakes: { torque: number, bias: number }, -- total max brake torque N·m, front share
+	aero: { cdA: number, clA: number, balance: number }, -- m², m², front share of downforce
+	suspension: { freqFront: number, freqRear: number, damping: number, travel: number, antiRoll: number },
+	steering: { lockDeg: number, speedReduction: number }, -- lock at 0 km/h; fraction removed at vmax (keyboard assist)
+	bike: { maxLeanDeg: number }?,
+	flight: { thrust: number, lift: number, maxSpeed: number, turnRate: number }?, -- AeroFormula only
+	sound: { kind: string, idlePitch: number, redlinePitch: number },
+}
+VehicleSpecs.get(id: string): Spec          -- every id in Vehicles.List
+VehicleSpecs.SURFACE_GRIP: { [string]: number } -- Enum.Material name → grip multiplier
+VehicleSpecs.SURFACE_DRAG: { [string]: number } -- Enum.Material name → rolling drag multiplier
+VehicleSpecs.envelope(id: string, speed: number): (accel: number, decel: number, lateral: number)
+	-- studs/s² at that speed (studs/s) on flat dry asphalt with Standard assists; used by
+	-- SpeedProfile for AI/ghost speed profiles. Must agree with the simulation within ~10 %.
+VehicleSpecs.topSpeed(id: string): number   -- studs/s, from the drag/power/gearing model
+```
+- **Every vehicle in `Vehicles.List` has a spec:**
+  - RustyBike, RoadBike: kind Bike, `rider = true`, power-limited, cadence-based gears.
+  - RentalKart, RacingKart: Kart, no suspension travel to speak of, no differential.
+  - F4, F3, F2, F1, F1Evo, F1Champion: open-wheel.
+  - Heritage76: 1970s, low downforce, manual H-pattern feel.
+  - Hypercar: AWD, closed cockpit.
+  - AeroFormula: ground spec like F1 plus `flight`.
+- **Real-world-plausible numbers, scaled to hit the vmax ladder.** For example, the F1Champion is
+  around 798 kg, ~1000 hp, 8 gears, ~4–5 g peak lateral with downforce, braking ~5 g from top
+  speed. Karts are ~1.5–2 g lateral and bikes ~0.8 g.
+
+### VehiclePhysics (`src/shared/Vehicle/VehiclePhysics.luau`)
+Uses only Vector3, CFrame and math. Keep to this CFrame subset so that `tools/lib/rbxshim.luau`
+can emulate it: `.Position .RightVector .UpVector .LookVector :VectorToWorldSpace
+:VectorToObjectSpace :PointToWorldSpace :PointToObjectSpace * CFrame.new CFrame.Angles
+CFrame.fromMatrix`.
+```lua
+export type Input = {
+	throttle: number, brake: number, -- 0..1 (analog)
+	steer: number, -- -1..1, + = right
+	handbrake: boolean, hold: boolean?, -- hold = race grid (brakes on, drive cut, engine may rev)
+	shiftUp: boolean, shiftDown: boolean, -- edge events this frame (manual gearbox)
+	pitch: number?, lift: number?, -- flight only: -1..1
+}
+export type Mount = { name: string, offset: Vector3, -- chassis-local wheel centre at rest (studs)
+	radius: number, width: number, steer: boolean, drive: boolean, front: boolean }
+export type Body = { cframe: CFrame, com: Vector3, velocity: Vector3, angularVelocity: Vector3,
+	mass: number, worldGravity: number }
+export type Hit = { position: Vector3, normal: Vector3, distance: number, material: string?,
+	grip: number?, drag: number? }
+export type Cast = (origin: Vector3, direction: Vector3, radius: number) -> Hit?
+export type WheelTelemetry = { contact: boolean, position: Vector3?, offset: number, -- studs, +up from rest
+	compression: number, load: number, slipRatio: number, slipAngle: number, spin: number,
+	angle: number, steer: number, skid: number, surface: string? }
+export type Telemetry = { rpm: number, idleRpm: number, redlineRpm: number, maxRpm: number,
+	gear: number, -- -1 R, 0 N, 1..n
+	gearCount: number, speed: number, -- studs/s forward
+	kmh: number, throttle: number, brake: number, steer: number, limiter: boolean,
+	shiftLight: number, -- 0..1 fill of the rev-light strip
+	tc: boolean, abs: boolean, grounded: number, flying: boolean, unit: "RPM" | "CADENCE",
+	lean: number, -- radians (bikes: visual lean; cars 0)
+	gForce: Vector3, -- chassis-local lateral/vertical/longitudinal g
+	wheels: { [string]: WheelTelemetry } }
+VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount },
+	opts: { assists: "Full" | "Standard" | "Pro", gearbox: "Auto" | "Manual" }): Sim
+Sim:step(dt: number, input: Input, body: Body, cast: Cast): (Vector3, Vector3)
+	-- world-space force (at COM) and torque (about COM) in Roblox units for this frame,
+	-- INCLUDING the counter-gravity term, suspension, tyres, aero and the bike roll stabiliser.
+	-- Substep internally (wheel spin / tyre states) for stability at low and variable frame rates;
+	-- clamp dt to 1/20.
+Sim.telemetry: Telemetry
+Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:reset()
+```
+- **Assists:**
+  - Full: TC + ABS + stability (yaw damping) + steering help + auto gearbox forced.
+  - Standard: TC + ABS.
+  - Pro: none.
+- **Auto gearbox:** shift up at `upRpm` and down at `downRpm`, with no shift during a slide.
+  Reverse engages when the car is stopped and brake is held for 0.3 s; throttle goes back to 1st.
+- **Bikes:** two wheels on the centreline. The roll stabiliser keeps the chassis upright, and
+  `telemetry.lean` returns the visual lean (atan of lateral accel / g, clamped). The "engine" is the
+  rider: constant power, cadence 0..130 rpm, `unit = "CADENCE"`.
+- **Flight (AeroFormula with Flying):** suspension and tyres are off. Thrust along the look vector;
+  lift holds altitude; pitch, roll and yaw come from the inputs. Speed is capped by `flight.maxSpeed`
+  and altitude by `World.FLIGHT_CEILING` (pass it in opts or use a constant 420).
+- **Test harness:** `tools/test_physics.luau` runs under plain `luau` with `tools/lib/rbxshim.luau`
+  (a Vector3/CFrame shim plus a simple 6-DOF rigid body integrator at 240 Hz, forces updated at
+  60 Hz like Roblox, flat ground cast). It prints a table per vehicle and FAILS (non-zero exit /
+  error) when:
+  - top speed is outside ±5 % of vmax
+  - 0–100 km/h (display) time is implausible
+  - 100–0 braking distance is implausible
+  - skidpad lateral g (radius 60 studs) is implausible
+  - a 30 fps run diverges (NaN, flip, bounce > 0.5 studs at rest)
+
+  It also checks that `VehicleSpecs.envelope` agrees with the simulation.
+
+## 7. Client drive controller (B1)
+
+- Runs on the driver's client when its Humanoid sits in a `DriverSeat` whose model has
+  `OwnerUserId == LocalPlayer.UserId`.
+- **Each frame:**
+  - on `RunService.PreSimulation`: build Body from Chassis (AssemblyMass, AssemblyCenterOfMass,
+    velocities, CFrame)
+  - cast with `workspace:Spherecast`, falling back to Raycast if the sphere starts inside. Params:
+    exclude workspace.Vehicles, characters and ghost cars; `RespectCanCollide = true`. Read the
+    hit part's attributes `Grip` and `Drag` and its Material name.
+  - call `Sim:step`
+  - write the result to `Chassis.Force.Force` and `Chassis.Torque.Torque`
+- **Wheels and body:** each frame on `PreRender`, set the wheel `Joint.Transform` values from
+  telemetry, and the `BodyJoint.Transform` for bike lean.
+- **Input** (`DriveInput`) uses ContextActionService at high priority, sinking Space so jump does
+  not unseat the driver.
+  - Keyboard:
+    - W/↑ throttle, S/↓ brake/reverse, A/D/←/→ steer (smoothed, speed-sensitive in Full/Standard)
+    - Space handbrake, E shift up, Q shift down
+    - C camera (chase/far/cockpit/bumper), R reset to track (3 s cooldown)
+    - T cycle assists (Full → Standard → Pro) and call SetAssists
+    - G toggle gearbox (Auto/Manual; Full forces Auto)
+    - F flight (Aero-Formula only, fire Flight)
+    - X exit (fire ExitVehicle)
+  - Gamepad:
+    - RT/LT analog throttle/brake, left stick steer
+    - X handbrake, RB/LB shift, Y camera
+    - B (hold 0.6 s) exit, D-pad up flight, D-pad down reset
+  - Touch: on-screen steer left/right (or tilt toggle), analog throttle/brake pedals,
+    handbrake, shift ± in Manual, exit, camera.
+- **Hold.** When the model attribute `Hold` is true, pass `hold = true`; the engine can still rev.
+- **Camera (`DriveCamera`):** a spring chase cam (TweenService:SmoothDamp or a hand-rolled spring),
+  FOV widening with speed, slight look-into-corner, a cockpit cam at the seat, and collision-aware
+  pull-in. Restore the default camera on exit.
+- **FX (`VehicleFX`):**
+  - Animates ALL vehicles under workspace.Vehicles. The local car uses telemetry. Remote cars
+    estimate spin from velocity and steer from yaw rate, with a cheap suspension raycast.
+  - Engine audio with pitch by rpm, using two layered loops from `Config/Sounds` (EngineLow,
+    EngineHigh), cross-faded by rpm, with a limiter stutter. Bikes get no engine sound but a soft
+    freewheel/wind.
+  - Tyre squeal by skid, skid marks (Trails at the contact patches), tyre smoke (ParticleEmitter
+    `smoke_main.dds`, Emit by slip), sparks on hard landings, and backfire pops on upshifts for GP
+    cars (subtle).
+- **Public API for B2:**
+  ```lua
+  DriveController.init()
+  DriveController.active(): boolean
+  DriveController.vehicle(): Model?
+  DriveController.spec(): VehicleSpecs.Spec?
+  DriveController.telemetry(): VehiclePhysics.Telemetry?  -- latest frame
+  DriveController.Changed: RBXScriptSignal  -- fires (model?) on enter / exit
+  DriveController.settings(): { assists: string, gearbox: string, camera: string }
+  DriveController.reset()  -- same as R
+  ```
+
+## 8. HUD and race UI (B2)
+
+- `State.luau`: client mirror of the replicated profile (Sync/Patch). Exposes `State.data`,
+  `State.get(key)`, `State.Changed` (key), `State.ready()` (yields until the first Sync), and fires
+  `Ready` once UI is built.
+- **`DriveHud`:** a tachometer in the bottom-right corner while `DriveController.active()`.
+  - 270° dial, ticks per 1000 rpm (labels ×1000), a red zone from `redlineRpm`, a smoothed needle,
+    and a large gear numeral (R/N/1..8) in the centre.
+  - Speed in km/h (`kmh`) below, an F1-style 15-LED rev-light strip above (green → red → blue,
+    filled by `shiftLight`, flashing at the limiter), and throttle/brake bars.
+  - TC/ABS/assist and A/M indicators.
+  - Bikes show CADENCE with a 0..140 scale. Hide it when on foot.
+  - Use `Kit` fonts and colours; scale for phone (UIScale by viewport).
+  - Tween in/out; no per-frame allocations.
+- **`RaceHud`:**
+  - **Registration banner** when RaceState = "Open": event name, countdown to `RaceAt`, a JOIN
+    button calling JoinRace (LEAVE when joined), and the vehicle that will be used.
+  - **Next-race chip** (top-right) when Idle: "Next race 12:31", plus a PRACTICE button calling
+    Practice.
+  - **Start lights overlay:** 5 big red light pairs at top centre on RaceLights; also light the
+    world's `RaceLight` parts (Neon, red) for Index ≤ lit, and turn all off at −1.
+  - **Timing tower** (left) during Racing/Finishing: position, team colour bar, name, and gap
+    (leader shows lap).
+  - **Lap panel** (top centre): LAP x/y, current lap time, last lap delta and best lap, plus a
+    purple flash on a race-fastest lap.
+  - **Results card** on RaceResult: position, time/gap, best lap, prize cash (count-up), fastest
+    lap and record badges.
+  - **Practice lap popup** on PracticeLap.
+  - **Plot laps:** it also shows the plot-lap timing (Lap/Sector events) in the same lap panel
+    when driving or running on the own plot.
+- **`GhostCars`:**
+  - Renders AI rivals during races. Read standings (RaceUpdate) and interpolate along
+    `CircuitPath.get()` between updates using `SpeedProfile` speeds. Rivals are client-side
+    anchored models, CollisionGroup "Ghost", spinning wheels and team-tinted bodies.
+  - Also renders the plot AI drivers (plot attributes AIDrivers/AIVehicle/AILapTime/AIEpoch/AITier)
+    as ghost cars on their plot track using `SpeedProfile.build(TrackPath.get(origin, tier), vehicle)`
+    scaled so the lap takes AILapTime. Only build these within 900 studs of the camera.
+- **`Main.client.luau`:** requires State, DriveController, DriveHud, RaceHud and GhostCars, calls
+  `init()` on each in order, then fires `Ready`. Leave a clear hook for the later UI modules
+  (shop, tablet, notifications).
+
+## 9. Leaderboards (D2)
+
+- **OrderedDataStores:**
+  - `LB_Seasons_v1`: rebirths.
+  - `LB_Money_v1`: floor(lifetimeCash).
+  - `LB_GPLap_v1`: `ms × 100 + vehicle.order`, ascending (smaller = faster).
+- **Boards** are instances tagged `Leaderboard` with attribute `Stat` = "Seasons" | "Money" |
+  "GPLap". Each has a SurfaceGui with `Title`, and `Row1..Row10` each containing TextLabels `Rank`,
+  `Name`, `Value` (and optionally `Car`).
+  - Plaza boards: MOST SEASONS / TOP EARNERS / FASTEST LAP.
+  - Circuit board: LAP RECORD, which has `Car`.
+  - Values are formatted: seasons as a number, money with `Format.cash`, laps with
+    `Format.lapTime` + car name.
+- **Writes:**
+  - Each online player's Seasons/Money are written on change, debounced to ≥ 120 s per key.
+  - GP laps are written when they improve.
+  - Reads refresh every 60 s, staggered.
+  - Names resolve via `Players:GetNameFromUserIdAsync`, cached.
+  - All calls are in pcall with budget checks (`DataStoreService:GetRequestBudgetForRequestType`).
+- **Fallback:** in Studio with no API access, or on errors, fill from in-server data.
+- **API:**
+  ```lua
+  Leaderboards.init()
+  Leaderboards.submitLap(player, seconds, vehicleId) -- GP circuit lap (practice or race)
+  Leaderboards.record(): { seconds: number, name: string, vehicle: string }? -- all-time best known
+  ```
+
+## 10. Races (D1: RaceService, SpeedProfile)
+
+- **State machine** (workspace attributes): `RaceState` (`Races.States`), `RaceAt` (server time of
+  lights out), `RaceEvent` (Event key), `RaceLaps`, `RaceId`, `RaceEntrants`, `RaceLit` (0..5,
+  −1 = out).
+  - Schedule: the first start is at `FIRST_DELAY`, then every `INTERVAL`, with a random Event
+    weighted by `weight`.
+- **JoinRace / LeaveRace** while Open. Entry needs a loaded session and at least one ground vehicle
+  (`VehicleService.fastestGround`). On-foot players cannot enter; reply with a friendly message.
+  The entrant list is player attribute `RaceEntered` = RaceId.
+- **Grid** (state Grid):
+  - Practicing non-entrants are removed from the circuit and sent home.
+  - Entrants exit any vehicle and get `VehicleService.spawnAt(p, fastestGround, CircuitPath.gridSlot(i), "Race")`
+    with `Hold = true`. Grid order is by ascending vmax, with ties broken randomly.
+  - AI rivals fill to `AI_FILL_TO`, given the slots after the players. An AI's car is drawn from
+    the entrants' cars and their ladder neighbours. AI names are fictional (Races.AI_NAMES, ≥ 16)
+    with rival Teams.
+- **Lights** (state Lights): RaceLights 1..5 every `LIGHT_INTERVAL`, a random hold, then −1, and
+  `Hold = false` on every race car. A jump start (moved more than `JUMP_START_DISTANCE` before
+  lights out) earns `JUMP_START_PENALTY`.
+- **Tracking:**
+  - 10 Hz on `CircuitPath.get()`. In-order progress means a cut invalidates the lap for timing
+    (no fastest lap or record) but does not change position.
+  - Standings sort by distance. The gap is the time behind the leader at the same distance (record
+    each car's time at every 50-stud checkpoint).
+  - AI distance comes from `SpeedProfile.distanceAt(profile, t)` with a per-AI skill.
+  - RaceUpdate is broadcast at 4 Hz to all clients (`Races.Standings`).
+- **Finish:**
+  - When the leader completes `laps`, the state is Finishing. Each other car finishes on its next
+    line crossing.
+  - After `FINISH_GRACE` (or `MAX_DURATION`), unfinished cars are classified by distance and marked
+    not finished.
+  - Results:
+    - Prizes are paid with `PlayerData.incomeSeconds(p, seconds × event.prizeMult, floor × event.prizeMult)`.
+    - Multipliers: PitWall pass × `Shop.PIT_WALL_PRIZE_MULT`; a RaceDay boost × 3 (consumes one
+      `raceBoosts`). The fastest-lap bonus and the record bonus are added on top.
+    - Stats: `data.race.*`.
+    - RewardService.check. Celebrate "RaceWin" / "Podium". RaceResult goes to everyone.
+- **Results** (state Results): after `RESULTS_SECONDS`, despawn race cars, send entrants home
+  (`Plots.spawnCFrame`), and go back to Idle.
+- **Practice:**
+  - Allowed in Idle/Open: `spawnAt(p, id or fastestGround, CircuitPath.pitExit(), "Practice")`.
+  - Laps are timed like plot laps (in-order progress, cut = invalid).
+  - PracticeLap goes to the driver. Valid laps go to `Leaderboards.submitLap` and update
+    `data.race.gpBest/gpBestVehicle`.
+  - No cash.
+- **Race laps** also go to `Leaderboards.submitLap` when valid.
+- **Disconnects:** an entrant who leaves is removed; their standing shows "DNF" until results.
+
+### SpeedProfile (`src/shared/Track/SpeedProfile.luau`)
+```lua
+SpeedProfile.build(path: TrackPath.Path, vehicleId: string, skill: number?): Profile
+	-- forward/backward pass over curvature using VehicleSpecs.envelope; cached per path+vehicle+skill
+export type Profile = { speeds: { number }, times: { number }, lapTime: number, length: number }
+SpeedProfile.distanceAt(profile: Profile, t: number): number -- studs since the line, wraps laps
+SpeedProfile.speedAt(profile: Profile, distance: number): number
+SpeedProfile.timeAt(profile: Profile, distance: number): number
+```
+**AIDrivers (plot)** use `SpeedProfile.build(TrackPath.get(plot.origin, tier), vehicle).lapTime ×
+Economy.AI_LAP_SLOWDOWN` as `AILapTime`. The payout per lap is unchanged.
+
+## 11. Main server init order (D2)
+```
+Net.init()  Physics.init()
+WorldHub.build(); WorldHub.lighting(); WorldHub.sea()   -- WorldHub.build also builds the circuit
+Plots.init(workspace.Content (create if missing))
+PlotBuild.init()  Purchases.init()  Laps.init()  RewardService.init()
+VehicleService.init()  AIDrivers.init()  Leaderboards.init()  RaceService.init()
+Monetization.init()
+PlayerData.init()   -- last, so every Loaded listener is connected
+```
+
+## 12. Monetization (D2)
+
+- **Passes:** `MarketplaceService:UserOwnsGamePassAsync` for ids ≠ 0, in pcall, on load.
+  PromptGamePassPurchaseFinished → `PlayerData.setPass`.
+- **Studio dev override:** if `RunService:IsStudio()` and `workspace:GetAttribute("DevAllPasses")`,
+  every pass is owned.
+- **ProcessReceipt:**
+  - Idempotent via `data.receipts[PurchaseId]`, then force-save with `SaveStore.save`.
+  - IncomeMinutes → cash (`incomeSeconds(amount × 60, 500)`).
+  - Boost → `addBoost`.
+  - RaceBoost → `raceBoosts += 1`.
+  - SeasonFee → `Purchases.newSeason(p, true)` if the plot is complete, else `seasonCredit += 1`.
+  - StreakSave → `RewardService.saveStreak`.
+  - Return NotProcessedYet if the player's data isn't loaded.
+
+## 13. Quality bar (all builders)
+
+- `--!strict` and typed exports. selene clean (`selene <files>` in the repo root, which uses
+  `selene.toml`).
+- No per-frame Instance creation on hot paths and no per-frame table churn in physics.
+- Every remote handler validates types and rate-limits.
+- No real team, brand or sponsor names. Text must not look like garbled fake text.
+- Everything visible must look clean from every angle (art rule above).
