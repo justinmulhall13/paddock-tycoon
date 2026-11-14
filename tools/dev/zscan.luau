@@ -2,12 +2,18 @@
 -- Flags pairs of block parts whose faces share a plane AND a facing direction AND overlap by
 -- more than 0.02 studs. _G.zsLayers = { names } limits the scan; _G.zsDetail = "A x B" prints
 -- sizes/positions for that kind.
+-- _G.zsRoot = an instance scans that whole tree instead (world frame).
 local pv = _G.pv or { index = 2 }
-local L = workspace.DevPreview["Plot_" .. pv.index].Layers
-local o = L.Parent:GetPivot()
-local World = require(game:GetService("ReplicatedStorage").Shared.Config.World)
-local spot = World.Plots[pv.index]
-o = CFrame.new(spot.x, 0, spot.z) * CFrame.Angles(0, math.rad(spot.yaw), 0)
+local L, o
+if _G.zsRoot then
+	L = { GetChildren = function() return { _G.zsRoot } end, FindFirstChild = function() return _G.zsRoot end }
+	o = CFrame.identity
+else
+	L = workspace.DevPreview["Plot_" .. pv.index].Layers
+	local World = require(game:GetService("ReplicatedStorage").Shared.Config.World)
+	local spot = World.Plots[pv.index]
+	o = CFrame.new(spot.x, 0, spot.z) * CFrame.Angles(0, math.rad(spot.yaw), 0)
+end
 local buckets = {}
 local function r2(x)
 	return math.floor(x * 50 + 0.5)

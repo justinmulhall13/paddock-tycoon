@@ -1,0 +1,173 @@
+--!strict
+-- Layer-based plot builder. Every visual piece of a plot is a "layer" with a signature computed
+-- from the plot state (track tier + the owned items it depends on). Applying a state rebuilds only
+-- layers whose signature changed, so a purchase replicates just the new geometry. Layers rebuilt
+-- by a purchase get the "BuildIn" attribute and the client animates them rising into place.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Progress = require(Shared.Config.Progress)
+local World = require(Shared.Config.World)
+local TrackPath = require(Shared.Track.TrackPath)
+local Palette = require(script.Parent.Palette)
+local Placement = require(script.Parent.Placement)
+
+local Builder = {}
+
+export type Ctx = {
+	plotIndex: number,
+	model: Model,
+	origin: CFrame,
+	team: any,
+	colors: Palette.TeamColors,
+	owned: { [string]: boolean },
+	rebirths: number,
+	derived: Progress.Derived,
+	tier: number,
+	path: TrackPath.Path,
+	keep: { number }, -- decimated frame indices for ribbons
+	spots: { [string]: Placement.Spot },
+	W: (x: number, y: number, z: number) -> Vector3, -- plot-local -> world
+	CF: (x: number, y: number, z: number, yawDeg: number?) -> CFrame,
+	rng: Random,
+}
+
+export type Layer = {
+	name: string,
+	signature: (ctx: Ctx) -> string?, -- nil = layer absent
+	build: (ctx: Ctx, parent: Model) -> (),
+}
+
+local layers: { Layer } = {}
+
+function Builder.register(list: { Layer })
+	for _, l in list do
+		table.insert(layers, l)
+	end
+end
+
+-- Trackside structure requests, allocated once per (plot, tier) so spots never move when
+-- other items are bought. Order = priority.
+Builder.SpotRequests = {
+	{ key = "stand3", length = 160, minLength = 96, depth = 34, gap = 14, prefer = 0.985, side = 1, window = 0.06 },
+	{ key = "chairs", length = 24, depth = 7, gap = 8, prefer = 0.02, side = 1, window = 0.5 },
+	{ key = "bleach1", length = 44, minLength = 32, depth = 13, gap = 10, prefer = 0.5, side = 1, window = 0.5 },
+	{ key = "stand1", length = 72, minLength = 48, depth = 20, gap = 12, prefer = 0.3, side = 1, window = 0.5 },
+	{ key = "stand2", length = 96, minLength = 64, depth = 26, gap = 14, prefer = 0.7, side = 1, window = 0.5 },
+	{ key = "screen", length = 44, depth = 8, gap = 18, prefer = 0.15, side = 1, window = 0.5 },
+	{ key = "tower", length = 10, depth = 10, gap = 10, prefer = 0.06, side = 1, window = 0.2 },
+	{ key = "sign1", length = 14, depth = 3, gap = 6, prefer = 0.12, side = -1, window = 0.5 },
+}
+
+local spotCache: { [string]: { [string]: Placement.Spot } } = {}
+
+local HALF_X = World.PLOT_SIZE_X / 2
+local HALF_Z = World.PLOT_SIZE_Z / 2
+Builder.PADDOCK_Z = -162 -- plot-local: everything below this Z is HQ/yard/pit, not trackside
+
+local function spotsFor(plotIndex: number, origin: CFrame, path: TrackPath.Path): { [string]: Placement.Spot }
+	local k = plotIndex .. ":" .. path.tier
+	local hit = spotCache[k]
+	if hit then
+		return hit
+	end
+	local function isFree(p: Vector3): boolean
+		local l = origin:PointToObjectSpace(p)
+		return math.abs(l.X) < HALF_X - 10 and l.Z > Builder.PADDOCK_Z + 4 and l.Z < HALF_Z - 10
+	end
+	local spots = Placement.allocate(path.frames, path.track.width, Builder.SpotRequests, isFree)
+	spotCache[k] = spots
+	return spots
+end
+
+function Builder.makeCtx(plot: any, owned: { [string]: boolean }, rebirths: number): Ctx
+	local derived = Progress.derive(owned)
+	local origin: CFrame = plot.origin
+	local path = TrackPath.get(origin, derived.trackTier)
+	local force = {}
+	for _, i in path.sectorIndex do
+		force[i] = true
+	end
+	local ctx: Ctx = {
+		plotIndex = plot.index,
+		model = plot.model,
+		origin = origin,
+		team = plot.team,
+		colors = Palette.team(plot.team),
+		owned = owned,
+		rebirths = rebirths,
+		derived = derived,
+		tier = derived.trackTier,
+		path = path,
+		keep = Placement.decimate(path.frames, 5, 64, force),
+		spots = spotsFor(plot.index, origin, path),
+		W = function(x, y, z)
+			return origin:PointToWorldSpace(Vector3.new(x, y, z))
+		end,
+		CF = function(x, y, z, yawDeg)
+			return origin * CFrame.new(x, y, z) * CFrame.Angles(0, math.rad(yawDeg or 0), 0)
+		end,
+		rng = Random.new(plot.index * 7919),
+	}
+	return ctx
+end
+
+local function layersFolder(model: Model): Folder
+	local f = model:FindFirstChild("Layers") :: Folder?
+	if not f then
+		local nf = Instance.new("Folder")
+		nf.Name = "Layers"
+		nf.Parent = model
+		f = nf
+	end
+	return f :: Folder
+end
+
+-- Apply a plot state. `animate` marks rebuilt layers for the client build-in effect.
+-- Returns the names of layers that were rebuilt.
+function Builder.apply(plot: any, owned: { [string]: boolean }, rebirths: number, animate: boolean?): { string }
+	local ctx = Builder.makeCtx(plot, owned, rebirths)
+	local folder = layersFolder(plot.model)
+	local rebuilt = {}
+	for _, layer in layers do
+		local sig = layer.signature(ctx)
+		local existing = folder:FindFirstChild(layer.name) :: Model?
+		local oldSig = existing and existing:GetAttribute("Signature")
+		if sig == nil then
+			if existing then
+				existing:Destroy()
+				table.insert(rebuilt, layer.name)
+			end
+		elseif oldSig ~= sig then
+			local m = Instance.new("Model")
+			m.Name = layer.name
+			m:SetAttribute("Signature", sig)
+			ctx.rng = Random.new(plot.index * 7919 + #layer.name * 31)
+			local ok, err = pcall(layer.build, ctx, m)
+			if not ok then
+				warn(("[Builder] layer %s failed on plot %d: %s"):format(layer.name, plot.index, tostring(err)))
+			end
+			if animate then
+				m:SetAttribute("BuildIn", workspace:GetServerTimeNow())
+			end
+			if existing then
+				existing:Destroy()
+			end
+			m.Parent = folder
+			table.insert(rebuilt, layer.name)
+			task.wait() -- spread big rebuilds over frames
+		end
+	end
+	return rebuilt
+end
+
+-- Owned-flag helper for signatures: "1"/"0" per id.
+function Builder.flags(owned: { [string]: boolean }, ids: { string }): string
+	local s = table.create(#ids)
+	for i, id in ids do
+		s[i] = if owned[id] then "1" else "0"
+	end
+	return table.concat(s)
+end
+
+return Builder
