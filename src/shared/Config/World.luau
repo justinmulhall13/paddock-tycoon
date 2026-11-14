@@ -37,7 +37,7 @@ World.WORLD_HALF_Z = World.BOULEVARD_HALF_WIDTH + World.PLOT_GAP + World.PLOT_SI
 World.FLIGHT_CEILING = 420 -- flying car height limit above ground
 
 -- Owner door: the gap in each plot's fence on the boulevard side.
-World.DOOR_LOCAL_X = 0
+World.DOOR_LOCAL_X = -235
 World.DOOR_WIDTH = 28
 
 return World

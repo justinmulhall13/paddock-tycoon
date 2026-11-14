@@ -5,7 +5,6 @@
 
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
-local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local SaveStore = {}
@@ -31,7 +30,9 @@ local template: { [string]: any } = {}
 local migrate: ((data: { [string]: any }) -> ())? = nil
 
 local store: DataStore? = nil
-do
+if game.GameId == 0 then
+	warn("[SaveStore] place is not published: running without saves")
+else
 	local ok, result = pcall(function()
 		return DataStoreService:GetDataStore(STORE_NAME)
 	end)
@@ -122,7 +123,11 @@ function SaveStore.load(player: Player): Profile?
 			end)
 			return result
 		end)
-		if not ok or not loaded then
+		if (not ok or not loaded) and RunService:IsStudio() then
+			warn("[SaveStore] load failed in Studio, continuing without saves")
+			loaded = { data = deepCopy(template) }
+			profile.usingFallback = true
+		elseif not ok or not loaded then
 			if player.Parent then
 				player:Kick("Could not load your save data. Please rejoin in a moment.")
 			end
@@ -225,9 +230,7 @@ task.spawn(function()
 	end
 end)
 
-Players.PlayerRemoving:Connect(function(player)
-	SaveStore.release(player.UserId)
-end)
+-- PlayerData calls SaveStore.release on PlayerRemoving after it has written its final fields.
 
 game:BindToClose(function()
 	if RunService:IsStudio() and store == nil then

@@ -44,7 +44,15 @@ function Core.trackLength(pts)
 	return total + len(sub(first, prev))
 end
 Core.lengths = {}
-for _, t in Tracks.Tiers do Core.lengths[t.tier] = Core.trackLength(t.points) end
+for _, t in Tracks.Tiers do
+	local P = Tracks.expand(t)
+	local total = 0
+	for i = 1, #P do
+		local q = P[(i % #P) + 1]
+		total += math.sqrt((q[1] - P[i][1]) ^ 2 + (q[2] - P[i][2]) ^ 2)
+	end
+	Core.lengths[t.tier] = total
+end
 
 function Core.fmt(sec)
 	return string.format("%3d:%02d", sec // 60, math.floor(sec % 60))

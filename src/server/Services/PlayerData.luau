@@ -1,0 +1,319 @@
+--!strict
+-- Player progress on top of SaveStore: default data, migrations, derived state, cash helpers and
+-- replication to the owning client (Sync on load, Patch per changed field).
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Catalog = require(Shared.Config.Catalog)
+local Economy = require(Shared.Config.Economy)
+local Progress = require(Shared.Config.Progress)
+local Net = require(Shared.Net.Net)
+local SaveStore = require(script.Parent.SaveStore)
+
+local PlayerData = {}
+
+PlayerData.VERSION = 1
+
+PlayerData.DEFAULT = {
+	version = PlayerData.VERSION,
+	cash = 0,
+	lifetimeCash = 0,
+	owned = {}, -- [itemId] = true
+	rebirths = 0,
+	trophies = {}, -- [trophyId] = unix time
+	stats = { laps = 0, drops = 0, playSeconds = 0, cleanLaps = 0 },
+	bestLaps = {}, -- ["<trackId>/<vehicleId>"] = seconds
+	vault = 0,
+	boostSeconds = 0, -- remaining 2x boost time (only ticks while online)
+	daily = { streak = 0, lastDay = 0 },
+	receipts = {}, -- [purchaseId] = unix time
+	settings = { door = "Locked", music = 0.5, sfx = 1 },
+	lastOnline = 0,
+}
+
+export type Data = typeof(PlayerData.DEFAULT)
+
+-- Runtime (non-saved) per-player state.
+export type Session = {
+	player: Player,
+	profile: SaveStore.Profile,
+	data: Data,
+	derived: Progress.Derived,
+	passes: { [string]: boolean },
+	group: boolean,
+	joinedAt: number,
+	playtimeClaimed: { [number]: boolean },
+	lastInput: number,
+}
+
+local sessions: { [Player]: Session } = {}
+local loadedEvent = Instance.new("BindableEvent")
+local changedEvent = Instance.new("BindableEvent")
+PlayerData.Loaded = loadedEvent.Event -- (player, session)
+PlayerData.Changed = changedEvent.Event -- (player, key)
+
+local function migrate(data: { [string]: any })
+	data.version = data.version or 1
+	-- prune receipts older than 90 days
+	local cutoff = os.time() - 90 * 86400
+	for id, t in data.receipts do
+		if type(t) ~= "number" or t < cutoff then
+			data.receipts[id] = nil
+		end
+	end
+	-- drop unknown item ids (renamed/removed catalog entries)
+	for id in data.owned do
+		if not Catalog.ById[id] then
+			data.owned[id] = nil
+		end
+	end
+end
+
+SaveStore.configure(PlayerData.DEFAULT, migrate)
+
+local function trophyCount(data: Data): number
+	local n = 0
+	for _ in data.trophies do
+		n += 1
+	end
+	return n
+end
+
+local function replicatedSnapshot(s: Session): { [string]: any }
+	local d = s.data
+	return {
+		cash = d.cash,
+		lifetimeCash = d.lifetimeCash,
+		owned = d.owned,
+		rebirths = d.rebirths,
+		trophies = d.trophies,
+		stats = d.stats,
+		bestLaps = d.bestLaps,
+		vault = d.vault,
+		boostSeconds = d.boostSeconds,
+		daily = d.daily,
+		settings = d.settings,
+		passes = s.passes,
+		derived = s.derived,
+		incomeRate = PlayerData.incomeRate(s.player),
+		seasonFee = Progress.seasonFee(d.rebirths),
+		joinedAt = s.joinedAt,
+		playtimeClaimed = s.playtimeClaimed,
+	}
+end
+
+function PlayerData.get(player: Player): Session?
+	return sessions[player]
+end
+
+-- Yields until the player's data is loaded (or they leave). Returns nil if they left.
+function PlayerData.wait(player: Player, timeout: number?): Session?
+	local t0 = os.clock()
+	while player.Parent and not sessions[player] and os.clock() - t0 < (timeout or 60) do
+		task.wait(0.1)
+	end
+	return sessions[player]
+end
+
+function PlayerData.all(): { [Player]: Session }
+	return sessions
+end
+
+function PlayerData.patch(player: Player, key: string)
+	local s = sessions[player]
+	if not s then
+		return
+	end
+	local value: any
+	if key == "passes" then
+		value = s.passes
+	elseif key == "derived" then
+		value = s.derived
+	elseif key == "incomeRate" then
+		value = PlayerData.incomeRate(player)
+	elseif key == "seasonFee" then
+		value = Progress.seasonFee(s.data.rebirths)
+	elseif key == "playtimeClaimed" then
+		value = s.playtimeClaimed
+	else
+		value = (s.data :: any)[key]
+	end
+	Net.event("Patch"):FireClient(player, key, value)
+	changedEvent:Fire(player, key)
+end
+
+function PlayerData.sync(player: Player)
+	local s = sessions[player]
+	if s then
+		Net.event("Sync"):FireClient(player, replicatedSnapshot(s))
+	end
+end
+
+-- Recompute derived state after ownership/trophy changes.
+function PlayerData.refresh(player: Player)
+	local s = sessions[player]
+	if not s then
+		return
+	end
+	s.derived = Progress.derive(s.data.owned, trophyCount(s.data))
+	player:SetAttribute("TrackTier", s.derived.trackTier)
+	player:SetAttribute("Rebirths", s.data.rebirths)
+	PlayerData.patch(player, "derived")
+	PlayerData.patch(player, "incomeRate")
+end
+
+-- Global cash multiplier (rebirths, passes, group, active boost).
+function PlayerData.globalMult(player: Player): number
+	local s = sessions[player]
+	if not s then
+		return 1
+	end
+	return Economy.globalMult({
+		rebirths = s.data.rebirths,
+		rebirthStep = Catalog.REBIRTH_MULT_STEP,
+		cashPass = s.passes.CashX2 == true,
+		vip = s.passes.VIP == true,
+		group = s.group,
+		boostMult = if s.data.boostSeconds > 0 then 2 else 1,
+	})
+end
+
+-- Estimated $/s used to scale drops, gifts and income products.
+function PlayerData.incomeRate(player: Player): number
+	local s = sessions[player]
+	if not s then
+		return 0
+	end
+	return Progress.incomeRate(s.derived, PlayerData.globalMult(player))
+end
+
+-- Adds cash that has already had multipliers applied. Use for laps, vault, drops, products.
+function PlayerData.addCash(player: Player, amount: number)
+	local s = sessions[player]
+	if not s or amount ~= amount or amount <= 0 then
+		return
+	end
+	amount = math.floor(amount + 0.5)
+	s.data.cash += amount
+	s.data.lifetimeCash += amount
+	player:SetAttribute("LifetimeCash", s.data.lifetimeCash)
+	PlayerData.patch(player, "cash")
+end
+
+function PlayerData.spend(player: Player, amount: number): boolean
+	local s = sessions[player]
+	if not s or amount < 0 or s.data.cash < amount then
+		return false
+	end
+	s.data.cash -= amount
+	PlayerData.patch(player, "cash")
+	return true
+end
+
+-- Seconds of current income, at least `minimum`.
+function PlayerData.incomeSeconds(player: Player, seconds: number, minimum: number?): number
+	return math.max(minimum or 0, PlayerData.incomeRate(player) * seconds)
+end
+
+function PlayerData.addBoost(player: Player, minutes: number)
+	local s = sessions[player]
+	if not s then
+		return
+	end
+	s.data.boostSeconds += minutes * 60
+	PlayerData.patch(player, "boostSeconds")
+	PlayerData.patch(player, "incomeRate")
+end
+
+function PlayerData.setPass(player: Player, key: string, owned: boolean)
+	local s = sessions[player]
+	if not s then
+		return
+	end
+	s.passes[key] = owned
+	PlayerData.patch(player, "passes")
+	PlayerData.patch(player, "incomeRate")
+end
+
+function PlayerData.markInput(player: Player)
+	local s = sessions[player]
+	if s then
+		s.lastInput = os.clock()
+	end
+end
+
+function PlayerData.isAfk(player: Player, seconds: number): boolean
+	local s = sessions[player]
+	return s == nil or os.clock() - s.lastInput > seconds
+end
+
+local function onPlayerAdded(player: Player)
+	local profile = SaveStore.load(player)
+	if not profile or not player.Parent then
+		return
+	end
+	local data = profile.data :: Data
+	local inGroup = false
+	if game.CreatorType == Enum.CreatorType.Group then
+		local ok, result = pcall(function()
+			return player:IsInGroup(game.CreatorId)
+		end)
+		inGroup = ok and result == true
+	end
+	local s: Session = {
+		player = player,
+		profile = profile,
+		data = data,
+		derived = Progress.derive(data.owned, trophyCount(data)),
+		passes = {},
+		group = inGroup,
+		joinedAt = workspace:GetServerTimeNow(),
+		playtimeClaimed = {},
+		lastInput = os.clock(),
+	}
+	sessions[player] = s
+	player:SetAttribute("TrackTier", s.derived.trackTier)
+	player:SetAttribute("Rebirths", data.rebirths)
+	player:SetAttribute("LifetimeCash", data.lifetimeCash)
+	loadedEvent:Fire(player, s)
+	PlayerData.sync(player)
+end
+
+function PlayerData.init()
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	for _, p in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, p)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		local s = sessions[player]
+		if s then
+			s.data.lastOnline = os.time()
+			s.data.stats.playSeconds += math.floor(workspace:GetServerTimeNow() - s.joinedAt)
+			sessions[player] = nil
+		end
+		SaveStore.release(player.UserId)
+	end)
+	Net.event("Ready").OnServerEvent:Connect(function(player)
+		PlayerData.sync(player)
+	end)
+	-- Boost countdown + playtime (1 Hz)
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			for player, s in sessions do
+				if s.data.boostSeconds > 0 then
+					s.data.boostSeconds = math.max(0, s.data.boostSeconds - 1)
+					if s.data.boostSeconds == 0 then
+						PlayerData.patch(player, "boostSeconds")
+						PlayerData.patch(player, "incomeRate")
+					elseif s.data.boostSeconds % 15 == 0 then
+						PlayerData.patch(player, "boostSeconds")
+					end
+				end
+			end
+		end
+	end)
+end
+
+return PlayerData

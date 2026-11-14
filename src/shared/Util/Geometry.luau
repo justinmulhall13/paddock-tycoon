@@ -125,10 +125,78 @@ function Geometry.triangle(
 	return w1, w2
 end
 
--- Quad with corners in order (p1,p2,p3,p4 around the loop).
+-- Single WedgePart for a right triangle (right angle at q, legs to a and b), extruded
+-- `thickness` below its plane along the plane normal that points up.
+function Geometry.rightWedge(parent: Instance?, q: Vector3, a: Vector3, b: Vector3, thickness: number, props: PartProps?): WedgePart?
+	local yv, zv = a - q, q - b
+	local h, d = yv.Magnitude, zv.Magnitude
+	if h < 1e-3 or d < 1e-3 then
+		return nil
+	end
+	local Y, Z = yv.Unit, zv.Unit
+	local X = Y:Cross(Z)
+	local up = if X.Y >= 0 then X else -X
+	local w = Instance.new("WedgePart")
+	w.Size = Vector3.new(thickness, h, d)
+	w.CFrame = CFrame.fromMatrix(q + Y * (h / 2) - Z * (d / 2) - up * (thickness / 2), X, Y, Z)
+	applyProps(w, props)
+	w.Parent = parent
+	return w
+end
+
+local function isRect(p1: Vector3, p2: Vector3, p3: Vector3, p4: Vector3): boolean
+	local e1, e2 = p2 - p1, p4 - p1
+	return e1.Magnitude > 1e-4 and e2.Magnitude > 1e-4 and math.abs(e1.Unit:Dot(e2.Unit)) < 1e-3 and (p1 + e1 + e2 - p3).Magnitude < 1e-3
+end
+
+-- Quad with corners in order (p1,p2,p3,p4 around the loop). Rectangles become one Part,
+-- isosceles-style trapezoids one Part + two wedges, anything else two exact triangles.
+-- Extruded `thickness` below the top face.
 function Geometry.quad(parent: Instance?, p1: Vector3, p2: Vector3, p3: Vector3, p4: Vector3, thickness: number, props: PartProps?)
+	-- trapezoid with p1->p4 parallel to p2->p3 (strip segments on an arc)
+	local L, M = p4 - p1, p3 - p2
+	if not isRect(p1, p2, p3, p4) and L.Magnitude > 1e-3 and M.Magnitude > 1e-3 and L.Unit:Dot(M.Unit) > 0.99999 then
+		local q1, q2, q3, q4 = p1, p2, p3, p4
+		if M.Magnitude > L.Magnitude then -- make (q1,q4) the longer side
+			q1, q2, q3, q4 = p2, p1, p4, p3
+		end
+		local u = (q4 - q1).Unit
+		local s2, s3, a = (q2 - q1):Dot(u), (q3 - q1):Dot(u), (q4 - q1).Magnitude
+		if s2 >= -1e-4 and s3 <= a + 1e-4 then
+			local A = q1 + u * s2
+			local D = q1 + u * s3
+			Geometry.rect(parent, A, q2, q3, D, thickness, props)
+			Geometry.rightWedge(parent, A, q2, q1, thickness, props)
+			Geometry.rightWedge(parent, D, q3, q4, thickness, props)
+			return
+		end
+	end
+	if isRect(p1, p2, p3, p4) then
+		Geometry.rect(parent, p1, p2, p3, p4, thickness, props)
+		return
+	end
 	Geometry.triangle(parent, p1, p2, p3, thickness, props)
 	Geometry.triangle(parent, p1, p3, p4, thickness, props)
+end
+
+-- One Part for a (near-)rectangle p1..p4; top face on the rectangle, extruded downward.
+function Geometry.rect(parent: Instance?, p1: Vector3, p2: Vector3, p3: Vector3, p4: Vector3, thickness: number, props: PartProps?)
+	local e1, e2 = p2 - p1, p4 - p1
+	local l1, l2 = e1.Magnitude, e2.Magnitude
+	do
+		local x, z = e1.Unit, e2.Unit
+		local up = z:Cross(x)
+		if up.Y < 0 then
+			up = -up
+			z = -z
+		end
+		local centre = (p1 + p3) / 2 - up * (thickness / 2)
+		local p = Instance.new("Part")
+		p.Size = Vector3.new(l1, thickness, l2)
+		p.CFrame = CFrame.fromMatrix(centre, x, up, z)
+		applyProps(p, props)
+		p.Parent = parent
+	end
 end
 
 -- Ribbon along a list of frames between lateral offsets [inner, outer] (studs from centreline, + = right).
