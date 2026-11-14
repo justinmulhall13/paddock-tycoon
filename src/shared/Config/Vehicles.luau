@@ -1,0 +1,275 @@
+--!strict
+-- Vehicle ladder: on foot -> bicycles -> karts -> junior formulas -> GP cars.
+-- Pure data (no Roblox types) so tools/sim.luau can run under plain Luau.
+--
+-- Units: 1 stud/s ~= 1 km/h (1 stud = 0.28 m). The HUD shows speed * DISPLAY_SPEED_SCALE
+-- as "km/h" so GP cars read like real ones while the tracks stay a playable size.
+
+export type Handling = {
+	accel: number, -- studs/s^2 at low speed
+	steerLow: number, -- degrees at standstill
+	steerHigh: number, -- degrees at top speed
+	grip: number, -- lateral grip coefficient (arcade)
+	downforce: number, -- extra grip per (speed/vmax)^2
+	brake: number, -- studs/s^2
+	rideHeight: number, -- studs from hull bottom to ground at rest
+	springHz: number,
+	damping: number, -- ratio, ~0.35-0.5
+}
+
+export type Vehicle = {
+	id: string,
+	name: string,
+	class: string, -- "Bicycle" | "Kart" | "Formula" | "GP" | "Hyper" | "Aero"
+	order: number, -- ladder order (also showroom order)
+	vmax: number, -- studs/s
+	cornerFactor: number, -- average lap speed / vmax on a typical layout
+	lapMult: number, -- lap cash multiplier
+	minTrackTier: number,
+	asset: string, -- name of the template under ReplicatedStorage.Assets.Vehicles
+	length: number, -- target model length in studs after normalisation
+	seat: string, -- "Bike" | "Kart" | "Cockpit"
+	flying: boolean?,
+	pass: string?, -- Shop pass id that unlocks it (Robux exclusive)
+	rebirth: number?, -- minimum rebirth count to buy
+	handling: Handling,
+	blurb: string,
+}
+
+local Vehicles = {}
+
+Vehicles.DISPLAY_SPEED_SCALE = 1.6
+Vehicles.FOOT_CORNER_FACTOR = 0.97
+
+local function h(accel, steerLow, steerHigh, grip, downforce, brake, rideHeight, springHz, damping): Handling
+	return {
+		accel = accel,
+		steerLow = steerLow,
+		steerHigh = steerHigh,
+		grip = grip,
+		downforce = downforce,
+		brake = brake,
+		rideHeight = rideHeight,
+		springHz = springHz,
+		damping = damping,
+	}
+end
+
+Vehicles.List = {
+	{
+		id = "RustyBike",
+		name = "Rusty Roadster",
+		class = "Bicycle",
+		order = 1,
+		vmax = 30,
+		cornerFactor = 0.95,
+		lapMult = 1.6,
+		minTrackTier = 0,
+		asset = "RustyBike",
+		length = 6,
+		seat = "Bike",
+		handling = h(22, 34, 22, 1.4, 0, 40, 0.2, 2.5, 0.5),
+		blurb = "Squeaky, rusty and faster than your legs.",
+	},
+	{
+		id = "RoadBike",
+		name = "Carbon Sprint",
+		class = "Bicycle",
+		order = 2,
+		vmax = 40,
+		cornerFactor = 0.93,
+		lapMult = 2.4,
+		minTrackTier = 0,
+		asset = "RoadBike",
+		length = 6,
+		seat = "Bike",
+		handling = h(30, 32, 18, 1.5, 0, 50, 0.2, 2.5, 0.5),
+		blurb = "A featherweight carbon road bike. Pedal hard.",
+	},
+	{
+		id = "RentalKart",
+		name = "Rental Kart",
+		class = "Kart",
+		order = 3,
+		vmax = 50,
+		cornerFactor = 0.85,
+		lapMult = 4,
+		minTrackTier = 0,
+		asset = "RentalKart",
+		length = 7,
+		seat = "Kart",
+		handling = h(38, 30, 14, 1.6, 0.1, 70, 0.35, 3.0, 0.45),
+		blurb = "Bumper-ringed, petrol-scented, your first engine.",
+	},
+	{
+		id = "RacingKart",
+		name = "Shifter Kart",
+		class = "Kart",
+		order = 4,
+		vmax = 66,
+		cornerFactor = 0.82,
+		lapMult = 6.5,
+		minTrackTier = 1,
+		asset = "RacingKart",
+		length = 7.5,
+		seat = "Kart",
+		handling = h(55, 30, 12, 1.8, 0.2, 90, 0.3, 3.0, 0.45),
+		blurb = "Six gears, no roof, all reflexes.",
+	},
+	{
+		id = "F4",
+		name = "Formula Junior",
+		class = "Formula",
+		order = 5,
+		vmax = 90,
+		cornerFactor = 0.78,
+		lapMult = 11,
+		minTrackTier = 2,
+		asset = "F4",
+		length = 14,
+		seat = "Cockpit",
+		handling = h(60, 28, 9, 1.9, 0.4, 110, 0.45, 2.6, 0.42),
+		blurb = "Your first real single-seater. Wings, halo, slicks.",
+	},
+	{
+		id = "F3",
+		name = "Formula 3",
+		class = "Formula",
+		order = 6,
+		vmax = 112,
+		cornerFactor = 0.76,
+		lapMult = 18,
+		minTrackTier = 2,
+		asset = "F3",
+		length = 15,
+		seat = "Cockpit",
+		handling = h(68, 27, 8, 2.0, 0.6, 130, 0.45, 2.6, 0.4),
+		blurb = "Bigger wings, sharper sidepods, proper pace.",
+	},
+	{
+		id = "F2",
+		name = "Formula 2",
+		class = "Formula",
+		order = 7,
+		vmax = 135,
+		cornerFactor = 0.74,
+		lapMult = 29,
+		minTrackTier = 3,
+		asset = "F2",
+		length = 16,
+		seat = "Cockpit",
+		handling = h(76, 26, 7, 2.1, 0.8, 150, 0.45, 2.6, 0.4),
+		blurb = "One step from the top. Turbo V6 and DRS.",
+	},
+	{
+		id = "F1",
+		name = "GP-1",
+		class = "GP",
+		order = 8,
+		vmax = 160,
+		cornerFactor = 0.73,
+		lapMult = 46,
+		minTrackTier = 4,
+		asset = "F1",
+		length = 17,
+		seat = "Cockpit",
+		handling = h(88, 25, 6.5, 2.3, 1.0, 175, 0.45, 2.8, 0.4),
+		blurb = "The pinnacle. A thousand horsepower and a halo.",
+	},
+	{
+		id = "F1Evo",
+		name = "GP-1 Evo",
+		class = "GP",
+		order = 9,
+		vmax = 172,
+		cornerFactor = 0.74,
+		lapMult = 58,
+		minTrackTier = 4,
+		asset = "F1Evo",
+		length = 17,
+		seat = "Cockpit",
+		rebirth = 1,
+		handling = h(94, 25, 6.5, 2.4, 1.15, 185, 0.45, 2.8, 0.4),
+		blurb = "Season-two aero package. More wing, more grip.",
+	},
+	{
+		id = "F1Champion",
+		name = "GP-1 Champion",
+		class = "GP",
+		order = 10,
+		vmax = 185,
+		cornerFactor = 0.75,
+		lapMult = 72,
+		minTrackTier = 4,
+		asset = "F1Champion",
+		length = 17,
+		seat = "Cockpit",
+		rebirth = 2,
+		handling = h(100, 25, 6.5, 2.5, 1.3, 195, 0.45, 2.8, 0.4),
+		blurb = "Title-winning spec with gold pinstripes.",
+	},
+	{
+		id = "Heritage76",
+		name = "Heritage '76",
+		class = "GP",
+		order = 11,
+		vmax = 165,
+		cornerFactor = 0.72,
+		lapMult = 80,
+		minTrackTier = 4,
+		asset = "Heritage76",
+		length = 15,
+		seat = "Cockpit",
+		rebirth = 3,
+		handling = h(84, 27, 8, 2.1, 0.5, 160, 0.5, 2.4, 0.38),
+		blurb = "A tall-airbox legend from the golden era.",
+	},
+	-- Robux exclusives: earn the same per lap as your best earned car (fun, not pay-to-win).
+	{
+		id = "Hypercar",
+		name = "Apex Hypercar",
+		class = "Hyper",
+		order = 20,
+		vmax = 175,
+		cornerFactor = 0.75,
+		lapMult = 0, -- 0 = use the owner's best earned lapMult
+		minTrackTier = 0,
+		asset = "Hypercar",
+		length = 17,
+		seat = "Cockpit",
+		pass = "Hypercar",
+		handling = h(96, 26, 7, 2.4, 1.1, 185, 0.5, 2.6, 0.42),
+		blurb = "Closed-cockpit endurance prototype. Exclusive.",
+	},
+	{
+		id = "AeroFormula",
+		name = "Aero-Formula",
+		class = "Aero",
+		order = 21,
+		vmax = 160,
+		cornerFactor = 0.8,
+		lapMult = 0,
+		minTrackTier = 0,
+		asset = "AeroFormula",
+		length = 17,
+		seat = "Cockpit",
+		flying = true,
+		pass = "FlyingCar",
+		handling = h(80, 25, 8, 2.2, 1.0, 160, 0.5, 2.6, 0.4),
+		blurb = "Wheels fold into hover turbines. Fly anywhere.",
+	},
+} :: { Vehicle }
+
+Vehicles.ById = {} :: { [string]: Vehicle }
+for _, v in Vehicles.List do
+	Vehicles.ById[v.id] = v
+end
+
+-- On-foot "vehicle" used for lap maths (WalkSpeed comes from shoe upgrades).
+Vehicles.Foot = {
+	id = "Foot",
+	name = "On Foot",
+	lapMult = 1,
+}
+
+return Vehicles

@@ -1,0 +1,83 @@
+--!strict
+-- Remote contract. The server creates every remote under ReplicatedStorage.NetRemotes at boot;
+-- clients wait for them. Payload shapes are documented next to each name.
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Net = {}
+
+-- Client -> server, RemoteFunction (returns ok: boolean, message: string?)
+Net.Functions = {
+	"Buy", -- (itemId: string)
+	"SpawnVehicle", -- (vehicleId: string)
+	"NewSeason", -- ()
+	"ClaimDaily", -- ()
+	"ClaimPlaytime", -- (index: number)
+	"SetDoor", -- (mode: "Locked" | "Friends" | "Open")
+}
+
+-- Client -> server, RemoteEvent
+Net.ClientEvents = {
+	"ExitVehicle", -- ()
+	"CollectVault", -- ()
+	"Ready", -- () client finished loading UI; server sends the first Sync
+}
+
+-- Server -> client, RemoteEvent
+Net.ServerEvents = {
+	"Sync", -- (state: table) full replicated profile snapshot
+	"Patch", -- (key: string, value: any) one replicated field changed
+	"Lap", -- (info: { time, cash, best, delta, streak, sectors, record })
+	"Sector", -- (info: { index, time, delta })
+	"Notify", -- (text: string, kind: "Info" | "Good" | "Bad" | "Gold")
+	"Celebrate", -- (kind: string, id: string)
+	"DropTaken", -- (info: { by: string, rarity: string, amount: number, position: Vector3 })
+	"CashRain", -- (info: { by: string?, duration: number })
+	"Vault", -- (amount: number) vault total changed
+}
+
+local FOLDER = "NetRemotes"
+
+local function folder(): Folder
+	if RunService:IsServer() then
+		local f = ReplicatedStorage:FindFirstChild(FOLDER) :: Folder?
+		if not f then
+			local nf = Instance.new("Folder")
+			nf.Name = FOLDER
+			for _, n in Net.Functions do
+				local r = Instance.new("RemoteFunction")
+				r.Name = n
+				r.Parent = nf
+			end
+			for _, n in Net.ClientEvents do
+				local r = Instance.new("RemoteEvent")
+				r.Name = n
+				r.Parent = nf
+			end
+			for _, n in Net.ServerEvents do
+				local r = Instance.new("RemoteEvent")
+				r.Name = n
+				r.Parent = nf
+			end
+			nf.Parent = ReplicatedStorage
+			f = nf
+		end
+		return f :: Folder
+	end
+	return ReplicatedStorage:WaitForChild(FOLDER) :: Folder
+end
+
+function Net.event(name: string): RemoteEvent
+	return folder():WaitForChild(name) :: RemoteEvent
+end
+
+function Net.func(name: string): RemoteFunction
+	return folder():WaitForChild(name) :: RemoteFunction
+end
+
+-- Server only: create everything up front.
+function Net.init()
+	folder()
+end
+
+return Net

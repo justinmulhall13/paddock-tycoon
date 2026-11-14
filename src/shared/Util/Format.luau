@@ -1,0 +1,97 @@
+--!strict
+-- Number / time formatting shared by server and client.
+-- All functions round their input themselves, so callers can pass raw floats.
+
+local Format = {}
+
+local SUFFIXES = { "", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc" }
+
+local function stripZeros(s: string): string
+	if string.find(s, "%.") then
+		s = string.gsub(s, "0+$", "")
+		s = string.gsub(s, "%.$", "")
+	end
+	return s
+end
+
+-- 999 -> "999", 1234 -> "1.23K", 12345 -> "12.3K", 1.5e9 -> "1.5B"
+function Format.short(n: number): string
+	if n ~= n then
+		return "0"
+	end
+	local sign = if n < 0 then "-" else ""
+	local v = math.abs(n)
+	local rounded = math.floor(v + 0.5)
+	if rounded < 1000 then
+		return sign .. tostring(rounded)
+	end
+	v = math.max(v, rounded)
+	local i = 1
+	while v >= 1000 and i < #SUFFIXES do
+		v /= 1000
+		i += 1
+	end
+	local s
+	if v >= 100 then
+		s = tostring(math.floor(v))
+	elseif v >= 10 then
+		s = string.format("%.1f", math.floor(v * 10) / 10)
+	else
+		s = string.format("%.2f", math.floor(v * 100) / 100)
+	end
+	return sign .. stripZeros(s) .. SUFFIXES[i]
+end
+
+function Format.cash(n: number): string
+	return "$" .. Format.short(n)
+end
+
+-- 1234567 -> "1,234,567"
+function Format.commas(n: number): string
+	local s = tostring(math.floor(math.abs(n) + 0.5))
+	local out = string.reverse((string.gsub(string.reverse(s), "(%d%d%d)", "%1,")))
+	out = string.gsub(out, "^,", "")
+	return (if n < 0 then "-" else "") .. out
+end
+
+-- 83.456 -> "1:23.456"
+function Format.lapTime(seconds: number): string
+	if seconds ~= seconds or seconds == math.huge or seconds <= 0 then
+		return "--:--.---"
+	end
+	local ms = math.floor(seconds * 1000 + 0.5)
+	local m = ms // 60000
+	local s = (ms % 60000) // 1000
+	local rest = ms % 1000
+	return string.format("%d:%02d.%03d", m, s, rest)
+end
+
+-- signed split like "+0.214" / "-1.032"
+function Format.delta(seconds: number): string
+	local ms = math.floor(math.abs(seconds) * 1000 + 0.5)
+	return string.format("%s%d.%03d", if seconds < 0 then "-" else "+", ms // 1000, ms % 1000)
+end
+
+-- 3725 -> "1h 2m", 125 -> "2m 5s", 9 -> "9s"
+function Format.duration(seconds: number): string
+	local t = math.max(0, math.floor(seconds + 0.5))
+	local h = t // 3600
+	local m = (t % 3600) // 60
+	local s = t % 60
+	if h > 0 then
+		return string.format("%dh %dm", h, m)
+	elseif m > 0 then
+		return string.format("%dm %ds", m, s)
+	end
+	return string.format("%ds", s)
+end
+
+function Format.percent(fraction: number): string
+	return tostring(math.floor(fraction * 100 + 0.5)) .. "%"
+end
+
+function Format.multiplier(m: number): string
+	return "x" .. stripZeros(string.format("%.2f", math.floor(m * 100 + 0.5) / 100))
+end
+
+return Format

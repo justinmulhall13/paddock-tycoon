@@ -1,0 +1,68 @@
+--!strict
+-- Robux shop. Ids are 0 until the place is published and the passes/products are created
+-- (Open Cloud or Creator Dashboard). The UI always shows the live price from
+-- MarketplaceService:GetProductInfoAsync; `price` is the intended launch price, shown only as a
+-- fallback when the live lookup fails (e.g. in an unpublished Studio place).
+
+export type Pass = {
+	key: string,
+	id: number,
+	name: string,
+	price: number,
+	desc: string,
+	icon: string, -- UI glyph key
+}
+
+export type Product = {
+	key: string,
+	id: number,
+	name: string,
+	price: number,
+	desc: string,
+	kind: string, -- "IncomeMinutes" | "Boost" | "CashRain" | "SeasonFee" | "StreakSave"
+	amount: number, -- minutes of income / boost minutes / unused
+	icon: string,
+}
+
+local Shop = {}
+
+Shop.Passes = {
+	{ key = "FlyingCar", id = 0, name = "Aero-Formula", price = 999, icon = "Wing", desc = "A flying GP car. Fold the wheels and fly anywhere on the map. Earns like your best car." },
+	{ key = "CashX2", id = 0, name = "2x Cash", price = 299, icon = "X2", desc = "Double cash from every lap, drop and the Team Vault. Forever." },
+	{ key = "VIP", id = 0, name = "VIP Paddock Pass", price = 399, icon = "Crown", desc = "+20% cash, VIP lounge on the boulevard, gold name tag and gold livery." },
+	{ key = "Hypercar", id = 0, name = "Apex Hypercar", price = 499, icon = "Car", desc = "An exclusive closed-cockpit hypercar. Earns like your best car." },
+	{ key = "AutoCollect", id = 0, name = "Auto-Collect Vault", price = 199, icon = "Vault", desc = "Team Vault winnings go straight to your wallet, even while you race." },
+	{ key = "DropMagnet", id = 0, name = "Drop Magnet", price = 149, icon = "Magnet", desc = "Grab drops from three times further away." },
+	{ key = "GoldLivery", id = 0, name = "Gold Livery", price = 149, icon = "Paint", desc = "Chrome-gold paint for every car you own." },
+	{ key = "NeonTrails", id = 0, name = "Neon Trails", price = 99, icon = "Spark", desc = "Team-colour light trails behind your car and your shoes." },
+	{ key = "TurboShoes", id = 0, name = "Turbo Shoes", price = 49, icon = "Shoe", desc = "+25% running speed on foot." },
+} :: { Pass }
+
+Shop.Products = {
+	{ key = "Income10", id = 0, name = "Sponsor Bonus", price = 29, kind = "IncomeMinutes", amount = 10, icon = "Cash", desc = "10 minutes of your current income, right now." },
+	{ key = "Income60", id = 0, name = "Title Sponsor", price = 149, kind = "IncomeMinutes", amount = 60, icon = "Cash", desc = "1 hour of your current income, right now." },
+	{ key = "Income360", id = 0, name = "Factory Deal", price = 599, kind = "IncomeMinutes", amount = 360, icon = "Cash", desc = "6 hours of your current income, right now." },
+	{ key = "Boost15", id = 0, name = "2x Boost (15 min)", price = 49, kind = "Boost", amount = 15, icon = "X2", desc = "Double cash for 15 minutes. Stacks with 2x Cash." },
+	{ key = "Boost60", id = 0, name = "2x Boost (1 hour)", price = 129, kind = "Boost", amount = 60, icon = "X2", desc = "Double cash for 1 hour. Stacks with 2x Cash." },
+	{ key = "CashRain", id = 0, name = "Cash Rain", price = 99, kind = "CashRain", amount = 0, icon = "Rain", desc = "Make it rain cash on the boulevard for everyone in the server." },
+	{ key = "SeasonFee", id = 0, name = "Pay the Season Fee", price = 299, kind = "SeasonFee", amount = 0, icon = "Trophy", desc = "Cover the New Season fee once your plot is complete." },
+	{ key = "StreakSave", id = 0, name = "Save My Streak", price = 49, kind = "StreakSave", amount = 0, icon = "Flame", desc = "Keep your daily streak after a missed day." },
+} :: { Product }
+
+Shop.PassByKey = {} :: { [string]: Pass }
+for _, p in Shop.Passes do
+	Shop.PassByKey[p.key] = p
+end
+Shop.ProductByKey = {} :: { [string]: Product }
+Shop.ProductById = {} :: { [number]: Product }
+for _, p in Shop.Products do
+	Shop.ProductByKey[p.key] = p
+	if p.id ~= 0 then
+		Shop.ProductById[p.id] = p
+	end
+end
+
+Shop.TURBO_SHOES_MULT = 1.25
+Shop.DROP_MAGNET_RADIUS_MULT = 3
+
+return Shop
