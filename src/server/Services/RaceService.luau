@@ -1575,7 +1575,8 @@ function RaceService.init()
 	local firstDelay = Races.FIRST_DELAY
 	local devFirst = workspace:GetAttribute("DevFirstRace") -- Studio play tests: seconds to the first start
 	if RunService:IsStudio() and type(devFirst) == "number" and devFirst > 0 then
-		firstDelay = devFirst
+		-- never shorter than registration + grid + lights, or runCycle skips to the next slot
+		firstDelay = math.max(devFirst, Races.OPEN_SECONDS + Races.GRID_SECONDS + 5 * Races.LIGHT_INTERVAL + 10)
 	end
 	slotAt = now() + firstDelay
 	task.spawn(function()

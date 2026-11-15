@@ -55,6 +55,7 @@ local function buy(player: Player, itemId: any): (boolean, string?)
 	end
 	return true, nil
 end
+Purchases.buy = buy -- the walk-over pads (BuyPads) buy through the same checks as the tablet
 
 -- New Season: needs a complete plot plus the season fee (or a prepaid fee).
 function Purchases.newSeason(player: Player, prepaid: boolean?): (boolean, string?)

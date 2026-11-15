@@ -1,14 +1,14 @@
 # Paddock Tycoon — Game Design (working title)
 
 Original F1-themed tycoon/simulator for Roblox. Fully PVE. Every plot is an original, fictional
-F1-style team (no real team names, sponsors, drivers or logos). The binding module contracts for
+F1-style team named for its colour (no real team names, sponsors, drivers or logos). The binding module contracts for
 the Grand Prix update live in `docs/specs/grand-prix.md`.
 
 ## Locked decisions (from the owner)
 
 | Topic | Decision |
 |---|---|
-| Teams | Original F1-style teams with archetype liveries (Italian red, papaya, silver/teal, navy, racing green, pink, white/blue...) |
+| Teams | Six teams named plainly by colour: **Red, Orange, Silver, Blue, Green, Pink** (no made-up names or 3-letter codes; signs, flags and the HUD tag show the colour word). Internal ids (`Vesuvio`, `Kestrel`...) stay for saves and remotes |
 | Start | Tiny, rough dirt track. Player runs laps **on foot** to earn first cash |
 | Progression | Buy better cars, upgrade the track, upgrade the facility (floors, trophies, lighting...) |
 | Length | ~3–5 h to max a plot, then **rebirth** (New Season) for a permanent multiplier |
@@ -31,11 +31,19 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   plain `luau` for the economy sim and the physics test harness.
 
 ## Core loop
-1. Join, get assigned a free plot (6 per server); your character spawns at your team's HQ.
+1. Join, get assigned a free plot (6 per server); your character spawns inside the owner door,
+   facing your buy pads.
 2. Run laps of the Dirt Loop on foot. Every lap pays cash; sectors flash green/purple; clean laps
    build a streak (+5% per lap, max +50%).
-3. Spend cash on **pads** (track, facility, trackside) and on the **HQ tablet** (vehicles, drivers,
-   crew). Every purchase builds in with a staggered rise animation, sound and confetti.
+3. Spend cash by **walking onto buy pads**, the classic tycoon button: a grid of up to 12 glowing
+   discs on the paddock beside the spawn (two rows of six facing it), one per upgrade you can buy
+   next, cheapest nearest. Each shows the item name and price on a floating label; the disc and
+   price are green when you can afford it and red when you can't. Pads keep their slot until
+   bought (the next upgrade fills a free slot) and buying is edge-triggered from the owner's
+   position, so a pad that appears under you never buys until you step off and back on. A pad
+   you can't afford says how much more you need. The **HQ tablet** lists the same upgrades plus
+   locked and next-season ones, and buys through the same server checks. Every purchase builds
+   in with a staggered rise animation, sound and confetti.
 4. Vehicle ladder: **on foot → Rusty Roadster → Carbon Sprint (bikes) → Rental Kart → Shifter Kart
    → Formula Junior → Formula 3 → Formula 2 → GP-1**, then GP-1 Evo (S2), GP-1 Champion (S3),
    Heritage '76 (S4). Robux: Apex Hypercar, Aero-Formula (flying). 13 vehicles in total.
@@ -194,7 +202,8 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   Hypercar on turntables), the daily kiosk and the three leaderboards. Two footbridges link the
   promenades to the infield over the track.
 - Each plot: perimeter fence, team HQ at the promenade edge, pit lane, track, trackside props.
-  The **owner door** (laser curtain in team colour) is the only way in. Owner can set it
+  The **owner door** (laser curtain in team colour) is the only way in, and a visitor who isn't
+  allowed is put back on the boulevard facing away from the plot. Owner can set it
   Locked / Friends / Open. On Friends, a visitor is let in while the friend check is still
   running, and a failed check is retried after 10 s instead of being cached as "not a friend".
 - Lighting: Future-style realistic lighting, Atmosphere, Bloom, ColorCorrection, SunRays, Clouds.

@@ -5,6 +5,7 @@
 --   ServerStorage.DevHook:Invoke("grant")              -- own every season-1 item (+ $50K)
 --   ServerStorage.DevHook:Invoke("pass", key, on)       -- toggle a Robux pass
 --   ServerStorage.DevHook:Invoke("cash", amount)
+--   ServerStorage.DevHook:Invoke("setcash", amount)      -- set cash exactly (buy-pad colour tests)
 --   ServerStorage.DevHook:Invoke("spawn", vehicleId)    -- spawn on the plot like the garage does
 --   ServerStorage.DevHook:Invoke("grid", vehicleId, slot) -- spawn on a GP grid slot like a race does
 --                                                          (slot "pit": practice spawn at the pit exit)
@@ -52,6 +53,15 @@ local commands: { [string]: (Player, ...any) -> any } = {
 	end,
 	cash = function(p: Player, amount: any)
 		PlayerData.addCash(p, tonumber(amount) or 0)
+		return "ok"
+	end,
+	setcash = function(p: Player, amount: any)
+		local s = PlayerData.get(p)
+		if not s then
+			return "no session"
+		end
+		s.data.cash = math.max(0, tonumber(amount) or 0)
+		PlayerData.patch(p, "cash")
 		return "ok"
 	end,
 	spawn = function(p: Player, vehicleId: any)

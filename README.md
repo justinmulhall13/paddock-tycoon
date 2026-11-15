@@ -5,8 +5,14 @@ bigger circuits, hire AI drivers, and race everyone on the server in a Grand Pri
 on the shared central circuit. Driving is physics-based (spherecast suspension, slip-based tyres,
 engine, gearbox, aero), with a tachometer HUD and global leaderboards. Cars are simulated on
 the driver's client, so the server checks every lap against the car's ideal lap time and tracks
-race distance from the grid box; faked laps never reach the boards. All teams, drivers and
-sponsors are fictional.
+race distance from the grid box; faked laps never reach the boards. The six teams are simply
+named for their colour (Red, Orange, Silver, Blue, Green, Pink); drivers and sponsors are
+fictional.
+
+Buying works like a classic tycoon: you spawn facing a grid of glowing pads, each with the name
+and price of an upgrade you can buy next floating above it. Walk onto a pad to buy it (green =
+you can afford it, red = not yet). The HQ tablet still lists everything, including what unlocks
+next season.
 
 Design: [`DESIGN.md`](DESIGN.md). Module contracts for the Grand Prix update:
 [`docs/specs/grand-prix.md`](docs/specs/grand-prix.md).
@@ -33,10 +39,11 @@ In Studio:
   without saving and the boards show in-server data.
 - Set the workspace attribute `DevAllPasses = true` to own every game pass while testing.
   Pass and product ids in `src/shared/Config/Shop.luau` are 0 until they are created.
-- Set the workspace attribute `DevFirstRace` (seconds, over 92) to bring the first Grand Prix
-  forward, and `DevRaceEvent` (`Sprint`, `GrandPrix`, `Feature` or `Shootout`) to force the event.
+- Set the workspace attribute `DevFirstRace` (seconds) to bring the first Grand Prix forward;
+  anything under 102 s (registration, grid and lights plus a margin) is raised to 102 s, and `DevRaceEvent` (`Sprint`, `GrandPrix`, `Feature` or `Shootout`) to force the event.
 - `ServerStorage.DevHook` (Studio only) runs test commands from the command bar or the Studio
-  MCP: `grant`, `pass`, `cash`, `spawn`, `grid <vehicle> <slot | "pit">`, `state`.
+  MCP: `grant`, `pass`, `cash`, `setcash` (set cash exactly, e.g. to check pad colours), `spawn`,
+  `grid <vehicle> <slot | "pit">`, `state`.
 - Studio autopilot: set the local player's attribute `DevAutopilot = true` (optionally
   `DevAutopilotPace`, default 0.85 of the ideal speed) while in a car on the circuit, and the
   real driving physics follows the pit lane and the circuit by itself (steering rate-limited

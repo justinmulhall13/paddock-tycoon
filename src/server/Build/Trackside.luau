@@ -638,7 +638,7 @@ local function tower(ctx: Ctx, m: Model)
 	end
 	local white = Color3.new(1, 1, 1)
 	-- the server writes RecordTime, LapCount and FanCount
-	row("Code", ctx.team.code, 0.1, ctx.colors.accent)
+	row("Code", string.upper(ctx.team.name), 0.1, ctx.colors.accent)
 	row("Gap1", " ", 0.03, white)
 	row("Title", "LAP", 0.055, white)
 	row("Title2", "RECORD", 0.055, white)
@@ -652,8 +652,8 @@ local function tower(ctx: Ctx, m: Model)
 	gui.Parent = screen
 	CollectionService:AddTag(screen, "TimingTower")
 	local cap = Geometry.part(m, Vector3.new(5.6, 3, 3.6), cf * CFrame.new(0, 40.3, 0.5), { Color = ctx.colors.primary, Material = SMOOTH, Name = "Cap" })
-	Decor.label(cap, Enum.NormalId.Front, ctx.team.code, ctx.colors.secondary)
-	Decor.label(cap, Enum.NormalId.Back, ctx.team.code, ctx.colors.secondary)
+	Decor.label(cap, Enum.NormalId.Front, string.upper(ctx.team.name), ctx.colors.secondary)
+	Decor.label(cap, Enum.NormalId.Back, string.upper(ctx.team.name), ctx.colors.secondary)
 end
 
 local function bigScreen(ctx: Ctx, m: Model)

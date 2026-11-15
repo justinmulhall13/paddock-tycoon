@@ -8,6 +8,9 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Catalog = require(Shared.Config.Catalog)
 local Economy = require(Shared.Config.Economy)
 local Progress = require(Shared.Config.Progress)
+local Races = require(Shared.Config.Races)
+local Vehicles = require(Shared.Config.Vehicles)
+local CircuitPath = require(Shared.Track.CircuitPath)
 local Net = require(Shared.Net.Net)
 local SaveStore = require(script.Parent.SaveStore)
 
@@ -114,6 +117,13 @@ local function migrate(data: { [string]: any })
 	data.raceBoosts = math.max(0, math.floor(data.raceBoosts))
 	if data.version < 2 then
 		data.stats.drops = nil -- random drops were removed in the Grand Prix update
+	end
+	-- a GP best under the server's lap floor was saved before the floor existed (a faked lap): it
+	-- would block every real personal best and set the AI rivals to their fastest, so drop it
+	local race = data.race
+	local bestCar = Vehicles.ById[race.gpBestVehicle]
+	if race.gpBest > 0 and bestCar and race.gpBest < Races.minLap(bestCar.id, bestCar.vmax, CircuitPath.get().length) - 0.001 then
+		race.gpBest, race.gpBestVehicle = 0, ""
 	end
 	data.version = PlayerData.VERSION
 	-- prune receipts older than 90 days

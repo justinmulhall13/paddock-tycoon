@@ -1033,7 +1033,7 @@ end
 ------------------------------------------------------------------------------------------------
 -- UPGRADES
 
-type UpgradeEntry = { it: Catalog.Item, cat: Category, effect: string, locked: boolean, reason: string }
+type UpgradeEntry = { it: Catalog.Item, cat: Category, effect: string, locked: boolean, nextSeason: boolean, reason: string }
 
 type UpgradeCard = {
 	root: Frame,
@@ -1100,7 +1100,7 @@ do
 
 	local ENTRIES: { [string]: UpgradeEntry } = {}
 	for _, it in Catalog.Items do
-		ENTRIES[it.id] = { it = it, cat = categoryOf(it), effect = effectLine(it), locked = false, reason = "" }
+		ENTRIES[it.id] = { it = it, cat = categoryOf(it), effect = effectLine(it), locked = false, nextSeason = false, reason = "" }
 	end
 
 	local bucketOpen: { [string]: { UpgradeEntry } } = {}
@@ -1128,7 +1128,7 @@ do
 			if c.note.Text ~= e.reason then
 				c.note.Text = e.reason
 			end
-			c.note.TextColor3 = if e.cat.key == "NextSeason" then C.Gold else C.SubText
+			c.note.TextColor3 = if e.nextSeason then C.Gold else C.SubText
 			c.price.TextColor3 = P.DIM
 			return
 		end
@@ -1161,8 +1161,8 @@ do
 		c.cat.Text = e.cat.title
 		c.cat.TextColor3 = if locked then P.DIM else e.cat.color
 		c.tag.Visible = locked
-		c.tag.Text = if e.cat.key == "NextSeason" then "SEASON " .. (it.rebirth + 1) else "LOCKED"
-		c.tag.TextColor3 = if e.cat.key == "NextSeason" then C.Gold else C.SubText
+		c.tag.Text = if e.nextSeason then "SEASON " .. (it.rebirth + 1) else "LOCKED"
+		c.tag.TextColor3 = if e.nextSeason then C.Gold else C.SubText
 		c.name.Text = it.name
 		c.name.TextColor3 = if locked then C.SubText else C.Text
 		c.effect.Text = e.effect
@@ -1282,6 +1282,7 @@ do
 			local e = ENTRIES[it.id]
 			if e then
 				e.locked = false
+				e.nextSeason = false
 				e.reason = ""
 				table.insert(bucketOpen[e.cat.key], e)
 				table.insert(upAvailable, e)
@@ -1313,6 +1314,7 @@ do
 					if it.rebirth > rb then
 						if it.rebirth == rb + 1 then
 							e.locked = true
+							e.nextSeason = true -- a teaser card: shown under NEXT SEASON with the gold tag
 							e.reason = why or ("Unlocks in Season %d"):format(it.rebirth + 1)
 							table.insert(bucketLocked.NextSeason, e)
 						end
@@ -1327,6 +1329,7 @@ do
 						end
 						if near then
 							e.locked = true
+							e.nextSeason = false
 							e.reason = why or "Locked"
 							table.insert(bucketLocked[e.cat.key], e)
 						end
@@ -2525,7 +2528,7 @@ do
 		local nowMult = Economy.rebirthMult(rb, Catalog.REBIRTH_MULT_STEP)
 		local nextMult = Economy.rebirthMult(rb + 1, Catalog.REBIRTH_MULT_STEP)
 		season.number.Text = tostring(rb + 1)
-		season.teamName.Text = if t then t.name else "Your team"
+		season.teamName.Text = if t then "Team " .. t.name else "Your team"
 		season.now.Text = ("Lap cash %s this season"):format(Format.multiplier(nowMult))
 		season.nextCaption.Text = ("SEASON %d LAP CASH"):format(rb + 2)
 		season.nextMult.Text = Format.multiplier(nextMult)
@@ -3084,7 +3087,7 @@ do
 		local primary = if t then Color3.fromHex(t.primary) else Kit.accent
 		hd.badge.BackgroundColor3 = primary
 		hd.code.TextColor3 = inkOn(primary)
-		hd.code.Text = if t then t.code else "HQ"
+		hd.code.Text = "HQ"
 	end
 
 	local lastCash: number? = nil
@@ -3092,7 +3095,7 @@ do
 
 	function refreshHeader()
 		local t = myTeam()
-		hd.subtitle.Text = (if t then string.upper(t.name) else "YOUR TEAM") .. "  ·  SEASON " .. (rebirthCount() + 1)
+		hd.subtitle.Text = (if t then "TEAM " .. string.upper(t.name) else "YOUR TEAM") .. "  ·  SEASON " .. (rebirthCount() + 1)
 		local money = cashNow()
 		hd.cash.Text = Format.cash(money)
 		if lastCash ~= nil and money ~= lastCash and isOpen then

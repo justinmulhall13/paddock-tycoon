@@ -61,13 +61,13 @@ function Plots.at(pos: Vector3): Plot?
 end
 
 function Plots.spawnCFrame(plot: Plot): CFrame
-	-- In front of the HQ, facing the track.
-	return plot.origin * CFrame.new(-235, 4, -205) * CFrame.Angles(0, math.pi, 0)
+	-- Inside the door, facing the walk-over buy pads (BuyPads, local -X); the plot track is to the left.
+	return plot.origin * CFrame.new(-235, 4, -205) * CFrame.Angles(0, math.pi / 2, 0)
 end
 
--- Just outside the owner door on the boulevard, facing the boulevard.
+-- Just outside the owner door on the boulevard, facing the boulevard (away from the plot, -Z).
 function Plots.doorOutsideCFrame(plot: Plot): CFrame
-	return plot.origin * CFrame.new(World.DOOR_LOCAL_X, 4, -HALF_Z - 14) * CFrame.Angles(0, math.pi, 0)
+	return plot.origin * CFrame.new(World.DOOR_LOCAL_X, 4, -HALF_Z - 14)
 end
 
 local function isAllowed(plot: Plot, player: Player): boolean
@@ -127,13 +127,13 @@ local function eject(plot: Plot, player: Player)
 					p.AssemblyLinearVelocity = Vector3.zero
 				end
 			end
-			Net.event("Notify"):FireClient(player, "That's " .. plot.team.name .. "'s paddock. Owners only!", "Bad")
+			Net.event("Notify"):FireClient(player, "That's the " .. plot.team.name .. " team's paddock. Owners only!", "Bad")
 			return
 		end
 	end
 	char:PivotTo(target)
 	root.AssemblyLinearVelocity = target.LookVector * 30 + Vector3.new(0, 20, 0)
-	Net.event("Notify"):FireClient(player, "That's " .. plot.team.name .. "'s paddock. Owners only!", "Bad")
+	Net.event("Notify"):FireClient(player, "That's the " .. plot.team.name .. " team's paddock. Owners only!", "Bad")
 end
 
 local function claim(player: Player): Plot?

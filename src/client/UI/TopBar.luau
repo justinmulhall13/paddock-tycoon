@@ -66,8 +66,8 @@ type Mode = {
 	labels: boolean,
 }
 
-local FULL: Mode = { name = "Full", tag = 50, cash = 150, cashSize = 26, rateSize = 13, boost = 108, season = 60, labels = true }
-local COMPACT: Mode = { name = "Compact", tag = 44, cash = 122, cashSize = 23, rateSize = 12, boost = 82, season = 40, labels = false }
+local FULL: Mode = { name = "Full", tag = 74, cash = 150, cashSize = 26, rateSize = 13, boost = 108, season = 60, labels = true }
+local COMPACT: Mode = { name = "Compact", tag = 64, cash = 122, cashSize = 23, rateSize = 12, boost = 82, season = 40, labels = false }
 local TINY: Mode = { name = "Tiny", tag = 0, cash = 104, cashSize = 21, rateSize = 11, boost = 66, season = 36, labels = false }
 local MODES = { FULL, COMPACT, TINY }
 
@@ -404,10 +404,17 @@ local function build(): Ui
 		Font = Kit.Fonts.Black,
 		TextSize = 16,
 		XAlign = Enum.TextXAlignment.Center,
-		Size = UDim2.fromScale(1, 1),
+		Size = UDim2.new(1, -8, 1, 0),
+		Position = UDim2.fromOffset(4, 0),
 		ZIndex = 4,
 		Parent = tag,
 	})
+	-- colour names run up to six letters: shrink to fit the compact chip rather than clip
+	tagText.TextScaled = true
+	local fit = Instance.new("UITextSizeConstraint")
+	fit.MaxTextSize = 16
+	fit.MinTextSize = 10
+	fit.Parent = tagText
 
 	local cashBox = Instance.new("Frame")
 	cashBox.Name = "CashBox"
@@ -1088,7 +1095,7 @@ local function applyTeam(id: string?)
 		u.livery.BackgroundColor3 = secondary
 		u.livery.Visible = true
 		u.tag.BackgroundColor3 = primary
-		u.tagText.Text = team.code
+		u.tagText.Text = string.upper(team.name)
 		u.tagText.TextColor3 = if luminance(primary) > 0.55 then C.Carbon else C.Text
 		-- a hairline in the secondary colour keeps dark team colours readable on carbon
 		local found = u.tag:FindFirstChildOfClass("UIStroke")

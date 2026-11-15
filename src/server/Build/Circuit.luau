@@ -1205,17 +1205,17 @@ local function pitBuilding(parent: Model)
 		local lx = x0 + (k - 1) * bay + (if k == 1 then END_T else DIV_T) / 2
 		local rx = x0 + k * bay - (if k == nb then END_T else DIV_T) / 2
 		local col, accent = Color3.fromHex(team.primary), Color3.fromHex(team.accent)
-		-- header over the opening between the walls, team colour, team code toward the lane;
+		-- header over the opening between the walls, team colour, team name toward the lane;
 		-- 0.2 proud of the wall fronts
 		local header = P(parent, Vector3.new(rx - lx, 2.6, 1.2), CFrame.new((lx + rx) / 2, H1 - 1.3, zf + 0.4), { Color = col, Material = SMOOTH, Name = "GarageHeader" })
-		Decor.label(header, Enum.NormalId.Front, team.code, accent, { pps = 16 })
+		Decor.label(header, Enum.NormalId.Front, string.upper(team.name), accent, { pps = 16 })
 		-- back panel inside the bay with the team name
 		local panel = P(parent, Vector3.new(rx - lx - 0.8, 9, 0.3), CFrame.new(bx, SY + 5.5, zb - BACK_T - 0.15), { Color = col, Material = SMOOTH, Name = "GaragePanel" })
 		Decor.label(panel, Enum.NormalId.Front, string.upper(team.name), accent, { pps = 10 })
-		-- paddock door and the team code over it
+		-- paddock door and the team name over it
 		P(parent, Vector3.new(6, 8, 0.3), CFrame.new(bx, SY + 4, zb + 0.15), { Color = Color3.fromRGB(34, 36, 40), Material = SMOOTH, Name = "PaddockDoor" })
 		local over = P(parent, Vector3.new(10, 2, 0.4), CFrame.new(bx, SY + 9.5, zb + 0.2), { Color = col, Material = SMOOTH, Name = "PaddockSign" })
-		Decor.label(over, Enum.NormalId.Back, team.code, accent, { pps = 16 })
+		Decor.label(over, Enum.NormalId.Back, string.upper(team.name), accent, { pps = 16 })
 		-- inside: tyre stacks, a tool chest and a ceiling light flush with the slab
 		for _, dx in { -bay / 2 + 5, bay / 2 - 5 } do
 			for t = 0, 2 do

@@ -453,7 +453,7 @@ local function lobby(ctx: Ctx, m: Model)
 		box(ctx, m, Vector3.new(0.6, 10, 0.6), sx * 17.8, 5.6, z0 + 0.2, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "LobbyMullion" })
 	end
 	local sign = box(ctx, m, Vector3.new(20, 2.2, 0.3), 0, 12.5, z0 + 0.6, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "LobbySign" })
-	label(sign, Enum.NormalId.Front, string.upper(ctx.team.name) .. " RACING", ctx.colors.primary)
+	label(sign, Enum.NormalId.Front, "TEAM " .. string.upper(ctx.team.name), ctx.colors.primary)
 	-- cabinet: black back panel, three marble shelves, gold cups
 	local cx, panelZ = 9, HQ_FRONT - 1.6
 	box(ctx, m, Vector3.new(14, 7.2, 0.6), cx, 0.6 + 3.6, panelZ, { Color = Palette.Black, Material = Enum.Material.SmoothPlastic, Name = "CabinetBack" })

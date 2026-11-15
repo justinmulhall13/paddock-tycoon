@@ -187,7 +187,7 @@ local function lamp(m: Model, base: Vector3, facing: Vector3, team: Teams.Team?)
 			Name = "LampBanner",
 		})
 		for _, face in { Enum.NormalId.Left, Enum.NormalId.Right } do
-			Decor.label(banner, face, team.code, Color3.fromHex(team.accent), { pps = 20 })
+			Decor.label(banner, face, string.upper(team.name), Color3.fromHex(team.accent), { pps = 20 })
 		end
 		for _, y in { 12.1, 6.9 } do
 			P(m, Vector3.new(0.15, 0.15, 2.8), cf * CFrame.new(0, y, -1.6), steel)
@@ -259,7 +259,7 @@ local function flagpole(m: Model, base: Vector3, team: Teams.Team)
 		Name = "Flag",
 	})
 	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
-		Decor.label(flag, face, team.code, Color3.fromHex(team.accent), { pps = 20 })
+		Decor.label(flag, face, string.upper(team.name), Color3.fromHex(team.accent), { pps = 20 })
 	end
 end
 

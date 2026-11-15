@@ -66,6 +66,7 @@ call(Build, "WorldHub", "sea")
 call(Services, "Plots", "init", content())
 call(Services, "PlotBuild", "init")
 call(Services, "Purchases", "init")
+call(Services, "BuyPads", "init") -- walk-over buy pads beside each spawn
 call(Services, "Laps", "init")
 call(Services, "RewardService", "init")
 
