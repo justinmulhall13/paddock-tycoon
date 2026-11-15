@@ -30,6 +30,7 @@ local Net = require(Shared.Net.Net)
 local DriveInput = require(script.Parent.DriveInput)
 local DriveCamera = require(script.Parent.DriveCamera)
 local VehicleFX = require(script.Parent.VehicleFX)
+local DevAutopilot = require(script.Parent.DevAutopilot) -- Studio-only test driver
 
 local DriveController = {}
 
@@ -373,6 +374,9 @@ local function onStep(dt: number)
 	local speed = body.velocity:Dot(cf.LookVector)
 	local input = DriveInput.read(dt, speed, assistLevel, s.flying)
 	input.hold = s.hold
+	if DevAutopilot.active() and not s.flying then
+		DevAutopilot.drive(input, cf, speed, s.vehicle.id)
+	end
 
 	-- pit limiter: the lane between the limit lines is straight along x at PIT.laneZ
 	local p = cf.Position

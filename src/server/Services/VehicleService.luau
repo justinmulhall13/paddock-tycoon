@@ -46,6 +46,7 @@ local SPEED_STRIKES = 4
 local REENTER_SECONDS = Races.REENTER_SECONDS
 local OWNER_RETURN_DELAY = 0.2
 local SIT_CHECK = 1.5 -- seconds after a spawn by which the driver must be seated
+local SIT_RETRY = 0.2 -- seconds between Sit attempts inside that window
 local STREAM_RADIUS = 150 -- spawns farther than this from the character stream the target area first
 local STREAM_TIMEOUT = 6 -- seconds RequestStreamAroundAsync may wait
 local GOLD_LIVERY = Color3.fromHex("#D4AF37")
@@ -1003,9 +1004,25 @@ local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode
 		chassis.Anchored = false
 		giveOwnership(c)
 		player:SetAttribute("Vehicle", v.id)
-		-- if the Sit never took (humanoid busy, character swapped), the Occupant signal never
-		-- fires: treat it as an exit so the empty car is cleared (or parked for re-entry)
-		task.delay(SIT_CHECK, function()
+		-- A humanoid that was just pulled out of another car (practice from the driver's seat,
+		-- the race grid from a plot car) can ignore the first Sit while it leaves its old seat, so
+		-- ask again until it takes. If it never does (humanoid busy, character swapped), the
+		-- Occupant signal never fires: treat it as an exit so the empty car is cleared (or parked).
+		task.spawn(function()
+			local deadline = os.clock() + SIT_CHECK
+			while os.clock() < deadline do
+				task.wait(SIT_RETRY)
+				if c.destroyed or active[player] ~= c or seat.Occupant ~= nil or c.vacantSince ~= nil then
+					return
+				end
+				local _, h = aliveHumanoid(player)
+				if h then
+					if h.SeatPart then
+						h.Sit = false -- still linked to the old (destroyed) seat
+					end
+					seat:Sit(h)
+				end
+			end
 			if not c.destroyed and active[player] == c and seat.Occupant == nil and c.vacantSince == nil then
 				onVacant(c)
 			end

@@ -167,7 +167,7 @@ local function lamp(m: Model, base: Vector3, facing: Vector3, team: Teams.Team?)
 	local cf = CFrame.lookAt(base, base + facing)
 	local steel = { Color = STEEL, Material = Enum.Material.Metal, Name = "LampPole" }
 	P(m, Vector3.new(1.4, 0.6, 1.4), cf * CFrame.new(0, 0.3, 0), { Color = STONE_DARK, Material = Enum.Material.Concrete, Name = "LampBase" })
-	Geometry.cylinder(m, 13.4, 0.5, cf * CFrame.new(0, 6.7, 0) * CFrame.Angles(0, 0, math.rad(90)), steel)
+	Geometry.cylinder(m, 13.1, 0.5, cf * CFrame.new(0, 6.85, 0) * CFrame.Angles(0, 0, math.rad(90)), steel) -- foot buried in the base
 	P(m, Vector3.new(0.35, 0.35, 3.2), cf * CFrame.new(0, 13.2, -1.6), steel)
 	P(m, Vector3.new(1.4, 0.5, 2.4), cf * CFrame.new(0, 13.2, -3.6), steel)
 	local bulb = P(m, Vector3.new(1.1, 0.2, 2), cf * CFrame.new(0, 12.85, -3.6), {
@@ -250,7 +250,7 @@ end
 
 local function flagpole(m: Model, base: Vector3, team: Teams.Team)
 	vcyl(m, 0.6, 1.8, base + Vector3.new(0, 0.3, 0), { Color = STONE_DARK, Material = Enum.Material.Concrete, Name = "FlagFoot" })
-	vcyl(m, 26, 0.5, base + Vector3.new(0, 13, 0), { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "FlagPole" })
+	vcyl(m, 25.7, 0.5, base + Vector3.new(0, 13.15, 0), { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "FlagPole" }) -- foot buried in the base
 	Geometry.ball(m, 0.9, CFrame.new(base + Vector3.new(0, 26.3, 0)), { Color = GOLD, Material = Enum.Material.Metal, Name = "FlagFinial" })
 	local flag = P(m, Vector3.new(7, 4.4, 0.12), CFrame.new(base + Vector3.new(3.8, 23.2, 0)), {
 		Color = Color3.fromHex(team.primary),
@@ -462,7 +462,7 @@ local function monument(m: Model)
 		att.WorldCFrame = CFrame.lookAt(p + Vector3.new(0, 0.5, 0), dir * 7 + Vector3.new(0, y + 2.5, 0))
 		nightLight("SpotLight", att, { Face = Enum.NormalId.Front, Angle = 60, Range = 16, Brightness = 2, Color = Color3.fromRGB(255, 226, 170) })
 	end
-	local ring = vcyl(m, 0.15, 21, Vector3.new(0, y + 0.075, 0), { Color = Color3.fromRGB(255, 214, 140), Material = Enum.Material.Neon, CastShadow = false, Name = "DaisGlow" })
+	local ring = vcyl(m, 0.12, 21, Vector3.new(0, y + 0.09, 0), { Color = Color3.fromRGB(255, 214, 140), Material = Enum.Material.Neon, CastShadow = false, Name = "DaisGlow" })
 	CollectionService:AddTag(ring, "NightNeon")
 	local plinth = P(m, Vector3.new(14, 5, 14), CFrame.new(0, y + 2.5, 0), { Color = Color3.fromRGB(34, 36, 40), Material = Enum.Material.Granite, Name = "Plinth" })
 	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right } do
@@ -602,7 +602,7 @@ local function showroom(m: Model)
 	for i, slot in { "AeroFormula", "Hypercar" } do
 		local z = if i == 1 then -18 else 18
 		local c = Vector3.new(cx + 2, fy, z)
-		vcyl(m, 0.4, 26, c + Vector3.new(0, 0.2, 0), { Color = STEEL, Material = Enum.Material.Metal, Name = "TurntableRing" })
+		vcyl(m, 0.38, 26, c + Vector3.new(0, 0.21, 0), { Color = STEEL, Material = Enum.Material.Metal, Name = "TurntableRing" })
 		vcyl(m, 0.15, 24.8, c + Vector3.new(0, 0.475, 0), { Color = CYAN, Material = Enum.Material.Neon, CastShadow = false, Name = "TurntableGlow" })
 		local top = vcyl(m, 0.8, 24, c + Vector3.new(0, 0.4, 0), { Color = Color3.fromRGB(16, 16, 18), Material = SMOOTH, Reflectance = 0.15, Name = "Turntable" })
 		top:SetAttribute("ShowroomSlot", slot)

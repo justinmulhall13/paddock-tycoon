@@ -248,7 +248,8 @@ local function factory(ctx: Ctx, m: Model, stage: number)
 		box(ctx, m, Vector3.new(58.4, 0.5, 30.4), -15, py + 9.0, -203, { Color = ctx.colors.accent, Material = Enum.Material.Neon, Name = "SkyGlow" })
 		for _, sx in { -1, 1 } do
 			for _, sz in { -1, 1 } do
-				box(ctx, m, Vector3.new(0.6, 9, 0.6), -15 + sx * 24.7, py + 4.5, -203 + sz * 10.7, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "SkyPost" })
+				-- 0.1 proud of the glass box on both outer faces, so the posts never share its planes
+				box(ctx, m, Vector3.new(0.6, 9, 0.6), -15 + sx * 24.8, py + 4.5, -203 + sz * 10.8, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "SkyPost" })
 			end
 		end
 	end
@@ -410,7 +411,8 @@ local function secondBay(ctx: Ctx, m: Model)
 	local w, d, h, t = 24, 28, 11, 0.6
 	local back = HQ_BACK - d -- -198
 	local shell = { Color = Color3.fromRGB(210, 214, 218), Material = Enum.Material.Metal, Name = "BayWall" }
-	box(ctx, m, Vector3.new(w, 0.3, d), x, 0.15, HQ_BACK - d / 2, { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "BayFloor" })
+	-- floor inset 0.1 from the walls' outer faces so its edges don't share their plane
+	box(ctx, m, Vector3.new(w - 0.2, 0.3, d - 0.2), x, 0.15, HQ_BACK - d / 2 + 0.1, { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "BayFloor" })
 	box(ctx, m, Vector3.new(w, h, t), x, h / 2, back + t / 2, shell)
 	for _, sx in { -1, 1 } do
 		box(ctx, m, Vector3.new(t, h, d - t), x + sx * (w / 2 - t / 2), h / 2, HQ_BACK - (d - t) / 2, shell)
@@ -447,7 +449,8 @@ local function lobby(ctx: Ctx, m: Model)
 	box(ctx, m, Vector3.new(37.2, 0.4, 11.2), 0, 10.5, zc, { Color = ctx.colors.accent, Material = Enum.Material.Neon, Name = "LobbyGlow" })
 	box(ctx, m, Vector3.new(37, 0.8, 11), 0, 11, zc, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "LobbyRoof" })
 	for _, sx in { -1, 1 } do
-		box(ctx, m, Vector3.new(0.5, 10, 0.5), sx * 17.75, 5.6, z0 + 0.25, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "LobbyMullion" })
+		-- 0.1 proud of the glass front and side faces
+		box(ctx, m, Vector3.new(0.6, 10, 0.6), sx * 17.8, 5.6, z0 + 0.2, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "LobbyMullion" })
 	end
 	local sign = box(ctx, m, Vector3.new(20, 2.2, 0.3), 0, 12.5, z0 + 0.6, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "LobbySign" })
 	label(sign, Enum.NormalId.Front, string.upper(ctx.team.name) .. " RACING", ctx.colors.primary)
@@ -507,7 +510,8 @@ end
 
 local function windTunnel(ctx: Ctx, m: Model)
 	local x0, z = 160, -200
-	box(ctx, m, Vector3.new(74, 3, 22), x0, 1.5, z, { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "TunnelBase" })
+	-- the base stops 0.2 inside the fan housing so its end face doesn't share the housing's cap
+	box(ctx, m, Vector3.new(73.8, 3, 22), x0 - 0.1, 1.5, z, { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "TunnelBase" })
 	Geometry.cylinder(m, 58, 15, ctx.CF(x0, 10, z), { Color = Color3.fromRGB(210, 214, 220), Material = Enum.Material.Metal, Name = "Tube" })
 	for k = -2, 2 do
 		Geometry.cylinder(m, 1.2, 15.8, ctx.CF(x0 + k * 12, 10, z), { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, Name = "Band" })
@@ -620,7 +624,7 @@ local function helipad(ctx: Ctx, m: Model)
 	local asphalt = Color3.fromRGB(60, 62, 66)
 	disc(ctx, m, 0.6, 28, x, padTop - 0.3, z, { Color = asphalt, Material = Enum.Material.Concrete, Name = "Helipad" })
 	disc(ctx, m, 0.2, 22, x, padTop + 0.1, z, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "Ring" })
-	disc(ctx, m, 0.3, 20, x, padTop + 0.15, z, { Color = asphalt, Material = Enum.Material.Concrete, Name = "RingInner" })
+	disc(ctx, m, 0.26, 20, x, padTop + 0.17, z, { Color = asphalt, Material = Enum.Material.Concrete, Name = "RingInner" })
 	local mark = { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "H" }
 	for _, dx in { -3, 3 } do
 		box(ctx, m, Vector3.new(1.4, 0.2, 9), x + dx, padTop + 0.4, z, mark)

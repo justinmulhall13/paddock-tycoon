@@ -631,7 +631,9 @@ local function fence(parent: Instance, p1: Vector3, p2: Vector3, baseY: number, 
 	if len < 0.5 then
 		return
 	end
-	longBox(parent, p1, p2, Vector3.zero, 0, (baseY + railY) / 2, 0.1, railY - baseY, 0, {
+	-- the mesh starts 0.05 above the posts' feet and stops 0.06 short of each end, so no face of
+	-- the see-through mesh lies in a post or rail face (0.06 clears the scan tolerance)
+	longBox(parent, p1, p2, Vector3.zero, 0, (baseY + 0.05 + railY) / 2, 0.1, railY - baseY - 0.05, -0.06, {
 		Color = Palette.SteelDark,
 		Material = Enum.Material.Metal,
 		Transparency = 0.8,
@@ -999,8 +1001,10 @@ local function pitLane(parent: Model, colliders: Model)
 	-- team pit boxes in the working lane, in front of each garage
 	for k, team in Teams.List do
 		local cx = LANE.garageX0 + (k - 0.5) * LANE.garageBay
-		local w0, w1 = divZ + 0.5, z + 10.0 -- between the divider and the edge line
-		P(parent, Vector3.new(40, 0.1, w1 - w0 - 0.2), CFrame.new(cx, LANE_Y + 0.05, (w0 + w1) / 2), {
+		-- between the divider and the edge line; the edge line wanders ~0.3 off the lane axis, so
+		-- the box stops 0.6 short of it and sits 0.02 lower than the painted lines
+		local w0, w1 = divZ + 0.5, z + 9.4
+		P(parent, Vector3.new(40, 0.08, w1 - w0 - 0.2), CFrame.new(cx, LANE_Y + 0.04, (w0 + w1) / 2), {
 			Color = Color3.fromHex(team.primary),
 			Material = SMOOTH,
 			CanQuery = false,

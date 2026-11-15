@@ -35,6 +35,11 @@ In Studio:
   forward.
 - `ServerStorage.DevHook` (Studio only) runs test commands from the command bar or the Studio
   MCP: `grant`, `pass`, `cash`, `spawn`, `grid <vehicle> <slot | "pit">`, `state`.
+- Studio autopilot: set the local player's attribute `DevAutopilot = true` (optionally
+  `DevAutopilotPace`, default 0.85 of the ideal speed) while in a car on the circuit, and the
+  real driving physics follows the pit lane and the circuit by itself. It writes
+  `DevAutopilotLap`, `DevAutopilotLaps` and `DevAutopilotOff` (worst distance from the
+  centreline) back to the player, so tests can drive whole laps without a keyboard.
 
 Vehicles are built in code by `src/shared/Vehicle/BodyKit.luau` and published to
 `ReplicatedStorage.Assets.Vehicles` when the server starts; there are no mesh assets to import.
@@ -48,6 +53,9 @@ luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, g
 selene src                       # lint (selene.toml, roblox std)
 ```
 
-In Studio, `tools/dev/zscan2.luau` scans a model (`_G.zsRoot`) for z-fighting faces.
+In Studio, `tools/dev/zscan2.luau` scans a model (`_G.zsRoot`) for z-fighting faces. It skips
+faces buried inside another opaque block (`_G.zsHidden = true` lists them too) and reports the
+buried count; `tools/dev/preview_world.luau` and `preview_owned.luau` build the world and a plot
+at any stage in Edit mode to scan.
 
 Re-run the sim after changing Tracks, Vehicles, Catalog, Economy or Races.

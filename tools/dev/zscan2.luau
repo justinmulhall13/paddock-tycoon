@@ -7,6 +7,7 @@
 -- Returns "<n> pairs" plus one line per pair kind with the overlap area and a sample position.
 local root = _G.zsRoot or workspace:FindFirstChild("_BodyReview")
 local MIN_AREA = 0.003
+local CAP = _G.zsCap or 4000 -- skip planes with more faces than this (pairs are AABB-prefiltered)
 
 local function key(n: Vector3, d: number): string
 	local function r(x: number, k: number): number
@@ -138,11 +139,73 @@ for _, d in root:GetDescendants() do
 	end
 end
 
+-- Occlusion: a pair only counts where a point just in front of the shared face is not inside
+-- some other opaque block (a face buried in the ground or a wall can't be seen). _G.zsHidden =
+-- true reports buried pairs too. Blocks are bucketed in a coarse grid by their bounding sphere.
+local CELL = 16
+local grid: { [Vector3]: { BasePart } } = {}
+for _, d in root:GetDescendants() do
+	if d:IsA("Part") and d.Shape == Enum.PartType.Block and d.Transparency < 0.3 then
+		local r = d.Size.Magnitude / 2
+		local lo = (d.Position - Vector3.one * r) / CELL
+		local hi = (d.Position + Vector3.one * r) / CELL
+		for x = math.floor(lo.X), math.floor(hi.X) do
+			for y = math.floor(lo.Y), math.floor(hi.Y) do
+				for z = math.floor(lo.Z), math.floor(hi.Z) do
+					local k = Vector3.new(x, y, z)
+					local c = grid[k]
+					if not c then
+						c = {}
+						grid[k] = c
+					end
+					table.insert(c, d)
+				end
+			end
+		end
+	end
+end
+local function buried(p: Vector3, a: BasePart, b: BasePart): boolean
+	local c = grid[Vector3.new(math.floor(p.X / CELL), math.floor(p.Y / CELL), math.floor(p.Z / CELL))]
+	if not c then
+		return false
+	end
+	for _, q in c do
+		if q ~= a and q ~= b then
+			local l = q.CFrame:PointToObjectSpace(p)
+			local h = q.Size / 2
+			if math.abs(l.X) < h.X and math.abs(l.Y) < h.Y and math.abs(l.Z) < h.Z then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 local agg, sample, details = {}, {}, {}
+local skipped = 0
+local hiddenPairs = 0
+-- world-space AABB per face, so the pair loop can skip faces that cannot overlap
+local function bounds(f: Face): (Vector3, Vector3)
+	local lo, hi = f.pts[1], f.pts[1]
+	for _, p in f.pts do
+		lo, hi = lo:Min(p), hi:Max(p)
+	end
+	return lo - Vector3.one * 0.01, hi + Vector3.one * 0.01
+end
 for _, b in faces do
-	if #b > 1 and #b < 400 then
+	if #b > CAP then
+		skipped += 1
+	elseif #b > 1 then
+		local lo, hi = {}, {}
+		for i, f in b do
+			lo[i], hi[i] = bounds(f)
+		end
 		for i = 1, #b do
 			for j = i + 1, #b do
+				local la, ha, lb, hb = lo[i], hi[i], lo[j], hi[j]
+				if la.X > hb.X or lb.X > ha.X or la.Y > hb.Y or lb.Y > ha.Y or la.Z > hb.Z or lb.Z > ha.Z then
+					continue
+				end
 				local A, B = b[i], b[j]
 				-- identical colour and material can't flicker: only report faces that look different
 				local same = A.part.Color == B.part.Color and A.part.Material == B.part.Material and A.part.Transparency == B.part.Transparency and A.part.Reflectance == B.part.Reflectance
@@ -159,6 +222,30 @@ for _, b in faces do
 					end
 					local inter = clip(proj(A.pts), proj(B.pts))
 					local a = if #inter >= 3 then area(inter) else 0
+					if a > MIN_AREA and not _G.zsHidden then
+						-- sample the centroid and points 70% of the way to each corner, 0.03 in front of the face
+						local cx, cy = 0, 0
+						for _, q in inter do
+							cx += q.X
+							cy += q.Y
+						end
+						local cen = Vector2.new(cx / #inter, cy / #inter)
+						local dOff = n:Dot(A.pts[1])
+						local function at(q: Vector2): Vector3
+							return u * q.X + v * q.Y + n * (dOff + 0.03)
+						end
+						local seen = not buried(at(cen), A.part, B.part)
+						for _, q in inter do
+							if seen then
+								break
+							end
+							seen = not buried(at(cen:Lerp(q, 0.7)), A.part, B.part)
+						end
+						if not seen then
+							hiddenPairs += 1
+							a = 0
+						end
+					end
 					if a > MIN_AREA then
 						local function label(p: BasePart): string
 							local m = p:FindFirstAncestorOfClass("Model")
@@ -195,4 +282,4 @@ end
 table.sort(out, function(x, y)
 	return tonumber(x:match("^[%d%.]+")) > tonumber(y:match("^[%d%.]+"))
 end)
-return #out .. " pairs\n" .. table.concat(out, "\n", 1, math.min(#out, 60)) .. (if #details > 0 then "\n--\n" .. table.concat(details, "\n") else "")
+return #out .. " pairs" .. (if hiddenPairs > 0 then (" (+%d buried face pairs)"):format(hiddenPairs) else "") .. (if skipped > 0 then (" (%d planes over %d faces skipped)"):format(skipped, CAP) else "") .. "\n" .. table.concat(out, "\n", 1, math.min(#out, 60)) .. (if #details > 0 then "\n--\n" .. table.concat(details, "\n") else "")

@@ -58,7 +58,7 @@ local function vault(ctx: Ctx, m: Model)
 		CanCollide = false,
 		Name = "VaultPadGlow",
 	})
-	Geometry.cylinder(m, 0.3, 5, padCF + Vector3.new(0, 0.15, 0), { Color = INK, Material = Enum.Material.SmoothPlastic, CanCollide = false, Name = "VaultPadInner" })
+	Geometry.cylinder(m, 0.26, 5, padCF + Vector3.new(0, 0.17, 0), { Color = INK, Material = Enum.Material.SmoothPlastic, CanCollide = false, Name = "VaultPadInner" })
 	local _ = ring
 	CollectionService:AddTag(pad, "VaultPad")
 	local _ = body

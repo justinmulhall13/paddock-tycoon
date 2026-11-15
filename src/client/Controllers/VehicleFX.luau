@@ -46,10 +46,14 @@ local TEX_SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 local TEX_SPARK = "rbxasset://textures/particles/sparkles_main.dds"
 local TEX_FIRE = "rbxasset://textures/particles/fire_main.dds"
 local WIND_ID = "rbxasset://sounds/action_falling.mp3" -- built-in soft wind loop
--- Optional extra ids, used when Config/Sounds defines them (TyreSqueal is set; Backfire and Wind are not).
+-- built-in explosion sample, played fast and cut short (POP_LEN) it reads as an exhaust crack
+local POP_FALLBACK = "rbxasset://sounds/impact_explosion_03.mp3"
+local POP_LEN = 0.14
+local POP_VOLUME = 0.3
+-- Optional ids from Config/Sounds (TyreSqueal is set; Backfire falls back to POP_FALLBACK, Wind to WIND_ID).
 local OPTIONAL = Sounds :: any
 local SQUEAL_ID: string? = if type(OPTIONAL.TyreSqueal) == "string" then OPTIONAL.TyreSqueal else nil
-local POP_ID: string? = if type(OPTIONAL.Backfire) == "string" then OPTIONAL.Backfire else nil
+local POP_ID: string = if type(OPTIONAL.Backfire) == "string" then OPTIONAL.Backfire else POP_FALLBACK
 local WIND_SOUND: string = if type(OPTIONAL.Wind) == "string" then OPTIONAL.Wind else WIND_ID
 
 -- surface classes for marks and smoke
@@ -102,6 +106,7 @@ type FlashRig = {
 	light: PointLight?,
 	sound: Sound?,
 	timer: number,
+	soundTimer: number, -- seconds left before the pop sound is faded out and stopped
 }
 
 type Thruster = {
@@ -366,11 +371,11 @@ local function flashRig(kind: "Spark" | "Pop"): FlashRig
 		l.Enabled = false
 		l.Parent = anchor
 		light = l
-		if POP_ID then
+		do
 			local s = Instance.new("Sound")
 			s.Name = "Pop"
 			s.SoundId = POP_ID
-			s.Volume = 0.35
+			s.Volume = POP_VOLUME
 			s.RollOffMode = Enum.RollOffMode.InverseTapered
 			s.RollOffMinDistance = 8
 			s.RollOffMaxDistance = 140
@@ -379,7 +384,7 @@ local function flashRig(kind: "Spark" | "Pop"): FlashRig
 		end
 	end
 	e.Parent = anchor
-	return { anchor = anchor, emitter = e, light = light, sound = sound, timer = 0 }
+	return { anchor = anchor, emitter = e, light = light, sound = sound, timer = 0, soundTimer = 0 }
 end
 
 local function buildFlashRigs()
@@ -702,8 +707,11 @@ local function popAt(car: Car)
 	rig.timer = 0.06
 	local s = rig.sound
 	if s then
-		s.PlaybackSpeed = 0.9 + math.random() * 0.25
+		s.PlaybackSpeed = 1.9 + math.random() * 0.5
+		s.Volume = POP_VOLUME
+		s.TimePosition = 0
 		s:Play()
+		rig.soundTimer = POP_LEN
 	end
 end
 
@@ -1128,6 +1136,15 @@ local function step(dt: number)
 				if l then
 					l.Enabled = false
 				end
+			end
+		end
+		local s = rig.sound
+		if s and rig.soundTimer > 0 then
+			rig.soundTimer -= dt
+			-- hold the crack, then fade it fast so the long sample tail never plays
+			s.Volume = POP_VOLUME * math.clamp(rig.soundTimer / (POP_LEN * 0.5), 0, 1)
+			if rig.soundTimer <= 0 then
+				s:Stop()
 			end
 		end
 	end

@@ -91,12 +91,16 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   (TC + ABS) or Pro (none). Gearbox Auto or Manual.
 - **Bikes** have two wheels on the centreline with a roll stabiliser and a visual lean; the
   "engine" is the rider at constant power and the HUD shows cadence.
+- **Upshift backfires** on GP cars: a flash, flame particles and a short exhaust crack (the
+  built-in explosion sample sped up ~2x and faded out after 0.14 s).
 - **Server guard** at 4 Hz: plot cars stay on their plot, circuit cars stay on the circuit, and
   repeated over-speed resets the car. A reset holds the car anchored while the server owns it,
   then hands it back to the driver.
 - **Streaming.** The place uses StreamingEnabled. A car is `PersistentPerPlayer` for its driver,
   and a spawn far from the character (the race grid, the pit exit) streams the area in first, so
-  the driver never lands on track that hasn't loaded.
+  the driver never lands on track that hasn't loaded. A spawn that pulls the driver out of
+  another car (practice from the driver's seat, the race grid from a plot car) keeps asking the
+  seat for 1.5 s, because a humanoid still leaving its old seat ignores the first Sit.
 
 ## HUD
 - **Tachometer** in the bottom-right corner while driving: a 270° dial with a red zone, a large
@@ -192,4 +196,6 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 - **Every model and build is screenshot-reviewed from all angles** (front, rear, both sides,
   top, low three-quarters, underside where visible) for z-fighting, gaps, floating parts and
   texture stretching before it ships. `tools/dev/zscan2.luau` finds coplanar faces that differ in
-  look (exact for blocks, wedges and cylinder caps); the shipped vehicles have no visible pairs.
+  look (exact for blocks, wedges and cylinder caps) and drops faces buried inside other blocks.
+  The shipped vehicles, the world (hub, promenades, circuit) and a plot at every track stage up
+  to a maxed Season 4 plot have no visible pairs beyond sub-0.01 stud² slivers at strip joints.
