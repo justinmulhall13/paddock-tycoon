@@ -37,7 +37,8 @@ In Studio:
   MCP: `grant`, `pass`, `cash`, `spawn`, `grid <vehicle> <slot | "pit">`, `state`.
 - Studio autopilot: set the local player's attribute `DevAutopilot = true` (optionally
   `DevAutopilotPace`, default 0.85 of the ideal speed) while in a car on the circuit, and the
-  real driving physics follows the pit lane and the circuit by itself. It writes
+  real driving physics follows the pit lane and the circuit by itself (steering rate-limited
+  like a pad, lifting and steering into a slide over ~7° body slip). It writes
   `DevAutopilotLap`, `DevAutopilotLaps` and `DevAutopilotOff` (worst distance from the
   centreline) back to the player, so tests can drive whole laps without a keyboard.
 

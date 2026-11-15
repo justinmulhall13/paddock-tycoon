@@ -89,6 +89,11 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   sensitivity and a friction circle; engine torque curve, gearbox and RPM; aero drag and
   downforce; weight transfer that emerges from the suspension; surface grip (kerbs 0.9, grass
   0.55, gravel 0.45 with extra drag).
+- **Wheel contact.** Spherecast ignores parts it starts inside, so each wheel also casts a ray
+  (cast length + radius) and takes whichever hit is nearer; without it a wheel whose sphere
+  starts inside the road falls through to the ground below. Every 0.5 s a car that is upright
+  and nearly still (< 3 studs/s) checks its chassis height over the road and lifts itself back
+  to ride height if it sits more than 0.25 studs low (a spawn whose wheels landed underground).
 - **Specs** are real-world-plausible (an F1-class car is ~800 kg, ~1000 hp, 8 gears, 4–5 g in
   fast corners; karts ~1.5–2 g; bikes ~0.8 g), tuned so every car's top speed matches the ladder.
 - **Assists.** Full (traction control, ABS, stability, steering help, auto gearbox), Standard

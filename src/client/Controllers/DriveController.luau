@@ -39,6 +39,9 @@ local player = Players.LocalPlayer
 local RESET_COOLDOWN = 3
 local RESET_HEIGHT = 2
 local FLIP_RECOVER_AFTER = 2.5 -- seconds upside down and stopped before an automatic reset
+local SETTLE_PERIOD = 0.5 -- seconds between belly checks while (nearly) stopped
+local SETTLE_SPEED = 3 -- studs/s: only a stopped car can be sitting on its belly
+local SETTLE_SLACK = 0.25 -- studs below the rest height before the car counts as sunk
 -- pit-lane speed limiter between the PIT LIMIT and END LIMIT lines (80 km/h; km/h = studs/s x 1.6)
 local PIT_LIMIT = 80 / 1.6
 local PIT = Circuit.Pit
@@ -143,22 +146,22 @@ end
 
 local function cast(origin: Vector3, direction: Vector3, radius: number): VehiclePhysics.Hit?
 	local res = workspace:Spherecast(origin, radius, direction, castParams)
-	local distance: number
-	if res then
-		distance = res.Distance
-	else
-		-- Spherecast misses anything the sphere starts inside: fall back to a ray through the
-		-- sphere's lowest point and report the equivalent sphere-centre travel (ray distance - r,
-		-- which may be negative when the wheel is buried; VehiclePhysics expects that).
-		local len = direction.Magnitude
-		if len < 1e-4 then
-			return nil
+	local distance = if res then res.Distance else math.huge
+	-- Spherecast ignores anything the sphere starts inside. A buried wheel (a low car settles on
+	-- its belly before the driver's sim starts) would then "see" the ground under the road, read
+	-- the suspension as drooped and never lift the car. A ray down the sphere's axis finds that
+	-- road; report the equivalent sphere-centre travel (ray distance - r, negative when buried,
+	-- which VehiclePhysics expects) whenever it is nearer than the sphere's hit.
+	local len = direction.Magnitude
+	if len >= 1e-4 then
+		local ray = workspace:Raycast(origin, direction * ((len + radius) / len), castParams)
+		if ray and ray.Distance - radius < distance - 1e-3 then
+			res = ray
+			distance = ray.Distance - radius
 		end
-		res = workspace:Raycast(origin, direction * ((len + radius) / len), castParams)
-		if not res then
-			return nil
-		end
-		distance = res.Distance - radius
+	end
+	if not res then
+		return nil
 	end
 	local r = res :: RaycastResult
 	local inst = r.Instance
@@ -341,6 +344,33 @@ local function getTelemetry(): VehiclePhysics.Telemetry?
 	return if s then s.sim.telemetry else nil
 end
 
+-- The chassis is the car's only collider (the wheels are casts), so between the server
+-- unanchoring a new car and this client's sim taking over, a car falls onto its belly. Karts and
+-- bikes sit so high on their wheels (bikes 3.5 studs) that their wheel casts then start under
+-- the road and never find it, and the car is stuck. A stopped car whose chassis is below its rest
+-- height (cogHeight over the road beneath it) is lifted back to it.
+local settleAge = 0
+local function settle(s: Session)
+	local chassis = s.chassis
+	local cf = chassis.CFrame
+	if cf.UpVector.Y < 0.5 then
+		return -- on its side: the flip recovery handles it
+	end
+	local rest = math.max(0.3, s.spec.cogHeight / VehicleSpecs.METERS_PER_STUD)
+	local hit = workspace:Raycast(cf.Position, Vector3.new(0, -(rest + 2), 0), castParams)
+	if not hit then
+		return
+	end
+	local h = cf.Position.Y - hit.Position.Y
+	if h < rest - SETTLE_SLACK then
+		s.model:PivotTo(s.model:GetPivot() + Vector3.new(0, rest - h, 0))
+		local v = chassis.AssemblyLinearVelocity
+		chassis.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z)
+		s.lastPos = chassis.Position
+		s.sim:reset()
+	end
+end
+
 local function onStep(dt: number)
 	local s = current
 	if not s then
@@ -372,10 +402,17 @@ local function onStep(dt: number)
 	body.worldGravity = workspace.Gravity
 
 	local speed = body.velocity:Dot(cf.LookVector)
+	settleAge += dt
+	if settleAge >= SETTLE_PERIOD then
+		settleAge = 0
+		if not s.flying and body.velocity.Magnitude < SETTLE_SPEED then
+			settle(s)
+		end
+	end
 	local input = DriveInput.read(dt, speed, assistLevel, s.flying)
 	input.hold = s.hold
 	if DevAutopilot.active() and not s.flying then
-		DevAutopilot.drive(input, cf, speed, s.vehicle.id)
+		DevAutopilot.drive(input, cf, speed, s.vehicle.id, body.velocity)
 	end
 
 	-- pit limiter: the lane between the limit lines is straight along x at PIT.laneZ
@@ -660,6 +697,7 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 
 	current = s
 	flippedFor = 0
+	settleAge = SETTLE_PERIOD -- check the rest height on the first step
 	resetHint = nil
 	DriveInput.enable(handlers, {
 		vmax = vehicle.vmax,

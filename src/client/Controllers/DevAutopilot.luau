@@ -27,8 +27,14 @@ local player = Players.LocalPlayer
 local STEER_GAIN = 2.2 -- steer input per radian of heading error to the pursuit point
 local LOOK_MIN, LOOK_MAX, LOOK_TIME = 14, 70, 0.55 -- pursuit distance: speed * LOOK_TIME, clamped
 local BRAKE_LOOK = 0.35 -- seconds of speed-profile anticipation for braking
+local STEER_RATE = 4 -- steer input change per second (a quick pad thumb, not an instant flick)
+local SLIP_LIFT = 0.12 -- rad of body slip at which it lifts off the throttle to catch a slide
 
 local hint: number? = nil
+local lastPos: Vector3? = nil
+local lastClock = 0
+local steerOut = 0
+local laneMode = false
 local lastDist: number? = nil
 local lapStart: number? = nil
 local laps = 0
@@ -40,19 +46,37 @@ function DevAutopilot.active(): boolean
 	if on ~= wasOn then
 		wasOn = on
 		hint, lastDist, lapStart, laps, worstOff = nil, nil, nil, 0, 0
+		lastPos, steerOut, laneMode = nil, 0, false
 	end
 	return on
 end
 
 -- Overwrites throttle / brake / steer in `input` for this frame.
-function DevAutopilot.drive(input: VehiclePhysics.Input, cf: CFrame, speed: number, vehicleId: string)
+function DevAutopilot.drive(input: VehiclePhysics.Input, cf: CFrame, speed: number, vehicleId: string, velocity: Vector3)
 	local pos = cf.Position
+	local now = os.clock()
+	local dt = math.clamp(now - lastClock, 1 / 240, 0.1)
+	lastClock = now
+	-- a respawn or reset moves the car: the old frame hint would aim the pursuit behind it
+	if lastPos and (pos - lastPos).Magnitude > 30 then
+		hint, lastDist, lapStart, laneMode, steerOut = nil, nil, nil, false, 0
+	end
+	lastPos = pos
+	-- body slip angle (positive: the car is sliding to its right)
+	local vLocal = cf:VectorToObjectSpace(velocity)
+	local slip = if speed > 5 then math.atan2(vLocal.X, -vLocal.Z) else 0
 	if not CircuitPath.contains(pos, 8) then
 		return
 	end
+
+	local steer, want
+	local lane = CircuitPath.pitLane()
 	if CircuitPath.onPitLane(pos) then
-		-- pit lane: follow its centreline to the exit at a steady 70 km/h (under the limiter)
-		local lane = CircuitPath.pitLane()
+		laneMode = true
+	end
+	if laneMode then
+		-- pit lane: follow its centreline right to its end (it merges inside the track edge, so the
+		-- circuit pursuit only takes over there) at a steady 70 km/h, under the limiter
 		local best, bi = math.huge, 1
 		for j, f in lane do
 			local d = (f.position - pos).Magnitude
@@ -60,52 +84,63 @@ function DevAutopilot.drive(input: VehiclePhysics.Input, cf: CFrame, speed: numb
 				best, bi = d, j
 			end
 		end
-		local ahead = lane[math.min(#lane, bi + math.max(3, math.floor(math.abs(speed) * LOOK_TIME / 4)))]
-		local rel = cf:PointToObjectSpace(ahead.position)
-		input.steer = math.clamp(math.atan2(rel.X, -rel.Z) * STEER_GAIN, -1, 1)
-		local err = 70 / 1.6 - speed
-		input.throttle = math.clamp(err / 4, 0, 1)
-		input.brake = math.clamp(-err / 6, 0, 1)
-		input.handbrake = false
-		return
-	end
-	local path = CircuitPath.get()
-	local i, off = TrackPath.nearest(path, pos, hint)
-	hint = i
-	local dist = (i - 1) * path.spacing
-	local okP, profile = pcall(SpeedProfile.build, path, vehicleId, 1)
-	if not okP then
-		return
-	end
-	local pace = player:GetAttribute("DevAutopilotPace")
-	local k = if type(pace) == "number" then math.clamp(pace, 0.3, 1.05) else 0.85
-
-	-- lap bookkeeping: distance wraps from ~length back to ~0 at the line
-	local now = os.clock()
-	worstOff = math.max(worstOff, off)
-	if lastDist and lastDist > path.length * 0.8 and dist < path.length * 0.2 then
-		if lapStart then
-			laps += 1
-			player:SetAttribute("DevAutopilotLap", now - lapStart)
-			player:SetAttribute("DevAutopilotLaps", laps)
-			player:SetAttribute("DevAutopilotOff", worstOff)
+		if bi >= #lane - 1 or best > 12 then
+			laneMode = false
+			hint = nil -- rejoin the circuit with a fresh nearest-frame search
+		else
+			local ahead = lane[math.min(#lane, bi + math.max(3, math.floor(math.abs(speed) * LOOK_TIME / 4)))]
+			local rel = cf:PointToObjectSpace(ahead.position)
+			steer = math.atan2(rel.X, -rel.Z) * STEER_GAIN
+			want = 70 / 1.6
 		end
-		lapStart = now
-		worstOff = 0
 	end
-	lastDist = dist
+	if not laneMode then
+		local path = CircuitPath.get()
+		local i, off = TrackPath.nearest(path, pos, hint)
+		hint = i
+		local dist = (i - 1) * path.spacing
+		local okP, profile = pcall(SpeedProfile.build, path, vehicleId, 1)
+		if not okP then
+			return
+		end
+		local pace = player:GetAttribute("DevAutopilotPace")
+		local k = if type(pace) == "number" then math.clamp(pace, 0.3, 1.05) else 0.85
 
-	-- steering: head for a point on the centreline ahead
-	local look = math.clamp(math.abs(speed) * LOOK_TIME, LOOK_MIN, LOOK_MAX)
-	local target = TrackPath.sample(path, dist + look).Position
-	local rel = cf:PointToObjectSpace(target)
-	local heading = math.atan2(rel.X, -rel.Z)
-	input.steer = math.clamp(heading * STEER_GAIN, -1, 1)
+		-- lap bookkeeping: distance wraps from ~length back to ~0 at the line
+		worstOff = math.max(worstOff, off)
+		if lastDist and lastDist > path.length * 0.8 and dist < path.length * 0.2 then
+			if lapStart then
+				laps += 1
+				player:SetAttribute("DevAutopilotLap", now - lapStart)
+				player:SetAttribute("DevAutopilotLaps", laps)
+				player:SetAttribute("DevAutopilotOff", worstOff)
+			end
+			lapStart = now
+			worstOff = 0
+		end
+		lastDist = dist
 
-	-- pedals: chase the (anticipated) profile speed
-	local want = k * math.min(SpeedProfile.speedAt(profile, dist), SpeedProfile.speedAt(profile, dist + math.abs(speed) * BRAKE_LOOK))
+		-- steering: head for a point on the centreline ahead
+		local look = math.clamp(math.abs(speed) * LOOK_TIME, LOOK_MIN, LOOK_MAX)
+		local target = TrackPath.sample(path, dist + look).Position
+		local rel = cf:PointToObjectSpace(target)
+		steer = math.atan2(rel.X, -rel.Z) * STEER_GAIN
+		-- pedals: chase the (anticipated) profile speed
+		want = k * math.min(SpeedProfile.speedAt(profile, dist), SpeedProfile.speedAt(profile, dist + math.abs(speed) * BRAKE_LOOK))
+	end
+
+	-- a slide: steer into it and lift, the way a driver catches the rear
+	local sliding = math.abs(slip) > SLIP_LIFT and speed > 8
+	if sliding then
+		steer += slip * STEER_GAIN
+	end
+	steer = math.clamp(steer, -1, 1)
+	local step = STEER_RATE * dt
+	steerOut += math.clamp(steer - steerOut, -step, step)
+	input.steer = steerOut
+
 	local err = want - speed
-	input.throttle = math.clamp(err / 4, 0, 1)
+	input.throttle = if sliding then 0 else math.clamp(err / 4, 0, 1)
 	input.brake = math.clamp(-err / 6, 0, 1)
 	input.handbrake = false
 end
