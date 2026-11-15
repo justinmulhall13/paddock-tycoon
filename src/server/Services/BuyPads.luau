@@ -43,6 +43,7 @@ local PAD_D = 8 -- dark rim disc
 local GLOW_D = 6.6 -- neon disc inside it
 local BASE_H = 0.4 -- rim top sits at y = 0.4
 local GLOW_PROUD = 0.1 -- neon top 0.1 above the rim (no coplanar faces)
+local MAX_BUY_HEIGHT = 14 -- root height (above the slab) up to which a player can buy; a jump peaks near 11
 local REACH = 3.4 -- root within this many studs (flat) of the pad centre counts as on it
 local POLL = 0.12
 local FAIL_NOTIFY_GAP = 1.5
@@ -212,65 +213,69 @@ local function recolour(plot: Plots.Plot)
 	end
 end
 
--- Flat distance check against every pad; returns the item id of the pad the root is over.
-local function padUnder(plot: Plots.Plot, st: State, player: Player): string?
+-- Which pad the owner's root is over (flat distance only), and whether they can buy right now.
+-- "Over" ignores height so a hop on a pad never reads as stepping off it; buying needs a living,
+-- unseated character within jumping height of the slab (not a car, a flyer or a corpse).
+local function padUnder(plot: Plots.Plot, st: State, player: Player): (string?, boolean)
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not root or not hum or hum.Health <= 0 or hum.SeatPart ~= nil then
-		return nil
+	if not root or not hum then
+		return nil, false
 	end
 	local l = Plots.toLocal(plot, root.Position)
-	if l.Y < 0 or l.Y > 8 then
-		return nil
-	end
+	local over: string? = nil
 	for id, p in st.pads do
 		local c = SLOTS[p.slot]
 		local dx, dz = l.X - c.X, l.Z - c.Z
 		if dx * dx + dz * dz <= REACH * REACH then
-			return id
+			over = id
+			break
 		end
 	end
-	return nil
+	local eligible = hum.Health > 0 and hum.SeatPart == nil and l.Y > -2 and l.Y < MAX_BUY_HEIGHT
+	return over, eligible
 end
 
--- Bring the pads in line with what the owner can buy next.
+-- Bring the pads in line with what the owner can buy next. A pad stays (in its slot) until its item
+-- is bought or stops being buyable; free slots take the cheapest buyable items without a pad.
 local function refresh(plot: Plots.Plot)
 	local st = stateOf(plot)
 	local owner = plot.owner
 	local s = owner and PlayerData.get(owner)
-	local want: { Catalog.Item } = {}
-	if s then
-		local list = Progress.nextItems(s.data.owned, s.data.rebirths)
-		for i = 1, math.min(#list, MAX_PADS) do
-			want[i] = list[i]
-		end
-	end
-	local keep: { [string]: boolean } = {}
-	for _, it in want do
-		keep[it.id] = true
+	local list: { Catalog.Item } = if s then Progress.nextItems(s.data.owned, s.data.rebirths) else {}
+	local buyable: { [string]: boolean } = {}
+	for _, it in list do
+		buyable[it.id] = true
 	end
 	local used: { [number]: boolean } = {}
+	local count = 0
 	for id, p in st.pads do
-		if keep[id] then
+		if buyable[id] then
 			used[p.slot] = true
+			count += 1
 		else
 			p.model:Destroy()
 			st.pads[id] = nil
 		end
 	end
-	for _, it in want do
+	for _, it in list do
+		if count >= MAX_PADS then
+			break
+		end
 		if not st.pads[it.id] then
 			local slot = 1
 			while used[slot] do
 				slot += 1
 			end
 			used[slot] = true
+			count += 1
 			st.pads[it.id] = makePad(plot, st, it, slot)
 		end
 	end
-	-- a pad that just appeared under the owner must not buy until they step off and back on
-	st.standing = if owner then padUnder(plot, st, owner) else nil
+	-- a pad that just appeared under the owner (standing, mid-hop or seated) must not buy until
+	-- they step off it and back on
+	st.standing = if owner then (padUnder(plot, st, owner)) else nil
 	recolour(plot)
 end
 
@@ -314,10 +319,12 @@ local function poll()
 		local st = states[plot.index]
 		local owner = plot.owner
 		if st and owner and next(st.pads) ~= nil then
-			local over = padUnder(plot, st, owner)
+			local over, eligible = padUnder(plot, st, owner)
 			if over ~= st.standing then
+				-- moving onto a pad while unable to buy (driving, dead) still counts as being on it,
+				-- so getting out of a car on a pad doesn't buy it
 				st.standing = over
-				if over then
+				if over and eligible then
 					task.spawn(tryBuy, plot, owner, over)
 				end
 			end
