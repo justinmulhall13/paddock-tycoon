@@ -24,6 +24,7 @@ local Catalog = require(Shared.Config.Catalog)
 local Teams = require(Shared.Config.Teams)
 local Shop = require(Shared.Config.Shop)
 local Economy = require(Shared.Config.Economy)
+local LapTimes = require(Shared.Config.LapTimes)
 local VehicleSpecs = require(Shared.Vehicle.VehicleSpecs)
 local Format = require(Shared.Util.Format)
 local TrackPath = require(Shared.Track.TrackPath)
@@ -864,7 +865,30 @@ end
 
 -- ─────────────────────────────── race flow ───────────────────────────────
 
+-- How close a player drives to the ideal lap: the ideal lap of the car their circuit best was
+-- set in over that best. Entrants with no best get the beginner default.
+local function driverSkill(player: Player): number
+	local s = PlayerData.get(player)
+	local race = s and s.data.race
+	if race and race.gpBest > 0 then
+		local ideal = LapTimes.GP[race.gpBestVehicle]
+		if type(ideal) == "number" then
+			return math.clamp(ideal / race.gpBest, Races.AI_SKILL[1], Races.AI_SKILL[2])
+		end
+	end
+	return Races.AI_SKILL_DEFAULT
+end
+
 local function pickEvent(): Races.Event
+	-- Studio play tests can force the event with the workspace attribute DevRaceEvent (an event key)
+	local forced = if RunService:IsStudio() then workspace:GetAttribute("DevRaceEvent") else nil
+	if type(forced) == "string" then
+		for _, e in Races.Events do
+			if e.key == forced then
+				return e
+			end
+		end
+	end
 	local total = 0
 	for _, e in Races.Events do
 		total += e.weight
@@ -1029,10 +1053,18 @@ local function buildGrid(id: number, event: Races.Event): Race?
 			end
 			return a.tie < b.tie
 		end)
+		-- the field centres on the median entrant's own pace (see Races.AI_SKILL_SPREAD)
+		local skills = {}
+		for _, e in list do
+			table.insert(skills, driverSkill(e.player))
+		end
+		table.sort(skills)
+		local mid = skills[math.ceil(#skills / 2)] or Races.AI_SKILL_DEFAULT
+		local lo = math.clamp(mid + Races.AI_SKILL_SPREAD[1], Races.AI_SKILL[1], Races.AI_SKILL[2])
+		local hi = math.clamp(mid + Races.AI_SKILL_SPREAD[2], lo, Races.AI_SKILL[2])
 		for k, a in ais do
 			local slot = #list + k
 			local car = newCar("ai" .. k, nil, a.name, a.team, a.vehicle, slot)
-			local lo, hi = Races.AI_SKILL[1], Races.AI_SKILL[2]
 			car.skill = math.floor(rng:NextNumber(lo, hi) / 0.005 + 0.5) * 0.005
 			car.d0 = lineDistance(CircuitPath.gridSlot(slot).Position)
 			car.t.distance = car.d0

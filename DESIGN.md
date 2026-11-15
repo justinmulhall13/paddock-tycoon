@@ -60,7 +60,11 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
 
 - **Grid.** Up to 12 cars. Each entrant brings their fastest owned ground vehicle (bikes count;
   on foot cannot enter). Grid order is reversed by top speed, so slow cars start at the front.
-  Fictional AI rivals fill small grids up to 8 cars.
+  Fictional AI rivals fill small grids up to 8 cars, on cars one rung either side of the
+  entrants'. Their pace adapts to the field: an entrant's skill is the ideal lap of the car
+  their circuit best was set in over that best (0.8 before they have one), and the AI spread
+  runs from 9% slower to 2% faster than the median entrant, inside 0.62-0.985 of the ideal
+  profile. A driver who matches their best lap fights for the win; a newcomer is not lapped.
 - **Start.** Cars are held on the grid (engines can rev), then five red lights come on one per
   second, hold for a random moment and go out. A jump start costs +5 s.
 - **Race.** Progress is tracked in order along the circuit; a cut voids that lap for timing but

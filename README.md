@@ -32,7 +32,7 @@ In Studio:
 - Set the workspace attribute `DevAllPasses = true` to own every game pass while testing.
   Pass and product ids in `src/shared/Config/Shop.luau` are 0 until they are created.
 - Set the workspace attribute `DevFirstRace` (seconds, over 92) to bring the first Grand Prix
-  forward.
+  forward, and `DevRaceEvent` (`Sprint`, `GrandPrix`, `Feature` or `Shootout`) to force the event.
 - `ServerStorage.DevHook` (Studio only) runs test commands from the command bar or the Studio
   MCP: `grant`, `pass`, `cash`, `spawn`, `grid <vehicle> <slot | "pit">`, `state`.
 - Studio autopilot: set the local player's attribute `DevAutopilot = true` (optionally

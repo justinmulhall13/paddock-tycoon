@@ -79,7 +79,14 @@ Races.JUMP_START_DISTANCE = 2.5 -- studs moved before lights out = jump start
 
 Races.MAX_GRID = 12
 Races.AI_FILL_TO = 8 -- AI rivals fill the grid up to this many cars when players are few
-Races.AI_SKILL = { 0.9, 0.985 } -- fraction of the ideal speed profile each AI rival drives at
+-- AI rivals are set around the entrants' own pace so a race stays close at every level. An
+-- entrant's skill is the ideal lap / their best lap on the circuit (LapTimes.GP of the car the
+-- best was set in), or AI_SKILL_DEFAULT before they have one. The field spreads over
+-- AI_SKILL_SPREAD around the median entrant and stays inside AI_SKILL. Skill is the fraction of
+-- the ideal speed profile an AI drives at (a human on a keyboard drives ~0.7-0.9 of it).
+Races.AI_SKILL = { 0.62, 0.985 } -- hard band for any AI rival
+Races.AI_SKILL_DEFAULT = 0.8 -- an entrant with no circuit best yet
+Races.AI_SKILL_SPREAD = { -0.09, 0.02 } -- AI field relative to the median entrant's skill
 
 Races.Events = {
 	{ key = "Sprint", name = "Sprint Race", laps = 2, weight = 4, prizeMult = 1.0 },
