@@ -50,6 +50,7 @@ local FAIL_NOTIFY_GAP = 1.5
 local GO = Color3.fromRGB(46, 204, 96)
 local STOP = Color3.fromRGB(226, 52, 52)
 local RIM = Color3.fromRGB(22, 22, 24)
+local INK = Color3.fromRGB(14, 15, 18) -- price painted on the disc: dark reads on both green and red
 local NAME_FONT = Font.new("rbxasset://fonts/families/TitilliumWeb.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
 local PRICE_FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy)
 
@@ -114,6 +115,29 @@ local function makePad(plot: Plots.Plot, st: State, it: Catalog.Item, slot: numb
 		p.BottomSurface = Enum.SurfaceType.Smooth
 	end
 	m.PrimaryPart = rim
+
+	-- the price painted on the disc itself. The cylinder's axis is turned to point up, so its top
+	-- cap is the Right face; that face's "up" (part +Y) lands on plot -X, so the price reads upright
+	-- to a player walking over from the spawn. The text box stays inside the circle (its corners
+	-- sit 0.36 of the diameter from the centre).
+	local face = Instance.new("SurfaceGui")
+	face.Name = "PriceFace"
+	face.Face = Enum.NormalId.Right
+	face.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	face.PixelsPerStud = 40
+	face.LightInfluence = 0
+	local painted = Instance.new("TextLabel")
+	painted.Name = "Price"
+	painted.BackgroundTransparency = 1
+	painted.AnchorPoint = Vector2.new(0.5, 0.5)
+	painted.Position = UDim2.fromScale(0.5, 0.5)
+	painted.Size = UDim2.fromScale(0.64, 0.36)
+	painted.FontFace = PRICE_FONT
+	painted.Text = Format.cash(it.price)
+	painted.TextColor3 = INK
+	painted.TextScaled = true
+	painted.Parent = face
+	face.Parent = glow
 
 	-- the label hangs off an upright attachment: the rim cylinder is turned on its side, and a
 	-- billboard's StudsOffsetWorldSpace follows its adornee's rotation

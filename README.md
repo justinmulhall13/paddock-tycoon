@@ -9,8 +9,8 @@ race distance from the grid box; faked laps never reach the boards. The six team
 named for their colour (Red, Orange, Silver, Blue, Green, Pink); drivers and sponsors are
 fictional.
 
-Buying works like a classic tycoon: you spawn facing a grid of glowing pads, each with the name
-and price of an upgrade you can buy next floating above it. Walk onto a pad to buy it (green =
+Buying works like a classic tycoon: you spawn facing a grid of glowing pads, each with the price
+painted on the disc and the name and price of the upgrade floating above it. Walk onto a pad to buy it (green =
 you can afford it, red = not yet). The HQ tablet still lists everything, including what unlocks
 next season.
 

@@ -37,8 +37,9 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
    build a streak (+5% per lap, max +50%).
 3. Spend cash by **walking onto buy pads**, the classic tycoon button: a grid of up to 12 glowing
    discs on the paddock beside the spawn (two rows of six facing it), one per upgrade you can buy
-   next, cheapest nearest. Each shows the item name and price on a floating label; the disc and
-   price are green when you can afford it and red when you can't. Pads keep their slot until
+   next, cheapest nearest. The price is painted on each disc (reading upright from the spawn) and
+   the item name and price float above it; the disc and floating price are green when you can
+   afford it and red when you can't. Pads keep their slot until
    bought (the next upgrade fills a free slot) and buying is edge-triggered from the owner's
    position, so a pad that appears under you never buys until you step off and back on. A pad
    you can't afford says how much more you need. The **HQ tablet** lists the same upgrades plus
