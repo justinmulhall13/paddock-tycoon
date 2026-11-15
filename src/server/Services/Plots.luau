@@ -3,12 +3,13 @@
 --
 -- Nobody owns a plot on joining: the first spawn of a session is the race lobby, where the claim
 -- screen (ClaimPlot) picks a free team colour. Walking into a free paddock claims it too. Once a
--- player owns a plot, every respawn puts them inside its door.
+-- player owns a plot, every respawn puts them by its start line (Config/Land.spawn), ready to run.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local World = require(Shared.Config.World)
+local Land = require(Shared.Config.Land)
 local Teams = require(Shared.Config.Teams)
 local Net = require(Shared.Net.Net)
 local PlayerData = require(script.Parent.PlayerData)
@@ -66,9 +67,16 @@ function Plots.at(pos: Vector3): Plot?
 	return nil
 end
 
+-- Beside the start line of the owner's track, facing along the main straight (+X) so the first
+-- thing a player does is run; the spawn mat (Build/Base) marks it. The camp and its buy pads are a
+-- short walk behind, on the right.
 function Plots.spawnCFrame(plot: Plot): CFrame
-	-- Inside the door, facing the walk-over buy pads (BuyPads, local -X); the plot track is to the left.
-	return plot.origin * CFrame.new(-235, 4, -205) * CFrame.Angles(0, math.pi / 2, 0)
+	local owner = plot.owner
+	local s = owner and PlayerData.get(owner)
+	local tier = if s then s.derived.trackTier else 0
+	local pit = s ~= nil and tier >= 3 and s.data.owned.t_pitlane == true
+	local x, z, y = Land.spawn(tier, pit)
+	return plot.origin * CFrame.new(x, y + 4, z) * CFrame.Angles(0, -math.pi / 2, 0)
 end
 
 -- Just outside the owner door on the boulevard, facing the boulevard (away from the plot, -Z).

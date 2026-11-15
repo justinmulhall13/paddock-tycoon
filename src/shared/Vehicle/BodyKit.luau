@@ -875,107 +875,170 @@ end
 ------------------------------------------------------------------------------------------------
 -- bikes
 
+-- Bikes are drawn around a seated Roblox avatar rather than a real frame: a standard R15 leg
+-- (hip to ankle ~1.85 studs) has to reach the bottom pedal from the saddle, so the saddle top sits
+-- ~2.1 studs up, the cranks are short and low, the pedals sit wide (blocky feet are a stud
+-- across) and the grips are as wide as the shoulders. The rider pose itself is procedural
+-- (Shared/Vehicle/RiderRig), reading these template points:
+--   * Anchor attachments RiderSaddle (saddle top), RiderBarL / RiderBarR (grip centres) and
+--     RiderCrank (crank axle); Seat sits 0.2 under the saddle top (the seat part's top face)
+--   * Model "Crank" (PrimaryPart CrankAxle: axle, chainring, arms) turns about the axle (+X);
+--     parts PedalL / PedalR stay level and follow the arm ends (VehicleService gives each a
+--     Motor6D, VehicleFX drives them)
+--   * attributes CrankRadius, CrankRest (right arm angle as modelled; arm direction is
+--     (0, cos a, -sin a)), PedalHalf (pedal centre to centreline), PedalTop (pedal top above
+--     its centre), plus BarPoint / PedalPoint for the ghost-rider figure
 local function bike(model: Model, d: Dims, road: boolean)
 	local zF, zR = -d.wb / 2, d.wb / 2
 	local r = d.rf
 	local frame = if road then ST.primary else ST.rust
-	local accentTube = if road then ST.secondary else ST.rust
-	local tubeD = if road then 0.16 else 0.13
-	local bb = Vector3.new(0, r * 0.8, 0.18) -- bottom bracket
-	local st = Vector3.new(0, r * 2.45, 0.78) -- seat cluster
-	local htTop = Vector3.new(0, r * 2.55, zF + 0.74)
-	local htBot = Vector3.new(0, 2 * r + 0.12, zF + 0.6) -- clear of the front tyre
+	local fork = if road then ST.secondary else ST.chrome
+	local tubeD = if road then 0.15 else 0.13
 	local hubF = Vector3.new(0, r, zF)
-	local hubR = Vector3.new(0, r, zR)
-	-- main triangle
-	rod(model, st, htTop, tubeD, frame)
-	rod(model, htBot, bb, tubeD * 1.15, frame)
+	local hubR = Vector3.new(0, d.rr, zR)
+	local bb = Vector3.new(0, 0.82, -0.05) -- crank axle
+	local st = Vector3.new(0, if road then 1.8 else 1.72, if road then 0.36 else 0.33) -- seat cluster
+	local saddleTop = Vector3.new(0, 2.12, if road then 0.47 else 0.48)
+	-- head tube, kept clear of the front tyre (its bottom is > r + 0.15 from the hub)
+	local htTop = Vector3.new(0, if road then 2.55 else 2.62, zF + (if road then 0.4 else 0.46))
+	local htBot = Vector3.new(0, 2.2, zF + 0.27)
+	-- seat tube and post on one line from the axle through the cluster; the post ends inside
+	-- the saddle
+	local stDir = (st - bb).Unit
+	local clamp = st + stDir * ((saddleTop.Y - (if road then 0.06 else 0.1) - st.Y) / stDir.Y)
+
+	-- frame
 	rod(model, bb, st, tubeD, frame)
-	rod(model, htBot, htTop, tubeD * 1.3, accentTube)
+	rod(model, htBot, bb, tubeD * 1.15, frame)
+	rod(model, htBot, htTop, tubeD * 1.3, if road then ST.secondary else ST.rust)
+	if road then
+		rod(model, htTop + Vector3.new(0, -0.06, 0.02), st, tubeD, frame) -- compact sloping top tube
+	else
+		-- step-through: a low tube from the head tube to the bottom of the seat tube, swung wide
+		-- of the front tyre and its fender
+		local mid = Vector3.new(0, 1.2, -0.25)
+		local low = bb + stDir * 0.4
+		rod(model, (htTop + htBot) / 2, mid, tubeD, frame)
+		rod(model, mid, low, tubeD, frame)
+		ball(model, tubeD * 1.1, mid, frame)
+	end
 	ball(model, tubeD * 1.2, st, frame)
 	ball(model, tubeD * 1.3, bb, frame)
-	-- rear triangle (stays split around the wheel)
 	for _, s in { -1, 1 } do
+		-- rear triangle split around the tyre, fork legs either side of the front tyre
 		local drop = hubR + Vector3.new(s * 0.2, 0, 0)
 		rod(model, bb + Vector3.new(s * 0.1, 0, 0), drop, tubeD * 0.75, frame)
-		rod(model, st + Vector3.new(s * 0.08, -0.08, 0.02), drop, tubeD * 0.7, frame)
-		-- fork legs
-		rod(model, htBot + Vector3.new(s * 0.14, 0, 0), hubF + Vector3.new(s * 0.2, 0, 0), tubeD * 0.85, if road then ST.secondary else ST.chrome)
+		rod(model, st + Vector3.new(s * 0.13, -0.06, 0.02), drop, tubeD * 0.7, frame)
+		rod(model, htBot + Vector3.new(s * 0.14, 0, 0), hubF + Vector3.new(s * 0.2, 0, 0), tubeD * 0.85, fork)
 	end
-	rod(model, htBot + Vector3.new(-0.2, 0, 0), htBot + Vector3.new(0.2, 0, 0), 0.12, if road then ST.secondary else ST.chrome)
-	-- seatpost and saddle
-	local saddle = st + Vector3.new(0, 0.42, 0.12)
-	rod(model, st, saddle, 0.09, ST.chrome)
+	rod(model, htBot + Vector3.new(-0.2, 0, 0), htBot + Vector3.new(0.2, 0, 0), 0.12, fork)
+
+	-- seat post and saddle (its top face is the rider's seat)
+	rod(model, st, clamp, 0.09, ST.chrome)
 	if road then
-		wedgePart(model, Vector3.new(0.32, 0.12, 0.85), CFrame.new(saddle + Vector3.new(0, 0.08, 0.05)) * CFrame.Angles(0, math.pi, 0), ST.matte)
+		box(model, Vector3.new(0.3, 0.1, 0.78), CFrame.new(saddleTop - Vector3.new(0, 0.05, 0.04)), ST.matte, "Saddle")
 	else
-		box(model, Vector3.new(0.5, 0.16, 0.7), CFrame.new(saddle + Vector3.new(0, 0.1, 0.08)), ST.leather, "Saddle")
+		box(model, Vector3.new(0.56, 0.16, 0.72), CFrame.new(saddleTop - Vector3.new(0, 0.08, 0)), ST.leather, "Saddle")
+		-- a cracked corner taped over
+		box(model, Vector3.new(0.2, 0.05, 0.22), CFrame.new(saddleTop + Vector3.new(0.15, 0.025, 0.2)), ST.steel, "Tape")
 		for _, s in { -1, 1 } do
-			cyl(model, 0.22, 0.12, saddle + Vector3.new(s * 0.16, -0.03, 0.32), Vector3.zAxis, ST.chrome, "Spring")
+			cyl(model, 0.16, 0.1, saddleTop + Vector3.new(s * 0.17, -0.22, 0.22), Vector3.yAxis, ST.chrome, "Spring")
 		end
 	end
-	-- stem and bars
-	local stemTop = htTop + Vector3.new(0, 0.35, -0.08)
-	rod(model, htTop, stemTop, 0.1, ST.chrome)
+
+	-- stem and bars; grips sit shoulder-wide so a blocky avatar's arms run straight to them
+	local gripL, gripR = Vector3.zero, Vector3.zero
 	if road then
-		local barC = stemTop + Vector3.new(0, 0, -0.32)
+		local stemTop = htTop + Vector3.new(0, 0.12, -0.04)
+		local barC = Vector3.new(0, stemTop.Y + 0.05, zF + 0.08)
+		rod(model, htTop, stemTop, 0.1, ST.matte)
 		rod(model, stemTop, barC, 0.09, ST.matte)
-		rod(model, barC + Vector3.new(-0.62, 0, 0), barC + Vector3.new(0.62, 0, 0), 0.1, ST.matte)
+		rod(model, barC + Vector3.new(-0.7, 0, 0), barC + Vector3.new(0.7, 0, 0), 0.1, ST.matte)
 		for _, s in { -1, 1 } do
-			local a = barC + Vector3.new(s * 0.62, 0, 0)
-			local b = a + Vector3.new(0, -0.32, -0.22)
-			local c = b + Vector3.new(0, -0.08, 0.28)
+			local a = barC + Vector3.new(s * 0.7, 0, 0)
+			local b = a + Vector3.new(0, -0.22, -0.24)
+			local c = b + Vector3.new(0, -0.24, 0.1)
+			local e = c + Vector3.new(0, 0, 0.24)
 			rod(model, a, b, 0.1, ST.matte)
 			rod(model, b, c, 0.1, ST.matte)
-			box(model, Vector3.new(0.1, 0.22, 0.14), CFrame.new(a + Vector3.new(0, 0.08, -0.08)), ST.secondary, "Hood")
+			rod(model, c, e, 0.1, ST.matte)
+			box(model, Vector3.new(0.12, 0.2, 0.16), CFrame.new(a + Vector3.new(0, 0.09, -0.09)), ST.secondary, "Hood")
 		end
+		gripL = barC + Vector3.new(-0.7, 0.1, -0.08)
+		gripR = barC + Vector3.new(0.7, 0.1, -0.08)
 	else
-		local barC = stemTop + Vector3.new(0, 0.05, -0.1)
+		local stemTop = htTop + Vector3.new(0, 0.38, -0.08)
+		rod(model, htTop, stemTop, 0.1, ST.chrome)
 		for _, s in { -1, 1 } do
-			local a = barC + Vector3.new(s * 0.2, 0, 0)
-			local b = barC + Vector3.new(s * 0.62, 0.1, 0.42)
+			local a = stemTop + Vector3.new(s * 0.2, 0, 0)
+			local b = stemTop + Vector3.new(s * 0.78, 0.05, 0.12)
+			local g = b + Vector3.new(s * 0.18, 0, 0.04)
 			rod(model, a, b, 0.1, ST.chrome)
-			cyl(model, 0.32, 0.15, b + Vector3.new(s * 0.06, 0, 0.1), b - a, ST.leather, "Grip")
+			cyl(model, 0.36, 0.15, g, Vector3.xAxis, ST.leather, "Grip")
 		end
-		rod(model, barC + Vector3.new(-0.2, 0, 0), barC + Vector3.new(0.2, 0, 0), 0.1, ST.chrome)
-		-- lamp and basket
-		-- lamp on the head tube, behind the basket and above the fender
-		local lamp = (htTop + htBot) / 2 + Vector3.new(0, -0.07, -0.21)
-		box(model, Vector3.new(0.22, 0.22, 0.26), CFrame.new(lamp), ST.chrome, "Lamp")
-		box(model, Vector3.new(0.16, 0.16, 0.04), CFrame.new(lamp + Vector3.new(0, 0, -0.15)), ST.whiteLight, "LampGlass")
-		local basket = Vector3.new(0, 2 * r + 0.58, zF - 0.25) -- clear of the front fender
+		rod(model, stemTop + Vector3.new(-0.2, 0, 0), stemTop + Vector3.new(0.2, 0, 0), 0.1, ST.chrome)
+		gripL = stemTop + Vector3.new(-0.96, 0.05, 0.16)
+		gripR = stemTop + Vector3.new(0.96, 0.05, 0.16)
+		-- wicker basket on a stay in front of the head tube, lamp on its front wall
+		local basket = Vector3.new(0, 2.55, zF - 0.25)
 		box(model, Vector3.new(0.95, 0.06, 0.75), CFrame.new(basket - Vector3.new(0, 0.28, 0)), ST.wicker, "BasketFloor")
 		for _, s in { -1, 1 } do
 			box(model, Vector3.new(0.06, 0.5, 0.75), CFrame.new(basket + Vector3.new(s * 0.5, 0, 0)), ST.wicker, "BasketSide")
 			box(model, Vector3.new(1.06, 0.5, 0.06), CFrame.new(basket + Vector3.new(0, 0, s * 0.405)), ST.wicker, "BasketEnd")
 		end
-		rod(model, basket - Vector3.new(0, 0.3, -0.3), htTop + Vector3.new(0, -0.05, -0.05), 0.06, ST.steel)
-		-- fenders (arcs over each wheel)
+		rod(model, basket + Vector3.new(0, -0.3, 0.3), htTop + Vector3.new(0, -0.08, -0.03), 0.06, ST.steel)
+		local lamp = basket + Vector3.new(0, -0.05, -0.435 - 0.08)
+		box(model, Vector3.new(0.22, 0.2, 0.16), CFrame.new(lamp), ST.chrome, "Lamp")
+		box(model, Vector3.new(0.16, 0.14, 0.04), CFrame.new(lamp + Vector3.new(0, 0, -0.1)), ST.whiteLight, "LampGlass")
+		-- fenders: arcs over each wheel. The front one ducks under the fork crown and stops short
+		-- of the step-through tube; the rear one is tyre-wide to pass between the seat stays.
 		for _, hub in { hubF, hubR } do
-			local R = r + 0.14
-			local segs = 6
+			local R = r + 0.08
+			local front = hub == hubF
+			local segs = if front then 5 else 6
+			local from, span = if front then 20 else 25, if front then 20 else 22
+			local sign = if front then -1 else 1
 			for k = 0, segs - 1 do
-				local a0 = math.rad(25 + k * 22)
-				local a1 = math.rad(25 + (k + 1) * 22)
-				local sign = if hub == hubF then -1 else 1
+				local a0 = math.rad(from + k * span)
+				local a1 = math.rad(from + (k + 1) * span)
 				local p0 = hub + Vector3.new(0, math.sin(a0) * R, sign * math.cos(a0) * R)
 				local p1 = hub + Vector3.new(0, math.sin(a1) * R, sign * math.cos(a1) * R)
-				bar(model, p0, p1, 0.3, 0.05, (p0 + p1) / 2 - hub, ST.primary)
+				bar(model, p0, p1, if front then 0.3 else 0.18, 0.05, (p0 + p1) / 2 - hub, ST.primary)
 			end
 		end
 	end
-	-- drivetrain: chainring, cranks, pedals, chain line
-	local ringPos = bb + Vector3.new(0.28, 0, 0)
-	cyl(model, 0.05, if road then 0.75 else 0.62, ringPos, Vector3.xAxis, ST.chrome, "Chainring")
-	for _, s in { -1, 1 } do
-		local arm = bb + Vector3.new(s * 0.3, s * 0.38, s * -0.12)
-		rod(model, bb + Vector3.new(s * 0.26, 0, 0), arm, 0.08, ST.chrome)
-		box(model, Vector3.new(0.3, 0.06, 0.18), CFrame.new(arm + Vector3.new(s * 0.14, 0, 0)), ST.matte, "Pedal")
+
+	-- drivetrain: the crank turns (its own model), pedals stay level, chain and cog are fixed
+	local crankR = 0.42
+	local rest = math.pi / 2 -- right arm forward, left arm back
+	local ringX = 0.17
+	local ringD = if road then 0.74 else 0.62
+	local crank = Instance.new("Model")
+	crank.Name = "Crank"
+	local axle = cyl(crank, 0.56, 0.14, bb, Vector3.xAxis, ST.steel, "CrankAxle")
+	crank.PrimaryPart = axle
+	cyl(crank, 0.05, ringD, bb + Vector3.new(ringX, 0, 0), Vector3.xAxis, ST.chrome, "Chainring")
+	for i = 1, 4 do
+		local a = i / 4 * math.pi * 2
+		cyl(crank, 0.03, 0.09, bb + Vector3.new(ringX + 0.035, math.sin(a) * ringD * 0.3, math.cos(a) * ringD * 0.3), Vector3.xAxis, ST.matte, "Bolt")
 	end
-	local chainX = Vector3.new(0.3, 0, 0)
-	local ringR = if road then 0.37 else 0.3
-	bar(model, bb + chainX + Vector3.new(0, ringR, 0), hubR + chainX + Vector3.new(0, 0.15, 0), 0.04, 0.04, Vector3.xAxis, ST.steel)
-	bar(model, bb + chainX + Vector3.new(0, -ringR, 0), hubR + chainX + Vector3.new(0, -0.15, 0), 0.04, 0.04, Vector3.xAxis, ST.steel)
+	local pedalHalf = 0.56
+	for _, s in { 1, -1 } do
+		local a = if s == 1 then rest else rest + math.pi
+		local dir = Vector3.new(0, math.cos(a), -math.sin(a))
+		rod(crank, bb + Vector3.new(s * 0.28, 0, 0), bb + Vector3.new(s * 0.31, 0, 0) + dir * crankR, 0.09, ST.chrome)
+		box(model, Vector3.new(0.42, 0.08, 0.24), CFrame.new(bb + Vector3.new(s * pedalHalf, 0, 0) + dir * crankR), ST.matte, if s == 1 then "PedalR" else "PedalL")
+	end
+	crank.Parent = model
+	local ringR = ringD / 2
+	-- the cog stack (cassette / freewheel) spans x 0.13 to 0.06 past the hub's end cap, so neither
+	-- of its faces shares a plane with the hub (hub length = wheel width + 0.3, see bikeWheel)
+	local cogIn, cogOut = 0.13, (d.ww + 0.3) / 2 + 0.06
+	cyl(model, cogOut - cogIn, 0.3, hubR + Vector3.new((cogIn + cogOut) / 2, 0, 0), Vector3.xAxis, ST.steel, "Cog")
+	-- chain runs: 0.03 thick across X, so their sides sit inside the chainring and the cog
+	local chainX = Vector3.new(ringX, 0, 0)
+	bar(model, bb + chainX + Vector3.new(0, ringR, 0), hubR + chainX + Vector3.new(0, 0.15, 0), 0.04, 0.03, Vector3.xAxis, ST.steel)
+	bar(model, bb + chainX + Vector3.new(0, -ringR, 0), hubR + chainX + Vector3.new(0, -0.15, 0), 0.04, 0.03, Vector3.xAxis, ST.steel)
 	-- tail light on the seat post, facing back (clear of the rear wheel)
 	box(model, Vector3.new(0.12, 0.2, 0.08), CFrame.new(st + Vector3.new(0, 0.12, 0.11)), ST.redLight, "TailLight")
 
@@ -983,8 +1046,22 @@ local function bike(model: Model, d: Dims, road: boolean)
 	bikeWheel(model, "Wheel_R", hubR, d.rr, d.ww, if road then 0.2 else 0.08, if road then ST.rimLight else ST.chrome, if road then 18 else 24)
 	local anchor = box(model, Vector3.new(0.2, 0.2, 0.2), CFrame.new(bb), ST.matte, "Anchor")
 	anchor.Transparency = 1
-	seat(anchor, CFrame.new(saddle + Vector3.new(0, 0.05, 0.1)))
-	model:SetAttribute("BarPoint", stemTop + Vector3.new(0, 0, if road then -0.32 else -0.1))
+	seat(anchor, CFrame.new(saddleTop - Vector3.new(0, 0.2, 0)))
+	local function point(name: string, p: Vector3)
+		local a = Instance.new("Attachment")
+		a.Name = name
+		a.CFrame = anchor.CFrame:ToObjectSpace(CFrame.new(p))
+		a.Parent = anchor
+	end
+	point("RiderSaddle", saddleTop)
+	point("RiderBarL", gripL)
+	point("RiderBarR", gripR)
+	point("RiderCrank", bb)
+	model:SetAttribute("CrankRadius", crankR)
+	model:SetAttribute("CrankRest", rest)
+	model:SetAttribute("PedalHalf", pedalHalf)
+	model:SetAttribute("PedalTop", 0.04)
+	model:SetAttribute("BarPoint", (gripL + gripR) / 2)
 	model:SetAttribute("PedalPoint", bb)
 end
 
@@ -1122,8 +1199,10 @@ function BodyKit.build(vehicleId: string): Model
 	return model
 end
 
--- Publishes a template for every vehicle into ReplicatedStorage.Assets.Vehicles (an existing
--- template with the same name is kept, so authored assets can still override a design).
+-- Publishes a template for every vehicle into ReplicatedStorage.Assets.Vehicles. An authored
+-- template with the same name is kept, so authored assets can still override a design; a copy
+-- BodyKit made earlier (BodyKit attribute, e.g. saved into the place by a Studio session) is
+-- rebuilt, so a stale saved copy never hides a design change (the bikes' crank and rider points).
 function BodyKit.publish(replicatedStorage: Instance)
 	local assets = replicatedStorage:FindFirstChild("Assets")
 	if not assets then
@@ -1138,7 +1217,12 @@ function BodyKit.publish(replicatedStorage: Instance)
 		lib.Parent = assets
 	end
 	for _, v in Vehicles.List do
-		if not (lib :: Instance):FindFirstChild(v.asset) then
+		local existing = (lib :: Instance):FindFirstChild(v.asset)
+		if existing and existing:GetAttribute("BodyKit") == true then
+			existing:Destroy()
+			existing = nil
+		end
+		if not existing then
 			local ok, res = pcall(BodyKit.build, v.id)
 			if ok then
 				res.Parent = lib

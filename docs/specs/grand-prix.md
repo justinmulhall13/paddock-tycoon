@@ -254,7 +254,7 @@ VehicleSpecs.topSpeed(id: string): number   -- studs/s, from the drag/power/gear
   - AeroFormula: ground spec like F1 plus `flight`.
 - **Real-world-plausible numbers, scaled to hit the vmax ladder.** For example, the F1Champion is
   around 798 kg, ~1000 hp, 8 gears, ~4–5 g peak lateral with downforce, braking ~5 g from top
-  speed. Karts are ~1.5–2 g lateral and bikes ~0.8 g.
+  speed. Karts are ~1.5–2 g lateral and bikes ~1.7 g (Rental Kart ~1.77 g).
 
 ### VehiclePhysics (`src/shared/Vehicle/VehiclePhysics.luau`)
 Uses only Vector3, CFrame and math. Keep to this CFrame subset so that `tools/lib/rbxshim.luau`

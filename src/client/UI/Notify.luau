@@ -6,15 +6,20 @@
 --   * At most 3 visible, newest on top; the rest wait in a short queue. While messages are
 --     waiting, the oldest visible toast leaves early. A repeat of a visible message bumps its
 --     timer and shows a "x2" counter instead of stacking a copy.
---   * Toasts slide in from the right, carry a kind-coloured stripe, badge and timer bar, and
---     auto-dismiss. They never take input.
+--   * Toasts are chunky white cards (dark outline, dark ink, never a blurry stroke) that slide in
+--     from the right with a kind-coloured badge and timer bar, and auto-dismiss. They never take
+--     input.
 --   * While driving, the stack is limited so it stays clear of the drive HUD (bottom right) and,
 --     on touch screens, of DriveInput's pedals: above them when a toast fits there, else in a
 --     column just left of them. Toasts beyond the room left leave early.
 --
+--   * A "Need $x more ..." Bad toast (a buy that failed for cash) also fires Notify.Shortfall, so
+--     Offers can suggest a cash pack.
+--
 --   Notify.init()
 --   Notify.show(text, kind?)   local toast (same path as the remote)
 --   Notify.clear()             dismiss everything (queue included)
+--   Notify.Shortfall           RBXScriptSignal (amount: number?, text: string)
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -35,7 +40,11 @@ local MAX_VISIBLE = 3
 local POOL = MAX_VISIBLE + 2 -- room for toasts that are still sliding out
 local MAX_QUEUE = 8
 local MAX_CHARS = 160
-local TOAST_W, TOAST_H = 330, 62
+local TOAST_W, TOAST_H = 340, 76
+local LIP = 4 -- the card's 3D lip along the bottom
+local TEXT_X = 68
+local TEXT_SIZE = 17
+local MIN_SCALE = math.ceil(Kit.safeScale(0, TEXT_SIZE) * 100) / 100 -- 17 px body stays >= 14 px
 local GAP = 8
 local SLOT_H = TOAST_H + GAP
 local RIGHT = 16
@@ -46,18 +55,12 @@ local HURRY = 0.9 -- seconds left on the oldest toast when the queue is waiting
 local PLACE_RATE = 0.5
 
 local KIND_COLOR: { [string]: Color3 } = {
-	Info = Color3.fromRGB(64, 148, 255),
+	Info = C.Blue,
 	Good = C.Green,
 	Bad = C.Red,
 	Gold = C.Gold,
 }
 local KIND_GLYPH: { [string]: string } = { Info = "i", Good = "+", Bad = "!", Gold = "" }
-local KIND_TEXT: { [string]: Color3 } = {
-	Info = C.Text,
-	Good = C.Text,
-	Bad = C.Text,
-	Gold = Color3.fromRGB(255, 232, 170),
-}
 local KIND_SOUND: { [string]: { name: string, volume: number, pitch: number } } = {
 	Info = { name = "Click", volume = 0.6, pitch = 1.15 },
 	Good = { name = "CashSmall", volume = 0.7, pitch = 1 },
@@ -77,7 +80,6 @@ type Msg = { text: string, kind: string, count: number }
 type Toast = {
 	slot: Frame,
 	card: Frame,
-	stripe: Frame?,
 	badge: Frame,
 	glyph: TextLabel,
 	diamond: Frame,
@@ -100,6 +102,9 @@ local stack: Frame? = nil
 local scale: UIScale? = nil
 local toasts: { Toast } = {}
 local queue: { Msg } = {}
+
+local shortfallEvent = Instance.new("BindableEvent")
+Notify.Shortfall = shortfallEvent.Event
 local order = 0
 local placedTop = -1
 local placedX = 0
@@ -154,44 +159,52 @@ local function build()
 		slot.Visible = false
 		slot.Parent = s
 
-		local card = Kit.panel({
+		-- white card, dark outline, dark ink: the crispest text there is
+		local card = Kit.frame({
 			Name = "Toast",
 			Size = UDim2.fromOffset(TOAST_W, TOAST_H),
 			Position = UDim2.fromOffset(OFF_X, 0),
-			Radius = 10,
+			Color = C.White,
+			Radius = 14,
+			Stroke = true,
+			ZIndex = 2,
 			Parent = slot,
 		})
+		Kit.bevel(card, LIP)
 		local pop = Instance.new("UIScale")
 		pop.Parent = card
 
+		local face = TOAST_H - LIP
 		local badge = Kit.frame({
 			Name = "Badge",
-			Size = UDim2.fromOffset(30, 30),
-			Position = UDim2.new(0, 16, 0.5, -1),
-			AnchorPoint = Vector2.new(0, 0.5),
+			Size = UDim2.fromOffset(44, 44),
+			Position = UDim2.fromOffset(12, math.floor((face - 44) / 2)),
 			Color = C.Gold,
-			Radius = 8,
+			Radius = 12,
+			Stroke = true,
 			ZIndex = 3,
 			Parent = card,
 		})
+		Kit.bevel(badge, 3)
 		local glyph = Kit.text({
 			Name = "Glyph",
 			Text = "i",
-			Font = Kit.Fonts.Black,
-			TextSize = 20,
-			Color = C.Carbon,
+			Font = Kit.Fonts.Title,
+			TextSize = 28,
+			Color = C.Text,
 			XAlign = Enum.TextXAlignment.Center,
-			Size = UDim2.fromScale(1, 1),
+			Size = UDim2.new(1, 0, 1, -2),
+			Outline = true,
 			ZIndex = 4,
 			Parent = badge,
 		})
 		local diamond = Kit.frame({
 			Name = "Diamond",
-			Size = UDim2.fromOffset(12, 12),
-			Position = UDim2.fromScale(0.5, 0.5),
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Color = C.Carbon,
-			Radius = 2,
+			Size = UDim2.fromOffset(16, 16),
+			Position = UDim2.fromOffset(14, 13),
+			Color = C.White,
+			Radius = 3,
+			Stroke = true,
 			ZIndex = 4,
 			Parent = badge,
 		})
@@ -199,31 +212,25 @@ local function build()
 
 		local label = Kit.text({
 			Name = "Text",
-			Font = Kit.Fonts.SemiBold,
-			TextSize = 17,
+			Font = Kit.Fonts.Body,
+			TextSize = TEXT_SIZE,
+			Color = C.Ink,
 			Wrapped = true,
-			Scaled = true,
-			Position = UDim2.fromOffset(58, 7),
-			Size = UDim2.new(1, -58 - 50, 1, -16), -- ends left of the "x2" counter
-
+			Position = UDim2.fromOffset(TEXT_X, 6),
+			Size = UDim2.fromOffset(TOAST_W - TEXT_X - 44, face - 20), -- ends left of the "x2" counter
 			ZIndex = 3,
 			Parent = card,
 		})
-		local limit = Instance.new("UITextSizeConstraint")
-		limit.MaxTextSize = 17
-		limit.MinTextSize = 11
-		limit.Parent = label
 		label.TextTruncate = Enum.TextTruncate.AtEnd
 
 		local counter = Kit.text({
 			Name = "Count",
-			Font = Kit.Fonts.NumberMedium,
-			TextSize = 15,
-			Color = C.SubText,
+			Font = Kit.Fonts.Title,
+			TextSize = 20,
+			Color = C.Ink,
 			XAlign = Enum.TextXAlignment.Right,
-			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -12, 0.5, -1),
-			Size = UDim2.fromOffset(34, 20),
+			Position = UDim2.fromOffset(TOAST_W - 50, math.floor((face - 24) / 2)),
+			Size = UDim2.fromOffset(38, 24),
 			ZIndex = 3,
 			Parent = card,
 		})
@@ -231,11 +238,11 @@ local function build()
 
 		local track = Kit.frame({
 			Name = "TimerTrack",
-			Size = UDim2.new(1, -28, 0, 2),
-			Position = UDim2.new(0, 14, 1, -6),
-			Color = Color3.new(1, 1, 1),
-			Transparency = 0.9,
-			Radius = 1,
+			Size = UDim2.fromOffset(TOAST_W - TEXT_X - 16, 6),
+			Position = UDim2.fromOffset(TEXT_X, face - 12),
+			Color = C.Ink,
+			Transparency = 0.86,
+			Radius = 3,
 			ZIndex = 3,
 			Parent = card,
 		})
@@ -243,16 +250,14 @@ local function build()
 			Name = "Timer",
 			Size = UDim2.fromScale(1, 1),
 			Color = C.Gold,
-			Radius = 1,
+			Radius = 3,
 			ZIndex = 4,
 			Parent = track,
 		})
 
-		local stripe = card:FindFirstChild("AccentStripe")
 		table.insert(toasts, {
 			slot = slot,
 			card = card,
-			stripe = if stripe and stripe:IsA("Frame") then stripe else nil,
 			badge = badge,
 			glyph = glyph,
 			diamond = diamond,
@@ -287,7 +292,7 @@ local function fitScale()
 		return
 	end
 	local vp = viewport()
-	sc.Scale = math.clamp(math.min(vp.X / 1500, vp.Y / 860), 0.72, 1.15)
+	sc.Scale = math.clamp(math.min(vp.X / 1500, vp.Y / 860), MIN_SCALE, 1.15)
 end
 
 -- Bottom edge (absolute px) of a GUI object when it and its ancestors are shown, else nil.
@@ -531,12 +536,8 @@ end
 local function paint(t: Toast, msg: Msg)
 	local color = KIND_COLOR[msg.kind] or KIND_COLOR.Info
 	t.label.Text = msg.text
-	t.label.TextColor3 = KIND_TEXT[msg.kind] or C.Text
 	t.badge.BackgroundColor3 = color
 	t.bar.BackgroundColor3 = color
-	if t.stripe then
-		t.stripe.BackgroundColor3 = color
-	end
 	local glyph = KIND_GLYPH[msg.kind] or ""
 	t.glyph.Text = glyph
 	t.glyph.Visible = glyph ~= ""
@@ -637,12 +638,34 @@ local function clean(text: any): string?
 	return s
 end
 
+local SUFFIX: { [string]: number } = { K = 1e3, M = 1e6, B = 1e9, T = 1e12, Qa = 1e15, Qi = 1e18 }
+
+-- "Need $1.2K more for the ..." (BuyPads, Purchases) -> 1200; nil when the amount can't be read.
+local function shortfallOf(text: string): (boolean, number?)
+	local num, suffix = string.match(text, "^Need %$([%d%.,]+)(%a*) more")
+	if not num then
+		return false, nil
+	end
+	local n = tonumber((string.gsub(num, ",", "")))
+	if not n then
+		return true, nil
+	end
+	local mult = if suffix and suffix ~= "" then SUFFIX[suffix] else 1
+	return true, if mult then n * mult else nil
+end
+
 function Notify.show(text: string, kind: string?)
 	local s = clean(text)
 	if not s then
 		return
 	end
 	local k = if kind and KIND_COLOR[kind] then kind else "Info"
+	if k == "Bad" then
+		local isShort, amount = shortfallOf(s)
+		if isShort then
+			shortfallEvent:Fire(amount, s)
+		end
+	end
 	-- a repeat of something on screen bumps it instead of stacking a copy
 	for _, t in toasts do
 		local m = t.msg

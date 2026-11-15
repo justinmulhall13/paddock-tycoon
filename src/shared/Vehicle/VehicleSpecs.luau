@@ -22,9 +22,21 @@
 -- torque curve fades from redline to zero at the limiter, so the car settles just under it
 -- (a soft governor, no limiter bounce). Bikes spin out the same way at their cadence limit.
 --
--- Bikes: riders are power-limited (RustyBike 250 W, RoadBike 380 W sustained, plus a sprint
--- bonus that fades with speed), with cadence-based gearing; their tiny cdA is what lets 250 W
--- reach the ladder's 48 km/h.
+-- Bikes: riders are power-limited (sustained power plus a sprint bonus that fades with speed),
+-- with cadence-based gearing that always shifts itself. The ladder wants a bike clearly faster
+-- than a sprinting runner and still slower than the Rental Kart, so the rider power is a game
+-- value, not a real human's 250-400 W: RustyBike 4 kW (vmax 41 studs/s, 66 km/h), RoadBike
+-- 5.2 kW (vmax 47, 75 km/h). Only RIDER_DRIVE_PITCH of the drive force's pitch moment reaches
+-- the tyres, so the front still steers while the rider stamps on the pedals.
+--
+-- Bike grip is a game value too. A sprinting runner never slows for a bend, and the Dirt Loop's
+-- r 29 ends (the most the Starter Yard fits) cap every lap, so the bikes corner far harder than a
+-- real bicycle: about 1.74 g lateral on asphalt for RustyBike's fat balloon tyres and 1.69 g for
+-- RoadBike's skinny slicks, under the Rental Kart's 1.77 g, so a bike never out-laps the kart.
+-- Only the lateral peak went up: tyre.longGrip keeps the longitudinal peak at the old 1.45 /
+-- 1.52, so braking stays endo-limited and launches wheelie-limited as before, and the 20 fps
+-- stress test keeps the narrow chassis upright (a full-mu raise made it hop and roll on hard
+-- braking near a standstill).
 local Vehicles = require("../Config/Vehicles")
 
 export type Kind = "Car" | "Kart" | "Bike"
@@ -112,6 +124,10 @@ VehicleSpecs.LATERAL_USE = 0.94 -- steady cornering never has both axles exactly
 -- Bikes: the rider holds the drive acceleration under this share of the wheelie limit g·b/h
 -- (b = CoM to rear axle, h = CoM height), in the simulation and the envelope alike.
 VehicleSpecs.WHEELIE_USE = 0.8
+-- Bikes: under drive the rider shifts forward over the bars, so only this share of the drive
+-- force's pitch moment (rear load transfer) reaches the tyres. Keeps the front tyre loaded
+-- enough to steer while pedalling hard through a corner. Braking pitch is unaffected.
+VehicleSpecs.RIDER_DRIVE_PITCH = 0.35
 
 local S = VehicleSpecs.METERS_PER_STUD
 local G = VehicleSpecs.G
@@ -146,7 +162,7 @@ VehicleSpecs.SURFACE_GRIP = {
 	Salt = 0.7,
 	Grass = 0.6,
 	LeafyGrass = 0.6,
-	Ground = 0.62,
+	Ground = 0.9,
 	Pebble = 0.5,
 	Sand = 0.45,
 	Mud = 0.4,
@@ -161,7 +177,7 @@ VehicleSpecs.SURFACE_GRIP = {
 VehicleSpecs.SURFACE_DRAG = {
 	Grass = 1.6,
 	LeafyGrass = 1.7,
-	Ground = 1.8,
+	Ground = 1.3,
 	Pebble = 2.5,
 	Sand = 3.0,
 	Mud = 3.0,
@@ -534,35 +550,36 @@ local rustyBike: Params = {
 		rFront = 0.335,
 		rRear = 0.335,
 		width = 0.045,
-		cog = 1.02,
+		cog = 0.78,
 		wheelInertia = 0.12,
 	},
 	massKg = 95,
-	weightFront = 0.4,
+	weightFront = 0.48,
 	engine = {
 		family = "Rider",
 		rider = true,
-		powerW = 250,
-		sprintW = 560,
-		sprintFade = 1.1,
-		crankTorque = 95,
+		powerW = 4000,
+		sprintW = 1200,
+		sprintFade = 0.6,
+		crankTorque = 560,
 		idle = 0,
-		redline = 118,
+		redline = 124,
 		limiter = 128,
 		inertia = 0.08,
 		braking = 0,
 	},
-	gears = { count = 7, first = 0.3, final = 1, shiftTime = 0.09, up = 0.74, down = 0.53, reverse = 0.12, efficiency = 0.95 },
+	gears = { count = 7, first = 0.22, final = 1, shiftTime = 0.09, up = 0.74, down = 0.53, reverse = 0.12, efficiency = 0.95 },
 	drive = "RWD",
 	diff = "Open",
-	tyre = { mu = 0.85, loadSensitivity = 0.05, lat = BIKE_LAT, long = BIKE_LONG, rolling = 0.008, relax = 0.15 },
-	brakeG = 0.6,
+	-- fat balloon tyres: lateral peak 1.85, longitudinal 1.85 x 0.784 = 1.45
+	tyre = { mu = 1.85, loadSensitivity = 0.05, lat = BIKE_LAT, long = BIKE_LONG, rolling = 0.008, relax = 0.15, longGrip = 0.784 },
+	brakeG = 0.8,
 	bias = 0.6,
 	dragMargin = 1.08,
 	clA = 0,
 	balance = 0.5,
 	suspension = { freqFront = 3.0, freqRear = 3.0, damping = 0.55, travel = 0.03, antiRoll = 0 },
-	maxLeanDeg = 42,
+	maxLeanDeg = 48,
 	sound = { kind = "Bike", idlePitch = 1, redlinePitch = 1 },
 }
 table.insert(PARAMS, rustyBike)
@@ -578,35 +595,36 @@ local roadBike: Params = {
 		rFront = 0.335,
 		rRear = 0.335,
 		width = 0.028,
-		cog = 1.0,
+		cog = 0.76,
 		wheelInertia = 0.08,
 	},
 	massKg = 80,
-	weightFront = 0.42,
+	weightFront = 0.48,
 	engine = {
 		family = "Rider",
 		rider = true,
-		powerW = 380,
-		sprintW = 520,
-		sprintFade = 0.75,
-		crankTorque = 115,
+		powerW = 5200,
+		sprintW = 1500,
+		sprintFade = 0.6,
+		crankTorque = 700,
 		idle = 0,
-		redline = 118,
+		redline = 124,
 		limiter = 128,
 		inertia = 0.06,
 		braking = 0,
 	},
-	gears = { count = 11, first = 0.27, final = 1, shiftTime = 0.06, up = 0.74, down = 0.55, reverse = 0.1, efficiency = 0.97 },
+	gears = { count = 11, first = 0.22, final = 1, shiftTime = 0.06, up = 0.74, down = 0.55, reverse = 0.1, efficiency = 0.97 },
 	drive = "RWD",
 	diff = "Open",
-	tyre = { mu = 0.95, loadSensitivity = 0.05, lat = BIKE_LAT, long = BIKE_LONG, rolling = 0.005, relax = 0.15 },
-	brakeG = 0.62,
+	-- skinny slicks: lateral peak 1.8, longitudinal 1.8 x 0.844 = 1.52
+	tyre = { mu = 1.8, loadSensitivity = 0.05, lat = BIKE_LAT, long = BIKE_LONG, rolling = 0.005, relax = 0.15, longGrip = 0.844 },
+	brakeG = 0.85,
 	bias = 0.62,
 	dragMargin = 1.08,
 	clA = 0,
 	balance = 0.5,
 	suspension = { freqFront = 3.0, freqRear = 3.0, damping = 0.55, travel = 0.03, antiRoll = 0 },
-	maxLeanDeg = 45,
+	maxLeanDeg = 50,
 	sound = { kind = "Bike", idlePitch = 1, redlinePitch = 1 },
 }
 table.insert(PARAMS, roadBike)
@@ -641,7 +659,8 @@ local rentalKart: Params = {
 	gears = { count = 3, first = 0.5, final = 1, shiftTime = 0.1, up = 0.97, down = 0.6, reverse = 0.25 },
 	drive = "RWD",
 	diff = "Locked",
-	tyre = { mu = 1.62, loadSensitivity = 0.08, lat = KART_LAT, long = KART_LONG, rolling = 0.02, relax = 0.12 },
+	-- grippier than both bikes so neither ever out-laps it (1.77 g), just under the Shifter Kart
+	tyre = { mu = 1.95, loadSensitivity = 0.08, lat = KART_LAT, long = KART_LONG, rolling = 0.02, relax = 0.12 },
 	brakeG = 1.4,
 	bias = 0.3, -- hydraulic brakes on all four wheels, rear-biased
 	cdA = 0.62,
@@ -1039,6 +1058,9 @@ local function accelMs(e: Env, vms: number): number
 		gear = g
 		local mEngine = m + nWheels * wheelMass + engineMass
 		local transfer = m * a * e.h / e.L
+		if e.nF == 1 and a > 0 then
+			transfer *= VehicleSpecs.RIDER_DRIVE_PITCH
+		end
 		local fzF = math.max(0, m * G * e.wf + df * bal - transfer)
 		local fzR = math.max(0, m * G * (1 - e.wf) + df * (1 - bal) + transfer)
 		local limF = e.nF * wheelGrip(spec, fzF / e.nF, e.fz0F) * lg

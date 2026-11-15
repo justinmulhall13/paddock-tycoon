@@ -16,6 +16,10 @@
 --     published as the LocalPlayer attribute "RewardsClaimable" (number).
 --   * The window fits the free part of the screen like the shop: never over the tachometer, the
 --     touch drive controls or the timing tower; race entrants cannot open it during their race.
+--   * Look: the Kit's Roblox simulator style (blue window, team-colour header strip with the red X,
+--     chunky outlined cards, yellow selected tab). Text is whole-size and never TextScaled; the
+--     window sits on whole pixels with even design sizes, and the desktop scale keeps the smallest
+--     text at 14 px or more (Kit.safeScale). The Save My Streak offer is a shining Robux button.
 --
 -- Public API:
 --   Rewards.init()
@@ -25,6 +29,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local ContextActionService = game:GetService("ContextActionService")
+local TextService = game:GetService("TextService")
 local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -65,6 +70,7 @@ local TOP_RESERVE = 68
 local HUD_GAP = 12
 local TOUCH_MIN_SCALE = 0.92
 local MIN_SCALE = 0.55
+local SMALLEST_TEXT = 15 -- smallest design text: the desktop scale never draws it under 14 px
 local TOUCH_DRIVE_TOP = 0.6 -- the touch steering and toolbar sit below this fraction of the screen
 local TACH_W, TACH_H = 432, 330
 -- DriveInput's touch pedal cluster (DriveTouch.Root.Right): right edge, bottom at 62 % of the
@@ -73,23 +79,30 @@ local PEDALS_W, PEDALS_H, PEDALS_RIGHT, PEDALS_BOTTOM = 350, 230, 24, 0.62
 local BLEED = 240 -- the backdrop reaches past the device safe area (notches) by this much
 local TOAST_DISPLAY_ORDER = 13 -- above every panel (Tablet is 12), below Celebrate (14)
 
-local HEADER_H = 64
-local PAD = 16
+local HEADER_H = 64 -- the window's team-colour header strip (Kit.window)
+local PAD = 14 -- Kit.window's body padding
 local GAP = 12
 local BUTTON_H = 48
+local TAB_H = 48
+local TAB_GAP = 8
 local SCROLL_ROOM = 10
-local HEAD_H = 76
-local TROPHY_H = 100
+local HEAD_H = 80
+local HEAD_STACKED_H = 140 -- narrow windows: the explanation goes under the big number
+local HEAD_STACK_W = 520
+local TROPHY_H = 104
 local TROPHY_MIN_W = 250
-local GIFT_H = 172
+local GIFT_H = 176
 local GIFT_MIN_W = 176
 local STRIP_H = 150
-local STRIP_H_COMPACT = 126 -- day tile height when the strip wraps onto two rows
+local STRIP_H_COMPACT = 128 -- day tile height when the strip wraps onto two rows
 local STRIP_GAP = 8
 local DAY_MIN_W = 76 -- narrower than this, the seven days wrap onto two rows (4 + 3)
-local OFFER_H = 68
-local OFFER_TALL_H = 128 -- narrow windows: the SAVE STREAK button goes below the text
+local OFFER_H = 76
+local OFFER_TALL_H = 136 -- narrow windows: the SAVE button goes below the text
 local OFFER_NARROW_W = 560
+local OFFER_BUTTON_W = 208
+local TOAST_H = 48
+local TOAST_TEXT = 18
 
 local DAY = 86400
 local CLOCK_TOLERANCE = 120 -- seconds the device clock may drift before the server clock is used
@@ -102,17 +115,16 @@ local BADGE_SCAN_DELAYS = { 1, 3, 8 }
 local POP_IN = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local POP_OUT = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 local FADE = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-local QUICK = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local PULSE = TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 local BACKDROP_ALPHA = 0.45
-local TAB_HOVER = Color3.fromRGB(215, 218, 230)
 
 local TIER_COLORS: { [string]: Color3 } = {
 	Bronze = Color3.fromRGB(214, 138, 74),
 	Silver = Color3.fromRGB(196, 202, 214),
 	Gold = C.Gold,
 }
-local MONTHS = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" }
+local MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+local TAB_ORDER: { Tab } = { "Trophies", "Daily", "Gifts" }
 
 local LOCKED_STATES: { [string]: boolean } = {
 	[Races.States.Grid] = true,
@@ -251,6 +263,18 @@ local function dailyState(): DailyInfo
 	}
 end
 
+local function robuxPrice(key: string): string
+	local ok, text = pcall(Shop.priceText, key)
+	if ok and type(text) == "string" then
+		local digits = string.match(text, "%d[%d,]*")
+		if digits then
+			return digits
+		end
+	end
+	local product = ShopConfig.ProductByKey[key]
+	return if product then Format.commas(product.price) else "..."
+end
+
 local function dailyReward(day: number): (number, number?)
 	local reward = RewardsConfig.Daily[((day - 1) % #RewardsConfig.Daily) + 1]
 	return math.max(reward.min, incomeRate() * reward.seconds), reward.boostMinutes
@@ -317,7 +341,7 @@ end
 -- how their text ("Reach Season 4") and the top bar number them.
 local function trophyCountText(t: Trophy, value: number): string
 	if t.stat == "rebirths" then
-		return ("SEASON %d / %d"):format(math.min(value, t.goal) + 1, t.goal + 1)
+		return ("Season %d / %d"):format(math.min(value, t.goal) + 1, t.goal + 1)
 	end
 	return ("%s / %s"):format(Format.commas(math.min(value, t.goal)), Format.commas(t.goal))
 end
@@ -343,16 +367,16 @@ end
 type TrophyCard = {
 	trophy: Trophy,
 	root: Frame,
-	stroke: UIStroke,
 	medal: Frame,
 	ink: { Frame },
+	name: TextLabel,
 	barBg: Frame,
 	fill: Frame,
 	count: TextLabel,
 	status: TextLabel,
 }
 
-type DayTile = { root: Frame, stroke: UIStroke, value: TextLabel, extra: TextLabel, foot: Frame, footText: TextLabel }
+type DayTile = { root: Frame, value: TextLabel, extra: TextLabel, foot: Frame, footText: TextLabel, pulsing: boolean }
 
 type GiftTile = {
 	root: Frame,
@@ -362,7 +386,9 @@ type GiftTile = {
 	button: TextButton,
 }
 
-type ToastUi = { gui: ScreenGui, panel: Frame, text: TextLabel, scale: UIScale, stripe: Frame? }
+type HeadUi = { root: Frame, info: TextLabel }
+
+type ToastUi = { gui: ScreenGui, holder: Frame, panel: Frame, text: TextLabel, scale: UIScale, dot: Frame }
 
 type Ui = {
 	gui: ScreenGui,
@@ -370,12 +396,10 @@ type Ui = {
 	holder: Frame,
 	fitScale: UIScale,
 	popScale: UIScale,
-	titleBlock: Frame,
-	spacer: Frame,
 	tabButtons: { [Tab]: TextButton },
-	tabLines: { [Tab]: Frame },
 	tabDots: { [Tab]: Frame },
 	pages: { [Tab]: ScrollingFrame },
+	heads: { HeadUi },
 	-- trophies
 	earnedValue: TextLabel,
 	earnedBarBg: Frame,
@@ -391,6 +415,7 @@ type Ui = {
 	offer: Frame,
 	offerText: TextLabel,
 	offerButton: TextButton,
+	offerRibbon: Frame,
 	-- gifts
 	sessionValue: TextLabel,
 	giftGrid: UIGridLayout,
@@ -424,6 +449,7 @@ local function label(parent: Instance, name: string, text: string, font: Font, s
 		Font = font,
 		TextSize = size,
 		Color = color or C.Text,
+		Outline = true, -- the Kit's solid stroke, on light text at 18 px and up only
 		ZIndex = 3,
 		Parent = parent,
 	})
@@ -442,12 +468,21 @@ local function box(parent: Instance, name: string, color: Color3, radius: number
 	return f
 end
 
-local function sizeLimit(t: TextLabel, max: number, min: number)
-	t.TextScaled = true
-	local c = Instance.new("UITextSizeConstraint")
-	c.MaxTextSize = max
-	c.MinTextSize = min
-	c.Parent = t
+-- The largest whole FredokaOne size from maxSize down to minSize at which `text` fits `width`
+-- (crisp, where TextScaled would not be); below that the label truncates.
+local function fitSize(text: string, maxSize: number, minSize: number, width: number): number
+	local size = maxSize
+	while size > minSize and TextService:GetTextSize(text, size, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X > width do
+		size -= 1
+	end
+	return size
+end
+
+local function fitLabel(t: TextLabel, maxSize: number, minSize: number, width: number)
+	local size = fitSize(t.Text, maxSize, minSize, width)
+	if t.TextSize ~= size then
+		t.TextSize = size
+	end
 end
 
 local function makePage(parent: Instance, name: string): ScrollingFrame
@@ -460,7 +495,7 @@ local function makePage(parent: Instance, name: string): ScrollingFrame
 	sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	sf.ScrollingDirection = Enum.ScrollingDirection.Y
 	sf.ScrollBarThickness = 6
-	sf.ScrollBarImageColor3 = C.Line
+	sf.ScrollBarImageColor3 = C.Carbon
 	sf.VerticalScrollBarInset = Enum.ScrollBarInset.Always
 	sf.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
 	sf.Selectable = false
@@ -469,6 +504,8 @@ local function makePage(parent: Instance, name: string): ScrollingFrame
 	sf.Parent = parent
 	Kit.list(sf, GAP)
 	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 4) -- the cards' 3 px outlines sit outside their frames
+	pad.PaddingTop = UDim.new(0, 4)
 	pad.PaddingRight = UDim.new(0, SCROLL_ROOM - 6)
 	pad.PaddingBottom = UDim.new(0, 6)
 	pad.Parent = sf
@@ -491,10 +528,12 @@ local function makeGrid(parent: Instance, name: string, order: number, cellW: nu
 	return f, g
 end
 
+-- Chunky progress bar: a dark well with a solid outline and a rounded fill.
 local function progressBar(parent: Instance, name: string): (Frame, Frame)
-	local bg = box(parent, name, C.Carbon, 4)
+	local bg = box(parent, name, C.Carbon, 6)
 	bg.ZIndex = 3
-	local fill = box(bg, "Fill", C.Gold, 4)
+	Kit.stroke(bg, C.Outline, 2, 0)
+	local fill = box(bg, "Fill", C.Gold, 6)
 	fill.Size = UDim2.fromScale(0, 1)
 	fill.ZIndex = 4
 	return bg, fill
@@ -506,22 +545,29 @@ local function setFill(fill: Frame, fraction: number)
 	fill.Visible = f > 0
 end
 
--- Head block: caption + big value on the left, explanation on the right.
-local function headBlock(parent: Instance, caption: string, info: string, order: number): TextLabel
-	local f = Kit.frame({ Name = "Head", Size = UDim2.new(1, 0, 0, HEAD_H), Color = C.PanelLight, Radius = 10, LayoutOrder = order, Parent = parent })
-	f.BackgroundTransparency = 0.25
-	local cap = label(f, "Caption", caption, Kit.Fonts.Black, 11, C.SubText)
-	cap.Position = UDim2.fromOffset(16, 12)
-	cap.Size = UDim2.fromOffset(170, 14)
-	local value = label(f, "Value", "", Kit.Fonts.Number, 30)
-	value.Position = UDim2.fromOffset(16, 28)
-	value.Size = UDim2.fromOffset(170, 36)
+-- A card with the Kit's look: light blue, top-lighter gradient, solid dark outline.
+local function card(parent: Instance, name: string, order: number): Frame
+	local f = Kit.frame({ Name = name, Color = C.PanelLight, Radius = 12, LayoutOrder = order, ZIndex = 2, Parent = parent })
+	Kit.gradient(f, Color3.new(1, 1, 1), Color3.fromRGB(212, 214, 226), 90).Name = "Shade"
+	Kit.stroke(f).Name = "Edge"
+	return f
+end
+
+-- Head block: caption + big value on the left, explanation on the right (under it when narrow).
+local function headBlock(parent: Instance, caption: string, info: string, order: number, heads: { HeadUi }): TextLabel
+	local f = card(parent, "Head", order)
+	f.Size = UDim2.new(1, 0, 0, HEAD_H)
+	local cap = label(f, "Caption", caption, Kit.Fonts.Body, 15, C.SubText)
+	cap.Position = UDim2.fromOffset(16, 10)
+	cap.Size = UDim2.fromOffset(170, 18)
+	local value = label(f, "Value", "", Kit.Fonts.Number, 32)
+	value.Position = UDim2.fromOffset(16, 30)
+	value.Size = UDim2.fromOffset(170, 38)
 	value.TextTruncate = Enum.TextTruncate.AtEnd
-	local text = label(f, "Info", info, Kit.Fonts.Regular, 14, C.SubText)
-	text.Position = UDim2.fromOffset(196, 10)
-	text.Size = UDim2.new(1, -212, 1, -20)
+	local text = label(f, "Info", info, Kit.Fonts.Body, 15, C.SubText)
 	text.TextWrapped = true
-	sizeLimit(text, 14, 10)
+	text.TextYAlignment = Enum.TextYAlignment.Top
+	table.insert(heads, { root = f, info = text })
 	return value
 end
 
@@ -543,137 +589,119 @@ end
 
 local function buildTrophyCard(parent: Instance, order: number, t: Trophy): TrophyCard
 	local tier = TIER_COLORS[t.tier] or C.Gold
-	local root = Kit.frame({ Name = "Trophy_" .. t.id, Color = C.Panel, Radius = 10, LayoutOrder = order, ZIndex = 2, Parent = parent })
-	Kit.gradient(root, Color3.new(1, 1, 1), Color3.fromRGB(200, 200, 210), 90)
-	local stroke = Kit.stroke(root, C.Line, 1, 0.35)
+	local root = card(parent, "Trophy_" .. t.id, order)
 	local medalSize = 56
 	local medal = Kit.frame({
 		Name = "Medal",
 		Size = UDim2.fromOffset(medalSize, medalSize),
-		Position = UDim2.fromOffset(14, math.floor((TROPHY_H - medalSize) / 2)),
+		Position = UDim2.fromOffset(14, 12),
 		Color = tier,
 		Radius = medalSize // 2,
 		ZIndex = 3,
 		Parent = root,
 	})
 	Kit.gradient(medal, Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 160), 135)
+	Kit.stroke(medal, C.Outline, 2, 0)
 	local ink = cup(medal, medalSize, C.Carbon)
-	local tierLabel = label(root, "Tier", string.upper(t.tier), Kit.Fonts.Black, 11, tier)
-	tierLabel.AnchorPoint = Vector2.new(1, 0)
-	tierLabel.Position = UDim2.new(1, -14, 0, 14)
-	tierLabel.Size = UDim2.fromOffset(60, 16)
-	tierLabel.TextXAlignment = Enum.TextXAlignment.Right
-	-- name shrinks rather than cuts ("Grand Prix Host" on a 250 px card); the description gets two
-	-- lines, so "Finish a Grand Prix in the top three." is never cut off either
-	local name = label(root, "Name", t.name, Kit.Fonts.Bold, 17)
-	name.Position = UDim2.fromOffset(84, 12)
-	name.Size = UDim2.new(1, -84 - 76, 0, 22)
-	sizeLimit(name, 17, 12)
-	local desc = label(root, "Desc", t.desc, Kit.Fonts.Regular, 13, C.SubText)
-	desc.Position = UDim2.fromOffset(84, 34)
-	desc.Size = UDim2.new(1, -98, 0, 28)
+	local tierLabel = label(root, "Tier", t.tier, Kit.Fonts.Title, 15, tier)
+	tierLabel.Position = UDim2.fromOffset(6, 72)
+	tierLabel.Size = UDim2.fromOffset(72, 20)
+	tierLabel.TextXAlignment = Enum.TextXAlignment.Center
+	-- the name steps down whole sizes to fit (refreshTrophies); the description gets two lines
+	local name = label(root, "Name", t.name, Kit.Fonts.Title, 19)
+	name.Position = UDim2.fromOffset(84, 10)
+	name.Size = UDim2.new(1, -98, 0, 24)
+	name.TextTruncate = Enum.TextTruncate.AtEnd
+	local desc = label(root, "Desc", t.desc, Kit.Fonts.Body, 15, C.SubText)
+	desc.Position = UDim2.fromOffset(84, 36)
+	desc.Size = UDim2.new(1, -98, 0, 38)
 	desc.TextWrapped = true
 	desc.TextYAlignment = Enum.TextYAlignment.Top
 	desc.TextTruncate = Enum.TextTruncate.AtEnd
 	local barBg, fill = progressBar(root, "Progress")
-	barBg.Position = UDim2.fromOffset(84, 76)
-	barBg.Size = UDim2.new(1, -84 - 14 - 96, 0, 8)
+	barBg.Position = UDim2.fromOffset(84, 82)
+	barBg.Size = UDim2.new(1, -84 - 14 - 112, 0, 10)
 	fill.BackgroundColor3 = tier
-	local count = label(root, "Count", "", Kit.Fonts.NumberMedium, 14, C.Text)
+	local count = label(root, "Count", "", Kit.Fonts.Number, 16, C.Text)
 	count.AnchorPoint = Vector2.new(1, 0)
-	count.Position = UDim2.new(1, -14, 0, 70)
-	count.Size = UDim2.fromOffset(88, 20)
+	count.Position = UDim2.new(1, -14, 0, 76)
+	count.Size = UDim2.fromOffset(104, 22)
 	count.TextXAlignment = Enum.TextXAlignment.Right
-	sizeLimit(count, 14, 9)
-	local status = label(root, "Status", "", Kit.Fonts.Black, 12, C.SubText)
-	status.Position = UDim2.fromOffset(84, 68)
+	count.TextTruncate = Enum.TextTruncate.AtEnd
+	local status = label(root, "Status", "", Kit.Fonts.Title, 16, C.SubText)
+	status.Position = UDim2.fromOffset(84, 76)
 	status.Size = UDim2.new(1, -98, 0, 22)
 	status.TextTruncate = Enum.TextTruncate.AtEnd
-	return { trophy = t, root = root, stroke = stroke, medal = medal, ink = ink, barBg = barBg, fill = fill, count = count, status = status }
+	return { trophy = t, root = root, medal = medal, ink = ink, name = name, barBg = barBg, fill = fill, count = count, status = status }
 end
 
 local function buildDayTile(parent: Instance, day: number): DayTile
 	-- sized by the strip's UIGridLayout (applyLayout)
-	local root = Kit.frame({ Name = "Day" .. day, Color = C.PanelLight, Radius = 10, LayoutOrder = day, ZIndex = 2, Parent = parent })
-	local stroke = Kit.stroke(root, C.Line, 1, 0.35)
-	local cap = label(root, "Caption", ("DAY %d"):format(day), Kit.Fonts.Black, 12, C.SubText)
-	cap.Position = UDim2.fromOffset(4, 12)
-	cap.Size = UDim2.new(1, -8, 0, 16)
+	local root = Kit.frame({ Name = "Day" .. day, Color = C.PanelLight, Radius = 12, LayoutOrder = day, ZIndex = 2, Parent = parent })
+	Kit.stroke(root).Name = "Edge"
+	local cap = label(root, "Caption", ("Day %d"):format(day), Kit.Fonts.Title, 18, C.Text)
+	cap.Position = UDim2.fromOffset(4, 8)
+	cap.Size = UDim2.new(1, -8, 0, 22)
 	cap.TextXAlignment = Enum.TextXAlignment.Center
-	sizeLimit(cap, 12, 9)
 	local value = label(root, "Value", "", Kit.Fonts.Number, 22, C.Cash)
-	value.Position = UDim2.fromOffset(4, 40)
-	value.Size = UDim2.new(1, -8, 0, 28)
+	value.Position = UDim2.fromOffset(4, 36)
+	value.Size = UDim2.new(1, -8, 0, 30)
 	value.TextXAlignment = Enum.TextXAlignment.Center
-	sizeLimit(value, 22, 10)
-	local extra = label(root, "Extra", "", Kit.Fonts.SemiBold, 12, C.Purple)
-	extra.Position = UDim2.fromOffset(4, 72)
-	extra.Size = UDim2.new(1, -8, 0, 16)
+	value.TextTruncate = Enum.TextTruncate.AtEnd
+	local extra = label(root, "Extra", "", Kit.Fonts.Body, 15, C.Yellow)
+	extra.Position = UDim2.fromOffset(4, 68)
+	extra.Size = UDim2.new(1, -8, 0, 20)
 	extra.TextXAlignment = Enum.TextXAlignment.Center
-	sizeLimit(extra, 12, 8)
-	local foot = box(root, "Foot", C.Green, 6)
-	foot.AnchorPoint = Vector2.new(0.5, 1)
-	foot.Position = UDim2.new(0.5, 0, 1, -10)
-	foot.Size = UDim2.new(1, -16, 0, 24)
+	extra.TextTruncate = Enum.TextTruncate.AtEnd
+	local foot = box(root, "Foot", C.Green, 8)
+	foot.Position = UDim2.new(0, 6, 1, -32)
+	foot.Size = UDim2.new(1, -12, 0, 26)
 	foot.ZIndex = 3
 	foot.Visible = false
-	local footText = label(foot, "Text", "", Kit.Fonts.Black, 11, C.Carbon)
-	footText.Size = UDim2.new(1, -6, 1, 0)
-	footText.Position = UDim2.fromOffset(3, 0)
+	Kit.stroke(foot, C.Outline, 2, 0)
+	local footText = label(foot, "Text", "", Kit.Fonts.Title, 15, C.Ink)
+	footText.Size = UDim2.fromScale(1, 1)
 	footText.TextXAlignment = Enum.TextXAlignment.Center
-	sizeLimit(footText, 11, 7)
 	footText.ZIndex = 4
-	return { root = root, stroke = stroke, value = value, extra = extra, foot = foot, footText = footText }
+	return { root = root, value = value, extra = extra, foot = foot, footText = footText, pulsing = false }
 end
 
 local function buildGiftTile(parent: Instance, index: number, onClaim: () -> ()): GiftTile
 	local gift = RewardsConfig.Playtime[index]
-	local root = Kit.frame({ Name = "Gift" .. index, Color = C.Panel, Radius = 10, LayoutOrder = index, ZIndex = 2, Parent = parent })
-	Kit.gradient(root, Color3.new(1, 1, 1), Color3.fromRGB(200, 200, 210), 90)
-	Kit.stroke(root, C.Line, 1, 0.35)
-	local title = label(root, "Title", ("%d MIN"):format(gift.minute), Kit.Fonts.Black, 16)
-	title.Position = UDim2.fromOffset(14, 12)
-	title.Size = UDim2.new(1, -90, 0, 22)
-	local tag = label(root, "Tag", ("GIFT %d"):format(index), Kit.Fonts.Black, 11, C.SubText)
+	local root = card(parent, "Gift" .. index, index)
+	local title = label(root, "Title", ("%d min"):format(gift.minute), Kit.Fonts.Title, 22)
+	title.Position = UDim2.fromOffset(14, 10)
+	title.Size = UDim2.new(1, -90, 0, 28)
+	local tag = label(root, "Tag", ("Gift %d"):format(index), Kit.Fonts.Body, 15, C.SubText)
 	tag.AnchorPoint = Vector2.new(1, 0)
-	tag.Position = UDim2.new(1, -14, 0, 15)
-	tag.Size = UDim2.fromOffset(70, 16)
+	tag.Position = UDim2.new(1, -14, 0, 14)
+	tag.Size = UDim2.fromOffset(70, 20)
 	tag.TextXAlignment = Enum.TextXAlignment.Right
-	local value = label(root, "Value", "", Kit.Fonts.Number, 22, C.Cash)
-	value.Position = UDim2.fromOffset(14, 38)
-	value.Size = UDim2.new(1, -28, 0, 28)
+	local value = label(root, "Value", "", Kit.Fonts.Number, 26, C.Cash)
+	value.Position = UDim2.fromOffset(14, 42)
+	value.Size = UDim2.new(1, -28, 0, 32)
 	value.TextTruncate = Enum.TextTruncate.AtEnd
-	local boost = label(root, "Boost", "", Kit.Fonts.SemiBold, 12, C.Purple)
-	boost.Position = UDim2.fromOffset(14, 66)
-	boost.Size = UDim2.new(1, -28, 0, 16)
+	local boost = label(root, "Boost", "", Kit.Fonts.Body, 15, C.Yellow)
+	boost.Position = UDim2.fromOffset(14, 74)
+	boost.Size = UDim2.new(1, -28, 0, 20)
+	boost.TextTruncate = Enum.TextTruncate.AtEnd
 	local bg, fill = progressBar(root, "Progress")
-	bg.Position = UDim2.fromOffset(14, 90)
-	bg.Size = UDim2.new(1, -28, 0, 8)
+	bg.Position = UDim2.fromOffset(14, 100)
+	bg.Size = UDim2.new(1, -28, 0, 10)
 	fill.BackgroundColor3 = C.Green
 	local button = Kit.button({
 		Name = "Claim",
 		Text = "CLAIM",
 		Size = UDim2.new(1, -28, 0, BUTTON_H),
-		Position = UDim2.new(0, 14, 1, -(14 + BUTTON_H)),
+		Position = UDim2.new(0, 14, 1, -(12 + BUTTON_H)),
 		Color = C.Green,
 		TextSize = 18,
-		Radius = 8,
+		Radius = 12,
 		ZIndex = 4,
 		OnClick = onClaim,
 		Parent = root,
 	})
 	return { root = root, value = value, boost = boost, fill = fill, button = button }
-end
-
-local function closeGlyph(button: TextButton)
-	for i, rot in { 45, -45 } do
-		local bar = box(button, "X" .. i, C.Text, 1)
-		bar.AnchorPoint = Vector2.new(0.5, 0.5)
-		bar.Position = UDim2.fromScale(0.5, 0.5)
-		bar.Size = UDim2.fromOffset(20, 3)
-		bar.Rotation = rot
-		bar.ZIndex = button.ZIndex + 1
-	end
 end
 
 local function makeDot(parent: GuiObject, size: number): Frame
@@ -682,12 +710,13 @@ local function makeDot(parent: GuiObject, size: number): Frame
 	dot.Size = UDim2.fromOffset(size, size)
 	dot.ZIndex = parent.ZIndex + 5
 	dot.Visible = false
-	Kit.stroke(dot, Color3.new(1, 1, 1), 2, 0)
+	Kit.stroke(dot, C.Outline, 2, 0)
 	return dot
 end
 
 -- Toasts live in their own ScreenGui above every panel, so a toast is never drawn underneath an
--- open window (the shop, the HQ tablet).
+-- open window (the shop, the HQ tablet). FredokaOne text, so the pill can be measured and kept on
+-- whole pixels (placeToast).
 local function buildToast(): ToastUi
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "RewardsToast"
@@ -699,35 +728,53 @@ local function buildToast(): ToastUi
 	local holder = Instance.new("Frame")
 	holder.Name = "ToastHolder"
 	holder.BackgroundTransparency = 1
-	holder.AnchorPoint = Vector2.new(0.5, 0)
-	holder.Position = UDim2.new(0.5, 0, 0, TOP_RESERVE)
-	holder.Size = UDim2.fromOffset(0, 44)
-	holder.AutomaticSize = Enum.AutomaticSize.X
+	holder.Position = UDim2.fromOffset(0, TOP_RESERVE)
+	holder.Size = UDim2.fromOffset(200, TOAST_H)
 	holder.ZIndex = 20
 	holder.Parent = gui
 	local scale = Instance.new("UIScale")
 	scale.Parent = holder
-	local panel = Kit.panel({ Name = "Toast", Size = UDim2.fromOffset(0, 44), Radius = 8, ZIndex = 20, Parent = holder })
-	panel.AutomaticSize = Enum.AutomaticSize.X
+	local panel = Kit.panel({
+		Name = "Toast",
+		Color = C.Carbon,
+		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Radius = 12,
+		ZIndex = 20,
+		NoStripe = true,
+		Parent = holder,
+	})
 	panel.Visible = false
-	Kit.padding(panel, 20, 0)
+	local dot = box(panel, "Dot", C.Gold, 6)
+	dot.Position = UDim2.fromOffset(16, (TOAST_H - 12) // 2)
+	dot.Size = UDim2.fromOffset(12, 12)
+	dot.ZIndex = 21
+	Kit.stroke(dot, C.Outline, 2, 0)
 	local text = Kit.text({
 		Name = "Text",
-		Font = Kit.Fonts.SemiBold,
-		TextSize = 16,
-		Size = UDim2.fromScale(0, 1),
-		AutoX = true,
+		Font = Kit.Fonts.Title,
+		TextSize = TOAST_TEXT,
+		Color = C.Text,
+		Outline = true,
+		Position = UDim2.fromOffset(38, 0),
+		Size = UDim2.new(1, -54, 1, 0),
 		ZIndex = 21,
 		Parent = panel,
 	})
-	local found = panel:FindFirstChild("AccentStripe")
-	local stripe: Frame? = nil
-	if found and found:IsA("Frame") then
-		stripe = found
-		-- the panel's UIPadding also moves the stripe: pull it back to the edge, clear of the text
-		found.Position = UDim2.fromOffset(-14, 8)
-	end
-	return { gui = gui, panel = panel, text = text, scale = scale, stripe = stripe }
+	text.TextTruncate = Enum.TextTruncate.AtEnd
+	return { gui = gui, holder = holder, panel = panel, text = text, scale = scale, dot = dot }
+end
+
+-- Sizes the toast pill to its text (an even width) and centres it on a whole screen pixel.
+local function placeToast(t: ToastUi)
+	local area = t.gui.AbsoluteSize
+	local s = math.max(0.1, t.scale.Scale)
+	local textW = math.ceil(TextService:GetTextSize(t.text.Text, TOAST_TEXT, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X)
+	local w = math.min(textW + 58, 640, math.floor(area.X / s) - 2 * MARGIN)
+	w = math.max(120, w - w % 2)
+	t.holder.Size = UDim2.fromOffset(w, TOAST_H)
+	t.holder.Position = UDim2.fromOffset(math.floor((area.X - w * s) / 2), TOP_RESERVE)
 end
 
 ------------------------------------------------------------------------------------------------
@@ -753,9 +800,8 @@ local function toast(text: string, kind: string?)
 	toastToken += 1
 	local token = toastToken
 	setText(t.text, text)
-	if t.stripe then
-		t.stripe.BackgroundColor3 = if kind == "Bad" then C.Red elseif kind == "Good" then C.Green else C.Gold
-	end
+	t.dot.BackgroundColor3 = if kind == "Bad" then C.Red elseif kind == "Good" then C.Green else C.Gold
+	placeToast(t)
 	local scale = popScale(t.panel)
 	if not t.panel.Visible then
 		scale.Scale = 0.86
@@ -780,61 +826,52 @@ end
 ------------------------------------------------------------------------------------------------
 -- Refresh
 
+-- Claim / wait / done / Robux faces. Text stays solid (white with its dark stroke, or the Kit's
+-- dark ink on light fills), never faded; waiting and done buttons are inactive.
 local function styleButton(b: TextButton, mode: string, text: string)
 	setText(b, text)
-	if mode == "Done" then
-		b.BackgroundColor3 = C.PanelLight
-		b.TextColor3 = C.Green
-		b.Active = false
-	elseif mode == "Wait" then
-		b.BackgroundColor3 = C.Disabled
-		b.TextColor3 = C.SubText
-		b.Active = false
-	elseif mode == "Robux" then
-		b.BackgroundColor3 = C.Robux
-		b.TextColor3 = C.Text
-		b.Active = true
-	else
-		b.BackgroundColor3 = C.Green
-		b.TextColor3 = C.Text
-		b.Active = true
+	local fill = if mode == "Done" then C.PanelDark elseif mode == "Wait" then C.Disabled elseif mode == "Robux" then C.Robux else C.Green
+	if b.BackgroundColor3 ~= fill then
+		b.BackgroundColor3 = fill
 	end
+	local ink = if mode == "Done" then C.Cash elseif mode == "Claim" then Kit.inkOn(fill, b.TextSize) else C.Text
+	if b.TextColor3 ~= ink then
+		b.TextColor3 = ink
+	end
+	b.TextTransparency = 0
+	b.Active = mode == "Claim" or mode == "Robux"
 end
 
 local function refreshTrophies(u: Ui)
 	local trophies = State.get("trophies")
 	local earned = 0
+	local nameW = u.trophyGrid.CellSize.X.Offset - 98
 	for _, card in u.trophyCards do
+		fitLabel(card.name, 19, 15, nameW)
 		local t = card.trophy
 		local tier = TIER_COLORS[t.tier] or C.Gold
 		local at = if type(trophies) == "table" then trophies[t.id] else nil
 		local has = at ~= nil and at ~= false
 		if has then
 			earned += 1
+			card.root.BackgroundColor3 = C.PanelLight
 			card.medal.BackgroundColor3 = tier
-			card.medal.BackgroundTransparency = 0
 			for _, f in card.ink do
 				f.BackgroundColor3 = C.Carbon
-				f.BackgroundTransparency = 0
 			end
-			card.stroke.Color = tier
-			card.stroke.Transparency = 0.45
 			card.barBg.Visible = false
 			card.count.Visible = false
 			local when = num(at)
 			local date = if when and when > 0 then dateText(when) else ""
-			setText(card.status, if date ~= "" then "EARNED " .. date else "EARNED")
+			setText(card.status, if date ~= "" then "Earned " .. date else "Earned")
 			card.status.TextColor3 = tier
 			card.status.Visible = true
 		else
+			card.root.BackgroundColor3 = C.PanelDark
 			card.medal.BackgroundColor3 = C.Disabled
-			card.medal.BackgroundTransparency = 0.2
 			for _, f in card.ink do
 				f.BackgroundColor3 = C.SubText
-				f.BackgroundTransparency = 0.45
 			end
-			card.stroke.Color = C.Line
-			card.stroke.Transparency = 0.35
 			local value = trophyStat(t.stat)
 			if value then
 				card.barBg.Visible = true
@@ -842,10 +879,11 @@ local function refreshTrophies(u: Ui)
 				card.status.Visible = false
 				setFill(card.fill, value / math.max(1, t.goal))
 				setText(card.count, trophyCountText(t, value))
+				fitLabel(card.count, 16, 14, 104)
 			else
 				card.barBg.Visible = false
 				card.count.Visible = false
-				setText(card.status, "LOCKED")
+				setText(card.status, "Locked")
 				card.status.TextColor3 = C.SubText
 				card.status.Visible = true
 			end
@@ -860,18 +898,17 @@ end
 -- The streak offer: text left and button right, or (narrow windows) the button under the text.
 local function layoutOffer(u: Ui, withButton: boolean)
 	local stacked = withButton and offerNarrow
-	u.offer.Size = UDim2.new(1, 0, 0, if stacked then OFFER_TALL_H else OFFER_H)
+	local h = if stacked then OFFER_TALL_H else OFFER_H
+	u.offer.Size = UDim2.new(1, 0, 0, h)
 	u.offerButton.Visible = withButton
 	if stacked then
-		u.offerText.Size = UDim2.new(1, -32, 0, OFFER_TALL_H - BUTTON_H - 28)
-		u.offerButton.AnchorPoint = Vector2.new(0.5, 1)
-		u.offerButton.Position = UDim2.new(0.5, 0, 1, -10)
+		u.offerText.Size = UDim2.new(1, -36, 0, h - BUTTON_H - 32)
+		u.offerButton.Position = UDim2.new(0, 12, 1, -(12 + BUTTON_H))
 		u.offerButton.Size = UDim2.new(1, -24, 0, BUTTON_H)
 	else
-		u.offerText.Size = UDim2.new(1, if withButton then -240 else -32, 1, -16)
-		u.offerButton.AnchorPoint = Vector2.new(1, 0.5)
-		u.offerButton.Position = UDim2.new(1, -12, 0.5, 0)
-		u.offerButton.Size = UDim2.fromOffset(208, BUTTON_H)
+		u.offerText.Size = UDim2.new(1, if withButton then -(18 + OFFER_BUTTON_W + 24) else -36, 1, -16)
+		u.offerButton.Position = UDim2.new(1, -(12 + OFFER_BUTTON_W), 0, (h - BUTTON_H) // 2)
+		u.offerButton.Size = UDim2.fromOffset(OFFER_BUTTON_W, BUTTON_H)
 	end
 end
 
@@ -885,35 +922,39 @@ local function refreshDaily(u: Ui)
 	local info = dailyState()
 	setText(u.streakValue, if info.current == 1 then "1 DAY" else ("%d DAYS"):format(info.current))
 	local idx = ((info.streak - 1) % #RewardsConfig.Daily) + 1
-	local accent = teamAccent()
+	local tileW = u.stripGrid.CellSize.X.Offset
 	for day, tile in u.days do
 		local cash, boostMinutes = dailyReward(day)
 		setText(tile.value, Format.cash(cash))
-		setText(tile.extra, if boostMinutes then ("+%d MIN 2x"):format(boostMinutes) else "")
+		fitLabel(tile.value, 22, 14, tileW - 8)
+		setText(tile.extra, if boostMinutes then ("+%dm 2x"):format(boostMinutes) else "")
+		local today = day == idx and info.can
 		if day < idx then
-			tile.root.BackgroundColor3 = C.Panel
+			tile.root.BackgroundColor3 = C.PanelDark
 			tile.value.TextColor3 = C.SubText
-			tile.stroke.Color = C.Line
-			tile.stroke.Thickness = 1
 			tile.foot.BackgroundColor3 = C.Green
-			setText(tile.footText, "CLAIMED")
-			tile.footText.TextColor3 = C.Carbon
+			setText(tile.footText, "DONE")
 			tile.foot.Visible = true
 		elseif day == idx then
-			tile.root.BackgroundColor3 = C.PanelLight
-			tile.value.TextColor3 = C.Cash
-			tile.stroke.Color = if info.can then accent else C.Green
-			tile.stroke.Thickness = 2
-			tile.foot.BackgroundColor3 = if info.can then accent else C.Green
-			setText(tile.footText, if info.can then "TODAY" else "CLAIMED")
-			tile.footText.TextColor3 = if luminance(tile.foot.BackgroundColor3) > 0.5 then C.Carbon else C.Text
+			tile.root.BackgroundColor3 = if today then C.Blue else C.PanelDark
+			tile.value.TextColor3 = if today then C.Cash else C.SubText
+			tile.foot.BackgroundColor3 = if today then C.Yellow else C.Green
+			setText(tile.footText, if today then "TODAY" else "DONE")
 			tile.foot.Visible = true
 		else
 			tile.root.BackgroundColor3 = C.PanelLight
 			tile.value.TextColor3 = C.Cash
-			tile.stroke.Color = C.Line
-			tile.stroke.Thickness = 1
 			tile.foot.Visible = false
+		end
+		tile.footText.TextColor3 = Kit.inkOn(tile.foot.BackgroundColor3, 15)
+		-- today's tile pulses while it can be claimed
+		if today ~= tile.pulsing then
+			tile.pulsing = today
+			if today then
+				Kit.attention(tile.root, "pulse", { Color = C.Yellow })
+			else
+				Kit.stopAttention(tile.root, "pulse")
+			end
 		end
 	end
 	if dailyBusy then
@@ -926,11 +967,13 @@ local function refreshDaily(u: Ui)
 	end
 	if info.saveOffer then
 		u.offer.Visible = true
-		setText(u.offerText, ("You missed yesterday. Save your %d-day streak before you claim, or it starts again from day 1."):format(info.lastStreak))
+		u.offerRibbon.Visible = true
+		setText(u.offerText, ("You missed yesterday! Save your %d-day streak before you claim, or it resets."):format(info.lastStreak))
 		layoutOffer(u, true)
-		styleButton(u.offerButton, "Robux", "SAVE STREAK  " .. Shop.priceText(STREAK_SAVE_KEY))
+		styleButton(u.offerButton, "Robux", "SAVE " .. Kit.robuxRich(robuxPrice(STREAK_SAVE_KEY)))
 	elseif info.saved then
 		u.offer.Visible = true
+		u.offerRibbon.Visible = false
 		setText(u.offerText, "Streak protected: one missed day will not break it.")
 		layoutOffer(u, false)
 	else
@@ -946,7 +989,7 @@ local function refreshGifts(u: Ui)
 	for i, tile in u.gifts do
 		local gift = RewardsConfig.Playtime[i]
 		setText(tile.value, Format.cash(math.max(GIFT_MIN_CASH, rate * gift.seconds)))
-		setText(tile.boost, if gift.boostMinutes then ("+%d MIN 2x CASH"):format(gift.boostMinutes) else "")
+		setText(tile.boost, if gift.boostMinutes then ("+%d min 2x cash"):format(gift.boostMinutes) else "")
 		local need = giftNeed(i)
 		local state = if known then giftState(i, elapsed) else "Waiting"
 		if state == "Claimed" then
@@ -1110,9 +1153,26 @@ local function applyLayout(u: Ui, w: number, h: number)
 		return
 	end
 	layoutW, layoutH = w, h
-	u.titleBlock.Visible = w >= 560
-	u.spacer.Visible = u.titleBlock.Visible
-	local contentW = w - 2 * PAD - SCROLL_ROOM
+	-- tabs: three equal buttons across the body
+	local tabW = math.floor((w - 2 * PAD - 2 * TAB_GAP) / 3)
+	for i, name in TAB_ORDER do
+		local b = u.tabButtons[name]
+		b.Size = UDim2.fromOffset(tabW, TAB_H)
+		b.Position = UDim2.fromOffset((i - 1) * (tabW + TAB_GAP), 0)
+	end
+	-- the page canvas: body padding, the scroll bar inset and the page's own 4 + 4 px padding
+	local contentW = w - 2 * PAD - SCROLL_ROOM - 4
+	local stacked = contentW < HEAD_STACK_W
+	for _, hb in u.heads do
+		hb.root.Size = UDim2.new(1, 0, 0, if stacked then HEAD_STACKED_H else HEAD_H)
+		if stacked then
+			hb.info.Position = UDim2.fromOffset(16, 74)
+			hb.info.Size = UDim2.new(1, -32, 0, 58)
+		else
+			hb.info.Position = UDim2.fromOffset(196, 12)
+			hb.info.Size = UDim2.new(1, -212, 1, -20)
+		end
+	end
 	local function cells(g: UIGridLayout, minW: number, cellH: number)
 		local cols = math.max(1, math.floor((contentW + GAP) / (minW + GAP)))
 		g.CellSize = UDim2.fromOffset(math.floor((contentW - GAP * (cols - 1)) / cols), cellH)
@@ -1125,12 +1185,10 @@ local function applyLayout(u: Ui, w: number, h: number)
 	local oneRow = contentW >= days * DAY_MIN_W + (days - 1) * STRIP_GAP
 	local dayCols = if oneRow then days else math.ceil(days / 2)
 	u.stripGrid.CellSize = UDim2.fromOffset(math.floor((contentW - STRIP_GAP * (dayCols - 1)) / dayCols), if oneRow then STRIP_H else STRIP_H_COMPACT)
-	local narrow = contentW < OFFER_NARROW_W
-	if narrow ~= offerNarrow then
-		offerNarrow = narrow
-		if isOpen and currentTab == "Daily" then
-			refreshDaily(u)
-		end
+	offerNarrow = contentW < OFFER_NARROW_W
+	-- trophy names, day values and the offer re-fit to the new cell sizes
+	if isOpen then
+		refreshVisible()
 	end
 end
 
@@ -1218,6 +1276,10 @@ local function computeFit(u: Ui): Fit?
 		return nil
 	end
 	local s = math.min(baseScale(size), w / MIN_W, h / MIN_H)
+	if not touchDevice() then
+		-- the smallest text never renders under 14 px (Kit.safeScale) while the window still fits
+		s = math.max(s, math.min(Kit.safeScale(s, SMALLEST_TEXT), w / MIN_W, h / MIN_H))
+	end
 	local minScale = if touchDevice() then TOUCH_MIN_SCALE else MIN_SCALE
 	-- on foot on very short phones the window gets shorter than MIN_H (its pages scroll) rather
 	-- than the buttons smaller, as Tablet.fit does
@@ -1236,10 +1298,13 @@ local function computeFit(u: Ui): Fit?
 end
 
 local function applyFit(u: Ui, fit: Fit)
+	-- even design sizes and a whole-pixel top-left corner keep the window's text on whole pixels
+	local w = fit.size.X - fit.size.X % 2
+	local h = fit.size.Y - fit.size.Y % 2
 	u.fitScale.Scale = fit.scale
-	u.holder.Position = UDim2.fromOffset(math.floor(fit.centre.X), math.floor(fit.centre.Y))
-	u.holder.Size = UDim2.fromOffset(fit.size.X, fit.size.Y)
-	applyLayout(u, fit.size.X, fit.size.Y)
+	u.holder.Position = UDim2.fromOffset(math.floor(fit.centre.X - w * fit.scale / 2), math.floor(fit.centre.Y - h * fit.scale / 2))
+	u.holder.Size = UDim2.fromOffset(w, h)
+	applyLayout(u, w, h)
 	local wantBackdrop = fit.backdrop and isOpen
 	if wantBackdrop ~= backdropShown then
 		backdropShown = wantBackdrop
@@ -1258,7 +1323,9 @@ end
 local function updateToastScale(u: Ui)
 	local size = u.toast.gui.AbsoluteSize
 	if size.X > 0 then
-		u.toast.scale.Scale = baseScale(size)
+		local s = baseScale(size)
+		u.toast.scale.Scale = if touchDevice() then s else Kit.safeScale(s, TOAST_TEXT)
+		placeToast(u.toast)
 	end
 end
 
@@ -1290,8 +1357,11 @@ local function selectTab(tab: Tab)
 	for name, page in u.pages do
 		local on = name == tab
 		page.Visible = on
-		u.tabButtons[name].TextColor3 = if on then C.Text else C.SubText
-		u.tabLines[name].Visible = on
+		-- the selected tab is a yellow button, the others dark blue (the Kit keeps the ink in step)
+		local b = u.tabButtons[name]
+		local fill = if on then C.Yellow else C.PanelDark
+		b.BackgroundColor3 = fill
+		b:SetAttribute("BaseColor", fill)
 	end
 	refreshVisible()
 end
@@ -1411,48 +1481,29 @@ end
 ------------------------------------------------------------------------------------------------
 -- Build
 
-local function tabButton(parent: Instance, text: string, order: number, accents: { GuiObject }, selected: () -> boolean, onClick: () -> ()): (TextButton, Frame, Frame)
-	local b = Instance.new("TextButton")
-	b.Name = "Tab_" .. text
-	b.Text = text
-	b.FontFace = Kit.Fonts.Black
-	b.TextSize = 16
-	b.TextColor3 = C.SubText
-	b.BackgroundTransparency = 1
-	b.AutoButtonColor = false
-	b.BorderSizePixel = 0
-	b.AutomaticSize = Enum.AutomaticSize.X
-	b.Size = UDim2.fromOffset(0, BUTTON_H)
-	b.LayoutOrder = order
-	b.ZIndex = 4
-	b.Parent = parent
-	Kit.padding(b, 12, 0)
-	local line = box(b, "Underline", teamAccent(), 2)
-	line.AnchorPoint = Vector2.new(0.5, 1)
-	line.Position = UDim2.new(0.5, 0, 1, -4)
-	line.Size = UDim2.new(1, 0, 0, 3)
-	line.ZIndex = 5
-	line.Visible = false
-	table.insert(accents, line)
-	local dot = makeDot(b, 10)
-	dot.Position = UDim2.new(1, 4, 0, 12)
-	b.MouseEnter:Connect(function()
-		if not selected() then
-			TweenService:Create(b, QUICK, { TextColor3 = TAB_HOVER }):Play()
-		end
-	end)
-	b.MouseLeave:Connect(function()
-		TweenService:Create(b, QUICK, { TextColor3 = if selected() then C.Text else C.SubText }):Play()
-	end)
-	b.Activated:Connect(function()
-		Kit.playClick()
-		onClick()
-	end)
-	return b, line, dot
+-- A tab: a chunky Kit button (selectTab colours it), with a red dot while something is claimable.
+local function tabButton(parent: Instance, text: string, order: number, onClick: () -> ()): (TextButton, Frame)
+	local b = Kit.button({
+		Name = "Tab_" .. text,
+		Text = text,
+		Color = C.PanelDark,
+		Font = Kit.Fonts.Button,
+		TextSize = 18,
+		Size = UDim2.fromOffset(120, TAB_H),
+		Radius = 12,
+		LayoutOrder = order,
+		ZIndex = 4,
+		OnClick = onClick,
+		Parent = parent,
+	})
+	local dot = makeDot(b, 14)
+	dot.Position = UDim2.new(1, -4, 0, 4)
+	return b, dot
 end
 
 local function build(): Ui
 	local accents: { GuiObject } = {}
+	local heads: { HeadUi } = {}
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "RewardsUi"
 	gui.ResetOnSpawn = false
@@ -1479,11 +1530,10 @@ local function build(): Ui
 		Rewards.close()
 	end)
 
+	-- applyFit places the holder on a whole screen pixel (top-left anchored)
 	local holder = Instance.new("Frame")
 	holder.Name = "Holder"
 	holder.BackgroundTransparency = 1
-	holder.AnchorPoint = Vector2.new(0.5, 0.5)
-	holder.Position = UDim2.fromScale(0.5, 0.5)
 	holder.Size = UDim2.fromOffset(MAX_W, MAX_H)
 	holder.Visible = false
 	holder.ZIndex = 2
@@ -1492,130 +1542,81 @@ local function build(): Ui
 	fitScale.Name = "FitScale"
 	fitScale.Parent = holder
 
-	local window = Kit.panel({ Name = "Window", Size = UDim2.fromScale(1, 1), Radius = 12, ZIndex = 2, Accent = teamAccent(), Parent = holder })
+	-- blue window, team-colour header strip with the title and the red X (Kit.window)
+	local win = Kit.window({
+		Name = "Window",
+		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Radius = 16,
+		ZIndex = 2,
+		Accent = teamAccent(),
+		Title = "REWARDS",
+		HeaderHeight = HEADER_H,
+		OnClose = function()
+			Rewards.close()
+		end,
+		Parent = holder,
+	})
+	local window = win.root
 	window.Active = true
-	local stripe = window:FindFirstChild("AccentStripe")
-	if stripe and stripe:IsA("Frame") then
-		table.insert(accents, stripe)
-	end
+	table.insert(accents, win.header)
 	local popScaleInst = Instance.new("UIScale")
 	popScaleInst.Name = "PopScale"
 	popScaleInst.Parent = window
 
-	-- Header ------------------------------------------------------------------------------------
-	local header = Instance.new("Frame")
-	header.Name = "Header"
-	header.BackgroundTransparency = 1
-	header.Size = UDim2.new(1, 0, 0, HEADER_H)
-	header.ZIndex = 3
-	header.Parent = window
-	local bar = Instance.new("Frame")
-	bar.Name = "Bar"
-	bar.BackgroundTransparency = 1
-	bar.Position = UDim2.fromOffset(22, 0)
-	bar.Size = UDim2.new(1, -(22 + BUTTON_H + 20), 1, 0)
-	bar.ZIndex = 3
-	bar.Parent = header
-	local barList = Kit.list(bar, 4, true)
-	barList.VerticalAlignment = Enum.VerticalAlignment.Center
-
-	local titleBlock = Instance.new("Frame")
-	titleBlock.Name = "TitleBlock"
-	titleBlock.BackgroundTransparency = 1
-	titleBlock.AutomaticSize = Enum.AutomaticSize.X
-	titleBlock.Size = UDim2.fromOffset(0, HEADER_H)
-	titleBlock.LayoutOrder = 1
-	titleBlock.Parent = bar
-	local title = label(titleBlock, "Title", "REWARDS", Kit.Fonts.BlackItalic, 30, C.Text)
-	title.Position = UDim2.fromOffset(0, 8)
-	title.Size = UDim2.fromOffset(0, 32)
-	title.AutomaticSize = Enum.AutomaticSize.X
-	local sub = label(titleBlock, "Sub", "TROPHIES, STREAK AND GIFTS", Kit.Fonts.Black, 11, C.SubText)
-	sub.Position = UDim2.fromOffset(0, 40)
-	sub.Size = UDim2.fromOffset(0, 14)
-	sub.AutomaticSize = Enum.AutomaticSize.X
-	local spacer = Instance.new("Frame")
-	spacer.Name = "Spacer"
-	spacer.BackgroundTransparency = 1
-	spacer.Size = UDim2.fromOffset(18, 10)
-	spacer.LayoutOrder = 2
-	spacer.Parent = bar
-
+	-- Tabs ----------------------------------------------------------------------------------------
+	local tabsRow = Instance.new("Frame")
+	tabsRow.Name = "Tabs"
+	tabsRow.BackgroundTransparency = 1
+	tabsRow.Size = UDim2.new(1, 0, 0, TAB_H)
+	tabsRow.ZIndex = 3
+	tabsRow.Parent = win.body
 	local tabButtons: { [Tab]: TextButton } = {}
-	local tabLines: { [Tab]: Frame } = {}
 	local tabDots: { [Tab]: Frame } = {}
-	local tabDefs: { { tab: Tab, text: string } } = {
-		{ tab = "Trophies", text = "TROPHIES" },
-		{ tab = "Daily", text = "DAILY" },
-		{ tab = "Gifts", text = "GIFTS" },
-	}
-	for i, def in tabDefs do
-		local b, line, dot = tabButton(bar, def.text, 2 + i, accents, function()
-			return currentTab == def.tab
-		end, function()
-			selectTab(def.tab)
+	local tabText: { [Tab]: string } = { Trophies = "TROPHIES", Daily = "DAILY", Gifts = "GIFTS" }
+	for i, tab in TAB_ORDER do
+		local b, dot = tabButton(tabsRow, tabText[tab], i, function()
+			selectTab(tab)
 		end)
-		tabButtons[def.tab] = b
-		tabLines[def.tab] = line
-		tabDots[def.tab] = dot
+		tabButtons[tab] = b
+		tabDots[tab] = dot
 	end
 
-	local close = Kit.button({
-		Name = "Close",
-		Text = "",
-		Size = UDim2.fromOffset(BUTTON_H, BUTTON_H),
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -14, 0.5, 0),
-		Color = C.PanelLight,
-		Radius = 8,
-		ZIndex = 4,
-		OnClick = function()
-			Rewards.close()
-		end,
-		Parent = header,
-	})
-	closeGlyph(close)
-
-	local divider = box(window, "Divider", C.Line)
-	divider.Position = UDim2.fromOffset(14, HEADER_H)
-	divider.Size = UDim2.new(1, -28, 0, 1)
-	divider.BackgroundTransparency = 0.3
-
 	local body = Instance.new("Frame")
-	body.Name = "Body"
+	body.Name = "Pages"
 	body.BackgroundTransparency = 1
-	body.Position = UDim2.fromOffset(PAD, HEADER_H + 1 + PAD)
-	body.Size = UDim2.new(1, -2 * PAD, 1, -(HEADER_H + 1 + 2 * PAD))
+	body.Position = UDim2.fromOffset(0, TAB_H + 10)
+	body.Size = UDim2.new(1, 0, 1, -(TAB_H + 10))
 	body.ZIndex = 2
-	body.Parent = window
+	body.Parent = win.body
 
 	local trophiesPage = makePage(body, "Trophies")
 	local dailyPage = makePage(body, "Daily")
 	local giftsPage = makePage(body, "Gifts")
 
 	-- TROPHIES ------------------------------------------------------------------------------------
-	local summary = Kit.frame({ Name = "Summary", Size = UDim2.new(1, 0, 0, HEAD_H), Color = C.PanelLight, Radius = 10, LayoutOrder = 1, Parent = trophiesPage })
-	summary.BackgroundTransparency = 0.25
-	local earnedCap = label(summary, "Caption", "TROPHIES EARNED", Kit.Fonts.Black, 11, C.SubText)
-	earnedCap.Position = UDim2.fromOffset(16, 12)
-	earnedCap.Size = UDim2.fromOffset(170, 14)
-	local earnedValue = label(summary, "Value", "", Kit.Fonts.Number, 30)
-	earnedValue.Position = UDim2.fromOffset(16, 28)
-	earnedValue.Size = UDim2.fromOffset(150, 36)
+	local summary = card(trophiesPage, "Summary", 1)
+	summary.Size = UDim2.new(1, 0, 0, HEAD_H)
+	local earnedCap = label(summary, "Caption", "Trophies earned", Kit.Fonts.Body, 15, C.SubText)
+	earnedCap.Position = UDim2.fromOffset(16, 10)
+	earnedCap.Size = UDim2.fromOffset(170, 18)
+	local earnedValue = label(summary, "Value", "", Kit.Fonts.Number, 32)
+	earnedValue.Position = UDim2.fromOffset(16, 30)
+	earnedValue.Size = UDim2.fromOffset(150, 38)
 	local earnedBarBg, earnedFill = progressBar(summary, "Progress")
-	earnedBarBg.Position = UDim2.fromOffset(176, 41)
-	earnedBarBg.Size = UDim2.new(1, -176 - 230, 0, 10)
-	local bonusValue = label(summary, "Bonus", "", Kit.Fonts.Number, 28, C.Gold)
+	earnedBarBg.Position = UDim2.fromOffset(176, 44)
+	earnedBarBg.Size = UDim2.new(1, -176 - 230, 0, 12)
+	local bonusValue = label(summary, "Bonus", "", Kit.Fonts.Number, 30, C.Gold)
 	bonusValue.AnchorPoint = Vector2.new(1, 0)
-	bonusValue.Position = UDim2.new(1, -16, 0, 10)
-	bonusValue.Size = UDim2.fromOffset(200, 34)
+	bonusValue.Position = UDim2.new(1, -16, 0, 8)
+	bonusValue.Size = UDim2.fromOffset(200, 36)
 	bonusValue.TextXAlignment = Enum.TextXAlignment.Right
-	local bonusCap = label(summary, "BonusCaption", ("CASH BONUS, %d%% PER TROPHY"):format(Economy.TROPHY_BONUS), Kit.Fonts.Black, 11, C.SubText)
+	local bonusCap = label(summary, "BonusCaption", ("+%d%% cash per trophy"):format(Economy.TROPHY_BONUS), Kit.Fonts.Body, 15, C.SubText)
 	bonusCap.AnchorPoint = Vector2.new(1, 0)
-	bonusCap.Position = UDim2.new(1, -16, 0, 46)
-	bonusCap.Size = UDim2.fromOffset(200, 16)
+	bonusCap.Position = UDim2.new(1, -16, 0, 48)
+	bonusCap.Size = UDim2.fromOffset(200, 20)
 	bonusCap.TextXAlignment = Enum.TextXAlignment.Right
-	sizeLimit(bonusCap, 11, 8)
 
 	local trophyFrame, trophyGrid = makeGrid(trophiesPage, "Grid", 2, TROPHY_MIN_W, TROPHY_H)
 	local trophyCards: { TrophyCard } = {}
@@ -1624,7 +1625,7 @@ local function build(): Ui
 	end
 
 	-- DAILY ---------------------------------------------------------------------------------------
-	local streakValue = headBlock(dailyPage, "DAILY STREAK", "Claim once a day. Rewards grow for seven days, then the cycle starts again. A new day begins at midnight UTC.", 1)
+	local streakValue = headBlock(dailyPage, "Daily streak", "Claim every day. Rewards grow for 7 days, then start again. Days reset at midnight UTC.", 1, heads)
 	local strip = Instance.new("Frame")
 	strip.Name = "Strip"
 	strip.BackgroundTransparency = 1
@@ -1654,8 +1655,8 @@ local function build(): Ui
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.fromScale(0.5, 0),
 		Color = C.Green,
-		TextSize = 20,
-		Radius = 10,
+		TextSize = 22,
+		Radius = 12,
 		ZIndex = 4,
 		OnClick = function()
 			task.spawn(claimDaily)
@@ -1666,31 +1667,31 @@ local function build(): Ui
 	claimLimit.MaxSize = Vector2.new(360, math.huge)
 	claimLimit.Parent = claimDailyButton
 
-	local offer = Kit.panel({ Name = "Offer", Size = UDim2.new(1, 0, 0, OFFER_H), Color = C.PanelLight, Radius = 10, LayoutOrder = 4, Accent = C.Gold, Parent = dailyPage })
+	local offer = Kit.panel({ Name = "Offer", Size = UDim2.new(1, 0, 0, OFFER_H), Color = C.PanelLight, Radius = 12, LayoutOrder = 4, NoStripe = true, Parent = dailyPage })
 	offer.Visible = false
-	local offerText = label(offer, "Text", "", Kit.Fonts.SemiBold, 14, C.Text)
+	local offerText = label(offer, "Text", "", Kit.Fonts.Body, 16, C.Text)
 	offerText.Position = UDim2.fromOffset(18, 8)
-	offerText.Size = UDim2.new(1, -240, 1, -16)
+	offerText.Size = UDim2.new(1, -(18 + OFFER_BUTTON_W + 24), 1, -16)
 	offerText.TextWrapped = true
-	sizeLimit(offerText, 14, 9)
-	local offerButton = Kit.button({
+	local offerButton = Kit.robuxButton({
 		Name = "SaveStreak",
-		Text = "SAVE STREAK",
-		Size = UDim2.fromOffset(208, BUTTON_H),
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -12, 0.5, 0),
-		Color = C.Robux,
-		TextSize = 16,
-		Radius = 8,
+		Price = robuxPrice(STREAK_SAVE_KEY),
+		Size = UDim2.fromOffset(OFFER_BUTTON_W, BUTTON_H),
+		TextSize = 20,
+		Radius = 12,
 		ZIndex = 4,
 		OnClick = function()
 			Shop.prompt(STREAK_SAVE_KEY)
 		end,
 		Parent = offer,
 	})
+	-- the save only exists until today's claim: a bouncing ribbon says so (inside the page's
+	-- clip, in the gap above the offer)
+	local offerRibbon = Kit.ribbon(offer, "LAST CHANCE", C.Red, { TextSize = 15 })
+	offerRibbon.Position = UDim2.fromOffset(10, -12)
 
 	-- GIFTS ---------------------------------------------------------------------------------------
-	local sessionValue = headBlock(giftsPage, "SESSION TIME", "Stay on this server to unlock gifts. The timers start again when you rejoin.", 1)
+	local sessionValue = headBlock(giftsPage, "Session time", "Stay on this server to unlock gifts. Timers restart when you rejoin.", 1, heads)
 	local giftFrame, giftGrid = makeGrid(giftsPage, "Grid", 2, GIFT_MIN_W, GIFT_H)
 	local gifts: { GiftTile } = {}
 	for i in RewardsConfig.Playtime do
@@ -1705,12 +1706,10 @@ local function build(): Ui
 		holder = holder,
 		fitScale = fitScale,
 		popScale = popScaleInst,
-		titleBlock = titleBlock,
-		spacer = spacer,
 		tabButtons = tabButtons,
-		tabLines = tabLines,
 		tabDots = tabDots,
 		pages = { Trophies = trophiesPage, Daily = dailyPage, Gifts = giftsPage },
+		heads = heads,
 		earnedValue = earnedValue,
 		earnedBarBg = earnedBarBg,
 		earnedFill = earnedFill,
@@ -1724,6 +1723,7 @@ local function build(): Ui
 		offer = offer,
 		offerText = offerText,
 		offerButton = offerButton,
+		offerRibbon = offerRibbon,
 		sessionValue = sessionValue,
 		giftGrid = giftGrid,
 		gifts = gifts,

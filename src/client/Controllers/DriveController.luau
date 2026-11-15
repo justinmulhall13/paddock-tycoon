@@ -211,8 +211,14 @@ local function validLevel(v: any): string?
 	return nil
 end
 
+-- Full assists and bicycles always use the automatic box (a bike has no gear lever; the saved
+-- choice stays untouched for the next car).
 local function effectiveGearbox(): string
-	return if assistLevel == "Full" then "Auto" else gearboxChoice
+	local s = current
+	if assistLevel == "Full" or (s ~= nil and s.spec.kind == "Bike") then
+		return "Auto"
+	end
+	return gearboxChoice
 end
 
 local function syncSettings()
@@ -561,6 +567,10 @@ local function cycleAssists()
 end
 
 local function toggleGearbox()
+	local cur = current
+	if cur and cur.spec.kind == "Bike" then
+		return -- DriveInput never sends G on a bike; the tablet switch only changes the saved choice
+	end
 	if assistLevel == "Full" then
 		DriveInput.toast("Full assists use the automatic gearbox")
 		return
@@ -758,6 +768,7 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 	DriveInput.enable(handlers, {
 		vmax = vehicle.vmax,
 		canFly = s.canFly,
+		bike = spec.kind == "Bike", -- pedal / brake / steer only; VehiclePhysics shifts a bike itself
 	})
 	syncSettings()
 	DriveCamera.start(model, chassis, seat, vehicle.vmax, spec.kind == "Bike")

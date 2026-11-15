@@ -31,10 +31,12 @@ Tracks.Tiers = {
 		name = "Dirt Loop",
 		width = 14,
 		surface = "Dirt",
-		lapBase = 50,
-		approxLength = 229,
+		lapBase = 82, -- 50 on the old 229-stud loop; scaled so a foot lap still pays what it did per second
+		approxLength = 398,
+		-- a stadium oval as big as the Starter Yard holds (Land.MARGIN of run-off all round): two
+		-- 108-stud straights joined by r 29 semicircles, the widest bends a 58-stud-deep yard fits
 		points = {
-			{ -45, -125, 18 }, { 45, -125, 18 }, { 45, -85, 18 }, { -45, -85, 18 },
+			{ -83, -125, 29 }, { 83, -125, 29 }, { 83, -67, 29 }, { -83, -67, 29 },
 		},
 		sectors = { 0.33, 0.66 },
 	},

@@ -1,70 +1,132 @@
 --!strict
--- Walk-over buy pads: the classic tycoon button. Each owned plot gets a grid of glowing discs on
--- the paddock beside the spawn, one per upgrade the owner can buy next (cheapest first), with the
--- item name and price floating above. The owner walks onto a pad to buy it; the HQ tablet still
--- lists everything. Green disc = affordable now, red = not yet.
+-- Walk-over buy pads: the classic tycoon button, standing where each upgrade belongs. Every upgrade
+-- has a fixed home on the plot (Config/Land.padLayout): track kit beside the lap, running shoes on
+-- the trailer's shoe shelf, the driver desk, bikes at the bike rack, the next lot of land at the
+-- fence, HQ upgrades inside the building. Only what the owner can buy next shows
+-- (Progress.nextItems), so they walk round the plot to find it; the HQ tablet still lists
+-- everything. Green disc and price = affordable now, red = not yet.
 --
--- Pads keep their slot until bought (a new item fills a free slot), so nothing shuffles under the
--- player's feet. Buying is edge-triggered from a position poll rather than Touched: it fires when
--- the owner's root moves onto a pad, never because a pad appeared under someone standing still.
+-- Robux pads (bright green, sparkling, with the Robux glyph) stand by the spawn and along the walk
+-- to the HQ: 2X CASH, VIP, FLYING CAR and 2X BOOST, with other offers in place of passes the owner
+-- already has. Walking onto one opens the Roblox purchase prompt; an id of 0 (passes not created
+-- yet) gets a friendly toast instead. Their labels carry the tag "RobuxPadLabel" (client PadFX
+-- bobs them).
+--
+-- A pad keeps its spot until it is bought: spots depend only on the track tier and the HQ stage,
+-- never on what else is owned, so nothing shuffles under the player's feet. Buying is
+-- edge-triggered from a position poll rather than Touched: it fires when the owner's root moves
+-- onto a pad, never because a pad appeared under someone standing still.
+local CollectionService = game:GetService("CollectionService")
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Catalog = require(Shared.Config.Catalog)
+local Land = require(Shared.Config.Land)
 local Progress = require(Shared.Config.Progress)
+local Shop = require(Shared.Config.Shop)
 local Format = require(Shared.Util.Format)
 local Geometry = require(Shared.Util.Geometry)
 local Net = require(Shared.Net.Net)
+local Builder = require(script.Parent.Parent.Build.Builder)
 local PlayerData = require(script.Parent.PlayerData)
 local Plots = require(script.Parent.Plots)
 local Purchases = require(script.Parent.Purchases)
 
 local BuyPads = {}
 
--- Plot-local layout (the paddock slab west of the spawn; slab top is y = 0). Two rows of six face
--- the spawn, which looks straight down local -X at them. Slots are numbered front row first, from
--- the middle outward, so the cheapest upgrades sit right in front of the player. The back row's
--- labels hang higher so, seen from the spawn, they show above the front row's instead of behind.
-local FRONT_X, BACK_X = -262, -278
-local ACROSS = { -211.5, -198.5, -224.5, -185.5, -237.5, -172.5 } -- local Z, middle outward
-local FRONT_LABEL_Y, BACK_LABEL_Y = 4.6, 6.8 -- label centre above the slab
-local SLOTS: { Vector3 } = {}
-local LABEL_Y: { number } = {}
-for _, row in { { FRONT_X, FRONT_LABEL_Y }, { BACK_X, BACK_LABEL_Y } } do
-	for _, z in ACROSS do
-		table.insert(SLOTS, Vector3.new(row[1], 0, z))
-		table.insert(LABEL_Y, row[2])
-	end
-end
-local MAX_PADS = #SLOTS
-
-local PAD_D = 8 -- dark rim disc
+local PAD_D = 8 -- dark rim disc (Config/Land PAD_R = PAD_D / 2)
 local GLOW_D = 6.6 -- neon disc inside it
-local BASE_H = 0.4 -- rim top sits at y = 0.4
+local BASE_H = 0.4 -- rim top sits 0.4 above the floor under the pad
 local GLOW_PROUD = 0.1 -- neon top 0.1 above the rim (no coplanar faces)
-local MAX_BUY_HEIGHT = 14 -- root height (above the slab) up to which a player can buy; a jump peaks near 11
+local LABEL_UP = 4.6 -- label centre above the floor under the pad (fits under the trailer ceiling)
+local MAX_BUY_HEIGHT = 14 -- root height above the pad's floor up to which a player can buy
 local REACH = 3.4 -- root within this many studs (flat) of the pad centre counts as on it
 local POLL = 0.12
 local FAIL_NOTIFY_GAP = 1.5
+local PROMPT_GAP = 3 -- seconds between Robux prompts from the pads, per player
+local MAX_PADS = 40 -- sanity cap per plot
 
-local GO = Color3.fromRGB(46, 204, 96)
-local STOP = Color3.fromRGB(226, 52, 52)
+-- Kit palette (client UI/Kit), repeated here because server code cannot require client modules
+local GO = Color3.fromRGB(58, 214, 88)
+local STOP = Color3.fromRGB(240, 52, 52)
 local RIM = Color3.fromRGB(22, 22, 24)
-local INK = Color3.fromRGB(14, 15, 18) -- price painted on the disc: dark reads on both green and red
-local NAME_FONT = Font.new("rbxasset://fonts/families/TitilliumWeb.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
-local PRICE_FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy)
+local OUTLINE = Color3.fromRGB(20, 20, 30)
+local INK = Color3.fromRGB(24, 26, 40)
+local WHITE = Color3.new(1, 1, 1)
+local ROBUX = Color3.fromRGB(0, 176, 111)
+local ROBUX_BRIGHT = Color3.fromRGB(40, 230, 150)
+local ROBUX_GLYPH = utf8.char(0xE002) -- drawn in BuilderSans
+local BUILDER = "rbxasset://fonts/families/BuilderSans.json"
+local TITLE_FONT = Font.fromEnum(Enum.Font.FredokaOne)
+local BODY_FONT = Font.new(BUILDER, Enum.FontWeight.Bold)
 
-type Pad = { model: Model, glow: BasePart, price: TextLabel, itemId: string, cost: number, slot: number, affordable: boolean? }
+type Offer = { kind: "Pass" | "Product", key: string, title: string, sub: string }
+
+-- Robux pads in order of priority; a pass the owner already has gives way to the next offer.
+local OFFERS: { Offer } = {
+	{ kind = "Pass", key = "CashX2", title = "2X CASH", sub = "FOREVER" },
+	{ kind = "Pass", key = "VIP", title = "VIP", sub = "+20% CASH FOREVER" },
+	{ kind = "Pass", key = "FlyingCar", title = "FLYING CAR", sub = "FLY ANYWHERE" },
+	{ kind = "Product", key = "Boost15", title = "2X BOOST", sub = "15 MINUTES" },
+	-- backups
+	{ kind = "Pass", key = "Hypercar", title = "HYPERCAR", sub = "EXCLUSIVE CAR" },
+	{ kind = "Pass", key = "AutoCollect", title = "AUTO-COLLECT", sub = "VAULT TO WALLET" },
+	{ kind = "Product", key = "Income60", title = "CASH PACK", sub = "1 HOUR OF INCOME" },
+	{ kind = "Product", key = "Boost60", title = "2X BOOST", sub = "1 HOUR" },
+}
+
+type ItemPad = {
+	model: Model,
+	glow: BasePart,
+	pill: Frame,
+	itemId: string,
+	cost: number,
+	at: Land.Spot,
+	affordable: boolean?,
+}
+type RobuxPad = { model: Model, offer: Offer, at: Land.Spot }
 type State = {
 	folder: Folder,
-	pads: { [string]: Pad }, -- by item id
-	standing: string?, -- item id of the pad the owner is on (edge trigger)
+	key: string?, -- "tier:stage" the pads are laid out for
+	layout: Land.Layout?,
+	pads: { [string]: ItemPad }, -- by item id
+	robux: { [number]: RobuxPad }, -- by Robux spot index
+	standing: string?, -- "i:<item id>" or "r:<index>": the pad the owner is on (edge trigger)
 	queued: boolean,
 }
 
 local states: { [number]: State } = {}
+local layouts: { [string]: Land.Layout } = {}
 local lastFail: { [Player]: number } = {}
+local lastPrompt: { [Player]: number } = {}
+
+-- ─────────────────────────────── layout ───────────────────────────────
+
+-- Builder's structure spots for a tier, as plot-local rects (axis along the track).
+local function spotRects(plot: Plots.Plot, tier: number): { [string]: Land.SpotRect }
+	local out: { [string]: Land.SpotRect } = {}
+	for key, s in Builder.spots(plot, tier) do
+		local cf = plot.origin:ToObjectSpace(s.cframe)
+		local p, rv = cf.Position, cf.RightVector
+		out[key] = { x = p.X, z = p.Z, ax = rv.X, az = rv.Z, hl = s.length / 2, hd = s.depth / 2 }
+	end
+	return out
+end
+
+local function layoutFor(plot: Plots.Plot, tier: number, stage: number): Land.Layout
+	local k = ("%d:%d:%d"):format(plot.index, tier, stage)
+	local hit = layouts[k]
+	if hit then
+		return hit
+	end
+	local l = Land.padLayout({ tier = tier, stage = stage, spots = spotRects(plot, tier) })
+	layouts[k] = l
+	return l
+end
+
+-- ─────────────────────────────── building pads ───────────────────────────────
 
 local function folderOf(plot: Plots.Plot): Folder
 	local f = plot.model:FindFirstChild("BuyPads")
@@ -80,30 +142,53 @@ end
 local function stateOf(plot: Plots.Plot): State
 	local st = states[plot.index]
 	if not st then
-		st = { folder = folderOf(plot), pads = {}, standing = nil, queued = false }
+		st = { folder = folderOf(plot), key = nil, layout = nil, pads = {}, robux = {}, standing = nil, queued = false }
 		states[plot.index] = st
 	end
 	return st
 end
 
-local function makePad(plot: Plots.Plot, st: State, it: Catalog.Item, slot: number): Pad
-	local at = SLOTS[slot]
-	local origin = plot.origin * CFrame.new(at)
+local function corner(parent: Instance, px: number)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, px)
+	c.Parent = parent
+end
+
+local function outline(parent: Instance, thickness: number, mode: Enum.ApplyStrokeMode)
+	local s = Instance.new("UIStroke")
+	s.Color = OUTLINE
+	s.Thickness = thickness
+	s.ApplyStrokeMode = mode
+	s.LineJoinMode = Enum.LineJoinMode.Round
+	s.Parent = parent
+end
+
+local function text(parent: Instance, name: string, font: Font, size: number, color: Color3): TextLabel
+	local t = Instance.new("TextLabel")
+	t.Name = name
+	t.BackgroundTransparency = 1
+	t.FontFace = font
+	t.TextSize = size
+	t.TextColor3 = color
+	t.Parent = parent
+	return t
+end
+
+-- Disc on the floor: a dark rim with a neon disc sunk into it. Returns the model, the rim and the
+-- glow. `origin` is the pad centre on the floor.
+local function disc(name: string, origin: CFrame, rimColor: Color3, glowColor: Color3): (Model, BasePart, BasePart)
 	local upright = CFrame.Angles(0, 0, math.pi / 2) -- cylinders run along local X
 	local m = Instance.new("Model")
-	m.Name = "Pad_" .. it.id
-	m:SetAttribute("ItemId", it.id)
-	m:SetAttribute("Price", it.price)
-	m:SetAttribute("Slot", slot)
+	m.Name = name
 	local rim = Geometry.cylinder(m, BASE_H, PAD_D, origin * CFrame.new(0, BASE_H / 2, 0) * upright, {
-		Color = RIM,
+		Color = rimColor,
 		Material = Enum.Material.SmoothPlastic,
 		Name = "Rim",
 	})
 	-- neon disc: 0.3 tall, sunk into the rim so only its top (0.1 proud) and a sliver of side show
 	local glowH = 0.3
 	local glow = Geometry.cylinder(m, glowH, GLOW_D, origin * CFrame.new(0, BASE_H + GLOW_PROUD - glowH / 2, 0) * upright, {
-		Color = STOP,
+		Color = glowColor,
 		Material = Enum.Material.Neon,
 		CanCollide = false,
 		CanQuery = false,
@@ -116,82 +201,241 @@ local function makePad(plot: Plots.Plot, st: State, it: Catalog.Item, slot: numb
 		p.BottomSurface = Enum.SurfaceType.Smooth
 	end
 	m.PrimaryPart = rim
+	return m, rim, glow
+end
 
-	-- the price painted on the disc itself. The cylinder's axis is turned to point up, so its top
-	-- cap is the Right face; that face's "up" (part +Y) lands on plot -X, so the price reads upright
-	-- to a player walking over from the spawn. The text box stays inside the circle (its corners
-	-- sit 0.36 of the diameter from the centre).
+-- Text painted on the neon disc's top cap. The cylinder's axis points up, so its top cap is the
+-- Right face; that face's "up" (part +Y) lands on plot -X. The box stays inside the circle.
+local function paint(glow: BasePart, value: string, font: Font, rich: boolean)
 	local face = Instance.new("SurfaceGui")
 	face.Name = "PriceFace"
 	face.Face = Enum.NormalId.Right
 	face.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	face.PixelsPerStud = 40
+	face.PixelsPerStud = 50
 	face.LightInfluence = 0
-	local painted = Instance.new("TextLabel")
-	painted.Name = "Price"
-	painted.BackgroundTransparency = 1
-	painted.AnchorPoint = Vector2.new(0.5, 0.5)
-	painted.Position = UDim2.fromScale(0.5, 0.5)
-	painted.Size = UDim2.fromScale(0.64, 0.36)
-	painted.FontFace = PRICE_FONT
-	painted.Text = Format.cash(it.price)
-	painted.TextColor3 = INK
-	painted.TextScaled = true
-	painted.Parent = face
+	local t = text(face, "Price", font, 14, INK)
+	t.AnchorPoint = Vector2.new(0.5, 0.5)
+	t.Position = UDim2.fromScale(0.5, 0.5)
+	t.Size = UDim2.fromScale(0.64, 0.36)
+	t.RichText = rich
+	t.Text = value
+	t.TextScaled = true
 	face.Parent = glow
+end
 
-	-- the label hangs off an upright attachment: the rim cylinder is turned on its side, and a
-	-- billboard's StudsOffsetWorldSpace follows its adornee's rotation
+-- Upright label anchor above the pad (the rim cylinder is on its side, and a billboard's offsets
+-- follow its adornee's rotation).
+local function billboard(rim: BasePart, origin: CFrame, w: number, h: number, maxDistance: number): BillboardGui
 	local anchor = Instance.new("Attachment")
 	anchor.Name = "LabelAnchor"
 	anchor.Parent = rim
-	anchor.WorldCFrame = origin * CFrame.new(0, LABEL_Y[slot], 0)
+	anchor.WorldCFrame = origin * CFrame.new(0, LABEL_UP, 0)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "Label"
-	gui.Size = UDim2.fromScale(9.5, 3.2)
-	gui.MaxDistance = 110
+	-- fixed pixel size: text renders at exact integer sizes (crisp at any distance)
+	gui.Size = UDim2.fromOffset(w, h)
+	gui.MaxDistance = maxDistance
 	gui.LightInfluence = 0
 	gui.Adornee = anchor
+	gui.Parent = anchor
+	return gui
+end
+
+local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: Land.Spot): ItemPad
+	local origin = plot.origin * CFrame.new(at.x, at.y, at.z)
+	local m, rim, glow = disc("Pad_" .. it.id, origin, RIM, STOP)
+	m:SetAttribute("ItemId", it.id)
+	m:SetAttribute("Price", it.price)
+	paint(glow, Format.cash(it.price), TITLE_FONT, false)
+
+	-- white card with the solid dark outline: item name, then the price on a green / red pill
+	local gui = billboard(rim, origin, 214, 84, 90)
+	CollectionService:AddTag(gui, "PadLabel") -- client PadFX shrinks it with distance
 	local card = Instance.new("Frame")
 	card.Name = "Card"
-	card.BackgroundColor3 = Color3.fromRGB(14, 15, 18)
-	card.BackgroundTransparency = 0.06
-	card.Size = UDim2.fromScale(1, 1)
+	card.BackgroundColor3 = WHITE
+	card.Size = UDim2.new(1, -6, 1, -6)
+	card.Position = UDim2.fromOffset(3, 3)
 	card.Parent = gui
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.18, 0)
-	corner.Parent = card
-	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft = UDim.new(0.04, 0)
-	pad.PaddingRight = UDim.new(0.04, 0)
-	pad.PaddingTop = UDim.new(0.06, 0)
-	pad.PaddingBottom = UDim.new(0.06, 0)
-	pad.Parent = card
-	local name = Instance.new("TextLabel")
-	name.Name = "ItemName"
-	name.BackgroundTransparency = 1
-	name.Size = UDim2.fromScale(1, 0.56)
-	name.FontFace = NAME_FONT
+	corner(card, 14)
+	outline(card, 3, Enum.ApplyStrokeMode.Border)
+	local name = text(card, "ItemName", TITLE_FONT, 20, INK)
+	name.Position = UDim2.fromOffset(8, 5)
+	name.Size = UDim2.new(1, -16, 0, 42)
 	name.Text = string.upper(it.name)
-	name.TextColor3 = Color3.new(1, 1, 1)
-	name.TextScaled = true
 	name.TextWrapped = true
-	name.Parent = card
-	local price = Instance.new("TextLabel")
-	price.Name = "Price"
-	price.BackgroundTransparency = 1
-	price.Position = UDim2.fromScale(0, 0.6)
-	price.Size = UDim2.fromScale(1, 0.4)
-	price.FontFace = PRICE_FONT
+	name.TextScaled = true
+	local limit = Instance.new("UITextSizeConstraint")
+	limit.MinTextSize = 14
+	limit.MaxTextSize = 20
+	limit.Parent = name
+	local pill = Instance.new("Frame")
+	pill.Name = "PricePill"
+	pill.AnchorPoint = Vector2.new(0.5, 1)
+	pill.Position = UDim2.new(0.5, 0, 1, -6)
+	pill.Size = UDim2.fromOffset(132, 28)
+	pill.BackgroundColor3 = STOP
+	pill.Parent = card
+	corner(pill, 14)
+	outline(pill, 2, Enum.ApplyStrokeMode.Border)
+	local price = text(pill, "Price", TITLE_FONT, 20, WHITE)
+	price.Size = UDim2.fromScale(1, 1)
 	price.Text = Format.cash(it.price)
-	price.TextColor3 = STOP
-	price.TextScaled = true
-	price.Parent = card
-	gui.Parent = anchor
+	outline(price, 1.5, Enum.ApplyStrokeMode.Contextual) -- 20 px text: a solid outline reads
 
 	m.Parent = st.folder
-	return { model = m, glow = glow, price = price, itemId = it.id, cost = it.price, slot = slot, affordable = nil }
+	return { model = m, glow = glow, pill = pill, itemId = it.id, cost = it.price, at = at, affordable = nil }
 end
+
+-- ─────────────────────────────── Robux ───────────────────────────────
+
+local livePrice: { [string]: number } = {} -- "Pass:<id>" -> Robux, once read
+local priceBusy: { [string]: boolean } = {}
+
+local function offerInfo(o: Offer): (number, string, number) -- id, name, config price
+	if o.kind == "Pass" then
+		local p = Shop.PassByKey[o.key]
+		return p.id, p.name, p.price
+	end
+	local p = Shop.ProductByKey[o.key]
+	return p.id, p.name, p.price
+end
+
+local function robuxRich(price: number): string
+	return ('<font family="%s" weight="bold">%s</font> %s'):format(BUILDER, ROBUX_GLYPH, Format.commas(price))
+end
+
+-- The live price once MarketplaceService has answered; the config price until then, and always
+-- for a 0 id (never sent to MarketplaceService).
+local function fetchPrice(o: Offer, label: TextLabel)
+	local id = offerInfo(o)
+	if id == 0 then
+		return
+	end
+	local k = o.kind .. ":" .. id
+	local known = livePrice[k]
+	if known then
+		label.Text = robuxRich(known)
+		return
+	end
+	if priceBusy[k] then
+		return
+	end
+	priceBusy[k] = true
+	task.spawn(function()
+		local ok, info = pcall(function()
+			return MarketplaceService:GetProductInfoAsync(id, if o.kind == "Pass" then Enum.InfoType.GamePass else Enum.InfoType.Product)
+		end)
+		priceBusy[k] = nil
+		local n = ok and type(info) == "table" and tonumber(info.PriceInRobux)
+		if n then
+			livePrice[k] = n
+			if label.Parent then
+				label.Text = robuxRich(n)
+			end
+		end
+	end)
+end
+
+local function makeRobuxPad(plot: Plots.Plot, st: State, o: Offer, at: Land.Spot): RobuxPad
+	local origin = plot.origin * CFrame.new(at.x, at.y, at.z)
+	local m, rim, glow = disc("RobuxPad_" .. o.key, origin, ROBUX, ROBUX_BRIGHT)
+	m:SetAttribute("RobuxOffer", o.key)
+	local _, _, cfgPrice = offerInfo(o)
+	paint(glow, ('<font family="%s" weight="bold">%s</font>'):format(BUILDER, ROBUX_GLYPH), TITLE_FONT, true)
+	local light = Instance.new("PointLight")
+	light.Color = ROBUX_BRIGHT
+	light.Range = 12
+	light.Brightness = 1.6
+	light.Parent = glow
+	-- sparkles rising off the disc (simulated on each client: no network cost)
+	local att = Instance.new("Attachment")
+	att.Name = "Sparkles"
+	att.Parent = glow
+	att.WorldCFrame = origin * CFrame.new(0, BASE_H + GLOW_PROUD, 0)
+	local pe = Instance.new("ParticleEmitter")
+	pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	pe.Color = ColorSequence.new(ROBUX_BRIGHT, WHITE)
+	pe.LightEmission = 1
+	pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0) })
+	pe.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) })
+	pe.Lifetime = NumberRange.new(1, 1.6)
+	pe.Rate = 8
+	pe.Speed = NumberRange.new(3, 5)
+	pe.SpreadAngle = Vector2.new(30, 30)
+	pe.EmissionDirection = Enum.NormalId.Top -- the attachment is upright
+	pe.Parent = att
+
+	-- Robux-green card: big title, a short line under it, the price on a white pill
+	local gui = billboard(rim, origin, 206, 112, 130)
+	CollectionService:AddTag(gui, "RobuxPadLabel")
+	gui:SetAttribute("BobAmplitude", 0.35)
+	gui:SetAttribute("BobPeriod", 1.6)
+	local card = Instance.new("Frame")
+	card.Name = "Card"
+	card.BackgroundColor3 = ROBUX
+	card.Size = UDim2.new(1, -6, 1, -6)
+	card.Position = UDim2.fromOffset(3, 3)
+	card.Parent = gui
+	corner(card, 16)
+	outline(card, 3, Enum.ApplyStrokeMode.Border)
+	local title = text(card, "Title", TITLE_FONT, 28, WHITE)
+	title.Position = UDim2.fromOffset(6, 4)
+	title.Size = UDim2.new(1, -12, 0, 34)
+	title.Text = o.title
+	outline(title, 2, Enum.ApplyStrokeMode.Contextual) -- 28 px text
+	local sub = text(card, "Sub", BODY_FONT, 15, WHITE)
+	sub.Position = UDim2.fromOffset(6, 38)
+	sub.Size = UDim2.new(1, -12, 0, 20)
+	sub.Text = o.sub
+	local pill = Instance.new("Frame")
+	pill.Name = "PricePill"
+	pill.AnchorPoint = Vector2.new(0.5, 1)
+	pill.Position = UDim2.new(0.5, 0, 1, -8)
+	pill.Size = UDim2.fromOffset(120, 34)
+	pill.BackgroundColor3 = WHITE
+	pill.Parent = card
+	corner(pill, 17)
+	outline(pill, 2, Enum.ApplyStrokeMode.Border)
+	local price = text(pill, "Price", TITLE_FONT, 24, ROBUX)
+	price.Size = UDim2.fromScale(1, 1)
+	price.RichText = true
+	price.Text = robuxRich(cfgPrice)
+	fetchPrice(o, price)
+
+	m.Parent = st.folder
+	return { model = m, offer = o, at = at }
+end
+
+local function offerValid(s: PlayerData.Session, o: Offer): boolean
+	return o.kind == "Product" or s.passes[o.key] ~= true
+end
+
+local function promptOffer(player: Player, o: Offer)
+	local now = os.clock()
+	if lastPrompt[player] and now - lastPrompt[player] < PROMPT_GAP then
+		return
+	end
+	lastPrompt[player] = now
+	local id, name = offerInfo(o)
+	if id == 0 then
+		Net.event("Notify"):FireClient(player, ("%s is coming soon. The shop opens when the game launches!"):format(name), "Info")
+		return
+	end
+	local ok, err = pcall(function()
+		if o.kind == "Pass" then
+			MarketplaceService:PromptGamePassPurchase(player, id)
+		else
+			MarketplaceService:PromptProductPurchase(player, id)
+		end
+	end)
+	if not ok then
+		warn(("[BuyPads] prompt for %s failed: %s"):format(o.key, tostring(err)))
+		Net.event("Notify"):FireClient(player, "The shop could not open. Please try again.", "Bad")
+	end
+end
+
+-- ─────────────────────────────── state ───────────────────────────────
 
 -- Green when the owner can pay for it right now, red when not.
 local function recolour(plot: Plots.Plot)
@@ -208,15 +452,20 @@ local function recolour(plot: Plots.Plot)
 			p.affordable = ok
 			local c = if ok then GO else STOP
 			p.glow.Color = c
-			p.price.TextColor3 = c
+			p.pill.BackgroundColor3 = c
 		end
 	end
 end
 
+local function near(l: Vector3, at: Land.Spot): boolean
+	local dx, dz = l.X - at.x, l.Z - at.z
+	return dx * dx + dz * dz <= REACH * REACH
+end
+
 -- Which pad the owner's root is over (flat distance only), and whether they can buy right now.
 -- "Over" ignores height so a hop on a pad never reads as stepping off it; buying needs a living,
--- unseated character within jumping height of the slab (not a car, a flyer or a corpse).
-local function padUnder(plot: Plots.Plot, st: State, player: Player): (string?, boolean)
+-- unseated character within jumping height of the pad's floor (not a car, a flyer or a corpse).
+local function padUnder(st: State, plot: Plots.Plot, player: Player): (string?, boolean)
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -224,58 +473,114 @@ local function padUnder(plot: Plots.Plot, st: State, player: Player): (string?, 
 		return nil, false
 	end
 	local l = Plots.toLocal(plot, root.Position)
-	local over: string? = nil
+	local over: string?, floor = nil, 0
 	for id, p in st.pads do
-		local c = SLOTS[p.slot]
-		local dx, dz = l.X - c.X, l.Z - c.Z
-		if dx * dx + dz * dz <= REACH * REACH then
-			over = id
+		if near(l, p.at) then
+			over, floor = "i:" .. id, p.at.y
 			break
 		end
 	end
-	local eligible = hum.Health > 0 and hum.SeatPart == nil and l.Y > -2 and l.Y < MAX_BUY_HEIGHT
+	if not over then
+		for i, r in st.robux do
+			if near(l, r.at) then
+				over, floor = "r:" .. i, r.at.y
+				break
+			end
+		end
+	end
+	local h = l.Y - floor
+	local eligible = hum.Health > 0 and hum.SeatPart == nil and h > -2 and h < MAX_BUY_HEIGHT
 	return over, eligible
 end
 
--- Bring the pads in line with what the owner can buy next. A pad stays (in its slot) until its item
--- is bought or stops being buyable; free slots take the cheapest buyable items without a pad.
+local function clear(st: State)
+	for id, p in st.pads do
+		p.model:Destroy()
+		st.pads[id] = nil
+	end
+	for i, r in st.robux do
+		r.model:Destroy()
+		st.robux[i] = nil
+	end
+end
+
+-- Bring the pads in line with what the owner can buy next. A pad stays on its spot until its item
+-- is bought or stops being buyable; a new tier or HQ stage lays the plot out again.
 local function refresh(plot: Plots.Plot)
 	local st = stateOf(plot)
 	local owner = plot.owner
 	local s = owner and PlayerData.get(owner)
-	local list: { Catalog.Item } = if s then Progress.nextItems(s.data.owned, s.data.rebirths) else {}
-	local buyable: { [string]: boolean } = {}
-	for _, it in list do
-		buyable[it.id] = true
+	if not s then
+		clear(st)
+		st.key, st.layout = nil, nil
+		st.standing = nil
+		return
 	end
-	local used: { [number]: boolean } = {}
+	local tier, stage = s.derived.trackTier, s.derived.facilityStage
+	local key = tier .. ":" .. stage
+	if st.key ~= key or not st.layout then
+		clear(st)
+		st.key = key
+		st.layout = layoutFor(plot, tier, stage)
+	end
+	local layout = st.layout :: Land.Layout
+
+	-- item pads
+	local list = Progress.nextItems(s.data.owned, s.data.rebirths)
+	local want: { [string]: boolean } = {}
+	for _, it in list do
+		if layout.items[it.id] then
+			want[it.id] = true
+		end
+	end
+	local taken: { [string]: boolean } = {}
 	local count = 0
 	for id, p in st.pads do
-		if buyable[id] then
-			used[p.slot] = true
+		if want[id] then
+			taken[p.at.x .. "," .. p.at.z] = true
 			count += 1
 		else
 			p.model:Destroy()
 			st.pads[id] = nil
 		end
 	end
-	for _, it in list do
-		if count >= MAX_PADS then
-			break
-		end
-		if not st.pads[it.id] then
-			local slot = 1
-			while used[slot] do
-				slot += 1
+	for _, it in list do -- cheapest first: on a shared home, the cheapest buyable item shows
+		local at = layout.items[it.id]
+		if at and not st.pads[it.id] and count < MAX_PADS then
+			local k = at.x .. "," .. at.z
+			if not taken[k] then
+				taken[k] = true
+				count += 1
+				st.pads[it.id] = makeItemPad(plot, st, it, at)
 			end
-			used[slot] = true
-			count += 1
-			st.pads[it.id] = makePad(plot, st, it, slot)
 		end
 	end
-	-- a pad that just appeared under the owner (standing, mid-hop or seated) must not buy until
+
+	-- Robux pads: each spot keeps its offer until that pass is owned
+	local shown: { [string]: boolean } = {}
+	for i, r in st.robux do
+		if offerValid(s, r.offer) and not shown[r.offer.key] then
+			shown[r.offer.key] = true
+		else
+			r.model:Destroy()
+			st.robux[i] = nil
+		end
+	end
+	for i, at in layout.robux do
+		if not st.robux[i] then
+			for _, o in OFFERS do
+				if not shown[o.key] and offerValid(s, o) then
+					shown[o.key] = true
+					st.robux[i] = makeRobuxPad(plot, st, o, at)
+					break
+				end
+			end
+		end
+	end
+
+	-- a pad that just appeared under the owner (standing, mid-hop or seated) must not fire until
 	-- they step off it and back on
-	st.standing = if owner then (padUnder(plot, st, owner)) else nil
+	st.standing = if owner then (padUnder(st, plot, owner)) else nil
 	recolour(plot)
 end
 
@@ -318,14 +623,22 @@ local function poll()
 	for _, plot in Plots.list do
 		local st = states[plot.index]
 		local owner = plot.owner
-		if st and owner and next(st.pads) ~= nil then
-			local over, eligible = padUnder(plot, st, owner)
+		if st and owner and (next(st.pads) ~= nil or next(st.robux) ~= nil) then
+			local over, eligible = padUnder(st, plot, owner)
 			if over ~= st.standing then
 				-- moving onto a pad while unable to buy (driving, dead) still counts as being on it,
 				-- so getting out of a car on a pad doesn't buy it
 				st.standing = over
 				if over and eligible then
-					task.spawn(tryBuy, plot, owner, over)
+					local kind, id = string.sub(over, 1, 1), string.sub(over, 3)
+					if kind == "i" then
+						task.spawn(tryBuy, plot, owner, id)
+					else
+						local r = st.robux[tonumber(id) or 0]
+						if r then
+							task.spawn(promptOffer, owner, r.offer)
+						end
+					end
 				end
 			end
 		elseif st then
@@ -350,7 +663,7 @@ function BuyPads.init()
 		if not plot then
 			return
 		end
-		if key == "owned" or key == "derived" or key == "rebirths" then
+		if key == "owned" or key == "derived" or key == "rebirths" or key == "passes" then
 			queue(plot)
 		elseif key == "cash" then
 			recolour(plot)
@@ -358,6 +671,7 @@ function BuyPads.init()
 	end)
 	Players.PlayerRemoving:Connect(function(p)
 		lastFail[p] = nil
+		lastPrompt[p] = nil
 	end)
 	task.spawn(function()
 		while true do

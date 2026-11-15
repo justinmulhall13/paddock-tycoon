@@ -11,10 +11,13 @@
 -- Keyboard: W/Up throttle, S/Down brake, A/D/Left/Right steer, Space handbrake, E/Q shift,
 --           C camera, R reset, T assists, G gearbox, F flight, X exit.
 --           While flying: E/Q climb/dive, Up/Down pitch.
+--           On a bike (Options.bike): W pedal, S brake, A/D steer; no handbrake, no shifting and
+--           no gearbox toggle (the rider's box shifts itself).
 -- Gamepad:  RT/LT throttle/brake, left stick steer, X handbrake, RB/LB shift (climb/dive while
 --           flying), right stick look (pitch while flying), Y camera, hold B exit,
 --           D-pad up flight, D-pad down reset.
 -- Touch:    steer buttons (or tilt), analog pedals, handbrake, gear +/-, camera, reset, exit, fly.
+--           Bikes: PEDAL / BRAKE only (no handbrake, no gear buttons).
 local ContextActionService = game:GetService("ContextActionService")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
@@ -40,6 +43,7 @@ export type Handlers = {
 export type Options = {
 	vmax: number, -- studs/s, for the speed-dependent steer rate
 	canFly: boolean,
+	bike: boolean?, -- a bicycle: pedal, brake, steer only
 }
 
 local PRIORITY = Enum.ContextActionPriority.High.Value + 100
@@ -181,7 +185,7 @@ local function makeButton(id: string, parent: Instance, text: string, size: UDim
 	b.Selectable = false
 	setPressedLook(b, false)
 	Kit.corner(b, 14)
-	Kit.stroke(b, Color3.new(1, 1, 1), 1.5, 0.75)
+	Kit.stroke(b) -- solid dark 3 px outline
 	b.Parent = parent
 	touchButtons[id] = b
 	return b
@@ -340,7 +344,7 @@ local function buildTouchUI(): TouchUI
 	brake.TextYAlignment = Enum.TextYAlignment.Top
 	Kit.padding(brake, 0, 12)
 	local brakeFill = fillBar(brake)
-	local handbrake = makeButton("Handbrake", right, "HANDBRAKE", UDim2.fromOffset(96, 60), UDim2.new(1, -248, 1, 0), Vector2.new(1, 1), 13)
+	local handbrake = makeButton("Handbrake", right, "HANDBRAKE", UDim2.fromOffset(96, 60), UDim2.new(1, -248, 1, 0), Vector2.new(1, 1), 14)
 	local gearUp = makeButton("GearUp", right, "GEAR +", UDim2.fromOffset(110, 50), UDim2.new(1, -124, 1, -162), Vector2.new(1, 1), 15)
 	local gearDown = makeButton("GearDown", right, "GEAR -", UDim2.fromOffset(96, 50), UDim2.new(1, -248, 1, -72), Vector2.new(1, 1), 15)
 
@@ -567,12 +571,12 @@ local function onKey(_: string, state: Enum.UserInputState, io: InputObject): En
 	keys[code] = down
 	if down then
 		if code == Enum.KeyCode.E then
-			shiftUpQueued = true
+			shiftUpQueued = not options.bike
 		elseif code == Enum.KeyCode.Q then
-			shiftDownQueued = true
+			shiftDownQueued = not options.bike
 		else
 			local ev = KEY_EVENTS[code]
-			if ev then
+			if ev and not (options.bike and ev == "gearbox") then
 				fire(ev)
 			end
 		end
@@ -607,12 +611,12 @@ local function onPad(_: string, state: Enum.UserInputState, io: InputObject): En
 	elseif code == Enum.KeyCode.ButtonR1 then
 		padLiftUp = not released
 		if began then
-			shiftUpQueued = true
+			shiftUpQueued = not options.bike
 		end
 	elseif code == Enum.KeyCode.ButtonL1 then
 		padLiftDown = not released
 		if began then
-			shiftDownQueued = true
+			shiftDownQueued = not options.bike
 		end
 	elseif code == Enum.KeyCode.ButtonY then
 		if began then
@@ -749,6 +753,13 @@ function DriveInput.enable(h: Handlers, opts: Options)
 		layoutTouch()
 		ui.gui.Enabled = true
 		ui.fly.Visible = opts.canFly
+		local bike = opts.bike == true
+		ui.gas.Text = if bike then "PEDAL" else "GAS"
+		ui.handbrake.Visible = not bike
+		if bike then
+			ui.gearUp.Visible = false
+			ui.gearDown.Visible = false
+		end
 		if defaultTouchControls == nil then
 			defaultTouchControls = GuiService.TouchControlsEnabled
 		end
@@ -798,8 +809,9 @@ function DriveInput.setMode(manual: boolean, flying: boolean, canFly: boolean)
 	end
 	ui.fly.Visible = canFly
 	ui.fly.Text = if flying then "LAND" else "FLY"
-	ui.gearUp.Visible = manual or flying
-	ui.gearDown.Visible = manual or flying
+	local shifts = flying or (manual and not options.bike)
+	ui.gearUp.Visible = shifts
+	ui.gearDown.Visible = shifts
 	ui.gearUp.Text = if flying then "CLIMB" else "GEAR +"
 	ui.gearDown.Text = if flying then "DIVE" else "GEAR -"
 end
@@ -883,7 +895,8 @@ function DriveInput.read(dt: number, speed: number, assists: string, flying: boo
 	end
 	input.steer = math.clamp(steer, -1, 1)
 
-	input.handbrake = keys[Enum.KeyCode.Space] == true or padHandbrake or touchHandbrake
+	-- a bicycle has no handbrake (and no gear lever, below)
+	input.handbrake = not options.bike and (keys[Enum.KeyCode.Space] == true or padHandbrake or touchHandbrake)
 
 	-- shifting (edges) or, in the air, climb/dive and pitch
 	if flying then
@@ -897,8 +910,8 @@ function DriveInput.read(dt: number, speed: number, assists: string, flying: boo
 		end
 		input.pitch = pitch
 	else
-		input.shiftUp = shiftUpQueued
-		input.shiftDown = shiftDownQueued
+		input.shiftUp = shiftUpQueued and not options.bike
+		input.shiftDown = shiftDownQueued and not options.bike
 		input.lift, input.pitch = 0, 0
 	end
 	shiftUpQueued, shiftDownQueued = false, false

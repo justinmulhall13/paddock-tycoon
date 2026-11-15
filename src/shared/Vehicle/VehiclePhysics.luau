@@ -164,6 +164,7 @@ export type Telemetry = {
 	flying: boolean,
 	unit: "RPM" | "CADENCE",
 	lean: number, -- radians (bikes: visual lean; cars 0)
+	pedal: number, -- 0..1 drive effort: riders while pushing on the pedals (0 coasting), else throttle
 	gForce: Vector3, -- chassis-local (lateral + right, vertical + up, longitudinal + forward), g
 	wheels: { [string]: WheelTelemetry },
 }
@@ -203,6 +204,7 @@ local SURFACE_GRIP = VehicleSpecs.SURFACE_GRIP
 local SURFACE_DRAG = VehicleSpecs.SURFACE_DRAG
 local DEFAULT_GRIP = VehicleSpecs.DEFAULT_GRIP
 local OFFROAD = VehicleSpecs.OFFROAD_RESISTANCE
+local RIDER_DRIVE_PITCH = VehicleSpecs.RIDER_DRIVE_PITCH
 
 local sqrt, atan, abs, min, max, floor = math.sqrt, math.atan, math.abs, math.min, math.max, math.floor
 local sin, cos = math.sin, math.cos
@@ -700,6 +702,7 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		grounded = 0,
 		flying = false,
 		unit = if eng.rider then "CADENCE" else "RPM",
+		pedal = 0,
 		lean = 0,
 		gForce = Vector3.new(0, 1, 0),
 		wheels = telemetryWheels,
@@ -1077,11 +1080,12 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 	local brakeIn = num(input.brake, 0, 1)
 	local steerIn = num(input.steer, -1, 1)
 	local hold = input.hold == true
-	local handbrake = input.handbrake == true
+	-- a bicycle has no handbrake and no gear lever: the rider's box always shifts itself
+	local handbrake = input.handbrake == true and not self.bike
 	local assists = self.assists
 	local tcOn = assists ~= "Pro"
 	local absOn = tcOn and not hold
-	local auto = assists == "Full" or self.gearboxPref == "Auto"
+	local auto = self.bike or assists == "Full" or self.gearboxPref == "Auto"
 
 	-- steering: speed-sensitive lock in Full/Standard (spec §7; Pro steers the raw lock), grip
 	-- cap and counter-steer in Full, rate limited
@@ -1875,11 +1879,13 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 				-- patch (braking/drive pitch); everything sideways, including the side component
 				-- of a steered front tyre's braking force, acts at CoM height, so the tyres never
 				-- roll the chassis (the roll stabiliser alone holds it upright)
+				-- (under drive the rider's forward weight shift cancels most of that pitch)
 				local fl = (lonx + latx) * lx + (lony + laty) * ly + (lonz + latz) * lz
 				local alx, aly, alz = lx * fl, ly * fl, lz * fl
-				Tx += dpy * alz - dpz * aly
-				Ty += dpz * alx - dpx * alz
-				Tz += dpx * aly - dpy * alx
+				local pk = if fl > 0 then RIDER_DRIVE_PITCH else 1
+				Tx += (dpy * alz - dpz * aly) * pk
+				Ty += (dpz * alx - dpx * alz) * pk
+				Tz += (dpx * aly - dpy * alx) * pk
 				latx, laty, latz = lonx + latx - alx, lony + laty - aly, lonz + latz - alz
 				local du = dpx * ux + dpy * uy + dpz * uz
 				dpx, dpy, dpz = dpx - ux * du, dpy - uy * du, dpz - uz * du
@@ -2038,6 +2044,7 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 	tel.kmh = abs(fwd) * DISPLAY_SCALE
 	tel.throttle = throttle
 	tel.brake = brakeIn
+	tel.pedal = if rider then (if self.clutchLocked then drive else 0) else throttle
 	tel.steer = if self.lockRad > 0 then steerAngle / self.lockRad else 0
 	tel.limiter = self.limiterCut or rpm >= (self.spec.engine.redlineRpm + self.spec.engine.limiterRpm) * 0.5
 	tel.shiftLight = if band > 0 then math.clamp((rpm - (up - band)) / band, 0, 1) else 0

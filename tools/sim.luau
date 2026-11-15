@@ -32,7 +32,7 @@ local function runSeason()
 				nextItem.name, Core.money(nextItem.price), wait, Core.money(rate), Core.money(aiRate), Core.money(lapC), lapT))
 		end
 		local e = nextItem.effects
-		if nextItem.order == 1 or e.vehicle or e.trackTier or e.aiDrivers then
+		if nextItem.order == 1 or e.vehicle or e.trackTier or e.aiDrivers or e.land then
 			mark(("R%d %s"):format(state.rebirths, nextItem.name))
 		end
 	end

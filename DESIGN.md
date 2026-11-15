@@ -34,23 +34,38 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
 1. Join in the **race lobby** on the south promenade, right behind the starting grid. A claim
    screen offers the six team colours (taken ones show their owner; QUICK PICK takes the first
    free one); walking into a free paddock claims it too. Once claimed, TELEPORT TO MY PADDOCK
-   (or the PADDOCK button in the top bar, any time off a race) puts you inside your owner door,
-   facing your buy pads, and every respawn lands there. 6 plots per server.
+   (or the PADDOCK button in the side menu, any time off a race) puts you on the spawn mat 6
+   studs off the Dirt Loop's start line, facing along the main straight with the camera behind
+   you, so the first thing to do is run. Every respawn lands there (`Config/Land.spawn`; on the
+   pit lane from the National Circuit on). 6 plots per server.
 2. Run laps of the Dirt Loop on foot. Every lap pays cash; sectors flash green/purple; clean laps
    build a streak (+5% per lap, max +50%). The **Running Shoes** unlock sprinting: hold Shift
    (gamepad L3, or the RUN button above jump on touch) for ×1.35 (`Progress.SPRINT_MULT`) while on
    foot, so 19 → 25.7 studs/s in Running Shoes and 25 → 33.75 in Carbon Spikes. The server's
    foot-lap floor and the economy model assume sprinted laps; Shift Lock is off so Shift is free.
-3. Spend cash by **walking onto buy pads**, the classic tycoon button: a grid of up to 12 glowing
-   discs on the paddock beside the spawn (two rows of six facing it), one per upgrade you can buy
-   next, cheapest nearest. The price is painted on each disc (reading upright from the spawn) and
-   the item name and price float above it; the disc and floating price are green when you can
-   afford it and red when you can't. Pads keep their slot until
-   bought (the next upgrade fills a free slot) and buying is edge-triggered from the owner's
-   position, so a pad that appears under you never buys until you step off and back on. A pad
-   you can't afford says how much more you need. The **HQ tablet** lists the same upgrades plus
-   locked and next-season ones, and buys through the same server checks. Every purchase builds
-   in with a staggered rise animation, sound and confetti.
+3. Spend cash by **walking onto buy pads**, the classic tycoon button. Pads stand where each
+   upgrade belongs, so buying means walking round the yard and into the buildings
+   (`Config/Land.padLayout`): running shoes on the shelf inside the site trailer, the reserve
+   driver at the trailer desk, bikes by the bike rack, tools inside the container, the kart
+   outside its doors, pit-side kit by the gazebo, track pieces on the apron and on their own
+   trackside spots, the next land at the edge of the land you own; later stages put them in the
+   workshop and the factory garages. A pad's spot depends only on the track tier and HQ stage,
+   never on what else is owned, so nothing shuffles under you. Only upgrades you can buy next
+   show. The price is painted on each disc and a white card with the name and a green / red
+   price pill floats above it (client `PadFX` shrinks far cards in a few fixed steps so a field
+   of pads doesn't cover the screen). Buying is edge-triggered from the owner's position, so a
+   pad that appears under you never buys until you step off and back on; a pad you can't
+   afford says how much more you need. The **HQ tablet** lists the same upgrades plus locked
+   and next-season ones, and buys through the same server checks. Every purchase builds in with
+   a staggered rise animation, sound and confetti.
+   **Land.** A fresh plot owns only the 240 × 220 Starter Yard round the Dirt Loop and the camp;
+   the rest is wasteland (dead grass, weeds, rocks, an old wire fence, LAND FOR SALE boards with
+   the name and price). Six land items in the Track branch move the team fence out:
+   Back Field $150, West Lot $450, East Lot $1,200, Old Farm $30,000, Hillside $200,000, The Whole
+   Estate $700,000 (`Config/Land.luau` holds the rects). Each bigger circuit and the far HQ
+   annexes require their land (Kart Circuit needs the East Lot, Club the Old Farm, National the
+   Hillside, Championship the Whole Estate). Land resets with the season; old saves get the land
+   their tracks imply written in on load.
 4. Vehicle ladder: **on foot → Rusty Roadster → Carbon Sprint (bikes) → Rental Kart → Shifter Kart
    → Formula Junior → Formula 3 → Formula 2 → GP-1**, then GP-1 Evo (S2), GP-1 Champion (S3),
    Heritage '76 (S4). Robux: Apex Hypercar, Aero-Formula (flying). 13 vehicles in total.
@@ -117,18 +132,31 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   invisible chassis): spherecast suspension per wheel; a Pacejka-style tyre model with load
   sensitivity and a friction circle; engine torque curve, gearbox and RPM; aero drag and
   downforce; weight transfer that emerges from the suspension; surface grip (kerbs 0.9, grass
-  0.55, gravel 0.45 with extra drag).
+  0.55, gravel 0.45 with extra drag; the Dirt Loop's dirt carries a `Grip` attribute of 1.0,
+  against 0.9 for plain Ground, and the 1.3 rolling drag still applies).
 - **Wheel contact.** Spherecast ignores parts it starts inside, so each wheel also casts a ray
   (cast length + radius) and takes whichever hit is nearer; without it a wheel whose sphere
   starts inside the road falls through to the ground below. Every 0.5 s a car that is upright
   and nearly still (< 3 studs/s) checks its chassis height over the road and lifts itself back
   to ride height if it sits more than 0.25 studs low (a spawn whose wheels landed underground).
 - **Specs** are real-world-plausible (an F1-class car is ~800 kg, ~1000 hp, 8 gears, 4–5 g in
-  fast corners; karts ~1.5–2 g; bikes ~0.8 g), tuned so every car's top speed matches the ladder.
+  fast corners; karts ~1.5–2 g; bikes ~1.7 g, the Rental Kart ~1.77 g), tuned so every car's top speed matches the ladder.
 - **Assists.** Full (traction control, ABS, stability, steering help, auto gearbox), Standard
   (TC + ABS) or Pro (none). Gearbox Auto or Manual.
-- **Bikes** have two wheels on the centreline with a roll stabiliser and a visual lean; the
-  "engine" is the rider at constant power and the HUD shows cadence.
+- **Bikes are not cars.** Two wheels on the centreline with a roll stabiliser and a visual lean;
+  the "engine" is the rider at constant power (`VehicleSpecs.RIDER_DRIVE_PITCH` keeps the front
+  tyre steering under hard pedalling). Rusty Roadster tops out at 41 studs/s (66 km/h), Carbon
+  Sprint at 47 (75 km/h): faster than any sprint on foot, slower than the Rental Kart (50), which stays faster than both bikes on every track. On the
+  Dirt Loop both bikes out-lap every sprint: Carbon Spikes 12.2 s, Rusty 11.3 s, Carbon Sprint
+  11.1 s, Rental Kart 11.0 s. Bike tyres have high lateral grip (Rusty ~1.74 g, Carbon ~1.69 g)
+  but unchanged longitudinal peaks (1.45 / 1.52 g), so braking stays endo-limited. No
+  handbrake, no gears, no engine sound; W pedals, S brakes, A/D steer (touch: PEDAL and BRAKE
+  only). The rider sits on the saddle with feet on the pedals and hands on the grips, and pedals
+  with the crank: `RiderRig` poses R15 (leg and arm IK) and R6 avatars procedurally every frame
+  on each client, no animation assets. Sound is tyre roll and wind, a freewheel tick while
+  coasting and chain ticks while pedalling. The bike chase camera sits closer and just above
+  the rider's head. An authored bike must carry the rider points (`RiderSaddle`, `RiderBarL/R`,
+  `RiderCrank`, a `Crank` model with `PedalL/R`) or it falls back to the lean-only seat.
 - **Upshift backfires** on GP cars: a flash, flame particles and a short exhaust crack (the
   built-in explosion sample sped up ~2x and faded out after 0.14 s).
 - **Server guard** at 4 Hz: plot cars stay on their plot, circuit cars stay on the circuit, and
@@ -150,7 +178,13 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
 ## HUD
 - **Tachometer** in the bottom-right corner while driving: a 270° dial with a red zone, a large
   gear numeral, km/h, a 15-LED rev-light strip (green → red → blue, flashing at the limiter),
-  throttle/brake bars and TC/ABS/assist and Auto/Manual indicators. Bikes show cadence (0–140).
+  throttle/brake bars and TC/ABS/assist and Auto/Manual indicators. Bikes get their own panel
+  instead: a bike icon, a big km/h number, one PEDAL / COAST / BRAKE bar and cadence RPM.
+- **Side menu** (top left, `UI/TopBar`): a big cash counter with the team chip, +$/s and a +$x
+  float, a 2X BOOST chip (Robux), then a grid of chunky square buttons: SHOP (pulsing), the
+  STARTER countdown while the offer runs, 2X CASH / VIP / FLY CAR with green Robux price pills
+  (each hides once owned), then PADDOCK, HQ and REWARDS. On touch it keeps the bottom 40% of
+  the screen clear for the thumbstick and scrolls instead.
 - **Race HUD:** a next-race chip (countdown only), and from one minute out the registration
   banner with GO TO RACE (CHANGE CAR once entered). The **car picker** lists your ground cars
   fastest first (name, class, top speed; SELECTED or SUGGESTED), a tap enters or switches car,
@@ -183,16 +217,19 @@ recalibrate). `Progress.incomeRate`, `AIDrivers` and `tools/econ_core` all use t
 
 | Milestone | Time |
 |---|---|
-| First purchase | 0:19 |
-| First bike | 2:31 |
-| First kart | 10:14 |
-| First AI driver | 20:13 |
-| Club Circuit | 30:07 |
-| First single-seater | 34:24 |
-| GP-1 | 68:18 |
-| Season 1 complete | 96:17 |
-| Seasons 2 / 3 / 4 | 64 / 54 / 52 min |
-| Plot maxed | ~4.5 h |
+| First purchase | 0:20 |
+| First bike | 2:14 |
+| Back Field / West Lot / East Lot | 2:28 / 4:59 / 6:29 |
+| First kart | 10:37 |
+| Kart Circuit | 11:58 |
+| First AI driver | 19:13 |
+| Club Circuit | 29:52 |
+| First single-seater | 33:53 |
+| The Whole Estate | 58:36 |
+| GP-1 | 68:12 |
+| Season 1 complete | 94:53 |
+| Seasons 2 / 3 / 4 | 63 / 53 / 51 min |
+| Plot maxed | ~4.45 h |
 
 Cash comes mainly from racing. A win pays 40 minutes of the driver's own income (2nd 27 min,
 3rd 20 min, down to 7.5 min for any finisher), plus the fastest-lap and lap-record bonuses. The
@@ -202,6 +239,10 @@ over an 8-car grid; even so, races are ~40% of its income from the first AI driv
 the podium earns well over half their cash from races (`luau tools/race_share.luau`).
 Prices are generated by `tools/calibrate.luau` (anchor milestones → per-item prices, rounded to
 friendly numbers) and written back with `luau tools/calibrate.luau | python3 tools/apply_prices.py`.
+Land prices are hand-tuned, so check the diff after `apply_prices.py` (its pattern matches land
+items too). Bikes earn x1.1 (Rusty) and x1.4 (Carbon Sprint) lap cash. The Dirt Loop is a 398-stud
+oval (`lapBase` 82); per second the Rusty earns about 18% more than the best sprint and the
+Carbon about 54% more.
 Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Economy or Races.
 
 ## World
@@ -217,8 +258,15 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 - The **infield plaza** holds the trophy monument, the Robux showroom (Aero-Formula and
   Hypercar on turntables), the daily kiosk and the three leaderboards. Two footbridges link the
   promenades to the infield over the track.
-- Each plot: perimeter fence, team HQ at the promenade edge, pit lane, track, trackside props.
-  The **owner door** (laser curtain in team colour) is the only way in, and a visitor who isn't
+- Each plot: a team fence round the land you own, wasteland beyond it, team HQ at the promenade
+  edge, pit lane, track, trackside props. The HQ is walk-in at every stage: stage 0 is a camp
+  (a site trailer with a sofa, shoe shelf and driver desk; an open shipping container with a
+  workbench; a bike rack; a gazebo), stage 1 a hollow workshop with open bays, stage 2+ a
+  factory with a walk-in ground-floor hall and four open garages. The Dirt Loop is a scrappy
+  backyard track, a 398-stud oval filling the Starter Yard: tyre ruts, puddles, clods, dumped junk, half-buried tyres, a sagging rope
+  line, a broken fence and a hand-painted PADDOCK / DIRT LOOP sign; its tier-0 upgrades
+  (start line, cones, hay, chairs, sponsor board) are makeshift versions until the Kart Circuit.
+  The **owner door** (laser curtain in team colour, plot-local X -95) is the only way in, and a visitor who isn't
   allowed is put back on the boulevard facing away from the plot. Owner can set it
   Locked / Friends / Open. On Friends, a visitor is let in while the friend check is still
   running, and a failed check is retried after 10 s instead of being cached as "not a friend".
@@ -243,17 +291,34 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 - Passes: Aero-Formula 999, 2x Cash 299, VIP 399, Apex Hypercar 499, Auto-Collect 199,
   Pit Wall 149 (+50% Grand Prix cash), Gold Livery 149, Neon Trails 99, Turbo Shoes 49.
 - Products: income packs (10 min 29, 1 h 149, 6 h 599), 2x boosts (15 min 49, 1 h 129),
-  Race Day Bonus 99 (triple one race's prize), Season Fee 299, Streak Save 49. A Streak Save
+  Race Day Bonus 99 (triple one race's prize), Season Fee 299, Streak Save 49, Starter Pack 99
+  (once per session while its offer runs). A Streak Save
   bought ahead of time lasts until a missed day uses it; the shop shows STREAK SAVED while one
   is held. Shop and Rewards scroll on short phone screens instead of refusing to open, and
   gamepad B closes them before it can start the hold-to-exit.
 - Robux vehicles earn the same per lap as the owner's best earned car: fun, not pay-to-win.
+- **Pushing Robux.** Four green, sparkling Robux pads stand by the spawn and on the walk to the
+  HQ (2X CASH, VIP, FLYING CAR, 2X BOOST; owned passes are swapped for other offers); walking on
+  one opens the purchase prompt. A one-time **Starter Pack** (R$ 99: 30 minutes of income, at
+  least $2,500, plus 30 minutes of 2x cash) pops up about 90 s after a paddock is claimed with a
+  real 15-minute countdown, and keeps a STARTER button in the side menu while it runs. When a
+  buy fails for cash, a "NEED $X MORE?" card offers the smallest instant-cash pack that covers
+  it (at most every 3 minutes). The shop, HQ tablet, rewards and race screens carry Robux
+  shortcuts with BEST VALUE / POPULAR / LIMITED ribbons; those placements are guesses until
+  there is sales data.
 - Prices are read live with `GetProductInfoAsync`; the config price is only a fallback label.
   Ids in `Config/Shop.luau` stay 0 until the place is published; a 0 id is never sent to
   MarketplaceService. In Studio, set the workspace attribute `DevAllPasses` to own every pass.
 
 ## Art direction
 - Clean, bright, readable; every team colour shows up on the HQ, kerbs, barriers and cars.
+- **UI looks like a normal Roblox simulator**, not a broadcast graphic (`UI/Kit`): FredokaOne for
+  titles, numbers and buttons, BuilderSans for copy; solid fills with a 3 px dark outline and a
+  3D lip; no semi-transparent strokes. Text is at least 14 px at whole sizes (no TextScaled),
+  light text of 18 px and up gets a solid dark outline, text on light fills is dark, and panels
+  sit on whole pixels (even sizes under centre anchors, `Kit.crisp`, `Kit.safeScale`). Robux
+  prices always show the U+E002 glyph on green. Attention effects (bounce, wiggle, shine, pulse)
+  only ever rest on whole pixels.
 - Vehicles are procedural (`BodyKit`); everything else procedural from `Util/Geometry`.
 - **Every model and build is screenshot-reviewed from all angles** (front, rear, both sides,
   top, low three-quarters, underside where visible) for z-fighting, gaps, floating parts and

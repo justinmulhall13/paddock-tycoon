@@ -1,13 +1,19 @@
 --!strict
--- Team HQ. Stage 0 is a shipping-container camp; each facility stage replaces the main building
--- (workshop -> factory -> extra floors -> sky lounge). Add-ons are separate layers whose
--- signatures include the stage so they re-seat when the building changes.
+-- Team HQ. Stage 0 is a camp (a walk-in site trailer, an open shipping container, a bike rack and
+-- a tarp gazebo); each facility stage replaces the main building (walk-in workshop -> walk-in
+-- factory hall -> extra floors -> sky lounge). Add-ons are separate layers whose signatures include
+-- the stage so they re-seat when the building changes. Buy pads stand inside and round the
+-- buildings (Config/Land STAGE_HOMES); every interior keeps a clear walk from its doorway.
 --
 -- Plot-local layout (paddock zone, z < -162):
---   HQ footprint     X -70..70,   Z -228..-170 (front faces the boulevard, garages face the track)
+--   stage 0 camp     trailer X -58..-22 Z -212..-196 (door X -42..-37), container X 24..52
+--                    Z -208..-196 (open at +X), gazebo X 2..16, bike rack X 28..40 Z -189
+--   stage 1 shed     X -32..32, Z -204..-170 (front door X -2..2, track bays X -25..-7 / 7..25)
+--   HQ footprint     X -70..70,   Z -228..-170 (entrance X -5..5 on the boulevard side, four
+--                    open garages on the track side)
 --   pit-side strip   Z -170..-162 (chairs, lamp, tools)
 --   front strip      Z -249..-228 (lobby, reflecting pool)
---   left             second bay X -95..-71; yard/pads X -315..-165 (owner door at X -235)
+--   left             second bay X -58..-34 (stage 1) or X -95..-71; owner door at X -95
 --   right            sim pod X 74..102, wind tunnel X 123..197, museum X 222..294
 --
 -- Every stacked/abutting piece either touches with opposite-facing faces or is offset by
@@ -15,6 +21,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Geometry = require(Shared.Util.Geometry)
+local Land = require(Shared.Config.Land)
 local Palette = require(script.Parent.Palette)
 local Builder = require(script.Parent.Builder)
 
@@ -89,25 +96,220 @@ local function roof(stage: number): (number, number, number)
 	return HQ_W - 2 * inset, HQ_DEPTH - 2 * inset, GROUND_H + n * FLOOR_H
 end
 
+-- ─────────────────────────────── interiors: shared bits ───────────────────────────────
+local MARKER = Font.new("rbxasset://fonts/families/PermanentMarker.json")
+local PAPER = Color3.fromRGB(240, 234, 214)
+local INKC = Color3.fromRGB(36, 34, 40)
+
+-- Paper poster on a wall. `cf` is the poster centre on the wall face, its -Z pointing out into
+-- the room; the poster stands 0.05 proud of the wall.
+local function poster(m: Instance, cf: CFrame, w: number, h: number, lines: { string }, paper: Color3?, ink: Color3?)
+	local p = Geometry.part(m, Vector3.new(w, h, 0.06), cf * CFrame.new(0, 0, -0.08), {
+		Color = paper or PAPER,
+		Material = Enum.Material.SmoothPlastic,
+		CanCollide = false,
+		CastShadow = false,
+		Name = "Poster",
+	})
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	gui.LightInfluence = 0.5
+	local list = Instance.new("UIListLayout")
+	list.FillDirection = Enum.FillDirection.Vertical
+	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	list.VerticalAlignment = Enum.VerticalAlignment.Center
+	list.Parent = gui
+	for i, text in lines do
+		local t = Instance.new("TextLabel")
+		t.BackgroundTransparency = 1
+		t.Size = UDim2.fromScale(0.86, if i == 1 then 0.4 else 0.84 / #lines - 0.02)
+		t.FontFace = MARKER
+		t.Text = text
+		t.TextScaled = true
+		t.TextColor3 = ink or INKC
+		t.LayoutOrder = i
+		t.Parent = gui
+	end
+	gui.Parent = p
+end
+
+-- Ceiling light: a neon strip with a point light, its top against the ceiling at `ceil`.
+local function ceilingLight(ctx: Ctx, m: Instance, x: number, ceil: number, z: number, len: number, range: number)
+	local lamp = box(ctx, m, Vector3.new(len, 0.2, 0.6), x, ceil - 0.1, z, { Color = Color3.fromRGB(255, 248, 230), Material = Enum.Material.Neon, CanCollide = false, Name = "CeilingLight" })
+	local pl = Instance.new("PointLight")
+	pl.Range = range
+	pl.Brightness = 1.1
+	pl.Color = Color3.fromRGB(255, 236, 206)
+	pl.Parent = lamp
+end
+
 -- ─────────────────────────────── stage 0: container camp ───────────────────────────────
-local function containerCamp(ctx: Ctx, m: Model)
-	local blue = Color3.fromRGB(52, 86, 120)
-	local ribC = blue:Lerp(Color3.new(0, 0, 0), 0.18)
-	box(ctx, m, Vector3.new(24, 8.5, 8), -20, 4.25, -200, { Color = blue, Material = Enum.Material.CorrodedMetal, Name = "Container" })
-	for i = -11, 11, 2 do
-		for _, z in { -204.12, -195.88 } do
-			box(ctx, m, Vector3.new(0.5, 8.1, 0.25), -20 + i, 4.25, z, { Color = ribC, Material = Enum.Material.CorrodedMetal, Name = "Rib" })
+-- A site trailer you can walk into (shoe shelf, sofa, the driver desk), a shipping container with
+-- its doors folded open (workbench inside, the toolbox and the kart pad by the doors), a bike rack
+-- and the old tarp gazebo. Buy pads stand inside and round them (Config/Land STAGE_HOMES).
+local TR_X0, TR_X1, TR_Z0, TR_Z1, TR_H = -58, -22, -212, -196, 8.4 -- trailer shell
+local TR_DOOR0, TR_DOOR1, TR_DOOR_H = -42, -37, 7
+local CT_X0, CT_X1, CT_Z0, CT_Z1, CT_H = 24, 52, -208, -196, 8.5 -- container shell, open at +X
+local WALL = 0.4
+
+local function trailer(ctx: Ctx, m: Model)
+	local skin = { Color = Color3.fromRGB(214, 210, 196), Material = Enum.Material.Metal, Name = "TrailerWall" }
+	local FT = Land.FLOOR_TRAILER
+	local cx, cz = (TR_X0 + TR_X1) / 2, (TR_Z0 + TR_Z1) / 2
+	local len, dep = TR_X1 - TR_X0, TR_Z1 - TR_Z0
+	-- floor between the walls
+	box(ctx, m, Vector3.new(len - 2 * WALL, FT, dep - 2 * WALL), cx, FT / 2, cz, { Color = Color3.fromRGB(120, 96, 70), Material = Enum.Material.WoodPlanks, Name = "TrailerFloor" })
+	-- back wall (promenade side) and end walls
+	box(ctx, m, Vector3.new(len, TR_H, WALL), cx, TR_H / 2, TR_Z0 + WALL / 2, skin)
+	for _, x in { TR_X0 + WALL / 2, TR_X1 - WALL / 2 } do
+		box(ctx, m, Vector3.new(WALL, TR_H, dep - 2 * WALL), x, TR_H / 2, cz, skin)
+	end
+	-- track-side wall: door opening and one window (glass in the opening, inset from both faces)
+	local fz = TR_Z1 - WALL / 2
+	local WIN0, WIN1, WY0, WY1 = -54, -47, 3.2, 6
+	local function seg(x0: number, x1: number, y0: number, y1: number)
+		box(ctx, m, Vector3.new(x1 - x0, y1 - y0, WALL), (x0 + x1) / 2, (y0 + y1) / 2, fz, skin)
+	end
+	seg(TR_X0, WIN0, 0, TR_H)
+	seg(WIN0, WIN1, 0, WY0)
+	seg(WIN0, WIN1, WY1, TR_H)
+	seg(WIN1, TR_DOOR0, 0, TR_H)
+	seg(TR_DOOR0, TR_DOOR1, TR_DOOR_H, TR_H)
+	seg(TR_DOOR1, TR_X1, 0, TR_H)
+	box(ctx, m, Vector3.new(WIN1 - WIN0, WY1 - WY0, 0.1), (WIN0 + WIN1) / 2, (WY0 + WY1) / 2, fz, { Color = Palette.Glass, Material = Enum.Material.Glass, Transparency = 0.4, Name = "Window" })
+	-- door leaf swung open square to the wall, and a pallet for a step
+	box(ctx, m, Vector3.new(0.2, TR_DOOR_H - 0.2, TR_DOOR1 - TR_DOOR0), TR_DOOR0 - 0.1, (TR_DOOR_H - 0.2) / 2 + 0.1, TR_Z1 + (TR_DOOR1 - TR_DOOR0) / 2, {
+		Color = Color3.fromRGB(58, 60, 64),
+		Material = Enum.Material.Metal,
+		Name = "Door",
+	})
+	box(ctx, m, Vector3.new(4, 0.2, 2.4), (TR_DOOR0 + TR_DOOR1) / 2, 0.1, TR_Z1 + 1.3, { Color = Palette.WoodDark, Material = Enum.Material.WoodPlanks, Name = "StepPallet" })
+	-- roof slab (its underside is the ceiling), a team-colour band and the hand-painted sign
+	box(ctx, m, Vector3.new(len + 0.6, 0.5, dep + 0.6), cx, TR_H + 0.25, cz, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "TrailerRoof" })
+	-- team-colour band on the back and the ends (the track side has the door and window)
+	local band = { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, Name = "TrailerBand" }
+	box(ctx, m, Vector3.new(len + 0.2, 0.8, 0.1), cx, 1.3, TR_Z0 - 0.05, band)
+	for _, x in { TR_X0 - 0.05, TR_X1 + 0.05 } do
+		box(ctx, m, Vector3.new(0.1, 0.8, dep), x, 1.3, cz, band)
+	end
+	local top = TR_H + 0.5
+	local sign = box(ctx, m, Vector3.new(14, 2.4, 0.3), cx, top + 2, cz, { Color = Palette.Wood, Material = Enum.Material.WoodPlanks, Name = "Sign" })
+	bothLabels(sign, string.upper(ctx.team.name), ctx.colors.primary)
+	for _, x in { cx - 7.15, cx + 7.15 } do
+		box(ctx, m, Vector3.new(0.3, 3, 0.3), x, top + 1.5, cz, { Color = Palette.WoodDark, Material = Enum.Material.Wood, Name = "SignPost" })
+	end
+
+	-- inside: sofa at the west end
+	local sx = TR_X0 + WALL
+	local fabric = { Color = Color3.fromRGB(122, 64, 52), Material = Enum.Material.Fabric, Name = "Sofa" }
+	box(ctx, m, Vector3.new(3, 1.4, 8), sx + 1.5, FT + 0.7, -205, fabric)
+	box(ctx, m, Vector3.new(0.8, 2.2, 6.4), sx + 0.4, FT + 2.5, -205, fabric)
+	for _, z in { -208.6, -201.4 } do
+		box(ctx, m, Vector3.new(3, 0.8, 0.8), sx + 1.5, FT + 1.8, z, fabric)
+	end
+	-- shoe shelf on the back wall behind the shoes pad, pairs of trainers on it
+	local bz = TR_Z0 + WALL
+	local shelfZ = bz + 0.6
+	local wood = { Color = Palette.Wood, Material = Enum.Material.Wood, Name = "Shelf" }
+	for _, x in { -51.85, -44.15 } do
+		box(ctx, m, Vector3.new(0.3, 5, 1.2), x, FT + 2.5, shelfZ, wood)
+	end
+	local shoeColours = { Color3.fromRGB(220, 60, 50), Color3.fromRGB(240, 240, 236), Color3.fromRGB(50, 120, 210), Color3.fromRGB(250, 190, 40) }
+	for k, y in { 1, 2.5, 4 } do
+		box(ctx, m, Vector3.new(7.4, 0.2, 1.2), -48, FT + y, shelfZ, wood)
+		for j = 0, 2 do
+			box(ctx, m, Vector3.new(1.6, 0.5, 0.9), -50.4 + j * 2.4, FT + y + 0.35, shelfZ, {
+				Color = shoeColours[(k + j) % #shoeColours + 1],
+				Material = Enum.Material.Fabric,
+				CanCollide = false,
+				Name = "Trainers",
+			})
 		end
 	end
-	-- door + window on the track side, both proud of the ribs
-	box(ctx, m, Vector3.new(3, 6.4, 0.3), -26, 3.2, -195.6, { Color = Color3.fromRGB(40, 40, 42), Material = Enum.Material.Metal, Name = "Door" })
-	box(ctx, m, Vector3.new(6, 2.6, 0.3), -15, 5.2, -195.6, { Color = Palette.Glass, Material = Enum.Material.Glass, Name = "Window" })
-	-- hand-painted roof sign on two posts just past its ends
-	local sign = box(ctx, m, Vector3.new(14, 2.4, 0.3), -20, 9.9, -200, { Color = Palette.Wood, Material = Enum.Material.WoodPlanks, Name = "Sign" })
-	bothLabels(sign, string.upper(ctx.team.name), ctx.colors.primary)
-	for _, x in { -27.15, -12.85 } do
-		box(ctx, m, Vector3.new(0.3, 2.6, 0.3), x, 9.6, -200, { Color = Palette.WoodDark, Material = Enum.Material.Wood, Name = "SignPost" })
+	poster(m, ctx.CF(-48, FT + 6.4, bz, 180), 5, 1.4, { "RUNNING SHOES" }, Color3.fromRGB(250, 214, 80))
+	-- the driver desk at the east end: laptop, a mug and a wanted poster
+	local dz = bz + 1.5
+	box(ctx, m, Vector3.new(10, 0.3, 3), -29, FT + 2.85, dz, { Color = Palette.Wood, Material = Enum.Material.WoodPlanks, Name = "Desk" })
+	for _, x in { -33.85, -24.15 } do
+		box(ctx, m, Vector3.new(0.3, 2.7, 3), x, FT + 1.35, dz, { Color = Palette.WoodDark, Material = Enum.Material.Wood, Name = "DeskSide" })
 	end
+	box(ctx, m, Vector3.new(2.4, 0.15, 1.6), -30, FT + 3.075, dz, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "Laptop" })
+	Geometry.part(m, Vector3.new(2.3, 1.5, 0.12), ctx.CF(-30, FT + 3.75, dz - 0.75) * CFrame.Angles(math.rad(-12), 0, 0), { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "LaptopLid" })
+	Geometry.cylinder(m, 0.7, 0.6, ctx.CF(-26.5, FT + 3.35, dz) * CFrame.Angles(0, 0, math.rad(90)), { Color = Palette.White, Material = Enum.Material.Plastic, Name = "Mug" })
+	poster(m, ctx.CF(-29, FT + 5.8, bz, 180), 6, 3.4, { "WANTED", "RACE DRIVER", "ASK AT THE DESK" })
+	-- on the inside of the track-side wall
+	poster(m, ctx.CF(-30, FT + 4.6, TR_Z1 - WALL, 0), 4.4, 3, { "LAP RECORD", "0:52", "BEAT IT" }, Color3.fromRGB(250, 250, 246))
+	poster(m, ctx.CF(TR_X1 - WALL, FT + 4.4, -204, 90), 4, 2.6, { "TEAM MEETING", "THURSDAY 6PM", "BRING SNACKS" })
+	ceilingLight(ctx, m, -40, TR_H, -204, 8, 22)
+end
+
+local function container(ctx: Ctx, m: Model)
+	local blue = Color3.fromRGB(52, 86, 120)
+	local ribC = blue:Lerp(Color3.new(0, 0, 0), 0.18)
+	local steel = { Color = blue, Material = Enum.Material.CorrodedMetal, Name = "Container" }
+	local FC = Land.FLOOR_CONTAINER
+	local t = 0.3
+	local cx, cz = (CT_X0 + CT_X1) / 2, (CT_Z0 + CT_Z1) / 2
+	local len, dep = CT_X1 - CT_X0, CT_Z1 - CT_Z0
+	box(ctx, m, Vector3.new(len - t, FC, dep - 2 * t), cx + t / 2, FC / 2, cz, { Color = Color3.fromRGB(96, 74, 54), Material = Enum.Material.WoodPlanks, Name = "ContainerFloor" })
+	for _, z in { CT_Z0 + t / 2, CT_Z1 - t / 2 } do
+		box(ctx, m, Vector3.new(len, CT_H, t), cx, CT_H / 2, z, steel)
+	end
+	box(ctx, m, Vector3.new(t, CT_H, dep - 2 * t), CT_X0 + t / 2, CT_H / 2, cz, steel)
+	box(ctx, m, Vector3.new(len, t, dep), cx, CT_H + t / 2, cz, steel)
+	-- door header across the open end (the opening is 7.4 above the floor)
+	box(ctx, m, Vector3.new(0.5, 0.6, dep - 2 * t), CT_X1 - 0.25, CT_H - 0.3, cz, { Color = ribC, Material = Enum.Material.CorrodedMetal, Name = "Header" })
+	-- corrugation ribs on both long sides
+	for i = CT_X0 + 1, CT_X1 - 1, 2 do
+		for _, z in { CT_Z0 - 0.125, CT_Z1 + 0.125 } do
+			box(ctx, m, Vector3.new(0.5, CT_H - 0.4, 0.25), i, CT_H / 2, z, { Color = ribC, Material = Enum.Material.CorrodedMetal, Name = "Rib" })
+		end
+	end
+	-- the two door leaves folded back flat against the ribs, lock bars on their outer faces
+	for _, s in { -1, 1 } do
+		local z = if s > 0 then CT_Z1 + 0.25 + 0.1 else CT_Z0 - 0.25 - 0.1
+		box(ctx, m, Vector3.new(dep / 2, CT_H - 0.3, 0.2), CT_X1 - dep / 4, (CT_H - 0.3) / 2 + 0.15, z, { Color = blue, Material = Enum.Material.CorrodedMetal, Name = "ContainerDoor" })
+		for _, dx in { -1.6, 1.6 } do
+			box(ctx, m, Vector3.new(0.15, CT_H - 1.1, 0.15), CT_X1 - dep / 4 + dx, (CT_H - 0.3) / 2 + 0.15, z + s * 0.175, { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "LockBar" })
+		end
+	end
+	-- workbench along the back half of the south wall, a vice and a jar of bolts
+	local wz = CT_Z0 + t + 1.25
+	box(ctx, m, Vector3.new(10, 0.4, 2.5), 31, FC + 3, wz, { Color = Palette.Wood, Material = Enum.Material.WoodPlanks, Name = "Workbench" })
+	for _, x in { 26.3, 35.7 } do
+		box(ctx, m, Vector3.new(0.4, 2.8, 2.5), x, FC + 1.4, wz, { Color = Palette.WoodDark, Material = Enum.Material.Wood, Name = "BenchLeg" })
+	end
+	box(ctx, m, Vector3.new(1.2, 0.9, 1), 28, FC + 3.65, wz, { Color = Color3.fromRGB(40, 90, 160), Material = Enum.Material.Metal, Name = "Vice" })
+	Geometry.cylinder(m, 0.8, 0.7, ctx.CF(33.5, FC + 3.6, wz) * CFrame.Angles(0, 0, math.rad(90)), { Color = Palette.Glass, Material = Enum.Material.Glass, Transparency = 0.3, Name = "BoltJar" })
+	poster(m, ctx.CF(31, FC + 5.6, CT_Z0 + t, 180), 5, 2.2, { "SPANNERS BACK", "IN THE BOX!" })
+	ceilingLight(ctx, m, 38, CT_H, cz, 6, 18)
+end
+
+-- Bike rack: a ground rail with four hoops, across the yard from the container.
+local function bikeRack(ctx: Ctx, m: Model)
+	local steel = { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "BikeRack" }
+	local z = -189
+	box(ctx, m, Vector3.new(12, 0.3, 0.4), 34, 0.15, z, steel)
+	for k = 0, 3 do
+		local x = 29.5 + k * 3
+		for _, dz in { -0.6, 0.6 } do
+			box(ctx, m, Vector3.new(0.2, 2.2, 0.2), x, 1.1, z + dz, steel)
+		end
+		box(ctx, m, Vector3.new(0.2, 0.2, 1.4), x, 2.3, z, steel)
+	end
+	local sign = box(ctx, m, Vector3.new(4, 1.2, 0.2), 34, 3.2, z, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "RackSign" })
+	bothLabels(sign, "BIKES", Palette.Black, 30)
+	for _, x in { 31.9, 36.1 } do
+		box(ctx, m, Vector3.new(0.2, 3.5, 0.2), x, 0.3 + 1.75, z, steel)
+	end
+end
+
+local function containerCamp(ctx: Ctx, m: Model)
+	trailer(ctx, m)
+	container(ctx, m)
+	bikeRack(ctx, m)
 	-- lean-to tarp gazebo (low side x=2, high side x=16) with a folding table
 	for _, px in { 2, 16 } do
 		local h = if px == 2 then 7 else 8.6
@@ -126,18 +328,73 @@ local function containerCamp(ctx: Ctx, m: Model)
 end
 
 -- ─────────────────────────────── stage 1: steel workshop ───────────────────────────────
+-- Walk-in shed: a front door on the promenade side, two open roller-door bays facing the track,
+-- a workbench and tyre racks along the end walls, buy pads on the floor between them.
 local WS_W, WS_D, WS_H = 64, 34, 12
 local WS_FRONT = HQ_BACK - WS_D -- -204
 local WS_ZC = HQ_BACK - WS_D / 2 -- -187
+local WS_BAYS = { { -25, -7 }, { 7, 25 } } -- roller-door openings in the track-side wall
+local WS_BAY_H = 9
+local WS_DOOR_W, WS_DOOR_H = 4, 6
+local RIB = 0.25 -- corrugation ribs stand this proud of the long walls
 
 local function workshop(ctx: Ctx, m: Model)
 	local wallC = Color3.fromRGB(196, 200, 204)
 	local ribC = wallC:Lerp(Color3.new(0, 0, 0), 0.1)
-	box(ctx, m, Vector3.new(WS_W, WS_H, WS_D), 0, WS_H / 2, WS_ZC, { Color = wallC, Material = Enum.Material.Metal, Name = "Shed" })
-	box(ctx, m, Vector3.new(WS_W + 0.2, 1.6, WS_D + 0.2), 0, 10.6, WS_ZC, { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, Name = "Stripe" })
-	for i = -WS_W / 2 + 2, WS_W / 2 - 2, 3 do
-		for _, z in { WS_FRONT - 0.12, HQ_BACK + 0.12 } do
-			box(ctx, m, Vector3.new(0.35, 11.6, 0.25), i, 5.8, z, { Color = ribC, Material = Enum.Material.Metal, Name = "Rib" })
+	local shell = { Color = wallC, Material = Enum.Material.Metal, Name = "Shed" }
+	local FW = Land.FLOOR_WORKSHOP
+	local hx, t = WS_W / 2, WALL
+	box(ctx, m, Vector3.new(WS_W - 2 * t, FW, WS_D - 2 * t), 0, FW / 2, WS_ZC, { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "ShedFloor" })
+	-- end walls
+	for _, sx in { -1, 1 } do
+		box(ctx, m, Vector3.new(t, WS_H, WS_D - 2 * t), sx * (hx - t / 2), WS_H / 2, WS_ZC, shell)
+	end
+	-- front wall with the door
+	local fz, bz = WS_FRONT + t / 2, HQ_BACK - t / 2
+	local dh = WS_DOOR_W / 2
+	for _, sx in { -1, 1 } do
+		box(ctx, m, Vector3.new(hx - dh, WS_H, t), sx * (hx + dh) / 2, WS_H / 2, fz, shell)
+	end
+	box(ctx, m, Vector3.new(WS_DOOR_W, WS_H - WS_DOOR_H, t), 0, (WS_H + WS_DOOR_H) / 2, fz, shell)
+	-- the door leaf stands open into the shed
+	box(ctx, m, Vector3.new(0.2, 5.6, WS_DOOR_W), -dh - 0.1, FW + 2.85, WS_FRONT + t + WS_DOOR_W / 2, {
+		Color = Color3.fromRGB(45, 45, 48),
+		Material = Enum.Material.Metal,
+		Name = "Door",
+	})
+	-- track-side wall: piers between the two bays, lintels over them
+	local edges = { -hx, WS_BAYS[1][1], WS_BAYS[1][2], WS_BAYS[2][1], WS_BAYS[2][2], hx }
+	for k = 1, #edges - 1, 2 do
+		local x0, x1 = edges[k], edges[k + 1]
+		box(ctx, m, Vector3.new(x1 - x0, WS_H, t), (x0 + x1) / 2, WS_H / 2, bz, shell)
+	end
+	for _, bay in WS_BAYS do
+		box(ctx, m, Vector3.new(bay[2] - bay[1], WS_H - WS_BAY_H, t), (bay[1] + bay[2]) / 2, (WS_H + WS_BAY_H) / 2, bz, shell)
+		-- the roller door rolled up into its drum under the lintel
+		box(ctx, m, Vector3.new(bay[2] - bay[1], 0.8, 0.8), (bay[1] + bay[2]) / 2, WS_BAY_H - 0.4, HQ_BACK - t - 0.4, { Color = Palette.SteelDark, Material = Enum.Material.DiamondPlate, Name = "RollerDrum" })
+	end
+	-- ribs on the long faces (not over the openings), 0.25 proud; a team stripe round the outside,
+	-- on the rib fronts along the long faces and on the end walls (which carry no ribs)
+	local sy = 10.6
+	local stripe = { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, Name = "Stripe" }
+	for _, sz in { -1, 1 } do
+		box(ctx, m, Vector3.new(WS_W, 1.6, 0.1), 0, sy, WS_ZC + sz * (WS_D / 2 + RIB + 0.05), stripe)
+	end
+	for _, sx in { -1, 1 } do
+		box(ctx, m, Vector3.new(0.1, 1.6, WS_D + 2 * (RIB + 0.1)), sx * (hx + 0.05), sy, WS_ZC, stripe)
+	end
+	for i = -hx + 2, hx - 2, 3 do
+		if math.abs(i) > dh + 0.6 then
+			box(ctx, m, Vector3.new(0.35, 11.6, RIB), i, 5.8, WS_FRONT - RIB / 2, { Color = ribC, Material = Enum.Material.Metal, Name = "Rib" })
+		end
+		local inBay = false
+		for _, bay in WS_BAYS do
+			if i > bay[1] - 0.6 and i < bay[2] + 0.6 then
+				inBay = true
+			end
+		end
+		if not inBay then
+			box(ctx, m, Vector3.new(0.35, 11.6, RIB), i, 5.8, HQ_BACK + RIB / 2, { Color = ribC, Material = Enum.Material.Metal, Name = "Rib" })
 		end
 	end
 	-- pitched roof: two wedges whose tall faces meet at the ridge (z = WS_ZC)
@@ -148,32 +405,122 @@ local function workshop(ctx: Ctx, m: Model)
 			Name = "Roof",
 		})
 	end
-	for _, dx in { -16, 16 } do
-		box(ctx, m, Vector3.new(18, 9, 0.4), dx, 4.5, HQ_BACK + 0.35, { Color = Palette.SteelDark, Material = Enum.Material.DiamondPlate, Name = "RollerDoor" })
-	end
-	local sign = box(ctx, m, Vector3.new(30, 3.4, 0.4), 0, 6.5, WS_FRONT - 0.4, { Color = ctx.colors.secondary, Material = Enum.Material.SmoothPlastic, Name = "Sign" })
+	local sign = box(ctx, m, Vector3.new(30, 3.4, 0.4), 0, 8, WS_FRONT - RIB - 0.2, { Color = ctx.colors.secondary, Material = Enum.Material.SmoothPlastic, Name = "Sign" })
 	label(sign, Enum.NormalId.Front, string.upper(ctx.team.name), ctx.colors.primary)
-	box(ctx, m, Vector3.new(4, 7, 0.4), -22, 3.5, WS_FRONT - 0.35, { Color = Color3.fromRGB(45, 45, 48), Material = Enum.Material.Metal, Name = "Door" })
+
+	-- inside: a steel tie beam with lights under it, a workbench on the west wall, tyre racks east
+	local ix = hx - t
+	box(ctx, m, Vector3.new(2 * ix, 0.6, 0.6), 0, WS_H - 0.3, WS_ZC, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "TieBeam" })
+	for _, x in { -18, 18 } do
+		ceilingLight(ctx, m, x, WS_H - 0.6, WS_ZC, 8, 30)
+	end
+	box(ctx, m, Vector3.new(3, 0.4, 14), -ix + 1.5, FW + 3, -186, { Color = Palette.Wood, Material = Enum.Material.WoodPlanks, Name = "Workbench" })
+	for _, z in { -192.6, -179.4 } do
+		box(ctx, m, Vector3.new(3, 2.8, 0.4), -ix + 1.5, FW + 1.4, z, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "BenchLeg" })
+	end
+	box(ctx, m, Vector3.new(0.2, 4, 12), -ix + 0.1, FW + 6, -186, { Color = Color3.fromRGB(150, 110, 70), Material = Enum.Material.Wood, Name = "ToolBoard" })
+	for k = 0, 4 do
+		box(ctx, m, Vector3.new(0.2, 1.6, 0.3), -ix + 0.3, FW + 6, -190.8 + k * 2.4, { Color = Palette.Steel, Material = Enum.Material.Metal, CanCollide = false, Name = "Spanner" })
+	end
+	for _, z in { -191, -183 } do
+		for h = 0, 2 do
+			disc(ctx, m, 0.9, 2.6, ix - 1.4, FW + 0.45 + h * 0.9, z, { Color = Palette.Tyre, Material = Enum.Material.Rubber, Name = "Tyre" })
+		end
+	end
+	poster(m, ctx.CF(-20, FW + 5, WS_FRONT + t, 180), 5, 3, { "SAFETY FIRST", "SAFETY SECOND", "THEN LAPS" }, Color3.fromRGB(250, 214, 80))
+	poster(m, ctx.CF(20, FW + 5, WS_FRONT + t, 180), 4.4, 3, { "LAP RECORD", "0:41", "BEAT IT" }, Color3.fromRGB(250, 250, 246))
 end
 
 -- ─────────────────────────────── stage 2+: factory + floors ───────────────────────────────
+-- The ground floor is a walk-in build hall: an entrance on the promenade side, four open garages
+-- on the track side, the fascia's underside as the ceiling. Upper floors sit on top.
+local GARAGES = { { -64, -38 }, { -30, -4 }, { 4, 30 }, { 38, 64 } }
+local GARAGE_H = 10 -- opening height above the hall floor
+local ENTRANCE_W, ENTRANCE_H = 10, 7.6
+local HALL_T = 0.6 -- hall wall thickness
+local CEIL = GROUND_H - 3.2 -- 12.8: fascia underside
+
+local function hall(ctx: Ctx, m: Model)
+	local FF = Land.FLOOR_FACTORY
+	local white = { Color = WHITE, Material = Enum.Material.SmoothPlastic, Name = "Hall" }
+	local hx, t = HQ_W / 2, HALL_T
+	local wallH = CEIL - FF
+	local wy = FF + wallH / 2
+	box(ctx, m, Vector3.new(HQ_W + 0.8, FF, HQ_DEPTH + 0.8), 0, FF / 2, HQ_ZC, { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "Plinth" })
+	-- end walls
+	for _, sx in { -1, 1 } do
+		box(ctx, m, Vector3.new(t, wallH, HQ_DEPTH - 2 * t), sx * (hx - t / 2), wy, HQ_ZC, white)
+	end
+	-- promenade side: entrance in the middle, glazing band either side of it
+	local fz = HQ_FRONT + t / 2
+	local eh = ENTRANCE_W / 2
+	for _, sx in { -1, 1 } do
+		box(ctx, m, Vector3.new(hx - eh, wallH, t), sx * (hx + eh) / 2, wy, fz, white)
+		box(ctx, m, Vector3.new(hx - eh - 7, 6, 0.4), sx * (hx + eh) / 2 - sx * 0.5, 6.5, HQ_FRONT - 0.2, { Color = TINT, Material = Enum.Material.Glass, Reflectance = 0.2, Name = "Glazing" })
+		box(ctx, m, Vector3.new(0.6, ENTRANCE_H, 0.4), sx * (eh + 0.3), FF + ENTRANCE_H / 2, HQ_FRONT - 0.2, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "EntranceJamb" })
+	end
+	box(ctx, m, Vector3.new(ENTRANCE_W, CEIL - FF - ENTRANCE_H, t), 0, FF + ENTRANCE_H + (CEIL - FF - ENTRANCE_H) / 2, fz, white)
+	-- track side: piers between the garages, lintels over them, team-colour headers
+	local bz = HQ_BACK - t / 2
+	local edges = { -hx }
+	for _, g in GARAGES do
+		table.insert(edges, g[1])
+		table.insert(edges, g[2])
+	end
+	table.insert(edges, hx)
+	for k = 1, #edges - 1, 2 do
+		local x0, x1 = edges[k], edges[k + 1]
+		box(ctx, m, Vector3.new(x1 - x0, wallH, t), (x0 + x1) / 2, wy, bz, white)
+	end
+	for _, g in GARAGES do
+		local w, x = g[2] - g[1], (g[1] + g[2]) / 2
+		local ly = FF + GARAGE_H
+		box(ctx, m, Vector3.new(w, CEIL - ly, t), x, (ly + CEIL) / 2, bz, white)
+		box(ctx, m, Vector3.new(w, 1.2, 0.6), x, 11.6, HQ_BACK + 0.3, { Color = ctx.colors.secondary, Material = Enum.Material.SmoothPlastic, Name = "GarageHeader" })
+		-- a two-post lift in each garage
+		local gz = HQ_BACK - 30
+		for _, sx in { -1, 1 } do
+			box(ctx, m, Vector3.new(0.8, 6, 0.8), x + sx * 6.5, FF + 3, gz, { Color = Palette.Orange, Material = Enum.Material.Metal, Name = "LiftPost" })
+		end
+		box(ctx, m, Vector3.new(12.2, 0.3, 0.6), x, FF + 5.6, gz, { Color = Palette.Orange, Material = Enum.Material.Metal, Name = "LiftBeam" })
+	end
+	-- inside: ceiling lights, parts racks on the promenade wall, team banners
+	for _, x in { -51, -17, 17, 51 } do
+		ceilingLight(ctx, m, x, CEIL, -198, 10, 36)
+	end
+	local rack = { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "PartsRack" }
+	for _, sx in { -1, 1 } do
+		local x = sx * 42
+		for _, dx in { -9.85, 9.85 } do
+			box(ctx, m, Vector3.new(0.3, 7, 2), x + dx, FF + 3.5, HQ_FRONT + t + 1, rack)
+		end
+		for _, y in { 1.2, 3.6, 6 } do
+			box(ctx, m, Vector3.new(19.4, 0.2, 2), x, FF + y, HQ_FRONT + t + 1, rack)
+			for k = 0, 3 do
+				box(ctx, m, Vector3.new(3.2, 1.2, 1.6), x - 7.2 + k * 4.8, FF + y + 0.7, HQ_FRONT + t + 1, {
+					Color = if (k + math.floor(y)) % 2 == 0 then ctx.colors.primary else Palette.White,
+					Material = Enum.Material.SmoothPlastic,
+					CanCollide = false,
+					Name = "PartsCrate",
+				})
+			end
+		end
+	end
+	for _, x in { -34, 0, 34 } do
+		local b = box(ctx, m, Vector3.new(6, 3, 0.1), x, CEIL - 2.5, HQ_BACK - t - 0.05, { Color = ctx.colors.primary, Material = Enum.Material.Fabric, CanCollide = false, Name = "Banner" })
+		label(b, Enum.NormalId.Front, string.upper(ctx.team.name), ctx.colors.secondary, 30)
+	end
+end
+
 local function factory(ctx: Ctx, m: Model, stage: number)
 	local glassy = ctx.owned.f_glass == true
-	box(ctx, m, Vector3.new(HQ_W + 0.8, 1, HQ_DEPTH + 0.8), 0, 0.5, HQ_ZC, { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "Plinth" })
-	box(ctx, m, Vector3.new(HQ_W, GROUND_H - 1, HQ_DEPTH), 0, 1 + (GROUND_H - 1) / 2, HQ_ZC, { Color = WHITE, Material = Enum.Material.SmoothPlastic, Name = "Hall" })
-	box(ctx, m, Vector3.new(HQ_W - 12, 6, 0.4), 0, 6.5, HQ_FRONT - 0.15, { Color = TINT, Material = Enum.Material.Glass, Reflectance = 0.2, Name = "Glazing" })
-	box(ctx, m, Vector3.new(10, 7.4, 0.5), 0, 4.7, HQ_FRONT - 0.3, { Color = Color3.fromRGB(30, 40, 50), Material = Enum.Material.Glass, Reflectance = 0.3, Name = "EntranceDoors" })
+	hall(ctx, m)
 	local fascia = box(ctx, m, Vector3.new(HQ_W + 1, 3.6, HQ_DEPTH + 1), 0, GROUND_H - 1.4, HQ_ZC, {
 		Color = ctx.colors.primary,
 		Material = Enum.Material.SmoothPlastic,
 		Name = "Fascia",
 	})
 	bothLabels(fascia, string.upper(ctx.team.name), ctx.colors.secondary, 14, 3)
-	for i = 0, 3 do
-		local x = -51 + i * 34
-		box(ctx, m, Vector3.new(26, 10, 0.4), x, 6, HQ_BACK + 0.15, { Color = Color3.fromRGB(28, 30, 34), Material = Enum.Material.SmoothPlastic, Name = "GarageOpening" })
-		box(ctx, m, Vector3.new(26, 1.2, 0.6), x, 11.6, HQ_BACK + 0.3, { Color = ctx.colors.secondary, Material = Enum.Material.SmoothPlastic, Name = "GarageHeader" })
-	end
 	local n = storeys(stage)
 	for f = 1, n do
 		local inset = (f - 1) * SETBACK
@@ -237,7 +584,7 @@ local function factory(ctx: Ctx, m: Model, stage: number)
 	if stage >= 6 then
 		-- sky lounge: glass penthouse with a floating roof, left of centre (helipad sits right)
 		local py = ry + 0.6
-		box(ctx, m, Vector3.new(50, 9, 22), -15, py + 4.5, -203, {
+		box(ctx, m, Vector3.new(50, 8.95, 22), -15, py + 4.525, -203, {
 			Color = Color3.fromRGB(150, 200, 225),
 			Material = Enum.Material.Glass,
 			Transparency = 0.35,
@@ -249,12 +596,13 @@ local function factory(ctx: Ctx, m: Model, stage: number)
 		for _, sx in { -1, 1 } do
 			for _, sz in { -1, 1 } do
 				-- 0.1 proud of the glass box on both outer faces, so the posts never share its planes
-				box(ctx, m, Vector3.new(0.6, 9, 0.6), -15 + sx * 24.8, py + 4.5, -203 + sz * 10.8, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "SkyPost" })
+				box(ctx, m, Vector3.new(0.6, 8.9, 0.6), -15 + sx * 24.8, py + 4.45, -203 + sz * 10.8, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "SkyPost" })
 			end
 		end
 	end
 	if not ctx.owned.f_lobby then
-		box(ctx, m, Vector3.new(30, 0.8, 6), 0, 8.4, HQ_FRONT - 3, { Color = ctx.colors.secondary, Material = Enum.Material.SmoothPlastic, Name = "Canopy" })
+		-- stops at the glazing's front face (HQ_FRONT - 0.4)
+		box(ctx, m, Vector3.new(30, 0.8, 5.6), 0, 8.4, HQ_FRONT - 3.2, { Color = ctx.colors.secondary, Material = Enum.Material.SmoothPlastic, Name = "Canopy" })
 		for _, dx in { -13, 13 } do
 			box(ctx, m, Vector3.new(0.6, 8, 0.6), dx, 4, HQ_FRONT - 5.4, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "CanopyPost" })
 		end
@@ -320,24 +668,31 @@ local function workLamp(ctx: Ctx, m: Model)
 	light.Parent = lens
 end
 
+-- Toolbox and tyre stack: inside the container at the camp, then by the HQ's west end.
 local function toolsAndTyres(ctx: Ctx, m: Model)
-	local x, z = -58, -166.5
-	box(ctx, m, Vector3.new(4, 3, 2), x, 1.5, z, { Color = Color3.fromRGB(190, 30, 30), Material = Enum.Material.Metal, Name = "ToolChest" })
+	local x, z, y, face = -58, -166.5, 0, 1 -- face: drawers toward +Z (the track)
+	if ctx.derived.facilityStage == 0 then
+		x, z, y, face = 30, -197.6, Land.FLOOR_CONTAINER, -1 -- against the container's north wall
+	end
+	box(ctx, m, Vector3.new(4, 3, 2), x, y + 1.5, z, { Color = Color3.fromRGB(190, 30, 30), Material = Enum.Material.Metal, Name = "ToolChest" })
 	for i = 0, 2 do
-		box(ctx, m, Vector3.new(3.6, 0.15, 0.2), x, 0.7 + i * 0.9, z + 1.05, { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "DrawerLine" })
+		box(ctx, m, Vector3.new(3.6, 0.15, 0.2), x, y + 0.7 + i * 0.9, z + face * 1.05, { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "DrawerLine" })
 	end
 	for stack = 0, 1 do
 		for h = 0, 3 do
-			disc(ctx, m, 0.9, 2.6, x + 5 + stack * 2.9, 0.45 + h * 0.9, z, { Color = Palette.Tyre, Material = Enum.Material.Rubber, Name = "Tyre" })
+			disc(ctx, m, 0.9, 2.6, x + 5 + stack * 2.9, y + 0.45 + h * 0.9, z + face * 0.2, { Color = Palette.Tyre, Material = Enum.Material.Rubber, Name = "Tyre" })
 		end
 	end
 end
 
 -- ─────────────────────────────── emblem ───────────────────────────────
--- Team crest marks in the XY plane of `face`.
+-- Team crest marks in the XY plane of `face`. Each bar stands 0.06 further out than the one
+-- before (four depths, then round again), so bars that cross never share a face plane.
 local function emblemMarks(m: Instance, face: CFrame, u: number, kind: string, props: Geometry.PartProps)
+	local n = 0
 	local function bar(w: number, h: number, x: number, y: number, rot: number)
-		Geometry.part(m, Vector3.new(w * u, h * u, 0.4), face * CFrame.new(x * u, y * u, 0) * CFrame.Angles(0, 0, math.rad(rot)), props)
+		n += 1
+		Geometry.part(m, Vector3.new(w * u, h * u, 0.4), face * CFrame.new(x * u, y * u, -((n - 1) % 4) * 0.06) * CFrame.Angles(0, 0, math.rad(rot)), props)
 	end
 	if kind == "Chevron" then
 		for _, sx in { -1, 1 } do
@@ -373,22 +728,25 @@ local function emblemMarks(m: Instance, face: CFrame, u: number, kind: string, p
 	end
 end
 
--- Double-sided crest of diameter `s`; disc axis along cf's Z.
-local function emblem(m: Instance, cf: CFrame, s: number, team: any, colors: Palette.TeamColors)
+-- Crest of diameter `s`; disc axis along cf's Z, marks on its -Z face (and its +Z face unless
+-- it is mounted on a wall).
+local function emblem(m: Instance, cf: CFrame, s: number, team: any, colors: Palette.TeamColors, oneSided: boolean?)
 	local axis = CFrame.Angles(0, math.rad(90), 0) -- cylinder X -> cf Z
 	Geometry.cylinder(m, 0.6, s, cf * axis, { Color = colors.secondary, Material = Enum.Material.SmoothPlastic, Name = "EmblemDisc" })
 	Geometry.cylinder(m, 0.4, s * 1.08, cf * axis, { Color = colors.accent, Material = Enum.Material.Neon, Name = "EmblemRim" })
 	local props = { Color = colors.primary, Material = Enum.Material.SmoothPlastic, Name = "EmblemMark" }
 	local u = s / 10
 	emblemMarks(m, cf * CFrame.new(0, 0, -0.4), u, team.emblem, props)
-	emblemMarks(m, cf * CFrame.Angles(0, math.pi, 0) * CFrame.new(0, 0, -0.4), u, team.emblem, props)
+	if not oneSided then
+		emblemMarks(m, cf * CFrame.Angles(0, math.pi, 0) * CFrame.new(0, 0, -0.4), u, team.emblem, props)
+	end
 end
 
 local function emblemSign(ctx: Ctx, m: Model)
 	local stage = ctx.derived.facilityStage
 	if stage <= 1 then
-		-- on the workshop front wall, right of the sign (disc back face touches the wall)
-		emblem(m, ctx.CF(23, 5.8, WS_FRONT - 0.3), 7.5, ctx.team, ctx.colors)
+		-- on the workshop front wall, right of the sign (the disc's back face sits on the rib fronts)
+		emblem(m, ctx.CF(23, 5.8, WS_FRONT - RIB - 0.3), 7.5, ctx.team, ctx.colors, true)
 		return
 	end
 	-- on the roof, front-left corner, on two legs
@@ -412,7 +770,7 @@ local function secondBay(ctx: Ctx, m: Model)
 	local back = HQ_BACK - d -- -198
 	local shell = { Color = Color3.fromRGB(210, 214, 218), Material = Enum.Material.Metal, Name = "BayWall" }
 	-- floor inset 0.1 from the walls' outer faces so its edges don't share their plane
-	box(ctx, m, Vector3.new(w - 0.2, 0.3, d - 0.2), x, 0.15, HQ_BACK - d / 2 + 0.1, { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "BayFloor" })
+	box(ctx, m, Vector3.new(w - 0.2, 0.3, d - 0.3), x, 0.15, HQ_BACK - d / 2 + 0.05, { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "BayFloor" })
 	box(ctx, m, Vector3.new(w, h, t), x, h / 2, back + t / 2, shell)
 	for _, sx in { -1, 1 } do
 		box(ctx, m, Vector3.new(t, h, d - t), x + sx * (w / 2 - t / 2), h / 2, HQ_BACK - (d - t) / 2, shell)
@@ -435,53 +793,67 @@ end
 
 -- ─────────────────────────────── lobby ───────────────────────────────
 local function lobby(ctx: Ctx, m: Model)
-	-- glass reception pavilion on the boulevard side with a lit trophy cabinet
-	local z0, z1 = HQ_FRONT - 10, HQ_FRONT -- -238..-228
+	-- glass reception pavilion on the boulevard side: open doorway at X -5..5 lined up with the
+	-- hall entrance, no back wall (the hall's front wall closes it), a desk and a lit trophy cabinet
+	local z0, z1 = HQ_FRONT - 10, HQ_FRONT - 0.4 -- -238..-228.4 (the hall glazing's front face)
 	local zc = (z0 + z1) / 2
-	box(ctx, m, Vector3.new(36, 0.6, 10), 0, 0.3, zc, { Color = Palette.Concrete, Material = Enum.Material.Marble, Name = "LobbyFloor" })
-	box(ctx, m, Vector3.new(36, 10, 10), 0, 5.6, zc, {
+	local LF = Land.FLOOR_FACTORY -- floor top, level with the hall
+	local wallH = 10.2 -- floor to roof underside (10.6)
+	local wy = LF + wallH / 2
+	local glass = {
 		Color = Color3.fromRGB(160, 205, 225),
 		Material = Enum.Material.Glass,
 		Transparency = 0.6,
 		Reflectance = 0.15,
 		Name = "LobbyGlass",
-	})
-	box(ctx, m, Vector3.new(37.2, 0.4, 11.2), 0, 10.5, zc, { Color = ctx.colors.accent, Material = Enum.Material.Neon, Name = "LobbyGlow" })
-	box(ctx, m, Vector3.new(37, 0.8, 11), 0, 11, zc, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "LobbyRoof" })
+	}
+	local steel = { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "LobbyMullion" }
+	box(ctx, m, Vector3.new(36, LF, z1 - z0), 0, LF / 2, zc, { Color = Palette.Concrete, Material = Enum.Material.Marble, Name = "LobbyFloor" })
 	for _, sx in { -1, 1 } do
-		-- 0.1 proud of the glass front and side faces
-		box(ctx, m, Vector3.new(0.6, 10, 0.6), sx * 17.8, 5.6, z0 + 0.2, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "LobbyMullion" })
+		box(ctx, m, Vector3.new(13, wallH, 0.3), sx * 11.5, wy, z0 + 0.15, glass) -- front, x 5..18
+		box(ctx, m, Vector3.new(0.3, wallH, z1 - z0 - 0.3), sx * 17.85, wy, (z0 + 0.3 + z1) / 2, glass) -- side
+		-- corner posts 0.1 proud of both glass faces, door jambs wrapping the glass ends (both stand on the ground)
+		local postH = LF + wallH - 0.1 -- top inside the glow band, 0.1 under the glass tops
+		box(ctx, m, Vector3.new(0.6, postH, 0.6), sx * 17.8, postH / 2, z0 + 0.2, steel)
+		box(ctx, m, Vector3.new(0.4, postH, 0.5), sx * 5.1, postH / 2, z0 + 0.15, steel)
 	end
+	-- roof meets the hall wall's front face; the glow band stops 0.1 short of it
+	box(ctx, m, Vector3.new(37.2, 0.4, HQ_FRONT - 0.1 - (z0 - 0.6)), 0, 10.5, (HQ_FRONT - 0.1 + z0 - 0.6) / 2, { Color = ctx.colors.accent, Material = Enum.Material.Neon, Name = "LobbyGlow" })
+	box(ctx, m, Vector3.new(37, 0.8, HQ_FRONT - (z0 - 0.5)), 0, 11, (HQ_FRONT + z0 - 0.5) / 2, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "LobbyRoof" })
 	local sign = box(ctx, m, Vector3.new(20, 2.2, 0.3), 0, 12.5, z0 + 0.6, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "LobbySign" })
 	label(sign, Enum.NormalId.Front, "TEAM " .. string.upper(ctx.team.name), ctx.colors.primary)
-	-- cabinet: black back panel, three marble shelves, gold cups
-	local cx, panelZ = 9, HQ_FRONT - 1.6
-	box(ctx, m, Vector3.new(14, 7.2, 0.6), cx, 0.6 + 3.6, panelZ, { Color = Palette.Black, Material = Enum.Material.SmoothPlastic, Name = "CabinetBack" })
+	-- cabinet right of the doorway: black back panel, three marble shelves, gold cups, a lit top
+	local cx, panelZ = 11.5, HQ_FRONT - 1.6
+	local shelfZ = panelZ - 1.1
+	box(ctx, m, Vector3.new(12, 8.4, 0.6), cx, LF + 4.2, panelZ, { Color = Palette.Black, Material = Enum.Material.SmoothPlastic, Name = "CabinetBack" })
 	for shelf = 0, 2 do
-		local sy = 1.6 + shelf * 2.3
-		box(ctx, m, Vector3.new(14, 0.2, 1.6), cx, sy, panelZ - 1.1, { Color = Palette.White, Material = Enum.Material.Marble, Name = "Shelf" })
+		local sy = LF + 1 + shelf * 2.3
+		box(ctx, m, Vector3.new(12, 0.2, 1.6), cx, sy, shelfZ, { Color = Palette.White, Material = Enum.Material.Marble, Name = "Shelf" })
 		for k = 0, 3 do
-			local ux = cx - 5 + k * 3.33
-			disc(ctx, m, 0.3, 0.9, ux, sy + 0.25, panelZ - 1.1, { Color = GOLD, Material = Enum.Material.Foil, Name = "CupBase" })
-			box(ctx, m, Vector3.new(0.25, 0.5, 0.25), ux, sy + 0.65, panelZ - 1.1, { Color = GOLD, Material = Enum.Material.Foil, Name = "CupStem" })
-			Geometry.ball(m, 1.0, ctx.CF(ux, sy + 1.25, panelZ - 1.1), { Color = GOLD, Material = Enum.Material.Foil, Name = "Cup" })
+			local ux = cx - 4.5 + k * 3
+			disc(ctx, m, 0.3, 0.9, ux, sy + 0.25, shelfZ, { Color = GOLD, Material = Enum.Material.Foil, Name = "CupBase" })
+			box(ctx, m, Vector3.new(0.25, 0.5, 0.25), ux, sy + 0.65, shelfZ, { Color = GOLD, Material = Enum.Material.Foil, Name = "CupStem" })
+			Geometry.ball(m, 1.0, ctx.CF(ux, sy + 1.25, shelfZ), { Color = GOLD, Material = Enum.Material.Foil, Name = "Cup" })
 		end
 	end
-	local glow = box(ctx, m, Vector3.new(13, 0.2, 0.3), cx, 7.6, panelZ - 1.6, { Color = Color3.fromRGB(255, 244, 220), Material = Enum.Material.Neon, Name = "CabinetLight" })
+	local topY = LF + 8.3
+	box(ctx, m, Vector3.new(12, 0.2, 1.6), cx, topY, shelfZ, { Color = Palette.Black, Material = Enum.Material.SmoothPlastic, Name = "CabinetTop" })
+	local glow = box(ctx, m, Vector3.new(11, 0.2, 0.3), cx, topY - 0.2, shelfZ - 0.5, { Color = Color3.fromRGB(255, 244, 220), Material = Enum.Material.Neon, Name = "CabinetLight" })
 	local pl = Instance.new("PointLight")
 	pl.Range = 12
 	pl.Brightness = 1.5
 	pl.Color = Color3.fromRGB(255, 230, 190)
 	pl.Parent = glow
-	box(ctx, m, Vector3.new(8, 3, 2), -9, 2.1, zc + 1, { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, Name = "Desk" })
-	box(ctx, m, Vector3.new(8.4, 0.3, 2.4), -9, 3.75, zc + 1, { Color = Palette.White, Material = Enum.Material.Marble, Name = "DeskTop" })
+	-- reception desk left of the doorway
+	box(ctx, m, Vector3.new(8, 3, 2), -11, LF + 1.5, zc + 1, { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, Name = "Desk" })
+	box(ctx, m, Vector3.new(8.4, 0.3, 2.4), -11, LF + 3.15, zc + 1, { Color = Palette.White, Material = Enum.Material.Marble, Name = "DeskTop" })
 end
 
 -- ─────────────────────────────── right-hand annexes ───────────────────────────────
 local function simRoom(ctx: Ctx, m: Model)
 	local x, z = 88, -210
 	box(ctx, m, Vector3.new(28, 0.6, 22), x, 0.3, z, { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "SimFloor" })
-	box(ctx, m, Vector3.new(28, 9, 22), x, 5.1, z, {
+	box(ctx, m, Vector3.new(28, 8.95, 22), x, 5.125, z, {
 		Color = Color3.fromRGB(120, 150, 170),
 		Material = Enum.Material.Glass,
 		Transparency = 0.55,
@@ -519,14 +891,15 @@ local function windTunnel(ctx: Ctx, m: Model)
 	Geometry.cylinder(m, 3, 17, ctx.CF(x0 - 29.5, 10, z), { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "Intake" })
 	Geometry.cylinder(m, 8, 19, ctx.CF(x0 + 33, 10, z), { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "FanHousing" })
 	Geometry.cylinder(m, 0.3, 17, ctx.CF(x0 + 37.15, 10, z), { Color = Palette.Black, Material = Enum.Material.Metal, Name = "FanFace" })
+	-- blades staggered 0.06 apart (0.05 clear of the fan face) so their faces never share a plane
 	for k = 0, 5 do
-		Geometry.part(m, Vector3.new(if k % 2 == 0 then 0.3 else 0.5, 7.5, 1.6), ctx.CF(x0 + 37.45, 10, z) * CFrame.Angles(math.rad(k * 60), 0, 0) * CFrame.new(0, 3.9, 0), {
+		Geometry.part(m, Vector3.new(0.3, 7.5, 1.6), ctx.CF(x0 + 37.5 + k * 0.06, 10, z) * CFrame.Angles(math.rad(k * 60), 0, 0) * CFrame.new(0, 3.9, 0), {
 			Color = Palette.Steel,
 			Material = Enum.Material.Metal,
 			Name = "FanBlade",
 		})
 	end
-	Geometry.cylinder(m, 0.6, 2.2, ctx.CF(x0 + 37.6, 10, z), { Color = ctx.colors.accent, Material = Enum.Material.Neon, Name = "FanHub" })
+	Geometry.cylinder(m, 0.9, 2.2, ctx.CF(x0 + 37.6, 10, z), { Color = ctx.colors.accent, Material = Enum.Material.Neon, Name = "FanHub" })
 	local sign = box(ctx, m, Vector3.new(26, 3, 0.4), x0 - 12, 19.6, z, { Color = ctx.colors.secondary, Material = Enum.Material.SmoothPlastic, Name = "TunnelSign" })
 	bothLabels(sign, "AERO LAB", ctx.colors.primary)
 	for _, dx in { -10, 10 } do
@@ -537,7 +910,7 @@ end
 local function museum(ctx: Ctx, m: Model)
 	local x0, z = 258, -205
 	box(ctx, m, Vector3.new(72, 1, 40), x0, 0.5, z, { Color = Palette.Concrete, Material = Enum.Material.Marble, Name = "MuseumFloor" })
-	box(ctx, m, Vector3.new(72, 12, 40), x0, 7, z, {
+	box(ctx, m, Vector3.new(72, 11.9, 40), x0, 7, z, { -- 1.05..12.95: clear of the floor, posts and plinths
 		Color = Color3.fromRGB(190, 215, 230),
 		Material = Enum.Material.Glass,
 		Transparency = 0.55,
@@ -575,7 +948,14 @@ local function ledRibbon(ctx: Ctx, m: Model)
 		return
 	end
 	local glow = { Color = ctx.colors.accent, Material = Enum.Material.Neon, Name = "LED" }
-	box(ctx, m, Vector3.new(HQ_W + 1.4, 0.35, HQ_DEPTH + 1.4), 0, GROUND_H - 3.6, HQ_ZC, glow)
+	-- ground floor: four strips round the outside of the hall walls, just under the fascia
+	local gy = GROUND_H - 3.6
+	for _, sz in { -1, 1 } do
+		box(ctx, m, Vector3.new(HQ_W + 1.4, 0.35, 0.7), 0, gy, HQ_ZC + sz * (HQ_DEPTH / 2 + 0.35), glow)
+	end
+	for _, sx in { -1, 1 } do
+		box(ctx, m, Vector3.new(0.7, 0.35, HQ_DEPTH), sx * (HQ_W / 2 + 0.35), gy, HQ_ZC, glow)
+	end
 	for f = 1, storeys(stage) do
 		local inset = (f - 1) * SETBACK
 		box(ctx, m, Vector3.new(HQ_W - 2 * inset + 0.4, 0.35, HQ_DEPTH - 2 * inset + 0.4), 0, GROUND_H + f * FLOOR_H - 0.35, HQ_ZC, glow)
@@ -624,7 +1004,7 @@ local function helipad(ctx: Ctx, m: Model)
 	local asphalt = Color3.fromRGB(60, 62, 66)
 	disc(ctx, m, 0.6, 28, x, padTop - 0.3, z, { Color = asphalt, Material = Enum.Material.Concrete, Name = "Helipad" })
 	disc(ctx, m, 0.2, 22, x, padTop + 0.1, z, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "Ring" })
-	disc(ctx, m, 0.26, 20, x, padTop + 0.17, z, { Color = asphalt, Material = Enum.Material.Concrete, Name = "RingInner" })
+	disc(ctx, m, 0.25, 20, x, padTop + 0.175, z, { Color = asphalt, Material = Enum.Material.Concrete, Name = "RingInner" })
 	local mark = { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "H" }
 	for _, dx in { -3, 3 } do
 		box(ctx, m, Vector3.new(1.4, 0.2, 9), x + dx, padTop + 0.4, z, mark)
@@ -710,7 +1090,7 @@ Builder.register({
 	},
 	addon("f_chair", "PitChairs", pitWallChairs),
 	addon("f_lamp", "WorkLamp", workLamp),
-	addon("f_tools", "Tools", toolsAndTyres),
+	addon("f_tools", "Tools", toolsAndTyres, true),
 	addon("f_emblem", "Emblem", emblemSign, true),
 	addon("f_bay2", "SecondBay", secondBay, true),
 	addon("f_lobby", "Lobby", lobby),

@@ -5,12 +5,18 @@
 --         frame of spec §5 (X = axle to the car's right, Y = up, Z = backwards). Conventions follow
 --         VehiclePhysics telemetry: steer is a rotation about +Y (+ = toward the car's left) and
 --         the rolling angle about +X decreases when rolling forward.
--- Bikes:  BodyJoint.Transform leans the body about the ground line under the chassis.
+-- Bikes:  BodyJoint.Transform leans the body about the ground line under the chassis. The crank
+--         (CrankJoint) turns with the rider's cadence and the pedals (PedalJoint) stay level; the
+--         seated rider is posed procedurally (Shared/Vehicle/RiderRig: hips on the saddle, hands on
+--         the grips, feet on the turning pedals) for every nearby bike, local or remote. A remote
+--         rider's pedalling is inferred from the bike's acceleration against its coasting drag;
+--         the local one comes from telemetry (cadence, pedal effort). Legs stop when coasting.
 -- Local car: driven by VehiclePhysics telemetry. Remote cars: spin from forward speed, steer from
 --         yaw rate, suspension from one cheap ray per wheel (nearby cars only).
 -- Audio:  a small pool of engine "voices" (EngineLow + EngineHigh cross-faded by rpm, limiter
---         stutter, tyre squeal) assigned to the nearest cars within AUDIO_RANGE. Bikes get a soft
---         wind/freewheel loop instead of an engine.
+--         stutter, tyre squeal) assigned to the nearest cars within AUDIO_RANGE. Bikes have no
+--         engine: a low tyre-roll / wind loop, the freewheel ratchet ticking while coasting and
+--         soft chain ticks while pedalling.
 -- FX:     pooled skid-mark Trails, tyre smoke / dust (ParticleEmitter:Emit by slip), landing
 --         sparks, subtle upshift pops on GP cars, and flight thrusters + underglow for the
 --         Aero-Formula (its wheels always stay on and keep animating).
@@ -25,6 +31,7 @@ local Sounds = require(Shared.Config.Sounds)
 local Teams = require(Shared.Config.Teams)
 local VehicleSpecs = require(Shared.Vehicle.VehicleSpecs)
 local VehiclePhysics = require(Shared.Vehicle.VehiclePhysics)
+local RiderRig = require(Shared.Vehicle.RiderRig)
 
 local VehicleFX = {}
 
@@ -45,7 +52,12 @@ local VOICE_PERIOD = 0.2
 local TEX_SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 local TEX_SPARK = "rbxasset://textures/particles/sparkles_main.dds"
 local TEX_FIRE = "rbxasset://textures/particles/fire_main.dds"
-local WIND_ID = "rbxasset://sounds/action_falling.mp3" -- built-in soft wind loop
+local WIND_ID = "rbxasset://sounds/action_falling.ogg" -- built-in soft wind loop
+-- built-in plastic footstep, played fast and cut to its first click: a freewheel / chain tick
+local TICK_ID = "rbxasset://sounds/action_footsteps_plastic.mp3"
+local TICK_LEN = 0.04
+local TICK_MAX_RATE = 22 -- ticks per second (above this a Sound cannot retrigger cleanly)
+local BIKE_COAST_SETTLE = 0.4 -- s of coasting before the cranks drift to level
 -- built-in explosion sample, played fast and cut short (POP_LEN) it reads as an exhaust crack
 local POP_FALLBACK = "rbxasset://sounds/impact_explosion_03.mp3"
 local POP_LEN = 0.14
@@ -97,6 +109,9 @@ type Voice = {
 	high: Sound,
 	squeal: Sound?,
 	wind: Sound,
+	tick: Sound, -- bikes: freewheel / chain ticks
+	tickAcc: number,
+	tickLeft: number,
 	car: Car?,
 }
 
@@ -137,6 +152,11 @@ type Wheel = {
 	rig: SkidRig?,
 	rigIdle: number,
 	smokeAcc: number,
+}
+
+type PedalJoint = {
+	joint: Motor6D,
+	side: number, -- -1 left, +1 right
 }
 
 export type Car = {
@@ -181,6 +201,20 @@ export type Car = {
 	riderJoint: Motor6D?, -- the seated rider's root joint (bikes lean the rider too)
 	riderWritten: CFrame?, -- Transform we last wrote, to tell it apart from the Animator's
 	riderBase: CFrame,
+	-- bikes
+	crankJoint: Motor6D?,
+	pedals: { PedalJoint },
+	crankRest: number, -- right arm angle as modelled (BodyKit CrankRest)
+	crankRadius: number,
+	crank: number, -- right arm angle now; arm direction (0, cos, -sin) in BodyRoot space
+	cadence: number, -- crank rad/s while pedalling
+	effort: number, -- 0..1 smoothed pedal effort
+	coast: number, -- seconds since the rider last pushed
+	accelSmooth: number, -- remote: smoothed forward acceleration, studs/s^2
+	riderGeom: RiderRig.Geometry?,
+	rider: RiderRig.Rig?, -- the procedural pose (nil: not bound, the old root lean is used)
+	riderChar: Model?,
+	bindRetry: number,
 	conns: { RBXScriptConnection },
 }
 
@@ -317,12 +351,17 @@ local function buildVoices()
 		if squealId then
 			squeal = newSound("TyreSqueal", squealId, anchor, 160)
 		end
+		local tick = newSound("BikeTick", TICK_ID, anchor, 60)
+		tick.Looped = false
 		table.insert(voices, {
 			anchor = anchor,
 			low = newSound("EngineLow", Sounds.EngineLow, anchor, AUDIO_RANGE),
 			high = newSound("EngineHigh", Sounds.EngineHigh, anchor, AUDIO_RANGE),
 			squeal = squeal,
 			wind = newSound("Wind", WIND_SOUND, anchor, 90),
+			tick = tick,
+			tickAcc = 0,
+			tickLeft = 0,
 			car = nil,
 		})
 	end
@@ -434,14 +473,46 @@ end
 ------------------------------------------------------------------------------------------------
 -- Car records
 
--- Hand the rider's root joint back to the Animator.
+-- Hand the rider's joints back to the Animator.
 restoreRider = function(car: Car)
+	local rig = car.rider
+	if rig then
+		car.rider = nil
+		pcall(RiderRig.release, rig)
+	end
 	local j = car.riderJoint
 	if j and car.riderWritten and j.Transform == car.riderWritten then
 		j.Transform = car.riderBase
 	end
 	car.riderJoint = nil
 	car.riderWritten = nil
+end
+
+-- Pose the seated character procedurally; without a usable rig (unknown rig type, parts still
+-- streaming in) fall back to leaning its root joint with the bike.
+local function bindRiderRig(car: Car)
+	local char = car.riderChar
+	if not char or not char.Parent then
+		return
+	end
+	local geom = car.riderGeom
+	if geom then
+		local ok, rig = pcall(RiderRig.bind, char, geom)
+		if ok and rig then
+			car.rider = rig
+			car.riderJoint = nil
+			car.riderWritten = nil
+			return
+		end
+	end
+	if not car.riderJoint then
+		local lower = char:FindFirstChild("LowerTorso")
+		local root = char:FindFirstChild("HumanoidRootPart")
+		local j = (lower and lower:FindFirstChild("Root")) or (root and root:FindFirstChild("RootJoint"))
+		if j and j:IsA("Motor6D") then
+			car.riderJoint = j
+		end
+	end
 end
 
 local function releaseRigs(car: Car)
@@ -461,6 +532,8 @@ local function stopVoice(v: Voice)
 	v.low:Stop()
 	v.high:Stop()
 	v.wind:Stop()
+	v.tick:Stop()
+	v.tickAcc, v.tickLeft = 0, 0
 	local sq = v.squeal
 	if sq then
 		sq.Volume = 0
@@ -527,6 +600,30 @@ end
 local function attrNumber(inst: Instance, name: string, default: number): number
 	local v = inst:GetAttribute(name)
 	return if type(v) == "number" then v else default
+end
+
+-- Rider points of a BodyKit bike (template attachments RiderSaddle / RiderBarL / RiderBarR /
+-- RiderCrank) in BodyRoot space.
+local function readGeometry(body: Instance, bodyRoot: BasePart): RiderRig.Geometry?
+	local found: { [string]: Vector3 } = {}
+	for _, d in body:GetDescendants() do
+		if d:IsA("Attachment") and string.sub(d.Name, 1, 5) == "Rider" then
+			found[d.Name] = bodyRoot.CFrame:PointToObjectSpace(d.WorldPosition)
+		end
+	end
+	local saddle, barL, barR, crank = found.RiderSaddle, found.RiderBarL, found.RiderBarR, found.RiderCrank
+	if not (saddle and barL and barR and crank) then
+		return nil
+	end
+	return {
+		saddle = saddle,
+		barL = barL,
+		barR = barR,
+		crank = crank,
+		crankRadius = attrNumber(body, "CrankRadius", 0.42),
+		pedalHalf = attrNumber(body, "PedalHalf", 0.56),
+		pedalTop = attrNumber(body, "PedalTop", 0.04),
+	}
 end
 
 local function setupCar(model: Model)
@@ -602,6 +699,28 @@ local function setupCar(model: Model)
 	local team = model:GetAttribute("TeamId")
 	local t = if type(team) == "string" then Teams.ById[team] else nil
 	local bike = (sp ~= nil and sp.kind == "Bike") or (cfg ~= nil and cfg.class == "Bicycle")
+	local crankJoint: Motor6D? = nil
+	local pedals: { PedalJoint } = {}
+	local geom: RiderRig.Geometry? = nil
+	local crankRest, crankRadius = math.pi / 2, 0.42
+	if bike then
+		local body = model:FindFirstChild("Body") or model:WaitForChild("Body", 5)
+		if body and bodyRoot and bodyRoot:IsA("BasePart") then
+			for _, d in body:GetDescendants() do
+				if d:IsA("Motor6D") then
+					local p1 = d.Part1
+					if d.Name == "CrankJoint" then
+						crankJoint = d
+					elseif d.Name == "PedalJoint" and p1 then
+						table.insert(pedals, { joint = d, side = if p1.Name == "PedalL" then -1 else 1 })
+					end
+				end
+			end
+			crankRest = attrNumber(body, "CrankRest", crankRest)
+			crankRadius = attrNumber(body, "CrankRadius", crankRadius)
+			geom = readGeometry(body, bodyRoot)
+		end
+	end
 	local car: Car = {
 		model = model,
 		chassis = chassis,
@@ -644,6 +763,19 @@ local function setupCar(model: Model)
 		riderJoint = nil,
 		riderWritten = nil,
 		riderBase = CFrame.identity,
+		crankJoint = crankJoint,
+		pedals = pedals,
+		crankRest = crankRest,
+		crankRadius = crankRadius,
+		crank = crankRest,
+		cadence = 0,
+		effort = 0,
+		coast = 10,
+		accelSmooth = 0,
+		riderGeom = geom,
+		rider = nil,
+		riderChar = nil,
+		bindRetry = 0,
 		conns = {},
 	}
 	local seat = model:FindFirstChild("DriverSeat")
@@ -653,14 +785,9 @@ local function setupCar(model: Model)
 			restoreRider(car)
 			local occ = (seat :: any).Occupant
 			local char = if typeof(occ) == "Instance" and occ:IsA("Humanoid") then occ.Parent else nil
-			if char then
-				local lower = char:FindFirstChild("LowerTorso")
-				local root = char:FindFirstChild("HumanoidRootPart")
-				local j = (lower and lower:FindFirstChild("Root")) or (root and root:FindFirstChild("RootJoint"))
-				if j and j:IsA("Motor6D") then
-					car.riderJoint = j
-				end
-			end
+			car.riderChar = if char and char:IsA("Model") then char else nil
+			car.bindRetry = 0.5
+			bindRiderRig(car)
 		end
 		table.insert(car.conns, seat:GetPropertyChangedSignal("Occupant"):Connect(bindRider))
 		bindRider()
@@ -774,6 +901,7 @@ local function stepRemote(car: Car, dt: number)
 	if car.bike then
 		local lat = -vf * yawRate -- lateral acceleration, + = right
 		car.lean = approach(car.lean, math.clamp(math.atan(lat / G_STUDS), -car.maxLean, car.maxLean), 8, dt)
+		car.accelSmooth = approach(car.accelSmooth, math.clamp(accel, -60, 60), 4, dt)
 	end
 
 	local pos = chassis.Position
@@ -879,7 +1007,7 @@ local function applyJoints(car: Car)
 	end
 	local rj = car.riderJoint
 	local part0 = rj and rj.Part0
-	if rj and part0 and car.bike then
+	if rj and part0 and car.bike and not car.rider then
 		-- the Animator rewrites Transform each frame; if it didn't, reuse the last pose so the
 		-- lean never compounds
 		local base = if car.riderWritten ~= nil and rj.Transform == car.riderWritten then car.riderBase else rj.Transform
@@ -891,6 +1019,107 @@ local function applyJoints(car: Car)
 		local written = CFrame.new(p) * CFrame.fromAxisAngle(axis, -lean) * CFrame.new(-p) * base
 		rj.Transform = written
 		car.riderWritten = written
+	end
+end
+
+------------------------------------------------------------------------------------------------
+-- Bikes: crank, pedals and the procedural rider
+
+-- Freewheeling deceleration (studs/s^2, negative) from drag and asphalt rolling resistance.
+local function coastAccel(car: Car, speed: number): number
+	local sp = car.spec
+	if not sp then
+		return -1.5
+	end
+	local vms = math.abs(speed) * S
+	local f = 0.5 * VehicleSpecs.AIR_DENSITY * sp.aero.cdA * vms * vms + sp.tyre.rolling * sp.massKg * VehicleSpecs.G
+	return -f / sp.massKg / S
+end
+
+-- Remote cadence (crank rad/s) in the gear the rider's auto box would hold at this speed.
+local function estimateCadence(car: Car, speed: number): number
+	local sp = car.spec
+	local omega = math.abs(speed) * S / math.max(if sp then sp.wheelRadiusRear else 0.45, 0.05)
+	if not sp then
+		return omega * 0.6
+	end
+	local gb = sp.gearbox
+	local n = #gb.ratios
+	if n == 0 then
+		return omega
+	end
+	local g = math.clamp(car.gear, 1, n)
+	local rpm = omega * gb.ratios[g] * gb.final * 30 / math.pi
+	if rpm > gb.upRpm and g < n then
+		g += 1
+	elseif rpm < gb.downRpm and g > 1 then
+		g -= 1
+	end
+	car.gear = g
+	return omega * gb.ratios[g] * gb.final
+end
+
+local TAU = 2 * math.pi
+
+local function stepCrank(car: Car, dt: number, tel: VehiclePhysics.Telemetry?)
+	local speed = car.prevSpeed
+	local pushing, effort, cadence = false, 0, 0
+	if tel then
+		effort = tel.pedal
+		pushing = effort > 0.02 and tel.speed > 0.3
+		cadence = tel.rpm * math.pi / 30
+	elseif speed > 1 then
+		local coast = coastAccel(car, speed)
+		pushing = car.accelSmooth > coast * 0.5
+		effort = math.clamp((car.accelSmooth - coast) / 8, 0.15, 1)
+		cadence = estimateCadence(car, speed)
+	end
+	car.cadence = if pushing then cadence else 0
+	if pushing then
+		car.coast = 0
+		car.crank = (car.crank + cadence * dt) % TAU
+	else
+		car.coast += dt
+		if car.coast > BIKE_COAST_SETTLE then
+			-- freewheeling: the cranks drift to level (pedals at 3 and 9 o'clock) and stay there
+			local target = math.pi / 2 + math.floor((car.crank - math.pi / 2) / math.pi + 0.5) * math.pi
+			car.crank = approach(car.crank, target, 3, dt) % TAU
+		end
+	end
+	car.effort = approach(car.effort, if pushing then effort else 0, 6, dt)
+	local cj = car.crankJoint
+	if cj then
+		cj.Transform = CFrame.Angles(-(car.crank - car.crankRest), 0, 0)
+	end
+	local r = car.crankRadius
+	for _, p in car.pedals do
+		local a = if p.side > 0 then car.crank else car.crank + math.pi
+		local a0 = if p.side > 0 then car.crankRest else car.crankRest + math.pi
+		p.joint.Transform = CFrame.new(0, r * (math.cos(a) - math.cos(a0)), -r * (math.sin(a) - math.sin(a0)))
+	end
+end
+
+local function poseRider(car: Car, dt: number)
+	local rig = car.rider
+	if not rig then
+		if car.riderChar then
+			car.bindRetry -= dt
+			if car.bindRetry <= 0 then
+				-- characters stream in after the seat: keep trying until the rig binds
+				car.bindRetry = 1
+				bindRiderRig(car)
+			end
+		end
+		return
+	end
+	local bj = car.bodyJoint
+	local bodyRoot = if bj then car.chassis.CFrame * bj.C0 * bj.Transform * bj.C1:Inverse() else car.chassis.CFrame
+	local ok = pcall(RiderRig.apply, rig, bodyRoot, car.crank, car.effort)
+	if not ok or not RiderRig.alive(rig) then
+		-- avatar refreshed or reset mid-ride: drop the rig and bind again next retry
+		car.rider = nil
+		pcall(RiderRig.release, rig)
+		car.bindRetry = 0.25
 	end
 end
 
@@ -1079,9 +1308,40 @@ local function updateVoice(v: Voice, dt: number)
 	local speed = chassis.AssemblyLinearVelocity.Magnitude
 	local isLocal = car.model == localModel
 	if car.bike then
-		local f = math.clamp(speed / 40, 0, 1)
-		v.wind.Volume = approach(v.wind.Volume, 0.05 + 0.4 * f, 6, dt)
-		v.wind.PlaybackSpeed = 0.75 + 0.5 * f
+		-- tyre roll / wind: a low rush that grows with speed (louder on loose ground)
+		local f = math.clamp(speed / 45, 0, 1)
+		local w1 = car.wheels[1]
+		local loose = w1 ~= nil and LOOSE[w1.surface] ~= nil
+		local roll = if speed < 0.5 then 0 else (0.03 + 0.3 * f) * (if loose then 1.3 else 1)
+		v.wind.Volume = approach(v.wind.Volume, roll * (if isLocal then 1 else 0.75), 6, dt)
+		v.wind.PlaybackSpeed = 0.5 + 0.45 * f
+		-- freewheel ratchet while coasting, soft chain ticks (twice a crank turn) while pedalling
+		local rate, vol = 0, 0
+		if speed > 0.8 then
+			if car.cadence <= 0 then
+				local w = car.wheels[#car.wheels]
+				local rev = speed / (TAU * (if w then w.radius else 1))
+				rate, vol = math.min(rev * 6, TICK_MAX_RATE), 0.1
+			else
+				rate, vol = car.cadence / math.pi, 0.04 + 0.04 * car.effort
+			end
+		end
+		v.tickAcc += rate * dt
+		if v.tickAcc >= 1 then
+			v.tickAcc = math.min(v.tickAcc - 1, 1)
+			local t = v.tick
+			t.Volume = vol * (if isLocal then 1 else 0.7)
+			t.PlaybackSpeed = 2.3 + math.random() * 0.3
+			t.TimePosition = 0
+			t:Play()
+			v.tickLeft = TICK_LEN
+		end
+		if v.tickLeft > 0 then
+			v.tickLeft -= dt
+			if v.tickLeft <= 0 then
+				v.tick:Stop()
+			end
+		end
 		return
 	end
 	local sp = car.spec
@@ -1174,6 +1434,10 @@ local function step(dt: number)
 			stepRemote(car, dt)
 		end
 		applyJoints(car)
+		if car.bike then
+			stepCrank(car, dt, if isLocal then tel else nil)
+			poseRider(car, dt)
+		end
 		if car.full then
 			wheelFX(car, dt)
 		else

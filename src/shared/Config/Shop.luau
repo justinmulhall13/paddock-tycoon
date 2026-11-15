@@ -19,9 +19,11 @@ export type Product = {
 	name: string,
 	price: number,
 	desc: string,
-	kind: string, -- "IncomeMinutes" | "Boost" | "RaceBoost" | "SeasonFee" | "StreakSave"
+	kind: string, -- "IncomeMinutes" | "Boost" | "RaceBoost" | "SeasonFee" | "StreakSave" | "StarterPack"
 	amount: number, -- minutes of income / boost minutes / race prize multiplier / unused
 	icon: string,
+	cashFloor: number?, -- StarterPack: the least cash it pays, however early in the game
+	boostMinutes: number?, -- StarterPack: minutes of 2x cash on top of the cash
 }
 
 local Shop = {}
@@ -47,6 +49,8 @@ Shop.Products = {
 	{ key = "RaceDay", id = 0, name = "Race Day Bonus", price = 99, kind = "RaceBoost", amount = 3, icon = "Flag", desc = "Triple the prize of your next Grand Prix." },
 	{ key = "SeasonFee", id = 0, name = "Pay the Season Fee", price = 299, kind = "SeasonFee", amount = 0, icon = "Trophy", desc = "Cover the New Season fee once your plot is complete." },
 	{ key = "StreakSave", id = 0, name = "Save My Streak", price = 49, kind = "StreakSave", amount = 0, icon = "Flame", desc = "Keep your daily streak after a missed day." },
+	-- Timed offer (client Offers.luau): sold only while its in-session countdown runs.
+	{ key = "StarterPack", id = 0, name = "Starter Pack", price = 99, kind = "StarterPack", amount = 30, cashFloor = 2500, boostMinutes = 30, icon = "Gift", desc = "30 minutes of your income (at least $2,500) plus 2x cash for 30 minutes." },
 } :: { Product }
 
 Shop.PassByKey = {} :: { [string]: Pass }

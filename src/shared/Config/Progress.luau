@@ -7,6 +7,7 @@ local Tracks = require("./Tracks")
 local Economy = require("./Economy")
 local LapTimes = require("./LapTimes")
 local Shop = require("./Shop")
+local Land = require("./Land")
 
 local Progress = {}
 
@@ -19,14 +20,16 @@ export type Derived = {
 	bestVehicle: string?, -- highest-earning owned vehicle usable on the current track
 	bonusPct: number,
 	canSprint: boolean, -- Running Shoes owned: hold to sprint on foot
+	land: number, -- Config/Land level owned (the fence and the wasteland follow it)
 }
 
 Progress.BASE_WALK = 16
--- Sprinting multiplies the walk speed once Running Shoes are owned. 1.35 is the most that keeps
--- the first bike worth buying: a Trail Runners sprint (29.7 studs/s) still earns less on the Dirt
--- Loop than the Rusty Roadster's x1.6 laps (break-even is x1.40), and a Carbon Spikes sprint
--- (33.8) stays well under the Carbon Sprint Bike (40). It still feels big: a Running Shoes
--- sprint (25.7) beats walking in Carbon Spikes (25).
+-- Sprinting multiplies the walk speed once Running Shoes are owned. 1.35 keeps the bikes worth
+-- buying: on the 398-stud Dirt Loop even a Carbon Spikes sprint (33.8 studs/s, a 12.2 s lap at
+-- FOOT_CORNER_FACTOR, 11.8 s with no slowdown at all) loses to the Rusty Roadster's 11.3 s ideal
+-- lap and earns ~15 % less per second (x1.1 laps); a Trail Runners sprint (29.7) laps in 13.8 s
+-- and earns ~25 % less. Every sprint stays well under the bikes' top speeds (41 / 47). It still
+-- feels big: a Running Shoes sprint (25.7) beats walking in Carbon Spikes (25).
 Progress.SPRINT_MULT = 1.35
 Progress.SPRINT_UNLOCK = "shoes1" -- Running Shoes
 
@@ -89,17 +92,29 @@ function Progress.derive(owned: { [string]: any }, trophyCount: number?): Derive
 		bestVehicle = best,
 		bonusPct = Economy.bonusPct(Economy.bonusFromOwned(Catalog, owned, trophyCount or 0)),
 		canSprint = Progress.canSprint(owned),
+		land = Land.level(owned),
 	}
+end
+
+-- Owned, counting land a save from before land existed holds implicitly (its track tier and
+-- annexes need it; Config/Land.level).
+local function has(owned: { [string]: any }, id: string, landLevel: number): boolean
+	if owned[id] then
+		return true
+	end
+	local lt = Land.ById[id]
+	return lt ~= nil and lt.level <= landLevel
 end
 
 -- Can this item be bought right now (ignoring cash)?
 function Progress.available(owned: { [string]: any }, rebirths: number, itemId: string): (boolean, string?)
 	local it = Catalog.ById[itemId]
 	if not it then return false, "Unknown item" end
-	if owned[itemId] then return false, "Already owned" end
+	local landLevel = Land.level(owned)
+	if has(owned, itemId, landLevel) then return false, "Already owned" end
 	if it.rebirth > rebirths then return false, ("Unlocks in Season %d"):format(it.rebirth + 1) end
 	for _, r in it.requires do
-		if not owned[r] then
+		if not has(owned, r, landLevel) then
 			return false, "Requires " .. Catalog.ById[r].name
 		end
 	end
@@ -121,8 +136,9 @@ function Progress.nextItems(owned: { [string]: any }, rebirths: number): { Catal
 end
 
 function Progress.isComplete(owned: { [string]: any }, rebirths: number): boolean
+	local landLevel = Land.level(owned)
 	for _, it in Catalog.Items do
-		if it.rebirth <= rebirths and not owned[it.id] then
+		if it.rebirth <= rebirths and not has(owned, it.id, landLevel) then
 			return false
 		end
 	end

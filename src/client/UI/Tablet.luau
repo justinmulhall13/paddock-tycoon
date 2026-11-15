@@ -1,9 +1,10 @@
 --!strict
--- HQ tablet: the main tycoon window, in the house F1-broadcast style (Kit).
+-- HQ tablet: the main tycoon window, in the Kit's Roblox simulator style (blue window, team-colour
+-- header strip, chunky outlined cards with coloured header strips, big price buttons).
 --
 --   UPGRADES  every upgrade that can be bought now (Progress.nextItems) as cards grouped by
---             category, each with its price, effect and a BUY button that shows affordability.
---             Next-tier items sit greyed in the same groups with the reason they are locked
+--             category, each with its effect and a price button that shows affordability.
+--             Next-tier items sit dimmed in the same groups with the reason they are locked
 --             (Progress.available), next season's content is teased at the end, and a summary
 --             shows plot completion, the lap-cash bonus and estimated income.
 --   GARAGE    the whole vehicle ladder (Vehicles.List): owned / locked state, top speed, class,
@@ -13,6 +14,13 @@
 --             lap records on the plot track and Grand Prix stats.
 --   SEASON    the New Season: requirements, fee, next multiplier and a confirm dialog that
 --             spells out what resets.
+--
+-- Robux is always one tap away (Config/Shop keys through the Shop module; no ids here): a green
+-- "+" beside the header cash opens the shop's cash tab, a 2x Cash (then VIP) strip heads the
+-- upgrades, every unaffordable cash price gets a Robux button for the smallest income pack that
+-- covers the gap, Robux cars buy straight from their garage card, and the vault, Grand Prix and
+-- season cards offer Auto-Collect, Race Day and the season fee (the fee goes through the confirm
+-- dialog: bought with a complete plot, it starts the season). Robux prices show the U+E002 glyph.
 --
 -- Open with the TopBar "HQ" button or B. Close with Escape, gamepad B, the close button or a tap
 -- outside the panel. It never opens while driving or racing (a Notify toast says why), and closes
@@ -30,8 +38,10 @@
 -- (upgrades you can afford, or a dot when a New Season is ready) current.
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
+local TextService = game:GetService("TextService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local ShopConfig = require(Shared.Config.Shop)
 local Catalog = require(Shared.Config.Catalog)
 local Progress = require(Shared.Config.Progress)
 local Economy = require(Shared.Config.Economy)
@@ -71,19 +81,26 @@ local L = {
 	TOUCH_MIN = 44 / 56, -- hard touch floor: TOUCH (56) design px never drop under 44 screen px
 	GUTTER = 12, -- screen px kept clear around the panel
 	HEADER_H = 72,
-	BADGE = 52,
-	TITLE_W = 220,
-	CASH_W = 150,
+	TITLE_W = 96, -- "HQ"
+	CASH_W = 168, -- the cash pill, its green Robux "+" included
+	PLUS_W = 40,
 	TAB_MIN = 104,
 	TAB_MAX = 156,
+	TAB_GAP = 6,
 	SHORT_H = 360, -- content heights below this (phones in landscape) get the compact layouts
-	SCROLL_ROOM = 10, -- keeps cards clear of the scroll bar
-	SECTION_H = 48,
+	SCROLL_ROOM = 14, -- a 4 px inset for the left outline, then room for the scroll bar (ribbons overhang into it)
+	SECTION_H = 52,
+	HEAD_H = 34, -- coloured header strip on a card (plus a 3 px dark rule under it)
 	UP_CARD_W = 236,
-	UP_CARD_H = 186,
+	UP_CARD_H = 190,
 	CAR_CARD_W = 300,
-	CAR_CARD_H = 258,
+	CAR_CARD_H = 266,
+	ROBUX_W = 104, -- the Robux shortcut beside an unaffordable price
+	PROMO_H = 68, -- the 2x Cash / VIP strip on UPGRADES
+	CHIP_H = 48,
 	CHIPS_MIN_HEIGHT = 420, -- category jump chips only when the content area is this tall
+	SMALLEST_TEXT = 15, -- smallest design text: the desktop scale never draws it under 14 px
+	INCOME_FLOOR = 500, -- mirrors Monetization: an income pack always pays at least this much
 	SHADE_ALPHA = 0.5,
 	REPLY_TIMEOUT = 10,
 	STATUS_HOLD = 2.8,
@@ -92,18 +109,18 @@ local L = {
 }
 
 local P = { -- palette on top of Kit.Colors
-	CARD = Color3.fromRGB(30, 32, 43),
-	CARD_LOCKED = Color3.fromRGB(22, 23, 31),
-	INNER = Color3.fromRGB(19, 20, 28),
-	DIM = Color3.fromRGB(112, 116, 134),
-	BODY_TEXT = Color3.fromRGB(214, 216, 228),
-	BUY_COLOR = Color3.fromRGB(30, 170, 84),
-	DRIVE_COLOR = Color3.fromRGB(222, 30, 40),
-	GHOST = Color3.fromRGB(52, 55, 70),
-	SEG_BG = Color3.fromRGB(12, 13, 18),
-	GOLD_INK = Color3.fromRGB(30, 24, 6),
+	CARD = C.PanelLight,
+	CARD_LOCKED = C.PanelDark,
+	INNER = C.PanelDark, -- wells inside a card
+	DIM = Color3.fromRGB(160, 182, 230), -- muted text, still readable on the blue cards
+	BODY_TEXT = C.SubText,
+	BUY_COLOR = C.Green,
+	DRIVE_COLOR = C.Orange,
+	GHOST = C.Blue, -- neutral buttons
+	SEG_BG = C.PanelDark,
 	RESET_RED = Color3.fromRGB(255, 104, 104),
-	EXCLUSIVE = Color3.fromRGB(190, 120, 255),
+	EXCLUSIVE = C.Purple,
+	CASH_UP = Color3.fromRGB(200, 255, 210),
 }
 
 local TI = {
@@ -133,17 +150,16 @@ local DOOR_TEXT: { [string]: string } = {
 
 -- Preallocated UDim2s for repainted cards (no UDim2 churn while repainting).
 local U = {
-	-- garage button
+	-- price / DRIVE button along a card's bottom edge: full width, or beside the Robux shortcut
 	BTN_LEFT_POS = UDim2.new(0, 12, 1, -(TOUCH + 12)),
 	BTN_FULL = UDim2.new(1, -24, 0, TOUCH),
-	-- upgrade-card note line: beside the BUY button, or two wrapped lines across a locked card
-	NOTE_POS = UDim2.new(0, 16, 1, -40),
-	NOTE_SIZE = UDim2.new(1, -170, 0, 18),
-	NOTE_LOCKED_POS = UDim2.new(0, 16, 1, -42),
-	NOTE_LOCKED_SIZE = UDim2.new(1, -32, 0, 32),
+	BTN_SPLIT = UDim2.new(1, -(24 + 8 + L.ROBUX_W), 0, TOUCH),
 	-- AI drivers hint: beside the HIRE button, or the full card width once both seats are filled
-	AI_HINT = UDim2.new(1, -190, 0, 40),
-	AI_HINT_WIDE = UDim2.new(1, -40, 0, 40),
+	AI_HINT = UDim2.new(1, -(36 + 150 + 12), 0, 48),
+	AI_HINT_WIDE = UDim2.new(1, -36, 0, 48),
+	-- vault / Grand Prix hints: beside their Robux shortcut, or the full card width
+	HINT_NARROW = UDim2.new(1, -(36 + 150 + 12), 0, 48),
+	HINT_WIDE = UDim2.new(1, -36, 0, 48),
 }
 
 ------------------------------------------------------------------------------------------------
@@ -257,11 +273,6 @@ do
 	end
 end
 
-local function inkOn(c: Color3): Color3
-	local l = 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B
-	return if l > 0.5 then C.Carbon else C.Text
-end
-
 local function escapeRich(s: string): string
 	return (string.gsub(string.gsub(string.gsub(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"))
 end
@@ -272,14 +283,14 @@ end
 type Category = { key: string, title: string, color: Color3 }
 
 local CAT: { [string]: Category } = {
-	Vehicles = { key = "Vehicles", title = "VEHICLES", color = Color3.fromRGB(70, 150, 255) },
-	Circuits = { key = "Circuits", title = "CIRCUITS", color = Color3.fromRGB(240, 64, 64) },
-	Trackside = { key = "Trackside", title = "TRACKSIDE", color = Color3.fromRGB(255, 144, 52) },
-	Fans = { key = "Fans", title = "FANS", color = Color3.fromRGB(255, 205, 40) },
-	Sponsors = { key = "Sponsors", title = "SPONSORS", color = Color3.fromRGB(92, 235, 120) },
-	Drivers = { key = "Drivers", title = "AI DRIVERS", color = Color3.fromRGB(180, 104, 255) },
-	Facility = { key = "Facility", title = "FACILITY", color = Color3.fromRGB(44, 204, 192) },
-	Kit = { key = "Kit", title = "CREW & KIT", color = Color3.fromRGB(205, 208, 224) },
+	Vehicles = { key = "Vehicles", title = "VEHICLES", color = C.Blue },
+	Circuits = { key = "Circuits", title = "CIRCUITS", color = C.Red },
+	Trackside = { key = "Trackside", title = "TRACKSIDE", color = C.Orange },
+	Fans = { key = "Fans", title = "FANS", color = C.Yellow },
+	Sponsors = { key = "Sponsors", title = "SPONSORS", color = C.Green },
+	Drivers = { key = "Drivers", title = "AI DRIVERS", color = C.Purple },
+	Facility = { key = "Facility", title = "FACILITY", color = Color3.fromRGB(30, 196, 184) },
+	Kit = { key = "Kit", title = "CREW & KIT", color = C.Pink },
 	NextSeason = { key = "NextSeason", title = "NEXT SEASON", color = C.Gold },
 }
 local CAT_ORDER: { Category } = {
@@ -295,12 +306,12 @@ local CAT_ORDER: { Category } = {
 }
 
 local CLASS_COLOR: { [string]: Color3 } = {
-	Bicycle = Color3.fromRGB(92, 235, 120),
-	Kart = Color3.fromRGB(255, 205, 40),
-	Formula = Color3.fromRGB(70, 150, 255),
-	GP = Color3.fromRGB(240, 64, 64),
+	Bicycle = C.Green,
+	Kart = C.Yellow,
+	Formula = C.Blue,
+	GP = C.Red,
 	Hyper = P.EXCLUSIVE,
-	Aero = Color3.fromRGB(44, 204, 192),
+	Aero = Color3.fromRGB(30, 196, 184),
 }
 
 local function categoryOf(it: Catalog.Item): Category
@@ -357,6 +368,8 @@ end
 ------------------------------------------------------------------------------------------------
 -- UI primitives
 
+-- Every label takes the Kit's crisp text stroke: it switches itself on for light text at 18 px
+-- and up, and stays off on small or dark text.
 local function txt(parent: Instance, name: string, text: string, font: Font, size: number, color: Color3, pos: UDim2, dim: UDim2, xAlign: Enum.TextXAlignment?): TextLabel
 	local t = Kit.text({
 		Name = name,
@@ -367,38 +380,65 @@ local function txt(parent: Instance, name: string, text: string, font: Font, siz
 		Position = pos,
 		Size = dim,
 		XAlign = xAlign,
+		Outline = true,
 		Parent = parent,
 	})
 	t.TextTruncate = Enum.TextTruncate.AtEnd
 	return t
 end
 
--- Long text shrinks (down to minSize) instead of being cut off. The label's box height caps it too.
-local function shrinkToFit(label: TextLabel, maxSize: number, minSize: number)
-	label.TextScaled = true
-	local limit = Instance.new("UITextSizeConstraint")
-	limit.MaxTextSize = maxSize
-	limit.MinTextSize = minSize
-	limit.Parent = label
+-- Short body copy: BuilderSans, never under SMALLEST_TEXT.
+local function caption(parent: Instance, name: string, text: string, pos: UDim2, dim: UDim2, color: Color3?, xAlign: Enum.TextXAlignment?): TextLabel
+	return txt(parent, name, text, Kit.Fonts.Body, L.SMALLEST_TEXT, color or C.SubText, pos, dim, xAlign)
 end
 
-local function button(parent: Instance, name: string, text: string, color: Color3, onClick: () -> (), ink: Color3?): TextButton
+-- Wrapped body copy, top aligned (descriptions, hints).
+local function para(parent: Instance, name: string, size: number, color: Color3, pos: UDim2, dim: UDim2): TextLabel
+	local t = txt(parent, name, "", Kit.Fonts.Body, size, color, pos, dim)
+	t.TextWrapped = true
+	t.TextYAlignment = Enum.TextYAlignment.Top
+	return t
+end
+
+-- A title on one line: the largest whole TextSize from maxSize down to minSize at which it fits
+-- `width` design px (FredokaOne metrics), truncated below that. Whole sizes keep the text crisp
+-- where TextScaled would not.
+local function fitSize(text: string, maxSize: number, minSize: number, width: number): number
+	local size = maxSize
+	while size > minSize do
+		local w = TextService:GetTextSize(text, size, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X
+		if w <= width then
+			break
+		end
+		size -= 1
+	end
+	return size
+end
+
+local function fitTitle(label: TextLabel, maxSize: number, minSize: number, width: number)
+	local size = fitSize(label.Text, maxSize, minSize, width)
+	if label.TextSize ~= size then
+		label.TextSize = size
+	end
+end
+
+local function button(parent: Instance, name: string, text: string, color: Color3, onClick: () -> ()): TextButton
 	return Kit.button({
 		Name = name,
 		Text = text,
 		Color = color,
-		TextColor = ink,
-		TextSize = 18,
-		Font = Kit.Fonts.Black,
+		TextSize = 20,
+		Font = Kit.Fonts.Button,
 		Size = UDim2.fromOffset(140, TOUCH),
-		Radius = 10,
+		Radius = 12,
 		OnClick = onClick,
 		Parent = parent,
 	})
 end
 
--- Writes only what changed. Disabled buttons stay clickable so they can explain themselves.
-local function setButton(b: TextButton, enabled: boolean, text: string, color: Color3, ink: Color3?)
+-- Writes only what changed. Disabled buttons stay clickable so they can explain themselves; their
+-- text stays solid (white with its dark stroke on the grey fill), never faded.
+local function setButton(b: TextButton, enabled: boolean, text: string, color: Color3)
 	if b.Text ~= text then
 		b.Text = text
 	end
@@ -406,48 +446,89 @@ local function setButton(b: TextButton, enabled: boolean, text: string, color: C
 	if b.BackgroundColor3 ~= bg then
 		b.BackgroundColor3 = bg
 	end
-	local fg = if enabled then (ink or C.Text) else C.Text
+	local fg = Kit.inkOn(bg, b.TextSize)
 	if b.TextColor3 ~= fg then
 		b.TextColor3 = fg
 	end
-	local tt = if enabled then 0 else 0.4
-	if b.TextTransparency ~= tt then
-		b.TextTransparency = tt
+	if b.TextTransparency ~= 0 then
+		b.TextTransparency = 0
 	end
 end
 
-local teamStripes: { Frame } = {} -- recoloured when the team changes
+-- A Robux button's face: green fill, "<prefix> <glyph> 1,234" (the glyph in BuilderSans).
+local function setRobux(b: TextButton, price: string, prefix: string?)
+	local text = if prefix then prefix .. " " .. Kit.robuxRich(price) else Kit.robuxRich(price)
+	b.RichText = true
+	if b.Text ~= text then
+		b.Text = text
+	end
+	if b.BackgroundColor3 ~= C.Robux then
+		b.BackgroundColor3 = C.Robux
+	end
+	if b.TextColor3 ~= C.Text then
+		b.TextColor3 = C.Text
+	end
+end
 
-local function card(parent: Instance, name: string, accent: Color3?): Frame
-	local f = Kit.panel({
+local function robuxButton(parent: Instance, name: string, onClick: () -> ()): TextButton
+	return Kit.robuxButton({
 		Name = name,
-		Color = P.CARD,
-		Transparency = 0,
+		Price = "...",
+		Size = UDim2.fromOffset(L.ROBUX_W, TOUCH),
+		TextSize = 22,
 		Radius = 12,
-		Size = UDim2.fromOffset(200, 100),
-		Accent = accent or teamColor(),
+		OnClick = onClick,
 		Parent = parent,
 	})
-	if not accent then
-		local stripe = f:FindFirstChild("AccentStripe")
-		if stripe and stripe:IsA("Frame") then
-			table.insert(teamStripes, stripe :: Frame)
-		end
+end
+
+-- Side padding on a Kit button (it already owns a UIPadding, the "Lip").
+local function padX(b: GuiObject, px: number)
+	local lip = b:FindFirstChild("Lip")
+	if lip and lip:IsA("UIPadding") then
+		lip.PaddingLeft = UDim.new(0, px)
+		lip.PaddingRight = UDim.new(0, px)
+	else
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, px)
+		pad.PaddingRight = UDim.new(0, px)
+		pad.Parent = b
 	end
-	return f
 end
 
-local function cardTitle(parent: Instance, text: string): TextLabel
-	return txt(parent, "Title", text, Kit.Fonts.BlackItalic, 20, C.Text, UDim2.fromOffset(20, 12), UDim2.new(1, -40, 0, 26))
+local teamHeads: { Frame } = {} -- card header strips recoloured when the team changes
+
+-- A card: light blue, top-lighter gradient, solid dark outline. With a title it gets a coloured
+-- header strip (headColor, or the team colour) carrying the title, and a dark rule under it.
+-- Returns the card, its header strip and the title label.
+local function card(parent: Instance, name: string, headColor: Color3?, title: string?): (Frame, Frame?, TextLabel?)
+	local f = Kit.frame({ Name = name, Color = P.CARD, Radius = 12, Size = UDim2.fromOffset(200, 100), Parent = parent })
+	Kit.gradient(f, Color3.new(1, 1, 1), Color3.fromRGB(212, 214, 226), 90).Name = "Shade"
+	Kit.stroke(f).Name = "Edge"
+	if title == nil then
+		return f, nil, nil
+	end
+	local color = headColor or teamColor()
+	local head = Kit.frame({ Name = "Head", Color = color, Radius = 12, Size = UDim2.new(1, 0, 0, L.HEAD_H), ZIndex = 2, Parent = f })
+	local square = Kit.frame({ Name = "Square", Color = color, Radius = 0, Position = UDim2.new(0, 0, 1, -12), Size = UDim2.new(1, 0, 0, 12), ZIndex = 2, Parent = head })
+	Kit.frame({ Name = "HeadEdge", Color = C.Outline, Radius = 0, Position = UDim2.fromOffset(0, L.HEAD_H), Size = UDim2.new(1, 0, 0, 3), ZIndex = 2, Parent = f })
+	local label = txt(head, "Title", title, Kit.Fonts.Title, 20, Kit.inkOn(color, 20), UDim2.fromOffset(14, 0), UDim2.new(1, -28, 1, 0))
+	label.ZIndex = 3
+	head:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+		square.BackgroundColor3 = head.BackgroundColor3
+		label.TextColor3 = Kit.inkOn(head.BackgroundColor3, label.TextSize)
+	end)
+	if headColor == nil then
+		table.insert(teamHeads, head)
+	end
+	return f, head, label
 end
 
-local function smallCaps(parent: Instance, name: string, text: string, pos: UDim2, dim: UDim2, color: Color3?, xAlign: Enum.TextXAlignment?): TextLabel
-	return txt(parent, name, text, Kit.Fonts.Bold, 12, color or C.SubText, pos, dim, xAlign)
-end
-
+-- Chunky progress bar: a dark well with a solid outline and a rounded fill.
 local function meter(parent: Instance, name: string, pos: UDim2, dim: UDim2, color: Color3): (Frame, Frame)
-	local track = Kit.frame({ Name = name, Color = P.INNER, Radius = 3, Position = pos, Size = dim, Parent = parent })
-	local fill = Kit.frame({ Name = "Fill", Color = color, Radius = 3, Size = UDim2.fromScale(0, 1), ZIndex = 2, Parent = track })
+	local track = Kit.frame({ Name = name, Color = C.Carbon, Radius = 6, Position = pos, Size = dim, Parent = parent })
+	Kit.stroke(track, C.Outline, 2, 0)
+	local fill = Kit.frame({ Name = "Fill", Color = color, Radius = 6, Size = UDim2.fromScale(0, 1), ZIndex = 2, Parent = track })
 	return track, fill
 end
 
@@ -471,18 +552,19 @@ type Segmented = {
 }
 
 local function segmented(parent: Instance, name: string, values: { string }, labels: { string }, onPick: (string) -> ()): Segmented
-	local root = Kit.frame({ Name = name, Color = P.SEG_BG, Radius = 10, Size = UDim2.fromOffset(300, TOUCH), Parent = parent })
-	Kit.stroke(root, Color3.new(1, 1, 1), 1, 0.9)
+	local root = Kit.frame({ Name = name, Color = P.SEG_BG, Radius = 12, Size = UDim2.fromOffset(300, TOUCH), Parent = parent })
+	Kit.stroke(root).Name = "Edge"
 	local knob = Kit.frame({
 		Name = "Knob",
-		Color = C.Text,
-		Radius = 8,
+		Color = C.White,
+		Radius = 10,
 		Size = UDim2.fromOffset(92, TOUCH - 8),
 		Position = UDim2.fromOffset(4, 4),
 		ZIndex = 2,
 		Parent = root,
 	})
-	Kit.gradient(knob, Color3.new(1, 1, 1), Color3.fromRGB(205, 208, 218), 90)
+	Kit.stroke(knob, C.Outline, 2, 0)
+	Kit.bevel(knob, 4)
 	local seg: Segmented = {
 		root = root,
 		knob = knob,
@@ -499,10 +581,11 @@ local function segmented(parent: Instance, name: string, values: { string }, lab
 		b.AutoButtonColor = false
 		b.BackgroundTransparency = 1
 		b.Text = labels[i]
-		b.FontFace = Kit.Fonts.Black
-		b.TextSize = 16
-		b.TextColor3 = C.SubText
+		b.FontFace = Kit.Fonts.Title
+		b.TextSize = 18
+		b.TextColor3 = C.Text
 		b.ZIndex = 3
+		Kit.textStroke(b)
 		b.Parent = root
 		b.Activated:Connect(function()
 			Kit.playClick()
@@ -532,7 +615,7 @@ local function segPaint(s: Segmented, animate: boolean)
 	end
 	for i, b in s.buttons do
 		local v = s.values[i]
-		b.TextColor3 = if i == index then C.Carbon elseif s.locked[v] then C.Disabled else C.SubText
+		b.TextColor3 = if i == index then C.Ink elseif s.locked[v] then C.Disabled else C.Text
 	end
 end
 
@@ -567,7 +650,6 @@ type ShellUi = {
 	body: Frame,
 	popScale: UIScale,
 	panel: Frame,
-	topRule: Frame,
 	content: Frame,
 	pages: { [string]: Frame },
 	status: Frame,
@@ -577,21 +659,17 @@ type ShellUi = {
 }
 
 type HeaderUi = {
-	root: Frame,
-	stripes: Frame,
-	badge: Frame,
-	code: TextLabel,
+	root: Frame, -- the team-colour header strip across the top of the window
+	square: Frame,
 	title: TextLabel,
-	subtitle: TextLabel,
 	tabs: Frame,
 	tabButtons: { [string]: TextButton },
 	tabBadges: { [string]: TextLabel },
-	underline: Frame,
 	cashBlock: Frame,
 	cash: TextLabel,
 	income: TextLabel,
+	plus: TextButton,
 	close: TextButton,
-	rule: Frame,
 }
 
 local sh: ShellUi = nil :: any
@@ -623,13 +701,13 @@ do
 			statusTween:Cancel()
 		end
 		sh.status.Visible = true
-		sh.status.Position = UDim2.new(0.5, 0, 1, 16)
-		statusTween = Kit.tween(sh.status, TI.QUICK, { Position = UDim2.new(0.5, 0, 1, -14) })
+		sh.status.Position = UDim2.new(0, PAD, 1, 16)
+		statusTween = Kit.tween(sh.status, TI.QUICK, { Position = UDim2.new(0, PAD, 1, -14) })
 		task.delay(L.STATUS_HOLD, function()
 			if statusToken ~= token then
 				return
 			end
-			local t = Kit.tween(sh.status, TI.CLOSE_INFO, { Position = UDim2.new(0.5, 0, 1, 60) })
+			local t = Kit.tween(sh.status, TI.CLOSE_INFO, { Position = UDim2.new(0, PAD, 1, 60) })
 			statusTween = t
 			t.Completed:Once(function(state)
 				if state == Enum.PlaybackState.Completed and statusToken == token then
@@ -701,13 +779,14 @@ local function notify(text: string, kind: string)
 	end
 end
 
--- Opens the Robux shop on its passes tab; true when the shop actually opened.
-local function openShop(): boolean
+-- Opens the Robux shop ("Passes" by default, "Products" for cash and boosts); true when the shop
+-- actually opened.
+local function openShop(tab: string?): boolean
 	local api = sibling("Shop")
 	if not api or type(api.open) ~= "function" then
 		return false
 	end
-	local okOpen = pcall(api.open, "Passes")
+	local okOpen = pcall(api.open, tab or "Passes")
 	local okState, state = pcall(function(): any
 		return api.isOpen()
 	end)
@@ -716,6 +795,73 @@ local function openShop(): boolean
 		closeTablet() -- the shop also takes OpenPanel, which closes the tablet anyway
 	end
 	return opened
+end
+
+-- Robux shortcuts, by Config/Shop key. The Shop module owns prices and prompts (live price,
+-- unpublished ids, already-owned passes); this only reads its price text and asks it to prompt.
+local robuxPrice: (string) -> string
+local promptRobux: (string) -> ()
+local ownsPass: (string) -> boolean
+local cashPack: (number) -> string?
+local robuxForCash: (number) -> ()
+do
+	-- the digits of Shop.priceText ("R$ 1,299" or the glyph form), else the config price
+	function robuxPrice(key: string): string
+		local api = sibling("Shop")
+		if api and type(api.priceText) == "function" then
+			local ok, s = pcall(api.priceText, key)
+			if ok and type(s) == "string" then
+				local digits = string.match(s, "%d[%d,]*")
+				if digits then
+					return digits
+				end
+			end
+		end
+		local pass = ShopConfig.PassByKey[key]
+		if pass then
+			return Format.commas(pass.price)
+		end
+		local product = ShopConfig.ProductByKey[key]
+		return if product then Format.commas(product.price) else "..."
+	end
+
+	function promptRobux(key: string)
+		local api = sibling("Shop")
+		if api and type(api.prompt) == "function" and pcall(api.prompt, key) then
+			return
+		end
+		if not openShop(if ShopConfig.ProductByKey[key] then "Products" else "Passes") then
+			flash("The shop isn't ready yet. Try again in a moment.", "Info")
+		end
+	end
+
+	function ownsPass(key: string): boolean
+		return tbl(State.data.passes)[key] == true
+	end
+
+	-- The cheapest income pack (Config/Shop IncomeMinutes) that covers `shortfall` at the current
+	-- income, as the shop previews it; nil when none does (the button then opens the cash tab).
+	function cashPack(shortfall: number): string?
+		local rate = num(State.data.incomeRate)
+		local best: string? = nil
+		local bestPrice = math.huge
+		for _, p in ShopConfig.Products do
+			if p.kind == "IncomeMinutes" and p.price < bestPrice and math.max(L.INCOME_FLOOR, p.amount * 60 * rate) >= shortfall then
+				best, bestPrice = p.key, p.price
+			end
+		end
+		return best
+	end
+
+	-- The Robux button beside an unaffordable cash price: prompt the pack that covers the gap.
+	function robuxForCash(price: number)
+		local pack = cashPack(math.max(1, price - cashNow()))
+		if pack then
+			promptRobux(pack)
+		elseif not openShop("Products") then
+			flash("The shop isn't ready yet. Try again in a moment.", "Info")
+		end
+	end
 end
 
 ------------------------------------------------------------------------------------------------
@@ -789,34 +935,28 @@ do
 		row.Parent = root
 		local list = Kit.list(row, 10, true)
 		list.VerticalAlignment = Enum.VerticalAlignment.Center
-		local bar = Kit.frame({ Name = "Bar", Size = UDim2.fromOffset(4, 22), Radius = 2, LayoutOrder = 1, Parent = row })
+		-- a chunky outlined colour tab, then the title and a short count
+		local bar = Kit.frame({ Name = "Bar", Size = UDim2.fromOffset(14, 30), Radius = 7, LayoutOrder = 1, Parent = row })
+		Kit.stroke(bar, C.Outline, 2, 0)
 		local title = Kit.text({
 			Name = "Title",
-			Font = Kit.Fonts.BlackItalic,
-			TextSize = 20,
+			Font = Kit.Fonts.Title,
+			TextSize = 26,
 			Size = UDim2.fromScale(0, 1),
 			AutoX = true,
+			Outline = true,
 			LayoutOrder = 2,
 			Parent = row,
 		})
 		local sub = Kit.text({
 			Name = "Sub",
-			Font = Kit.Fonts.SemiBold,
-			TextSize = 15,
+			Font = Kit.Fonts.Body,
+			TextSize = 16,
 			Color = C.SubText,
 			Size = UDim2.fromScale(0, 1),
 			AutoX = true,
 			LayoutOrder = 3,
 			Parent = row,
-		})
-		Kit.frame({
-			Name = "Rule",
-			Color = C.Line,
-			Transparency = 0.55,
-			Radius = 0,
-			Size = UDim2.new(1, 0, 0, 1),
-			Position = UDim2.new(0, 0, 1, -6),
-			Parent = root,
 		})
 		return { root = root, bar = bar, title = title, sub = sub, ver = -1 }
 	end
@@ -973,11 +1113,16 @@ do
 		sc.BorderSizePixel = 0
 		sc.Size = UDim2.fromScale(1, 1)
 		sc.CanvasSize = UDim2.new()
-		sc.ScrollBarThickness = 4
-		sc.ScrollBarImageColor3 = C.Line
+		sc.ScrollBarThickness = 6
+		sc.ScrollBarImageColor3 = C.Carbon
 		sc.ScrollingDirection = Enum.ScrollingDirection.Y
 		sc.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
 		sc.Selectable = false
+		-- the cards' 3 px outlines sit outside their frames: inset the canvas so the scroller never clips them
+		local inset = Instance.new("UIPadding")
+		inset.PaddingLeft = UDim.new(0, 4)
+		inset.PaddingTop = UDim.new(0, 4)
+		inset.Parent = sc
 		sc.Parent = parent
 		return sc
 	end
@@ -1032,17 +1177,19 @@ type UpgradeCard = {
 	root: Frame,
 	ver: number,
 	entry: UpgradeEntry?,
-	stripe: Frame?,
+	head: Frame,
 	cat: TextLabel,
+	tagBox: Frame,
 	tag: TextLabel,
 	name: TextLabel,
 	effect: TextLabel,
-	desc: TextLabel,
-	price: TextLabel,
 	note: TextLabel,
 	meter: Frame,
 	fill: Frame,
 	button: TextButton,
+	robux: TextButton,
+	well: Frame,
+	reason: TextLabel,
 }
 
 type SummaryUi = {
@@ -1051,7 +1198,6 @@ type SummaryUi = {
 	count: TextLabel,
 	bar: Frame,
 	fill: Frame,
-	branches: TextLabel,
 	stats: Frame,
 	bonus: TextLabel,
 	income: TextLabel,
@@ -1060,10 +1206,23 @@ type SummaryUi = {
 	chipButtons: { [string]: TextButton },
 }
 
+-- The Robux pass strip under the summary: 2x Cash, then VIP once 2x Cash is owned.
+type PromoUi = {
+	root: TextButton,
+	icon: TextLabel,
+	title: TextLabel,
+	sub: TextLabel,
+	pill: Kit.RobuxPill,
+	ribbon: Frame,
+	key: string?,
+}
+
 type UpgradesUi = {
 	page: Frame,
 	grid: Grid,
 	summary: SummaryUi,
+	promo: PromoUi,
+	promoShown: boolean, -- the strip sits above the cards (layout depends on it)
 	empty: Frame,
 	emptyText: TextLabel,
 	goSeason: TextButton,
@@ -1086,10 +1245,13 @@ local buyItem: (string) -> ()
 local addSection: ({ any }, { Section }, string, string, Color3, { any }, string) -> ()
 local rebuildUpgrades: () -> ()
 local refreshSummary: () -> ()
+local promoKey: () -> string?
+local refreshPromo: () -> ()
 local buildUpgrades: (Frame) -> UpgradesUi
 local layoutUpgrades: (number, number) -> ()
 do
-	local DONE_H = 120
+	local DONE_H = 126
+	local TAG_W = 100
 
 	local ENTRIES: { [string]: UpgradeEntry } = {}
 	for _, it in Catalog.Items do
@@ -1117,22 +1279,40 @@ do
 		end
 		if e.locked then
 			c.button.Visible = false
+			c.robux.Visible = false
 			c.meter.Visible = false
-			if c.note.Text ~= e.reason then
-				c.note.Text = e.reason
+			c.well.Visible = true
+			if c.reason.Text ~= e.reason then
+				c.reason.Text = e.reason
 			end
-			c.note.TextColor3 = if e.nextSeason then C.Gold else C.SubText
-			c.price.TextColor3 = P.DIM
+			c.reason.TextColor3 = if e.nextSeason then C.Gold else C.SubText
+			local priceText = Format.cash(e.it.price)
+			if c.note.Text ~= priceText then
+				c.note.Text = priceText
+			end
+			c.note.TextColor3 = P.DIM
 			return
 		end
 		local price = e.it.price
 		local money = cashNow()
 		local afford = money >= price
 		local busy = buying[e.it.id] == true
+		local short = not afford and not busy
+		c.well.Visible = false
 		c.button.Visible = true
-		setButton(c.button, afford and not busy, if busy then "..." else "BUY", P.BUY_COLOR)
-		c.price.TextColor3 = C.Text
-		local note = if afford then "Ready to buy" else "Need " .. Format.cash(price - money)
+		if c.robux.Visible ~= short then
+			c.robux.Visible = short
+		end
+		local size = if short then U.BTN_SPLIT else U.BTN_FULL
+		if c.button.Size ~= size then
+			c.button.Size = size
+		end
+		setButton(c.button, afford and not busy, if busy then "..." else Format.cash(price), P.BUY_COLOR)
+		if short then
+			local pack = cashPack(price - money)
+			setRobux(c.robux, if pack then robuxPrice(pack) else "CASH")
+		end
+		local note = if afford then "Ready to buy!" else "Need " .. Format.cash(price - money)
 		if c.note.Text ~= note then
 			c.note.Text = note
 		end
@@ -1147,30 +1327,20 @@ do
 		c.entry = e
 		local it = e.it
 		local locked = e.locked
-		if c.stripe then
-			c.stripe.BackgroundColor3 = if locked then C.Disabled else e.cat.color
-		end
+		local w = c.root.Size.X.Offset
+		c.head.BackgroundColor3 = if e.nextSeason then C.Gold elseif locked then C.Disabled else e.cat.color
 		c.root.BackgroundColor3 = if locked then P.CARD_LOCKED else P.CARD
 		c.cat.Text = e.cat.title
-		c.cat.TextColor3 = if locked then P.DIM else e.cat.color
-		c.tag.Visible = locked
+		fitTitle(c.cat, 20, 15, w - 28 - (if locked then TAG_W + 4 else 0))
+		c.tagBox.Visible = locked
 		c.tag.Text = if e.nextSeason then "SEASON " .. (it.rebirth + 1) else "LOCKED"
-		c.tag.TextColor3 = if e.nextSeason then C.Gold else C.SubText
 		c.name.Text = it.name
+		fitTitle(c.name, 22, 16, w - 28)
 		c.name.TextColor3 = if locked then C.SubText else C.Text
 		c.effect.Text = e.effect
 		c.effect.TextColor3 = if locked then P.DIM else P.BODY_TEXT
-		c.desc.Text = it.desc
-		c.desc.TextColor3 = if locked then P.DIM else C.SubText
-		c.price.Text = Format.cash(it.price)
-		-- a locked card has no BUY button, so its reason gets the full width and two lines
-		c.note.Position = if locked then U.NOTE_LOCKED_POS else U.NOTE_POS
-		c.note.Size = if locked then U.NOTE_LOCKED_SIZE else U.NOTE_SIZE
-		c.note.TextWrapped = locked
-		c.note.TextYAlignment = if locked then Enum.TextYAlignment.Top else Enum.TextYAlignment.Center
 		paintUpgrade(c)
 	end
-
 
 	function buyItem(itemId: string)
 		local e = ENTRIES[itemId]
@@ -1207,48 +1377,67 @@ do
 		end
 	end
 
+	local function onUpgradeRobux(c: UpgradeCard)
+		local e = c.entry
+		if e and not e.locked then
+			robuxForCash(e.it.price)
+		end
+	end
+
 	local function makeUpgradeCard(g: Grid): UpgradeCard
-		local root = card(g.scroller, "Upgrade", C.Disabled)
+		local root, head, cat = card(g.scroller, "Upgrade", C.Disabled, "")
+		if not head or not cat then
+			error("upgrade cards have a header strip")
+		end
 		root.Size = UDim2.fromOffset(g.cellW, g.cellH)
 		root.Visible = false
-		local stripe = root:FindFirstChild("AccentStripe")
 		local ref: { card: UpgradeCard? } = { card = nil }
-		local buy = button(root, "Buy", "BUY", P.BUY_COLOR, function()
+		local buy = button(root, "Buy", "", P.BUY_COLOR, function()
 			local c = ref.card
 			if c then
 				onUpgradePressed(c)
 			end
 		end)
-		buy.AnchorPoint = Vector2.new(1, 1)
-		buy.Position = UDim2.new(1, -12, 1, -12)
-		buy.Size = UDim2.fromOffset(132, TOUCH)
-		local track, fill = meter(root, "Meter", UDim2.new(0, 16, 1, -18), UDim2.new(1, -176, 0, 4), C.Cash)
-		local tag = txt(root, "Tag", "LOCKED", Kit.Fonts.Black, 12, C.SubText, UDim2.new(1, -14, 0, 10), UDim2.fromOffset(110, 18), Enum.TextXAlignment.Right)
-		tag.AnchorPoint = Vector2.new(1, 0)
-		local desc = txt(root, "Desc", "", Kit.Fonts.Regular, 14, C.SubText, UDim2.fromOffset(16, 78), UDim2.new(1, -32, 0, 36))
-		desc.TextWrapped = true
-		desc.TextYAlignment = Enum.TextYAlignment.Top
+		buy.Position = U.BTN_LEFT_POS
+		buy.Size = U.BTN_FULL
+		local robux = robuxButton(root, "Robux", function()
+			local c = ref.card
+			if c then
+				onUpgradeRobux(c)
+			end
+		end)
+		robux.AnchorPoint = Vector2.new(1, 1)
+		robux.Position = UDim2.new(1, -12, 1, -12)
+		robux.Visible = false
+		local well = Kit.frame({ Name = "Well", Color = C.Carbon, Radius = 12, Position = U.BTN_LEFT_POS, Size = U.BTN_FULL, Parent = root })
+		Kit.stroke(well, C.Outline, 2, 0)
+		well.Visible = false
+		local reason = txt(well, "Reason", "", Kit.Fonts.Body, 15, C.SubText, UDim2.fromOffset(8, 2), UDim2.new(1, -16, 1, -4), Enum.TextXAlignment.Center)
+		reason.TextWrapped = true
+		local tagBox = Kit.frame({ Name = "Tag", Color = C.Carbon, Radius = 8, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 5), Size = UDim2.fromOffset(TAG_W, 24), ZIndex = 3, Parent = head })
+		Kit.stroke(tagBox, C.Outline, 2, 0)
+		local tag = txt(tagBox, "Text", "LOCKED", Kit.Fonts.Title, 15, C.Text, UDim2.new(), UDim2.fromScale(1, 1), Enum.TextXAlignment.Center)
+		tag.ZIndex = 4
+		tagBox.Visible = false
+		local track, fill = meter(root, "Meter", UDim2.new(0, 14, 1, -(TOUCH + 12 + 14)), UDim2.new(1, -28, 0, 8), C.Cash)
 		local c: UpgradeCard = {
 			root = root,
 			ver = -1,
 			entry = nil,
-			stripe = if stripe and stripe:IsA("Frame") then stripe :: Frame else nil,
-			cat = smallCaps(root, "Category", "", UDim2.fromOffset(16, 10), UDim2.new(1, -140, 0, 18)),
+			head = head,
+			cat = cat,
+			tagBox = tagBox,
 			tag = tag,
-			name = txt(root, "Name", "", Kit.Fonts.Bold, 20, C.Text, UDim2.fromOffset(16, 28), UDim2.new(1, -32, 0, 26)),
-			effect = txt(root, "Effect", "", Kit.Fonts.SemiBold, 15, P.BODY_TEXT, UDim2.fromOffset(16, 55), UDim2.new(1, -32, 0, 20)),
-			desc = desc,
-			price = txt(root, "Price", "", Kit.Fonts.Number, 24, C.Text, UDim2.new(0, 16, 1, -70), UDim2.new(1, -170, 0, 30)),
-			note = txt(root, "Note", "", Kit.Fonts.SemiBold, 13, C.SubText, U.NOTE_POS, U.NOTE_SIZE),
+			name = txt(root, "Name", "", Kit.Fonts.Title, 22, C.Text, UDim2.fromOffset(14, 43), UDim2.new(1, -28, 0, 26)),
+			effect = txt(root, "Effect", "", Kit.Fonts.Body, 16, P.BODY_TEXT, UDim2.fromOffset(14, 69), UDim2.new(1, -28, 0, 20)),
+			note = txt(root, "Note", "", Kit.Fonts.Body, 16, C.SubText, UDim2.fromOffset(14, 89), UDim2.new(1, -28, 0, 20)),
 			meter = track,
 			fill = fill,
 			button = buy,
+			robux = robux,
+			well = well,
+			reason = reason,
 		}
-		shrinkToFit(c.name, 20, 14)
-		shrinkToFit(c.effect, 15, 12)
-		shrinkToFit(c.price, 24, 18)
-		shrinkToFit(c.note, 13, 11)
-		shrinkToFit(c.desc, 14, 11) -- the longest descriptions take three lines on the narrowest cards
 		ref.card = c
 		return c
 	end
@@ -1339,9 +1528,9 @@ do
 			if n > 0 then
 				local sub: string
 				if cat.key == "NextSeason" then
-					sub = ("Unlocks in Season %d"):format(rb + 2)
+					sub = ("Season %d"):format(rb + 2)
 				elseif #open > 0 and #locked > 0 then
-					sub = ("%d to buy · %d locked"):format(#open, #locked)
+					sub = ("%d to buy, %d locked"):format(#open, #locked)
 				elseif #open > 0 then
 					sub = ("%d to buy"):format(#open)
 				else
@@ -1363,9 +1552,8 @@ do
 		local c = completion
 		local frac = if c.total > 0 then c.done / c.total else 0
 		s.pct.Text = Format.percent(frac)
-		s.count.Text = ("%d of %d upgrades this season"):format(c.done, c.total)
+		s.count.Text = ("%d / %d upgrades"):format(c.done, c.total)
 		setFill(s.fill, frac)
-		s.branches.Text = ("TRACK %d/%d    FACILITY %d/%d    TEAM %d/%d"):format(c.track, c.trackTotal, c.facility, c.facilityTotal, c.team, c.teamTotal)
 		s.bonus.Text = "+" .. Format.short(num(derivedNow().bonusPct)) .. "%"
 		s.income.Text = Format.cash(num(State.data.incomeRate)) .. "/s"
 		local rb = rebirthCount()
@@ -1376,7 +1564,7 @@ do
 		local final = rb >= L.FINAL_REBIRTH
 		if upComplete then
 			up.emptyText.Text = if final
-				then "Plot complete. Every upgrade is yours, and this is the final season."
+				then "Plot complete! Every upgrade is yours, and this is the final season."
 				else ("Plot complete! Start Season %d for %s lap cash."):format(rb + 2, Format.multiplier(Economy.rebirthMult(rb + 1, Catalog.REBIRTH_MULT_STEP)))
 		else
 			up.emptyText.Text = "Nothing to buy right now. Keep lapping to unlock more."
@@ -1384,41 +1572,65 @@ do
 		up.goSeason.Visible = upComplete and not final
 	end
 
+	-- 2x Cash until it is owned, then VIP, then nothing.
+	function promoKey(): string?
+		if ShopConfig.PassByKey.CashX2 and not ownsPass("CashX2") then
+			return "CashX2"
+		elseif ShopConfig.PassByKey.VIP and not ownsPass("VIP") then
+			return "VIP"
+		end
+		return nil
+	end
+
+	function refreshPromo()
+		local p = up.promo
+		local key = promoKey()
+		p.key = key
+		if not key then
+			return
+		end
+		local vip = key == "VIP"
+		local title = if vip then "VIP PASS" else "2x CASH"
+		if p.title.Text ~= title then
+			p.title.Text = title
+			p.sub.Text = if vip then "+20% cash, forever" else "Double cash, forever"
+			p.icon.Text = if vip then "VIP" else "2x"
+			p.icon.TextSize = if vip then 20 else 26
+		end
+		p.ribbon.Visible = not vip
+		p.pill.setPrice(robuxPrice(key))
+	end
 
 	local function buildSummary(top: Frame): SummaryUi
 		local root = card(top, "Summary")
-		root.Size = UDim2.new(1, 0, 0, 112)
-		smallCaps(root, "Caption", "PLOT COMPLETION", UDim2.fromOffset(20, 12), UDim2.fromOffset(200, 16))
-		local pct = txt(root, "Percent", "0%", Kit.Fonts.Number, 34, C.Text, UDim2.fromOffset(20, 28), UDim2.fromOffset(96, 40))
-		local count = txt(root, "Count", "", Kit.Fonts.SemiBold, 15, C.SubText, UDim2.fromOffset(118, 40), UDim2.new(1, -140, 0, 20))
-		shrinkToFit(count, 15, 12)
-		local bar, fill = meter(root, "Bar", UDim2.fromOffset(20, 72), UDim2.new(1, -40, 0, 8), teamColor())
-		local branches = smallCaps(root, "Branches", "", UDim2.fromOffset(20, 86), UDim2.new(1, -40, 0, 16))
+		root.Size = UDim2.new(1, 0, 0, 108)
+		local pct = txt(root, "Percent", "0%", Kit.Fonts.Number, 40, C.Text, UDim2.fromOffset(18, 10), UDim2.fromOffset(120, 48))
+		local count = caption(root, "Count", "", UDim2.fromOffset(140, 24), UDim2.new(1, -160, 0, 22))
+		count.TextSize = 16
+		local bar, fill = meter(root, "Bar", UDim2.fromOffset(18, 64), UDim2.new(1, -36, 0, 14), teamColor())
 		local stats = Instance.new("Frame")
 		stats.Name = "Stats"
 		stats.BackgroundTransparency = 1
 		stats.AnchorPoint = Vector2.new(1, 0)
-		stats.Position = UDim2.new(1, -20, 0, 10)
-		stats.Size = UDim2.fromOffset(390, 60)
+		stats.Position = UDim2.new(1, -18, 0, 12)
+		stats.Size = UDim2.fromOffset(390, 72)
 		stats.Parent = root
 		-- three equal columns of the stats strip (390 wide on big panels, narrower on phones)
-		local function stat(i: number, caption: string, color: Color3): TextLabel
+		local function stat(i: number, name: string, text: string, color: Color3): TextLabel
 			local x = UDim.new((i - 1) / 3, 0)
-			shrinkToFit(smallCaps(stats, caption, caption, UDim2.new(x, UDim.new(0, 2)), UDim2.new(1 / 3, -6, 0, 16), nil, Enum.TextXAlignment.Right), 12, 10)
-			local value = txt(stats, caption .. "Value", "", Kit.Fonts.Number, 26, color, UDim2.new(x, UDim.new(0, 20)), UDim2.new(1 / 3, -6, 0, 34), Enum.TextXAlignment.Right)
-			shrinkToFit(value, 26, 16)
-			return value
+			caption(stats, name, text, UDim2.new(x, UDim.new(0, 0)), UDim2.new(1 / 3, -8, 0, 20), nil, Enum.TextXAlignment.Right)
+			return txt(stats, name .. "Value", "", Kit.Fonts.Number, 28, color, UDim2.new(x, UDim.new(0, 22)), UDim2.new(1 / 3, -8, 0, 36), Enum.TextXAlignment.Right)
 		end
-		local bonus = stat(1, "LAP CASH BONUS", C.Text)
-		local income = stat(2, "EST. INCOME", C.Cash)
-		local season = stat(3, "SEASON BOOST", C.Gold)
+		local bonus = stat(1, "Bonus", "Lap bonus", C.Text)
+		local income = stat(2, "Income", "Income", C.Cash)
+		local season = stat(3, "Season", "Season", C.Gold)
 
 		local chips = Instance.new("ScrollingFrame")
 		chips.Name = "Chips"
 		chips.BackgroundTransparency = 1
 		chips.BorderSizePixel = 0
 		chips.Position = UDim2.fromOffset(0, 124)
-		chips.Size = UDim2.new(1, 0, 0, TOUCH)
+		chips.Size = UDim2.new(1, 0, 0, L.CHIP_H + 8)
 		chips.ScrollingDirection = Enum.ScrollingDirection.X
 		chips.AutomaticCanvasSize = Enum.AutomaticSize.X
 		chips.CanvasSize = UDim2.new()
@@ -1426,18 +1638,28 @@ do
 		chips.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
 		chips.Selectable = false
 		chips.Parent = top
+		local chipPad = Instance.new("UIPadding")
+		chipPad.PaddingLeft = UDim.new(0, 4) -- the outlines draw outside each chip: keep them unclipped
+		chipPad.PaddingRight = UDim.new(0, 4)
+		chipPad.Parent = chips
 		Kit.list(chips, 8, true).VerticalAlignment = Enum.VerticalAlignment.Center
 		local chipButtons: { [string]: TextButton } = {}
 		for i, cat in CAT_ORDER do
-			local chip = button(chips, cat.key, cat.title, P.GHOST, function()
-				local key = cat.key
-				gridScrollToSection(up.grid, key)
-			end, cat.color)
-			chip.TextSize = 15
-			chip.Size = UDim2.fromOffset(0, TOUCH)
-			chip.AutomaticSize = Enum.AutomaticSize.X
-			chip.LayoutOrder = i
-			Kit.padding(chip, 18, 0)
+			local chip = Kit.button({
+				Name = cat.key,
+				Text = cat.title,
+				Color = cat.color,
+				TextSize = 18,
+				Size = UDim2.fromOffset(0, L.CHIP_H),
+				AutoX = true,
+				Radius = 12,
+				LayoutOrder = i,
+				OnClick = function()
+					gridScrollToSection(up.grid, cat.key)
+				end,
+				Parent = chips,
+			})
+			padX(chip, 16)
 			chipButtons[cat.key] = chip
 		end
 		return {
@@ -1446,7 +1668,6 @@ do
 			count = count,
 			bar = bar,
 			fill = fill,
-			branches = branches,
 			stats = stats,
 			bonus = bonus,
 			income = income,
@@ -1454,6 +1675,48 @@ do
 			chips = chips,
 			chipButtons = chipButtons,
 		}
+	end
+
+	-- A big green Robux strip: icon tile, pass name, one line, a white price pill and a ribbon.
+	local function buildPromo(top: Frame): PromoUi
+		local root = Kit.button({
+			Name = "Promo",
+			Text = "",
+			Color = C.Robux,
+			Size = UDim2.new(1, 0, 0, L.PROMO_H),
+			Radius = 14,
+			OnClick = function()
+				local key = up.promo.key -- the pass the strip shows now
+				if key then
+					promptRobux(key)
+				end
+			end,
+			Parent = top,
+		})
+		-- children sit on the face above the 6 px lip: 62 px tall
+		local iconBox = Kit.frame({ Name = "Icon", Color = C.Yellow, Radius = 12, Position = UDim2.fromOffset(12, 7), Size = UDim2.fromOffset(48, 48), ZIndex = 3, Parent = root })
+		Kit.stroke(iconBox, C.Outline, 2, 0)
+		Kit.bevel(iconBox, 4)
+		local icon = txt(iconBox, "Text", "2x", Kit.Fonts.Title, 26, C.Text, UDim2.new(), UDim2.new(1, 0, 1, -4), Enum.TextXAlignment.Center)
+		icon.ZIndex = 4
+		local title = txt(root, "Title", "2x CASH", Kit.Fonts.Title, 26, C.Text, UDim2.fromOffset(72, 4), UDim2.new(1, -(72 + 150), 0, 32))
+		title.ZIndex = 3
+		local sub = txt(root, "Sub", "Double cash, forever", Kit.Fonts.Body, 17, C.Text, UDim2.fromOffset(72, 36), UDim2.new(1, -(72 + 150), 0, 20))
+		sub.ZIndex = 3
+		local pill = Kit.robuxPill(root, "...", {
+			Name = "Price",
+			Height = 44,
+			TextSize = 24,
+			MinWidth = 112,
+			Color = C.White,
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -14, 0, 9),
+			ZIndex = 3,
+			Attention = "pulse",
+		})
+		local ribbon = Kit.ribbon(root, "BEST VALUE", C.Red, { Corner = "TopRight", TextSize = 16 })
+		Kit.attention(root, "shine", { Delay = 0.8 })
+		return { root = root, icon = icon, title = title, sub = sub, pill = pill, ribbon = ribbon, key = nil }
 	end
 
 	function buildUpgrades(content: Frame): UpgradesUi
@@ -1464,18 +1727,28 @@ do
 		page.Parent = content
 		local grid = newGrid(page, L.UP_CARD_W, L.UP_CARD_H, makeUpgradeCard, bindUpgrade :: any)
 		local summary = buildSummary(grid.top)
-		local empty = card(grid.top, "AllDone", C.Gold)
+		local promo = buildPromo(grid.top)
+		local empty = card(grid.top, "AllDone")
 		empty.Size = UDim2.new(1, 0, 0, DONE_H)
-		local emptyText = txt(empty, "Text", "", Kit.Fonts.SemiBold, 17, C.Text, UDim2.fromOffset(20, 14), UDim2.new(1, -40, 0, 30))
-		emptyText.TextWrapped = true -- two smaller lines on phones
-		shrinkToFit(emptyText, 17, 12)
+		local emptyText = txt(empty, "Text", "", Kit.Fonts.Body, 17, C.Text, UDim2.fromOffset(18, 10), UDim2.new(1, -36, 0, 44))
+		emptyText.TextWrapped = true -- two lines on phones
 		local go = button(empty, "GoSeason", "GO TO SEASON", C.Gold, function()
 			selectTab("Season", true)
-		end, P.GOLD_INK)
-		go.Position = UDim2.fromOffset(20, 50)
-		go.Size = UDim2.fromOffset(200, TOUCH)
+		end)
+		go.Position = UDim2.fromOffset(18, 58)
+		go.Size = UDim2.fromOffset(220, TOUCH)
 		empty.Visible = false
-		return { page = page, grid = grid, summary = summary, empty = empty, emptyText = emptyText, goSeason = go, doneShown = false }
+		return {
+			page = page,
+			grid = grid,
+			summary = summary,
+			promo = promo,
+			promoShown = true,
+			empty = empty,
+			emptyText = emptyText,
+			goSeason = go,
+			doneShown = false,
+		}
 	end
 
 	function layoutUpgrades(w: number, h: number)
@@ -1485,23 +1758,25 @@ do
 		local showChips = h >= L.CHIPS_MIN_HEIGHT
 		local wideStats = w >= 760 and not short
 		-- short screens keep only the completion bar: the cash and income are in the header
-		local summaryH = if short then 82 elseif wideStats then 112 else 172
+		local summaryH = if short then 86 elseif wideStats then 108 else 176
 		s.root.Size = UDim2.new(1, 0, 0, summaryH)
 		s.stats.Visible = not short
-		s.branches.Visible = not short
 		s.stats.AnchorPoint = if wideStats then Vector2.new(1, 0) else Vector2.new(0, 0)
-		s.stats.Position = if wideStats then UDim2.new(1, -20, 0, 10) else UDim2.fromOffset(20, 108)
-		s.count.Size = if wideStats then UDim2.new(1, -548, 0, 20) else UDim2.new(1, -140, 0, 20)
-		local barW = if wideStats then -430 else -40
-		s.bar.Position = UDim2.fromOffset(20, if short then 66 else 72)
-		s.bar.Size = UDim2.new(1, barW, 0, if short then 6 else 8)
-		s.branches.Size = UDim2.new(1, barW, 0, 16)
-		s.stats.Size = UDim2.fromOffset(if wideStats then 390 else math.min(390, w - 40), 60)
+		s.stats.Position = if wideStats then UDim2.new(1, -18, 0, 12) else UDim2.fromOffset(18, 94)
+		s.stats.Size = UDim2.fromOffset(if wideStats then 390 else math.min(390, w - 36), 72)
+		s.count.Size = if wideStats then UDim2.new(1, -(140 + 430), 0, 22) else UDim2.new(1, -160, 0, 22)
+		s.bar.Position = UDim2.fromOffset(18, if short then 60 else 64)
+		s.bar.Size = UDim2.new(1, if wideStats then -448 else -36, 0, 14)
 		local topH = summaryH
+		up.promo.root.Visible = up.promoShown
+		if up.promoShown then
+			up.promo.root.Position = UDim2.fromOffset(0, topH + GAP + 6) -- room for the ribbon above it
+			topH += GAP + 6 + L.PROMO_H
+		end
 		s.chips.Visible = showChips
 		if showChips then
-			s.chips.Position = UDim2.fromOffset(0, topH + GAP)
-			topH += GAP + TOUCH
+			s.chips.Position = UDim2.fromOffset(0, topH + GAP - 4)
+			topH += GAP + L.CHIP_H + 4
 		end
 		up.empty.Visible = up.doneShown
 		if up.doneShown then
@@ -1533,7 +1808,7 @@ type GarageCard = {
 	root: Frame,
 	ver: number,
 	entry: GarageEntry?,
-	stripe: Frame?,
+	head: Frame,
 	class: TextLabel,
 	order: TextLabel,
 	name: TextLabel,
@@ -1544,6 +1819,9 @@ type GarageCard = {
 	speedFill: Frame,
 	status: TextLabel,
 	primary: TextButton,
+	robux: TextButton,
+	ribbon: Frame,
+	shining: boolean, -- the primary button is a Robux buy button (idle shine on)
 }
 
 type SettingsUi = {
@@ -1607,15 +1885,40 @@ do
 			return
 		end
 		local p = c.primary
+		local split = false
+		local robuxFace = false
 		if e.owned then
 			setButton(p, e.trackOk and busyVehicle == nil, if busyVehicle == e.v.id then "..." else "DRIVE", P.DRIVE_COLOR)
 		elseif e.buyable and e.itemId then
 			local busy = buying[e.itemId] == true
-			setButton(p, cashNow() >= e.price and not busy, if busy then "..." else "BUY " .. Format.cash(e.price), P.BUY_COLOR)
+			local money = cashNow()
+			local afford = money >= e.price
+			split = not afford and not busy
+			setButton(p, afford and not busy, if busy then "..." else Format.cash(e.price), P.BUY_COLOR)
+			if split then
+				local pack = cashPack(e.price - money)
+				setRobux(c.robux, if pack then robuxPrice(pack) else "CASH")
+			end
 		elseif e.v.pass then
-			setButton(p, true, "IN THE SHOP", P.GHOST, P.EXCLUSIVE)
+			robuxFace = true
+			setRobux(p, robuxPrice(e.v.pass), "BUY")
 		else
 			setButton(p, false, "LOCKED", P.GHOST)
+		end
+		if c.robux.Visible ~= split then
+			c.robux.Visible = split
+		end
+		local size = if split then U.BTN_SPLIT else U.BTN_FULL
+		if p.Size ~= size then
+			p.Size = size
+		end
+		if robuxFace ~= c.shining then
+			c.shining = robuxFace
+			if robuxFace then
+				Kit.attention(p, "shine")
+			else
+				Kit.stopAttention(p, "shine")
+			end
 		end
 	end
 
@@ -1623,15 +1926,17 @@ do
 		c.entry = e
 		local v = e.v
 		local color = CLASS_COLOR[v.class] or C.SubText
-		local dim = not e.owned and not e.buyable
-		if c.stripe then
-			c.stripe.BackgroundColor3 = if dim then C.Disabled else color
-		end
+		-- Robux cars are never dimmed: they can always be bought
+		local dim = not e.owned and not e.buyable and v.pass == nil
+		local w = c.root.Size.X.Offset
+		local headColor = if dim then C.Disabled else color
+		c.head.BackgroundColor3 = headColor
 		c.root.BackgroundColor3 = if dim then P.CARD_LOCKED else P.CARD
 		c.class.Text = string.upper(v.class)
-		c.class.TextColor3 = if dim then P.DIM else color
-		c.order.Text = if v.pass then "R$" else string.format("%02d", v.order)
+		c.order.Text = if v.pass then "" else string.format("%02d", v.order)
+		c.order.TextColor3 = Kit.inkOn(headColor, 20)
 		c.name.Text = v.name
+		fitTitle(c.name, 26, 18, w - 28)
 		c.name.TextColor3 = if dim then C.SubText else C.Text
 		c.blurb.Text = v.blurb
 		c.speed.Text = kmh(v.vmax) .. " km/h"
@@ -1641,6 +1946,7 @@ do
 		setFill(c.speedFill, v.vmax / MAX_VMAX)
 		c.status.Text = e.status
 		c.status.TextColor3 = e.statusColor
+		c.ribbon.Visible = v.pass ~= nil and not e.owned
 		paintGarage(c)
 	end
 
@@ -1678,19 +1984,26 @@ do
 		elseif e.buyable and e.itemId then
 			buyItem(e.itemId)
 		elseif e.v.pass then
-			if not openShop() then
-				flash(("The %s is a Robux exclusive. Find it in the Shop."):format(e.v.name), "Info")
-			end
+			promptRobux(e.v.pass)
 		else
 			flash(e.reason, "Info")
 		end
 	end
 
+	local function onGarageRobux(c: GarageCard)
+		local e = c.entry
+		if e and not e.owned and e.buyable then
+			robuxForCash(e.price)
+		end
+	end
+
 	local function makeGarageCard(g: Grid): GarageCard
-		local root = card(g.scroller, "Vehicle", C.Disabled)
+		local root, head, class = card(g.scroller, "Vehicle", C.Disabled, "")
+		if not head or not class then
+			error("garage cards have a header strip")
+		end
 		root.Size = UDim2.fromOffset(g.cellW, g.cellH)
 		root.Visible = false
-		local stripe = root:FindFirstChild("AccentStripe")
 		local ref: { card: GarageCard? } = { card = nil }
 		local primary = button(root, "Primary", "DRIVE", P.DRIVE_COLOR, function()
 			local c = ref.card
@@ -1698,47 +2011,59 @@ do
 				onGaragePrimary(c)
 			end
 		end)
+		primary.RichText = true -- Robux cars show the glyph price
 		primary.Position = U.BTN_LEFT_POS
 		primary.Size = U.BTN_FULL
-		local order = txt(root, "Order", "", Kit.Fonts.Number, 44, C.Text, UDim2.new(1, -14, 0, 0), UDim2.fromOffset(90, 48), Enum.TextXAlignment.Right)
+		local robux = robuxButton(root, "Robux", function()
+			local c = ref.card
+			if c then
+				onGarageRobux(c)
+			end
+		end)
+		robux.AnchorPoint = Vector2.new(1, 1)
+		robux.Position = UDim2.new(1, -12, 1, -12)
+		robux.Visible = false
+		local order = txt(head, "Order", "", Kit.Fonts.Number, 20, C.Text, UDim2.new(1, -14, 0, 0), UDim2.fromOffset(60, L.HEAD_H), Enum.TextXAlignment.Right)
 		order.AnchorPoint = Vector2.new(1, 0)
-		order.TextTransparency = 0.84
-		local blurb = txt(root, "Blurb", "", Kit.Fonts.Regular, 14, C.SubText, UDim2.fromOffset(16, 60), UDim2.new(1, -32, 0, 36))
-		blurb.TextWrapped = true
-		blurb.TextYAlignment = Enum.TextYAlignment.Top
+		order.ZIndex = 3
+		local blurb = para(root, "Blurb", 15, C.SubText, UDim2.fromOffset(14, 74), UDim2.new(1, -28, 0, 38))
 		local stats = Instance.new("Frame")
 		stats.Name = "Stats"
 		stats.BackgroundTransparency = 1
-		stats.Position = UDim2.fromOffset(16, 100)
-		stats.Size = UDim2.new(1, -32, 0, 44)
+		stats.Position = UDim2.fromOffset(14, 114)
+		stats.Size = UDim2.new(1, -28, 0, 46)
 		stats.Parent = root
-		local function stat(i: number, caption: string): TextLabel
+		local function stat(i: number, name: string, text: string): TextLabel
 			local x = UDim.new((i - 1) / 3, 0)
-			smallCaps(stats, caption, caption, UDim2.new(x, UDim.new(0, 0)), UDim2.new(1 / 3, -6, 0, 14))
-			return txt(stats, caption .. "Value", "", Kit.Fonts.NumberMedium, 19, C.Text, UDim2.new(x, UDim.new(0, 16)), UDim2.new(1 / 3, -6, 0, 26))
+			caption(stats, name, text, UDim2.new(x, UDim.new(0, 0)), UDim2.new(1 / 3, -6, 0, 18))
+			return txt(stats, name .. "Value", "", Kit.Fonts.Number, 20, C.Text, UDim2.new(x, UDim.new(0, 18)), UDim2.new(1 / 3, -6, 0, 26))
 		end
-		local speed = stat(1, "TOP SPEED")
-		local classValue = stat(2, "CLASS")
-		local lap = stat(3, "LAP CASH")
-		local _, speedFill = meter(root, "SpeedBar", UDim2.fromOffset(16, 150), UDim2.new(1, -32, 0, 4), C.SubText)
+		local speed = stat(1, "Speed", "Top speed")
+		local classValue = stat(2, "Class", "Class")
+		local lap = stat(3, "LapCash", "Lap cash")
+		local _, speedFill = meter(root, "SpeedBar", UDim2.fromOffset(14, 162), UDim2.new(1, -28, 0, 10), C.SubText)
+		local ribbon = Kit.ribbon(root, "EXCLUSIVE", C.Purple, { Corner = "TopRight", TextSize = 16 })
+		ribbon.Position = UDim2.new(1, 8, 0, -10) -- stays inside the 12 px gap above the card
+		ribbon.Visible = false
 		local c: GarageCard = {
 			root = root,
 			ver = -1,
 			entry = nil,
-			stripe = if stripe and stripe:IsA("Frame") then stripe :: Frame else nil,
-			class = smallCaps(root, "Class", "", UDim2.fromOffset(16, 10), UDim2.new(1, -120, 0, 18)),
+			head = head,
+			class = class,
 			order = order,
-			name = txt(root, "Name", "", Kit.Fonts.Black, 24, C.Text, UDim2.fromOffset(16, 28), UDim2.new(1, -32, 0, 30)),
+			name = txt(root, "Name", "", Kit.Fonts.Title, 26, C.Text, UDim2.fromOffset(14, 42), UDim2.new(1, -28, 0, 30)),
 			blurb = blurb,
 			speed = speed,
 			classValue = classValue,
 			lap = lap,
 			speedFill = speedFill,
-			status = txt(root, "Status", "", Kit.Fonts.Bold, 13, C.SubText, UDim2.fromOffset(16, 162), UDim2.new(1, -32, 0, 18)),
+			status = caption(root, "Status", "", UDim2.fromOffset(14, 176), UDim2.new(1, -28, 0, 20)),
 			primary = primary,
+			robux = robux,
+			ribbon = ribbon,
+			shining = false,
 		}
-		shrinkToFit(c.name, 24, 16)
-		shrinkToFit(c.status, 13, 11)
 		ref.card = c
 		return c
 	end
@@ -1777,19 +2102,19 @@ do
 				e.lap = Format.multiplier(Progress.lapMult(v.id, d :: any))
 			end
 			if e.owned then
-				local tags = "OWNED"
+				local tags = "Owned"
 				if v.id == raceCar then
-					tags ..= " · FASTEST"
+					tags ..= " · Fastest"
 				end
 				if v.id == best then
-					tags ..= " · TOP EARNER"
+					tags ..= " · Top earner"
 				end
 				if not e.trackOk then
-					tags ..= " · NEEDS " .. string.upper(trackName(v.minTrackTier))
+					tags ..= " · Needs the " .. trackName(v.minTrackTier)
 				end
-				e.status, e.statusColor = tags, C.Green
+				e.status, e.statusColor = tags, C.Cash
 			elseif v.pass then
-				e.status, e.statusColor = "ROBUX EXCLUSIVE", P.EXCLUSIVE
+				e.status, e.statusColor = "Robux exclusive", C.White
 			elseif e.itemId then
 				local ok, why = Progress.available(owned, rb, e.itemId)
 				if not ok and item and item.rebirth <= rb then
@@ -1808,9 +2133,9 @@ do
 				e.buyable = ok
 				e.reason = why or "Locked"
 				if ok then
-					e.status, e.statusColor = "FOR SALE", C.Cash
+					e.status, e.statusColor = "For sale", C.Cash
 				else
-					e.status, e.statusColor = string.upper(e.reason), C.SubText
+					e.status, e.statusColor = e.reason, C.SubText
 				end
 			end
 			if v.pass then
@@ -1824,7 +2149,7 @@ do
 			end
 		end
 		addSection(garItems, garSections, "Ladder", "THE LADDER", teamColor(), earned, ("%d of %d owned"):format(earnedOwned, earnedCount))
-		addSection(garItems, garSections, "Exclusives", "EXCLUSIVES", P.EXCLUSIVE, exclusive, ("%d of %d owned · earn like your best car"):format(passOwned, passCount))
+		addSection(garItems, garSections, "Exclusives", "ROBUX CARS", P.EXCLUSIVE, exclusive, ("%d of %d owned, earn like your best car"):format(passOwned, passCount))
 	end
 
 	local function serverAssists(): string
@@ -1900,16 +2225,13 @@ do
 	end
 
 	local function buildSettings(top: Frame): SettingsUi
-		local root = card(top, "Settings")
-		root.Size = UDim2.new(1, 0, 0, 148)
-		local assistsCaption = smallCaps(root, "AssistsCaption", "ASSISTS", UDim2.fromOffset(20, 12), UDim2.fromOffset(200, 16))
-		local gearboxCaption = smallCaps(root, "GearboxCaption", "GEARBOX", UDim2.fromOffset(420, 12), UDim2.fromOffset(200, 16))
+		local root = card(top, "Settings", nil, "DRIVING")
+		root.Size = UDim2.new(1, 0, 0, 180)
+		local assistsCaption = txt(root, "AssistsCaption", "Assists", Kit.Fonts.Title, 18, C.Text, UDim2.fromOffset(18, 46), UDim2.fromOffset(200, 22))
+		local gearboxCaption = txt(root, "GearboxCaption", "Gearbox", Kit.Fonts.Title, 18, C.Text, UDim2.fromOffset(420, 46), UDim2.fromOffset(200, 22))
 		local assists = segmented(root, "Assists", { "Full", "Standard", "Pro" }, { "FULL", "STANDARD", "PRO" }, pickAssists)
 		local gearbox = segmented(root, "Gearbox", { "Auto", "Manual" }, { "AUTO", "MANUAL" }, pickGearbox)
-		local desc = txt(root, "Desc", "", Kit.Fonts.SemiBold, 15, C.SubText, UDim2.fromOffset(20, 100), UDim2.new(1, -40, 0, 36))
-		desc.TextWrapped = true
-		desc.TextYAlignment = Enum.TextYAlignment.Top
-		shrinkToFit(desc, 15, 12) -- the Full description needs three lines on phones
+		local desc = para(root, "Desc", 16, C.SubText, UDim2.fromOffset(18, 136), UDim2.new(1, -36, 0, 42))
 		return { root = root, assistsCaption = assistsCaption, gearboxCaption = gearboxCaption, assists = assists, gearbox = gearbox, desc = desc }
 	end
 
@@ -1926,23 +2248,28 @@ do
 
 	function layoutGarage(w: number, h: number)
 		local st = gar.settings
-		local inner = w - 40
+		local inner = w - 36
 		local side = inner >= 600
 		local assistsW = if side then math.min(372, math.floor(inner * 0.6) - 16) else inner
 		local gearboxW = if side then math.min(240, inner - assistsW - 32) else math.min(inner, 320)
 		segLayout(st.assists, assistsW)
 		segLayout(st.gearbox, gearboxW)
-		st.assists.root.Position = UDim2.fromOffset(20, 32)
-		local gx = if side then 20 + assistsW + 32 else 20
-		local gy = if side then 32 else 32 + TOUCH + 28
-		st.gearboxCaption.Position = UDim2.fromOffset(gx, gy - 20)
+		local captionY = L.HEAD_H + 3 + 8
+		local segY = captionY + 26
+		st.assistsCaption.Position = UDim2.fromOffset(18, captionY)
+		st.assists.root.Position = UDim2.fromOffset(18, segY)
+		local gx = if side then 18 + assistsW + 32 else 18
+		local gy = if side then segY else segY + TOUCH + 36
+		st.gearboxCaption.Position = UDim2.fromOffset(gx, gy - 26)
 		st.gearbox.root.Position = UDim2.fromOffset(gx, gy)
 		-- short screens drop the assist description so the cars start higher up
 		local showDesc = h >= L.SHORT_H
 		local descY = gy + TOUCH + 10
+		local descH = if side then 42 else 62 -- the Full description needs three lines on phones
 		st.desc.Visible = showDesc
-		st.desc.Position = UDim2.fromOffset(20, descY)
-		local topH = if showDesc then descY + 46 else gy + TOUCH + 16
+		st.desc.Position = UDim2.fromOffset(18, descY)
+		st.desc.Size = UDim2.new(1, -36, 0, descH)
+		local topH = if showDesc then descY + descH + 8 else gy + TOUCH + 16
 		st.root.Size = UDim2.new(1, 0, 0, topH)
 		gar.grid.minTotal = topH + 200
 		gridResize(gar.grid, w, h, topH)
@@ -1965,6 +2292,7 @@ type TeamUi = {
 	vaultAmount: TextLabel,
 	vaultHint: TextLabel,
 	vaultButton: TextButton,
+	vaultRobux: TextButton, -- Auto-Collect pass, hidden once owned
 	ai: Frame,
 	aiCount: TextLabel,
 	aiRows: { AiRow },
@@ -1975,6 +2303,7 @@ type TeamUi = {
 	raceTileFrames: { Frame },
 	raceBest: TextLabel,
 	raceBoost: TextLabel,
+	raceRobux: TextButton, -- Race Day product (the next Grand Prix prize x3)
 	records: Frame,
 	recordsTrack: TextLabel,
 	recordRows: { RecordRow },
@@ -1995,6 +2324,9 @@ local refreshTeam: () -> ()
 do
 	local doorPending = false
 	local MAX_RECORDS = 8
+	local ROW_H = 36
+	local ROW_STEP = 42
+	local SIDE_W = 150 -- the buttons on the right of the vault, drivers and Grand Prix cards
 	local recordsNarrow = false -- a narrow records card drops " · YOUR PLOT" so the track clears the title
 	local recordsTrackName = ""
 
@@ -2005,6 +2337,23 @@ do
 		end
 	end
 
+	-- A dark inset well with a solid outline (driver rows, stat tiles, lap rows).
+	local function well(parent: Instance, name: string, radius: number): Frame
+		local f = Kit.frame({ Name = name, Color = P.INNER, Radius = radius, Size = UDim2.fromOffset(200, ROW_H), Parent = parent })
+		Kit.stroke(f, C.Outline, 2, 0).Name = "Edge"
+		return f
+	end
+
+	-- A head-strip label on the right of a card header (driver count, track name).
+	local function headLabel(head: Frame?, name: string, font: Font, size: number, width: number): TextLabel
+		if not head then
+			error("team cards have a header strip")
+		end
+		local t = txt(head, name, "", font, size, Kit.inkOn(head.BackgroundColor3, size), UDim2.new(1, -14, 0, 0), UDim2.fromOffset(width, L.HEAD_H), Enum.TextXAlignment.Right)
+		t.AnchorPoint = Vector2.new(1, 0)
+		t.ZIndex = 3
+		return t
+	end
 
 	function findPlot(): Model?
 		local idx = player:GetAttribute("PlotIndex")
@@ -2075,7 +2424,7 @@ do
 
 	local function collectVault()
 		local amount = num(State.data.vault)
-		if tbl(State.data.passes).AutoCollect == true then
+		if ownsPass("AutoCollect") then
 			flash("Auto-Collect is on: winnings already go to your wallet", "Info")
 			return
 		elseif amount <= 0 then
@@ -2106,6 +2455,16 @@ do
 		end
 	end
 
+	-- A Robux shortcut on the right of a card: SIDE_W wide, "<prefix> <glyph> 199".
+	local function sideRobux(parent: Frame, name: string, key: string): TextButton
+		local b = robuxButton(parent, name, function()
+			promptRobux(key)
+		end)
+		b.TextSize = 20
+		b.AnchorPoint = Vector2.new(1, 0)
+		b.Size = UDim2.fromOffset(SIDE_W, TOUCH)
+		return b
+	end
 
 	function buildTeam(content: Frame): TeamUi
 		local page = Instance.new("Frame")
@@ -2117,98 +2476,82 @@ do
 		local sc = newScroller(page, "Scroll")
 
 		-- Door
-		local door = card(sc, "Door")
-		cardTitle(door, "OWNER DOOR")
+		local door = card(sc, "Door", nil, "DOOR")
 		local doorSeg = segmented(door, "Mode", { "Locked", "Friends", "Open" }, { "LOCKED", "FRIENDS", "OPEN" }, pickDoor)
-		doorSeg.root.Position = UDim2.fromOffset(20, 50)
-		local doorDesc = txt(door, "Desc", "", Kit.Fonts.SemiBold, 15, C.SubText, UDim2.fromOffset(20, 116), UDim2.new(1, -40, 0, 40))
-		doorDesc.TextWrapped = true
-		doorDesc.TextYAlignment = Enum.TextYAlignment.Top
+		doorSeg.root.Position = UDim2.fromOffset(18, 50)
+		local doorDesc = para(door, "Desc", 16, C.SubText, UDim2.fromOffset(18, 118), UDim2.new(1, -36, 0, 44))
 
 		-- Vault
-		local vault = card(sc, "Vault")
-		cardTitle(vault, "TEAM VAULT")
-		local vaultAmount = txt(vault, "Amount", "$0", Kit.Fonts.Number, 40, C.Cash, UDim2.fromOffset(20, 44), UDim2.new(1, -200, 0, 48))
+		local vault = card(sc, "Vault", C.Green, "VAULT")
+		local vaultAmount = txt(vault, "Amount", "$0", Kit.Fonts.Number, 40, C.Cash, UDim2.fromOffset(18, 46), UDim2.new(1, -(36 + SIDE_W + 12), 0, 50))
 		local vaultButton = button(vault, "Collect", "COLLECT", P.BUY_COLOR, collectVault)
 		vaultButton.AnchorPoint = Vector2.new(1, 0)
-		vaultButton.Position = UDim2.new(1, -20, 0, 42)
-		vaultButton.Size = UDim2.fromOffset(150, TOUCH)
-		local vaultHint = txt(vault, "Hint", "", Kit.Fonts.SemiBold, 15, C.SubText, UDim2.fromOffset(20, 112), UDim2.new(1, -40, 0, 40))
-		vaultHint.TextWrapped = true
-		vaultHint.TextYAlignment = Enum.TextYAlignment.Top
+		vaultButton.Position = UDim2.new(1, -18, 0, 46)
+		vaultButton.Size = UDim2.fromOffset(SIDE_W, TOUCH)
+		local vaultRobux = sideRobux(vault, "AutoCollect", "AutoCollect")
+		vaultRobux.Position = UDim2.new(1, -18, 0, 112)
+		local vaultHint = para(vault, "Hint", 16, C.SubText, UDim2.fromOffset(18, 112), U.HINT_NARROW)
 
 		-- AI drivers
-		local ai = card(sc, "Drivers")
-		cardTitle(ai, "AI DRIVERS")
-		local aiCount = txt(ai, "Count", "0 / 2", Kit.Fonts.Number, 22, C.Text, UDim2.new(1, -20, 0, 12), UDim2.fromOffset(100, 28), Enum.TextXAlignment.Right)
-		aiCount.AnchorPoint = Vector2.new(1, 0)
+		local ai, aiHead = card(sc, "Drivers", C.Purple, "AI DRIVERS")
+		local aiCount = headLabel(aiHead, "Count", Kit.Fonts.Number, 20, 100)
+		aiCount.Text = "0 / 2"
 		local aiRows: { AiRow } = {}
 		for i = 1, 2 do
-			local row = Kit.frame({ Name = "Driver" .. i, Color = P.INNER, Radius = 8, Position = UDim2.fromOffset(20, 48 + (i - 1) * 52), Size = UDim2.new(1, -40, 0, 44), Parent = ai })
+			local row = well(ai, "Driver" .. i, 10)
+			row.Position = UDim2.fromOffset(18, 48 + (i - 1) * 52)
+			row.Size = UDim2.new(1, -36, 0, 44)
 			aiRows[i] = {
 				root = row,
-				label = smallCaps(row, "Label", "DRIVER " .. i, UDim2.fromOffset(12, 0), UDim2.new(0, 76, 1, 0)),
-				car = txt(row, "Car", "", Kit.Fonts.SemiBold, 17, C.Text, UDim2.fromOffset(92, 0), UDim2.new(1, -196, 1, 0)),
-				time = txt(row, "Time", "", Kit.Fonts.NumberMedium, 19, C.Text, UDim2.new(1, -12, 0, 0), UDim2.new(0, 92, 1, 0), Enum.TextXAlignment.Right),
+				label = caption(row, "Label", "Driver " .. i, UDim2.fromOffset(12, 0), UDim2.new(0, 76, 1, 0)),
+				car = txt(row, "Car", "", Kit.Fonts.BodyHeavy, 17, C.Text, UDim2.fromOffset(92, 0), UDim2.new(1, -196, 1, 0)),
+				time = txt(row, "Time", "", Kit.Fonts.Number, 20, C.Text, UDim2.new(1, -12, 0, 0), UDim2.new(0, 92, 1, 0), Enum.TextXAlignment.Right),
 			}
 			aiRows[i].time.AnchorPoint = Vector2.new(1, 0)
-			shrinkToFit(aiRows[i].car, 17, 13)
 		end
-		local aiHint = txt(ai, "Hint", "", Kit.Fonts.SemiBold, 15, C.SubText, UDim2.fromOffset(20, 156), U.AI_HINT)
-		aiHint.TextWrapped = true
-		aiHint.TextYAlignment = Enum.TextYAlignment.Top
-		shrinkToFit(aiHint, 15, 11) -- beside the HIRE button it can be quite narrow on phones
+		local aiHint = para(ai, "Hint", 16, C.SubText, UDim2.fromOffset(18, 158), U.AI_HINT)
 		local aiButton = button(ai, "Hire", "HIRE", P.GHOST, function()
 			scrollToDrivers()
 		end)
 		aiButton.AnchorPoint = Vector2.new(1, 0)
-		aiButton.Position = UDim2.new(1, -20, 0, 150)
-		aiButton.Size = UDim2.fromOffset(150, TOUCH)
+		aiButton.Position = UDim2.new(1, -18, 0, 154)
+		aiButton.Size = UDim2.fromOffset(SIDE_W, TOUCH)
 
 		-- Grand Prix stats
-		local race = card(sc, "Race")
-		cardTitle(race, "GRAND PRIX")
+		local race = card(sc, "Race", C.Red, "GRAND PRIX")
 		local raceTiles: { TextLabel } = {}
 		local raceTileFrames: { Frame } = {}
-		for i, caption in { "STARTS", "FINISHES", "PODIUMS", "WINS" } do
-			local tile = Kit.frame({ Name = caption, Color = P.INNER, Radius = 8, Size = UDim2.new(0.25, -9, 0, 64), Parent = race })
-			smallCaps(tile, "Caption", caption, UDim2.fromOffset(12, 8), UDim2.new(1, -24, 0, 14))
-			raceTiles[i] = txt(tile, "Value", "0", Kit.Fonts.Number, 28, if caption == "WINS" then C.Gold else C.Text, UDim2.fromOffset(12, 24), UDim2.new(1, -24, 0, 34))
+		for i, name in { "Starts", "Finishes", "Podiums", "Wins" } do
+			local tile = well(race, name, 10)
+			tile.Size = UDim2.new(0.25, -9, 0, 64)
+			caption(tile, "Caption", name, UDim2.fromOffset(12, 6), UDim2.new(1, -24, 0, 18))
+			raceTiles[i] = txt(tile, "Value", "0", Kit.Fonts.Number, 28, if name == "Wins" then C.Gold else C.Text, UDim2.fromOffset(12, 24), UDim2.new(1, -24, 0, 34))
 			raceTileFrames[i] = tile
 		end
-		local raceBest = txt(race, "Best", "", Kit.Fonts.SemiBold, 16, C.Text, UDim2.fromOffset(20, 126), UDim2.new(1, -40, 0, 22))
-		shrinkToFit(raceBest, 16, 12)
-		local raceBoost = txt(race, "Boost", "", Kit.Fonts.SemiBold, 15, C.SubText, UDim2.fromOffset(20, 154), UDim2.new(1, -40, 0, 40))
-		raceBoost.TextWrapped = true
-		raceBoost.TextYAlignment = Enum.TextYAlignment.Top
-		shrinkToFit(raceBoost, 15, 12)
+		local raceBest = txt(race, "Best", "", Kit.Fonts.BodyHeavy, 17, C.Text, UDim2.fromOffset(18, 126), UDim2.new(1, -36, 0, 22))
+		local raceBoost = para(race, "Boost", 16, C.SubText, UDim2.fromOffset(18, 154), UDim2.new(1, -(36 + SIDE_W + 12), 0, 60))
+		local raceRobux = sideRobux(race, "RaceDay", "RaceDay")
 
 		-- Lap records
-		local records = card(sc, "Records")
-		cardTitle(records, "LAP RECORDS")
-		local recordsTrack = smallCaps(records, "Track", "", UDim2.new(1, -20, 0, 18), UDim2.fromOffset(300, 16), nil, Enum.TextXAlignment.Right)
-		recordsTrack.AnchorPoint = Vector2.new(1, 0)
+		local records, recordsHead = card(sc, "Records", C.Blue, "LAP RECORDS")
+		local recordsTrack = headLabel(recordsHead, "Track", Kit.Fonts.BodyHeavy, 16, 300)
 		local recordRows: { RecordRow } = {}
 		for i = 1, MAX_RECORDS do
-			local row = Kit.frame({ Name = "Row" .. i, Color = P.INNER, Radius = 6, Size = UDim2.fromOffset(200, 34), Parent = records })
-			local gap = txt(row, "Gap", "", Kit.Fonts.NumberMedium, 14, C.SubText, UDim2.new(1, -12, 0, 0), UDim2.new(0, 66, 1, 0), Enum.TextXAlignment.Right)
+			local row = well(records, "Row" .. i, 8)
+			local gap = txt(row, "Gap", "", Kit.Fonts.Number, 16, C.SubText, UDim2.new(1, -12, 0, 0), UDim2.new(0, 66, 1, 0), Enum.TextXAlignment.Right)
 			gap.AnchorPoint = Vector2.new(1, 0)
-			local time = txt(row, "Time", "", Kit.Fonts.NumberMedium, 17, C.Text, UDim2.new(1, -86, 0, 0), UDim2.new(0, 84, 1, 0), Enum.TextXAlignment.Right)
+			local time = txt(row, "Time", "", Kit.Fonts.Number, 18, C.Text, UDim2.new(1, -86, 0, 0), UDim2.new(0, 84, 1, 0), Enum.TextXAlignment.Right)
 			time.AnchorPoint = Vector2.new(1, 0)
 			recordRows[i] = {
 				root = row,
-				pos = txt(row, "Pos", tostring(i), Kit.Fonts.Number, 17, C.SubText, UDim2.fromOffset(10, 0), UDim2.new(0, 26, 1, 0)),
-				car = txt(row, "Car", "", Kit.Fonts.SemiBold, 16, C.Text, UDim2.fromOffset(40, 0), UDim2.new(1, -214, 1, 0)),
+				pos = txt(row, "Pos", tostring(i), Kit.Fonts.Number, 18, C.SubText, UDim2.fromOffset(10, 0), UDim2.new(0, 26, 1, 0)),
+				car = txt(row, "Car", "", Kit.Fonts.Body, 16, C.Text, UDim2.fromOffset(40, 0), UDim2.new(1, -214, 1, 0)),
 				time = time,
 				gap = gap,
 			}
-			shrinkToFit(recordRows[i].car, 16, 12)
 			row.Visible = false
 		end
-		local recordsEmpty = txt(records, "Empty", "", Kit.Fonts.SemiBold, 15, C.SubText, UDim2.fromOffset(20, 52), UDim2.new(1, -40, 0, 44))
-		recordsEmpty.TextWrapped = true
-		recordsEmpty.TextYAlignment = Enum.TextYAlignment.Top
-		shrinkToFit(recordsEmpty, 15, 12)
+		local recordsEmpty = para(records, "Empty", 16, C.SubText, UDim2.fromOffset(18, 52), UDim2.new(1, -36, 0, 44))
 
 		return {
 			page = page,
@@ -2220,6 +2563,7 @@ do
 			vaultAmount = vaultAmount,
 			vaultHint = vaultHint,
 			vaultButton = vaultButton,
+			vaultRobux = vaultRobux,
 			ai = ai,
 			aiCount = aiCount,
 			aiRows = aiRows,
@@ -2230,6 +2574,7 @@ do
 			raceTileFrames = raceTileFrames,
 			raceBest = raceBest,
 			raceBoost = raceBoost,
+			raceRobux = raceRobux,
 			records = records,
 			recordsTrack = recordsTrack,
 			recordRows = recordRows,
@@ -2242,23 +2587,24 @@ do
 		local colW = if two then math.floor((w - GAP) / 2) else w
 		local x2 = if two then colW + GAP else 0
 		-- Grand Prix tiles: one row of four, or 2 x 2 when four would squeeze the captions
-		local quad = math.floor((colW - 40 - 3 * 8) / 4) >= 96
-		local tileW = if quad then math.floor((colW - 40 - 3 * 8) / 4) else math.floor((colW - 40 - 8) / 2)
+		local quad = math.floor((colW - 36 - 3 * 8) / 4) >= 96
+		local tileW = if quad then math.floor((colW - 36 - 3 * 8) / 4) else math.floor((colW - 36 - 8) / 2)
 		local tileH = if quad then 64 else 56
 		for i, tile in team.raceTileFrames do
 			local col = if quad then i - 1 else (i - 1) % 2
 			local line = if quad then 0 else (i - 1) // 2
-			tile.Position = UDim2.fromOffset(20 + col * (tileW + 8), 48 + line * (tileH + 8))
+			tile.Position = UDim2.fromOffset(18 + col * (tileW + 8), 48 + line * (tileH + 8))
 			tile.Size = UDim2.fromOffset(tileW, tileH)
-			team.raceTiles[i].Position = UDim2.fromOffset(12, if quad then 24 else 20)
-			team.raceTiles[i].Size = UDim2.new(1, -24, 0, if quad then 34 else 32)
+			team.raceTiles[i].Position = UDim2.fromOffset(12, if quad then 24 else 22)
+			team.raceTiles[i].Size = UDim2.new(1, -24, 0, if quad then 34 else 30)
 		end
 		local tilesBottom = if quad then 48 + 64 else 48 + 2 * 56 + 8
-		team.raceBest.Position = UDim2.fromOffset(20, tilesBottom + 14)
-		team.raceBoost.Position = UDim2.fromOffset(20, tilesBottom + 42)
-		local doorH, vaultH = 168, 168
-		local raceH = tilesBottom + 42 + 40 + 20
-		local aiH = 214
+		team.raceBest.Position = UDim2.fromOffset(18, tilesBottom + 14)
+		team.raceBoost.Position = UDim2.fromOffset(18, tilesBottom + 44)
+		team.raceRobux.Position = UDim2.new(1, -18, 0, tilesBottom + 44)
+		local doorH, vaultH = 180, 180
+		local raceH = tilesBottom + 44 + 60 + 16
+		local aiH = 222
 		if two then
 			-- side by side cards share a height so the next row lines up
 			aiH = math.max(aiH, raceH)
@@ -2273,22 +2619,22 @@ do
 		team.ai.Size = UDim2.fromOffset(colW, aiH)
 		team.race.Position = UDim2.fromOffset(x2, if two then row2 else row2 + aiH + GAP)
 		team.race.Size = UDim2.fromOffset(colW, raceH)
-		segLayout(team.doorSeg, colW - 40)
+		segLayout(team.doorSeg, colW - 36)
 		local row3 = if two then row2 + aiH + GAP else row2 + aiH + raceH + 2 * GAP
 		local recordCols = if two then 2 else 1
 		local perCol = math.ceil(MAX_RECORDS / recordCols)
-		local rowW = math.floor((w - 40 - (recordCols - 1) * GAP) / recordCols)
+		local rowW = math.floor((w - 36 - (recordCols - 1) * GAP) / recordCols)
 		for i, r in team.recordRows do
 			local col = (i - 1) // perCol
 			local line = (i - 1) % perCol
-			r.root.Position = UDim2.fromOffset(20 + col * (rowW + GAP), 50 + line * 40)
-			r.root.Size = UDim2.fromOffset(rowW, 34)
+			r.root.Position = UDim2.fromOffset(18 + col * (rowW + GAP), 50 + line * ROW_STEP)
+			r.root.Size = UDim2.fromOffset(rowW, ROW_H)
 		end
-		local recordsH = 50 + perCol * 40 + 12
+		local recordsH = 50 + perCol * ROW_STEP + 10
 		team.records.Position = UDim2.fromOffset(0, row3)
 		team.records.Size = UDim2.fromOffset(w, recordsH)
-		-- the track caption sits right of the "LAP RECORDS" title (~150 px) and never reaches it
-		team.recordsTrack.Size = UDim2.fromOffset(math.max(100, math.min(300, w - 200)), 16)
+		-- the track name sits right of the "LAP RECORDS" title (~150 px) and never reaches it
+		team.recordsTrack.Size = UDim2.fromOffset(math.max(100, math.min(300, w - 200)), L.HEAD_H)
 		recordsNarrow = w < 520
 		paintRecordsTrack()
 		team.scroller.CanvasSize = UDim2.fromOffset(0, row3 + recordsH + 64)
@@ -2310,17 +2656,19 @@ do
 
 		-- vault
 		local vault = num(State.data.vault)
-		local auto = tbl(State.data.passes).AutoCollect == true
+		local auto = ownsPass("AutoCollect")
 		team.vaultAmount.Text = Format.cash(vault)
 		local aiCount = math.floor(num(derivedNow().aiDrivers))
+		team.vaultRobux.Visible = not auto
 		if auto then
-			team.vaultHint.Text = "Auto-Collect is on. AI winnings go straight to your wallet, even while you race."
+			team.vaultHint.Text = "Auto-Collect is on. Winnings go straight to your wallet."
+			team.vaultHint.Size = U.HINT_WIDE
 			setButton(team.vaultButton, false, "AUTO", P.BUY_COLOR)
 		else
-			team.vaultHint.Text = if aiCount > 0
-				then "AI driver winnings collect here. Stand on the vault pad by your HQ to collect."
-				else "Hire an AI driver and their winnings collect here."
+			team.vaultHint.Text = if aiCount > 0 then "AI winnings land here. Collect on the pad by your HQ." else "Hire an AI driver and their winnings land here."
+			team.vaultHint.Size = U.HINT_NARROW
 			setButton(team.vaultButton, vault > 0, "COLLECT", P.BUY_COLOR)
+			setRobux(team.vaultRobux, robuxPrice("AutoCollect"), "AUTO")
 		end
 
 		-- AI drivers (plot attributes, falling back to derived state)
@@ -2331,8 +2679,8 @@ do
 		team.aiCount.Text = ("%d / 2"):format(math.clamp(drivers, 0, 2))
 		for i, row in team.aiRows do
 			local hired = i <= drivers
-			row.root.BackgroundTransparency = if hired then 0 else 0.5
-			row.label.TextColor3 = if hired then C.SubText else C.Disabled
+			row.root.BackgroundColor3 = if hired then P.INNER else C.Carbon
+			row.label.TextColor3 = if hired then C.SubText else P.DIM
 			if hired then
 				row.car.Text = if car then vehicleName(car) else "Getting ready"
 				row.car.TextColor3 = C.Text
@@ -2344,11 +2692,11 @@ do
 			end
 		end
 		if aiCount >= 2 then
-			team.aiHint.Text = "Both seats are filled. They race your best car on your track."
+			team.aiHint.Text = "Both seats filled. They race your best car."
 			team.aiHint.Size = U.AI_HINT_WIDE
 			team.aiButton.Visible = false
 		else
-			team.aiHint.Text = if aiCount == 0 then "Hire a reserve driver to earn while you race." else "A second driver doubles your vault income."
+			team.aiHint.Text = if aiCount == 0 then "Hire a driver to earn while you race." else "A second driver doubles your vault income."
 			team.aiHint.Size = U.AI_HINT
 			team.aiButton.Visible = true
 		end
@@ -2361,13 +2709,14 @@ do
 		team.raceTiles[4].Text = Format.commas(num(race.wins))
 		local gpBest = num(race.gpBest)
 		team.raceBest.Text = if gpBest > 0
-			then ("Best GP lap  %s  ·  %s"):format(Format.lapTime(gpBest), vehicleName(str(race.gpBestVehicle)))
-			else "No Grand Prix lap set yet. Enter the next race."
+			then ("Best lap  %s  ·  %s"):format(Format.lapTime(gpBest), vehicleName(str(race.gpBestVehicle)))
+			else "No Grand Prix lap yet."
 		local boosts = math.floor(num(State.data.raceBoosts))
 		team.raceBoost.Text = if boosts == 1
-			then "Race Day bonus ready: your next Grand Prix prize is tripled."
-			elseif boosts > 1 then ("Race Day bonus ready: your next %d Grand Prix prizes are tripled."):format(boosts)
-			else "A Grand Prix runs every 15 minutes. GO TO RACE opens one minute before; pick your car in the lobby by the grid."
+			then "Race Day ready: your next Grand Prix prize is tripled."
+			elseif boosts > 1 then ("Race Day ready: your next %d Grand Prix prizes are tripled."):format(boosts)
+			else "A Grand Prix runs every 15 minutes. Race Day triples the next prize."
+		setRobux(team.raceRobux, robuxPrice("RaceDay"), "x3")
 
 		-- lap records on the plot track
 		local track = Tracks.byTier(trackTier())
@@ -2392,12 +2741,12 @@ do
 				row.car.Text = vehicleName(vid)
 				row.time.Text = Format.lapTime(recTime[vid])
 				row.gap.Text = if i == 1 then "BEST" else Format.delta(recTime[vid] - bestTime)
-				row.gap.TextColor3 = if i == 1 then C.Purple else C.SubText
+				row.gap.TextColor3 = if i == 1 then C.Yellow else C.SubText
 				row.pos.TextColor3 = if i == 1 then C.Gold else C.SubText
 			end
 		end
 		team.recordsEmpty.Visible = #recIds == 0
-		team.recordsEmpty.Text = if track then ("No laps on the %s yet. Run or drive a lap of your track."):format(track.name) else ""
+		team.recordsEmpty.Text = if track then ("No laps on the %s yet. Drive a lap of your track."):format(track.name) else ""
 	end
 end
 
@@ -2424,6 +2773,7 @@ type SeasonUi = {
 	gains: TextLabel,
 	gainsCaption: TextLabel,
 	start: TextButton,
+	feeRobux: TextButton, -- "PAY FEE <glyph> 299" beside the start button when the fee is out of reach
 	caption: TextLabel,
 	dialog: Frame,
 	dialogCard: Frame,
@@ -2444,6 +2794,11 @@ local layoutSeason: (number, number) -> ()
 do
 	local seasonPending = false
 	local reqNarrow = false -- requirement rows on a narrow card use the short labels
+	local dialogRobux = false -- the open dialog confirms with the Season Fee product, not cash
+	local FEE_W = 220
+	local START_H = 64
+	local seasonW = 600 -- content width from the last layout
+	local teamNameW = 300 -- width beside the big season number
 
 	-- names of next season's content, cached per season (refreshSeason runs on every cash tick)
 	local namesFor = -1
@@ -2478,6 +2833,29 @@ do
 		return true, "Everything is ready. Start the new season whenever you like."
 	end
 
+	-- The plot is complete but the cash fee is out of reach: the Season Fee product can pay it.
+	-- (Bought with a complete plot, the server starts the new season straight away, so it always
+	-- goes through the confirm dialog first.)
+	local function feeShortcut(): boolean
+		local rb = rebirthCount()
+		if rb >= L.FINAL_REBIRTH or num(State.data.seasonCredit) > 0 then
+			return false
+		end
+		local fee = num(State.data.seasonFee, Progress.seasonFee(rb))
+		return cashNow() < fee and Progress.isComplete(ownedSet(), rb)
+	end
+
+	local function placeStart(shortcut: boolean)
+		local w = if shortcut then seasonW - FEE_W - GAP else seasonW
+		local size = UDim2.fromOffset(w, START_H)
+		if season.start.Size ~= size then
+			season.start.Size = size
+		end
+		if season.feeRobux.Visible ~= shortcut then
+			season.feeRobux.Visible = shortcut
+		end
+	end
+
 	function refreshSeason()
 		local rb = rebirthCount()
 		local t = myTeam()
@@ -2485,8 +2863,9 @@ do
 		local nextMult = Economy.rebirthMult(rb + 1, Catalog.REBIRTH_MULT_STEP)
 		season.number.Text = tostring(rb + 1)
 		season.teamName.Text = if t then "Team " .. t.name else "Your team"
+		fitTitle(season.teamName, 26, 18, teamNameW)
 		season.now.Text = ("Lap cash %s this season"):format(Format.multiplier(nowMult))
-		season.nextCaption.Text = ("SEASON %d LAP CASH"):format(rb + 2)
+		season.nextCaption.Text = ("Season %d lap cash"):format(rb + 2)
 		season.nextMult.Text = Format.multiplier(nextMult)
 
 		local c = completion
@@ -2510,34 +2889,39 @@ do
 		end
 		r2.box.BackgroundColor3 = if credit > 0 or money >= fee then C.Green else P.INNER
 
-		season.resets.Text = "Cash, every upgrade, cars bought with cash, AI drivers and the Team Vault."
-		season.keeps.Text = "Trophies, lap records, Grand Prix stats, game passes and Robux cars."
+		season.resets.Text = "Cash, upgrades, cars bought with cash, AI drivers and the vault."
+		season.keeps.Text = "Trophies, lap records, race stats, passes and Robux cars."
 		local names = newContentNames(rb)
-		season.gainsCaption.Text = ("NEW IN SEASON %d"):format(rb + 2)
+		season.gainsCaption.Text = ("New in season %d"):format(rb + 2)
 		season.gains.Text = if names ~= ""
 			then ("Lap cash %s for good, plus %s."):format(Format.multiplier(nextMult), names)
 			else ("Lap cash %s for good."):format(Format.multiplier(nextMult))
 
-		local ready, caption = seasonStatus()
+		local ready, status = seasonStatus()
 		local final = rb >= L.FINAL_REBIRTH
-		setButton(season.start, ready and not seasonPending, if final then "FINAL SEASON" else "NEW SEASON", C.Gold, P.GOLD_INK)
-		season.caption.Text = caption
+		setButton(season.start, ready and not seasonPending, if final then "FINAL SEASON" else "NEW SEASON", C.Gold)
+		local shortcut = feeShortcut()
+		placeStart(shortcut)
+		if shortcut then
+			setRobux(season.feeRobux, robuxPrice("SeasonFee"), "PAY FEE")
+		end
+		season.caption.Text = if shortcut then status .. ", or pay it with Robux" else status
 		season.caption.TextColor3 = if ready then C.Gold else C.SubText
 	end
 
-	local function dialogBodyText(): string
+	local function dialogBodyText(robux: boolean): string
 		local rb = rebirthCount()
 		local fee = num(State.data.seasonFee, Progress.seasonFee(rb))
 		local credit = num(State.data.seasonCredit)
 		local money = cashNow()
 		local nextMult = Format.multiplier(Economy.rebirthMult(rb + 1, Catalog.REBIRTH_MULT_STEP))
-		local leftover = if credit > 0 then money else math.max(0, money - fee)
+		local leftover = if credit > 0 or robux then money else math.max(0, money - fee)
 		local lines = {
-			'<font color="#FF6868"><b>Resets:</b></font> your cash, every upgrade, cars bought with cash, AI drivers and the Team Vault. Your plot goes back to the dirt loop.',
-			'<font color="#5CEB78"><b>You keep:</b></font> trophies, lap records, Grand Prix stats, game passes and Robux cars.',
+			'<font color="#FF6868"><b>Resets:</b></font> cash, upgrades, cars bought with cash, AI drivers and the vault. Your plot goes back to the dirt loop.',
+			'<font color="#5CEB78"><b>You keep:</b></font> trophies, lap records, race stats, passes and Robux cars.',
 			('<font color="#FFC42E"><b>You gain:</b></font> lap cash %s for good.'):format(nextMult),
-			if credit > 0
-				then "Your prepaid season fee covers the cost."
+			if robux then "The season fee is paid with Robux."
+				elseif credit > 0 then "Your prepaid season fee covers the cost."
 				else ("The %s fee comes out of your cash."):format(escapeRich(Format.cash(fee))),
 		}
 		if leftover >= 1 then
@@ -2560,17 +2944,30 @@ do
 		end)
 	end
 
-	local function openDialog()
-		local ready, caption = seasonStatus()
-		if not ready then
-			flash(caption, "Info")
-			return
+	local function openDialog(robux: boolean)
+		if robux then
+			if not feeShortcut() then
+				local _, status = seasonStatus()
+				flash(status, "Info")
+				return
+			end
+		else
+			local ready, status = seasonStatus()
+			if not ready then
+				flash(status, "Info")
+				return
+			end
 		end
 		dialogOpen = true
+		dialogRobux = robux
 		local rb = rebirthCount()
 		season.dialogTitle.Text = ("START SEASON %d?"):format(rb + 2)
-		season.dialogBody.Text = dialogBodyText()
-		setButton(season.confirm, true, ("START SEASON %d"):format(rb + 2), C.Gold, P.GOLD_INK)
+		season.dialogBody.Text = dialogBodyText(robux)
+		if robux then
+			setRobux(season.confirm, robuxPrice("SeasonFee"), "START")
+		else
+			setButton(season.confirm, true, ("START SEASON %d"):format(rb + 2), C.Gold)
+		end
 		season.dialog.Visible = true
 		season.dialog.BackgroundTransparency = 1
 		season.dialogCard.Position = UDim2.new(0.5, 0, 0.5, 24)
@@ -2582,8 +2979,14 @@ do
 		if seasonPending then
 			return
 		end
+		if dialogRobux then
+			-- the server starts the season itself once the purchase goes through
+			closeDialog()
+			promptRobux("SeasonFee")
+			return
+		end
 		seasonPending = true
-		setButton(season.confirm, false, "...", C.Gold, P.GOLD_INK)
+		setButton(season.confirm, false, "...", C.Gold)
 		local upcoming = rebirthCount() + 2
 		request("NewSeason", function(ok: boolean, msg: string?)
 			seasonPending = false
@@ -2607,85 +3010,80 @@ do
 		page.Parent = content
 		local sc = newScroller(page, "Scroll")
 
-		local hero = card(sc, "Hero", C.Gold)
-		smallCaps(hero, "Caption", "SEASON", UDim2.fromOffset(24, 16), UDim2.fromOffset(120, 16))
-		local number = txt(hero, "Number", "1", Kit.Fonts.Number, 96, C.Text, UDim2.fromOffset(20, 26), UDim2.fromOffset(130, 104))
-		local teamName = txt(hero, "Team", "", Kit.Fonts.BlackItalic, 26, C.Text, UDim2.fromOffset(150, 52), UDim2.new(1, -460, 0, 32))
-		local now = txt(hero, "Now", "", Kit.Fonts.SemiBold, 16, C.SubText, UDim2.fromOffset(150, 86), UDim2.new(1, -460, 0, 22))
-		-- long team names shrink to fit beside the season number instead of being cut off
-		shrinkToFit(teamName, 26, 16)
-		shrinkToFit(now, 16, 12)
+		local hero = card(sc, "Hero", C.Gold, "SEASON")
+		local number = txt(hero, "Number", "1", Kit.Fonts.Number, 80, C.Text, UDim2.fromOffset(18, 44), UDim2.fromOffset(124, 96))
+		local teamName = txt(hero, "Team", "", Kit.Fonts.Title, 26, C.Text, UDim2.fromOffset(150, 58), UDim2.new(1, -460, 0, 32))
+		local now = txt(hero, "Now", "", Kit.Fonts.Body, 16, C.SubText, UDim2.fromOffset(150, 94), UDim2.new(1, -460, 0, 22))
 		local nextBlock = Instance.new("Frame")
 		nextBlock.Name = "Next"
 		nextBlock.BackgroundTransparency = 1
 		nextBlock.AnchorPoint = Vector2.new(1, 0)
-		nextBlock.Position = UDim2.new(1, -24, 0, 14)
-		nextBlock.Size = UDim2.fromOffset(280, 116) -- caption, multiplier and note end at 114
+		nextBlock.Position = UDim2.new(1, -18, 0, 44)
+		nextBlock.Size = UDim2.fromOffset(280, 110) -- caption, multiplier and note end at 108
 		nextBlock.Parent = hero
-		local nextCaption = smallCaps(nextBlock, "Caption", "", UDim2.fromOffset(0, 2), UDim2.new(1, 0, 0, 16), C.Gold, Enum.TextXAlignment.Right)
-		local nextMult = txt(nextBlock, "Mult", "", Kit.Fonts.Number, 64, C.Gold, UDim2.fromOffset(0, 18), UDim2.new(1, 0, 0, 74), Enum.TextXAlignment.Right)
-		txt(nextBlock, "Note", "permanent, on every lap", Kit.Fonts.SemiBold, 14, C.SubText, UDim2.fromOffset(0, 94), UDim2.new(1, 0, 0, 20), Enum.TextXAlignment.Right)
+		local nextCaption = caption(nextBlock, "Caption", "", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 20), C.Gold, Enum.TextXAlignment.Right)
+		local nextMult = txt(nextBlock, "Mult", "", Kit.Fonts.Number, 56, C.Gold, UDim2.fromOffset(0, 20), UDim2.new(1, 0, 0, 64), Enum.TextXAlignment.Right)
+		caption(nextBlock, "Note", "Forever, on every lap", UDim2.fromOffset(0, 86), UDim2.new(1, 0, 0, 20), nil, Enum.TextXAlignment.Right)
 
-		local req = card(sc, "Requirements")
-		cardTitle(req, "REQUIREMENTS")
+		local req = card(sc, "Requirements", nil, "TO START")
 		local reqRows: { ReqRow } = {}
 		for i, text in { "Complete every upgrade", "Pay the season fee" } do
 			local y = 52 + (i - 1) * 70
-			local box = Kit.frame({ Name = "Check" .. i, Color = P.INNER, Radius = 6, Position = UDim2.fromOffset(20, y + 2), Size = UDim2.fromOffset(22, 22), Parent = req })
-			Kit.stroke(box, C.Line, 1.5, 0)
-			local label = txt(req, "Label" .. i, text, Kit.Fonts.SemiBold, 17, C.Text, UDim2.fromOffset(54, y), UDim2.new(1, -230, 0, 26))
-			local value = txt(req, "Value" .. i, "", Kit.Fonts.NumberMedium, 18, C.Text, UDim2.new(1, -20, 0, y), UDim2.fromOffset(170, 26), Enum.TextXAlignment.Right)
+			local box = Kit.frame({ Name = "Check" .. i, Color = P.INNER, Radius = 6, Position = UDim2.fromOffset(18, y + 1), Size = UDim2.fromOffset(24, 24), Parent = req })
+			Kit.stroke(box, C.Outline, 2, 0)
+			local label = txt(req, "Label" .. i, text, Kit.Fonts.BodyHeavy, 17, C.Text, UDim2.fromOffset(54, y), UDim2.new(1, -230, 0, 26))
+			local value = txt(req, "Value" .. i, "", Kit.Fonts.Number, 18, C.Text, UDim2.new(1, -18, 0, y), UDim2.fromOffset(170, 26), Enum.TextXAlignment.Right)
 			value.AnchorPoint = Vector2.new(1, 0)
-			shrinkToFit(label, 17, 13)
-			shrinkToFit(value, 18, 14)
-			local _, fill = meter(req, "Bar" .. i, UDim2.fromOffset(54, y + 34), UDim2.new(1, -74, 0, 6), if i == 1 then teamColor() else C.Cash)
+			local _, fill = meter(req, "Bar" .. i, UDim2.fromOffset(54, y + 34), UDim2.new(1, -72, 0, 10), if i == 1 then teamColor() else C.Cash)
 			reqRows[i] = { box = box, label = label, value = value, fill = fill }
 		end
 
-		local changes = card(sc, "Changes")
-		cardTitle(changes, "WHAT HAPPENS")
-		local function block(i: number, caption: string, color: Color3): (TextLabel, TextLabel)
-			local y = 48 + (i - 1) * 64
-			local cap = smallCaps(changes, "Caption" .. i, caption, UDim2.fromOffset(20, y), UDim2.new(1, -40, 0, 16), color)
-			local body = txt(changes, "Body" .. i, "", Kit.Fonts.SemiBold, 15, P.BODY_TEXT, UDim2.fromOffset(20, y + 18), UDim2.new(1, -40, 0, 40))
-			body.TextWrapped = true
-			body.TextYAlignment = Enum.TextYAlignment.Top
-			shrinkToFit(body, 15, 12) -- the new-content list runs to three lines on phones
+		local changes = card(sc, "Changes", nil, "WHAT HAPPENS")
+		local function block(i: number, text: string, color: Color3): (TextLabel, TextLabel)
+			local y = 46 + (i - 1) * 68
+			local cap = txt(changes, "Caption" .. i, text, Kit.Fonts.Title, 18, color, UDim2.fromOffset(18, y), UDim2.new(1, -36, 0, 22))
+			local body = para(changes, "Body" .. i, 15, P.BODY_TEXT, UDim2.fromOffset(18, y + 24), UDim2.new(1, -36, 0, 40))
 			return cap, body
 		end
-		local _, resets = block(1, "RESETS", P.RESET_RED)
-		local _, keeps = block(2, "YOU KEEP", C.Green)
-		local gainsCaption, gains = block(3, "NEW NEXT SEASON", C.Gold)
+		local _, resets = block(1, "Resets", P.RESET_RED)
+		local _, keeps = block(2, "You keep", C.Green)
+		local gainsCaption, gains = block(3, "New next season", C.Gold)
 
-		local start = button(sc, "Start", "NEW SEASON", C.Gold, openDialog, P.GOLD_INK)
-		start.TextSize = 22
-		local caption = txt(sc, "Caption", "", Kit.Fonts.SemiBold, 15, C.SubText, UDim2.new(), UDim2.new(1, 0, 0, 22), Enum.TextXAlignment.Center)
-		shrinkToFit(caption, 15, 11)
+		local start = button(sc, "Start", "NEW SEASON", C.Gold, function()
+			openDialog(false)
+		end)
+		start.TextSize = 24
+		local feeRobux = robuxButton(sc, "FeeRobux", function()
+			openDialog(true)
+		end)
+		feeRobux.TextSize = 22
+		feeRobux.Size = UDim2.fromOffset(FEE_W, START_H)
+		feeRobux.Visible = false
+		local seasonCaption = txt(sc, "Caption", "", Kit.Fonts.Body, 16, C.SubText, UDim2.new(), UDim2.new(1, 0, 0, 22), Enum.TextXAlignment.Center)
 
 		-- confirm dialog (covers the whole panel and swallows input)
 		local dialog = Kit.frame({ Name = "Dialog", Color = Color3.new(0, 0, 0), Transparency = 1, Radius = 16, ZIndex = 20, Parent = panel })
 		dialog.Active = true
 		dialog.Visible = false
-		local dialogCard = card(dialog, "Card", C.Gold)
+		local dialogCard, _, dialogTitle = card(dialog, "Card", C.Gold, "")
+		if not dialogTitle then
+			error("the season dialog has a header strip")
+		end
+		dialogTitle.TextSize = 22
 		dialogCard.AnchorPoint = Vector2.new(0.5, 0.5)
 		dialogCard.Position = UDim2.fromScale(0.5, 0.5)
 		dialogCard.ZIndex = 21
 		dialogCard.Active = true
-		local dialogTitle = txt(dialogCard, "Title", "", Kit.Fonts.BlackItalic, 28, C.Gold, UDim2.fromOffset(24, 18), UDim2.new(1, -48, 0, 34))
-		local dialogBody = txt(dialogCard, "Body", "", Kit.Fonts.SemiBold, 16, P.BODY_TEXT, UDim2.fromOffset(24, 62), UDim2.new(1, -48, 1, -62 - TOUCH - 32))
+		local dialogBody = para(dialogCard, "Body", 16, P.BODY_TEXT, UDim2.fromOffset(24, L.HEAD_H + 16), UDim2.new(1, -48, 1, -(L.HEAD_H + 16) - TOUCH - 32))
 		dialogBody.RichText = true
-		dialogBody.TextWrapped = true
-		dialogBody.TextYAlignment = Enum.TextYAlignment.Top
 		dialogBody.LineHeight = 1.15
-		shrinkToFit(dialogBody, 16, 12) -- the shortest phones give the dialog ~120 px of body
 		local cancel = button(dialogCard, "Cancel", "NOT YET", P.GHOST, closeDialog)
 		cancel.AnchorPoint = Vector2.new(0, 1)
 		cancel.Position = UDim2.new(0, 24, 1, -20)
-		cancel.Size = UDim2.new(0.42, -30, 0, TOUCH)
-		local confirm = button(dialogCard, "Confirm", "START", C.Gold, confirmSeason, P.GOLD_INK)
+		local confirm = button(dialogCard, "Confirm", "START", C.Gold, confirmSeason)
+		confirm.RichText = true -- the Robux confirm shows the glyph price
 		confirm.AnchorPoint = Vector2.new(1, 1)
 		confirm.Position = UDim2.new(1, -24, 1, -20)
-		confirm.Size = UDim2.new(0.58, -30, 0, TOUCH)
 
 		return {
 			page = page,
@@ -2705,7 +3103,8 @@ do
 			gains = gains,
 			gainsCaption = gainsCaption,
 			start = start,
-			caption = caption,
+			feeRobux = feeRobux,
+			caption = seasonCaption,
 			dialog = dialog,
 			dialogCard = dialogCard,
 			dialogTitle = dialogTitle,
@@ -2716,22 +3115,25 @@ do
 	end
 
 	function layoutSeason(w: number, _h: number)
+		seasonW = w
 		local compactHero = w < 620
-		local heroH = if compactHero then 252 else 150
+		local heroH = if compactHero then 258 else 162
 		season.hero.Size = UDim2.fromOffset(w, heroH)
-		local textW = if compactHero then -170 else -460
+		local textW = if compactHero then -168 else -460
+		teamNameW = math.max(80, w + textW)
 		season.teamName.Size = UDim2.new(1, textW, 0, 32)
 		season.now.Size = UDim2.new(1, textW, 0, 22)
-		season.nextBlock.Position = if compactHero then UDim2.new(1, -24, 0, 126) else UDim2.new(1, -24, 0, 10)
+		fitTitle(season.teamName, 26, 18, teamNameW)
+		season.nextBlock.Position = if compactHero then UDim2.new(1, -18, 0, 140) else UDim2.new(1, -18, 0, 44)
 		local two = w >= 700
 		local colW = if two then math.floor((w - GAP) / 2) else w
-		local reqH, changesH = 196, 244
+		local reqH, changesH = 196, 256
 		-- requirement rows: label on the left, progress value on the right, never overlapping
 		local narrow = colW < 480
 		local valueW = if narrow then 130 else 170
 		for _, r in season.reqRows do
 			r.value.Size = UDim2.fromOffset(valueW, 26)
-			r.label.Size = UDim2.new(1, -(54 + 20 + valueW + 8), 0, 26)
+			r.label.Size = UDim2.new(1, -(54 + 18 + valueW + 8), 0, 26)
 		end
 		if narrow ~= reqNarrow then
 			reqNarrow = narrow
@@ -2744,13 +3146,22 @@ do
 		season.changes.Size = UDim2.fromOffset(colW, changesH)
 		y += if two then changesH + GAP else reqH + changesH + 2 * GAP
 		season.start.Position = UDim2.fromOffset(0, y)
-		season.start.Size = UDim2.fromOffset(w, 64)
-		season.caption.Position = UDim2.fromOffset(0, y + 72)
+		season.feeRobux.Position = UDim2.fromOffset(w - FEE_W, y)
+		placeStart(season.feeRobux.Visible)
+		season.caption.Position = UDim2.fromOffset(0, y + START_H + 10)
 		season.caption.Size = UDim2.fromOffset(w, 22)
-		season.scroller.CanvasSize = UDim2.fromOffset(0, y + 72 + 22 + 64)
+		season.scroller.CanvasSize = UDim2.fromOffset(0, y + START_H + 10 + 22 + 64)
+		-- even sizes keep the centred dialog on whole pixels
 		local dw = math.min(600, panelW - 32)
 		local dh = math.min(380, panelH - 32)
+		dw -= dw % 2
+		dh -= dh % 2
 		season.dialogCard.Size = UDim2.fromOffset(dw, dh)
+		season.dialogBody.TextSize = if dh >= 340 then 16 else 15
+		local inner = dw - 48 - 12
+		local cancelW = math.floor(inner * 0.42)
+		season.cancel.Size = UDim2.fromOffset(cancelW, TOUCH)
+		season.confirm.Size = UDim2.fromOffset(inner - cancelW, TOUCH)
 	end
 end
 
@@ -2764,209 +3175,165 @@ local recolorTeam: () -> ()
 local refreshHeader: () -> ()
 local refreshBadges: () -> ()
 do
-	-- Count badge in the tab's top-right corner, above the label's cap height (the label is centred
-	-- in a 56 px tab, so its glyphs start ~21 px down): on narrow phone tabs it never covers text.
-	local function tabBadge(parent: Instance, color: Color3): TextLabel
+	-- Red count badge on a tab's top-right corner (it overhangs the corner, clear of the label).
+	local function tabBadge(parent: Instance): TextLabel
 		local b = Kit.text({
 			Name = "Badge",
 			Text = "",
-			Font = Kit.Fonts.Black,
-			TextSize = 12,
-			Color = C.Carbon,
+			Font = Kit.Fonts.Title,
+			TextSize = 15,
+			Color = C.Text,
 			XAlign = Enum.TextXAlignment.Center,
 			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -3, 0, 2),
-			Size = UDim2.fromOffset(18, 18),
-			ZIndex = 4,
+			Position = UDim2.new(1, 6, 0, -6),
+			Size = UDim2.fromOffset(24, 24),
+			ZIndex = 6,
 			Parent = parent,
 		})
 		b.BackgroundTransparency = 0
-		b.BackgroundColor3 = color
-		Kit.corner(b, 9)
+		b.BackgroundColor3 = C.Red
+		Kit.corner(b, 12)
+		Kit.stroke(b, C.Outline, 2, 0)
 		b.Visible = false
 		return b
 	end
 
-	function placeUnderline(animate: boolean)
-		local i = table.find(TABS, currentTab) or 1
-		local pos = UDim2.fromOffset((i - 1) * tabWidth + 14, TOUCH - 4)
-		local size = UDim2.fromOffset(tabWidth - 28, 4)
-		if animate then
-			Kit.tween(hd.underline, TI.QUICK, { Position = pos, Size = size })
-		else
-			hd.underline.Position = pos
-			hd.underline.Size = size
-		end
+	-- The selected tab is a yellow button, the others dark blue (the Kit keeps the ink in step).
+	function placeUnderline(_animate: boolean)
 		for _, name in TABS do
-			hd.tabButtons[name].TextColor3 = if name == currentTab then C.Text else C.SubText
+			local b = hd.tabButtons[name]
+			local fill = if name == currentTab then C.Yellow else C.PanelDark
+			if b.BackgroundColor3 ~= fill then
+				b.BackgroundColor3 = fill
+				b:SetAttribute("BaseColor", fill)
+			end
 		end
 	end
 
 	function buildHeader(panel: Frame, onTab: (string) -> ()): HeaderUi
-		local root = Instance.new("Frame")
-		root.Name = "Header"
-		root.BackgroundTransparency = 1
-		root.Size = UDim2.new(1, 0, 0, L.HEADER_H)
-		root.ZIndex = 2
-		root.Parent = panel
-
-		-- slanted team-colour speed stripes behind the badge (a stepped UIGradient, no rotation)
-		local stripes = Kit.frame({ Name = "Stripes", Color = teamColor(), Radius = 12, Position = UDim2.fromOffset(6, 6), Size = UDim2.fromOffset(250, L.HEADER_H - 12), Parent = root })
-		local g = Instance.new("UIGradient")
-		g.Rotation = 18
-		g.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.8),
-			NumberSequenceKeypoint.new(0.16, 0.8),
-			NumberSequenceKeypoint.new(0.161, 1),
-			NumberSequenceKeypoint.new(0.22, 1),
-			NumberSequenceKeypoint.new(0.221, 0.86),
-			NumberSequenceKeypoint.new(0.3, 0.86),
-			NumberSequenceKeypoint.new(0.301, 1),
-			NumberSequenceKeypoint.new(0.35, 1),
-			NumberSequenceKeypoint.new(0.351, 0.92),
-			NumberSequenceKeypoint.new(0.41, 0.92),
-			NumberSequenceKeypoint.new(0.411, 1),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		g.Parent = stripes
-
-		local badge = Kit.frame({ Name = "Badge", Color = Kit.accent, Radius = 10, Position = UDim2.fromOffset(PAD, (L.HEADER_H - L.BADGE) / 2), Size = UDim2.fromOffset(L.BADGE, L.BADGE), ZIndex = 2, Parent = root })
-		Kit.stroke(badge, Color3.new(1, 1, 1), 1.5, 0.6)
-		local code = txt(badge, "Code", "HQ", Kit.Fonts.Black, 18, C.Text, UDim2.new(), UDim2.fromScale(1, 1), Enum.TextXAlignment.Center)
-		code.ZIndex = 3
-		local tx = PAD + L.BADGE + 12
-		local title = txt(root, "Title", "TEAM HQ", Kit.Fonts.BlackItalic, 26, C.Text, UDim2.fromOffset(tx, 12), UDim2.fromOffset(L.TITLE_W, 30))
-		local subtitle = smallCaps(root, "Subtitle", "", UDim2.fromOffset(tx, 42), UDim2.fromOffset(L.TITLE_W, 18))
+		-- the team-colour strip across the top of the window, a dark rule under it
+		local root = Kit.frame({ Name = "Header", Color = teamColor(), Radius = 16, Size = UDim2.new(1, 0, 0, L.HEADER_H), ZIndex = 2, Parent = panel })
+		local square = Kit.frame({ Name = "Square", Color = teamColor(), Radius = 0, Position = UDim2.new(0, 0, 1, -16), Size = UDim2.new(1, 0, 0, 16), ZIndex = 2, Parent = root })
+		Kit.frame({ Name = "HeaderEdge", Color = C.Outline, Radius = 0, Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 3), ZIndex = 2, Parent = root })
+		local title = txt(root, "Title", "HQ", Kit.Fonts.Title, 32, C.Text, UDim2.fromOffset(PAD, 0), UDim2.fromOffset(L.TITLE_W, L.HEADER_H))
+		title.ZIndex = 3
 
 		local tabs = Instance.new("Frame")
 		tabs.Name = "Tabs"
 		tabs.BackgroundTransparency = 1
 		tabs.Size = UDim2.fromOffset(4 * L.TAB_MIN, TOUCH)
+		tabs.ZIndex = 3
 		tabs.Parent = root
 		local tabButtons: { [string]: TextButton } = {}
 		local tabBadges: { [string]: TextLabel } = {}
 		for i, name in TABS do
-			local b = Instance.new("TextButton")
-			b.Name = name
-			b.AutoButtonColor = false
-			b.BackgroundTransparency = 1
-			b.Text = TAB_LABEL[name]
-			b.FontFace = Kit.Fonts.Black
-			b.TextSize = 17
-			b.TextColor3 = C.SubText
-			b.LayoutOrder = i
-			b.ZIndex = 3
-			b.Parent = tabs
-			b.MouseEnter:Connect(function()
-				if name ~= currentTab then
-					b.TextColor3 = P.BODY_TEXT
+			tabButtons[name] = Kit.button({
+				Name = name,
+				Text = TAB_LABEL[name],
+				Color = C.PanelDark,
+				Font = Kit.Fonts.Button,
+				TextSize = 20,
+				Size = UDim2.fromOffset(L.TAB_MIN - L.TAB_GAP, TOUCH),
+				Radius = 12,
+				LayoutOrder = i,
+				ZIndex = 3,
+				OnClick = function()
+					onTab(name)
+				end,
+				Parent = tabs,
+			})
+		end
+		tabBadges.Upgrades = tabBadge(tabButtons.Upgrades)
+		tabBadges.Season = tabBadge(tabButtons.Season)
+
+		-- cash pill with the green Robux "+" (the shop's cash packs)
+		local cashBlock = Kit.frame({ Name = "Cash", Color = C.Carbon, Radius = 12, AnchorPoint = Vector2.new(1, 0), Size = UDim2.fromOffset(L.CASH_W, 52), ZIndex = 3, Parent = root })
+		Kit.stroke(cashBlock).Name = "Edge"
+		local textW = -(12 + L.PLUS_W + 14)
+		local cash = txt(cashBlock, "Value", "$0", Kit.Fonts.Number, 26, C.Cash, UDim2.fromOffset(12, 3), UDim2.new(1, textW, 0, 28), Enum.TextXAlignment.Right)
+		cash.ZIndex = 4
+		local income = txt(cashBlock, "Income", "", Kit.Fonts.Body, 15, C.SubText, UDim2.fromOffset(12, 30), UDim2.new(1, textW, 0, 18), Enum.TextXAlignment.Right)
+		income.ZIndex = 4
+		local plus = Kit.button({
+			Name = "Plus",
+			Text = "+",
+			Color = C.Robux,
+			Font = Kit.Fonts.Title,
+			TextSize = 28,
+			Size = UDim2.fromOffset(L.PLUS_W, 40),
+			Position = UDim2.new(1, -6, 0, 6),
+			AnchorPoint = Vector2.new(1, 0),
+			Radius = 10,
+			ZIndex = 4,
+			OnClick = function()
+				if not openShop("Products") then
+					flash("The shop isn't ready yet. Try again in a moment.", "Info")
 				end
-			end)
-			b.MouseLeave:Connect(function()
-				b.TextColor3 = if name == currentTab then C.Text else C.SubText
-			end)
-			b.Activated:Connect(function()
-				Kit.playClick()
-				onTab(name)
-			end)
-			tabButtons[name] = b
-		end
-		tabBadges.Upgrades = tabBadge(tabButtons.Upgrades, C.Cash)
-		tabBadges.Season = tabBadge(tabButtons.Season, C.Gold)
-		local underline = Kit.frame({ Name = "Underline", Color = teamColor(), Radius = 2, Size = UDim2.fromOffset(80, 4), ZIndex = 4, Parent = tabs })
+			end,
+			Parent = cashBlock,
+		})
 
-		local cashBlock = Instance.new("Frame")
-		cashBlock.Name = "Cash"
-		cashBlock.BackgroundTransparency = 1
-		cashBlock.AnchorPoint = Vector2.new(1, 0)
-		cashBlock.Size = UDim2.fromOffset(L.CASH_W, L.HEADER_H)
-		cashBlock.Parent = root
-		local cash = txt(cashBlock, "Value", "$0", Kit.Fonts.Number, 28, C.Cash, UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 32), Enum.TextXAlignment.Right)
-		local income = txt(cashBlock, "Income", "", Kit.Fonts.NumberMedium, 14, C.SubText, UDim2.fromOffset(0, 42), UDim2.new(1, 0, 0, 18), Enum.TextXAlignment.Right)
-
-		local close = Instance.new("TextButton")
-		close.Name = "Close"
-		close.AutoButtonColor = false
-		close.Text = ""
-		close.BackgroundColor3 = P.GHOST
-		close.AnchorPoint = Vector2.new(1, 0)
-		close.Size = UDim2.fromOffset(TOUCH, TOUCH)
-		close.Position = UDim2.new(1, -PAD, 0, (L.HEADER_H - TOUCH) / 2)
-		close.ZIndex = 3
-		close.Parent = root
-		Kit.corner(close, 10)
-		Kit.stroke(close, Color3.new(1, 1, 1), 1, 0.85)
-		for _, rot in { 45, -45 } do
-			local bar = Kit.frame({ Name = "Cross", Color = C.Text, Radius = 2, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(22, 3), ZIndex = 4, Parent = close })
-			bar.Rotation = rot
-		end
-		close.MouseEnter:Connect(function()
-			Kit.tween(close, TI.QUICK, { BackgroundColor3 = P.DRIVE_COLOR })
-		end)
-		close.MouseLeave:Connect(function()
-			Kit.tween(close, TI.QUICK, { BackgroundColor3 = P.GHOST })
-		end)
-		close.Activated:Connect(function()
-			Kit.playClick()
-			closeTablet()
-		end)
-
-		local rule = Kit.frame({ Name = "Rule", Color = C.Line, Transparency = 0.4, Radius = 0, Size = UDim2.new(1, -2 * PAD, 0, 1), Position = UDim2.new(0, PAD, 1, -1), Parent = root })
+		local close = Kit.button({
+			Name = "Close",
+			Text = "X",
+			Color = C.Red,
+			Font = Kit.Fonts.Title,
+			TextSize = 28,
+			Size = UDim2.fromOffset(TOUCH, TOUCH),
+			Position = UDim2.new(1, -PAD, 0, (L.HEADER_H - TOUCH) // 2),
+			AnchorPoint = Vector2.new(1, 0),
+			Radius = 12,
+			ZIndex = 3,
+			OnClick = function()
+				closeTablet()
+			end,
+			Parent = root,
+		})
 
 		return {
 			root = root,
-			stripes = stripes,
-			badge = badge,
-			code = code,
+			square = square,
 			title = title,
-			subtitle = subtitle,
 			tabs = tabs,
 			tabButtons = tabButtons,
 			tabBadges = tabBadges,
-			underline = underline,
 			cashBlock = cashBlock,
 			cash = cash,
 			income = income,
+			plus = plus,
 			close = close,
-			rule = rule,
 		}
 	end
 
-	-- Lays out the header for a panel `w` wide; returns the header height.
+	-- Lays out the header for a panel `w` wide; returns the header height (strip, rule and, on
+	-- narrow panels, the tab row under the strip).
 	local function layoutHeader(w: number): number
-		local fixed = PAD + L.BADGE + 12 + 12 + L.CASH_W + 8 + TOUCH + PAD
+		local tabsX = PAD + L.TITLE_W + 12
+		local fixed = tabsX + 12 + L.CASH_W + 8 + TOUCH + PAD
 		local single = w - fixed >= 4 * L.TAB_MIN
-		hd.cashBlock.Position = UDim2.new(1, -(PAD + TOUCH + 8), 0, 0)
-		local tx = PAD + L.BADGE + 12
+		hd.cashBlock.Position = UDim2.new(1, -(PAD + TOUCH + 8), 0, (L.HEADER_H - 52) // 2)
 		local headerH
 		if single then
-			local room = w - fixed
-			local showTitle = room >= 4 * L.TAB_MIN + L.TITLE_W + 12
-			hd.title.Visible = showTitle
-			hd.subtitle.Visible = showTitle
-			if showTitle then
-				room -= L.TITLE_W + 12
-			end
-			tabWidth = math.min(L.TAB_MAX, math.floor(room / 4))
-			hd.tabs.Position = UDim2.fromOffset(tx + (if showTitle then L.TITLE_W + 12 else 0), (L.HEADER_H - TOUCH) / 2)
-			headerH = L.HEADER_H
+			tabWidth = math.min(L.TAB_MAX, math.floor((w - fixed) / 4))
+			hd.tabs.Position = UDim2.fromOffset(tabsX, (L.HEADER_H - TOUCH) // 2)
+			headerH = L.HEADER_H + 3
 		else
-			local showTitle = w >= fixed + L.TITLE_W
-			hd.title.Visible = showTitle
-			hd.subtitle.Visible = showTitle
-			tabWidth = math.floor((w - 2 * PAD) / 4)
-			hd.tabs.Position = UDim2.fromOffset(PAD, L.HEADER_H)
-			headerH = L.HEADER_H + TOUCH + 6
+			tabWidth = math.floor((w - 2 * PAD + L.TAB_GAP) / 4)
+			hd.tabs.Position = UDim2.fromOffset(PAD, L.HEADER_H + 3 + 8)
+			headerH = L.HEADER_H + 3 + 8 + TOUCH
 		end
 		hd.tabs.Size = UDim2.fromOffset(tabWidth * 4, TOUCH)
-		local tabText = if tabWidth >= 100 then 17 elseif tabWidth >= 88 then 15 else 14 -- "UPGRADES" must fit
+		-- one whole text size for every tab: the largest at which the longest label fits
+		local tabText = 20
+		for _, name in TABS do
+			tabText = math.min(tabText, fitSize(TAB_LABEL[name], 20, 14, tabWidth - L.TAB_GAP - 12))
+		end
 		for i, name in TABS do
 			local b = hd.tabButtons[name]
-			b.Size = UDim2.fromOffset(tabWidth, TOUCH)
+			b.Size = UDim2.fromOffset(tabWidth - L.TAB_GAP, TOUCH)
 			b.Position = UDim2.fromOffset((i - 1) * tabWidth, 0)
 			b.TextSize = tabText
 		end
-		hd.root.Size = UDim2.new(1, 0, 0, headerH)
 		placeUnderline(false)
 		return headerH
 	end
@@ -2999,26 +3366,36 @@ do
 				return
 			end
 		end
+		local touch = UserInputService.TouchEnabled
 		local s = math.clamp(math.min(area.X / L.REF_W, area.Y / L.REF_H), L.MIN_SCALE, L.MAX_SCALE)
-		if UserInputService.TouchEnabled then
+		if touch then
 			s = math.max(s, L.TOUCH_SCALE)
 		end
 		local availW = area.X - 2 * L.GUTTER
 		local availH = area.Y - 2 * L.GUTTER
+		if not touch then
+			-- desktop: the smallest text never renders under 14 px (Kit.safeScale), unless the
+			-- screen is too small to hold the smallest panel at that scale
+			s = math.max(s, math.min(Kit.safeScale(s, L.SMALLEST_TEXT), availW / L.MIN_W, availH / L.MIN_H))
+		end
 		if availW / s < L.MIN_W then
 			s = availW / L.MIN_W
 		end
 		if availH / s < L.MIN_H then
 			s = math.min(s, availH / L.MIN_H)
 		end
-		if UserInputService.TouchEnabled then
+		if touch then
 			-- on very short phones the panel gets shorter than MIN_H rather than the buttons smaller
 			s = math.max(s, L.TOUCH_MIN)
 		end
+		-- even design sizes, and a whole-pixel top-left corner on screen
 		local w = math.floor(math.min(L.MAX_W, availW / s))
 		local h = math.floor(math.min(L.MAX_H, availH / s))
+		w -= w % 2
+		h -= h % 2
 		sh.fitScale.Scale = s
 		sh.holder.Size = UDim2.fromOffset(w, h)
+		sh.holder.Position = UDim2.fromOffset(math.floor((area.X - w * s) / 2), math.floor((area.Y - h * s) / 2))
 		if w ~= panelW or h ~= panelH or not laidOut then
 			panelW, panelH = w, h
 			laidOut = true
@@ -3028,37 +3405,29 @@ do
 
 	function recolorTeam()
 		local c = teamColor()
-		for _, stripe in teamStripes do
-			stripe.BackgroundColor3 = c
+		for _, head in teamHeads do
+			head.BackgroundColor3 = c
 		end
-		hd.stripes.BackgroundColor3 = c
-		hd.underline.BackgroundColor3 = c
-		sh.topRule.BackgroundColor3 = c
+		hd.root.BackgroundColor3 = c
+		hd.square.BackgroundColor3 = c
 		up.summary.fill.BackgroundColor3 = c
 		season.reqRows[1].fill.BackgroundColor3 = c
 		if #garSections > 0 then
 			garSections[1].color = c
 		end
-		local t = myTeam()
-		local primary = if t then Color3.fromHex(t.primary) else Kit.accent
-		hd.badge.BackgroundColor3 = primary
-		hd.code.TextColor3 = inkOn(primary)
-		hd.code.Text = "HQ"
 	end
 
 	local lastCash: number? = nil
 	local cashTween: Tween? = nil
 
 	function refreshHeader()
-		local t = myTeam()
-		hd.subtitle.Text = (if t then "TEAM " .. string.upper(t.name) else "YOUR TEAM") .. "  ·  SEASON " .. (rebirthCount() + 1)
 		local money = cashNow()
 		hd.cash.Text = Format.cash(money)
 		if lastCash ~= nil and money ~= lastCash and isOpen then
 			if cashTween then
 				cashTween:Cancel()
 			end
-			hd.cash.TextColor3 = if money > lastCash then Color3.fromRGB(200, 255, 210) else P.RESET_RED
+			hd.cash.TextColor3 = if money > lastCash then P.CASH_UP else P.RESET_RED
 			cashTween = Kit.tween(hd.cash, TI.PULSE_INFO, { TextColor3 = C.Cash })
 		end
 		lastCash = money
@@ -3098,14 +3467,17 @@ local function refreshNow()
 		dirtyUpgrades = false
 		rebuildUpgrades()
 		local showDone = upComplete or #upItems == 0
-		if showDone ~= up.doneShown then
+		local showPromo = promoKey() ~= nil
+		if showDone ~= up.doneShown or showPromo ~= up.promoShown then
 			up.doneShown = showDone
+			up.promoShown = showPromo
 			if upW > 0 then
 				layoutUpgrades(upW, upH)
 			end
 		end
 		gridSetData(up.grid, upItems, upSections)
 		refreshSummary()
+		refreshPromo()
 		dirtyAfford = true
 	end
 	if dirtyGarage then
@@ -3249,10 +3621,12 @@ local function onStateKey(key: string)
 	elseif key == "owned" or key == "rebirths" or key == "derived" then
 		dirtyUpgrades, dirtyGarage, dirtyTeam, dirtySeason, dirtyHeader = true, true, true, true, true
 	elseif key == "incomeRate" then
-		dirtyHeader = true
+		dirtyHeader, dirtyAfford = true, true -- the income pack that covers a shortfall changes
 	elseif key == "vault" or key == "bestLaps" or key == "race" or key == "raceBoosts" then
 		dirtyTeam = true
-	elseif key == "passes" or key == "settings" then
+	elseif key == "passes" then
+		dirtyUpgrades, dirtyGarage, dirtyTeam = true, true, true -- the 2x Cash / VIP strip, Robux cars, Auto-Collect
+	elseif key == "settings" then
 		dirtyGarage, dirtyTeam = true, true
 	elseif key == "seasonFee" or key == "seasonCredit" then
 		dirtySeason, dirtyAfford = true, true
@@ -3436,9 +3810,7 @@ local function buildShell()
 	local holder = Instance.new("Frame")
 	holder.Name = "Holder"
 	holder.BackgroundTransparency = 1
-	holder.AnchorPoint = Vector2.new(0.5, 0.5)
-	holder.Position = UDim2.fromScale(0.5, 0.5)
-	holder.Size = UDim2.fromOffset(L.MAX_W, L.MAX_H)
+	holder.Size = UDim2.fromOffset(L.MAX_W, L.MAX_H) -- fit() places it on a whole screen pixel
 	holder.Parent = gui
 	local fitScale = Instance.new("UIScale")
 	fitScale.Parent = holder
@@ -3456,11 +3828,10 @@ local function buildShell()
 	local shadow = Kit.frame({ Name = "Shadow", Color = Color3.new(0, 0, 0), Transparency = 0.55, Radius = 22, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 8), Size = UDim2.new(1, 16, 1, 16), Parent = body })
 	shadow.ZIndex = 0
 
-	local panel = Kit.frame({ Name = "Panel", Color = C.Carbon, Transparency = 0.02, Radius = 16, Parent = body })
+	local panel = Kit.frame({ Name = "Panel", Color = C.Panel, Radius = 16, Parent = body })
 	panel.Active = true -- swallow clicks so the shade behind does not close the tablet
-	Kit.gradient(panel, Color3.new(1, 1, 1), Color3.fromRGB(196, 198, 210), 90)
-	Kit.stroke(panel, Color3.new(1, 1, 1), 1, 0.86)
-	local topRule = Kit.frame({ Name = "TopRule", Color = teamColor(), Radius = 2, Position = UDim2.fromOffset(24, 0), Size = UDim2.new(1, -48, 0, 3), ZIndex = 3, Parent = panel })
+	Kit.gradient(panel, Color3.new(1, 1, 1), Color3.fromRGB(196, 198, 210), 90).Name = "Shade"
+	Kit.stroke(panel).Name = "Edge"
 
 	local content = Instance.new("Frame")
 	content.Name = "Content"
@@ -3468,15 +3839,15 @@ local function buildShell()
 	content.ClipsDescendants = true
 	content.Parent = panel
 
-	local status = Kit.frame({ Name = "Status", Color = P.INNER, Transparency = 0.04, Radius = 10, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, 60), Size = UDim2.fromOffset(0, 40), ZIndex = 10, Parent = panel })
+	local status = Kit.frame({ Name = "Status", Color = C.Carbon, Radius = 12, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, PAD, 1, 60), Size = UDim2.fromOffset(0, 40), ZIndex = 10, Parent = panel })
 	status.AutomaticSize = Enum.AutomaticSize.XY
 	status.Visible = false
-	Kit.stroke(status, Color3.new(1, 1, 1), 1, 0.82)
+	Kit.stroke(status).Name = "Edge"
 	Kit.padding(status, 16, 10)
 	Kit.list(status, 10, true).VerticalAlignment = Enum.VerticalAlignment.Center
 	local statusDot = Kit.frame({ Name = "Dot", Color = C.Green, Radius = 5, Size = UDim2.fromOffset(10, 10), LayoutOrder = 1, ZIndex = 11, Parent = status })
 	-- long messages wrap inside the panel (the width cap follows the panel in relayout)
-	local statusText = Kit.text({ Name = "Text", Font = Kit.Fonts.SemiBold, TextSize = 16, Size = UDim2.fromOffset(0, 20), Wrapped = true, LayoutOrder = 2, ZIndex = 11, Parent = status })
+	local statusText = Kit.text({ Name = "Text", Font = Kit.Fonts.Body, TextSize = 17, Size = UDim2.fromOffset(0, 20), Wrapped = true, LayoutOrder = 2, ZIndex = 11, Parent = status })
 	statusText.AutomaticSize = Enum.AutomaticSize.XY
 	local statusLimit = Instance.new("UISizeConstraint")
 	statusLimit.MaxSize = Vector2.new(L.MAX_W - 2 * PAD - 72, math.huge)
@@ -3491,7 +3862,6 @@ local function buildShell()
 		body = body,
 		popScale = popScale,
 		panel = panel,
-		topRule = topRule,
 		content = content,
 		pages = {},
 		status = status,

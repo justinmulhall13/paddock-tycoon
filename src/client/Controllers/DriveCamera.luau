@@ -108,8 +108,11 @@ end
 local function chaseRig(): (number, number, number)
 	-- boom length, height, yaw smoothing time
 	local far = mode == "Far"
-	local dist = carLength * 0.7 + (if isBike then 6 else 7.5)
-	local height = carHeight + (if isBike then 2.2 else 1.6) + carLength * 0.06
+	-- bikes: a closer boom than the cars' (about 7.7 studs back instead of 9.6) so the rider fills
+	-- the frame and the speed reads. It sits about a stud over the rider's head and looks down
+	-- ~18 degrees at the bike: any lower and the rider's head covers the road ahead.
+	local dist = if isBike then carLength * 0.55 + 4.8 else carLength * 0.7 + 7.5
+	local height = carHeight + (if isBike then 4.0 else 1.6) + carLength * 0.06
 	if far then
 		dist *= 1.75
 		height *= 1.7
@@ -178,7 +181,8 @@ local function update(dt: number)
 		followVel = Vector3.new(fvx, fvy, fvz)
 
 		local boom = dist * (1 + 0.18 * math.min(frac, 1))
-		local lift = height * (1 - 0.12 * math.min(frac, 1))
+		-- cars dip the lens at speed; a bike keeps it over the rider's head
+		local lift = height * (1 - (if isBike then 0 else 0.12) * math.min(frac, 1))
 		local focus = followPos + Vector3.new(0, lift * 0.45, 0)
 		local desired = focus - dir * boom + Vector3.new(0, lift * 0.55, 0)
 
@@ -199,7 +203,9 @@ local function update(dt: number)
 		-- look target: ahead of the car, leaning into the corner (yawRate > 0 = turning left)
 		local cornerTarget = math.clamp(-yawRate * carLength * 0.22 * math.min(frac * 2, 1), -carLength * 0.45, carLength * 0.45)
 		cornerOffset += (cornerTarget - cornerOffset) * (1 - math.exp(-3 * dt))
-		local aim = followPos + dir * (carLength * 0.55) + right * cornerOffset + Vector3.new(0, height * 0.42, 0)
+		-- bikes aim a little ahead of the front wheel at hip height (the ~18 degree look-down)
+		local ahead = carLength * (if isBike then 0.8 else 0.55)
+		local aim = followPos + dir * ahead + right * cornerOffset + Vector3.new(0, height * (if isBike then 0.24 else 0.42), 0)
 		lookPos, lookVel = smoothDampV(lookPos, aim, lookVel, 0.035, dt)
 
 		-- speed shake (very light) + impacts

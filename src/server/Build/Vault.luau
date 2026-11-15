@@ -12,13 +12,14 @@ local Decor = require(script.Parent.Decor)
 
 type Ctx = Builder.Ctx
 
--- Plot-local spot in the yard, right of the owner door's welcome mat, facing the yard path.
-local VX, VZ = -192, -206
+-- Plot-local spot in the yard, between the owner door and the west fence of the Starter Yard
+-- (Config/Land keeps buy pads off it), the collect pad facing the track.
+local VX, VZ = -108, -186
 local GOLD = Color3.fromRGB(222, 182, 64)
 local INK = Color3.fromRGB(24, 26, 30)
 
 local function vault(ctx: Ctx, m: Model)
-	local base = ctx.CF(VX, 0, VZ, 90) -- local -Z of this frame faces the door (-X)
+	local base = ctx.CF(VX, 0, VZ, 180) -- local -Z of this frame faces the track (+Z)
 	local function P(size: Vector3, off: CFrame, props: Geometry.PartProps): Part
 		return Geometry.part(m, size, base * off, props)
 	end
@@ -32,7 +33,8 @@ local function vault(ctx: Ctx, m: Model)
 	Geometry.cylinder(m, 0.3, 2, doorCF * CFrame.new(0.3, 0, 0), { Color = INK, Material = Enum.Material.Metal, Name = "VaultHub" })
 	for k = 0, 2 do
 		local a = k * math.pi / 3
-		Geometry.part(m, Vector3.new(0.25, 0.4, 4.4), doorCF * CFrame.new(0.4, 0, 0) * CFrame.Angles(a, 0, 0), {
+		-- each spoke 0.06 further out than the last, so the crossing faces never share a plane
+		Geometry.part(m, Vector3.new(0.25, 0.4, 4.4), doorCF * CFrame.new(0.4 + k * 0.06, 0, 0) * CFrame.Angles(a, 0, 0), {
 			Color = INK,
 			Material = Enum.Material.Metal,
 			Name = "VaultSpoke",
@@ -58,7 +60,7 @@ local function vault(ctx: Ctx, m: Model)
 		CanCollide = false,
 		Name = "VaultPadGlow",
 	})
-	Geometry.cylinder(m, 0.26, 5, padCF + Vector3.new(0, 0.17, 0), { Color = INK, Material = Enum.Material.SmoothPlastic, CanCollide = false, Name = "VaultPadInner" })
+	Geometry.cylinder(m, 0.25, 5, padCF + Vector3.new(0, 0.175, 0), { Color = INK, Material = Enum.Material.SmoothPlastic, CanCollide = false, Name = "VaultPadInner" })
 	local _ = ring
 	CollectionService:AddTag(pad, "VaultPad")
 	local _ = body

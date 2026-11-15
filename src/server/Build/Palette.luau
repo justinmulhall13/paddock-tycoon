@@ -26,6 +26,23 @@ Palette.White = Color3.fromRGB(242, 242, 240)
 Palette.Black = Color3.fromRGB(22, 22, 24)
 Palette.Orange = Color3.fromRGB(255, 120, 20)
 Palette.RunoffBlue = Color3.fromRGB(40, 90, 190)
+-- Dirt Loop (tier 0): a backyard track nobody paid for
+Palette.DirtDry = Color3.fromRGB(150, 118, 80)
+Palette.DirtDamp = Color3.fromRGB(100, 75, 52)
+Palette.Rut = Color3.fromRGB(86, 64, 45)
+Palette.Mud = Color3.fromRGB(74, 57, 42)
+Palette.Puddle = Color3.fromRGB(96, 92, 80)
+Palette.DeadGrass = Color3.fromRGB(164, 146, 86)
+Palette.DeadGrassDark = Color3.fromRGB(126, 114, 68)
+Palette.Weed = Color3.fromRGB(92, 122, 50)
+Palette.Rust = Color3.fromRGB(128, 70, 40)
+Palette.RustDark = Color3.fromRGB(88, 50, 34)
+Palette.Plywood = Color3.fromRGB(216, 196, 152)
+Palette.Brick = Color3.fromRGB(152, 74, 54)
+Palette.Rope = Color3.fromRGB(206, 182, 124)
+Palette.Tape = Color3.fromRGB(232, 72, 40)
+Palette.Paint = Color3.fromRGB(228, 224, 208) -- spray paint, already a bit dirty
+Palette.HayOld = Color3.fromRGB(156, 142, 104)
 
 export type TeamColors = { primary: Color3, secondary: Color3, accent: Color3 }
 

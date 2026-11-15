@@ -287,9 +287,84 @@ local function stand(ctx: Ctx, m: Model, spot: Placement.Spot, opt: StandOpt)
 	end
 end
 
+-- Dirt Loop: whatever seating the fans could find, in two ragged rows facing the dirt. Sun-faded
+-- folding chairs (one gone over), upturned crates, a tired sofa and a cool box.
+local function chairsDirt(ctx: Ctx, m: Model, spot: Placement.Spot)
+	local rng = ctx.rng
+	local colors = { ctx.colors.primary, Color3.fromRGB(44, 96, 200), Color3.fromRGB(60, 156, 84), Color3.fromRGB(200, 44, 44), Color3.fromRGB(226, 200, 60) }
+	local function at(x: number, z: number, yaw: number): CFrame
+		return spot.cframe * CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(yaw), 0)
+	end
+	local function fan(cf: CFrame, chance: number)
+		if rng:NextNumber() < chance then
+			Decor.fan(m, cf, rng, ctx.colors.primary)
+		end
+	end
+	local function chair(cf: CFrame, seated: boolean)
+		local fabric = {
+			Color = colors[rng:NextInteger(1, #colors)]:Lerp(Color3.fromRGB(204, 200, 188), rng:NextNumber(0, 0.4)),
+			Material = Enum.Material.Fabric,
+			Name = "ChairSeat",
+		}
+		Geometry.part(m, Vector3.new(1.8, 0.2, 1.6), cf * CFrame.new(0, 1.5, 0), fabric)
+		Geometry.part(m, Vector3.new(1.8, 1.8, 0.2), cf * CFrame.new(0, 2.4, 0.9), fabric)
+		for _, sx in { -0.95, 0.95 } do
+			Geometry.part(m, Vector3.new(0.12, 1.5, 1.6), cf * CFrame.new(sx, 0.75, 0.1), { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "ChairFrame" })
+		end
+		if seated then
+			fan(cf * CFrame.new(0, 1.6, 0.1), 0.65)
+		end
+	end
+	local function crate(cf: CFrame)
+		Geometry.part(m, Vector3.new(1.8, 1.3, 1.6), cf * CFrame.new(0, 0.65, 0), {
+			Color = Palette.Wood:Lerp(Palette.WoodDark, rng:NextNumber(0, 0.5)),
+			Material = Enum.Material.WoodPlanks,
+			Name = "Crate",
+		})
+		fan(cf * CFrame.new(0, 1.3, 0.1), 0.7)
+	end
+	local function sofa(cf: CFrame)
+		local cloth = { Color = Color3.fromRGB(112, 98, 72), Material = Enum.Material.Fabric, Name = "Sofa" }
+		Geometry.part(m, Vector3.new(4.8, 1.0, 2.2), cf * CFrame.new(0, 0.5, 0), cloth)
+		Geometry.part(m, Vector3.new(6.0, 2.2, 0.6), cf * CFrame.new(0, 1.1, 1.4), cloth)
+		for _, sx in { -2.7, 2.7 } do
+			Geometry.part(m, Vector3.new(0.6, 1.6, 2.2), cf * CFrame.new(sx, 0.8, 0), cloth)
+		end
+		for k, sx in { -1.2, 1.2 } do
+			-- the cushions don't match and one has sagged
+			Geometry.part(m, Vector3.new(2.3, 0.35, 2.0), cf * CFrame.new(sx, 1.175, -0.05) * CFrame.Angles(math.rad(if k == 1 then -4 else 2), 0, 0), {
+				Color = if k == 1 then Color3.fromRGB(150, 64, 52) else Color3.fromRGB(124, 110, 82),
+				Material = Enum.Material.Fabric,
+				Name = "Cushion",
+			})
+			fan(cf * CFrame.new(sx, 1.35, 0.1), 0.6)
+		end
+	end
+	local function coolBox(cf: CFrame)
+		Geometry.part(m, Vector3.new(1.8, 1.1, 1.2), cf * CFrame.new(0, 0.55, 0), { Color = Color3.fromRGB(230, 232, 228), Material = SMOOTH, Name = "CoolBox" })
+		Geometry.part(m, Vector3.new(1.9, 0.25, 1.3), cf * CFrame.new(0, 1.225, 0), { Color = Color3.fromRGB(52, 110, 196), Material = SMOOTH, Name = "CoolBoxLid" })
+	end
+	-- front row
+	chair(at(-10.2, -1.6, rng:NextNumber(-12, 12)), true)
+	crate(at(-6.6, -1.4, rng:NextNumber(-10, 10)))
+	chair(at(-3.0, -1.7, rng:NextNumber(-12, 12)), true)
+	chair(at(0.2, -1.3, 180 + rng:NextNumber(-15, 15)) * CFrame.new(0, 1.03, 0) * CFrame.Angles(0, 0, math.rad(90)), false) -- gone over
+	crate(at(6.0, -1.6, rng:NextNumber(-10, 10)))
+	chair(at(9.8, -1.5, rng:NextNumber(-12, 12)), true)
+	-- back row
+	sofa(at(-6.6, 1.6, rng:NextNumber(-5, 5)))
+	chair(at(0.3, 1.9, rng:NextNumber(-12, 12)), true)
+	coolBox(at(4.2, 1.5, rng:NextNumber(10, 30)))
+	chair(at(8.2, 2.0, rng:NextNumber(-12, 12)), true)
+end
+
 local function chairs(ctx: Ctx, m: Model)
 	local spot = ctx.spots.chairs
 	if not spot then
+		return
+	end
+	if ctx.tier == 0 then
+		chairsDirt(ctx, m, spot)
 		return
 	end
 	local colors = { ctx.colors.primary, Color3.fromRGB(44, 96, 200), Color3.fromRGB(60, 156, 84), Color3.fromRGB(200, 44, 44), ctx.colors.secondary }
@@ -380,9 +455,36 @@ local function stand3(ctx: Ctx, m: Model)
 end
 
 -- ─────────────────────────────── signage ───────────────────────────────
+-- Dirt Loop: the garage's plywood sign nailed crooked to two mismatched posts, an off-cut tacked
+-- on under it.
+local function sponsorSignDirt(m: Model, spot: Placement.Spot)
+	local cf = spot.cframe
+	local post = { Color = Palette.WoodDark, Material = Enum.Material.Wood, Name = "Post" }
+	local board = Geometry.part(m, Vector3.new(12, 4, 0.3), cf * CFrame.new(0, 5.6, 0) * CFrame.Angles(0, 0, math.rad(-3)), {
+		Color = Color3.fromRGB(222, 206, 170),
+		Material = Enum.Material.WoodPlanks,
+		Name = "Plywood",
+	})
+	Decor.label(board, Enum.NormalId.Front, "MO'S GARAGE", Color3.fromRGB(180, 30, 30), { font = Decor.MARKER })
+	Geometry.part(m, Vector3.new(0.4, 7.6, 0.4), cf * CFrame.new(-5, 3.6, 0.35) * CFrame.Angles(0, 0, math.rad(2)), post)
+	Geometry.part(m, Vector3.new(0.55, 7.0, 0.45), cf * CFrame.new(5.1, 3.3, 0.4) * CFrame.Angles(0, 0, math.rad(-4)), post)
+	-- the off-cut is nailed to the board's corner and a stub stake knocked in behind it
+	local offcut = Geometry.part(m, Vector3.new(7, 1.4, 0.22), cf * CFrame.new(-1.7, 2.75, -0.26) * CFrame.Angles(0, 0, math.rad(5)), {
+		Color = Palette.Wood,
+		Material = Enum.Material.WoodPlanks,
+		Name = "Offcut",
+	})
+	Geometry.part(m, Vector3.new(0.3, 3.2, 0.3), cf * CFrame.new(-3.2, 1.2, 0), { Color = Palette.Wood, Material = Enum.Material.Wood, Name = "Post" })
+	Decor.label(offcut, Enum.NormalId.Front, "CHEAP TYRES", Color3.fromRGB(30, 28, 26), { font = Decor.MARKER })
+end
+
 local function sponsorSign(ctx: Ctx, m: Model)
 	local spot = ctx.spots.sign1
 	if not spot then
+		return
+	end
+	if ctx.tier == 0 then
+		sponsorSignDirt(m, spot)
 		return
 	end
 	local cf = spot.cframe

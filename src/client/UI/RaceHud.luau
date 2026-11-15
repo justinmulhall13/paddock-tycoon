@@ -23,11 +23,13 @@ local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
+local TextService = game:GetService("TextService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Races = require(Shared.Config.Races)
+local ShopConfig = require(Shared.Config.Shop)
 local Teams = require(Shared.Config.Teams)
 local Vehicles = require(Shared.Config.Vehicles)
 local Sounds = require(Shared.Config.Sounds)
@@ -68,14 +70,18 @@ local player = Players.LocalPlayer
 local MY_ID = "p" .. player.UserId
 
 local C = Kit.Colors
-local BOX_IDLE = Color3.fromRGB(40, 42, 54)
-local ROW_BG = Color3.fromRGB(16, 17, 24)
-local ROW_MINE = Color3.fromRGB(52, 55, 72)
-local LAMP_OFF = Color3.fromRGB(48, 10, 12)
-local LAMP_ON = Color3.fromRGB(255, 34, 34)
-local GAIN = Color3.fromRGB(30, 150, 70)
-local LOSS = Color3.fromRGB(170, 34, 34)
-local DIM_TEXT = Color3.fromRGB(110, 114, 132)
+local Paint = {
+	BOX_IDLE = C.Carbon, -- a sector box before its time is in
+	ROW_BG = C.Carbon, -- timing rows, picker cards
+	ROW_ALT = Color3.fromRGB(36, 48, 92), -- every other results row
+	ROW_MINE = C.PanelLight, -- the local player's row
+	PICK_SELECTED = Color3.fromRGB(26, 88, 58), -- the entered car's card
+	LAMP_OFF = Color3.fromRGB(48, 10, 12),
+	LAMP_ON = Color3.fromRGB(255, 34, 34),
+	GAIN = Color3.fromRGB(30, 150, 70),
+	LOSS = Color3.fromRGB(170, 34, 34),
+	DIM_TEXT = Color3.fromRGB(150, 160, 192),
+}
 
 local TICK = 0.1 -- lap clock / countdown rate
 local WRAP_WINDOW = 18 -- frames either side of the line that count as "at the line" (matches Laps)
@@ -88,7 +94,8 @@ local RESULT_SHOW = Races.RESULTS_SECONDS + 4
 -- Timing tower placement. On touch screens it moves up and shrinks so it ends above the
 -- drive controls (DriveInput's steering cluster starts about 68 % down a phone screen).
 local TOWER_W = 284
-local TOWER_H = 42 + Races.MAX_GRID * 30
+local TOWER_ROW = 30
+local TOWER_H = 42 + Races.MAX_GRID * TOWER_ROW
 local TOWER_TOP = 150
 local TOWER_TOP_TOUCH = 64
 local TOUCH_CONTROLS_TOP = 0.66
@@ -97,24 +104,51 @@ local TOAST_TOP = 160
 local TOAST_TOP_TOUCH = 64 -- the chip's slot
 -- Touch floor (TopBar and Tablet keep one too): on touch screens the top panels stay at
 -- TOUCH_SCALE unless the lap panel and the chip would meet, and the buttons and result rows grow
--- in design px so they still reach a 44 px target and 12 px text where their panel has room.
+-- in design px so they still reach a 44 px target and 14 px text where their panel has room.
 local TOUCH_SCALE = 0.75
 local TOUCH_TARGET = 44
-local TOUCH_TEXT = 12
+local TOUCH_TEXT = 14
+-- Desktop floor: the smallest design text here is 14 px, so the HUD stays at full size (crisp
+-- whole pixels) unless the window is too small to hold it.
+local SMALLEST_TEXT = 14
+local DESKTOP_MIN_W, DESKTOP_MIN_H = 1120, 620
 local LAP_W, CHIP_W, TOAST_W = 480, 260, 300 -- design widths sharing the top of the screen
+local STACK_W = 620
 local MAX_ROWS = Races.MAX_GRID
 local BUTTON_COOLDOWN = 0.75
+-- Lap panel (design px): a team-colour strip over the timer, the sector boxes under it.
+local LAP_PANEL_H = 100
+local LAP_HEAD_H = 30
+local SECTOR_Y = LAP_PANEL_H + 6
+local SECTOR_H = 28
+-- Registration banner
+local BANNER_W, BANNER_H = 600, 104
+local BANNER_TEXT_W = 288
+-- Results card
+local RES_W = 660
+local RES_HEAD_H = 52
+local RES_HEAD_Y = 64
+local RES_ROW_Y = 86
+local RES_ROW_H = 30
+local RES_ROW_STEP = 34
+local RES_FOOT_H = 88
+local RES_BOOST_H = 60
 -- Car picker (design px). The list scrolls past PICK_ROWS cards, or fewer where the screen is
 -- short; on touch a card grows to the 44 px target.
 local PICK_W = 560
-local PICK_LIST_Y = 84
-local PICK_CARD_H = 60
-local PICK_CARD_GAP = 6
+local PICK_HEAD_H = 56
+local PICK_INFO_Y = 64
+local PICK_INFO_H = 36
+local PICK_LIST_Y = 108
+local PICK_CARD_H = 64
+local PICK_CARD_GAP = 8
+local PICK_INSET = 4 -- the list's padding: card outlines stay inside its clip
+local PICK_SIDE = 20
 local PICK_ROWS = 5
 local PICK_EMPTY_H = 72
 local PICK_FOOT_GAP = 10
-local PICK_FOOT_H = 58
-local PICK_PAD = 14
+local PICK_FOOT_H = 56
+local PICK_PAD = 16
 local PICK_TOP = 64 -- below the Roblox topbar strip, level with the top stack
 local PICK_NOTE_SHOW = 4
 -- The picker takes the shared LocalPlayer attribute "OpenPanel" like Tablet, Shop and Lobby: one
@@ -324,6 +358,84 @@ local function setShown(gui: GuiObject, on: boolean, plain: boolean?)
 end
 
 ------------------------------------------------------------------------------------------------
+-- Robux shortcuts (Config/Shop keys through the Shop module; no ids here). One table, as are the
+-- builders and the paint: this file's top-level locals sit close to Luau's limit of 200.
+local Robux = {}
+do
+	-- The Shop module, required on first use so a missing or broken shop never breaks the race UI.
+	local shopApi: any = nil
+	local shopTried = false
+	local function shop(): any
+		if not shopTried then
+			shopTried = true
+			local mod = script.Parent:FindFirstChild("Shop")
+			if mod and mod:IsA("ModuleScript") then
+				local ok, res = pcall((require :: any), mod)
+				if ok and type(res) == "table" then
+					shopApi = res
+				end
+			end
+		end
+		return shopApi
+	end
+
+	-- The live Robux price (the Shop's), else the config price.
+	function Robux.price(key: string): number?
+		local api = shop()
+		if api and type(api.price) == "function" then
+			local ok, n = pcall(api.price, key)
+			if ok and type(n) == "number" and n > 0 then
+				return n
+			end
+		end
+		local pass = ShopConfig.PassByKey[key]
+		if pass then
+			return pass.price
+		end
+		local product = ShopConfig.ProductByKey[key]
+		return if product then product.price else nil
+	end
+
+	-- The Shop's purchase prompt (it handles unpublished ids and owned passes), else the shop on
+	-- the right tab. False when neither was there.
+	function Robux.prompt(key: string): boolean
+		local api = shop()
+		if not api then
+			return false
+		end
+		if type(api.prompt) == "function" and pcall(api.prompt, key) then
+			return true
+		end
+		if type(api.open) == "function" then
+			return (pcall(api.open, if ShopConfig.ProductByKey[key] then "Products" else "Passes"))
+		end
+		return false
+	end
+
+	-- Race Day products waiting for the next race (each triples one prize).
+	function Robux.boosts(): number
+		local n = num(State.get("raceBoosts"))
+		return if n then math.max(0, math.floor(n)) else 0
+	end
+
+	-- Robux-only ground cars (passes) the player doesn't own yet, fastest first.
+	function Robux.cars(owned: { [string]: boolean }): { Vehicles.Vehicle }
+		local passes = State.get("passes")
+		local list: { Vehicles.Vehicle } = {}
+		for _, v in Vehicles.List do
+			local pass = v.pass
+			if pass and not v.flying and not owned[v.id] and not (type(passes) == "table" and passes[pass] == true) then
+				table.insert(list, v)
+			end
+		end
+		table.sort(list, function(a: Vehicles.Vehicle, b: Vehicles.Vehicle): boolean
+			return a.vmax > b.vmax
+		end)
+		return list
+	end
+end
+
+------------------------------------------------------------------------------------------------
 -- UI types
 
 type LapUi = {
@@ -331,6 +443,7 @@ type LapUi = {
 	panel: Frame,
 	flash: Frame,
 	title: TextLabel,
+	tagWell: Frame,
 	tag: TextLabel,
 	lapValue: TextLabel,
 	timer: TextLabel,
@@ -390,9 +503,12 @@ type ResultsUi = {
 	flBadge: Frame,
 	recBadge: Frame,
 	close: TextButton,
+	boost: Frame, -- the Race Day strip under the footer
+	boostText: TextLabel,
+	boostBuy: TextButton,
 }
 type ToastUi = { holder: Frame, scale: UIScale, root: Frame, title: TextLabel, names: { TextLabel }, times: { TextLabel } }
-type PickLook = "Selected" | "Suggested" | "Busy" | "None"
+type PickLook = "Selected" | "Suggested" | "Busy" | "Robux" | "None"
 type PickCard = {
 	root: TextButton,
 	stroke: UIStroke,
@@ -403,8 +519,11 @@ type PickCard = {
 	tag: Frame,
 	tagText: TextLabel,
 	id: string?,
+	pass: string?, -- a Robux car the player doesn't own: a tap prompts the pass
+	price: number?,
 	look: PickLook,
 	hover: boolean,
+	shining: boolean,
 }
 type PickerUi = {
 	holder: Frame,
@@ -420,12 +539,14 @@ type PickerUi = {
 	footer: Frame,
 	note: TextLabel,
 	withdraw: TextButton,
-	close: TextButton,
+	boost: TextButton, -- Race Day (Robux): the next prize x3
+	close: TextButton, -- the header's X
 }
 
 type Ui = {
 	gui: ScreenGui,
 	scales: { UIScale },
+	stack: Frame,
 	stackScale: UIScale,
 	stripes: { Frame },
 	lap: LapUi,
@@ -441,7 +562,23 @@ type Ui = {
 local ui: Ui? = nil
 
 ------------------------------------------------------------------------------------------------
--- Builders
+-- Builders: the shared Kit look (chunky outlined panels, FredokaOne titles and numbers,
+-- BuilderSans copy). Whole text sizes of 14 px and up, even sizes under centre anchors and
+-- whole-pixel positions, so text stays crisp.
+
+local function even(n: number): number
+	local r = math.ceil(n)
+	return if r % 2 == 0 then r else r + 1
+end
+
+-- The largest whole FredokaOne size from maxSize down to minSize at which `text` fits `width`.
+local function fitSize(text: string, maxSize: number, minSize: number, width: number): number
+	local size = maxSize
+	while size > minSize and TextService:GetTextSize(text, size, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X > width do
+		size -= 1
+	end
+	return size
+end
 
 local function label(parent: Instance, name: string, text: string, x: number, y: number, w: number, h: number, font: Font, size: number, color: Color3?, align: Enum.TextXAlignment?): TextLabel
 	return Kit.text({
@@ -453,6 +590,7 @@ local function label(parent: Instance, name: string, text: string, x: number, y:
 		XAlign = align or Enum.TextXAlignment.Left,
 		Position = UDim2.fromOffset(x, y),
 		Size = UDim2.fromOffset(w, h),
+		Outline = true, -- the Kit strokes light text at 18 px and up only
 		ZIndex = 3,
 		Parent = parent,
 	})
@@ -473,499 +611,593 @@ local function box(parent: Instance, name: string, x: number, y: number, w: numb
 	return f
 end
 
+-- The solid dark outline.
+local function edge(gui: GuiObject, px: number): UIStroke
+	local s = Kit.stroke(gui, C.Outline, px, 0)
+	s.Name = "Edge"
+	return s
+end
+
 local function pill(parent: Instance, name: string, x: number, y: number, w: number, h: number, text: string, color: Color3, textColor: Color3?): (Frame, TextLabel)
-	local f = box(parent, name, x, y, w, h, color, 4)
+	local f = box(parent, name, x, y, w, h, color, 6)
 	f.ZIndex = 3
+	edge(f, 2)
 	local t = Kit.text({
 		Name = "Text",
 		Text = text,
-		Font = Kit.Fonts.Black,
-		TextSize = math.min(14, h - 6),
+		Font = Kit.Fonts.Title,
+		TextSize = if h >= 26 then 16 else 14,
 		Color = textColor or C.Text,
 		XAlign = Enum.TextXAlignment.Center,
 		Size = UDim2.fromScale(1, 1),
+		RichText = true, -- a Robux price carries the glyph in BuilderSans
 		ZIndex = 4,
 		Parent = f,
 	})
 	return f, t
 end
 
-local function panel(stripes: { Frame }, props: Kit.FrameProps): Frame
-	local p = Kit.panel({
-		Name = props.Name,
-		Size = props.Size,
-		Position = props.Position,
-		AnchorPoint = props.AnchorPoint,
-		Radius = props.Radius or 6,
-		LayoutOrder = props.LayoutOrder,
-		Accent = myTeamColor(),
-		Parent = props.Parent,
-	})
-	local stripe = p:FindFirstChild("AccentStripe")
-	if stripe and stripe:IsA("Frame") then
-		table.insert(stripes, stripe)
-	end
-	return p
-end
-
-local function buildLap(stack: Frame, stripes: { Frame }): LapUi
-	local root = Instance.new("Frame")
-	root.Name = "LapPanel"
-	root.BackgroundTransparency = 1
-	root.Size = UDim2.fromOffset(480, 124)
-	root.LayoutOrder = 1
-	root.Visible = false
-	root.Parent = stack
-
-	local p = panel(stripes, { Name = "Panel", Size = UDim2.fromOffset(480, 94), Parent = root })
-	local flash = box(p, "Flash", 0, 0, 480, 94, C.Purple, 6)
-	flash.BackgroundTransparency = 1
-	flash.ZIndex = 1
-	flash.Size = UDim2.fromScale(1, 1)
-
-	local title = label(p, "Title", "", 16, 6, 300, 16, Kit.Fonts.Black, 13, C.SubText)
-	local tag = label(p, "Tag", "", 0, 6, 190, 16, Kit.Fonts.Black, 13, C.Text, Enum.TextXAlignment.Right)
-	tag.AnchorPoint = Vector2.new(1, 0)
-	tag.Position = UDim2.new(1, -14, 0, 6)
-	label(p, "LapCaption", "LAP", 16, 28, 80, 14, Kit.Fonts.SemiBold, 12, C.SubText)
-	local lapValue = label(p, "LapValue", "1", 16, 40, 92, 40, Kit.Fonts.Number, 30)
-	box(p, "Div1", 112, 32, 1, 50, C.Line).ZIndex = 3
-	local timer = label(p, "Timer", "0:00.0", 126, 30, 190, 52, Kit.Fonts.Number, 40)
-	box(p, "Div2", 326, 32, 1, 50, C.Line).ZIndex = 3
-	label(p, "LastCaption", "LAST", 340, 28, 40, 20, Kit.Fonts.SemiBold, 12, C.SubText)
-	local lastValue = label(p, "LastValue", "--:--.---", 378, 28, 88, 20, Kit.Fonts.NumberMedium, 17, C.Text, Enum.TextXAlignment.Right)
-	local delta = label(p, "Delta", "", 378, 48, 88, 18, Kit.Fonts.NumberMedium, 15, C.SubText, Enum.TextXAlignment.Right)
-	label(p, "BestCaption", "BEST", 340, 68, 40, 20, Kit.Fonts.SemiBold, 12, C.SubText)
-	local bestValue = label(p, "BestValue", "--:--.---", 378, 68, 88, 20, Kit.Fonts.NumberMedium, 17, C.Purple, Enum.TextXAlignment.Right)
-
-	local strip = Instance.new("Frame")
-	strip.Name = "Sectors"
-	strip.BackgroundTransparency = 1
-	strip.Position = UDim2.fromOffset(0, 100)
-	strip.Size = UDim2.fromOffset(480, 24)
-	strip.Parent = root
-	local sectors: { Frame } = {}
-	local sectorText: { TextLabel } = {}
-	for k = 1, 3 do
-		local b = box(strip, "S" .. k, (k - 1) * 162, 0, 156, 24, BOX_IDLE, 4)
-		b.BackgroundTransparency = 0.1
-		local t = Kit.text({
-			Name = "Text",
-			Text = "S" .. k,
-			Font = Kit.Fonts.NumberMedium,
-			TextSize = 14,
-			Color = C.SubText,
-			XAlign = Enum.TextXAlignment.Center,
-			Size = UDim2.fromScale(1, 1),
-			ZIndex = 3,
-			Parent = b,
+local Build = {}
+do
+	-- A plain Kit panel: solid fill, top-lighter shade and the 3 px dark outline.
+	local function hudPanel(props: Kit.PanelProps): Frame
+		return Kit.panel({
+			Name = props.Name,
+			Size = props.Size,
+			Position = props.Position,
+			AnchorPoint = props.AnchorPoint,
+			Color = props.Color or C.Panel,
+			Radius = props.Radius or 14,
+			LayoutOrder = props.LayoutOrder,
+			NoStripe = true,
+			Parent = props.Parent,
 		})
-		sectors[k] = b
-		sectorText[k] = t
 	end
-	return {
-		root = root,
-		panel = p,
-		flash = flash,
-		title = title,
-		tag = tag,
-		lapValue = lapValue,
-		timer = timer,
-		lastValue = lastValue,
-		delta = delta,
-		bestValue = bestValue,
-		strip = strip,
-		sectors = sectors,
-		sectorText = sectorText,
-	}
-end
 
-local function buildLights(stack: Frame, stripes: { Frame }): LightsUi
-	local root = panel(stripes, { Name = "StartLights", Size = UDim2.fromOffset(470, 180), LayoutOrder = 2, Parent = stack })
-	root.Visible = false
-	local caption = label(root, "Caption", "", 0, 8, 470, 20, Kit.Fonts.Black, 16, C.Text, Enum.TextXAlignment.Center)
-	local lamps: { Frame } = {}
-	local glows: { UIStroke } = {}
-	local x0 = (470 - (5 * 64 + 4 * 18)) // 2
-	for col = 1, 5 do
-		local housing = box(root, "Pod" .. col, x0 + (col - 1) * 82, 36, 64, 132, Color3.fromRGB(10, 10, 14), 12)
-		Kit.stroke(housing, Color3.new(1, 1, 1), 1, 0.9)
-		for row = 1, 2 do
-			local lamp = Instance.new("Frame")
-			lamp.Name = "Lamp" .. row
-			lamp.BackgroundColor3 = LAMP_OFF
-			lamp.BorderSizePixel = 0
-			lamp.Position = UDim2.fromOffset(8, 10 + (row - 1) * 62)
-			lamp.Size = UDim2.fromOffset(48, 48)
-			lamp.ZIndex = 3
-			local c = Instance.new("UICorner")
-			c.CornerRadius = UDim.new(0.5, 0)
-			c.Parent = lamp
-			local glow = Instance.new("UIStroke")
-			glow.Color = Color3.fromRGB(255, 70, 60)
-			glow.Thickness = 5
-			glow.Transparency = 1
-			glow.Parent = lamp
-			lamp.Parent = housing
-			table.insert(lamps, lamp)
-			table.insert(glows, glow)
+	-- Text on a team-colour fill: white with its stroke, dark ink on the light team colours (as the
+	-- Kit's window titles), kept in step when the team changes.
+	local function inkFollows(fill: GuiObject, text: TextLabel)
+		local function paint()
+			text.TextColor3 = Kit.inkOn(fill.BackgroundColor3, text.TextSize)
 		end
+		paint()
+		fill:GetPropertyChangedSignal("BackgroundColor3"):Connect(paint)
 	end
-	return { root = root, caption = caption, lamps = lamps, glows = glows }
-end
 
-local function buildBanner(stack: Frame, stripes: { Frame }, onButton: () -> ()): BannerUi
-	local root = panel(stripes, { Name = "Registration", Size = UDim2.fromOffset(600, 96), LayoutOrder = 4, Parent = stack })
-	root.Visible = false
-	-- the left column ends before the divider at x = 314 (long event names shrink to fit)
-	local caption = label(root, "Caption", "REGISTRATION OPEN", 18, 8, 284, 16, Kit.Fonts.Black, 13, C.Yellow)
-	local title = label(root, "Title", "", 18, 24, 284, 32, Kit.Fonts.Black, 26)
-	title.TextScaled = true
-	local fit = Instance.new("UITextSizeConstraint")
-	fit.MaxTextSize = 26
-	fit.MinTextSize = 14
-	fit.Parent = title
-	local sub = label(root, "Sub", "", 18, 60, 284, 20, Kit.Fonts.SemiBold, 14, C.SubText)
-	sub.TextTruncate = Enum.TextTruncate.AtEnd
-	box(root, "Div", 600 - 286, 16, 1, 64, C.Line).ZIndex = 3
-	-- the countdown column ends before the button (GO TO RACE / CHANGE CAR need the width)
-	local countCaption = label(root, "CountCaption", "LIGHTS OUT IN", 600 - 272, 16, 100, 14, Kit.Fonts.SemiBold, 12, C.SubText)
-	local count = label(root, "Count", "0:00", 600 - 272, 30, 100, 44, Kit.Fonts.Number, 36)
-	local button = Kit.button({
-		Name = "Action",
-		Text = "GO TO RACE",
-		Size = UDim2.fromOffset(148, 50),
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -16, 0.5, 0),
-		Color = C.Green,
-		TextSize = 20,
-		Radius = 6,
-		ZIndex = 3,
-		OnClick = onButton,
-		Parent = root,
-	})
-	return { root = root, caption = caption, title = title, sub = sub, countCaption = countCaption, count = count, button = button }
-end
-
--- Text only, so the holder is just the chip (Notify reserves the holder's area for it).
-local function buildChip(gui: ScreenGui, stripes: { Frame }, scales: { UIScale }): ChipUi
-	local holder = Instance.new("Frame")
-	holder.Name = "ChipHolder"
-	holder.BackgroundTransparency = 1
-	holder.AnchorPoint = Vector2.new(1, 0)
-	holder.Position = UDim2.new(1, -16, 0, 64)
-	holder.Size = UDim2.fromOffset(260, 64)
-	holder.Parent = gui
-	local scale = Instance.new("UIScale")
-	scale.Parent = holder
-	table.insert(scales, scale)
-	local root = panel(stripes, { Name = "NextRace", Size = UDim2.fromOffset(260, 64), Parent = holder })
-	root.Visible = false
-	local caption = label(root, "Caption", "NEXT RACE", 16, 8, 232, 14, Kit.Fonts.Black, 12, C.SubText)
-	caption.TextTruncate = Enum.TextTruncate.AtEnd
-	local value = label(root, "Value", "", 16, 22, 232, 34, Kit.Fonts.Number, 28)
-	return { root = root, scale = scale, caption = caption, value = value }
-end
-
-local function chequer(parent: Instance, x: number, y: number): Frame
-	local f = Instance.new("Frame")
-	f.Name = "Chequer"
-	f.BackgroundTransparency = 1
-	f.Position = UDim2.fromOffset(x, y)
-	f.Size = UDim2.fromOffset(14, 14)
-	f.ZIndex = 3
-	f.Visible = false
-	f.Parent = parent
-	for i = 0, 3 do
-		local cx, cy = i % 2, i // 2
-		local sq = Instance.new("Frame")
-		sq.Name = "Sq" .. i
-		sq.BorderSizePixel = 0
-		sq.BackgroundColor3 = if (cx + cy) % 2 == 0 then Color3.new(1, 1, 1) else Color3.new(0, 0, 0)
-		sq.Position = UDim2.fromOffset(cx * 7, cy * 7)
-		sq.Size = UDim2.fromOffset(7, 7)
-		sq.ZIndex = 4
-		sq.Parent = f
+	-- A team-colour strip across the top of `parent` (rounded top, square bottom, a dark rule under
+	-- it). The strip and its square-off go in `stripes` (refreshTeamColours).
+	local function headStrip(parent: Frame, stripes: { Frame }, h: number, radius: number): Frame
+		local c = myTeamColor()
+		local head = Kit.frame({ Name = "Head", Color = c, Radius = radius, Size = UDim2.new(1, 0, 0, h), ZIndex = 2, Parent = parent })
+		local square = Kit.frame({ Name = "Square", Color = c, Radius = 0, Position = UDim2.new(0, 0, 1, -radius), Size = UDim2.new(1, 0, 0, radius), ZIndex = 2, Parent = head })
+		Kit.frame({ Name = "HeadEdge", Color = C.Outline, Radius = 0, Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 3), ZIndex = 2, Parent = head })
+		table.insert(stripes, head)
+		table.insert(stripes, square)
+		return head
 	end
-	return f
-end
 
--- The tower stays a direct child of the ScreenGui named TimingTower (Shop and Celebrate measure
--- it). Its UIScale is the viewport fit, set by fitScales (touch screens get their own rule), so
--- it is shown without the pop.
-local function buildTower(gui: ScreenGui, stripes: { Frame }): TowerUi
-	local root = Instance.new("Frame")
-	root.Name = "TimingTower"
-	root.BackgroundTransparency = 1
-	root.Position = UDim2.fromOffset(16, TOWER_TOP)
-	root.Size = UDim2.fromOffset(TOWER_W, TOWER_H)
-	root.Visible = false
-	root.Parent = gui
-	local scale = Instance.new("UIScale")
-	scale.Parent = root
-	local header = panel(stripes, { Name = "Header", Size = UDim2.fromOffset(284, 38), Parent = root })
-	local title = label(header, "Title", "", 14, 0, 256, 38, Kit.Fonts.Black, 17)
-	title.TextTruncate = Enum.TextTruncate.AtEnd
-	local rows: { TowerRow } = {}
-	for i = 1, MAX_ROWS do
-		local r = box(root, "Row" .. i, 0, 42 + (i - 1) * 30, 284, 28, ROW_BG, 4)
-		r.BackgroundTransparency = 0.12
-		r.Visible = false
-		local posBox = box(r, "PosBox", 0, 0, 28, 28, C.Text, 4)
-		posBox.ZIndex = 3
-		local pos = Kit.text({
-			Name = "Pos",
-			Text = tostring(i),
-			Font = Kit.Fonts.Number,
-			TextSize = 16,
+	function Build.lap(stack: Frame, stripes: { Frame }): LapUi
+		local root = Instance.new("Frame")
+		root.Name = "LapPanel"
+		root.BackgroundTransparency = 1
+		root.Size = UDim2.fromOffset(LAP_W, SECTOR_Y + SECTOR_H)
+		root.LayoutOrder = 1
+		root.Visible = false
+		root.Parent = stack
+
+		local p = hudPanel({ Name = "Panel", Color = C.Carbon, Size = UDim2.fromOffset(LAP_W, LAP_PANEL_H), Parent = root })
+		local flash = box(p, "Flash", 0, 0, LAP_W, LAP_PANEL_H, C.Purple, 14)
+		flash.BackgroundTransparency = 1
+		flash.ZIndex = 1
+		flash.Size = UDim2.fromScale(1, 1)
+
+		-- the strip: track or event on the left, the tag (position, streak, lap cash) in a dark well
+		local head = headStrip(p, stripes, LAP_HEAD_H, 14)
+		local title = label(head, "Title", "", 14, 0, 280, LAP_HEAD_H, Kit.Fonts.Title, 18)
+		title.TextTruncate = Enum.TextTruncate.AtEnd
+		inkFollows(head, title)
+		local tagWell = Kit.frame({
+			Name = "TagWell",
 			Color = C.Carbon,
-			XAlign = Enum.TextXAlignment.Center,
-			Size = UDim2.fromScale(1, 1),
-			ZIndex = 4,
-			Parent = posBox,
+			Radius = 8,
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -6, 0, 4),
+			Size = UDim2.fromOffset(0, LAP_HEAD_H - 8),
+			ZIndex = 3,
+			Parent = head,
 		})
-		local bar = box(r, "TeamBar", 34, 4, 4, 20, C.Line, 2)
-		bar.ZIndex = 3
-		local name = label(r, "Name", "", 44, 0, 126, 28, Kit.Fonts.Bold, 15)
-		name.TextTruncate = Enum.TextTruncate.AtEnd
-		local tag, tagText = pill(r, "Tag", 172, 5, 30, 18, "", C.Purple)
-		tag.Visible = false
-		local cq = chequer(r, 180, 7)
-		local gap = label(r, "Gap", "", 204, 0, 72, 28, Kit.Fonts.NumberMedium, 14, C.Text, Enum.TextXAlignment.Right)
-		rows[i] = { root = r, pos = pos, bar = bar, name = name, gap = gap, tag = tag, tagText = tagText, chequer = cq, id = nil, flash = nil }
-	end
-	return { root = root, scale = scale, title = title, rows = rows }
-end
-
-local function buildResults(gui: ScreenGui, stripes: { Frame }, scales: { UIScale }, onClose: () -> ()): ResultsUi
-	local holder = Instance.new("Frame")
-	holder.Name = "ResultsHolder"
-	holder.BackgroundTransparency = 1
-	holder.AnchorPoint = Vector2.new(0.5, 0.5)
-	holder.Position = UDim2.fromScale(0.5, 0.5)
-	holder.Size = UDim2.fromOffset(660, 600)
-	holder.Parent = gui
-	local scale = Instance.new("UIScale")
-	scale.Parent = holder
-	table.insert(scales, scale)
-	local root = panel(stripes, {
-		Name = "Results",
-		Size = UDim2.fromOffset(660, 600),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Radius = 8,
-		Parent = holder,
-	})
-	root.Visible = false
-	label(root, "Caption", "CLASSIFICATION", 24, 14, 300, 16, Kit.Fonts.Black, 13, C.Yellow)
-	local title = label(root, "Title", "", 24, 30, 420, 34, Kit.Fonts.Black, 28)
-	local sub = label(root, "Sub", "", 0, 36, 200, 24, Kit.Fonts.SemiBold, 16, C.SubText, Enum.TextXAlignment.Right)
-	sub.AnchorPoint = Vector2.new(1, 0)
-	sub.Position = UDim2.new(1, -24, 0, 36)
-	local heads = {
-		label(root, "HPos", "POS", 24, 74, 40, 18, Kit.Fonts.SemiBold, 12, C.SubText),
-		label(root, "HName", "DRIVER", 72, 74, 160, 18, Kit.Fonts.SemiBold, 12, C.SubText),
-		label(root, "HTime", "TIME", 314, 74, 140, 18, Kit.Fonts.SemiBold, 12, C.SubText, Enum.TextXAlignment.Right),
-		label(root, "HBest", "BEST LAP", 464, 74, 110, 18, Kit.Fonts.SemiBold, 12, C.SubText, Enum.TextXAlignment.Right),
-	}
-	local rows: { ResultRow } = {}
-	for i = 1, MAX_ROWS do
-		local r = box(root, "Row" .. i, 24, 96 + (i - 1) * 32, 612, 30, ROW_BG, 4)
-		r.BackgroundTransparency = if i % 2 == 0 then 0.35 else 0.15
-		r.Visible = false
-		local posBox = box(r, "PosBox", 0, 0, 30, 30, C.Text, 4)
-		posBox.ZIndex = 3
-		local pos = Kit.text({
-			Name = "Pos",
-			Text = tostring(i),
-			Font = Kit.Fonts.Number,
+		tagWell.AutomaticSize = Enum.AutomaticSize.X
+		Kit.padding(tagWell, 10, 0)
+		tagWell.Visible = false
+		local tag = Kit.text({
+			Name = "Tag",
+			Text = "",
+			Font = Kit.Fonts.Title,
 			TextSize = 16,
-			Color = C.Carbon,
+			Color = C.Text,
 			XAlign = Enum.TextXAlignment.Center,
-			Size = UDim2.fromScale(1, 1),
+			Size = UDim2.fromScale(0, 1),
+			AutoX = true,
 			ZIndex = 4,
-			Parent = posBox,
+			Parent = tagWell,
 		})
-		local bar = box(r, "TeamBar", 38, 5, 4, 20, C.Line, 2)
-		bar.ZIndex = 3
-		local name = label(r, "Name", "", 48, 0, 220, 30, Kit.Fonts.Bold, 16)
-		name.TextTruncate = Enum.TextTruncate.AtEnd
-		local time = label(r, "Time", "", 290, 0, 140, 30, Kit.Fonts.NumberMedium, 15, C.Text, Enum.TextXAlignment.Right)
-		local best = label(r, "Best", "", 440, 0, 110, 30, Kit.Fonts.NumberMedium, 15, C.SubText, Enum.TextXAlignment.Right)
-		local badge, badgeText = pill(r, "Badge", 560, 6, 46, 18, "", C.Purple)
-		badge.Visible = false
-		rows[i] = { root = r, pos = pos, bar = bar, name = name, time = time, best = best, badge = badge, badgeText = badgeText }
+
+		local y0 = LAP_HEAD_H + 3
+		label(p, "LapCaption", "LAP", 14, y0 + 4, 80, 18, Kit.Fonts.Body, 14, C.SubText)
+		local lapValue = label(p, "LapValue", "1", 14, y0 + 20, 92, 44, Kit.Fonts.Number, 32)
+		box(p, "Div1", 110, y0 + 8, 2, 52, C.PanelDark).ZIndex = 3
+		local timer = label(p, "Timer", "0:00.0", 124, y0 + 2, 196, 62, Kit.Fonts.Number, 42)
+		box(p, "Div2", 328, y0 + 8, 2, 52, C.PanelDark).ZIndex = 3
+		label(p, "LastCaption", "LAST", 342, y0 + 3, 40, 20, Kit.Fonts.Body, 14, C.SubText)
+		local lastValue = label(p, "LastValue", "--:--.---", 376, y0 + 2, 90, 22, Kit.Fonts.Number, 18, C.Text, Enum.TextXAlignment.Right)
+		local delta = label(p, "Delta", "", 376, y0 + 24, 90, 18, Kit.Fonts.Number, 15, C.SubText, Enum.TextXAlignment.Right)
+		label(p, "BestCaption", "BEST", 342, y0 + 43, 40, 20, Kit.Fonts.Body, 14, C.SubText)
+		local bestValue = label(p, "BestValue", "--:--.---", 376, y0 + 42, 90, 22, Kit.Fonts.Number, 18, C.Purple, Enum.TextXAlignment.Right)
+
+		local strip = Instance.new("Frame")
+		strip.Name = "Sectors"
+		strip.BackgroundTransparency = 1
+		strip.Position = UDim2.fromOffset(0, SECTOR_Y)
+		strip.Size = UDim2.fromOffset(LAP_W, SECTOR_H)
+		strip.Parent = root
+		local sectors: { Frame } = {}
+		local sectorText: { TextLabel } = {}
+		for k = 1, 3 do
+			local b = box(strip, "S" .. k, (k - 1) * 162, 0, 156, SECTOR_H, Paint.BOX_IDLE, 8)
+			edge(b, 2)
+			local t = Kit.text({
+				Name = "Text",
+				Text = "S" .. k,
+				Font = Kit.Fonts.Number,
+				TextSize = 16,
+				Color = C.SubText,
+				XAlign = Enum.TextXAlignment.Center,
+				Size = UDim2.fromScale(1, 1),
+				ZIndex = 3,
+				Parent = b,
+			})
+			sectors[k] = b
+			sectorText[k] = t
+		end
+		return {
+			root = root,
+			panel = p,
+			flash = flash,
+			title = title,
+			tagWell = tagWell,
+			tag = tag,
+			lapValue = lapValue,
+			timer = timer,
+			lastValue = lastValue,
+			delta = delta,
+			bestValue = bestValue,
+			strip = strip,
+			sectors = sectors,
+			sectorText = sectorText,
+		}
 	end
-	local footer = box(root, "Footer", 24, 0, 612, 84, C.PanelLight, 6)
-	footer.BackgroundTransparency = 0.15
-	footer.Visible = false
-	label(footer, "Caption", "YOUR RESULT", 16, 8, 100, 14, Kit.Fonts.SemiBold, 12, C.SubText)
-	local myPos = label(footer, "MyPos", "", 16, 22, 96, 56, Kit.Fonts.Number, 46)
-	label(footer, "PrizeCaption", "PRIZE", 124, 8, 100, 14, Kit.Fonts.SemiBold, 12, C.SubText)
-	local prize = label(footer, "Prize", "", 124, 24, 200, 50, Kit.Fonts.Number, 40, C.Cash)
-	local flBadge = pill(footer, "FastestLap", 336, 14, 128, 26, "FASTEST LAP", C.Purple)
-	local recBadge = pill(footer, "Record", 336, 46, 128, 26, "LAP RECORD", C.Gold, C.Carbon)
-	local close = Kit.button({
-		Name = "Close",
-		Text = "CLOSE",
-		Size = UDim2.fromOffset(104, 42),
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -14, 0.5, 0),
-		Color = C.PanelLight,
-		TextSize = 18,
-		Radius = 6,
-		ZIndex = 3,
-		OnClick = onClose,
-		Parent = footer,
-	})
-	return {
-		holder = holder,
-		scale = scale,
-		root = root,
-		heads = heads,
-		title = title,
-		sub = sub,
-		rows = rows,
-		footer = footer,
-		myPos = myPos,
-		prize = prize,
-		flBadge = flBadge,
-		recBadge = recBadge,
-		close = close,
-	}
-end
 
-local function buildToast(gui: ScreenGui, stripes: { Frame }, scales: { UIScale }): ToastUi
-	local holder = Instance.new("Frame")
-	holder.Name = "ResultToastHolder"
-	holder.BackgroundTransparency = 1
-	holder.AnchorPoint = Vector2.new(1, 0)
-	holder.Position = UDim2.new(1, -16, 0, TOAST_TOP)
-	holder.Size = UDim2.fromOffset(300, 108)
-	holder.Parent = gui
-	local scale = Instance.new("UIScale")
-	scale.Parent = holder
-	table.insert(scales, scale)
-	local root = panel(stripes, { Name = "ResultToast", Size = UDim2.fromOffset(300, 108), Parent = holder })
-	root.Visible = false
-	local title = label(root, "Title", "", 16, 8, 270, 14, Kit.Fonts.Black, 12, C.Yellow)
-	title.TextTruncate = Enum.TextTruncate.AtEnd
-	local names: { TextLabel } = {}
-	local times: { TextLabel } = {}
-	for i = 1, 3 do
-		local y = 26 + (i - 1) * 26
-		local n = label(root, "Name" .. i, "", 16, y, 180, 24, Kit.Fonts.Bold, 15)
-		n.TextTruncate = Enum.TextTruncate.AtEnd
-		names[i] = n
-		times[i] = label(root, "Time" .. i, "", 196, y, 90, 24, Kit.Fonts.NumberMedium, 14, C.SubText, Enum.TextXAlignment.Right)
+	function Build.lights(stack: Frame): LightsUi
+		local root = hudPanel({ Name = "StartLights", Color = C.Carbon, Radius = 16, Size = UDim2.fromOffset(470, 180), LayoutOrder = 2, Parent = stack })
+		root.Visible = false
+		local caption = label(root, "Caption", "", 0, 4, 470, 30, Kit.Fonts.Title, 22, C.Text, Enum.TextXAlignment.Center)
+		local lamps: { Frame } = {}
+		local glows: { UIStroke } = {}
+		local x0 = (470 - (5 * 64 + 4 * 18)) // 2
+		for col = 1, 5 do
+			local housing = box(root, "Pod" .. col, x0 + (col - 1) * 82, 38, 64, 132, Color3.fromRGB(10, 10, 14), 12)
+			edge(housing, 3)
+			for row = 1, 2 do
+				local lamp = Instance.new("Frame")
+				lamp.Name = "Lamp" .. row
+				lamp.BackgroundColor3 = Paint.LAMP_OFF
+				lamp.BorderSizePixel = 0
+				lamp.Position = UDim2.fromOffset(8, 10 + (row - 1) * 62)
+				lamp.Size = UDim2.fromOffset(48, 48)
+				lamp.ZIndex = 3
+				local c = Instance.new("UICorner")
+				c.CornerRadius = UDim.new(0.5, 0)
+				c.Parent = lamp
+				local glow = Instance.new("UIStroke")
+				glow.Color = Color3.fromRGB(255, 70, 60)
+				glow.Thickness = 5
+				glow.Transparency = 1
+				glow.Parent = lamp
+				lamp.Parent = housing
+				table.insert(lamps, lamp)
+				table.insert(glows, glow)
+			end
+		end
+		return { root = root, caption = caption, lamps = lamps, glows = glows }
 	end
-	return { holder = holder, scale = scale, root = root, title = title, names = names, times = times }
-end
 
--- The car picker: a centred card in the results card's style. It is a child of the gui, not the
--- top stack (TopBar and Notify measure the stack). Its holder's UIScale is set by fitPicker, the
--- cards are made on demand (makePickCard) and stacked by a list in the scrolling frame.
-local function buildPicker(gui: ScreenGui, stripes: { Frame }, onClose: () -> (), onWithdraw: () -> ()): PickerUi
-	local holder = Instance.new("Frame")
-	holder.Name = "PickerHolder"
-	holder.BackgroundTransparency = 1
-	holder.AnchorPoint = Vector2.new(0.5, 0)
-	holder.Position = UDim2.new(0.5, 0, 0, PICK_TOP)
-	holder.Size = UDim2.fromOffset(PICK_W, PICK_LIST_Y + PICK_CARD_H + PICK_FOOT_GAP + PICK_FOOT_H + PICK_PAD)
-	holder.Parent = gui
-	local scale = Instance.new("UIScale")
-	scale.Parent = holder
-	local root = panel(stripes, {
-		Name = "CarPicker",
-		Size = UDim2.fromScale(1, 1),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Radius = 8,
-		Parent = holder,
-	})
-	root.Visible = false
-	root.Active = true -- a tap between the cars lands on the panel, not the world behind it
-	local caption = label(root, "Caption", "", 24, 14, 360, 16, Kit.Fonts.Black, 13, C.Yellow)
-	caption.TextTruncate = Enum.TextTruncate.AtEnd
-	local title = label(root, "Title", "PICK YOUR RACE CAR", 24, 30, 360, 34, Kit.Fonts.Black, 28)
-	local countCaption = label(root, "CountCaption", "LIGHTS OUT IN", 0, 16, 140, 14, Kit.Fonts.SemiBold, 12, C.SubText, Enum.TextXAlignment.Right)
-	countCaption.AnchorPoint = Vector2.new(1, 0)
-	countCaption.Position = UDim2.new(1, -24, 0, 16)
-	local count = label(root, "Count", "0:00", 0, 30, 140, 40, Kit.Fonts.Number, 36, C.Text, Enum.TextXAlignment.Right)
-	count.AnchorPoint = Vector2.new(1, 0)
-	count.Position = UDim2.new(1, -24, 0, 30)
+	-- Registration: event and countdown on the left, the big green GO TO RACE on the right (it
+	-- bounces until you're entered; then it is CHANGE CAR).
+	function Build.banner(stack: Frame, onButton: () -> ()): BannerUi
+		local root = hudPanel({ Name = "Registration", Radius = 16, Size = UDim2.fromOffset(BANNER_W, BANNER_H), LayoutOrder = 4, Parent = stack })
+		root.Visible = false
+		-- the left column ends before the divider (refreshBanner fits the event line to it)
+		local caption = label(root, "Caption", "RACE OPEN", 18, 10, BANNER_TEXT_W, 22, Kit.Fonts.Title, 18, C.Yellow)
+		local title = label(root, "Title", "", 18, 34, BANNER_TEXT_W, 32, Kit.Fonts.Title, 26)
+		title.TextTruncate = Enum.TextTruncate.AtEnd
+		local sub = label(root, "Sub", "", 18, 70, BANNER_TEXT_W, 22, Kit.Fonts.Body, 16, C.SubText)
+		sub.TextTruncate = Enum.TextTruncate.AtEnd
+		box(root, "Div", 318, 16, 2, 72, C.PanelDark).ZIndex = 3
+		local countCaption = label(root, "CountCaption", "STARTS IN", 332, 18, 96, 18, Kit.Fonts.Body, 14, C.SubText)
+		local count = label(root, "Count", "0:00", 332, 36, 96, 48, Kit.Fonts.Number, 40)
+		local button = Kit.button({
+			Name = "Action",
+			Text = "GO TO RACE",
+			Size = UDim2.fromOffset(152, 64),
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -16, 0.5, 0),
+			Color = C.Green,
+			TextSize = 24,
+			Radius = 14,
+			ZIndex = 3,
+			OnClick = onButton,
+			Parent = root,
+		})
+		return { root = root, caption = caption, title = title, sub = sub, countCaption = countCaption, count = count, button = button }
+	end
 
-	local list = Instance.new("ScrollingFrame")
-	list.Name = "Cars"
-	list.BackgroundTransparency = 1
-	list.BorderSizePixel = 0
-	list.Position = UDim2.fromOffset(24, PICK_LIST_Y)
-	list.Size = UDim2.fromOffset(PICK_W - 48, PICK_CARD_H)
-	list.CanvasSize = UDim2.new()
-	list.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	list.ScrollingDirection = Enum.ScrollingDirection.Y
-	list.ScrollBarThickness = 4
-	list.ScrollBarImageColor3 = C.Line
-	list.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar -- cards narrow while it shows
-	list.ZIndex = 3
-	list.Parent = root
-	Kit.list(list, PICK_CARD_GAP)
-	local empty = label(root, "Empty", "You need a car or a bike to race. Buy one at your HQ.", 24, PICK_LIST_Y, PICK_W - 48, PICK_EMPTY_H, Kit.Fonts.SemiBold, 16, C.SubText, Enum.TextXAlignment.Center)
-	empty.TextWrapped = true
-	empty.Visible = false
+	-- Text only, so the holder is just the chip (Notify reserves the holder's area for it).
+	function Build.chip(gui: ScreenGui, scales: { UIScale }): ChipUi
+		local holder = Instance.new("Frame")
+		holder.Name = "ChipHolder"
+		holder.BackgroundTransparency = 1
+		holder.AnchorPoint = Vector2.new(1, 0)
+		holder.Position = UDim2.new(1, -16, 0, 64)
+		holder.Size = UDim2.fromOffset(CHIP_W, 64)
+		holder.Parent = gui
+		local scale = Instance.new("UIScale")
+		scale.Parent = holder
+		table.insert(scales, scale)
+		local root = hudPanel({ Name = "NextRace", Color = C.Carbon, Size = UDim2.fromOffset(CHIP_W, 64), Parent = holder })
+		root.Visible = false
+		local caption = label(root, "Caption", "NEXT RACE", 14, 6, CHIP_W - 28, 20, Kit.Fonts.Title, 16, C.SubText)
+		caption.TextTruncate = Enum.TextTruncate.AtEnd
+		local value = label(root, "Value", "", 14, 26, CHIP_W - 28, 34, Kit.Fonts.Number, 30)
+		return { root = root, scale = scale, caption = caption, value = value }
+	end
 
-	local footer = Instance.new("Frame")
-	footer.Name = "Footer"
-	footer.BackgroundTransparency = 1
-	footer.Position = UDim2.fromOffset(24, PICK_LIST_Y + PICK_CARD_H + PICK_FOOT_GAP)
-	footer.Size = UDim2.fromOffset(PICK_W - 48, PICK_FOOT_H)
-	footer.Parent = root
-	local withdraw = Kit.button({
-		Name = "Withdraw",
-		Text = "WITHDRAW",
-		Size = UDim2.fromOffset(132, 42),
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.fromScale(0, 0.5),
-		Color = C.Red,
-		TextSize = 18,
-		Radius = 6,
-		ZIndex = 3,
-		OnClick = onWithdraw,
-		Parent = footer,
-	})
-	withdraw.Visible = false
-	local close = Kit.button({
-		Name = "Close",
-		Text = "CLOSE",
-		Size = UDim2.fromOffset(104, 42),
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.fromScale(1, 0.5),
-		Color = C.PanelLight,
-		TextSize = 18,
-		Radius = 6,
-		ZIndex = 3,
-		OnClick = onClose,
-		Parent = footer,
-	})
-	-- between the buttons; layoutPickerFooter moves it as WITHDRAW comes and goes
-	local note = label(footer, "Note", "", 0, 0, 200, PICK_FOOT_H, Kit.Fonts.SemiBold, 14, C.SubText)
-	note.TextWrapped = true
-	return {
-		holder = holder,
-		scale = scale,
-		root = root,
-		caption = caption,
-		title = title,
-		countCaption = countCaption,
-		count = count,
-		list = list,
-		empty = empty,
-		cards = {},
-		footer = footer,
-		note = note,
-		withdraw = withdraw,
-		close = close,
-	}
+	local function chequer(parent: Instance, x: number, y: number): Frame
+		local f = Instance.new("Frame")
+		f.Name = "Chequer"
+		f.BackgroundTransparency = 1
+		f.Position = UDim2.fromOffset(x, y)
+		f.Size = UDim2.fromOffset(14, 14)
+		f.ZIndex = 3
+		f.Visible = false
+		f.Parent = parent
+		for i = 0, 3 do
+			local cx, cy = i % 2, i // 2
+			local sq = Instance.new("Frame")
+			sq.Name = "Sq" .. i
+			sq.BorderSizePixel = 0
+			sq.BackgroundColor3 = if (cx + cy) % 2 == 0 then Color3.new(1, 1, 1) else Color3.new(0, 0, 0)
+			sq.Position = UDim2.fromOffset(cx * 7, cy * 7)
+			sq.Size = UDim2.fromOffset(7, 7)
+			sq.ZIndex = 4
+			sq.Parent = f
+		end
+		return f
+	end
+
+	-- The tower stays a direct child of the ScreenGui named TimingTower (Shop and Celebrate measure
+	-- it). Its UIScale is the viewport fit, set by fitScales (touch screens get their own rule), so
+	-- it is shown without the pop.
+	function Build.tower(gui: ScreenGui, stripes: { Frame }): TowerUi
+		local root = Instance.new("Frame")
+		root.Name = "TimingTower"
+		root.BackgroundTransparency = 1
+		root.Position = UDim2.fromOffset(16, TOWER_TOP)
+		root.Size = UDim2.fromOffset(TOWER_W, TOWER_H)
+		root.Visible = false
+		root.Parent = gui
+		local scale = Instance.new("UIScale")
+		scale.Parent = root
+		local header = hudPanel({ Name = "Header", Color = myTeamColor(), Radius = 10, Size = UDim2.fromOffset(TOWER_W, 38), Parent = root })
+		table.insert(stripes, header)
+		local title = label(header, "Title", "", 14, 0, TOWER_W - 28, 38, Kit.Fonts.Title, 20)
+		title.TextTruncate = Enum.TextTruncate.AtEnd
+		inkFollows(header, title)
+		local rows: { TowerRow } = {}
+		for i = 1, MAX_ROWS do
+			local r = box(root, "Row" .. i, 0, 42 + (i - 1) * TOWER_ROW, TOWER_W, 28, Paint.ROW_BG, 6)
+			edge(r, 2)
+			r.Visible = false
+			local posBox = box(r, "PosBox", 0, 0, 28, 28, C.White, 6)
+			posBox.ZIndex = 3
+			local pos = Kit.text({
+				Name = "Pos",
+				Text = tostring(i),
+				Font = Kit.Fonts.Number,
+				TextSize = 16,
+				Color = C.Ink,
+				XAlign = Enum.TextXAlignment.Center,
+				Size = UDim2.fromScale(1, 1),
+				ZIndex = 4,
+				Parent = posBox,
+			})
+			local bar = box(r, "TeamBar", 34, 4, 4, 20, C.Line, 2)
+			bar.ZIndex = 3
+			local name = label(r, "Name", "", 44, 0, 126, 28, Kit.Fonts.BodyHeavy, 16)
+			name.TextTruncate = Enum.TextTruncate.AtEnd
+			local tag, tagText = pill(r, "Tag", 172, 4, 30, 20, "", C.Purple)
+			tag.Visible = false
+			local cq = chequer(r, 180, 7)
+			local gap = label(r, "Gap", "", 204, 0, 72, 28, Kit.Fonts.Number, 15, C.Text, Enum.TextXAlignment.Right)
+			rows[i] = { root = r, pos = pos, bar = bar, name = name, gap = gap, tag = tag, tagText = tagText, chequer = cq, id = nil, flash = nil }
+		end
+		return { root = root, scale = scale, title = title, rows = rows }
+	end
+
+	-- The results card: a Kit window (team-colour header with the event and laps), the
+	-- classification, your place and prize, and the Race Day strip (Robux: the next prize x3).
+	function Build.results(gui: ScreenGui, stripes: { Frame }, scales: { UIScale }, onClose: () -> (), onBoost: () -> ()): ResultsUi
+		local holder = Instance.new("Frame")
+		holder.Name = "ResultsHolder"
+		holder.BackgroundTransparency = 1
+		holder.Size = UDim2.fromOffset(RES_W, 600) -- fitResults places it (whole-pixel top left)
+		holder.Parent = gui
+		local scale = Instance.new("UIScale")
+		scale.Parent = holder
+		table.insert(scales, scale)
+		local win = Kit.window({
+			Name = "Results",
+			Title = "",
+			Accent = myTeamColor(),
+			HeaderHeight = RES_HEAD_H,
+			Radius = 16,
+			Size = UDim2.fromScale(1, 1),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Parent = holder,
+		})
+		local root = win.root
+		root.Visible = false
+		table.insert(stripes, win.header)
+		local title = win.title
+		title.Size = UDim2.new(1, -(18 + 170), 1, 0)
+		title.TextTruncate = Enum.TextTruncate.AtEnd
+		local sub = label(win.header, "Sub", "", 0, 0, 150, RES_HEAD_H, Kit.Fonts.Title, 22, C.Text, Enum.TextXAlignment.Right)
+		sub.AnchorPoint = Vector2.new(1, 0)
+		sub.Position = UDim2.new(1, -18, 0, 0)
+		sub.ZIndex = title.ZIndex
+		inkFollows(win.header, sub)
+		local hy = RES_HEAD_Y
+		local heads = {
+			label(root, "HPos", "POS", 24, hy, 40, 18, Kit.Fonts.Body, 14, C.SubText),
+			label(root, "HName", "DRIVER", 72, hy, 160, 18, Kit.Fonts.Body, 14, C.SubText),
+			label(root, "HTime", "TIME", 314, hy, 140, 18, Kit.Fonts.Body, 14, C.SubText, Enum.TextXAlignment.Right),
+			label(root, "HBest", "BEST LAP", 464, hy, 110, 18, Kit.Fonts.Body, 14, C.SubText, Enum.TextXAlignment.Right),
+		}
+		local rows: { ResultRow } = {}
+		for i = 1, MAX_ROWS do
+			local r = box(root, "Row" .. i, 24, RES_ROW_Y + (i - 1) * RES_ROW_STEP, RES_W - 48, RES_ROW_H, if i % 2 == 0 then Paint.ROW_ALT else Paint.ROW_BG, 8)
+			edge(r, 2)
+			r.Visible = false
+			local posBox = box(r, "PosBox", 0, 0, 30, 30, C.White, 8)
+			posBox.ZIndex = 3
+			local pos = Kit.text({
+				Name = "Pos",
+				Text = tostring(i),
+				Font = Kit.Fonts.Number,
+				TextSize = 16,
+				Color = C.Ink,
+				XAlign = Enum.TextXAlignment.Center,
+				Size = UDim2.fromScale(1, 1),
+				ZIndex = 4,
+				Parent = posBox,
+			})
+			local bar = box(r, "TeamBar", 38, 5, 4, 20, C.Line, 2)
+			bar.ZIndex = 3
+			local name = label(r, "Name", "", 48, 0, 230, 30, Kit.Fonts.Title, 18)
+			name.TextTruncate = Enum.TextTruncate.AtEnd
+			local time = label(r, "Time", "", 290, 0, 140, 30, Kit.Fonts.Number, 16, C.Text, Enum.TextXAlignment.Right)
+			local best = label(r, "Best", "", 440, 0, 110, 30, Kit.Fonts.Number, 16, C.SubText, Enum.TextXAlignment.Right)
+			local badge, badgeText = pill(r, "Badge", 560, 5, 46, 20, "", C.Purple)
+			badge.Visible = false
+			rows[i] = { root = r, pos = pos, bar = bar, name = name, time = time, best = best, badge = badge, badgeText = badgeText }
+		end
+		local footer = Kit.frame({ Name = "Footer", Color = C.PanelDark, Radius = 12, Position = UDim2.fromOffset(24, 0), Size = UDim2.fromOffset(RES_W - 48, RES_FOOT_H), ZIndex = 2, Parent = root })
+		edge(footer, 3)
+		footer.Visible = false
+		label(footer, "Caption", "PLACE", 16, 8, 100, 18, Kit.Fonts.Body, 14, C.SubText)
+		local myPos = label(footer, "MyPos", "", 16, 26, 100, 54, Kit.Fonts.Number, 44)
+		label(footer, "PrizeCaption", "PRIZE", 128, 8, 100, 18, Kit.Fonts.Body, 14, C.SubText)
+		local prize = label(footer, "Prize", "", 128, 26, 200, 54, Kit.Fonts.Number, 40, C.Cash)
+		local flBadge = pill(footer, "FastestLap", 336, 12, 128, 28, "FASTEST LAP", C.Purple)
+		local recBadge = pill(footer, "Record", 336, 48, 128, 28, "LAP RECORD", C.Gold, C.Ink)
+		local close = Kit.button({
+			Name = "Close",
+			Text = "CLOSE",
+			Size = UDim2.fromOffset(116, 48),
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -14, 0.5, 0),
+			Color = C.Red,
+			TextSize = 20,
+			Radius = 12,
+			ZIndex = 3,
+			OnClick = onClose,
+			Parent = footer,
+		})
+		local boost = Kit.frame({ Name = "RaceDay", Color = C.Carbon, Radius = 12, Position = UDim2.fromOffset(24, 0), Size = UDim2.fromOffset(RES_W - 48, RES_BOOST_H), ZIndex = 2, Parent = root })
+		edge(boost, 3)
+		boost.Visible = false
+		local boostText = label(boost, "Text", "TRIPLE YOUR NEXT PRIZE", 16, 0, 400, RES_BOOST_H, Kit.Fonts.Title, 22)
+		local boostBuy = Kit.robuxButton({
+			Name = "Buy",
+			Price = nil, -- showCard writes "x3 <price>"
+			Size = UDim2.fromOffset(176, 46),
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -8, 0.5, 0),
+			TextSize = 22,
+			Radius = 12,
+			ZIndex = 3,
+			OnClick = onBoost,
+			Parent = boost,
+		})
+		return {
+			holder = holder,
+			scale = scale,
+			root = root,
+			heads = heads,
+			title = title,
+			sub = sub,
+			rows = rows,
+			footer = footer,
+			myPos = myPos,
+			prize = prize,
+			flBadge = flBadge,
+			recBadge = recBadge,
+			close = close,
+			boost = boost,
+			boostText = boostText,
+			boostBuy = boostBuy,
+		}
+	end
+
+	function Build.toast(gui: ScreenGui, scales: { UIScale }): ToastUi
+		local holder = Instance.new("Frame")
+		holder.Name = "ResultToastHolder"
+		holder.BackgroundTransparency = 1
+		holder.AnchorPoint = Vector2.new(1, 0)
+		holder.Position = UDim2.new(1, -16, 0, TOAST_TOP)
+		holder.Size = UDim2.fromOffset(TOAST_W, 108)
+		holder.Parent = gui
+		local scale = Instance.new("UIScale")
+		scale.Parent = holder
+		table.insert(scales, scale)
+		local root = hudPanel({ Name = "ResultToast", Color = C.Carbon, Size = UDim2.fromOffset(TOAST_W, 108), Parent = holder })
+		root.Visible = false
+		local title = label(root, "Title", "", 14, 6, TOAST_W - 28, 22, Kit.Fonts.Title, 16, C.Yellow)
+		title.TextTruncate = Enum.TextTruncate.AtEnd
+		local names: { TextLabel } = {}
+		local times: { TextLabel } = {}
+		for i = 1, 3 do
+			local y = 30 + (i - 1) * 24
+			local n = label(root, "Name" .. i, "", 14, y, 186, 24, Kit.Fonts.BodyHeavy, 16)
+			n.TextTruncate = Enum.TextTruncate.AtEnd
+			names[i] = n
+			times[i] = label(root, "Time" .. i, "", 200, y, 86, 24, Kit.Fonts.Number, 15, C.SubText, Enum.TextXAlignment.Right)
+		end
+		return { holder = holder, scale = scale, root = root, title = title, names = names, times = times }
+	end
+
+	-- The car picker: a centred Kit window (team-colour header, red X). It is a child of the gui, not
+	-- the top stack (TopBar and Notify measure the stack). Its holder's UIScale and whole-pixel
+	-- position are set by fitPicker; the cards are made on demand (makePickCard) and stacked by a
+	-- list in the scrolling frame. The footer: WITHDRAW, a line of help, Race Day (Robux).
+	function Build.picker(gui: ScreenGui, stripes: { Frame }, onClose: () -> (), onWithdraw: () -> (), onBoost: () -> ()): PickerUi
+		local holder = Instance.new("Frame")
+		holder.Name = "PickerHolder"
+		holder.BackgroundTransparency = 1
+		holder.Position = UDim2.fromOffset(0, PICK_TOP)
+		holder.Size = UDim2.fromOffset(PICK_W, even(PICK_LIST_Y + PICK_CARD_H + PICK_FOOT_GAP + PICK_FOOT_H + PICK_PAD))
+		holder.Parent = gui
+		local scale = Instance.new("UIScale")
+		scale.Parent = holder
+		local win = Kit.window({
+			Name = "CarPicker",
+			Title = "PICK YOUR CAR",
+			Accent = myTeamColor(),
+			HeaderHeight = PICK_HEAD_H,
+			Radius = 16,
+			OnClose = onClose,
+			Size = UDim2.fromScale(1, 1),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Parent = holder,
+		})
+		local root = win.root
+		table.insert(stripes, win.header)
+		root.Visible = false
+		root.Active = true -- a tap between the cars lands on the panel, not the world behind it
+		local close = assert(win.close, "the picker window has a close button")
+		local caption = label(root, "Caption", "", PICK_SIDE, PICK_INFO_Y, PICK_W - 2 * PICK_SIDE - 200, PICK_INFO_H, Kit.Fonts.Title, 18, C.Yellow)
+		caption.TextTruncate = Enum.TextTruncate.AtEnd
+		local count = label(root, "Count", "0:00", 0, 0, 84, PICK_INFO_H, Kit.Fonts.Number, 30, C.Text, Enum.TextXAlignment.Right)
+		count.AnchorPoint = Vector2.new(1, 0)
+		count.Position = UDim2.new(1, -PICK_SIDE, 0, PICK_INFO_Y)
+		local countCaption = label(root, "CountCaption", "STARTS IN", 0, 0, 100, PICK_INFO_H, Kit.Fonts.Body, 15, C.SubText, Enum.TextXAlignment.Right)
+		countCaption.AnchorPoint = Vector2.new(1, 0)
+		countCaption.Position = UDim2.new(1, -(PICK_SIDE + 84 + 8), 0, PICK_INFO_Y)
+
+		local list = Instance.new("ScrollingFrame")
+		list.Name = "Cars"
+		list.BackgroundTransparency = 1
+		list.BorderSizePixel = 0
+		list.Position = UDim2.fromOffset(PICK_SIDE - PICK_INSET, PICK_LIST_Y - PICK_INSET)
+		list.Size = UDim2.fromOffset(PICK_W - 2 * (PICK_SIDE - PICK_INSET), PICK_CARD_H + 2 * PICK_INSET)
+		list.CanvasSize = UDim2.new()
+		list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		list.ScrollingDirection = Enum.ScrollingDirection.Y
+		list.ScrollBarThickness = 6
+		list.ScrollBarImageColor3 = C.Carbon
+		list.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar -- cards narrow while it shows
+		list.ZIndex = 3
+		list.Parent = root
+		Kit.padding(list, PICK_INSET)
+		Kit.list(list, PICK_CARD_GAP)
+		local empty = label(root, "Empty", "No car yet. Buy one at your HQ.", PICK_SIDE, PICK_LIST_Y, PICK_W - 2 * PICK_SIDE, PICK_EMPTY_H, Kit.Fonts.Body, 18, C.SubText, Enum.TextXAlignment.Center)
+		empty.TextWrapped = true
+		empty.Visible = false
+
+		local footer = Instance.new("Frame")
+		footer.Name = "Footer"
+		footer.BackgroundTransparency = 1
+		footer.Position = UDim2.fromOffset(PICK_SIDE, PICK_LIST_Y + PICK_CARD_H + PICK_FOOT_GAP)
+		footer.Size = UDim2.fromOffset(PICK_W - 2 * PICK_SIDE, PICK_FOOT_H)
+		footer.Parent = root
+		local withdraw = Kit.button({
+			Name = "Withdraw",
+			Text = "WITHDRAW",
+			Size = UDim2.fromOffset(140, 48),
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromScale(0, 0.5),
+			Color = C.Red,
+			TextSize = 20,
+			Radius = 12,
+			ZIndex = 3,
+			OnClick = onWithdraw,
+			Parent = footer,
+		})
+		withdraw.Visible = false
+		local boost = Kit.robuxButton({
+			Name = "RaceDay",
+			Price = nil, -- paintPicker writes "x3 PRIZE <price>"
+			Size = UDim2.fromOffset(184, 48),
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.fromScale(1, 0.5),
+			TextSize = 20,
+			Radius = 12,
+			ZIndex = 3,
+			OnClick = onBoost,
+			Parent = footer,
+		})
+		-- between the buttons; layoutPickerFooter moves it as WITHDRAW comes and goes
+		local note = label(footer, "Note", "", 0, 0, 160, PICK_FOOT_H, Kit.Fonts.Body, 15, C.SubText)
+		note.TextWrapped = true
+		return {
+			holder = holder,
+			scale = scale,
+			root = root,
+			caption = caption,
+			title = win.title,
+			countCaption = countCaption,
+			count = count,
+			list = list,
+			empty = empty,
+			cards = {},
+			footer = footer,
+			note = note,
+			withdraw = withdraw,
+			boost = boost,
+			close = close,
+		}
+	end
 end
 
 ------------------------------------------------------------------------------------------------
@@ -1054,7 +1286,7 @@ local function paintLight(part: BasePart, lit: number)
 	local on = lit > 0 and index >= 1 and index <= lit
 	if on then
 		part.Material = Enum.Material.Neon
-		part.Color = LAMP_ON
+		part.Color = Paint.LAMP_ON
 	else
 		part.Color, part.Material = offLook(part)
 	end
@@ -1087,11 +1319,11 @@ local function setSector(k: number, seconds: number?, color: Color3?)
 		return
 	end
 	if seconds then
-		b.BackgroundColor3 = color or BOX_IDLE
+		b.BackgroundColor3 = color or Paint.BOX_IDLE
 		setText(t, "S" .. k .. "   " .. sectorTime(seconds))
-		t.TextColor3 = if color then C.Carbon else C.Text
+		t.TextColor3 = if color then Kit.inkOn(color, t.TextSize) else C.Text
 	else
-		b.BackgroundColor3 = BOX_IDLE
+		b.BackgroundColor3 = Paint.BOX_IDLE
 		setText(t, "S" .. k)
 		t.TextColor3 = C.SubText
 	end
@@ -1132,6 +1364,13 @@ local function trackKey(path: TrackPath.Path, vehicle: Model?): string
 	return path.track.id .. "/" .. id
 end
 
+-- The strip's tag; its dark well shows only with text in it.
+local function setTag(lap: LapUi, text: string, color: Color3)
+	setText(lap.tag, text)
+	lap.tag.TextColor3 = color
+	lap.tagWell.Visible = text ~= ""
+end
+
 -- Fill the lap panel for the current mode (10 Hz; text writes only on change).
 local function renderLapPanel()
 	local u = ui
@@ -1156,12 +1395,10 @@ local function renderLapPanel()
 		local total = math.max(1, race.laps)
 		setText(lap.lapValue, string.format("%d/%d", math.min(lapsDone + 1, total), total))
 		if override then
-			setText(lap.tag, override.text)
-			lap.tag.TextColor3 = override.color
+			setTag(lap, override.text, override.color)
 		else
 			local pos = me and num(me.pos)
-			setText(lap.tag, if pos then "P" .. pos else "")
-			lap.tag.TextColor3 = C.Text
+			setTag(lap, if pos then "P" .. pos else "", C.Text)
 		end
 		lap.strip.Visible = false
 	else
@@ -1171,12 +1408,10 @@ local function renderLapPanel()
 		local key = if path then trackKey(path, clock.vehicle) else ""
 		local last = plotLast[key]
 		if override then
-			setText(lap.tag, override.text)
-			lap.tag.TextColor3 = override.color
+			setTag(lap, override.text, override.color)
 		else
 			local streak = last and num(last.streak) or 0
-			setText(lap.tag, if streak > 0 then "CLEAN STREAK " .. streak else "")
-			lap.tag.TextColor3 = C.SubText
+			setTag(lap, if streak > 0 then "CLEAN STREAK " .. streak else "", C.SubText)
 		end
 		lap.strip.Visible = true
 	end
@@ -1480,7 +1715,7 @@ local function setOverlayLamps(lit: number)
 	for i, lamp in u.lights.lamps do
 		local col = (i + 1) // 2
 		local on = lit > 0 and col <= lit
-		lamp.BackgroundColor3 = if on then LAMP_ON else LAMP_OFF
+		lamp.BackgroundColor3 = if on then Paint.LAMP_ON else Paint.LAMP_OFF
 		u.lights.glows[i].Transparency = if on then 0.35 else 1
 	end
 end
@@ -1526,7 +1761,7 @@ end
 
 local function gapText(car: { [string]: any }, leader: { [string]: any }, total: number, length: number?): (string, Color3)
 	if car.dnf == true then
-		return "DNF", DIM_TEXT
+		return "DNF", Paint.DIM_TEXT
 	end
 	if car == leader then
 		if car.finished == true then
@@ -1577,7 +1812,7 @@ local function renderTower(st: { [string]: any })
 		local gap, gapColor = gapText(car, leader, total, length)
 		setText(row.gap, gap)
 		row.gap.TextColor3 = gapColor
-		row.name.TextColor3 = if car.dnf == true then DIM_TEXT else C.Text
+		row.name.TextColor3 = if car.dnf == true then Paint.DIM_TEXT else C.Text
 		row.chequer.Visible = car.finished == true
 		local penalty = num(car.penalty) or 0
 		if car.finished ~= true and penalty > 0 then
@@ -1594,7 +1829,7 @@ local function renderTower(st: { [string]: any })
 			row.tag.Visible = false
 		end
 		-- position change flash (green gained, red lost); steady highlight for the local player
-		local base = if mine then ROW_MINE else ROW_BG
+		local base = if mine then Paint.ROW_MINE else Paint.ROW_BG
 		local before = prevPos[id]
 		if row.id ~= id then
 			-- a flash still running for the previous car would settle on that car's colour
@@ -1605,7 +1840,7 @@ local function renderTower(st: { [string]: any })
 			end
 			if before ~= nil and before ~= i and row.id ~= nil then
 				-- a different car moved into this row: flash, then settle on this car's colour
-				row.root.BackgroundColor3 = if before > i then GAIN else LOSS
+				row.root.BackgroundColor3 = if before > i then Paint.GAIN else Paint.LOSS
 				local t = TweenService:Create(row.root, FLASH, { BackgroundColor3 = base })
 				row.flash = t
 				t:Play()
@@ -1613,7 +1848,6 @@ local function renderTower(st: { [string]: any })
 				row.root.BackgroundColor3 = base
 			end
 		end
-		row.root.BackgroundTransparency = if mine then 0 else 0.12
 		row.id = id
 	end
 	table.clear(prevPos)
@@ -1745,7 +1979,7 @@ end
 
 local function resultTime(a: { [string]: any }, winnerTime: number?, isWinner: boolean): (string, Color3)
 	if a.finished ~= true then
-		return if classified(a) then "CLASSIFIED" else "DNF", DIM_TEXT
+		return if classified(a) then "CLASSIFIED" else "DNF", Paint.DIM_TEXT
 	end
 	local t = num(a.time)
 	if not t then
@@ -1773,6 +2007,8 @@ local builtText: { [GuiObject]: number } = {}
 local builtSize: { [GuiObject]: Vector2 } = {}
 
 -- The viewport fit every panel shares, the gui's safe area and whether this is a touch screen.
+-- On desktop the 14 px text never renders smaller (Kit.safeScale: full size, whole pixels)
+-- unless the window is too small to hold the HUD at that scale.
 local function viewFit(u: Ui): (number, Vector2, boolean)
 	local camera = workspace.CurrentCamera
 	local vp = if camera then camera.ViewportSize else Vector2.new(1280, 720)
@@ -1780,7 +2016,12 @@ local function viewFit(u: Ui): (number, Vector2, boolean)
 	if area.X < 50 or area.Y < 50 then
 		area = vp
 	end
-	return math.clamp(math.min(vp.X / 1600, vp.Y / 920), 0.45, 1), area, UserInputService.TouchEnabled
+	local touch = UserInputService.TouchEnabled
+	local s = math.clamp(math.min(vp.X / 1600, vp.Y / 920), 0.45, 1)
+	if not touch then
+		s = math.max(s, math.min(Kit.safeScale(s, SMALLEST_TEXT), area.X / DESKTOP_MIN_W, area.Y / DESKTOP_MIN_H))
+	end
+	return s, area, touch
 end
 
 -- A button drawn at `scale`: on touch at least TOUCH_TARGET px tall where `room` (design px)
@@ -1798,8 +2039,8 @@ local function floorButton(b: TextButton, scale: number, touch: boolean, room: n
 	end
 	local t = math.clamp(math.ceil(TOUCH_TEXT / scale), text, math.floor(text * 1.25))
 	b.TextSize = t
-	local h = math.clamp(math.ceil(TOUCH_TARGET / scale), size.Y, math.max(size.Y, room))
-	b.Size = UDim2.fromOffset(math.ceil(size.X * t / text), h)
+	local h = even(math.clamp(math.ceil(TOUCH_TARGET / scale), size.Y, math.max(size.Y, room)))
+	b.Size = UDim2.fromOffset(even(size.X * t / text), h)
 end
 
 -- A label drawn at `scale`: on touch its text grows towards TOUCH_TEXT px, never past `room`.
@@ -1809,26 +2050,41 @@ local function floorText(l: TextLabel, scale: number, touch: boolean, room: numb
 	l.TextSize = if touch then math.clamp(math.ceil(TOUCH_TEXT / scale), text, math.max(text, room)) else text
 end
 
--- The results card. On touch screens it fits the screen height (it grows with the grid), and its
--- CLOSE button and timing rows keep the touch floor.
+-- The results card, centred on whole pixels. It fits the screen height (it grows with the grid);
+-- on touch screens its buttons and timing rows keep the touch floor.
 local function fitResults(u: Ui, s: number, area: Vector2, touch: boolean)
 	local res = u.results
-	local scale = s
+	local w, h = res.holder.Size.X.Offset, res.holder.Size.Y.Offset
+	local fit = math.min((area.Y - 24) / math.max(1, h), (area.X - 24) / math.max(1, w))
+	local scale = math.min(s, fit)
 	-- on foot only: while seated the card shares the screen with DriveInput's toolbar and pedals
 	if touch and not seated() then
-		local fit = math.min((area.Y - 24) / math.max(1, res.holder.Size.Y.Offset), (area.X - 24) / math.max(1, res.holder.Size.X.Offset))
 		scale = math.clamp(fit, s, math.max(s, TOUCH_SCALE))
 	end
 	res.scale.Scale = scale
+	res.holder.Position = UDim2.fromOffset(math.floor((area.X - w * scale) / 2), math.floor((area.Y - h * scale) / 2))
 	floorButton(res.close, scale, touch, 76)
-	for _, h in res.heads do
-		floorText(h, scale, touch, 22)
+	floorButton(res.boostBuy, scale, touch, RES_BOOST_H - 6)
+	floorText(res.boostText, scale, touch, 26)
+	for _, head in res.heads do
+		floorText(head, scale, touch, 22)
 	end
 	for _, row in res.rows do
 		floorText(row.pos, scale, touch, 26)
 		floorText(row.name, scale, touch, 26)
 		floorText(row.time, scale, touch, 26)
 		floorText(row.best, scale, touch, 26)
+	end
+end
+
+-- The results card's Race Day strip: "x3 <price>", and the line says when a boost is waiting.
+local function paintBoost(res: ResultsUi)
+	local ready = Robux.boosts() > 0
+	setText(res.boostText, if ready then "NEXT PRIZE x3 READY" else "TRIPLE YOUR NEXT PRIZE")
+	res.boostText.TextColor3 = if ready then C.Gold else C.Text
+	local text = "x3 " .. Kit.robuxRich(Robux.price("RaceDay"))
+	if res.boostBuy.Text ~= text then
+		res.boostBuy.Text = text
 	end
 end
 
@@ -1847,7 +2103,7 @@ local function showCard(u: Ui, awards: { { [string]: any } }, mine: { [string]: 
 		end
 		row.root.Visible = true
 		local isMine = a.id == MY_ID
-		row.root.BackgroundColor3 = if isMine then ROW_MINE else ROW_BG
+		row.root.BackgroundColor3 = if isMine then Paint.ROW_MINE elseif i % 2 == 0 then Paint.ROW_ALT else Paint.ROW_BG
 		row.pos.Text = tostring(num(a.pos) or i)
 		row.bar.BackgroundColor3 = teamColor(teamById[a.id])
 		row.name.Text = string.upper(a.name)
@@ -1872,19 +2128,19 @@ local function showCard(u: Ui, awards: { { [string]: any } }, mine: { [string]: 
 		end
 	end
 	local n = math.min(#awards, MAX_ROWS)
-	local footerY = 96 + n * 32 + 8
+	local footerY = RES_ROW_Y + n * RES_ROW_STEP + 6
 	res.footer.Position = UDim2.fromOffset(24, footerY)
 	res.footer.Visible = true
 	local pos = num(mine.pos)
 	res.myPos.Text = if classified(mine) and pos then "P" .. pos else "DNF"
 	res.flBadge.Visible = mine.fastestLap == true
 	res.recBadge.Visible = mine.newRecord == true
-	local height = footerY + 84 + 18
-	res.root.Size = UDim2.fromOffset(660, height)
-	local holder = res.root.Parent
-	if holder and holder:IsA("Frame") then
-		holder.Size = UDim2.fromOffset(660, height)
-	end
+	local boostY = footerY + RES_FOOT_H + 10
+	res.boost.Position = UDim2.fromOffset(24, boostY)
+	res.boost.Visible = true
+	paintBoost(res)
+	-- the window fills its holder; an even height keeps its centre on a whole pixel
+	res.holder.Size = UDim2.fromOffset(RES_W, even(boostY + RES_BOOST_H + 18))
 	fitResults(u, viewFit(u))
 	local cash = math.max(0, math.floor((num(mine.cash) or 0) + 0.5))
 	res.prize.Text = Format.cash(0)
@@ -1906,7 +2162,7 @@ end
 local function showToast(u: Ui, awards: { { [string]: any } }, eventKey: any)
 	local t = u.toast
 	local ev = eventOf(eventKey)
-	t.title.Text = "RESULT  " .. string.upper(if ev then ev.name else "Grand Prix")
+	t.title.Text = "RESULT  ·  " .. string.upper(if ev then ev.name else "Grand Prix")
 	local winner = awards[1]
 	local winnerTime = winner and num(winner.time)
 	for i = 1, 3 do
@@ -2027,20 +2283,21 @@ local function pickerChoice(): string?
 	return if entered() then str(player:GetAttribute("RaceVehicle")) else nil
 end
 
--- The footer line sits between WITHDRAW (when shown) and CLOSE, both of which the touch floor
--- can widen.
+-- The footer line sits between WITHDRAW (when shown) and the Race Day button, both of which the
+-- touch floor can widen.
 local function layoutPickerFooter(p: PickerUi)
-	local w = PICK_W - 48
+	local w = PICK_W - 2 * PICK_SIDE
 	local x = if p.withdraw.Visible then p.withdraw.Size.X.Offset + 12 else 0
-	local right = p.close.Size.X.Offset + 12
+	local right = p.boost.Size.X.Offset + 12
 	p.note.Position = UDim2.fromOffset(x, 0)
 	p.note.Size = UDim2.fromOffset(math.max(40, w - x - right), PICK_FOOT_H)
 end
 
--- Centred in the room below the top stack's lap panel and clear of the timing tower (both are
--- normally hidden while entries are open, the tower always: it only shows once racing). On
--- touch screens the card keeps the 0.75 floor on foot, its cars reach the 44 px target, and a
--- short screen shows fewer rows (the list scrolls) rather than running off the bottom.
+-- Centred (whole pixels) in the room below the top stack's lap panel and clear of the timing tower
+-- (both are normally hidden while entries are open, the tower always: it only shows once racing).
+-- On touch screens the card keeps the 0.75 floor on foot, its cars and the header's X reach the
+-- 44 px target, and a short screen shows fewer rows (the list scrolls) rather than running off
+-- the bottom.
 local function fitPicker(u: Ui, s: number, area: Vector2, touch: boolean)
 	local p = u.picker
 	local scale = if touch and not seated() then math.max(s, TOUCH_SCALE) else s
@@ -2056,13 +2313,13 @@ local function fitPicker(u: Ui, s: number, area: Vector2, touch: boolean)
 		top += math.ceil(u.lap.root.Size.Y.Offset * u.stackScale.Scale) + 8
 	end
 	local room = area.Y - top - 16
-	local cardH = if touch then math.max(PICK_CARD_H, math.ceil(TOUCH_TARGET / scale)) else PICK_CARD_H
+	local cardH = if touch then even(math.max(PICK_CARD_H, math.ceil(TOUCH_TARGET / scale))) else PICK_CARD_H
 	local n = math.max(0, pickerCount)
 	local function listHeight(rows: number): number
 		return if n == 0 then PICK_EMPTY_H else rows * (cardH + PICK_CARD_GAP) - PICK_CARD_GAP
 	end
 	local function height(rows: number): number
-		return PICK_LIST_Y + listHeight(rows) + PICK_FOOT_GAP + PICK_FOOT_H + PICK_PAD
+		return even(PICK_LIST_Y + listHeight(rows) + PICK_FOOT_GAP + PICK_FOOT_H + PICK_PAD)
 	end
 	local rows = math.clamp(n, 1, PICK_ROWS)
 	while rows > 1 and height(rows) * scale > room do
@@ -2075,50 +2332,68 @@ local function fitPicker(u: Ui, s: number, area: Vector2, touch: boolean)
 	pickerCardH = cardH
 	p.scale.Scale = scale
 	p.holder.Size = UDim2.fromOffset(PICK_W, h)
-	p.holder.Position = UDim2.new(0.5, 0, 0, math.floor(top + math.max(0, (room - h * scale) / 2)))
-	p.list.Size = UDim2.fromOffset(PICK_W - 48, listHeight(rows))
-	p.footer.Position = UDim2.fromOffset(24, PICK_LIST_Y + listHeight(rows) + PICK_FOOT_GAP)
+	p.holder.Position = UDim2.fromOffset(math.floor((area.X - PICK_W * scale) / 2), math.floor(top + math.max(0, (room - h * scale) / 2)))
+	local listH = listHeight(rows)
+	p.list.Size = UDim2.fromOffset(PICK_W - 2 * (PICK_SIDE - PICK_INSET), listH + 2 * PICK_INSET)
+	p.footer.Position = UDim2.fromOffset(PICK_SIDE, PICK_LIST_Y + listH + PICK_FOOT_GAP)
 	for _, c in p.cards do
 		c.root.Size = UDim2.new(1, 0, 0, cardH)
-		floorText(c.name, scale, touch, 24)
-		floorText(c.class, scale, touch, 16)
-		floorText(c.speedCaption, scale, touch, 16)
-		floorText(c.speed, scale, touch, 24)
-		floorText(c.tagText, scale, touch, 18)
+		floorText(c.name, scale, touch, 26)
+		floorText(c.class, scale, touch, 20)
+		floorText(c.speedCaption, scale, touch, 18)
+		floorText(c.speed, scale, touch, 26)
+		floorText(c.tagText, scale, touch, 26)
 	end
-	floorText(p.caption, scale, touch, 16)
-	floorText(p.countCaption, scale, touch, 16)
-	floorText(p.empty, scale, touch, 20)
-	floorText(p.note, scale, touch, 16)
+	floorText(p.caption, scale, touch, PICK_INFO_H)
+	floorText(p.countCaption, scale, touch, 20)
+	floorText(p.empty, scale, touch, 24)
+	floorText(p.note, scale, touch, 18)
 	floorButton(p.withdraw, scale, touch, PICK_FOOT_H)
-	floorButton(p.close, scale, touch, PICK_FOOT_H)
+	floorButton(p.boost, scale, touch, PICK_FOOT_H)
+	-- the header's red X: 42 px, on touch up to the target where the header has room
+	local x = if touch then even(math.clamp(math.ceil(TOUCH_TARGET / scale), PICK_HEAD_H - 14, PICK_HEAD_H - 4)) else PICK_HEAD_H - 14
+	p.close.Size = UDim2.fromOffset(x, x)
+	p.close.Position = UDim2.new(1, -8, 0, (PICK_HEAD_H - x) // 2)
 	layoutPickerFooter(p)
 end
 
 local function paintCard(c: PickCard)
 	local look = c.look
 	local selected = look == "Selected"
-	c.root.BackgroundColor3 = if selected then ROW_MINE elseif c.hover then C.PanelLight else ROW_BG
-	c.root.BackgroundTransparency = if selected or c.hover then 0 else 0.15
-	c.stroke.Color = if selected then C.Green else C.Yellow
-	c.stroke.Transparency = if selected then 0 elseif look == "Suggested" then 0.35 else 1
+	local robux = look == "Robux"
+	c.root.BackgroundColor3 = if selected then Paint.PICK_SELECTED elseif c.hover then C.PanelDark else Paint.ROW_BG
+	c.stroke.Color = if selected then C.Green elseif look == "Suggested" then C.Yellow elseif robux then C.Robux else C.Outline
 	c.tag.Visible = look ~= "None"
 	if selected then
 		c.tag.BackgroundColor3 = C.Green
-		c.tagText.TextColor3 = C.Carbon
+		c.tagText.TextColor3 = C.Ink
 		setText(c.tagText, "SELECTED")
 	elseif look == "Suggested" then
 		c.tag.BackgroundColor3 = C.Yellow
-		c.tagText.TextColor3 = C.Carbon
-		setText(c.tagText, "SUGGESTED")
+		c.tagText.TextColor3 = C.Ink
+		setText(c.tagText, "FASTEST")
 	elseif look == "Busy" then
 		c.tag.BackgroundColor3 = C.PanelLight
 		c.tagText.TextColor3 = C.Text
 		setText(c.tagText, "...")
+	elseif robux then
+		c.tag.BackgroundColor3 = C.Robux
+		c.tagText.TextColor3 = C.Text
+		setText(c.tagText, Kit.robuxRich(c.price))
+	end
+	-- the Robux price shines (attention restarts its phase, so only on a change)
+	if robux ~= c.shining then
+		c.shining = robux
+		if robux then
+			Kit.attention(c.tag, "shine", { Delay = 0.4 })
+		else
+			Kit.stopAttention(c.tag, "shine")
+		end
 	end
 end
 
 local onPickCar: (string) -> ()
+local onRobuxCar: (string) -> ()
 
 -- One car: the whole card is the button. Its text hangs off the card's vertical centre, so a card
 -- grown to the touch target stays balanced.
@@ -2127,28 +2402,27 @@ local function makePickCard(p: PickerUi, index: number): PickCard
 	root.Name = "Car" .. index
 	root.Text = ""
 	root.AutoButtonColor = false
-	root.BackgroundColor3 = ROW_BG
-	root.BackgroundTransparency = 0.15
+	root.BackgroundColor3 = Paint.ROW_BG
 	root.BorderSizePixel = 0
 	root.Size = UDim2.new(1, 0, 0, pickerCardH)
 	root.LayoutOrder = index
 	root.ZIndex = 3
-	Kit.corner(root, 6)
-	local stroke = Kit.stroke(root, C.Green, 2, 1)
-	local name = label(root, "Name", "", 16, 0, 200, 26, Kit.Fonts.Bold, 18)
-	name.Position = UDim2.new(0, 16, 0.5, -24)
-	name.Size = UDim2.new(1, -260, 0, 26)
+	Kit.corner(root, 12)
+	local stroke = edge(root, 3)
+	local name = label(root, "Name", "", 16, 0, 200, 28, Kit.Fonts.Title, 20)
+	name.Position = UDim2.new(0, 16, 0.5, -26)
+	name.Size = UDim2.new(1, -280, 0, 28)
 	name.TextTruncate = Enum.TextTruncate.AtEnd
-	local class = label(root, "Class", "", 16, 0, 200, 18, Kit.Fonts.SemiBold, 12, C.SubText)
-	class.Position = UDim2.new(0, 16, 0.5, 2)
-	class.Size = UDim2.new(1, -260, 0, 18)
-	local speedCaption = label(root, "SpeedCaption", "TOP SPEED", 0, 0, 110, 14, Kit.Fonts.SemiBold, 12, C.SubText, Enum.TextXAlignment.Right)
+	local class = label(root, "Class", "", 16, 0, 200, 20, Kit.Fonts.Body, 15, C.SubText)
+	class.Position = UDim2.new(0, 16, 0.5, 4)
+	class.Size = UDim2.new(1, -280, 0, 20)
+	local speedCaption = label(root, "SpeedCaption", "TOP SPEED", 0, 0, 110, 18, Kit.Fonts.Body, 14, C.SubText, Enum.TextXAlignment.Right)
 	speedCaption.AnchorPoint = Vector2.new(1, 0)
-	speedCaption.Position = UDim2.new(1, -132, 0.5, -22)
-	local speed = label(root, "Speed", "", 0, 0, 120, 26, Kit.Fonts.NumberMedium, 20, C.Text, Enum.TextXAlignment.Right)
+	speedCaption.Position = UDim2.new(1, -140, 0.5, -24)
+	local speed = label(root, "Speed", "", 0, 0, 120, 28, Kit.Fonts.Number, 20, C.Text, Enum.TextXAlignment.Right)
 	speed.AnchorPoint = Vector2.new(1, 0)
-	speed.Position = UDim2.new(1, -132, 0.5, -6)
-	local tag, tagText = pill(root, "Tag", 0, 0, 108, 26, "", C.Green, C.Carbon)
+	speed.Position = UDim2.new(1, -140, 0.5, -6)
+	local tag, tagText = pill(root, "Tag", 0, 0, 116, 32, "", C.Green, C.Ink)
 	tag.AnchorPoint = Vector2.new(1, 0.5)
 	tag.Position = UDim2.new(1, -12, 0.5, 0)
 	tag.Visible = false
@@ -2162,8 +2436,11 @@ local function makePickCard(p: PickerUi, index: number): PickCard
 		tag = tag,
 		tagText = tagText,
 		id = nil,
+		pass = nil,
+		price = nil,
 		look = "None",
 		hover = false,
+		shining = false,
 	}
 	-- hover only with a mouse: a tap fires MouseEnter without a matching MouseLeave
 	root.MouseEnter:Connect(function()
@@ -2175,8 +2452,12 @@ local function makePickCard(p: PickerUi, index: number): PickCard
 		paintCard(c)
 	end)
 	root.Activated:Connect(function()
+		local pass = c.pass
 		local id = c.id
-		if id then
+		if pass then
+			Kit.playClick()
+			onRobuxCar(pass)
+		elseif id then
 			Kit.playClick()
 			onPickCar(id)
 		end
@@ -2197,24 +2478,35 @@ local function lookFor(id: string, chosen: string?, suggested: string?): PickLoo
 	return "None"
 end
 
--- Fill the cards, fastest first: the entered car SELECTED, otherwise the fastest SUGGESTED.
--- Returns the number of cars and the entered car.
+-- Fill the cards, fastest first: the entered car SELECTED, otherwise the fastest FASTEST; then the
+-- Robux cars the player doesn't own, with their price (a tap prompts the pass). Returns the
+-- number of owned cars and the entered car.
 local function paintPicker(u: Ui): (number, string?)
 	local p = u.picker
 	local cars = ownedGround()
 	local chosen = pickerChoice()
+	local owned: { [string]: boolean } = {}
 	local ids: { string } = {}
 	for _, v in cars do
+		owned[v.id] = true
 		table.insert(ids, v.id)
 	end
-	local key = table.concat(ids, ",") .. "|" .. (chosen or "") .. "|" .. (pickerBusy or "")
+	local extras = Robux.cars(owned)
+	local prices: { number? } = {}
+	for j, v in extras do
+		local price = Robux.price(v.pass or "")
+		prices[j] = price
+		table.insert(ids, "$" .. v.id .. "=" .. tostring(price))
+	end
+	local boostText = "x3 PRIZE " .. Kit.robuxRich(Robux.price("RaceDay"))
+	local key = table.concat(ids, ",") .. "|" .. (chosen or "") .. "|" .. (pickerBusy or "") .. "|" .. boostText
 	if key == pickerKey then
 		return #cars, chosen
 	end
 	pickerKey = key
 	local suggested = if chosen == nil and cars[1] then cars[1].id else nil
 	local made = false
-	for i, v in cars do
+	local function card(i: number, v: Vehicles.Vehicle): PickCard
 		local c = p.cards[i]
 		if not c then
 			c = makePickCard(p, i)
@@ -2225,19 +2517,37 @@ local function paintPicker(u: Ui): (number, string?)
 		setText(c.name, v.name)
 		setText(c.class, string.upper(v.class))
 		setText(c.speed, kmh(v.vmax) .. " km/h")
+		return c
+	end
+	for i, v in cars do
+		local c = card(i, v)
+		c.pass = nil
+		c.price = nil
 		c.look = lookFor(v.id, chosen, suggested)
 		paintCard(c)
 	end
-	for i = #cars + 1, #p.cards do
+	for j, v in extras do
+		local c = card(#cars + j, v)
+		c.pass = v.pass
+		c.price = prices[j]
+		c.look = "Robux"
+		paintCard(c)
+	end
+	local total = #cars + #extras
+	for i = total + 1, #p.cards do
 		local c = p.cards[i]
 		c.root.Visible = false
 		c.id = nil
+		c.pass = nil
 	end
-	p.list.Visible = #cars > 0
-	p.empty.Visible = #cars == 0
+	p.list.Visible = total > 0
+	p.empty.Visible = total == 0
 	p.withdraw.Visible = chosen ~= nil
-	if made or #cars ~= pickerCount then
-		pickerCount = #cars
+	if p.boost.Text ~= boostText then
+		p.boost.Text = boostText
+	end
+	if made or total ~= pickerCount then
+		pickerCount = total
 		fitPicker(u, viewFit(u))
 	else
 		layoutPickerFooter(p)
@@ -2289,8 +2599,15 @@ local function renderPicker(u: Ui, s: string, now: number)
 		setText(p.note, note.text)
 		p.note.TextColor3 = note.color
 	else
-		setText(p.note, if count == 0 then "" elseif chosen then "Tap another car to switch" else "Tap a car to enter")
-		p.note.TextColor3 = C.SubText
+		-- once entered, a waiting Race Day boost is the news
+		local boosted = chosen ~= nil and Robux.boosts() > 0
+		local idle = if count == 0
+			then (if p.empty.Visible then "" else "No car yet? Buy one at your HQ.")
+			elseif boosted then "Race Day ready: prize x3"
+			elseif chosen then "Tap another car to switch"
+			else "Tap a car to enter"
+		setText(p.note, idle)
+		p.note.TextColor3 = if boosted then C.Gold else C.SubText
 	end
 end
 
@@ -2346,6 +2663,27 @@ function onPickCar(id: string)
 	end)
 end
 
+-- A Robux car's card: the Shop prompts its pass (once bought it joins the cars above).
+function onRobuxCar(pass: string)
+	local now = os.clock()
+	if now < buttonReadyAt then
+		return
+	end
+	buttonReadyAt = now + BUTTON_COOLDOWN
+	if not Robux.prompt(pass) then
+		setPickerNote("The shop isn't ready yet. Try again in a moment.", C.Yellow)
+		repaintPicker()
+	end
+end
+
+-- Race Day (Robux): triples the prize of the next race. From the picker and the results card.
+local function buyRaceDay()
+	if not Robux.prompt("RaceDay") then
+		setPickerNote("The shop isn't ready yet. Try again in a moment.", C.Yellow)
+		repaintPicker()
+	end
+end
+
 local function onWithdraw()
 	local now = os.clock()
 	if pickerBusy or now < buttonReadyAt then
@@ -2390,6 +2728,8 @@ end
 ------------------------------------------------------------------------------------------------
 -- Periodic refresh (10 Hz): banner, chip, overlays, panel modes
 
+local bannerBouncing = false
+
 local function refreshBanner(u: Ui, s: string, now: number)
 	local open = s == Races.States.Open
 	-- the picker carries the same event, laps and countdown, so it takes the banner's place
@@ -2399,7 +2739,11 @@ local function refreshBanner(u: Ui, s: string, now: number)
 		return
 	end
 	local b = u.banner
-	setText(b.title, eventLine())
+	local line = eventLine()
+	if b.title.Text ~= line then
+		b.title.Text = line
+		b.title.TextSize = fitSize(line, 26, 16, BANNER_TEXT_W)
+	end
 	-- Once entered, the car is the server's (RaceVehicle); before that, the picker's suggestion.
 	local chosen = pickerChoice()
 	local joined = chosen ~= nil
@@ -2428,13 +2772,22 @@ local function refreshBanner(u: Ui, s: string, now: number)
 		end
 	end
 	setText(b.sub, sub)
-	setText(b.caption, if joined then "YOU ARE ENTERED" else "REGISTRATION OPEN")
+	setText(b.caption, if joined then "YOU'RE IN" else "RACE OPEN")
 	b.caption.TextColor3 = if joined then C.Green else C.Yellow
-	-- GO TO RACE stays live without a car: the picker then says how to get one
+	-- GO TO RACE stays live without a car: the picker then says how to get one. It bounces until
+	-- you're entered (attention restarts its phase, so only on a change).
 	if joined then
-		styleButton(b.button, "CHANGE CAR", C.PanelLight, true)
+		styleButton(b.button, "CHANGE CAR", C.Blue, true)
 	else
 		styleButton(b.button, "GO TO RACE", C.Green, true)
+	end
+	if bannerBouncing == joined then
+		bannerBouncing = not joined
+		if bannerBouncing then
+			Kit.attention(b.button, "bounce")
+		else
+			Kit.stopAttention(b.button, "bounce")
+		end
 	end
 	local at = num(workspace:GetAttribute("RaceAt"))
 	local left = if at then math.max(0, at - now) else 0
@@ -2620,6 +2973,7 @@ local function fitScales()
 	end
 	local panelScale = if touch then topFit(CHIP_W) else s
 	u.stackScale.Scale = panelScale
+	u.stack.Position = UDim2.fromOffset(math.floor((area.X - STACK_W * panelScale) / 2), 64)
 	-- the chip and the podium toast share the top right with DriveInput's pedals while seated
 	local onFoot = not seated()
 	local chipScale = if touch and onFoot then panelScale else s
@@ -2668,28 +3022,28 @@ local function build(): Ui
 	local stack = Instance.new("Frame")
 	stack.Name = "TopStack"
 	stack.BackgroundTransparency = 1
-	stack.AnchorPoint = Vector2.new(0.5, 0)
-	stack.Position = UDim2.new(0.5, 0, 0, 64) -- below the Roblox topbar strip, level with the chip
-	stack.Size = UDim2.fromOffset(620, 560)
+	stack.Position = UDim2.fromOffset(0, 64) -- below the Roblox topbar strip, level with the chip; fitScales centres it
+	stack.Size = UDim2.fromOffset(STACK_W, 560)
 	stack.Parent = gui
 	local stackScale = Instance.new("UIScale")
 	stackScale.Parent = stack
 	table.insert(scales, stackScale)
 	Kit.list(stack, 8, false, Enum.HorizontalAlignment.Center)
 
-	local lap = buildLap(stack, stripes)
-	local lights = buildLights(stack, stripes)
-	local banner = buildBanner(stack, stripes, onBannerButton)
-	local chip = buildChip(gui, stripes, scales)
-	local tower = buildTower(gui, stripes)
-	local results = buildResults(gui, stripes, scales, hideResults)
-	local toast = buildToast(gui, stripes, scales)
-	local picker = buildPicker(gui, stripes, closePicker, onWithdraw)
+	local lap = Build.lap(stack, stripes)
+	local lights = Build.lights(stack)
+	local banner = Build.banner(stack, onBannerButton)
+	local chip = Build.chip(gui, scales)
+	local tower = Build.tower(gui, stripes)
+	local results = Build.results(gui, stripes, scales, hideResults, buyRaceDay)
+	local toast = Build.toast(gui, scales)
+	local picker = Build.picker(gui, stripes, closePicker, onWithdraw, buyRaceDay)
 
 	gui.Parent = player:WaitForChild("PlayerGui")
 	return {
 		gui = gui,
 		scales = scales,
+		stack = stack,
 		stackScale = stackScale,
 		stripes = stripes,
 		lap = lap,
@@ -2767,7 +3121,13 @@ function RaceHud.init()
 	end)
 	player:GetAttributeChangedSignal("LapStart"):Connect(onLapStart)
 	State.Changed:Connect(function(key: string)
-		if key == "derived" or key == "passes" then
+		if key == "raceBoosts" then
+			local u = ui
+			if u and shownState[u.results.root] then
+				paintBoost(u.results)
+			end
+		end
+		if key == "derived" or key == "passes" or key == "raceBoosts" then
 			refresh()
 		end
 	end)

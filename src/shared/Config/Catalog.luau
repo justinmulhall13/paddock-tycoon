@@ -1,8 +1,9 @@
 --!strict
 -- Every purchasable plot upgrade (cash-priced). Pure data so tools/sim.luau can run it.
 --
--- Branches: "Track" (layouts + trackside), "Facility" (team HQ building), "Team" (vehicles,
--- running gear, drivers, crew). Builders read ownership by item id, so item ids double as
+-- Branches: "Track" (layouts + trackside, and land), "Facility" (team HQ building), "Team"
+-- (vehicles, running gear, drivers, crew). Land items (effects.land) grow the owned patch of the
+-- plot (Config/Land holds the rects); each track layout and the far annexes require their land. Builders read ownership by item id, so item ids double as
 -- visual feature flags (e.g. Track builder draws kerbs when "t_kerbs" is owned).
 --
 -- Bonus points are additive percentages applied to all lap cash (player + AI):
@@ -17,6 +18,7 @@ export type Effects = {
 	walkSpeed: number?,
 	aiDrivers: number?,
 	facilityStage: number?,
+	land: number?, -- Config/Land level this buys
 }
 
 export type Item = {
@@ -62,17 +64,20 @@ Catalog.Items = {
 	item("shoes2", "Trail Runners", "Team", 80, { "shoes1" }, { walkSpeed = 22 }, "Grippy, light, quick."),
 	item("t_hay", "Hay Bale Barriers", "Track", 85, { "t_cones" }, { prestige = 6 }, "Straw bales soften the corners."),
 	item("v_RustyBike", "Rusty Roadster", "Team", 90, {}, { vehicle = "RustyBike" }, "A squeaky old bicycle. Faster than running!"),
+	item("l_back", "Back Field", "Track", 150, {}, { land = 1, prestige = 3 }, "The weedy field behind the loop. Room to grow."),
 	item("t_startline", "Painted Start Line", "Track", 330, { "t_junk" }, { prestige = 6 }, "A wobbly spray-painted chequered line."),
 	item("f_lamp", "Work Lamp", "Facility", 380, { "f_chair" }, { prestige = 5 }, "A single flickering floodlamp for night laps."),
 	item("t_chairs", "Folding Chairs", "Track", 400, { "t_hay" }, { fans = 8 }, "Your first fans bring their own chairs."),
 	item("f_tools", "Toolbox & Tyre Stack", "Facility", 450, { "f_chair" }, { prestige = 6 }, "Spanners, a jack, and a pile of used tyres."),
 	item("v_RoadBike", "Carbon Sprint Bike", "Team", 500, { "v_RustyBike" }, { vehicle = "RoadBike" }, "A featherweight carbon racing bike."),
+	item("l_west", "West Lot", "Track", 450, { "l_back" }, { land = 2, prestige = 3 }, "The rubble lot past the west fence."),
 	item("t_sign1", "Hand-Painted Sponsor Sign", "Track", 1_500, { "t_startline" }, { sponsors = 8 }, "The local garage pays for a plywood sign."),
 	item("shoes3", "Carbon Spikes", "Team", 2_000, { "shoes2" }, { walkSpeed = 25 }, "Featherweight racing spikes."),
 	item("v_RentalKart", "Rental Kart", "Team", 2_200, { "v_RoadBike" }, { vehicle = "RentalKart" }, "Your first engine. Bumper-ringed and loud."),
+	item("l_east", "East Lot", "Track", 1_200, { "l_west" }, { land = 3, prestige = 4 }, "The scrubland east of the yard. Enough room for a kart circuit."),
 
 	-- ───────────── Kart circuit era ─────────────
-	item("t_kart", "Kart Circuit", "Track", 5_500, { "t_hay", "t_startline" }, { trackTier = 1 }, "Tarmac at last: a twisty kart track with a hairpin."),
+	item("t_kart", "Kart Circuit", "Track", 5_500, { "t_hay", "t_startline", "l_east" }, { trackTier = 1 }, "Tarmac at last: a twisty kart track with a hairpin."),
 	item("f_workshop", "Steel Workshop", "Facility", 8_000, { "f_tools" }, { facilityStage = 1, prestige = 8 }, "Swap the shipping container for a real workshop."),
 	item("t_tyrewall", "Tyre Walls", "Track", 9_000, { "t_kart" }, { prestige = 8 }, "Stacked, belted tyre barriers."),
 	item("t_kerbs", "Red & White Kerbs", "Track", 9_500, { "t_kart" }, { prestige = 9 }, "Proper kerbs at every apex and exit."),
@@ -80,11 +85,12 @@ Catalog.Items = {
 	item("a_driver1", "Hire Reserve Driver", "Team", 11_000, { "v_RentalKart", "t_kart" }, { aiDrivers = 1 }, "A driver who laps your track on their own. Their winnings go to the Team Vault."),
 	item("f_emblem", "Team Emblem Sign", "Facility", 18_000, { "f_workshop" }, { prestige = 8 }, "Your team crest, lit up on the workshop."),
 	item("v_RacingKart", "Shifter Kart", "Team", 20_000, { "v_RentalKart", "t_kart" }, { vehicle = "RacingKart" }, "Six gears and serious pace."),
+	item("l_farm", "Old Farm", "Track", 30_000, { "l_east" }, { land = 4, prestige = 5 }, "The overgrown farmland out back. A club circuit fits here."),
 	item("t_boards1", "Sponsor Boards", "Track", 38_000, { "t_sign1", "t_kart" }, { sponsors = 12 }, "Printed sponsor boards around the circuit."),
 	item("f_bay2", "Second Garage Bay", "Facility", 40_000, { "f_workshop" }, { prestige = 9 }, "Room for a second car and a proper lift."),
 
 	-- ───────────── Club circuit era ─────────────
-	item("t_club", "Club Circuit", "Track", 45_000, { "t_kerbs", "t_tyrewall" }, { trackTier = 2 }, "A proper club circuit with sweeping esses."),
+	item("t_club", "Club Circuit", "Track", 45_000, { "t_kerbs", "t_tyrewall", "l_farm" }, { trackTier = 2 }, "A proper club circuit with sweeping esses."),
 	item("t_gravel", "Gravel Traps", "Track", 50_000, { "t_club" }, { prestige = 10 }, "Gravel run-off on the fast corners."),
 	item("t_armco", "Armco Guardrail", "Track", 55_000, { "t_club" }, { prestige = 10 }, "Double steel guardrail on posts."),
 	item("v_F4", "Formula Junior", "Team", 60_000, { "v_RacingKart", "t_club" }, { vehicle = "F4" }, "Your first single-seater race car."),
@@ -94,10 +100,11 @@ Catalog.Items = {
 	item("f_lobby", "Reception & Trophy Cabinet", "Facility", 160_000, { "f_factory" }, { prestige = 10 }, "A lobby with a glass cabinet for your trophies."),
 	item("t_banners", "Sponsor Banners", "Track", 170_000, { "t_boards1", "t_club" }, { sponsors = 14 }, "Big vinyl banners on the fences."),
 	item("v_F3", "Formula 3", "Team", 180_000, { "v_F4" }, { vehicle = "F3" }, "Multi-element wings and a V6."),
+	item("l_hill", "Hillside", "Track", 200_000, { "l_farm" }, { land = 5, prestige = 6 }, "The far hillside. Room for a national circuit."),
 	item("f_floor2", "Design Office (Floor 2)", "Facility", 270_000, { "f_lobby" }, { facilityStage = 3, prestige = 12 }, "A second storey of engineers and CFD screens."),
 
 	-- ───────────── National circuit era ─────────────
-	item("t_national", "National Circuit", "Track", 300_000, { "t_gravel", "t_armco", "t_lights" }, { trackTier = 3 }, "A national-grade circuit with a fast back section."),
+	item("t_national", "National Circuit", "Track", 300_000, { "t_gravel", "t_armco", "t_lights", "l_hill" }, { trackTier = 3 }, "A national-grade circuit with a fast back section."),
 	item("t_pitlane", "Pit Lane & Pit Wall", "Track", 330_000, { "t_national" }, { prestige = 12 }, "Pit lane, boxes and a pit-wall stand."),
 	item("t_runoff", "Run-off Stripes", "Track", 350_000, { "t_national" }, { prestige = 10 }, "Blue and red painted run-off."),
 	item("a_driver2", "Hire Second Driver", "Team", 380_000, { "a_driver1", "v_F3" }, { aiDrivers = 2 }, "A second driver lapping for the Team Vault."),
@@ -106,14 +113,15 @@ Catalog.Items = {
 	item("v_F2", "Formula 2", "Team", 500_000, { "v_F3", "t_national" }, { vehicle = "F2" }, "Turbo V6, DRS, almost GP pace."),
 	item("t_led", "LED Sponsor Boards", "Track", 550_000, { "t_banners", "t_national" }, { sponsors = 18 }, "Animated LED boards around the lap."),
 	item("f_sim", "Simulator Room", "Facility", 600_000, { "f_floor2" }, { prestige = 12 }, "A cockpit on a motion rig with a wrap-around screen."),
+	item("l_estate", "The Whole Estate", "Track", 700_000, { "l_hill" }, { land = 6, prestige = 6 }, "Every last acre, fence to fence. A championship circuit needs it."),
 	item("t_tower", "Timing Tower", "Track", 750_000, { "t_national" }, { prestige = 12 }, "A tower showing your lap record."),
 	item("t_foam", "Foam Barrier Blocks", "Track", 800_000, { "t_national" }, { prestige = 12 }, "Modern energy-absorbing barriers in team colours."),
-	item("f_windtunnel", "Wind Tunnel Wing", "Facility", 850_000, { "f_sim" }, { prestige = 14 }, "A wind tunnel with a scale model on a sting."),
+	item("f_windtunnel", "Wind Tunnel Wing", "Facility", 850_000, { "f_sim", "l_farm" }, { prestige = 14 }, "A wind tunnel with a scale model on a sting."),
 	item("t_flood", "Floodlight Pylons", "Track", 900_000, { "t_national" }, { prestige = 14 }, "Truss floodlights for night racing."),
 	item("f_floor3", "Trophy Hall (Floor 3)", "Facility", 950_000, { "f_glass" }, { facilityStage = 4, prestige = 14 }, "A third storey to show off every trophy."),
 
 	-- ───────────── Grand Prix era ─────────────
-	item("t_gp", "Championship Circuit", "Track", 1_000_000, { "t_pitlane", "t_foam", "t_tower" }, { trackTier = 4 }, "A full championship circuit on your own plot. The big leagues."),
+	item("t_gp", "Championship Circuit", "Track", 1_000_000, { "t_pitlane", "t_foam", "t_tower", "l_estate" }, { trackTier = 4 }, "A full championship circuit on your own plot. The big leagues."),
 	item("v_F1", "GP-1", "Team", 3_500_000, { "v_F2", "t_gp" }, { vehicle = "F1" }, "The pinnacle of motorsport."),
 	item("t_stand3", "Main Straight Grandstand", "Track", 4_500_000, { "t_stand2", "t_gp" }, { fans = 24 }, "A huge covered stand over the start straight."),
 	item("t_screen", "Giant LED Screen", "Track", 5_000_000, { "t_gp" }, { fans = 14 }, "A big screen replaying your laps."),
@@ -131,7 +139,7 @@ Catalog.Items = {
 	item("f_floor4", "Esports Lounge (Floor 4)", "Facility", 18_000_000, { "f_floor3" }, { facilityStage = 5, prestige = 16 }, "A fourth storey of sim rigs and screens.", 1),
 	item("t_arch", "LED Hotel Arch", "Track", 20_000_000, { "t_gp" }, { prestige = 18 }, "A colour-cycling LED arch over the track.", 1),
 	item("v_F1Champion", "GP-1 Champion", "Team", 27_000_000, { "v_F1Evo" }, { vehicle = "F1Champion" }, "Title-winning spec with gold pinstripes.", 2),
-	item("f_museum", "Heritage Museum", "Facility", 35_000_000, { "f_floor4" }, { prestige = 18 }, "Every car you've owned, on plinths.", 2),
+	item("f_museum", "Heritage Museum", "Facility", 35_000_000, { "f_floor4", "l_hill" }, { prestige = 18 }, "Every car you've owned, on plinths.", 2),
 	item("f_lake", "Reflecting Lake", "Facility", 38_000_000, { "f_floor3" }, { prestige = 18 }, "A mirror-still lake in front of HQ.", 2),
 	item("v_Heritage76", "Heritage '76", "Team", 50_000_000, { "v_F1Champion" }, { vehicle = "Heritage76" }, "A tall-airbox legend from the golden era.", 3),
 	item("f_skylounge", "Sky Lounge (Floor 5)", "Facility", 55_000_000, { "f_floor4" }, { facilityStage = 6, prestige = 20 }, "A glass penthouse with a view of the whole lap.", 3),

@@ -143,6 +143,16 @@ local function grant(player: Player, product: Shop.Product): (boolean, string?)
 	elseif product.kind == "StreakSave" then
 		RewardService.saveStreak(player)
 		return true, "Streak saved: one missed day will not break it."
+	elseif product.kind == "StarterPack" then
+		-- the bundle: income-minutes cash (with its own, higher floor) plus a 2x boost
+		local cash = PlayerData.incomeSeconds(player, product.amount * 60, product.cashFloor or INCOME_FLOOR)
+		PlayerData.addCash(player, cash)
+		local minutes = product.boostMinutes or 0
+		if minutes > 0 then
+			PlayerData.addBoost(player, minutes)
+			return true, ("Starter Pack: +%s and 2x cash for %d minutes!"):format(Format.cash(cash), minutes)
+		end
+		return true, ("Starter Pack: +%s"):format(Format.cash(cash))
 	end
 	warn(("[Monetization] product %s has unknown kind %s"):format(product.key, product.kind))
 	return false, nil

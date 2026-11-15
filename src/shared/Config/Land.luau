@@ -1,0 +1,699 @@
+--!strict
+-- Plot land and where things stand on it. Pure Luau (no Roblox types) so tools/sim.luau and the
+-- tests can run it.
+--
+-- A team starts on the Starter Yard (the Dirt Loop, the camp and the owner door) and buys the rest
+-- of the plot one lot at a time: Land items in Config/Catalog (effects.land = the level here).
+-- Everything outside the owned rect is wasteland behind the team fence. Plot-local space is the
+-- same as Config/Tracks: X across (-320..320), Z away from the promenade (-250..250). Every land
+-- rect starts at the promenade fence (Z -250) and each level contains the one before it.
+--
+-- A track tier needs the smallest level whose rect holds the whole layout with MARGIN studs of
+-- run-off round it (Land.trackLevel); the track item requires that land item in the catalog and
+-- tools/test_progress.luau checks the two agree. Annexes outside the yard (wind tunnel, museum)
+-- require their land the same way.
+--
+-- Also here, because they depend on the land, the track tier and the HQ stage: the spawn spot by
+-- the start line (Land.spawn) and the walk-around buy pads (Land.padLayout): every upgrade has a
+-- fixed home where it belongs (track items by the track, shoes inside the trailer, bikes at the
+-- bike rack, land at the fence...) and the Robux pads sit by the spawn and along the walk to the HQ.
+local Catalog = require("./Catalog")
+local Tracks = require("./Tracks")
+
+export type Rect = { x0: number, x1: number, z0: number, z1: number }
+export type Tier = {
+	level: number,
+	id: string?, -- catalog item that buys this level (nil for the Starter Yard)
+	name: string,
+	rect: Rect,
+	pad: { number }?, -- {x, z}: buy pad, just inside the fence of the level before
+	sign: { number }?, -- {x, z}: "LAND FOR SALE" sign out on the lot itself
+}
+export type Spot = { x: number, z: number, y: number } -- pad centre; y = floor height under it
+-- A reserved structure spot (Builder.SpotRequests), plot-local: centre, unit axis along the
+-- track, half length along it and half depth across it.
+export type SpotRect = { x: number, z: number, ax: number, az: number, hl: number, hd: number }
+
+local Land = {}
+
+Land.FRONT_Z = -250
+Land.HALF_X = 320
+Land.HALF_Z = 250
+Land.MARGIN = 30 -- track edge -> land edge, at least (barriers, boards and floodlights fit inside)
+
+local function R(x0: number, x1: number, z1: number): Rect
+	return { x0 = x0, x1 = x1, z0 = Land.FRONT_Z, z1 = z1 }
+end
+
+Land.Tiers = {
+	{ level = 0, id = nil, name = "Starter Yard", rect = R(-120, 120, -30) },
+	{ level = 1, id = "l_back", name = "Back Field", rect = R(-120, 120, 75), pad = { 0, -37 }, sign = { 0, -18 } },
+	{ level = 2, id = "l_west", name = "West Lot", rect = R(-190, 120, 75), pad = { -113, -100 }, sign = { -132, -100 } },
+	{ level = 3, id = "l_east", name = "East Lot", rect = R(-190, 165, 75), pad = { 113, -100 }, sign = { 132, -100 } },
+	{ level = 4, id = "l_farm", name = "Old Farm", rect = R(-280, 280, 170), pad = { 0, 68 }, sign = { 0, 88 } },
+	{ level = 5, id = "l_hill", name = "Hillside", rect = R(-300, 300, 205), pad = { 0, 163 }, sign = { 0, 186 } },
+	{ level = 6, id = "l_estate", name = "The Whole Estate", rect = R(-320, 320, 250), pad = { 0, 198 }, sign = { 0, 228 } },
+} :: { Tier }
+Land.MAX_LEVEL = #Land.Tiers - 1
+
+Land.ById = {} :: { [string]: Tier }
+for i, t in Land.Tiers do
+	assert(t.level == i - 1, "land levels must count up from 0")
+	if t.id then
+		Land.ById[t.id] = t
+	end
+	if i > 1 then
+		local a, b = Land.Tiers[i - 1].rect, t.rect
+		assert(b.x0 <= a.x0 and b.x1 >= a.x1 and b.z1 >= a.z1, t.name .. " must contain the level before it")
+	end
+end
+
+function Land.rect(level: number): Rect
+	return Land.Tiers[math.clamp(level, 0, Land.MAX_LEVEL) + 1].rect
+end
+
+-- Land level an owned set gives: the best Land item owned, or what the owned track tier and
+-- annexes need (saves from before land existed own those without the land items).
+function Land.level(owned: { [string]: any }): number
+	local level = 0
+	for id in owned do
+		local t = Land.ById[id]
+		if t and t.level > level then
+			level = t.level
+		end
+		local it = Catalog.ById[id]
+		if it then
+			for _, r in it.requires do
+				local need = Land.ById[r]
+				if need and need.level > level then
+					level = need.level
+				end
+			end
+		end
+	end
+	return level
+end
+
+function Land.ownedRect(owned: { [string]: any }): Rect
+	return Land.rect(Land.level(owned))
+end
+
+function Land.inside(r: Rect, x: number, z: number, margin: number?): boolean
+	local m = margin or 0
+	return x >= r.x0 + m and x <= r.x1 - m and z >= r.z0 + m and z <= r.z1 - m
+end
+
+-- Smallest level that holds track tier `tier` (layout + half width + MARGIN); the whole estate
+-- holds the Championship Circuit, which runs nearer the plot edge than MARGIN.
+local trackLevels: { [number]: number } = {}
+for _, t in Tracks.Tiers do
+	local hw = t.width / 2
+	local x0, x1, z1 = math.huge, -math.huge, -math.huge
+	for _, p in Tracks.expand(t) do
+		x0, x1, z1 = math.min(x0, p[1]), math.max(x1, p[1]), math.max(z1, p[2])
+	end
+	local level = Land.MAX_LEVEL
+	for _, lt in Land.Tiers do
+		local r = lt.rect
+		if r.x0 <= x0 - hw - Land.MARGIN and r.x1 >= x1 + hw + Land.MARGIN and r.z1 >= z1 + hw + Land.MARGIN then
+			level = lt.level
+			break
+		end
+	end
+	local r = Land.rect(level)
+	assert(r.x0 <= x0 - hw - 10 and r.x1 >= x1 + hw + 10 and r.z1 >= z1 + hw + 10, t.id .. " does not fit the estate")
+	trackLevels[t.tier] = level
+end
+
+function Land.trackLevel(tier: number): number
+	return trackLevels[tier] or Land.MAX_LEVEL
+end
+
+-- The rect a track tier is guaranteed to own (track items require the land).
+function Land.forTrack(tier: number): Rect
+	return Land.rect(Land.trackLevel(tier))
+end
+
+-- Land item that comes next for an owned set (nil once the whole estate is owned).
+function Land.nextTier(owned: { [string]: any }): Tier?
+	return Land.Tiers[Land.level(owned) + 2]
+end
+
+-- ─────────────────────────────── spawn ───────────────────────────────
+-- Beside the start line on the paddock side of the main straight, a few studs off the track,
+-- facing along it (+X). From the National Circuit on the paddock side is the pit lane, so the
+-- spawn moves onto its working lane, clear of the pit boxes (Trackside). Returns x, z and the
+-- height of the ground there (the pit lane surface sits 0.6 up).
+Land.PIT_SURFACE_Y = 0.6
+function Land.spawn(tier: number, pitLane: boolean?): (number, number, number)
+	local hw = Tracks.byTier(tier).width / 2
+	local edge = Tracks.MAIN_STRAIGHT_Z - hw
+	if tier >= 3 then
+		return -4, edge - 9, if pitLane then Land.PIT_SURFACE_Y else 0
+	end
+	return -8, edge - 6, 0
+end
+
+-- Bare apron between the start line and the HQ, kept free of trackside structures (Builder spot
+-- search) so the spawn, its pads and the walk to the HQ stay open.
+function Land.plaza(tier: number): Rect
+	local hw = Tracks.byTier(tier).width / 2
+	return { x0 = -30, x1 = 22, z0 = -170, z1 = Tracks.MAIN_STRAIGHT_Z - hw - 1 }
+end
+
+-- ─────────────────────────────── floors ───────────────────────────────
+-- Floor tops inside the enterable HQ buildings (Build/Facility builds them at these heights and
+-- pads inside stand on them).
+Land.FLOOR_TRAILER = 0.4
+Land.FLOOR_CONTAINER = 0.5
+Land.FLOOR_WORKSHOP = 0.3
+Land.FLOOR_FACTORY = 0.4
+
+-- ─────────────────────────────── buy pad homes ───────────────────────────────
+-- Fixed homes per HQ stage group (0 = container camp, 1 = workshop, 2 = factory and up). Items
+-- that share a home are a strict requirement chain, so only one of them is ever up at a time
+-- (t_junk -> t_startline -> t_kart, t_cones -> t_hay, bikes -> karts -> cars, ...).
+type Home = { number } -- {x, z, y}
+local FT, FC, FW, FF = Land.FLOOR_TRAILER, Land.FLOOR_CONTAINER, Land.FLOOR_WORKSHOP, Land.FLOOR_FACTORY
+
+local ROLE: { [string]: string } = {
+	shoes1 = "shoes",
+	shoes2 = "shoes",
+	shoes3 = "shoes",
+	v_RustyBike = "bike",
+	v_RoadBike = "bike",
+	a_driver1 = "driver",
+	a_driver2 = "driver",
+	t_crew = "crew",
+}
+
+local STAGE_HOMES: { [string]: { Home } } = {
+	-- stage 0: inside the trailer (shoe shelf, driver desk), kart outside the container's open end,
+	-- bikes at the rack. Stage 1: inside the workshop. Stage 2+: inside the factory, one per garage.
+	shoes = { { -48, -205, FT }, { -24, -197, FW }, { 51, -186, FF } },
+	driver = { { -29, -204, FT }, { -16, -186, FW }, { -17, -186, FF } },
+	bike = { { 34, -183, 0 }, { 44, -186, 0 }, { 17, -186, FF } },
+	vehicle = { { 60, -202, 0 }, { 16, -186, FW }, { 17, -186, FF } },
+	crew = { { 74, -180, 0 }, { 24, -197, FW }, { -51, -186, FF } },
+	-- facility kit
+	f_chair = { { 46, -175, 0 }, { 46, -175, 0 }, { 82, -176, 0 } },
+	f_lamp = { { 60, -184, 0 }, { 60, -180, 0 }, { 96, -184, 0 } },
+	f_tools = { { 45, -202, FC }, { -58, -176, 0 }, { -56, -213, FF } },
+	f_workshop = { { -8, -184, 0 }, { -8, -184, 0 }, { -8, -184, 0 } },
+	f_bay2 = { { -46, -184, 0 }, { -46, -184, 0 }, { -84, -184, 0 } },
+	f_emblem = { { -8, -197, FW }, { -8, -197, FW }, { -24, -213, FF } },
+	f_factory = { { 8, -197, FW }, { 8, -197, FW }, { 8, -197, FW } },
+	-- the building itself: floor 2 -> glass -> floor 3 -> floor 4 -> sky lounge
+	f_lobby = { { 0, -243, 0 }, { 0, -243, 0 }, { 0, -243, 0 } },
+	f_floor2 = { { 24, -213, FF }, { 24, -213, FF }, { 24, -213, FF } },
+	f_glass = { { 24, -213, FF }, { 24, -213, FF }, { 24, -213, FF } },
+	f_floor3 = { { 24, -213, FF }, { 24, -213, FF }, { 24, -213, FF } },
+	f_floor4 = { { 24, -213, FF }, { 24, -213, FF }, { 24, -213, FF } },
+	f_skylounge = { { 24, -213, FF }, { 24, -213, FF }, { 24, -213, FF } },
+	f_ribbon = { { -40, -213, FF }, { -40, -213, FF }, { -40, -213, FF } },
+	f_hospitality = { { 40, -213, FF }, { 40, -213, FF }, { 40, -213, FF } },
+	f_helipad = { { 40, -213, FF }, { 40, -213, FF }, { 40, -213, FF } },
+	f_lake = { { 0, -243, 0 }, { 0, -243, 0 }, { 0, -243, 0 } },
+	-- annexes: in front of (track side of) where each one is built
+	f_sim = { { 88, -192, 0 }, { 88, -192, 0 }, { 88, -192, 0 } },
+	f_windtunnel = { { 160, -182, 0 }, { 160, -182, 0 }, { 160, -182, 0 } },
+	f_museum = { { 258, -178, 0 }, { 258, -178, 0 }, { 258, -178, 0 } },
+}
+
+-- Track structures with a reserved spot: the pad stands on the spot itself (kept clear until the
+-- structure is bought, then the structure appears right there).
+local SPOT_OF: { [string]: string } = {
+	t_chairs = "chairs",
+	t_sign1 = "sign1",
+	t_bleach1 = "bleach1",
+	t_stand1 = "stand1",
+	t_stand2 = "stand2",
+	t_stand3 = "stand3",
+	t_screen = "screen",
+	t_tower = "tower",
+}
+
+-- Other track items stand on the infield beside the lap, at these lap fractions (0 = start line).
+-- Close to the start/finish first so the walk from the spawn stays short.
+local LAP_AT: { [string]: number } = {
+	t_kerbs = 0.06,
+	t_tyrewall = 0.94,
+	t_boards1 = 0.12,
+	t_gravel = 0.88,
+	t_armco = 0.18,
+	t_lights = 0.03,
+	t_banners = 0.82,
+	t_pitlane = 0.97,
+	t_runoff = 0.24,
+	t_led = 0.76,
+	t_foam = 0.3,
+	t_flood = 0.7,
+	t_bridge = 0.09,
+	t_fence = 0.36,
+	t_podium = 0.91,
+	t_nightrig = 0.64,
+	t_arch = 0.42,
+	t_harbour = 0.58,
+}
+
+-- When an item can be up for sale: track tier and HQ stage bounds from the requirement chains
+-- (an item needing the Kart Circuit shows from tier 1; one the Club Circuit needs, only below 2).
+type Bounds = { t0: number, t1: number, s0: number, s1: number }
+local bounds: { [string]: Bounds } = {}
+do
+	local lo: { [string]: { number } } = {}
+	local function minOf(id: string): { number }
+		local hit = lo[id]
+		if hit then
+			return hit
+		end
+		local t, st = 0, 0
+		for _, r in Catalog.ById[id].requires do
+			local e = Catalog.ById[r].effects
+			local m = minOf(r)
+			t = math.max(t, m[1], e.trackTier or 0)
+			st = math.max(st, m[2], e.facilityStage or 0)
+		end
+		lo[id] = { t, st }
+		return lo[id]
+	end
+	for _, it in Catalog.Items do
+		local m = minOf(it.id)
+		bounds[it.id] = { t0 = m[1], t1 = 4, s0 = m[2], s1 = 6 }
+	end
+	-- an item with trackTier T (or facilityStage S) is bought below it, and so is everything it needs
+	local function cap(id: string, t: number, st: number)
+		local b = bounds[id]
+		if t < b.t1 or st < b.s1 then
+			b.t1, b.s1 = math.min(b.t1, t), math.min(b.s1, st)
+			for _, r in Catalog.ById[id].requires do
+				cap(r, b.t1, b.s1)
+			end
+		end
+	end
+	for _, it in Catalog.Items do
+		local e = it.effects
+		if e.trackTier then
+			cap(it.id, e.trackTier - 1, 6)
+		end
+		if e.facilityStage then
+			cap(it.id, 4, e.facilityStage - 1)
+		end
+	end
+end
+
+-- Can `id` be up for sale on a plot at this track tier and HQ stage?
+function Land.canShow(id: string, tier: number, stage: number): boolean
+	local b = bounds[id]
+	return b ~= nil and tier >= b.t0 and tier <= b.t1 and stage >= b.s0 and stage <= b.s1
+end
+
+-- The track upgrade's pad by the spawn first sells one of the items that upgrade needs.
+local TRACK_UP_LEAD: { [number]: string } = { [1] = "t_kerbs", [2] = "t_lights", [3] = "t_foam" }
+
+local function stageGroup(stage: number): number
+	return math.clamp(stage, 0, 2) + 1
+end
+
+-- Between the pit lane and the HQ's track-side face (National Circuit on).
+local function pitStripZ(tier: number): number
+	local hw = Tracks.byTier(tier).width / 2
+	local zo = Tracks.MAIN_STRAIGHT_Z - hw - 13 -- pit lane outer edge (Build/Trackside)
+	return (zo - 170) / 2
+end
+
+-- Track items with a home of their own at a tier: the pit lane between the HQ and the straight,
+-- the podium and the footbridge where they are built.
+local TIER_HOMES: { [string]: { [number]: { number } } } = {
+	t_pitlane = { [3] = { 66, pitStripZ(3) } },
+	t_podium = { [4] = { -130, -165 } },
+	t_bridge = { [4] = { 130, -166 } },
+}
+
+local function spawnPads(tier: number): { [string]: Spot }
+	local _, sz = Land.spawn(tier)
+	local out: { [string]: Spot } = {}
+	if tier == 0 then
+		-- on the bare apron south of the Dirt Loop's start line: its dirt ends at Z -132, the start
+		-- posts at Z -135.5, and the hay round the bends stops more than 30 studs either side
+		out.apron1 = { x = 8, z = sz - 7, y = 0 }
+		out.apron2 = { x = 8, z = sz - 18, y = 0 }
+	elseif tier <= 2 then
+		-- x 18: clear of the Club Circuit's sponsor banner, which stands in the plaza (Build/Trackside)
+		out.trackUp = { x = 18, z = sz - 2, y = 0 }
+	else
+		out.trackUp = { x = -30, z = pitStripZ(tier), y = 0 }
+	end
+	return out
+end
+
+-- Robux pads: one by the spawn, the rest along the walk from it to the HQ door.
+function Land.robuxHomes(tier: number, stage: number): { Spot }
+	local _, sz = Land.spawn(tier)
+	local g = stageGroup(stage)
+	local list: { Spot } = {}
+	if tier <= 2 then
+		table.insert(list, { x = -8, z = sz - 14, y = 0 })
+		if g == 1 then
+			for _, p in { { -8, -168 }, { -22, -180 }, { 10, -172 } } do
+				table.insert(list, { x = p[1], z = p[2], y = 0 })
+			end
+		elseif g == 2 then
+			for _, p in { { 0, -165 }, { -42, -163 }, { 46, -194 } } do
+				table.insert(list, { x = p[1], z = p[2], y = 0 })
+			end
+		else
+			for _, p in { { 0, -165 }, { -34, -165 }, { -84, -162 } } do
+				table.insert(list, { x = p[1], z = p[2], y = 0 })
+			end
+		end
+	else
+		-- between the pit lane and the HQ: either side of the crew, never on the pit lane itself
+		local mid = pitStripZ(tier)
+		for _, x in { 0, -42, -72, -84 } do
+			table.insert(list, { x = x, z = mid, y = 0 })
+		end
+	end
+	return list
+end
+
+-- ─────────────────────────────── keep-outs ───────────────────────────────
+-- Plot-local rects pads must stay out of for a (tier, stage): buildings (owned or not, so a
+-- purchase never moves a pad), the door approach, the vault, the pit lane and its crew.
+local function rect(x0: number, x1: number, z0: number, z1: number): Rect
+	return { x0 = x0, x1 = x1, z0 = z0, z1 = z1 }
+end
+
+function Land.keepOuts(tier: number, stage: number): { Rect }
+	local out: { Rect } = {
+		rect(-113, -77, -250, -234), -- owner door approach
+		rect(-116, -100, -194, -173), -- Team Vault (Build/Vault)
+		rect(72, 104, -223, -197), -- simulator room
+		rect(121, 199, -213, -187), -- wind tunnel
+		rect(220, 296, -227, -183), -- museum
+	}
+	local g = stageGroup(stage)
+	if g == 1 then
+		table.insert(out, rect(-59, -21, -213, -195)) -- trailer
+		table.insert(out, rect(23, 53, -209, -195)) -- container
+		table.insert(out, rect(1, 17, -207, -193)) -- gazebo
+		table.insert(out, rect(26, 42, -191, -187)) -- bike rack
+	elseif g == 2 then
+		table.insert(out, rect(-33, 33, -205, -169)) -- workshop
+		table.insert(out, rect(-59, -33, -199, -169)) -- second bay
+	else
+		table.insert(out, rect(-71, 71, -229, -169)) -- factory
+		table.insert(out, rect(-19, 19, -239, -228)) -- lobby
+		table.insert(out, rect(-67, -21, -248, -238)) -- reflecting pool
+		table.insert(out, rect(21, 67, -248, -238))
+		table.insert(out, rect(-97, -70, -199, -169)) -- second bay
+	end
+	-- pit-side kit (chairs, lamp, tools)
+	table.insert(out, rect(32, 40, -170, -162))
+	table.insert(out, rect(49, 55, -170, -163))
+	if g >= 2 then
+		table.insert(out, rect(-61, -48, -169, -164))
+	end
+	if tier >= 3 then
+		local hw = Tracks.byTier(tier).width / 2
+		local ze = Tracks.MAIN_STRAIGHT_Z - hw
+		table.insert(out, rect(-170, 170, ze - 14, ze + 1)) -- pit lane and wall
+		table.insert(out, rect(-25, -9, -169, -163)) -- pit crew (two squads)
+		table.insert(out, rect(9, 25, -169, -163))
+	end
+	if tier >= 4 then
+		table.insert(out, rect(-141, -119, -181, -171)) -- podium
+		local hw = Tracks.byTier(tier).width / 2
+		table.insert(out, rect(140, 160, Tracks.MAIN_STRAIGHT_Z - hw - 22, Tracks.MAIN_STRAIGHT_Z + hw + 16)) -- footbridge
+	end
+	return out
+end
+
+-- ─────────────────────────────── layout ───────────────────────────────
+local PAD_R = 4 -- buy pad radius (BuyPads PAD_D / 2)
+local PAD_GAP = 11 -- centre to centre, at least
+local TRACK_CLEAR = 30 -- generic pads: studs beyond the track edge (clears barriers, boards, lights)
+
+type Track = { pts: { { number } }, cum: { number }, length: number, hw: number }
+local trackCache: { [number]: Track } = {}
+local function trackOf(tier: number): Track
+	local hit = trackCache[tier]
+	if hit then
+		return hit
+	end
+	local t = Tracks.byTier(tier)
+	local pts = Tracks.expand(t)
+	local cum = { 0 }
+	for i = 2, #pts + 1 do
+		local a, b = pts[i - 1], pts[(i - 1) % #pts + 1]
+		cum[i] = cum[i - 1] + math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+	end
+	local tr = { pts = pts, cum = cum, length = cum[#cum], hw = t.width / 2 }
+	trackCache[tier] = tr
+	return tr
+end
+
+-- Distance from (x, z) to the track centreline (polyline segments).
+function Land.distToTrack(tier: number, x: number, z: number): number
+	local tr = trackOf(tier)
+	local pts = tr.pts
+	local best = math.huge
+	for i = 1, #pts do
+		local a, b = pts[i], pts[i % #pts + 1]
+		local dx, dz = b[1] - a[1], b[2] - a[2]
+		local vx, vz = x - a[1], z - a[2]
+		local dd = dx * dx + dz * dz
+		local u = if dd < 1e-9 then 0 else math.clamp((vx * dx + vz * dz) / dd, 0, 1)
+		local ex, ez = vx - dx * u, vz - dz * u
+		local d = ex * ex + ez * ez
+		if d < best then
+			best = d
+		end
+	end
+	return math.sqrt(best)
+end
+
+-- Point `frac` of the way round the lap, its unit direction of travel.
+local function lapPoint(tier: number, frac: number): (number, number, number, number)
+	local tr = trackOf(tier)
+	local d = (frac % 1) * tr.length
+	local pts, cum = tr.pts, tr.cum
+	for i = 1, #pts do
+		if cum[i + 1] >= d then
+			local a, b = pts[i], pts[i % #pts + 1]
+			local seg = cum[i + 1] - cum[i]
+			local u = if seg > 1e-9 then (d - cum[i]) / seg else 0
+			local dx, dz = (b[1] - a[1]) / math.max(seg, 1e-9), (b[2] - a[2]) / math.max(seg, 1e-9)
+			return a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, dx, dz
+		end
+	end
+	local p = pts[1]
+	return p[1], p[2], 1, 0
+end
+
+local function inRect(r: Rect, x: number, z: number, pad: number): boolean
+	return x > r.x0 - pad and x < r.x1 + pad and z > r.z0 - pad and z < r.z1 + pad
+end
+
+local function inSpot(s: SpotRect, x: number, z: number, pad: number): boolean
+	local dx, dz = x - s.x, z - s.z
+	local along = dx * s.ax + dz * s.az
+	local across = -dx * s.az + dz * s.ax
+	return math.abs(along) < s.hl + pad and math.abs(across) < s.hd + pad
+end
+
+-- Tier-0 Dirt Loop dressing (Build/TrackLayers) fills plot-local |X| < 100, Z -160..-50 except the
+-- bare apron |X| < 16 south of the track; free-placed pads stay out of it.
+local function inDressing(tier: number, x: number, z: number): boolean
+	if tier ~= 0 then
+		return false
+	end
+	if math.abs(x) < 16 - PAD_R and z < -131 - PAD_R then
+		return false
+	end
+	return math.abs(x) < 100 + PAD_R and z > -160 - PAD_R and z < -50 + PAD_R
+end
+
+export type LayoutInput = {
+	tier: number,
+	stage: number,
+	spots: { [string]: SpotRect }, -- Builder spots for this tier, plot-local
+}
+export type Layout = {
+	items: { [string]: Spot }, -- item id -> pad
+	robux: { Spot }, -- Robux pad spots, in order
+}
+
+-- Where every pad goes for a (tier, stage). Deterministic, and independent of what is owned, so a
+-- pad never moves while the tier and HQ stage stay the same.
+function Land.padLayout(input: LayoutInput): Layout
+	local tier, stage = input.tier, input.stage
+	local g = stageGroup(stage)
+	local land = Land.forTrack(tier)
+	local keep = Land.keepOuts(tier, stage)
+	local hw = trackOf(tier).hw
+	local sx, sz = Land.spawn(tier)
+	local placed: { Spot } = {}
+	local items: { [string]: Spot } = {}
+
+	local function clearOfPads(x: number, z: number): boolean
+		for _, p in placed do
+			if (p.x - x) ^ 2 + (p.z - z) ^ 2 < PAD_GAP * PAD_GAP then
+				return false
+			end
+		end
+		return (sx - x) ^ 2 + (sz - z) ^ 2 >= PAD_GAP * PAD_GAP
+	end
+
+	local function free(x: number, z: number, trackClear: number): boolean
+		if not Land.inside(land, x, z, PAD_R + 3) then
+			return false
+		end
+		if Land.distToTrack(tier, x, z) < hw + trackClear then
+			return false
+		end
+		if inDressing(tier, x, z) then
+			return false
+		end
+		for _, r in keep do
+			if inRect(r, x, z, PAD_R) then
+				return false
+			end
+		end
+		for _, s in input.spots do
+			if inSpot(s, x, z, PAD_R + 3) then
+				return false
+			end
+		end
+		return clearOfPads(x, z)
+	end
+
+	-- nearest free point to (x, z) on growing rings (deterministic order)
+	local function nudge(x: number, z: number, trackClear: number): (number?, number?)
+		if free(x, z, trackClear) then
+			return x, z
+		end
+		for ring = 1, 12 do
+			local r = ring * 5
+			local n = 8 + ring * 4
+			for k = 0, n - 1 do
+				local a = k / n * 2 * math.pi
+				local px, pz = x + math.cos(a) * r, z + math.sin(a) * r
+				if free(px, pz, trackClear) then
+					return px, pz
+				end
+			end
+		end
+		return nil
+	end
+
+	local fixed = spawnPads(tier)
+	local function home(it: Catalog.Item): (Spot?, boolean) -- spot, trusted
+		local e = it.effects
+		local lt = Land.ById[it.id]
+		if lt then
+			local p = lt.pad :: { number }
+			return { x = p[1], z = p[2], y = 0 }, true
+		end
+		if e.trackTier or TRACK_UP_LEAD[tier] == it.id then
+			return fixed.trackUp or fixed.apron1, true
+		end
+		local th = TIER_HOMES[it.id]
+		local tp = th and th[tier]
+		if tp then
+			return { x = tp[1], z = tp[2], y = 0 }, true
+		end
+		if tier == 0 and (it.id == "t_junk" or it.id == "t_startline") then
+			return fixed.apron1, true
+		end
+		if tier == 0 and (it.id == "t_cones" or it.id == "t_hay") then
+			return fixed.apron2, true
+		end
+		local spotKey = SPOT_OF[it.id]
+		if spotKey then
+			local s = input.spots[spotKey]
+			if s then
+				return { x = s.x, z = s.z, y = 0 }, true
+			end
+		end
+		local role = ROLE[it.id] or (if e.vehicle then "vehicle" else it.id)
+		local h = STAGE_HOMES[role]
+		if h then
+			local p = h[g]
+			return { x = p[1], z = p[2], y = p[3] }, true
+		end
+		return nil, false
+	end
+
+	-- 1. fixed homes, as designed (checked offline, see tools/test_progress.luau)
+	local generic: { Catalog.Item } = {}
+	for _, it in Catalog.Items do
+		local h, trusted = home(it)
+		if not Land.canShow(it.id, tier, stage) then
+			continue
+		elseif h and trusted then
+			items[it.id] = h
+			-- shared homes (requirement chains) are fine; only distinct spots count as placed
+			local dup = false
+			for _, p in placed do
+				if p.x == h.x and p.z == h.z then
+					dup = true
+				end
+			end
+			if not dup then
+				table.insert(placed, h)
+			end
+		elseif it.branch == "Track" then
+			table.insert(generic, it)
+		end
+	end
+	-- 2. Robux pads by the spawn and on the walk to the HQ
+	local robux: { Spot } = {}
+	for _, p in Land.robuxHomes(tier, stage) do
+		local x, z = nudge(p.x, p.z, 6)
+		if x and z then
+			local s = { x = x, z = z, y = p.y }
+			table.insert(robux, s)
+			table.insert(placed, s)
+		end
+	end
+	-- 3. the rest of the track items: on the infield beside the lap, at their lap fraction
+	for i, it in generic do
+		local frac = LAP_AT[it.id] or (0.05 + 0.9 * (i / (#generic + 1)))
+		local found: Spot? = nil
+		-- infield first (left of travel: +Z on the main straight), then the outside of the lap
+		for _, side in { 1, -1 } do
+			for shift = 0, 30 do
+				local f = frac + (if shift % 2 == 0 then 1 else -1) * math.floor((shift + 1) / 2) * 0.01
+				local cx, cz, dx, dz = lapPoint(tier, f)
+				for _, off in { 2, 14, 26 } do
+					local lat = side * (hw + TRACK_CLEAR + off)
+					local px, pz = cx - dz * lat, cz + dx * lat
+					if free(px, pz, TRACK_CLEAR) then
+						found = { x = math.floor(px + 0.5), z = math.floor(pz + 0.5), y = 0 }
+						break
+					end
+				end
+				if found then
+					break
+				end
+			end
+			if found then
+				break
+			end
+		end
+		if not found then
+			local x, z = nudge(0, Tracks.MAIN_STRAIGHT_Z + hw + TRACK_CLEAR + 4, TRACK_CLEAR)
+			if x and z then
+				found = { x = x, z = z, y = 0 }
+			end
+		end
+		if found then
+			items[it.id] = found
+			table.insert(placed, found)
+		end
+	end
+	return { items = items, robux = robux }
+end
+
+return Land

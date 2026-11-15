@@ -646,7 +646,12 @@ local function behaviour(id: string): { string }
 		end
 		rig.input.shiftDown = true
 		frame(rig, 1 / 60)
-		check(id, rig.sim.telemetry.gear == 0, string.format("neutral: shift down from 1st gave gear %d", rig.sim.telemetry.gear))
+		if spec.kind == "Bike" then
+			-- a bicycle has no gear lever and no neutral: the rider's box ignores shift edges
+			check(id, rig.sim.telemetry.gear >= 1, string.format("bike: shift down from 1st gave gear %d (a bike has no neutral)", rig.sim.telemetry.gear))
+		else
+			check(id, rig.sim.telemetry.gear == 0, string.format("neutral: shift down from 1st gave gear %d", rig.sim.telemetry.gear))
+		end
 		rig.sim:setGearbox("Auto")
 		for _ = 1, 120 do
 			setInput(rig, 1, 0, 0)
@@ -688,6 +693,9 @@ local function behaviour(id: string): { string }
 		for _ = 1, 90 do
 			setInput(rig, 0.3, 0, 0.6)
 			frame(rig, 1 / 60)
+			if -rig.body.r[3] > 0.5 then
+				break -- turned right far enough (agile bikes would carry on past 180 degrees)
+			end
 		end
 		local lookX = -rig.body.r[3]
 		check(id, lookX > 0.3, string.format("steer: +steer should turn right (look.X %.2f)", lookX))
@@ -1016,7 +1024,7 @@ for _, v in Vehicles.List do
 	check(id, math.abs(run.top / spec.vmax - 1) <= 0.05, string.format("top speed %.1f vs vmax %d", run.top, spec.vmax))
 	check(id, math.abs(run.top / res.topEnv - 1) <= 0.05, string.format("top speed %.1f vs VehicleSpecs.topSpeed %.1f", run.top, res.topEnv))
 	if spec.kind == "Bike" then
-		check(id, run.tTarget >= 3 and run.tTarget <= 9, string.format("%s %.2f s (bikes 4-8 s)", label, run.tTarget))
+		check(id, run.tTarget >= 1.5 and run.tTarget <= 3.5, string.format("%s %.2f s (bikes 1.5-3.5 s)", label, run.tTarget))
 	elseif spec.kind == "Kart" then
 		check(id, run.tTarget >= 2.5 and run.tTarget <= 5.5, string.format("%s %.2f s (karts 3-5 s)", label, run.tTarget))
 	else
@@ -1055,7 +1063,7 @@ for _, v in Vehicles.List do
 	res.lat60Env = envLat / G_STUDS
 	check(id, sbad == nil, "skidpad: " .. tostring(sbad))
 	if spec.kind == "Bike" then
-		check(id, res.lat60 <= 1.0 and (limited or res.lat60 >= 0.6), string.format("skidpad %.2f g (bikes <= 1.0)", res.lat60))
+		check(id, res.lat60 <= 1.6 and (limited or res.lat60 >= 0.9), string.format("skidpad %.2f g (bikes 0.9-1.6)", res.lat60))
 	elseif spec.kind == "Kart" then
 		check(id, res.lat60 >= 1.4 and res.lat60 <= 2.2, string.format("skidpad %.2f g (karts 1.4-2.2)", res.lat60))
 	else

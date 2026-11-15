@@ -3,8 +3,8 @@
 --   Purchase (Catalog / Shop id), Trophy (Rewards id), Season (season number), Record (track id),
 --   Daily (streak day), Vault (cash amount), RaceWin, Podium (race moments read RaceResult).
 --
--- Each moment is a broadcast-style banner sweep (a band opens across the upper third, an
--- accent sweep runs through it, eyebrow + title + subtitle slide in), confetti from a pool of
+-- Each moment is a broadcast-style banner sweep (a bright blue band opens across the upper third,
+-- an accent sweep runs through it, eyebrow + title + subtitle slide in), confetti from a pool of
 -- Frames, Sfx, and a light camera shake for Season and RaceWin. Every moment lasts at most 3 s,
 -- they play one at a time from a short queue (rapid purchases / vault collects / trophies merge
 -- into one moment), and nothing here ever takes input.
@@ -14,11 +14,16 @@
 -- and fades out before the drive HUD (bottom right), and there is no screen flash. A race
 -- entrant gets no new moment during the grid, the lights and the first seconds after lights out.
 --
+-- Text is crisp: FredokaOne titles with the Kit's solid stroke (it fades with the text), whole
+-- text sizes picked per moment instead of TextScaled (the title steps down until it fits), and
+-- the band laid out in whole screen pixels with even sizes (no UIScale on the text).
+--
 --   Celebrate.init()
 --   Celebrate.play(kind, id?)   local trigger (same path as the remote)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local TextService = game:GetService("TextService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -54,6 +59,7 @@ local MAX_DURATION = 3
 local MAX_HOLD = 12 * 60 -- an entrant's moments wait out the whole race (MAX_DURATION + grace)
 
 local BAND_H = 132 -- design px
+local RULE_H = 6 -- accent rules along the band's top and bottom edges
 local BAND_Y = 0.3 -- band centre, fraction of screen height
 local EXIT_TIME = 0.42
 
@@ -140,7 +146,6 @@ type Ui = {
 	ruleTop: Frame,
 	ruleBottom: Frame,
 	content: Frame,
-	contentScale: UIScale,
 	eyebrow: TextLabel,
 	title: TextLabel,
 	subtitle: TextLabel,
@@ -200,13 +205,12 @@ local function build(): Ui
 	band.Position = UDim2.fromScale(0.5, BAND_Y)
 	band.Size = UDim2.fromOffset(0, 0)
 	band.BackgroundColor3 = WHITE -- the gradient below carries the colour
-	band.BackgroundTransparency = 0.06
 	band.BorderSizePixel = 0
 	band.ClipsDescendants = true
 	band.Visible = false
 	band.ZIndex = 5
 	band.Parent = root
-	Kit.gradient(band, Color3.fromRGB(40, 42, 56), C.Carbon, 90)
+	Kit.gradient(band, C.PanelLight, C.PanelDark, 90)
 
 	local sweep = Instance.new("Frame")
 	sweep.Name = "Sweep"
@@ -229,7 +233,7 @@ local function build(): Ui
 		f.Name = name
 		f.AnchorPoint = Vector2.new(0.5, anchorY)
 		f.Position = UDim2.fromScale(0.5, anchorY)
-		f.Size = UDim2.fromOffset(0, 3)
+		f.Size = UDim2.fromOffset(0, RULE_H)
 		f.BackgroundColor3 = C.Gold
 		f.BorderSizePixel = 0
 		f.ZIndex = 8
@@ -239,6 +243,7 @@ local function build(): Ui
 	local ruleTop = rule("RuleTop", 0)
 	local ruleBottom = rule("RuleBottom", 1)
 
+	-- laid out in screen px per moment (show): whole text sizes, no UIScale
 	local content = Instance.new("Frame")
 	content.Name = "Content"
 	content.BackgroundTransparency = 1
@@ -247,58 +252,46 @@ local function build(): Ui
 	content.Size = UDim2.fromOffset(1200, BAND_H)
 	content.ZIndex = 7
 	content.Parent = band
-	local contentScale = Instance.new("UIScale")
-	contentScale.Parent = content
 
 	local eyebrow = Kit.text({
 		Name = "Eyebrow",
-		Font = Kit.Fonts.Bold,
-		TextSize = 19,
+		Font = Kit.Fonts.Title,
+		TextSize = 22,
 		Color = C.Gold,
 		XAlign = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(0, 13),
-		Size = UDim2.new(1, 0, 0, 22),
+		Outline = true,
+		Position = UDim2.fromOffset(0, 12),
+		Size = UDim2.new(1, 0, 0, 26),
 		ZIndex = 8,
 		Parent = content,
 	})
+	eyebrow.TextTruncate = Enum.TextTruncate.AtEnd
 	local title = Kit.text({
 		Name = "Title",
-		Font = Kit.Fonts.Black,
+		Font = Kit.Fonts.Title,
 		TextSize = 58,
-		Scaled = true,
+		Color = WHITE,
 		XAlign = Enum.TextXAlignment.Center,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 34),
-		Size = UDim2.new(1, -80, 0, 60),
+		Outline = true,
+		Position = UDim2.fromOffset(40, 36),
+		Size = UDim2.new(1, -80, 0, 62),
 		ZIndex = 8,
 		Parent = content,
 	})
-	local titleLimit = Instance.new("UITextSizeConstraint")
-	titleLimit.MaxTextSize = 58
-	titleLimit.MinTextSize = 22
-	titleLimit.Parent = title
-	local titleStroke = Instance.new("UIStroke")
-	titleStroke.Thickness = 2
-	titleStroke.Transparency = 0.55
-	titleStroke.Color = C.Carbon
-	titleStroke.Parent = title
+	title.TextTruncate = Enum.TextTruncate.AtEnd
 	local subtitle = Kit.text({
 		Name = "Subtitle",
-		Font = Kit.Fonts.SemiBold,
-		TextSize = 19,
-		Color = C.SubText,
-		Scaled = true,
+		Font = Kit.Fonts.Body,
+		TextSize = 20,
+		Color = WHITE,
 		XAlign = Enum.TextXAlignment.Center,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 96),
-		Size = UDim2.new(1, -80, 0, 22),
+		Outline = true,
+		Position = UDim2.fromOffset(40, 98),
+		Size = UDim2.new(1, -80, 0, 24),
 		ZIndex = 8,
 		Parent = content,
 	})
-	local subLimit = Instance.new("UITextSizeConstraint")
-	subLimit.MaxTextSize = 19
-	subLimit.MinTextSize = 11
-	subLimit.Parent = subtitle
+	subtitle.TextTruncate = Enum.TextTruncate.AtEnd
 
 	for _, d in root:GetDescendants() do
 		if d:IsA("GuiObject") then
@@ -318,7 +311,6 @@ local function build(): Ui
 		ruleTop = ruleTop,
 		ruleBottom = ruleBottom,
 		content = content,
-		contentScale = contentScale,
 		eyebrow = eyebrow,
 		title = title,
 		subtitle = subtitle,
@@ -727,6 +719,7 @@ local function describe(m: Moment): Look
 				elseif e.trackTier then "NEW CIRCUIT LAYOUT"
 				elseif e.aiDrivers then "DRIVER SIGNED"
 				elseif e.facilityStage then "HQ EXPANDED"
+				elseif e.land then "LAND EXPANDED"
 				elseif it.branch == "Track" then "TRACK UPGRADE"
 				elseif it.branch == "Facility" then "FACILITY UPGRADE"
 				else "TEAM UPGRADE"
@@ -884,6 +877,19 @@ local function viewportScale(w: number, h: number): number
 	return math.clamp(math.min(w / 1400, h / 820), 0.55, 1.15)
 end
 
+-- The largest whole FredokaOne size from maxSize down to minSize at which `text` fits `width`.
+local function fitSize(text: string, maxSize: number, minSize: number, width: number): number
+	local size = maxSize
+	while size > minSize and TextService:GetTextSize(text, size, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X > width do
+		size -= 1
+	end
+	return size
+end
+
+local function whole(v: number): number
+	return math.floor(v + 0.5)
+end
+
 local function show(m: Moment)
 	local u = ui
 	if not u then
@@ -925,32 +931,44 @@ local function show(m: Moment)
 			bandL, bandR = c - w * 0.15, c + w * 0.15
 		end
 	end
+	-- whole screen pixels and even sizes: the centre-anchored band and its text land on pixels
+	bandL, bandR = math.floor(bandL), math.floor(bandR)
 	local bandW = bandR - bandL
-	local bandX = (bandL + bandR) / 2
-	local bandH = math.floor(BAND_H * s + 0.5)
-	local bandY = h * BAND_Y
+	bandW -= bandW % 2
+	local bandX = bandL + bandW // 2
+	local bandH = whole(BAND_H * s)
+	bandH += bandH % 2
+	local bandY = math.floor(h * BAND_Y)
 
-	-- paint
-	u.contentScale.Scale = s
-	u.content.Size = UDim2.fromOffset(bandW / s, BAND_H)
+	-- paint: text sizes and positions in screen px (whole sizes, never under the Kit's 14)
+	local margin = whole(40 * s)
+	local textW = bandW - 2 * margin
+	local eyebrowY, titleY, subY = whole(12 * s), whole(36 * s), whole(98 * s)
+	u.content.Size = UDim2.fromOffset(bandW, bandH)
+	u.eyebrow.TextSize = math.max(14, whole(22 * s))
+	u.eyebrow.Size = UDim2.new(1, 0, 0, whole(26 * s))
+	u.title.Size = UDim2.new(1, -2 * margin, 0, whole(62 * s))
+	u.subtitle.Size = UDim2.new(1, -2 * margin, 0, whole(24 * s))
+	u.subtitle.Position = UDim2.fromOffset(margin, subY)
+	u.subtitle.TextSize = math.max(14, whole((if textW >= 520 * s then 20 else 17) * s))
 	u.eyebrow.Text = look.eyebrow
 	u.eyebrow.TextColor3 = look.color
 	u.title.Text = look.title
+	-- the Vault title counts up: fit the final amount
+	local fitText = if look.countTo and look.countTo > 0 then Format.cash(look.countTo) else look.title
+	u.title.TextSize = fitSize(fitText, math.max(18, whole(58 * s)), math.max(18, whole(28 * s)), textW)
 	u.subtitle.Text = look.subtitle
 	u.sweep.BackgroundColor3 = look.color
 	u.ruleTop.BackgroundColor3 = look.color
 	u.ruleBottom.BackgroundColor3 = look.color
+	-- the Kit's text strokes follow these fades
 	for _, lbl in { u.eyebrow, u.title, u.subtitle } do
 		lbl.TextTransparency = 1
 	end
-	local titleStroke = u.title:FindFirstChildOfClass("UIStroke") :: UIStroke?
-	if titleStroke then
-		titleStroke.Transparency = 1
-	end
-	u.eyebrow.Position = UDim2.fromOffset(-30, 13)
-	u.title.Position = UDim2.new(0.5, 70, 0, 34)
-	u.ruleTop.Size = UDim2.fromOffset(0, 3)
-	u.ruleBottom.Size = UDim2.fromOffset(0, 3)
+	u.eyebrow.Position = UDim2.fromOffset(-whole(30 * s), eyebrowY)
+	u.title.Position = UDim2.fromOffset(margin + whole(70 * s), titleY)
+	u.ruleTop.Size = UDim2.fromOffset(0, RULE_H)
+	u.ruleBottom.Size = UDim2.fromOffset(0, RULE_H)
 	u.sweep.Size = UDim2.new(0, math.floor(260 * s), 1, 0)
 	u.sweep.Position = UDim2.fromOffset(-math.floor(260 * s), 0)
 	u.band.Position = UDim2.fromOffset(bandX, bandY)
@@ -959,14 +977,11 @@ local function show(m: Moment)
 
 	-- in
 	TweenService:Create(u.band, BAND_OPEN, { Size = UDim2.fromOffset(bandW, bandH) }):Play()
-	TweenService:Create(u.ruleTop, RULE_OPEN, { Size = UDim2.new(1, 0, 0, 3) }):Play()
-	TweenService:Create(u.ruleBottom, RULE_OPEN, { Size = UDim2.new(1, 0, 0, 3) }):Play()
+	TweenService:Create(u.ruleTop, RULE_OPEN, { Size = UDim2.new(1, 0, 0, RULE_H) }):Play()
+	TweenService:Create(u.ruleBottom, RULE_OPEN, { Size = UDim2.new(1, 0, 0, RULE_H) }):Play()
 	TweenService:Create(u.sweep, SWEEP, { Position = UDim2.fromOffset(bandW, 0) }):Play()
-	TweenService:Create(u.eyebrow, EYEBROW_IN, { TextTransparency = 0, Position = UDim2.fromOffset(0, 13) }):Play()
-	TweenService:Create(u.title, TITLE_IN, { TextTransparency = 0, Position = UDim2.new(0.5, 0, 0, 34) }):Play()
-	if titleStroke then
-		TweenService:Create(titleStroke, TITLE_IN, { Transparency = 0.55 }):Play()
-	end
+	TweenService:Create(u.eyebrow, EYEBROW_IN, { TextTransparency = 0, Position = UDim2.fromOffset(0, eyebrowY) }):Play()
+	TweenService:Create(u.title, TITLE_IN, { TextTransparency = 0, Position = UDim2.fromOffset(margin, titleY) }):Play()
 	TweenService:Create(u.subtitle, SUB_IN, { TextTransparency = 0 }):Play()
 
 	if look.countTo and look.countTo > 0 then
@@ -1033,12 +1048,9 @@ local function show(m: Moment)
 		for _, lbl in { u.eyebrow, u.subtitle } do
 			TweenService:Create(lbl, TEXT_OUT, { TextTransparency = 1 }):Play()
 		end
-		TweenService:Create(u.title, TEXT_OUT, { TextTransparency = 1, Position = UDim2.new(0.5, -40, 0, 34) }):Play()
-		if titleStroke then
-			TweenService:Create(titleStroke, TEXT_OUT, { Transparency = 1 }):Play()
-		end
-		TweenService:Create(u.ruleTop, TEXT_OUT, { Size = UDim2.fromOffset(0, 3) }):Play()
-		TweenService:Create(u.ruleBottom, TEXT_OUT, { Size = UDim2.fromOffset(0, 3) }):Play()
+		TweenService:Create(u.title, TEXT_OUT, { TextTransparency = 1, Position = UDim2.fromOffset(margin - whole(40 * s), titleY) }):Play()
+		TweenService:Create(u.ruleTop, TEXT_OUT, { Size = UDim2.fromOffset(0, RULE_H) }):Play()
+		TweenService:Create(u.ruleBottom, TEXT_OUT, { Size = UDim2.fromOffset(0, RULE_H) }):Play()
 		local close = TweenService:Create(u.band, BAND_CLOSE, { Size = UDim2.fromOffset(bandW, 0) })
 		close.Completed:Once(function()
 			if token == myToken then

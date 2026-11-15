@@ -1,28 +1,39 @@
 --!strict
--- Robux shop: the "big shop" from DESIGN.md (Robux shop) for the Grand Prix update.
+-- Robux shop: the "big shop" from DESIGN.md (Robux shop), loud and simple, the Roblox way.
 --
---   * Featured hero card for the Aero-Formula, the GP car that flies. On wide windows it has its
---     own column beside the tabs; on narrow windows it heads the PASSES tab.
---   * PASSES: every other game pass in Config/Shop (Shop.Passes). Owned passes show OWNED, read
---     from State.data.passes.
---   * BOOSTS & CASH: developer products (Shop.Products) in three groups, each card with a live
---     preview (an income pack at your current income, boost minutes, "x3 next race", the season
---     fee) and what you already hold (active boost, Race Day bonuses ready, prepaid fees, streak
---     protection).
+--   * Window: Kit.window with a Robux-green header (glyph + SHOP), two chunky tabs in it
+--     (PASSES, CASH & BOOSTS) and the red X.
+--   * PASSES: the timed STARTER PACK banner (LIMITED ribbon, live countdown) while Offers runs
+--     it, the Aero-Formula hero (the GP car that flies: spinning model, POPULAR ribbon, a big
+--     pulsing Robux button), then a big card per pass; 2X CASH wears BEST VALUE. Owned passes get
+--     a green OWNED ribbon and button and move to the end.
+--   * CASH & BOOSTS: developer products in three groups (INSTANT CASH, 2X CASH BOOSTS, EXTRAS),
+--     each card with a big live preview (an income pack at your current income, boost minutes,
+--     "x3", the season fee) and what you already hold (active boost, Race Day bonuses ready,
+--     prepaid fees, streak protection). Factory Deal is BEST VALUE, Title Sponsor POPULAR.
+--   * Every price is a green Robux button with the Robux glyph, shining on an idle loop.
 --   * Prices are read live with MarketplaceService:GetProductInfoAsync (pcall, cached, retried at
---     most once a minute after a failure). The config price is the label until then, and stays the
---     label when the id is 0 or the lookup fails. A 0 id is never sent to MarketplaceService; in
---     Studio a toast says the item is not published yet.
+--     most once a minute after a failure). The config price is the label until then, and stays
+--     the label when the id is 0 or the lookup fails. A 0 id is never sent to MarketplaceService;
+--     a friendly toast says the item is not on sale yet.
 --   * The window fits the free part of the screen: it never covers the tachometer (bottom right)
 --     while driving, the touch drive controls, or the timing tower (left) while a race runs. Race
---     entrants cannot open it from the grid until the results are cleared.
+--     entrants cannot open it from the grid until the results are cleared. Its fit scale is
+--     floored so text never renders under 14 px.
 --
 -- Public API:
 --   Shop.init()                    builds the UI and registers TopBar.registerButton("SHOP", ...)
 --   Shop.open(tab: Tab?)           tab "Passes" (default) or "Products"
 --   Shop.close(), Shop.toggle(), Shop.isOpen(): boolean
 --   Shop.prompt(key: string)       buy a pass or product by its Config/Shop key (Rewards uses it)
---   Shop.priceText(key: string): string   "R$ 49", the live price once known
+--   Shop.price(key): number        the live price once known, else the config price
+--   Shop.priceText(key): string    "R$ 49" (plain text, renders in any font)
+--   Shop.priceRich(key): string    RichText with the Robux glyph (the label needs RichText)
+--   Shop.owns(key): boolean        a pass the player owns
+--   Shop.cashValue(key): number?   cash an income pack / the Starter Pack pays right now
+--   Shop.startStarter(seconds)     opens the timed Starter Pack offer (once per session)
+--   Shop.starterLeft(): number     seconds left on it (0: not open yet, ended or bought)
+--   Shop.PricesChanged, Shop.StarterChanged   RBXScriptSignal ()
 --
 -- Panels share the LocalPlayer attribute "OpenPanel": opening one sets it to its own name, and
 -- every panel closes itself when the attribute changes to another name.
@@ -33,6 +44,7 @@ local UserInputService = game:GetService("UserInputService")
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
+local TextService = game:GetService("TextService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -40,7 +52,6 @@ local ShopConfig = require(Shared.Config.Shop)
 local Progress = require(Shared.Config.Progress)
 local Catalog = require(Shared.Config.Catalog)
 local Races = require(Shared.Config.Races)
-local Teams = require(Shared.Config.Teams)
 local Format = require(Shared.Util.Format)
 local Kit = require(script.Parent.Kit)
 local State = require(script.Parent.Parent.State)
@@ -56,21 +67,28 @@ export type Tab = "Passes" | "Products"
 local player = Players.LocalPlayer
 local C = Kit.Colors
 
+local pricesEvent = Instance.new("BindableEvent")
+Shop.PricesChanged = pricesEvent.Event
+local starterEvent = Instance.new("BindableEvent")
+Shop.StarterChanged = starterEvent.Event
+
 local PANEL_NAME = "Shop"
 local TOPBAR_NAME = "SHOP"
 local TOPBAR_ICON = "Cart"
 local HERO_KEY = "FlyingCar"
 local HERO_ASSET = "AeroFormula" -- ReplicatedStorage.Assets.Vehicles.<asset>
+local STARTER_KEY = "StarterPack"
+local BUILDER = "rbxasset://fonts/families/BuilderSans.json"
 
 -- Window size in logical pixels (a UIScale maps them to the screen)
-local MAX_W, MAX_H = 940, 600
+local MAX_W, MAX_H = 940, 620
 local MIN_W, MIN_H = 360, 300
 local SHORT_MIN_H = 220 -- on foot, very short touch screens may take the window down to this
 local MARGIN = 16 -- screen edge
 local TOP_RESERVE = 68 -- Roblox menu buttons and the top bar
 local HUD_GAP = 12 -- clearance kept around the drive HUD and the timing tower
 local TOUCH_MIN_SCALE = 0.92 -- 48 px logical buttons stay at least 44 px on touch screens
-local MIN_SCALE = 0.55
+local MIN_SCALE = 0.88 -- 16 px body text never renders under 14 px (Kit.safeScale)
 local TOUCH_DRIVE_TOP = 0.6 -- the touch steering and toolbar sit below this fraction of the screen
 local TACH_W, TACH_H = 432, 330 -- DriveHud's tachometer frame before its UIScale
 -- DriveInput's touch pedal cluster (DriveTouch.Root.Right): right edge, bottom at 62 % of the
@@ -79,19 +97,24 @@ local PEDALS_W, PEDALS_H, PEDALS_RIGHT, PEDALS_BOTTOM = 350, 230, 24, 0.62
 local BLEED = 240 -- the backdrop reaches past the device safe area (notches) by this much
 local TOAST_DISPLAY_ORDER = 13 -- above every panel (Tablet is 12), below Celebrate (14)
 
-local HEADER_H = 64
-local PAD = 16
+local HEADER_H = 60
+local BODY_PAD = 14 -- Kit.window's body padding
 local GAP = 12
-local BUTTON_H = 48
-local CARD_H = 224
+local ROW_GAP = 24 -- grid rows: room for the ribbons that straddle a card's top edge
+local PAGE_L, PAGE_R, PAGE_T = 10, 12, 24 -- page padding: ribbons overhang cards by 8 px, and by 15 px (+7 px bounce) on top
+local SCROLL_BAR = 6
+local TAB_H = 44
+local PASS_H = 172
+local PRODUCT_H = 222
 local CARD_MIN_W = 236
-local HERO_COL_W = 300
-local WIDE_W = 820 -- window width from which the hero card gets its own column
-local WIDE_BODY_H = 340 -- ... and the body height it needs there
-local BANNER_H = 256
-local BULLET_H = 22
-local NOTE_H = 16
-local SCROLL_ROOM = 10 -- scroll bar + padding inside a page
+local BUY_H = 54
+local HERO_H = 236
+local STARTER_H = 150
+local STARTER_NARROW_H = 226
+local STARTER_WIDE_W = 680 -- banner width from which its button sits beside the copy
+local STARTER_COMPACT_W = 440 -- under this the reward chips use smaller, shorter text
+local TOAST_W, TOAST_H = 440, 64
+local TEXT = 16 -- body copy
 
 local INCOME_FLOOR = 500 -- mirrors Monetization: an income pack always pays at least this much
 local PRICE_RETRY = 60
@@ -102,7 +125,6 @@ local SPIN_SPEED = 0.35 -- rad/s, hero car turntable
 local CAM_ELEVATION = math.rad(14)
 local CAM_FOV = 32
 local CAM_MARGIN = 1.08 -- breathing room around the car in the hero viewport
-local IS_STUDIO = RunService:IsStudio()
 
 -- Passes that have no implementation anywhere in the game yet. They are not shown or sold until
 -- they work; remove a key from this set once its feature ships.
@@ -111,16 +133,37 @@ local UNRELEASED: { [string]: boolean } = {}
 local POP_IN = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local POP_OUT = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 local FADE = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-local QUICK = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 local BACKDROP_ALPHA = 0.45
-local TAB_HOVER = Color3.fromRGB(215, 218, 230)
 
--- Copy shown in place of the config text where that text predates the Grand Prix update
--- (drops are gone, the boulevard is now the promenade) or where the hero needs its own words.
-local COPY: { [string]: string } = {
-	CashX2 = "Double cash from every lap, race and the Team Vault. Forever.",
-	VIP = "+20% cash from every lap, race and the Team Vault. Forever.",
+-- Short, punchy card copy (the config text stays the long description).
+local SHORT: { [string]: string } = {
+	FlyingCar = "Fly anywhere. Land on any track.",
+	CashX2 = "Double cash from everything. Forever.",
+	VIP = "+20% cash from everything. Forever.",
+	Hypercar = "An exclusive closed-cockpit hypercar.",
+	AutoCollect = "Vault cash goes straight to you.",
+	PitWall = "+50% cash from every Grand Prix.",
+	GoldLivery = "Chrome-gold paint on every car.",
+	NeonTrails = "Team-colour light trails.",
+	TurboShoes = "Run 25% faster on foot.",
+	Income10 = "10 minutes of income, now.",
+	Income60 = "1 hour of income, now.",
+	Income360 = "6 hours of income, now.",
+	Boost15 = "Double cash for 15 minutes.",
+	Boost60 = "Double cash for 1 hour.",
+	RaceDay = "Triple your next Grand Prix prize.",
+	SeasonFee = "Pay the New Season fee.",
+	StreakSave = "Keep your daily streak safe.",
+}
+
+type RibbonSpec = { text: string, color: Color3 }
+local RIBBONS: { [string]: RibbonSpec } = {
+	FlyingCar = { text = "POPULAR", color = C.Red },
+	CashX2 = { text = "BEST VALUE", color = C.Orange },
+	Income60 = { text = "POPULAR", color = C.Red },
+	Income360 = { text = "BEST VALUE", color = C.Orange },
+	StarterPack = { text = "LIMITED", color = C.Red },
 }
 
 local HERO = {
@@ -131,37 +174,32 @@ local HERO = {
 		"Lift off anywhere, land on any track",
 		"Earns like your best car",
 	},
-	owned = "Pick it at your HQ tablet, then lift off.",
+	owned = "Yours! Pick it at your HQ tablet.",
 }
+
+local TABS: { Tab } = { "Passes", "Products" }
 
 local PRODUCT_GROUPS: { { title: string, kinds: { [string]: boolean } } } = {
 	{ title = "INSTANT CASH", kinds = { IncomeMinutes = true } },
-	{ title = "2x CASH BOOSTS", kinds = { Boost = true } },
-	{ title = "RACE DAY AND EXTRAS", kinds = { RaceBoost = true, SeasonFee = true, StreakSave = true } },
-}
-
-local KICKERS: { [string]: string } = {
-	IncomeMinutes = "INSTANT CASH",
-	Boost = "2x BOOST",
-	RaceBoost = "GRAND PRIX",
-	SeasonFee = "NEW SEASON",
-	StreakSave = "DAILY STREAK",
+	{ title = "2X CASH BOOSTS", kinds = { Boost = true } },
+	{ title = "EXTRAS", kinds = { RaceBoost = true, SeasonFee = true, StreakSave = true } },
 }
 
 type IconSpec = { glyph: string, color: Color3 }
 local ICONS: { [string]: IconSpec } = {
-	Wing = { glyph = "AF", color = C.Red },
-	X2 = { glyph = "2x", color = C.Cash },
-	Crown = { glyph = "VIP", color = C.Gold },
-	Car = { glyph = "APX", color = C.Purple },
+	Wing = { glyph = "FLY", color = C.Red },
+	X2 = { glyph = "2X", color = C.Yellow },
+	Crown = { glyph = "VIP", color = C.Purple },
+	Car = { glyph = "CAR", color = C.Purple },
 	Vault = { glyph = "AUTO", color = Color3.fromRGB(20, 184, 166) },
-	Flag = { glyph = "", color = Color3.fromRGB(236, 237, 242) }, -- drawn as a chequered flag
+	Flag = { glyph = "", color = C.White }, -- drawn as a chequered flag
 	Paint = { glyph = "GOLD", color = C.Gold },
-	Spark = { glyph = "NEON", color = Color3.fromRGB(255, 62, 154) },
-	Shoe = { glyph = "RUN", color = C.Yellow },
-	Cash = { glyph = "$", color = C.Cash },
+	Spark = { glyph = "NEON", color = C.Pink },
+	Shoe = { glyph = "RUN", color = C.Orange },
+	Cash = { glyph = "$", color = C.Green },
 	Trophy = { glyph = "", color = C.Gold }, -- drawn as a cup
-	Flame = { glyph = "SAVE", color = Color3.fromRGB(255, 122, 40) },
+	Flame = { glyph = "SAVE", color = C.Orange },
+	Gift = { glyph = "GIFT", color = C.Pink },
 }
 local DEFAULT_ICON: IconSpec = { glyph = "R$", color = C.Robux }
 
@@ -184,27 +222,22 @@ local function num(v: any): number?
 end
 
 local function setText(obj: TextLabel | TextButton, text: string)
-	if obj.Text ~= text then
-		obj.Text = text
+	local o: any = obj
+	if o.Text ~= text then
+		o.Text = text
 	end
 end
 
-local function luminance(c: Color3): number
-	return 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B
+local function even(n: number): number
+	local r = math.ceil(n)
+	return if r % 2 == 0 then r else r + 1
 end
 
--- The player's team colour, or its secondary when the primary is too dark to read on carbon.
-local function teamAccent(): Color3
-	local id = player:GetAttribute("TeamId")
-	local team = if type(id) == "string" then Teams.ById[id] else nil
-	if not team then
-		return Kit.accent
-	end
-	local primary = Color3.fromHex(team.primary)
-	if luminance(primary) >= 0.18 then
-		return primary
-	end
-	return Color3.fromHex(team.secondary)
+local function fredokaWidth(text: string, size: number): number
+	local ok, v = pcall(function()
+		return TextService:GetTextSize(text, size, Enum.Font.FredokaOne, Vector2.new(4000, 400))
+	end)
+	return math.ceil(if ok then v.X else #text * size * 0.62)
 end
 
 local function raceState(): string
@@ -233,7 +266,7 @@ local function ownsPass(key: string): boolean
 	return type(passes) == "table" and passes[key] == true
 end
 
-local function robux(n: number): string
+local function robuxPlain(n: number): string
 	return "R$ " .. Format.commas(n)
 end
 
@@ -278,6 +311,7 @@ local function fetchPrice(kind: Kind, id: number)
 		warn(("[Shop] price lookup for %s failed: %s"):format(k, tostring(result)))
 	end
 	onPricesChanged()
+	pricesEvent:Fire()
 end
 
 -- Looks up every non-zero id once (failures again after PRICE_RETRY). Yields; run in a thread.
@@ -326,6 +360,26 @@ local function findItem(key: string): (Kind?, number, number, string)
 end
 
 ------------------------------------------------------------------------------------------------
+-- The timed Starter Pack offer (Offers opens it; it is real: once it ends it is gone)
+
+local starterEnds = 0 -- os.clock() when the offer ends (0: not opened this session)
+local starterDone = false -- ended or bought this session
+
+local function starterLeft(): number
+	if starterDone or starterEnds == 0 then
+		return 0
+	end
+	return math.max(0, starterEnds - os.clock())
+end
+
+local function endStarter()
+	if not starterDone then
+		starterDone = true
+		starterEvent:Fire()
+	end
+end
+
+------------------------------------------------------------------------------------------------
 -- UI types
 
 type Card = {
@@ -333,12 +387,15 @@ type Card = {
 	kind: Kind,
 	id: number,
 	price: number,
+	order: number,
 	root: Frame,
 	button: TextButton,
 	value: TextLabel?,
 	caption: TextLabel?,
 	chip: Frame?,
 	chipText: TextLabel?,
+	ribbon: Frame?,
+	owned: Frame?,
 }
 
 type Hero = {
@@ -346,15 +403,14 @@ type Hero = {
 	art: Frame,
 	viewport: ViewportFrame,
 	camera: Camera,
-	monogram: TextLabel,
-	glow: Frame,
-	stroke: UIStroke,
-	pill: Frame,
+	fallback: Frame,
 	title: TextLabel,
 	tagline: TextLabel,
-	bullets: { Frame },
+	bullets: { TextLabel },
 	note: TextLabel,
 	button: TextButton,
+	ribbon: Frame,
+	owned: Frame,
 	model: Model?,
 	focus: Vector3,
 	extent: Vector3, -- the model's bounding-box size
@@ -363,7 +419,20 @@ type Hero = {
 	angle: number,
 }
 
-type ToastUi = { gui: ScreenGui, holder: Frame, panel: Frame, text: TextLabel, scale: UIScale, stripe: Frame? }
+type Starter = {
+	root: Frame,
+	title: TextLabel,
+	rewards: Frame,
+	compact: boolean,
+	cashChip: Frame,
+	cashText: TextLabel,
+	boostChip: Frame,
+	boostText: TextLabel,
+	timer: TextLabel,
+	button: TextButton,
+}
+
+type ToastUi = { gui: ScreenGui, holder: Frame, panel: Frame, text: TextLabel, mark: Frame, scale: UIScale }
 
 type Ui = {
 	gui: ScreenGui,
@@ -372,22 +441,17 @@ type Ui = {
 	fitScale: UIScale,
 	window: Frame,
 	popScale: UIScale,
-	titleBlock: Frame,
-	spacer: Frame,
+	title: TextLabel,
 	tabButtons: { [Tab]: TextButton },
-	tabLines: { [Tab]: Frame },
 	pages: { [Tab]: ScrollingFrame },
-	heroColumn: Frame,
-	pagesFrame: Frame,
-	passesPage: ScrollingFrame,
 	grids: { UIGridLayout },
 	hero: Hero,
+	starter: Starter,
 	passCards: { Card },
 	productCards: { Card },
 	incomeNote: TextLabel,
 	toast: ToastUi,
-	accents: { GuiObject }, -- BackgroundColor3 follows the team accent
-	close: TextButton,
+	close: TextButton?,
 }
 
 local ui: Ui? = nil
@@ -404,14 +468,15 @@ local boostEnds = 0 -- os.clock() when the active 2x boost runs out (estimated b
 ------------------------------------------------------------------------------------------------
 -- Builders
 
-local function label(parent: Instance, name: string, text: string, font: Font, size: number, color: Color3?): TextLabel
+local function label(parent: Instance, name: string, text: string, font: Font, size: number, color: Color3?, outline: boolean?): TextLabel
 	return Kit.text({
 		Name = name,
 		Text = text,
 		Font = font,
 		TextSize = size,
 		Color = color or C.Text,
-		ZIndex = 3,
+		Outline = outline,
+		ZIndex = 4,
 		Parent = parent,
 	})
 end
@@ -421,7 +486,7 @@ local function box(parent: Instance, name: string, color: Color3, radius: number
 	f.Name = name
 	f.BackgroundColor3 = color
 	f.BorderSizePixel = 0
-	f.ZIndex = 2
+	f.ZIndex = 4
 	if radius and radius > 0 then
 		Kit.corner(f, radius)
 	end
@@ -429,54 +494,45 @@ local function box(parent: Instance, name: string, color: Color3, radius: number
 	return f
 end
 
-local function pill(parent: Instance, name: string, color: Color3, textColor: Color3): (Frame, TextLabel)
-	local f = box(parent, name, color, 11)
-	f.Size = UDim2.fromOffset(0, 22)
-	f.AutomaticSize = Enum.AutomaticSize.X
-	f.ZIndex = 4
-	Kit.padding(f, 10, 0)
-	local t = Kit.text({
-		Name = "Text",
-		Font = Kit.Fonts.Black,
-		TextSize = 12,
-		Color = textColor,
-		XAlign = Enum.TextXAlignment.Center,
-		Size = UDim2.fromScale(0, 1),
-		AutoX = true,
-		ZIndex = 5,
-		Parent = f,
-	})
-	return f, t
+-- Starts or stops the idle shine on a buy button (never restarted while it runs).
+local function setShine(b: GuiObject, on: boolean)
+	if (b:GetAttribute("Shine") == true) == on then
+		return
+	end
+	b:SetAttribute("Shine", on)
+	if on then
+		Kit.attention(b, "shine", { Delay = math.random() * 1.6 })
+	else
+		Kit.stopAttention(b, "shine")
+	end
 end
 
-local function chequer(parent: Instance, size: number, ink: Color3)
+local function chequer(parent: Instance, size: number)
 	local n = 4
 	local cell = math.floor(size * 0.6 / n)
 	local x0 = math.floor((size - cell * n) / 2)
 	for i = 0, n * n - 1 do
 		local cx, cy = i % n, i // n
 		if (cx + cy) % 2 == 0 then
-			local sq = box(parent, "Sq" .. i, ink)
+			local sq = box(parent, "Sq" .. i, C.Ink)
 			sq.Position = UDim2.fromOffset(x0 + cx * cell, x0 + cy * cell)
 			sq.Size = UDim2.fromOffset(cell, cell)
-			sq.ZIndex = 5
+			sq.ZIndex = 6
 		end
 	end
 end
 
-local function cup(parent: Instance, size: number, ink: Color3)
-	local bowl = box(parent, "Bowl", ink, math.floor(size * 0.14))
-	bowl.Size = UDim2.fromOffset(math.floor(size * 0.46), math.floor(size * 0.34))
-	bowl.Position = UDim2.fromOffset(math.floor(size * 0.27), math.floor(size * 0.18))
-	bowl.ZIndex = 5
-	local stem = box(parent, "Stem", ink)
-	stem.Size = UDim2.fromOffset(math.max(2, math.floor(size * 0.1)), math.floor(size * 0.16))
-	stem.Position = UDim2.fromOffset(math.floor(size * 0.45), math.floor(size * 0.5))
-	stem.ZIndex = 5
-	local base = box(parent, "Base", ink, 2)
-	base.Size = UDim2.fromOffset(math.floor(size * 0.38), math.max(3, math.floor(size * 0.09)))
-	base.Position = UDim2.fromOffset(math.floor(size * 0.31), math.floor(size * 0.66))
-	base.ZIndex = 5
+local function cup(parent: Instance, size: number)
+	local function part(name: string, x: number, y: number, w: number, h: number, r: number)
+		local p = box(parent, name, C.White, r)
+		p.Position = UDim2.fromOffset(math.floor(size * x), math.floor(size * y))
+		p.Size = UDim2.fromOffset(math.max(3, math.floor(size * w)), math.max(3, math.floor(size * h)))
+		p.ZIndex = 6
+		Kit.stroke(p, C.Outline, 2, 0)
+	end
+	part("Bowl", 0.26, 0.16, 0.48, 0.36, math.floor(size * 0.14))
+	part("Stem", 0.44, 0.5, 0.12, 0.16, 0)
+	part("Base", 0.3, 0.64, 0.4, 0.12, 2)
 end
 
 local function iconTile(parent: Instance, icon: string, size: number, x: number, y: number): Frame
@@ -486,26 +542,28 @@ local function iconTile(parent: Instance, icon: string, size: number, x: number,
 		Size = UDim2.fromOffset(size, size),
 		Position = UDim2.fromOffset(x, y),
 		Color = spec.color,
-		Radius = 10,
+		Radius = 14,
+		Stroke = true,
 		ZIndex = 4,
 		Parent = parent,
 	})
-	Kit.gradient(tile, Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 162), 135)
-	local ink = if luminance(spec.color) > 0.5 then C.Carbon else C.Text
+	Kit.bevel(tile, 4)
 	if icon == "Flag" then
-		chequer(tile, size, C.Carbon)
+		chequer(tile, size)
 	elseif icon == "Trophy" then
-		cup(tile, size, ink)
+		cup(tile, size)
 	else
 		local n = #spec.glyph
+		local ts = if n <= 1 then math.floor(size * 0.62) elseif n == 2 then math.floor(size * 0.5) elseif n == 3 then math.floor(size * 0.36) else math.floor(size * 0.28)
 		Kit.text({
 			Name = "Glyph",
 			Text = spec.glyph,
-			Font = Kit.Fonts.Black,
-			TextSize = if n <= 2 then 26 elseif n == 3 then 19 else 15,
-			Color = ink,
+			Font = Kit.Fonts.Title,
+			TextSize = ts,
+			Color = C.Text,
 			XAlign = Enum.TextXAlignment.Center,
-			Size = UDim2.fromScale(1, 1),
+			Size = UDim2.new(1, 0, 1, -4),
+			Outline = true,
 			ZIndex = 5,
 			Parent = tile,
 		})
@@ -522,213 +580,164 @@ local function makePage(parent: Instance, name: string): ScrollingFrame
 	sf.CanvasSize = UDim2.new()
 	sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	sf.ScrollingDirection = Enum.ScrollingDirection.Y
-	sf.ScrollBarThickness = 6
-	sf.ScrollBarImageColor3 = C.Line
+	sf.ScrollBarThickness = SCROLL_BAR
+	sf.ScrollBarImageColor3 = C.White
 	sf.VerticalScrollBarInset = Enum.ScrollBarInset.Always
 	sf.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
 	sf.Selectable = false
 	sf.Visible = false
-	sf.ZIndex = 2
+	sf.ZIndex = 3
 	sf.Parent = parent
-	Kit.list(sf, GAP)
+	Kit.list(sf, GAP + 6)
 	local pad = Instance.new("UIPadding")
-	pad.PaddingRight = UDim.new(0, SCROLL_ROOM - 6)
-	pad.PaddingBottom = UDim.new(0, 6)
+	pad.PaddingLeft = UDim.new(0, PAGE_L)
+	pad.PaddingRight = UDim.new(0, PAGE_R)
+	pad.PaddingTop = UDim.new(0, PAGE_T)
+	pad.PaddingBottom = UDim.new(0, 10)
 	pad.Parent = sf
 	return sf
 end
 
-local function makeGrid(parent: Instance, name: string, order: number): (Frame, UIGridLayout)
+local function makeGrid(parent: Instance, name: string, order: number, cardH: number): (Frame, UIGridLayout)
 	local f = Instance.new("Frame")
 	f.Name = name
 	f.BackgroundTransparency = 1
 	f.Size = UDim2.fromScale(1, 0)
 	f.AutomaticSize = Enum.AutomaticSize.Y
 	f.LayoutOrder = order
+	f.ZIndex = 3
 	f.Parent = parent
 	local g = Instance.new("UIGridLayout")
-	g.CellPadding = UDim2.fromOffset(GAP, GAP)
-	g.CellSize = UDim2.fromOffset(CARD_MIN_W, CARD_H)
+	g.CellPadding = UDim2.fromOffset(GAP, ROW_GAP)
+	g.CellSize = UDim2.fromOffset(CARD_MIN_W, cardH)
 	g.SortOrder = Enum.SortOrder.LayoutOrder
 	g.Parent = f
 	return f, g
 end
 
-local function sectionHeader(parent: Instance, text: string, order: number, accents: { GuiObject }): (Frame, TextLabel)
+local function sectionHeader(parent: Instance, text: string, order: number): TextLabel
 	local f = Instance.new("Frame")
 	f.Name = "Section"
 	f.BackgroundTransparency = 1
-	f.Size = UDim2.new(1, 0, 0, 26)
+	f.Size = UDim2.new(1, 0, 0, 34)
 	f.LayoutOrder = order
+	f.ZIndex = 3
 	f.Parent = parent
-	local bar = box(f, "Bar", teamAccent(), 2)
-	bar.Size = UDim2.fromOffset(4, 16)
-	bar.Position = UDim2.fromOffset(0, 5)
-	table.insert(accents, bar)
-	local t = label(f, "Title", text, Kit.Fonts.Black, 15, C.Text)
-	t.Position = UDim2.fromOffset(12, 0)
-	t.Size = UDim2.fromScale(0.5, 1)
-	local note = label(f, "Note", "", Kit.Fonts.SemiBold, 13, C.SubText)
+	local t = label(f, "Title", text, Kit.Fonts.Title, 24, C.Text, true)
+	t.Size = UDim2.fromScale(0.6, 1)
+	local note = label(f, "Note", "", Kit.Fonts.Body, TEXT, C.SubText)
 	note.AnchorPoint = Vector2.new(1, 0)
 	note.Position = UDim2.fromScale(1, 0)
 	note.Size = UDim2.fromScale(0.5, 1)
 	note.TextXAlignment = Enum.TextXAlignment.Right
 	note.TextTruncate = Enum.TextTruncate.AtEnd
-	return f, note
+	return note
 end
 
-local function buildCard(parent: Instance, order: number, kind: Kind, key: string, id: number, price: number, icon: string, title: string, kicker: string, desc: string, preview: boolean): Card
-	local root = Kit.frame({ Name = "Card_" .. key, Color = C.Panel, Radius = 10, LayoutOrder = order, ZIndex = 2, Parent = parent })
-	Kit.gradient(root, Color3.new(1, 1, 1), Color3.fromRGB(200, 200, 210), 90)
-	Kit.stroke(root, C.Line, 1, 0.35)
-	local spec = ICONS[icon] or DEFAULT_ICON
-	local top = box(root, "TopLine", spec.color, 2)
-	top.Size = UDim2.new(1, -24, 0, 3)
-	top.Position = UDim2.fromOffset(12, 0)
-	top.ZIndex = 3
-	iconTile(root, icon, 52, 14, 14)
-	local name = label(root, "Title", title, Kit.Fonts.Bold, 18)
-	name.Position = UDim2.fromOffset(78, 14)
-	name.Size = UDim2.new(1, -92, 0, 24)
-	-- shrinks rather than cuts long names ("Auto-Collect Vault") on the narrowest cards
-	name.TextScaled = true
-	local nameLimit = Instance.new("UITextSizeConstraint")
-	nameLimit.MaxTextSize = 18
-	nameLimit.MinTextSize = 13
-	nameLimit.Parent = name
-	local kick = label(root, "Kicker", kicker, Kit.Fonts.Black, 11, C.SubText)
-	kick.Position = UDim2.fromOffset(78, 40)
-	kick.Size = UDim2.new(1, -92, 0, 16)
+local function ownedRibbon(parent: GuiObject): Frame
+	local r = Kit.ribbon(parent, "OWNED", C.Green, { Name = "OwnedRibbon", Corner = "TopLeft", Attention = "none" })
+	r.Visible = false
+	return r
+end
 
-	local value, caption, chipF, chipT = nil, nil, nil, nil
-	local descY = 80
-	if preview then
-		local v = label(root, "Value", "", Kit.Fonts.Number, 22, C.Cash)
-		v.Position = UDim2.fromOffset(14, 76)
-		v.Size = UDim2.new(1, -130, 0, 26)
-		v.TextTruncate = Enum.TextTruncate.AtEnd
-		local cap = label(root, "Caption", "", Kit.Fonts.Black, 11, C.SubText)
-		cap.Position = UDim2.fromOffset(14, 102)
-		cap.Size = UDim2.new(1, -28, 0, 14)
-		cap.TextTruncate = Enum.TextTruncate.AtEnd
-		local f, t = pill(root, "Status", C.Gold, C.Carbon)
-		f.AnchorPoint = Vector2.new(1, 0)
-		f.Position = UDim2.new(1, -14, 0, 78)
-		f.Visible = false
-		value, caption, chipF, chipT = v, cap, f, t
-		descY = 124
-	end
-	local d = label(root, "Desc", desc, Kit.Fonts.Regular, 14, C.SubText)
-	d.Position = UDim2.fromOffset(14, descY)
-	d.Size = UDim2.new(1, -28, 0, CARD_H - 14 - BUTTON_H - 8 - descY)
+local function buildCard(parent: Instance, order: number, kind: Kind, key: string, id: number, price: number, icon: string, title: string, copy: string, preview: boolean): Card
+	local cardH = if preview then PRODUCT_H else PASS_H
+	local root = Kit.frame({ Name = "Card_" .. key, Color = C.PanelLight, Radius = 14, Stroke = true, LayoutOrder = order, ZIndex = 3, Parent = parent })
+	Kit.bevel(root, 5)
+	iconTile(root, icon, 60, 12, 14)
+	local name = label(root, "Title", title, Kit.Fonts.Title, 22, C.Text, true)
+	name.Position = UDim2.fromOffset(84, 14)
+	name.Size = UDim2.new(1, -96, 0, 28)
+	name.TextTruncate = Enum.TextTruncate.AtEnd
+	local d = label(root, "Copy", copy, Kit.Fonts.Body, TEXT, C.SubText)
+	d.Position = UDim2.fromOffset(84, 44)
+	d.Size = UDim2.new(1, -96, 0, 40)
 	d.TextWrapped = true
 	d.TextYAlignment = Enum.TextYAlignment.Top
 	d.TextTruncate = Enum.TextTruncate.AtEnd
 
-	local button = Kit.button({
+	local value: TextLabel?, caption: TextLabel?, chipF: Frame?, chipT: TextLabel? = nil, nil, nil, nil
+	if preview then
+		local v = label(root, "Value", "", Kit.Fonts.Number, 30, C.Cash, true)
+		v.Position = UDim2.fromOffset(14, 88)
+		v.Size = UDim2.new(1, -28, 0, 36)
+		v.TextTruncate = Enum.TextTruncate.AtEnd
+		local cap = label(root, "Caption", "", Kit.Fonts.Body, TEXT, C.SubText)
+		cap.Position = UDim2.fromOffset(14, 124)
+		cap.Size = UDim2.new(1, -28, 0, 20)
+		cap.TextTruncate = Enum.TextTruncate.AtEnd
+		local f = Kit.frame({
+			Name = "Status",
+			Color = C.Gold,
+			Radius = 10,
+			Stroke = true,
+			Size = UDim2.fromOffset(0, 30),
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -12, 0, 92),
+			ZIndex = 5,
+			Parent = root,
+		})
+		f.AutomaticSize = Enum.AutomaticSize.X
+		Kit.padding(f, 10, 0)
+		local t = Kit.text({
+			Name = "Text",
+			Font = Kit.Fonts.Title,
+			TextSize = 18,
+			Color = C.Text,
+			XAlign = Enum.TextXAlignment.Center,
+			Size = UDim2.fromScale(0, 1),
+			AutoX = true,
+			Outline = true,
+			ZIndex = 6,
+			Parent = f,
+		})
+		f.Visible = false
+		value, caption, chipF, chipT = v, cap, f, t
+	end
+
+	local button = Kit.robuxButton({
 		Name = "Buy",
-		Text = robux(price),
-		Size = UDim2.new(1, -28, 0, BUTTON_H),
-		Position = UDim2.new(0, 14, 1, -(14 + BUTTON_H)),
-		Color = C.Robux,
-		TextSize = 20,
-		Radius = 8,
-		ZIndex = 4,
+		Price = price,
+		Size = UDim2.new(1, -24, 0, BUY_H),
+		Position = UDim2.new(0, 12, 1, -(BUY_H + 17)),
+		TextSize = 26,
+		ZIndex = 5,
+		Attention = "none",
 		OnClick = function()
 			Shop.prompt(key)
 		end,
 		Parent = root,
 	})
+	button.Selectable = true
+	root.Size = UDim2.fromOffset(CARD_MIN_W, cardH)
+
+	local spec = RIBBONS[key]
+	local ribbon = if spec then Kit.ribbon(root, spec.text, spec.color, { Corner = "TopLeft" }) else nil
 	return {
 		key = key,
 		kind = kind,
 		id = id,
 		price = price,
+		order = order,
 		root = root,
 		button = button,
 		value = value,
 		caption = caption,
 		chip = chipF,
 		chipText = chipT,
+		ribbon = ribbon,
+		owned = if kind == "Pass" then ownedRibbon(root) else nil,
 	}
 end
 
-local function bullet(parent: Instance, text: string, accents: { GuiObject }): Frame
-	local f = Instance.new("Frame")
-	f.Name = "Bullet"
-	f.BackgroundTransparency = 1
-	f.ZIndex = 3
-	f.Parent = parent
-	local mark = box(f, "Mark", teamAccent(), 1)
-	mark.Size = UDim2.fromOffset(6, 6)
-	mark.AnchorPoint = Vector2.new(0, 0.5)
-	mark.Position = UDim2.fromScale(0, 0.5)
-	mark.ZIndex = 4
-	table.insert(accents, mark)
-	local t = label(f, "Text", text, Kit.Fonts.SemiBold, 14, C.Text)
-	t.Position = UDim2.fromOffset(14, 0)
-	t.Size = UDim2.new(1, -14, 1, 0)
-	t.TextScaled = true
-	local limit = Instance.new("UITextSizeConstraint")
-	limit.MaxTextSize = 14
-	limit.MinTextSize = 10
-	limit.Parent = t
-	return f
-end
+local function buildHero(): Hero
+	local root = Kit.frame({ Name = "Hero", Color = C.PanelDark, Radius = 14, Stroke = true, LayoutOrder = 2, ZIndex = 3 })
+	Kit.bevel(root, 6)
+	root.Size = UDim2.new(1, 0, 0, HERO_H)
 
-local function buildHero(accents: { GuiObject }): Hero
-	local accent = teamAccent()
-	local root = Kit.frame({ Name = "Hero", Color = C.Carbon, Radius = 12, ZIndex = 2 })
-	root.ClipsDescendants = true
-	local stroke = Kit.stroke(root, accent, 1.5, 0.35)
-
-	-- accent glow fading down from the top, and broadcast speed lines
-	local glow = box(root, "Glow", accent)
-	glow.Size = UDim2.fromScale(1, 1)
-	glow.ZIndex = 2
-	local fade = Instance.new("UIGradient")
-	fade.Rotation = 90
-	fade.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.55),
-		NumberSequenceKeypoint.new(0.55, 0.92),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	fade.Parent = glow
-	table.insert(accents, glow)
-
-	local art = Instance.new("Frame")
-	art.Name = "Art"
-	art.BackgroundTransparency = 1
+	local art = Kit.frame({ Name = "Art", Color = C.Carbon, Radius = 12, Stroke = true, ZIndex = 4, Parent = root })
 	art.ClipsDescendants = true
-	art.ZIndex = 3
-	art.Parent = root
-	local lines = { { 0.18, 0.55, 0.0 }, { 0.32, 0.8, 0.25 }, { 0.5, 0.4, 0.5 }, { 0.66, 0.7, 0.1 }, { 0.8, 0.5, 0.35 } }
-	for i, spec in lines do
-		local ln = box(art, "Speed" .. i, Color3.new(1, 1, 1))
-		ln.AnchorPoint = Vector2.new(0, 0.5)
-		ln.Position = UDim2.fromScale(spec[3], spec[1])
-		ln.Size = UDim2.new(spec[2], 0, 0, if i % 2 == 0 then 2 else 1)
-		ln.ZIndex = 3
-		local g = Instance.new("UIGradient")
-		g.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(0.5, 0.75),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		g.Parent = ln
-	end
-	local monogram = Kit.text({
-		Name = "Monogram",
-		Text = "AF",
-		Font = Kit.Fonts.BlackItalic,
-		TextSize = 120,
-		Color = C.Text,
-		XAlign = Enum.TextXAlignment.Center,
-		Size = UDim2.fromScale(1, 1),
-		ZIndex = 4,
-		Parent = art,
-	})
-	monogram.TextTransparency = 0.86
+	Kit.gradient(art, Color3.fromRGB(150, 175, 230), Color3.new(1, 1, 1), 90)
 	local viewport = Instance.new("ViewportFrame")
 	viewport.Name = "Car"
 	viewport.BackgroundTransparency = 1
@@ -736,88 +745,138 @@ local function buildHero(accents: { GuiObject }): Hero
 	viewport.Ambient = Color3.fromRGB(150, 150, 160)
 	viewport.LightColor = Color3.fromRGB(255, 252, 245)
 	viewport.LightDirection = Vector3.new(-0.6, -1, -0.4)
-	viewport.ZIndex = 5
+	viewport.ZIndex = 6
 	viewport.Parent = art
 	local camera = Instance.new("Camera")
 	camera.FieldOfView = CAM_FOV
 	camera.Parent = viewport
 	viewport.CurrentCamera = camera
+	-- shown until the car model is in (or when there is none)
+	local fallback = iconTile(art, "Wing", 96, 0, 0)
+	fallback.AnchorPoint = Vector2.new(0.5, 0.5)
+	fallback.Position = UDim2.fromScale(0.5, 0.5)
 
-	-- chequered corner flag
-	for i = 0, 15 do
-		local cx, cy = i % 8, i // 8
-		if (cx + cy) % 2 == 0 then
-			local sq = box(root, "Chq" .. i, Color3.new(1, 1, 1))
-			sq.AnchorPoint = Vector2.new(1, 0)
-			sq.Position = UDim2.new(1, -16 - (7 - cx) * 7, 0, 16 + cy * 7)
-			sq.Size = UDim2.fromOffset(7, 7)
-			sq.BackgroundTransparency = 0.35
-			sq.ZIndex = 6
-		end
-	end
-
-	local featured, featuredText = pill(root, "Featured", C.Gold, C.Carbon)
-	featuredText.Text = "FEATURED"
-	featured.ZIndex = 6
-	local title = label(root, "Title", HERO.title, Kit.Fonts.BlackItalic, 32, C.Text)
-	title.TextScaled = true
-	title.ZIndex = 6
-	local tlimit = Instance.new("UITextSizeConstraint")
-	tlimit.MaxTextSize = 34
-	tlimit.MinTextSize = 18
-	tlimit.Parent = title
-	local tagline = label(root, "Tagline", HERO.tagline, Kit.Fonts.Black, 13, C.Gold)
-	tagline.ZIndex = 6
+	local title = label(root, "Title", HERO.title, Kit.Fonts.Title, 34, C.Text, true)
+	title.TextTruncate = Enum.TextTruncate.AtEnd
+	local tagline = label(root, "Tagline", HERO.tagline, Kit.Fonts.Title, 20, C.Yellow, true)
 	tagline.TextTruncate = Enum.TextTruncate.AtEnd
-	local bullets: { Frame } = {}
+	local bullets: { TextLabel } = {}
 	for i, text in HERO.bullets do
-		local b = bullet(root, text, accents)
-		b.Name = "Bullet" .. i
-		b.ZIndex = 6
+		local b = label(root, "Bullet" .. i, "+ " .. text, Kit.Fonts.Body, TEXT, C.Text)
+		b.TextTruncate = Enum.TextTruncate.AtEnd
 		bullets[i] = b
 	end
-	local note = label(root, "Note", HERO.owned, Kit.Fonts.SemiBold, 13, C.SubText)
-	note.TextScaled = true
-	note.ZIndex = 6
+	local note = label(root, "Note", HERO.owned, Kit.Fonts.Body, TEXT, C.SubText)
+	note.TextTruncate = Enum.TextTruncate.AtEnd
 	note.Visible = false
-	local nlimit = Instance.new("UITextSizeConstraint")
-	nlimit.MaxTextSize = 13
-	nlimit.MinTextSize = 9
-	nlimit.Parent = note
 	local pass = ShopConfig.PassByKey[HERO_KEY]
-	local button = Kit.button({
+	local button = Kit.robuxButton({
 		Name = "Buy",
-		Text = robux(if pass then pass.price else 0),
-		Size = UDim2.fromOffset(200, BUTTON_H),
-		Color = C.Robux,
-		TextSize = 22,
-		Radius = 8,
-		ZIndex = 7,
+		Price = if pass then pass.price else 0,
+		Size = UDim2.fromOffset(240, 60),
+		TextSize = 30,
+		ZIndex = 6,
+		Attention = "none",
 		OnClick = function()
 			Shop.prompt(HERO_KEY)
 		end,
 		Parent = root,
 	})
+	button.Selectable = true
+	Kit.attention(button, "pulse", { Color = C.RobuxBright })
+	local spec = RIBBONS[HERO_KEY] or { text = "POPULAR", color = C.Red }
+	local ribbon = Kit.ribbon(root, spec.text, spec.color, { Corner = "TopLeft" })
 	return {
 		root = root,
 		art = art,
 		viewport = viewport,
 		camera = camera,
-		monogram = monogram,
-		glow = glow,
-		stroke = stroke,
-		pill = featured,
+		fallback = fallback,
 		title = title,
 		tagline = tagline,
 		bullets = bullets,
 		note = note,
 		button = button,
+		ribbon = ribbon,
+		owned = ownedRibbon(root),
 		model = nil,
 		focus = Vector3.zero,
 		extent = Vector3.zero,
 		aspect = 1,
 		distance = 30,
 		angle = math.rad(35),
+	}
+end
+
+local function rewardChip(parent: Instance, name: string, color: Color3, order: number): (Frame, TextLabel)
+	local f = Kit.frame({ Name = name, Color = C.Carbon, Radius = 12, Stroke = true, Size = UDim2.fromOffset(0, 40), LayoutOrder = order, ZIndex = 5, Parent = parent })
+	f.AutomaticSize = Enum.AutomaticSize.X
+	Kit.padding(f, 14, 0)
+	local t = Kit.text({
+		Name = "Text",
+		Font = Kit.Fonts.Title,
+		TextSize = 22,
+		Color = color,
+		XAlign = Enum.TextXAlignment.Center,
+		Size = UDim2.fromScale(0, 1),
+		AutoX = true,
+		Outline = true,
+		ZIndex = 6,
+		Parent = f,
+	})
+	return f, t
+end
+
+local function buildStarter(): Starter
+	local root = Kit.frame({ Name = "Starter", Color = C.Pink, Radius = 14, Stroke = true, LayoutOrder = 1, ZIndex = 3 })
+	Kit.bevel(root, 6)
+	root.Size = UDim2.new(1, 0, 0, STARTER_H)
+	root.Visible = false
+	local title = label(root, "Title", "STARTER PACK", Kit.Fonts.Title, 32, C.Text, true)
+	title.Position = UDim2.fromOffset(18, 14)
+	title.Size = UDim2.new(1, -36, 0, 36)
+	-- the two reward chips sit in a row (their widths follow the live cash value)
+	local rewards = Instance.new("Frame")
+	rewards.Name = "Rewards"
+	rewards.BackgroundTransparency = 1
+	rewards.Position = UDim2.fromOffset(18, 56)
+	rewards.Size = UDim2.new(1, -36, 0, 40)
+	rewards.ZIndex = 4
+	rewards.Parent = root
+	Kit.list(rewards, 10, true)
+	local cashChip, cashText = rewardChip(rewards, "Cash", C.Cash, 1)
+	local boostChip, boostText = rewardChip(rewards, "Boost", C.Yellow, 2)
+	local timer = label(root, "Timer", "", Kit.Fonts.Title, 20, C.Text, true)
+	timer.Size = UDim2.new(1, -36, 0, 26)
+	local product = ShopConfig.ProductByKey[STARTER_KEY]
+	local button = Kit.robuxButton({
+		Name = "Buy",
+		Price = if product then product.price else 0,
+		Size = UDim2.fromOffset(200, 64),
+		TextSize = 30,
+		ZIndex = 6,
+		Attention = "none",
+		OnClick = function()
+			Shop.prompt(STARTER_KEY)
+		end,
+		Parent = root,
+	})
+	button.Selectable = true
+	Kit.attention(button, "pulse", { Color = C.Yellow })
+	setShine(button, true)
+	local spec = RIBBONS[STARTER_KEY] or { text = "LIMITED", color = C.Red }
+	Kit.ribbon(root, spec.text, spec.color, { Corner = "TopRight" })
+	return {
+		root = root,
+		title = title,
+		rewards = rewards,
+		compact = false,
+		cashChip = cashChip,
+		cashText = cashText,
+		boostChip = boostChip,
+		boostText = boostText,
+		timer = timer,
+		button = button,
 	}
 end
 
@@ -883,73 +942,67 @@ local function loadHeroModel(h: Hero)
 	h.extent = size
 	model.Parent = h.viewport
 	h.model = model
-	h.monogram.Visible = false
+	h.fallback.Visible = false
 	frameHero(h)
 end
 
-type HeroMode = "Column" | "Banner"
-
-local function layoutHero(h: Hero, mode: HeroMode, w: number, ht: number)
-	local btnY = ht - 16 - BUTTON_H
-	if mode == "Column" then
-		local x, tw = 16, w - 32
-		h.pill.Position = UDim2.fromOffset(16, 16)
-		h.button.Position = UDim2.fromOffset(x, btnY)
-		h.button.Size = UDim2.fromOffset(tw, BUTTON_H)
-		local noteY = btnY - 6 - NOTE_H
-		h.note.Position = UDim2.fromOffset(x, noteY)
-		h.note.Size = UDim2.fromOffset(tw, NOTE_H)
-		local by = noteY - 8 - #h.bullets * BULLET_H
-		for i, b in h.bullets do
-			b.Position = UDim2.fromOffset(x, by + (i - 1) * BULLET_H)
-			b.Size = UDim2.fromOffset(tw, BULLET_H)
-		end
-		local tagY = by - 6 - 18
-		h.tagline.Position = UDim2.fromOffset(x, tagY)
-		h.tagline.Size = UDim2.fromOffset(tw, 18)
-		local titleY = tagY - 38
-		h.title.Position = UDim2.fromOffset(x, titleY)
-		h.title.Size = UDim2.fromOffset(tw, 36)
-		local artTop = 44
-		local artH = titleY - 4 - artTop
-		h.art.Position = UDim2.fromOffset(0, artTop)
-		h.art.Size = UDim2.fromOffset(w, math.max(0, artH))
-		h.art.Visible = artH >= 60
-		h.aspect = w / math.max(1, artH)
-	else
-		-- art on the left, copy on the right; the art gives way first on narrow windows
-		local artW = math.floor(w * 0.42)
-		if w - artW < 236 then
-			artW = math.max(0, w - 236)
-		end
-		if artW < 110 then
-			artW = 0
-		end
-		h.art.Position = UDim2.fromOffset(0, 0)
-		h.art.Size = UDim2.fromOffset(artW, ht)
-		h.art.Visible = artW > 0
-		h.aspect = artW / math.max(1, ht)
-		local x = if artW > 0 then artW + 8 else 16
-		local tw = w - x - 16
-		h.pill.Position = UDim2.fromOffset(x, 16)
-		h.title.Position = UDim2.fromOffset(x, 42)
-		h.title.Size = UDim2.fromOffset(tw, 34)
-		h.tagline.Position = UDim2.fromOffset(x, 78)
-		h.tagline.Size = UDim2.fromOffset(tw, 18)
-		for i, b in h.bullets do
-			b.Position = UDim2.fromOffset(x, 102 + (i - 1) * BULLET_H)
-			b.Size = UDim2.fromOffset(tw, BULLET_H)
-		end
-		h.note.Position = UDim2.fromOffset(x, btnY - 4 - NOTE_H)
-		h.note.Size = UDim2.fromOffset(tw, NOTE_H)
-		h.button.Position = UDim2.fromOffset(x, btnY)
-		h.button.Size = UDim2.fromOffset(math.min(tw, 260), BUTTON_H)
+-- Art on the left, copy and the big button on the right; the art gives way on narrow pages.
+local function layoutHero(h: Hero, w: number)
+	local ht = HERO_H
+	local artW = math.floor(w * 0.4)
+	if w - artW < 270 then
+		artW = math.max(0, w - 270)
 	end
+	if artW < 130 then
+		artW = 0
+	end
+	h.art.Visible = artW > 0
+	h.art.Position = UDim2.fromOffset(12, 12)
+	h.art.Size = UDim2.fromOffset(math.max(0, artW - 12), ht - 30)
+	h.aspect = math.max(1, artW - 12) / math.max(1, ht - 30)
+	local x = if artW > 0 then artW + 14 else 18
+	local tw = w - x - 16
+	h.title.Position = UDim2.fromOffset(x, 18)
+	h.title.Size = UDim2.fromOffset(tw, 38)
+	h.title.TextSize = if fredokaWidth(HERO.title, 34) <= tw then 34 else 26
+	h.tagline.Position = UDim2.fromOffset(x, 56)
+	h.tagline.Size = UDim2.fromOffset(tw, 24)
+	for i, b in h.bullets do
+		b.Position = UDim2.fromOffset(x, 84 + (i - 1) * 22)
+		b.Size = UDim2.fromOffset(tw, 22)
+	end
+	local btnW = math.min(tw, 260)
+	h.button.Position = UDim2.fromOffset(x, ht - 6 - 14 - 60)
+	h.button.Size = UDim2.fromOffset(even(btnW), 60)
+	h.note.Position = UDim2.fromOffset(x, 84) -- shown in place of the bullets once owned
+	h.note.Size = UDim2.fromOffset(tw, 22)
 	frameHero(h)
+end
+
+local function layoutStarter(st: Starter, w: number)
+	local wide = w >= STARTER_WIDE_W
+	local h = if wide then STARTER_H else STARTER_NARROW_H
+	st.root.Size = UDim2.new(1, 0, 0, h)
+	st.compact = w < STARTER_COMPACT_W
+	local ts = if st.compact then 18 else 22
+	st.cashText.TextSize = ts
+	st.boostText.TextSize = ts
+	st.title.TextSize = if st.compact then 26 else 32
+	st.timer.Position = UDim2.fromOffset(18, 104)
+	if wide then
+		-- copy on the left, the big button on the right
+		st.rewards.Size = UDim2.new(1, -(36 + 200 + 18), 0, 40)
+		st.button.Position = UDim2.new(1, -(18 + 200), 0, math.floor((h - 6 - 64) / 2))
+		st.button.Size = UDim2.fromOffset(200, 64)
+	else
+		st.rewards.Size = UDim2.new(1, -36, 0, 40)
+		st.button.Position = UDim2.new(0, 18, 1, -(6 + 14 + 64))
+		st.button.Size = UDim2.new(1, -36, 0, 64)
+	end
 end
 
 -- Toasts live in their own ScreenGui above every panel, so a toast fired while another panel
--- (Rewards, the HQ tablet) is open is never drawn underneath it.
+-- (Rewards, the HQ tablet) is open is never drawn underneath it. White card, dark ink: crisp.
 local function buildToast(): ToastUi
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "ShopToast"
@@ -963,44 +1016,28 @@ local function buildToast(): ToastUi
 	holder.BackgroundTransparency = 1
 	holder.AnchorPoint = Vector2.new(0.5, 0)
 	holder.Position = UDim2.new(0.5, 0, 0, TOP_RESERVE)
-	holder.Size = UDim2.fromOffset(0, 44)
-	holder.AutomaticSize = Enum.AutomaticSize.X
+	holder.Size = UDim2.fromOffset(TOAST_W, TOAST_H) -- even, so the centred card stays on whole pixels
 	holder.ZIndex = 20
 	holder.Parent = gui
 	local scale = Instance.new("UIScale")
 	scale.Parent = holder
-	local panel = Kit.panel({ Name = "Toast", Size = UDim2.fromOffset(0, 44), Radius = 8, ZIndex = 20, Parent = holder })
-	panel.AutomaticSize = Enum.AutomaticSize.X
+	local panel = Kit.frame({ Name = "Toast", Color = C.White, Radius = 14, Stroke = true, ZIndex = 20, Parent = holder })
 	panel.Visible = false
-	Kit.padding(panel, 20, 0)
+	Kit.bevel(panel, 4)
+	local mark = Kit.frame({ Name = "Mark", Color = C.Gold, Radius = 8, Stroke = true, Size = UDim2.fromOffset(20, 20), Position = UDim2.fromOffset(16, 20), ZIndex = 21, Parent = panel })
 	local text = Kit.text({
 		Name = "Text",
-		Font = Kit.Fonts.SemiBold,
-		TextSize = 16,
-		Size = UDim2.fromScale(0, 1),
-		AutoX = true,
+		Font = Kit.Fonts.Body,
+		TextSize = 18,
+		Color = C.Ink,
+		Wrapped = true,
+		Position = UDim2.fromOffset(48, 0),
+		Size = UDim2.new(1, -64, 1, -4),
 		ZIndex = 21,
 		Parent = panel,
 	})
-	local found = panel:FindFirstChild("AccentStripe")
-	local stripe: Frame? = nil
-	if found and found:IsA("Frame") then
-		stripe = found
-		-- the panel's UIPadding also moves the stripe: pull it back to the edge, clear of the text
-		found.Position = UDim2.fromOffset(-14, 8)
-	end
-	return { gui = gui, holder = holder, panel = panel, text = text, scale = scale, stripe = stripe }
-end
-
-local function closeGlyph(button: TextButton)
-	for i, rot in { 45, -45 } do
-		local bar = box(button, "X" .. i, C.Text, 1)
-		bar.AnchorPoint = Vector2.new(0.5, 0.5)
-		bar.Position = UDim2.fromScale(0.5, 0.5)
-		bar.Size = UDim2.fromOffset(20, 3)
-		bar.Rotation = rot
-		bar.ZIndex = button.ZIndex + 1
-	end
+	text.TextTruncate = Enum.TextTruncate.AtEnd
+	return { gui = gui, holder = holder, panel = panel, text = text, mark = mark, scale = scale }
 end
 
 ------------------------------------------------------------------------------------------------
@@ -1026,9 +1063,7 @@ local function toast(text: string, kind: string?)
 	toastToken += 1
 	local token = toastToken
 	setText(t.text, text)
-	if t.stripe then
-		t.stripe.BackgroundColor3 = if kind == "Bad" then C.Red elseif kind == "Good" then C.Green else C.Gold
-	end
+	t.mark.BackgroundColor3 = if kind == "Bad" then C.Red elseif kind == "Good" then C.Green else C.Gold
 	local scale = popScale(t.panel)
 	if not t.panel.Visible then
 		scale.Scale = 0.86
@@ -1053,46 +1088,38 @@ end
 ------------------------------------------------------------------------------------------------
 -- Refresh
 
-local function styleBuy(b: TextButton, mode: string, text: string)
-	setText(b, text)
-	if mode == "Owned" then
-		b.BackgroundColor3 = C.PanelLight
-		b.TextColor3 = C.Green
-		b.Active = false
-	elseif mode == "OffSale" then
-		b.BackgroundColor3 = C.Disabled
-		b.TextColor3 = C.SubText
-		b.Active = false
-	elseif mode == "Pending" then
-		b.BackgroundColor3 = C.Robux:Lerp(C.Disabled, 0.55)
-		b.TextColor3 = C.Text
-		b.Active = false
+type BuyMode = "Buy" | "Owned" | "OffSale" | "Pending" | "Done"
+
+local function styleBuy(b: TextButton, mode: BuyMode, price: number?, text: string?)
+	local fill = if mode == "Buy" then C.Robux elseif mode == "Owned" or mode == "Done" then C.Green else C.Disabled
+	b:SetAttribute("BaseColor", fill)
+	b.BackgroundColor3 = fill
+	b.TextColor3 = C.Text
+	b.Active = mode == "Buy"
+	setShine(b, mode == "Buy")
+	if mode == "Buy" then
+		b.RichText = true
+		setText(b, Kit.robuxRich(price or 0))
 	else
-		b.BackgroundColor3 = C.Robux
-		b.TextColor3 = C.Text
-		b.Active = true
+		b.RichText = false
+		setText(b, text or (if mode == "Owned" then "OWNED" elseif mode == "Pending" then "OPENING..." else "OFF SALE"))
 	end
 end
 
 local function refreshBuyButton(b: TextButton, kind: Kind, key: string, id: number, fallback: number)
 	if kind == "Pass" and ownsPass(key) then
-		styleBuy(b, "Owned", "OWNED")
-		return
-	end
-	if id == 0 and not IS_STUDIO then
-		-- not created on Roblox yet: a price on an active button would promise a sale that cannot happen
-		styleBuy(b, "OffSale", "COMING SOON")
+		styleBuy(b, "Owned", nil, "OWNED")
 		return
 	end
 	if (pendingUntil[key] or 0) > os.clock() then
-		styleBuy(b, "Pending", "OPENING...")
+		styleBuy(b, "Pending", nil, "OPENING...")
 		return
 	end
 	local price, forSale = priceFor(kind, id, fallback)
 	if not forSale then
-		styleBuy(b, "OffSale", "OFF SALE")
+		styleBuy(b, "OffSale", nil, "OFF SALE")
 	else
-		styleBuy(b, "Buy", robux(price))
+		styleBuy(b, "Buy", price)
 	end
 end
 
@@ -1104,7 +1131,7 @@ local function setChip(card: Card, text: string?, color: Color3?)
 	if text then
 		setText(t, text)
 		f.BackgroundColor3 = color or C.Gold
-		t.TextColor3 = if luminance(f.BackgroundColor3) > 0.5 then C.Carbon else C.Text
+		t.TextColor3 = Kit.inkOn(f.BackgroundColor3, 18)
 		f.Visible = true
 	else
 		f.Visible = false
@@ -1140,6 +1167,17 @@ local function streakSaved(): boolean
 	return type(daily) == "table" and daily.saved == true
 end
 
+-- Cash an income pack (or the Starter Pack) pays right now; mirrors Monetization.grant.
+local function cashValueOf(p: Product): number?
+	local rate = num(State.get("incomeRate")) or 0
+	if p.kind == "IncomeMinutes" then
+		return math.max(INCOME_FLOOR, p.amount * 60 * rate)
+	elseif p.kind == "StarterPack" then
+		return math.max(p.cashFloor or INCOME_FLOOR, p.amount * 60 * rate)
+	end
+	return nil
+end
+
 local function refreshProducts(u: Ui)
 	local rate = num(State.get("incomeRate")) or 0
 	local raceBoosts = num(State.get("raceBoosts")) or 0
@@ -1150,35 +1188,38 @@ local function refreshProducts(u: Ui)
 	local complete = plotComplete()
 	for _, card in u.productCards do
 		local p = ShopConfig.ProductByKey[card.key]
+		if not p then
+			continue
+		end
 		local value, caption = "", ""
 		local chipText: string?, chipColor: Color3? = nil, nil
 		if p.kind == "IncomeMinutes" then
-			value = "+" .. Format.cash(math.max(INCOME_FLOOR, p.amount * 60 * rate))
-			caption = "AT YOUR CURRENT INCOME"
+			value = "+" .. Format.cash(cashValueOf(p) or 0)
+			caption = "At your income right now"
 		elseif p.kind == "Boost" then
 			value = ("%d MIN"):format(p.amount)
-			caption = "OF DOUBLE CASH"
+			caption = "Of double cash"
 			local left = boostRemaining()
 			if left > 0 then
-				chipText, chipColor = "ACTIVE " .. Format.duration(left), C.Purple
+				chipText, chipColor = "ON " .. Format.duration(left), C.Purple
 			end
 		elseif p.kind == "RaceBoost" then
-			value = "x" .. tostring(p.amount)
-			caption = "NEXT RACE PRIZE"
+			value = "X" .. tostring(p.amount)
+			caption = "Next race prize"
 			if raceBoosts > 0 then
 				chipText, chipColor = ("%d READY"):format(raceBoosts), C.Gold
 			end
 		elseif p.kind == "SeasonFee" then
 			value = Format.cash(fee)
-			caption = if complete then "STARTS THE NEW SEASON NOW" else "KEPT FOR YOUR NEXT SEASON"
+			caption = if complete then "Starts the New Season now" else "Kept for your next season"
 			if credit > 0 then
-				chipText, chipColor = ("%d PREPAID"):format(credit), C.Gold
+				chipText, chipColor = ("%d PAID"):format(credit), C.Gold
 			end
 		elseif p.kind == "StreakSave" then
 			value = "1 DAY"
-			caption = "GRACE FOR A MISSED DAY"
+			caption = "Grace for a missed day"
 			if saved then
-				chipText, chipColor = "PROTECTED", C.Green
+				chipText, chipColor = "SAFE", C.Green
 			end
 		end
 		if card.value then
@@ -1190,20 +1231,53 @@ local function refreshProducts(u: Ui)
 		setChip(card, chipText, chipColor)
 		if p.kind == "SeasonFee" and finalSeason() then
 			if card.caption then
-				setText(card.caption, "THIS IS THE FINAL SEASON")
+				setText(card.caption, "This is the final season")
 			end
-			styleBuy(card.button, "OffSale", "FINAL SEASON")
+			styleBuy(card.button, "OffSale", nil, "FINAL SEASON")
 		elseif p.kind == "StreakSave" and saved then
-			styleBuy(card.button, "Owned", "STREAK SAVED")
+			styleBuy(card.button, "Done", nil, "STREAK SAVED")
 		else
 			refreshBuyButton(card.button, "Product", card.key, card.id, card.price)
 		end
 	end
 end
 
+local function refreshStarter(u: Ui)
+	local st = u.starter
+	local left = starterLeft()
+	local live = left > 0
+	if st.root.Visible ~= live then
+		st.root.Visible = live
+	end
+	if not live then
+		return
+	end
+	local product = ShopConfig.ProductByKey[STARTER_KEY]
+	if product then
+		setText(st.cashText, "+" .. Format.cash(cashValueOf(product) or 0) .. " CASH")
+		local minutes = product.boostMinutes or 0
+		setText(st.boostText, if st.compact then ("2X %d MIN"):format(minutes) else ("2X CASH %d MIN"):format(minutes))
+		refreshBuyButton(st.button, "Product", STARTER_KEY, product.id, product.price)
+	end
+	local t = math.ceil(left)
+	setText(st.timer, ("OFFER ENDS IN %d:%02d"):format(t // 60, t % 60))
+end
+
 local function refreshPasses(u: Ui)
 	for _, card in u.passCards do
 		refreshBuyButton(card.button, "Pass", card.key, card.id, card.price)
+		local owned = ownsPass(card.key)
+		-- owned passes are clearly marked and move to the end of the grid
+		card.root.LayoutOrder = if owned then card.order + 1000 else card.order
+		card.root.BackgroundColor3 = if owned then C.PanelDark else C.PanelLight
+		local r = card.ribbon
+		if r then
+			r.Visible = not owned
+		end
+		local o = card.owned
+		if o then
+			o.Visible = owned
+		end
 	end
 	local pass = ShopConfig.PassByKey[HERO_KEY]
 	if pass then
@@ -1211,6 +1285,14 @@ local function refreshPasses(u: Ui)
 	end
 	local owned = ownsPass(HERO_KEY)
 	u.hero.note.Visible = owned
+	for _, b in u.hero.bullets do
+		b.Visible = not owned
+	end
+	u.hero.ribbon.Visible = not owned
+	u.hero.owned.Visible = owned
+	if owned then
+		Kit.stopAttention(u.hero.button, "pulse")
+	end
 end
 
 local function refreshAll()
@@ -1220,56 +1302,46 @@ local function refreshAll()
 	end
 	refreshPasses(u)
 	refreshProducts(u)
-end
-
-local function refreshAccents()
-	local u = ui
-	if not u then
-		return
-	end
-	local c = teamAccent()
-	for _, g in u.accents do
-		g.BackgroundColor3 = c
-	end
-	u.hero.stroke.Color = c
+	refreshStarter(u)
 end
 
 ------------------------------------------------------------------------------------------------
 -- Layout and fit
+
+local function tabText(tab: Tab, narrow: boolean): string
+	if tab == "Passes" then
+		return "PASSES"
+	end
+	return if narrow then "BOOSTS" else "CASH & BOOSTS"
+end
 
 local function applyLayout(u: Ui, w: number, h: number)
 	if w == layoutW and h == layoutH then
 		return
 	end
 	layoutW, layoutH = w, h
-	local bodyW = w - 2 * PAD
-	local bodyH = h - HEADER_H - 1 - 2 * PAD
-	local wide = w >= WIDE_W and bodyH >= WIDE_BODY_H
-	u.titleBlock.Visible = w >= 540
-	u.spacer.Visible = u.titleBlock.Visible
-	local pagesW = bodyW
-	if wide then
-		u.heroColumn.Visible = true
-		u.pagesFrame.Position = UDim2.fromOffset(HERO_COL_W + GAP, 0)
-		u.pagesFrame.Size = UDim2.new(1, -(HERO_COL_W + GAP), 1, 0)
-		pagesW = bodyW - HERO_COL_W - GAP
-		u.hero.root.Parent = u.heroColumn
-		u.hero.root.Size = UDim2.fromScale(1, 1)
-		layoutHero(u.hero, "Column", HERO_COL_W, bodyH)
-	else
-		u.heroColumn.Visible = false
-		u.pagesFrame.Position = UDim2.new()
-		u.pagesFrame.Size = UDim2.fromScale(1, 1)
-		u.hero.root.Parent = u.passesPage
-		u.hero.root.LayoutOrder = 0
-		u.hero.root.Size = UDim2.new(1, 0, 0, BANNER_H)
-		layoutHero(u.hero, "Banner", pagesW - SCROLL_ROOM, BANNER_H)
+	-- header: title, then the two tabs; narrow windows drop the title
+	local showTitle = w >= 540
+	u.title.Visible = showTitle
+	local narrow = w < 470
+	local x = if showTitle then 18 + fredokaWidth("SHOP", 30) + 52 else 12
+	for _, tab in TABS do
+		local b = u.tabButtons[tab]
+		local text = tabText(tab, narrow)
+		setText(b, text)
+		local tw = even(fredokaWidth(text, 20) + 32)
+		b.Position = UDim2.fromOffset(x, math.floor((HEADER_H - TAB_H) / 2))
+		b.Size = UDim2.fromOffset(tw, TAB_H)
+		x += tw + 8
 	end
-	local contentW = pagesW - SCROLL_ROOM
+	-- body: the pages' content width (padding and scroll bar off)
+	local contentW = w - 2 * BODY_PAD - PAGE_L - PAGE_R - SCROLL_BAR
+	layoutHero(u.hero, contentW)
+	layoutStarter(u.starter, contentW)
 	local cols = math.max(1, math.floor((contentW + GAP) / (CARD_MIN_W + GAP)))
 	local cellW = math.floor((contentW - GAP * (cols - 1)) / cols)
 	for _, g in u.grids do
-		g.CellSize = UDim2.fromOffset(cellW, CARD_H)
+		g.CellSize = UDim2.fromOffset(cellW, g.CellSize.Y.Offset)
 	end
 end
 
@@ -1284,7 +1356,7 @@ end
 type Fit = { scale: number, centre: Vector2, size: Vector2, backdrop: boolean }
 
 local function baseScale(size: Vector2): number
-	local s = math.clamp(math.min(size.X / 1280, size.Y / 760), 0.6, 1.15)
+	local s = math.clamp(math.min(size.X / 1280, size.Y / 760), MIN_SCALE, 1.15)
 	if touchDevice() then
 		s = math.max(s, TOUCH_MIN_SCALE)
 	end
@@ -1371,14 +1443,16 @@ local function computeFit(u: Ui): Fit?
 	return {
 		scale = s,
 		centre = Vector2.new((left + right) / 2, (top + bottom) / 2),
-		size = Vector2.new(math.floor(math.min(MAX_W, w / s)), math.floor(math.min(MAX_H, h / s))),
+		size = Vector2.new(even(math.min(MAX_W, w / s) - 1), even(math.min(MAX_H, h / s) - 1)),
 		backdrop = clear,
 	}
 end
 
 local function applyFit(u: Ui, fit: Fit)
 	u.fitScale.Scale = fit.scale
-	u.holder.Position = UDim2.fromOffset(math.floor(fit.centre.X), math.floor(fit.centre.Y))
+	-- the fit scales from the holder's top-left corner, which is kept on a whole pixel
+	local half = fit.size * fit.scale / 2
+	u.holder.Position = UDim2.fromOffset(math.floor(fit.centre.X - half.X), math.floor(fit.centre.Y - half.Y))
 	u.holder.Size = UDim2.fromOffset(fit.size.X, fit.size.Y)
 	applyLayout(u, fit.size.X, fit.size.Y)
 	local wantBackdrop = fit.backdrop and isOpen
@@ -1408,7 +1482,7 @@ end
 
 local topBar: any = nil
 
--- Underlines the SHOP button while the shop is open (TopBar.setActive, as the HQ tablet does).
+-- Outlines the SHOP button while the shop is open (TopBar.setActive, as the HQ tablet does).
 local function setTopBarActive(on: boolean)
 	local tb = topBar
 	if tb and type(tb.setActive) == "function" then
@@ -1422,6 +1496,13 @@ end
 ------------------------------------------------------------------------------------------------
 -- Open / close
 
+local function styleTab(b: TextButton, on: boolean)
+	local fill = if on then C.Yellow else C.PanelDark
+	b:SetAttribute("BaseColor", fill)
+	b.BackgroundColor3 = fill
+	b.TextColor3 = if on then C.Ink else C.Text
+end
+
 local function selectTab(tab: Tab)
 	local u = ui
 	if not u then
@@ -1431,9 +1512,7 @@ local function selectTab(tab: Tab)
 	for name, page in u.pages do
 		local on = name == tab
 		page.Visible = on
-		local b = u.tabButtons[name]
-		b.TextColor3 = if on then C.Text else C.SubText
-		u.tabLines[name].Visible = on
+		styleTab(u.tabButtons[name], on)
 	end
 end
 
@@ -1452,7 +1531,7 @@ local function startSpin(u: Ui)
 	end
 	local h = u.hero
 	spinConn = RunService.PreRender:Connect(function(dt: number)
-		if not h.root.Visible or not h.art.Visible then
+		if not h.root.Visible or not h.art.Visible or not h.root:IsDescendantOf(u.pages.Passes) or not u.pages.Passes.Visible then
 			return
 		end
 		h.angle = (h.angle + dt * SPIN_SPEED) % (2 * math.pi)
@@ -1573,15 +1652,16 @@ function Shop.prompt(key: string)
 		return
 	end
 	if UNRELEASED[key] then
-		toast(("%s is not available yet."):format(name), "Info")
+		toast(("%s is coming soon!"):format(name), "Info")
+		return
+	end
+	if key == STARTER_KEY and starterLeft() <= 0 then
+		toast("The Starter Pack offer has ended.", "Info")
 		return
 	end
 	if id == 0 then
-		if RunService:IsStudio() then
-			toast(("%s is not published yet."):format(name), "Info")
-		else
-			toast(("%s is not on sale yet."):format(name), "Info")
-		end
+		-- not created on Roblox yet (an unpublished place): say so kindly instead of failing
+		toast(("Almost there! %s goes on sale when the game launches."):format(name), "Info")
 		return
 	end
 	if kind == "Pass" and ownsPass(key) then
@@ -1623,58 +1703,54 @@ function Shop.prompt(key: string)
 	task.delay(PENDING_SECONDS + 0.05, refreshAll)
 end
 
-function Shop.priceText(key: string): string
+function Shop.price(key: string): number
 	local kind, id, fallback = findItem(key)
+	if not kind then
+		return 0
+	end
+	local price = priceFor(kind, id, fallback)
+	return price
+end
+
+function Shop.priceText(key: string): string
+	local kind = findItem(key)
 	if not kind then
 		return ""
 	end
-	local price = priceFor(kind, id, fallback)
-	return robux(price)
+	return robuxPlain(Shop.price(key))
+end
+
+function Shop.priceRich(key: string): string
+	return Kit.robuxRich(Shop.price(key))
+end
+
+function Shop.owns(key: string): boolean
+	return ownsPass(key)
+end
+
+function Shop.cashValue(key: string): number?
+	local p = ShopConfig.ProductByKey[key]
+	return if p then cashValueOf(p) else nil
+end
+
+function Shop.starterLeft(): number
+	return starterLeft()
+end
+
+-- Opens the timed Starter Pack offer once per session (Offers calls it when its popup first shows).
+function Shop.startStarter(seconds: number)
+	if starterDone or starterEnds ~= 0 or seconds <= 0 then
+		return
+	end
+	starterEnds = os.clock() + seconds
+	starterEvent:Fire()
+	refreshAll()
 end
 
 ------------------------------------------------------------------------------------------------
 -- Build
 
-local function tabButton(parent: Instance, text: string, order: number, accents: { GuiObject }, selected: () -> boolean, onClick: () -> ()): (TextButton, Frame)
-	local b = Instance.new("TextButton")
-	b.Name = "Tab_" .. text
-	b.Text = text
-	b.FontFace = Kit.Fonts.Black
-	b.TextSize = 16
-	b.TextColor3 = C.SubText
-	b.BackgroundTransparency = 1
-	b.AutoButtonColor = false
-	b.BorderSizePixel = 0
-	b.AutomaticSize = Enum.AutomaticSize.X
-	b.Size = UDim2.fromOffset(0, BUTTON_H)
-	b.LayoutOrder = order
-	b.ZIndex = 4
-	b.Parent = parent
-	Kit.padding(b, 14, 0)
-	local line = box(b, "Underline", teamAccent(), 2)
-	line.AnchorPoint = Vector2.new(0.5, 1)
-	line.Position = UDim2.new(0.5, 0, 1, -4)
-	line.Size = UDim2.new(1, 0, 0, 3)
-	line.ZIndex = 5
-	line.Visible = false
-	table.insert(accents, line)
-	b.MouseEnter:Connect(function()
-		if not selected() then
-			TweenService:Create(b, QUICK, { TextColor3 = TAB_HOVER }):Play()
-		end
-	end)
-	b.MouseLeave:Connect(function()
-		TweenService:Create(b, QUICK, { TextColor3 = if selected() then C.Text else C.SubText }):Play()
-	end)
-	b.Activated:Connect(function()
-		Kit.playClick()
-		onClick()
-	end)
-	return b, line
-end
-
 local function build(): Ui
-	local accents: { GuiObject } = {}
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "ShopUi"
 	gui.ResetOnSpawn = false
@@ -1704,9 +1780,7 @@ local function build(): Ui
 	local holder = Instance.new("Frame")
 	holder.Name = "Holder"
 	holder.BackgroundTransparency = 1
-	holder.AnchorPoint = Vector2.new(0.5, 0.5)
-	holder.Position = UDim2.fromScale(0.5, 0.5)
-	holder.Size = UDim2.fromOffset(MAX_W, MAX_H)
+	holder.Size = UDim2.fromOffset(MAX_W, MAX_H) -- top-left on a whole pixel (applyFit)
 	holder.Visible = false
 	holder.ZIndex = 2
 	holder.Parent = gui
@@ -1714,147 +1788,82 @@ local function build(): Ui
 	fitScale.Name = "FitScale"
 	fitScale.Parent = holder
 
-	local window = Kit.panel({ Name = "Window", Size = UDim2.fromScale(1, 1), Radius = 12, ZIndex = 2, Accent = teamAccent(), Parent = holder })
+	local win = Kit.window({
+		Name = "Window",
+		Size = UDim2.fromScale(1, 1),
+		Accent = C.Robux,
+		Title = "SHOP",
+		HeaderHeight = HEADER_H,
+		ZIndex = 2,
+		OnClose = function()
+			Shop.close()
+		end,
+		Parent = holder,
+	})
+	local window = win.root
 	window.Active = true -- clicks inside the window never reach the backdrop
-	local stripe = window:FindFirstChild("AccentStripe")
-	if stripe and stripe:IsA("Frame") then
-		table.insert(accents, stripe)
-	end
+	window.AnchorPoint = Vector2.new(0.5, 0.5) -- the pop-in grows from the centre
+	window.Position = UDim2.fromScale(0.5, 0.5)
+	win.title.RichText = true
+	win.title.Text = ('<font family="%s" weight="bold">%s</font> SHOP'):format(BUILDER, Kit.ROBUX)
 	local popScale = Instance.new("UIScale")
 	popScale.Name = "PopScale"
 	popScale.Parent = window
 
-	-- Header: title, tabs, close ---------------------------------------------------------------
-	local header = Instance.new("Frame")
-	header.Name = "Header"
-	header.BackgroundTransparency = 1
-	header.Size = UDim2.new(1, 0, 0, HEADER_H)
-	header.ZIndex = 3
-	header.Parent = window
-	local bar = Instance.new("Frame")
-	bar.Name = "Bar"
-	bar.BackgroundTransparency = 1
-	bar.Position = UDim2.fromOffset(22, 0)
-	bar.Size = UDim2.new(1, -(22 + BUTTON_H + 20), 1, 0)
-	bar.ZIndex = 3
-	bar.Parent = header
-	local barList = Kit.list(bar, 4, true)
-	barList.VerticalAlignment = Enum.VerticalAlignment.Center
-
-	local titleBlock = Instance.new("Frame")
-	titleBlock.Name = "TitleBlock"
-	titleBlock.BackgroundTransparency = 1
-	titleBlock.AutomaticSize = Enum.AutomaticSize.X
-	titleBlock.Size = UDim2.fromOffset(0, HEADER_H)
-	titleBlock.LayoutOrder = 1
-	titleBlock.Parent = bar
-	local title = label(titleBlock, "Title", "SHOP", Kit.Fonts.BlackItalic, 30, C.Text)
-	title.Position = UDim2.fromOffset(0, 8)
-	title.Size = UDim2.fromOffset(0, 32)
-	title.AutomaticSize = Enum.AutomaticSize.X
-	local sub = label(titleBlock, "Sub", "PAID WITH ROBUX", Kit.Fonts.Black, 11, C.SubText)
-	sub.Position = UDim2.fromOffset(0, 40)
-	sub.Size = UDim2.fromOffset(0, 14)
-	sub.AutomaticSize = Enum.AutomaticSize.X
-	local spacer = Instance.new("Frame")
-	spacer.Name = "Spacer"
-	spacer.BackgroundTransparency = 1
-	spacer.Size = UDim2.fromOffset(18, 10)
-	spacer.LayoutOrder = 2
-	spacer.Parent = bar
-
+	-- Tabs, in the header beside the title -------------------------------------------------------
 	local tabButtons: { [Tab]: TextButton } = {}
-	local tabLines: { [Tab]: Frame } = {}
-	local tabDefs: { { tab: Tab, text: string } } = {
-		{ tab = "Passes", text = "PASSES" },
-		{ tab = "Products", text = "BOOSTS & CASH" },
-	}
-	for i, def in tabDefs do
-		local b, line = tabButton(bar, def.text, 2 + i, accents, function()
-			return currentTab == def.tab
-		end, function()
-			selectTab(def.tab)
-		end)
-		tabButtons[def.tab] = b
-		tabLines[def.tab] = line
+	for _, tab in TABS do
+		local b = Kit.button({
+			Name = "Tab_" .. tab,
+			Text = tabText(tab, false),
+			Color = C.PanelDark,
+			TextColor = C.Text,
+			TextSize = 20,
+			Size = UDim2.fromOffset(120, TAB_H),
+			ZIndex = win.header.ZIndex + 4,
+			OnClick = function()
+				selectTab(tab)
+			end,
+			Parent = win.header,
+		})
+		b.Selectable = true
+		tabButtons[tab] = b
 	end
 
-	local close = Kit.button({
-		Name = "Close",
-		Text = "",
-		Size = UDim2.fromOffset(BUTTON_H, BUTTON_H),
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -14, 0.5, 0),
-		Color = C.PanelLight,
-		Radius = 8,
-		ZIndex = 4,
-		OnClick = function()
-			Shop.close()
-		end,
-		Parent = header,
-	})
-	closeGlyph(close)
-
-	local divider = box(window, "Divider", C.Line)
-	divider.Position = UDim2.fromOffset(14, HEADER_H)
-	divider.Size = UDim2.new(1, -28, 0, 1)
-	divider.BackgroundTransparency = 0.3
-
-	-- Body -------------------------------------------------------------------------------------
-	local body = Instance.new("Frame")
-	body.Name = "Body"
-	body.BackgroundTransparency = 1
-	body.Position = UDim2.fromOffset(PAD, HEADER_H + 1 + PAD)
-	body.Size = UDim2.new(1, -2 * PAD, 1, -(HEADER_H + 1 + 2 * PAD))
-	body.ZIndex = 2
-	body.Parent = window
-
-	local heroColumn = Instance.new("Frame")
-	heroColumn.Name = "HeroColumn"
-	heroColumn.BackgroundTransparency = 1
-	heroColumn.Size = UDim2.new(0, HERO_COL_W, 1, 0)
-	heroColumn.ZIndex = 2
-	heroColumn.Parent = body
-
-	local pagesFrame = Instance.new("Frame")
-	pagesFrame.Name = "Pages"
-	pagesFrame.BackgroundTransparency = 1
-	pagesFrame.Size = UDim2.fromScale(1, 1)
-	pagesFrame.ZIndex = 2
-	pagesFrame.Parent = body
-
-	local passesPage = makePage(pagesFrame, "Passes")
-	local productsPage = makePage(pagesFrame, "Products")
+	-- Body ---------------------------------------------------------------------------------------
+	local passesPage = makePage(win.body, "Passes")
+	local productsPage = makePage(win.body, "Products")
 	local grids: { UIGridLayout } = {}
 
-	local hero = buildHero(accents)
-	hero.root.Parent = heroColumn
-	hero.root.Size = UDim2.fromScale(1, 1)
+	local starter = buildStarter()
+	starter.root.Parent = passesPage
+	local hero = buildHero()
+	hero.root.Parent = passesPage
 
 	-- Passes (the hero pass has its own card)
-	local passGrid, passLayout = makeGrid(passesPage, "PassGrid", 2)
+	local passGrid, passLayout = makeGrid(passesPage, "PassGrid", 3, PASS_H)
 	table.insert(grids, passLayout)
 	local passCards: { Card } = {}
 	for i, p in ShopConfig.Passes do
 		if p.key ~= HERO_KEY and not UNRELEASED[p.key] then
-			local card = buildCard(passGrid, i, "Pass", p.key, p.id, p.price, p.icon, p.name, "GAME PASS", COPY[p.key] or p.desc, false)
+			local card = buildCard(passGrid, i, "Pass", p.key, p.id, p.price, p.icon, p.name, SHORT[p.key] or p.desc, false)
 			table.insert(passCards, card)
 		end
 	end
 
-	-- Products, grouped
+	-- Products, grouped (the Starter Pack has its banner on the passes page)
 	local productCards: { Card } = {}
 	local incomeNote: TextLabel? = nil
 	for gi, group in PRODUCT_GROUPS do
-		local _, note = sectionHeader(productsPage, group.title, gi * 2 - 1, accents)
+		local note = sectionHeader(productsPage, group.title, gi * 2 - 1)
 		if gi == 1 then
 			incomeNote = note
 		end
-		local grid, layout = makeGrid(productsPage, "Group" .. gi, gi * 2)
+		local grid, layout = makeGrid(productsPage, "Group" .. gi, gi * 2, PRODUCT_H)
 		table.insert(grids, layout)
 		for i, p in ShopConfig.Products do
 			if group.kinds[p.kind] then
-				local card = buildCard(grid, i, "Product", p.key, p.id, p.price, p.icon, p.name, KICKERS[p.kind] or "BOOST", p.desc, true)
+				local card = buildCard(grid, i, "Product", p.key, p.id, p.price, p.icon, p.name, SHORT[p.key] or p.desc, true)
 				table.insert(productCards, card)
 			end
 		end
@@ -1867,22 +1876,17 @@ local function build(): Ui
 		fitScale = fitScale,
 		window = window,
 		popScale = popScale,
-		titleBlock = titleBlock,
-		spacer = spacer,
+		title = win.title,
 		tabButtons = tabButtons,
-		tabLines = tabLines,
 		pages = { Passes = passesPage, Products = productsPage },
-		heroColumn = heroColumn,
-		pagesFrame = pagesFrame,
-		passesPage = passesPage,
 		grids = grids,
 		hero = hero,
+		starter = starter,
 		passCards = passCards,
 		productCards = productCards,
 		incomeNote = incomeNote :: TextLabel,
 		toast = buildToast(),
-		accents = accents,
-		close = close,
+		close = win.close,
 	}
 	local playerGui = player:WaitForChild("PlayerGui")
 	gui.Parent = playerGui
@@ -1968,6 +1972,7 @@ function Shop.init()
 	selectTab("Passes")
 	updateToastScale(u)
 	onBoostChanged()
+	applyLayout(u, MAX_W, MAX_H) -- a first layout, so nothing shows unplaced before the fit
 	refreshAll()
 
 	onPricesChanged = refreshAll
@@ -1983,12 +1988,14 @@ function Shop.init()
 	workspace:GetAttributeChangedSignal("RaceState"):Connect(refit)
 	workspace:GetAttributeChangedSignal("RaceId"):Connect(refit)
 	player:GetAttributeChangedSignal("RaceEntered"):Connect(refit)
-	player:GetAttributeChangedSignal("TeamId"):Connect(refreshAccents)
 	player:GetAttributeChangedSignal("OpenPanel"):Connect(function()
 		local open = player:GetAttribute("OpenPanel")
 		if isOpen and open ~= nil and open ~= PANEL_NAME then
 			Shop.close()
 		end
+	end)
+	starterEvent.Event:Connect(function()
+		refreshStarter(u)
 	end)
 
 	State.Changed:Connect(function(key: string)
@@ -1999,6 +2006,7 @@ function Shop.init()
 			refreshPasses(u)
 		elseif PRODUCT_KEYS[key] then
 			refreshProducts(u)
+			refreshStarter(u)
 		end
 	end)
 
@@ -2012,7 +2020,7 @@ function Shop.init()
 			if p.id == passId then
 				pendingUntil[p.key] = nil
 				if purchased and isOpen then
-					toast(("%s unlocked."):format(p.name), "Good")
+					toast(("%s unlocked!"):format(p.name), "Good")
 				end
 			end
 		end
@@ -2025,19 +2033,26 @@ function Shop.init()
 		local p = ShopConfig.ProductById[productId]
 		if p then
 			pendingUntil[p.key] = nil
+			if purchased and p.key == STARTER_KEY then
+				endStarter() -- one per session
+			end
 			if purchased and isOpen then
-				toast(("Purchase complete: %s."):format(p.name), "Good")
+				toast(("Purchase complete: %s!"):format(p.name), "Good")
 			end
 		end
 		refreshAll()
 	end)
 
-	-- 1 Hz while open: the active-boost countdown
+	-- 1 Hz: the active-boost and Starter Pack countdowns, and the offer running out
 	task.spawn(function()
 		while true do
 			task.wait(1)
+			if starterEnds > 0 and not starterDone and os.clock() >= starterEnds then
+				endStarter()
+			end
 			if isOpen then
 				refreshProducts(u)
+				refreshStarter(u)
 			end
 		end
 	end)

@@ -303,7 +303,7 @@ local function takeSeat(body: Model, v: Vehicles.Vehicle): CFrame
 		return found
 	end
 	if v.seat == "Bike" then
-		return CFrame.new(0, 2.2, 0.6)
+		return CFrame.new(0, 1.92, 0.5) -- seat part top at saddle height (BodyKit bikes)
 	elseif v.seat == "Kart" then
 		return CFrame.new(0, 0.9, 0.6)
 	end
@@ -743,10 +743,51 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, B
 	end
 	wheelFolder.Parent = model
 
+	-- bikes: the crank (BodyKit model "Crank", PrimaryPart CrankAxle) turns on a Motor6D about
+	-- BodyRoot's X axis and each pedal rides its own Motor6D so it stays level; VehicleFX drives
+	-- them. The joint frames are axis-aligned with BodyRoot (C0 a translation only).
+	local moving: { [BasePart]: boolean } = {}
+	if bike then
+		local crank = body:FindFirstChild("Crank")
+		local axle = if crank then crank:FindFirstChild("CrankAxle") else nil
+		if crank and axle and axle:IsA("BasePart") then
+			visual(axle)
+			moving[axle] = true
+			local cj = Instance.new("Motor6D")
+			cj.Name = "CrankJoint"
+			cj.Part0 = bodyRoot
+			cj.Part1 = axle
+			cj.C0 = bodyRoot.CFrame:Inverse() * CFrame.new(axle.Position)
+			cj.C1 = axle.CFrame:Inverse() * CFrame.new(axle.Position)
+			cj.Parent = axle
+			for _, d in crank:GetDescendants() do
+				if d:IsA("BasePart") and d ~= axle then
+					visual(d)
+					moving[d] = true
+					weld(axle, d, "CrankWeld")
+				end
+			end
+		end
+		for _, name in { "PedalL", "PedalR" } do
+			local pedal = body:FindFirstChild(name)
+			if pedal and pedal:IsA("BasePart") then
+				visual(pedal)
+				moving[pedal] = true
+				local pj = Instance.new("Motor6D")
+				pj.Name = "PedalJoint"
+				pj.Part0 = bodyRoot
+				pj.Part1 = pedal
+				pj.C0 = bodyRoot.CFrame:Inverse() * CFrame.new(pedal.Position)
+				pj.C1 = pedal.CFrame:Inverse() * CFrame.new(pedal.Position)
+				pj.Parent = pedal
+			end
+		end
+	end
+
 	-- body: every remaining part welded to BodyRoot
 	tint(player, body, not fromAsset)
 	for _, d in body:GetDescendants() do
-		if d:IsA("BasePart") then
+		if d:IsA("BasePart") and not moving[d] then
 			visual(d)
 			weld(bodyRoot, d, "BodyWeld")
 		end

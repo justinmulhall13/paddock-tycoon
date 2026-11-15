@@ -1,12 +1,20 @@
 --!strict
--- Plot base: ground slabs, perimeter fence with team wrap, the owner door frame and laser curtain,
--- and the spawn marker. Static per plot (only depends on the team).
+-- Plot base: the ground, the wasteland round the owned land, the team fence (round the owned land
+-- only, so it moves out as land is bought), the owner door with its laser curtain, and the spawn
+-- mat by the start line. Land rects come from Config/Land.
+--
+-- All ground slabs are 4 thick with their tops at y = 0 and only ever abut (owned yard and lawn,
+-- wasteland round them). Everything lying on the ground stands on it with a real height step.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Geometry = require(Shared.Util.Geometry)
 local World = require(Shared.Config.World)
+local Land = require(Shared.Config.Land)
+local Catalog = require(Shared.Config.Catalog)
+local Format = require(Shared.Util.Format)
 local Palette = require(script.Parent.Palette)
 local Builder = require(script.Parent.Builder)
+local Decor = require(script.Parent.Decor)
 
 local HALF_X = World.PLOT_SIZE_X / 2
 local HALF_Z = World.PLOT_SIZE_Z / 2
@@ -14,40 +22,265 @@ local DOOR_X = World.DOOR_LOCAL_X
 local DOOR_W = World.DOOR_WIDTH
 local FENCE_H = 7
 
+local YARD = Color3.fromRGB(128, 104, 76) -- packed dirt under the camp
+local SCRUB = Color3.fromRGB(104, 128, 64) -- unmowed lawn round the Dirt Loop
+local SCRUB_DARK = Color3.fromRGB(96, 120, 60)
+local WASTE = Color3.fromRGB(140, 128, 82) -- dead grass on the land for sale
+local WASTE_DIRT = Color3.fromRGB(128, 110, 76)
+local WASTE_DARK = Color3.fromRGB(126, 118, 74)
+local ROCK = Color3.fromRGB(122, 118, 110)
+local OLD_WOOD = Color3.fromRGB(110, 92, 70)
+
+type Rect = Land.Rect
+
+-- Ground slab, top at y = 0.
+local function slab(ctx: Builder.Ctx, m: Model, x0: number, x1: number, z0: number, z1: number, props: Geometry.PartProps)
+	if x1 - x0 < 0.05 or z1 - z0 < 0.05 then
+		return
+	end
+	Geometry.part(m, Vector3.new(x1 - x0, 4, z1 - z0), ctx.CF((x0 + x1) / 2, -2, (z0 + z1) / 2), props)
+end
+
+-- The parts of the plot outside the owned rect: west, east and back bands.
+local function wasteBands(own: Rect): { Rect }
+	return {
+		{ x0 = -HALF_X, x1 = own.x0, z0 = -HALF_Z, z1 = HALF_Z },
+		{ x0 = own.x1, x1 = HALF_X, z0 = -HALF_Z, z1 = HALF_Z },
+		{ x0 = own.x0, x1 = own.x1, z0 = own.z1, z1 = HALF_Z },
+	}
+end
+
+-- ─────────────────────────────── ground ───────────────────────────────
 local function ground(ctx: Builder.Ctx, m: Model)
+	local own = Land.rect(ctx.derived.land)
 	local pz = Builder.PADDOCK_Z
-	-- paddock concrete (boulevard side) and grass (rest), adjacent, both top at y = 0
-	local paddockDepth = pz + HALF_Z
-	Geometry.part(m, Vector3.new(World.PLOT_SIZE_X, 4, paddockDepth), ctx.CF(0, -2, -HALF_Z + paddockDepth / 2), {
-		Color = Palette.Concrete,
-		Material = Enum.Material.Concrete,
-		Name = "Paddock",
-	})
-	-- mowing stripes parallel to the main straight (adjacent slabs, no overlaps)
-	local grassDepth = HALF_Z - pz
-	local stripes = 20
-	local sd = grassDepth / stripes
+	local stage = ctx.derived.facilityStage
+	-- paddock (promenade side): packed dirt round the container camp, concrete from the workshop on
+	slab(ctx, m, own.x0, own.x1, -HALF_Z, pz, if stage == 0
+		then { Color = YARD, Material = Enum.Material.Ground, Name = "Yard" }
+		else { Color = Palette.Concrete, Material = Enum.Material.Concrete, Name = "Paddock" })
+	-- lawn: rough and unmowed round the Dirt Loop, mowing stripes once there is a real circuit
+	local depth = own.z1 - pz
+	local stripes = math.max(1, math.floor(depth / 20 + 0.5))
+	local sd = depth / stripes
+	local a, b = if ctx.tier == 0 then SCRUB else Palette.Grass, if ctx.tier == 0 then SCRUB_DARK else Palette.GrassDark
 	for i = 0, stripes - 1 do
-		Geometry.part(m, Vector3.new(World.PLOT_SIZE_X, 4, sd), ctx.CF(0, -2, pz + sd * (i + 0.5)), {
-			Color = if i % 2 == 0 then Palette.Grass else Palette.GrassDark,
+		slab(ctx, m, own.x0, own.x1, pz + sd * i, pz + sd * (i + 1), {
+			Color = if i % 2 == 0 then a else b,
 			Material = Enum.Material.Grass,
 			Name = "Grass",
 		})
 	end
-	-- a kerb-height concrete edge between paddock and grass (reads as a clean border)
-	Geometry.part(m, Vector3.new(World.PLOT_SIZE_X, 0.3, 1), ctx.CF(0, 0.15, pz), {
-		Color = Palette.ConcreteDark,
-		Material = Enum.Material.Concrete,
-		CanCollide = false,
-		Name = "Edge",
-	})
+	if stage >= 1 then
+		-- a kerb-height concrete edge between paddock and lawn (reads as a clean border)
+		Geometry.part(m, Vector3.new(own.x1 - own.x0, 0.3, 1), ctx.CF((own.x0 + own.x1) / 2, 0.15, pz), {
+			Color = Palette.ConcreteDark,
+			Material = Enum.Material.Concrete,
+			CanCollide = false,
+			Name = "Edge",
+		})
+	end
+	for _, r in wasteBands(own) do
+		slab(ctx, m, r.x0, r.x1, r.z0, r.z1, { Color = WASTE, Material = Enum.Material.Grass, Name = "Wasteland" })
+	end
 end
 
+-- ─────────────────────────────── wasteland ───────────────────────────────
+local function deco(color: Color3, material: Enum.Material, name: string): Geometry.PartProps
+	return { Color = color, Material = material, CanCollide = false, CanQuery = false, CanTouch = false, Name = name }
+end
+
+-- Flat disc lying on the ground, top `top` above it.
+local function patch(ctx: Builder.Ctx, m: Model, x: number, z: number, d: number, top: number, props: Geometry.PartProps)
+	local p = Geometry.cylinder(m, 0.2, d, ctx.CF(x, top - 0.1, z) * CFrame.Angles(0, 0, math.rad(90)), props)
+	p.CastShadow = false
+end
+
+local function weedTuft(ctx: Builder.Ctx, m: Model, x: number, z: number, rng: Random)
+	local props = deco(Palette.Weed:Lerp(WASTE, rng:NextNumber(0.2, 0.7)), Enum.Material.Grass, "Weed")
+	local spin = rng:NextNumber(0, 180)
+	for k = 0, 1 do
+		local h = rng:NextNumber(1.2, 2.4)
+		local cf = ctx.CF(x, 0, z, spin + k * 90 + rng:NextNumber(-15, 15)) * CFrame.Angles(math.rad(rng:NextNumber(-12, 12)), 0, 0)
+		Geometry.wedge(m, Vector3.new(0.1, h, 0.9), cf * CFrame.new(0, h / 2 - 0.15, 0), props)
+	end
+end
+
+local function rock(ctx: Builder.Ctx, m: Model, x: number, z: number, rng: Random)
+	local s = rng:NextNumber(1.4, 3.6)
+	local size = Vector3.new(s, s * rng:NextNumber(0.45, 0.7), s * rng:NextNumber(0.7, 1.1))
+	local cf = ctx.CF(x, size.Y * 0.32, z, rng:NextNumber(0, 360)) * CFrame.Angles(math.rad(rng:NextNumber(-14, 14)), 0, math.rad(rng:NextNumber(-14, 14)))
+	local p = Geometry.part(m, size, cf, { Color = ROCK:Lerp(WASTE_DIRT, rng:NextNumber(0, 0.4)), Material = Enum.Material.Slate, Name = "Rock" })
+	p.CanQuery = false
+end
+
+-- Hand-painted "LAND FOR SALE" board on two crooked posts, readable from both sides, turned to
+-- face (fx, fz).
+local function saleSign(ctx: Builder.Ctx, m: Model, x: number, z: number, fx: number, fz: number, lt: Land.Tier, rng: Random)
+	local yaw = math.deg(math.atan2(fx - x, fz - z)) + 180 -- the board's -Z (Front) faces (fx, fz)
+	local base = ctx.CF(x, 0, z, yaw)
+	local wood = { Color = OLD_WOOD, Material = Enum.Material.Wood, Name = "SignPost" }
+	for _, sx in { -3.2, 3.2 } do
+		local lean = math.rad(rng:NextNumber(-5, 5))
+		Geometry.part(m, Vector3.new(0.5, 7.2, 0.5), base * CFrame.new(sx, 3.3, 0.45) * CFrame.Angles(lean, 0, 0), wood)
+	end
+	local board = Geometry.part(m, Vector3.new(8.4, 4.2, 0.3), base * CFrame.new(0, 4.6, 0) * CFrame.Angles(0, 0, math.rad(rng:NextNumber(-3, 3))), {
+		Color = Palette.Plywood,
+		Material = Enum.Material.WoodPlanks,
+		Name = "SaleSign",
+	})
+	local it = lt.id and Catalog.ById[lt.id]
+	local price = if it then Format.cash(it.price) else ""
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+		local gui = Instance.new("SurfaceGui")
+		gui.Name = "SaleText"
+		gui.Face = face
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 32
+		gui.LightInfluence = 0.6
+		local function line(text: string, y: number, h: number, color: Color3)
+			local t = Instance.new("TextLabel")
+			t.BackgroundTransparency = 1
+			t.Position = UDim2.fromScale(0.06, y)
+			t.Size = UDim2.fromScale(0.88, h)
+			t.FontFace = Decor.MARKER
+			t.Text = text
+			t.TextScaled = true
+			t.TextColor3 = color
+			t.Parent = gui
+		end
+		line("LAND FOR SALE", 0.06, 0.42, Color3.fromRGB(176, 36, 30))
+		line(string.upper(lt.name), 0.5, 0.24, Color3.fromRGB(40, 34, 28))
+		line(price, 0.74, 0.2, Color3.fromRGB(40, 34, 28))
+		gui.Parent = board
+	end
+end
+
+-- Rotten posts with a sagging wire along the plot's outer edge where it runs through wasteland.
+local function oldFence(ctx: Builder.Ctx, m: Model, a: Vector3, b: Vector3, rng: Random, inWaste: (number, number) -> boolean)
+	local len = (b - a).Magnitude
+	local n = math.max(1, math.floor(len / 30 + 0.5))
+	local last: Vector3? = nil
+	local wood = { Color = OLD_WOOD, Material = Enum.Material.Wood, CollisionGroup = "CarBarrier", Name = "OldPost" }
+	local wire = deco(Palette.SteelDark, Enum.Material.Metal, "OldWire")
+	for i = 0, n do
+		local p = a:Lerp(b, i / n)
+		local standing = inWaste(p.X, p.Z) and rng:NextNumber() > 0.18
+		if standing then
+			local h = rng:NextNumber(3.4, 4.6)
+			local cf = ctx.CF(p.X, 0, p.Z, rng:NextNumber(0, 360)) * CFrame.Angles(math.rad(rng:NextNumber(-9, 9)), 0, math.rad(rng:NextNumber(-9, 9)))
+			Geometry.part(m, Vector3.new(0.5, h + 0.6, 0.5), cf * CFrame.new(0, h / 2 - 0.3, 0), wood)
+			local top = Vector3.new(p.X, h - 0.8, p.Z)
+			if last and rng:NextNumber() > 0.3 then
+				local q = last :: Vector3
+				local mid = (top + q) / 2 - Vector3.new(0, 0.5, 0)
+				local span = (top - q).Magnitude
+				Geometry.part(m, Vector3.new(0.08, 0.08, span), ctx.origin * CFrame.lookAt(mid, mid + (top - q)), wire)
+			end
+			last = top
+		else
+			last = nil
+		end
+	end
+end
+
+local function wasteland(ctx: Builder.Ctx, m: Model)
+	local level = ctx.derived.land
+	local own = Land.rect(level)
+	local rng = ctx.rng
+	-- signs first: props keep clear of them
+	local clear: { { number } } = {}
+	for _, lt in Land.Tiers do
+		local s = lt.sign
+		if lt.level > level and s and not Land.inside(own, s[1], s[2], -6) then
+			local fx = math.clamp(s[1], own.x0, own.x1)
+			local fz = math.clamp(s[2], own.z0, own.z1)
+			saleSign(ctx, m, s[1], s[2], fx, fz, lt, rng)
+			table.insert(clear, { s[1], s[2] })
+		end
+	end
+	local function nearSign(x: number, z: number, r: number): boolean
+		for _, c in clear do
+			if (c[1] - x) ^ 2 + (c[2] - z) ^ 2 < r * r then
+				return true
+			end
+		end
+		return false
+	end
+	local function inWaste(x: number, z: number): boolean
+		return not Land.inside(own, x, z, -3)
+	end
+	-- patchy ground on a jittered grid: one patch per cell at most, sized so neighbours never touch
+	local CELL, JIT = 40, 9
+	for _, band in wasteBands(own) do
+		local cols = math.floor((band.x1 - band.x0) / CELL)
+		local rows = math.floor((band.z1 - band.z0) / CELL)
+		if cols >= 1 and rows >= 1 then
+			local cw, ch = (band.x1 - band.x0) / cols, (band.z1 - band.z0) / rows
+			for i = 0, cols - 1 do
+				for j = 0, rows - 1 do
+					local cx = band.x0 + cw * (i + 0.5) + rng:NextNumber(-JIT, JIT)
+					local cz = band.z0 + ch * (j + 0.5) + rng:NextNumber(-JIT, JIT)
+					local roll = rng:NextNumber()
+					local maxD = math.min(cw, ch) - 2 * JIT - 2
+					if roll < 0.36 and maxD > 6 and not nearSign(cx, cz, maxD / 2 + 4) then
+						-- a lumpy blob, not a disc: a few overlapping circles of one kind, each a
+						-- step higher than the last so no two faces share a plane
+						local bare = rng:NextNumber() < 0.5
+						local props = deco(if bare then WASTE_DIRT else WASTE_DARK, if bare then Enum.Material.Ground else Enum.Material.Grass, "Patch")
+						local d = rng:NextNumber(0.35, 0.6) * maxD
+						patch(ctx, m, cx, cz, d, 0.04, props)
+						for k = 1, rng:NextInteger(1, 3) do
+							local dk = d * rng:NextNumber(0.45, 0.8)
+							local reach = math.max(0, (maxD - dk) / 2 - 1)
+							local off = math.min(reach, d * rng:NextNumber(0.3, 0.6))
+							local a = rng:NextNumber(0, 2 * math.pi)
+							patch(ctx, m, cx + math.cos(a) * off, cz + math.sin(a) * off, dk, 0.04 + 0.05 * k, props)
+						end
+					end
+					local px = band.x0 + cw * (i + rng:NextNumber(0.1, 0.9))
+					local pz = band.z0 + ch * (j + rng:NextNumber(0.1, 0.9))
+					local extra = rng:NextNumber()
+					if not nearSign(px, pz, 6) and inWaste(px, pz) then
+						if extra < 0.18 then
+							weedTuft(ctx, m, px, pz, rng)
+						elseif extra < 0.26 then
+							rock(ctx, m, px, pz, rng)
+						end
+					end
+				end
+			end
+		end
+	end
+	-- old boundary fence along the outer edges, only where they cross wasteland
+	local e = 1.5
+	local corners = {
+		Vector3.new(-HALF_X + e, 0, -HALF_Z + e),
+		Vector3.new(-HALF_X + e, 0, HALF_Z - e),
+		Vector3.new(HALF_X - e, 0, HALF_Z - e),
+		Vector3.new(HALF_X - e, 0, -HALF_Z + e),
+	}
+	for k = 1, 3 do
+		oldFence(ctx, m, corners[k], corners[k + 1], rng, inWaste)
+	end
+	-- the promenade side, west and east of the owned land
+	if own.x0 > -HALF_X + 10 then
+		oldFence(ctx, m, Vector3.new(-HALF_X + e, 0, -HALF_Z + e), Vector3.new(own.x0 - 6, 0, -HALF_Z + e), rng, inWaste)
+	end
+	if own.x1 < HALF_X - 10 then
+		oldFence(ctx, m, Vector3.new(own.x1 + 6, 0, -HALF_Z + e), Vector3.new(HALF_X - e, 0, -HALF_Z + e), rng, inWaste)
+	end
+end
+
+-- ─────────────────────────────── team fence ───────────────────────────────
 local function fenceRun(ctx: Builder.Ctx, m: Model, a: Vector3, b: Vector3, wrapText: boolean, endPost: boolean?)
 	-- a, b are plot-local points at ground level. Posts every ~16 studs; the wrap, rail and
 	-- mesh are single long parts per run.
 	local dir = b - a
 	local len = dir.Magnitude
+	if len < 0.5 then
+		return
+	end
 	local count = math.max(1, math.floor(len / 16 + 0.5))
 	local step = len / count
 	local unit = dir.Unit
@@ -61,8 +294,13 @@ local function fenceRun(ctx: Builder.Ctx, m: Model, a: Vector3, b: Vector3, wrap
 			Name = "Post",
 		})
 	end
-	local mid = a + dir / 2
-	local wrap = Geometry.part(m, Vector3.new(len, 3.2, 0.2), ctx.CF(mid.X, 1.9, mid.Z, yaw), {
+	-- the long parts are shifted forward by half their thickness: at a corner the incoming run
+	-- covers the corner square and the outgoing one starts at its edge (no shared faces)
+	local function mid(th: number): Vector3
+		return a + dir / 2 + unit * (th / 2)
+	end
+	local wm = mid(0.2)
+	local wrap = Geometry.part(m, Vector3.new(len, 3.2, 0.2), ctx.CF(wm.X, 1.9, wm.Z, yaw), {
 		Color = ctx.colors.primary,
 		Material = Enum.Material.Fabric,
 		Name = "Wrap",
@@ -84,7 +322,7 @@ local function fenceRun(ctx: Builder.Ctx, m: Model, a: Vector3, b: Vector3, wrap
 				local t = Instance.new("TextLabel")
 				t.BackgroundTransparency = 1
 				t.Size = UDim2.fromScale(1 / repeats, 0.8)
-				t.FontFace = Font.new("rbxasset://fonts/families/TitilliumWeb.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
+				t.FontFace = Decor.FONT
 				t.Text = string.upper(ctx.team.name)
 				t.TextScaled = true
 				t.TextColor3 = ctx.colors.secondary
@@ -93,12 +331,14 @@ local function fenceRun(ctx: Builder.Ctx, m: Model, a: Vector3, b: Vector3, wrap
 			gui.Parent = wrap
 		end
 	end
-	Geometry.part(m, Vector3.new(len, 0.25, 0.25), ctx.CF(mid.X, FENCE_H, mid.Z, yaw), {
+	local rm = mid(0.25)
+	Geometry.part(m, Vector3.new(len, 0.25, 0.25), ctx.CF(rm.X, FENCE_H, rm.Z, yaw), {
 		Color = Palette.SteelDark,
 		Material = Enum.Material.Metal,
 		Name = "Rail",
 	})
-	Geometry.part(m, Vector3.new(len, FENCE_H - 3.6, 0.08), ctx.CF(mid.X, 3.5 + (FENCE_H - 3.6) / 2, mid.Z, yaw), {
+	local mm = mid(0.08)
+	Geometry.part(m, Vector3.new(len, FENCE_H - 3.6, 0.08), ctx.CF(mm.X, 3.5 + (FENCE_H - 3.6) / 2, mm.Z, yaw), {
 		Color = Palette.SteelDark,
 		Material = Enum.Material.Metal,
 		Transparency = 0.82,
@@ -108,13 +348,14 @@ local function fenceRun(ctx: Builder.Ctx, m: Model, a: Vector3, b: Vector3, wrap
 end
 
 local function fence(ctx: Builder.Ctx, m: Model)
-	local x0, x1, z0, z1 = -HALF_X + 0.5, HALF_X - 0.5, -HALF_Z + 0.5, HALF_Z - 0.5
-	-- boulevard side, split around the door
+	local own = Land.rect(ctx.derived.land)
+	local x0, x1, z0, z1 = own.x0 + 0.5, own.x1 - 0.5, -HALF_Z + 0.5, own.z1 - 0.5
+	-- promenade side, split around the door
 	fenceRun(ctx, m, Vector3.new(x0, 0, z0), Vector3.new(DOOR_X - DOOR_W / 2 - 3, 0, z0), true, true)
 	fenceRun(ctx, m, Vector3.new(DOOR_X + DOOR_W / 2 + 3, 0, z0), Vector3.new(x1, 0, z0), true)
-	fenceRun(ctx, m, Vector3.new(x1, 0, z0), Vector3.new(x1, 0, z1), false)
-	fenceRun(ctx, m, Vector3.new(x1, 0, z1), Vector3.new(x0, 0, z1), false)
-	fenceRun(ctx, m, Vector3.new(x0, 0, z1), Vector3.new(x0, 0, z0), false)
+	fenceRun(ctx, m, Vector3.new(x1, 0, z0), Vector3.new(x1, 0, z1), true)
+	fenceRun(ctx, m, Vector3.new(x1, 0, z1), Vector3.new(x0, 0, z1), true)
+	fenceRun(ctx, m, Vector3.new(x0, 0, z1), Vector3.new(x0, 0, z0), true)
 	for _, p in m:GetChildren() do
 		if p:IsA("BasePart") then
 			p.CollisionGroup = "CarBarrier"
@@ -122,6 +363,7 @@ local function fence(ctx: Builder.Ctx, m: Model)
 	end
 end
 
+-- ─────────────────────────────── owner door ───────────────────────────────
 local function door(ctx: Builder.Ctx, m: Model)
 	local z = -HALF_Z + 0.5
 	local pillarH = 16
@@ -145,7 +387,7 @@ local function door(ctx: Builder.Ctx, m: Model)
 			Name = "Emitter",
 		})
 	end
-	local beam = Geometry.part(m, Vector3.new(DOOR_W + 6.2, 3.4, 3.2), ctx.CF(DOOR_X, pillarH - 1.7, z), {
+	local beam = Geometry.part(m, Vector3.new(DOOR_W + 6.2, 3.4, 3.2), ctx.CF(DOOR_X, pillarH - 1.8, z), { -- top 0.1 under the pillar tops
 		Color = ctx.colors.primary,
 		Material = Enum.Material.SmoothPlastic,
 		Name = "Header",
@@ -159,7 +401,7 @@ local function door(ctx: Builder.Ctx, m: Model)
 		t.Name = "OwnerLabel"
 		t.BackgroundTransparency = 1
 		t.Size = UDim2.fromScale(1, 1)
-		t.FontFace = Font.new("rbxasset://fonts/families/TitilliumWeb.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
+		t.FontFace = Decor.FONT
 		t.Text = string.upper(ctx.team.name)
 		t.TextScaled = true
 		t.TextColor3 = ctx.colors.secondary
@@ -179,7 +421,7 @@ local function door(ctx: Builder.Ctx, m: Model)
 			Name = "Beam",
 		})
 	end
-	Geometry.part(laser, Vector3.new(DOOR_W, pillarH - 3.4, 0.1), ctx.CF(DOOR_X, (pillarH - 3.4) / 2, z), {
+	Geometry.part(laser, Vector3.new(DOOR_W - 0.2, pillarH - 3.4, 0.1), ctx.CF(DOOR_X, (pillarH - 3.4) / 2, z), { -- ends inside the emitters
 		Color = ctx.colors.accent,
 		Material = Enum.Material.ForceField,
 		Transparency = 0.2,
@@ -189,15 +431,25 @@ local function door(ctx: Builder.Ctx, m: Model)
 		Name = "Field",
 	})
 	laser.Parent = m
-	-- welcome mat (spawn marker) inside the door
-	local mat = Geometry.cylinder(m, 0.2, 14, ctx.CF(DOOR_X, 0.1, -205) * CFrame.Angles(0, 0, math.rad(90)), {
+end
+
+-- ─────────────────────────────── spawn mat ───────────────────────────────
+local function pitLaneUnder(ctx: Builder.Ctx): boolean
+	return ctx.tier >= 3 and ctx.owned.t_pitlane == true
+end
+
+local function spawnMark(ctx: Builder.Ctx, m: Model)
+	local x, z, y = Land.spawn(ctx.tier, pitLaneUnder(ctx))
+	local up = CFrame.Angles(0, 0, math.rad(90))
+	Geometry.cylinder(m, 0.2, 9, ctx.CF(x, y + 0.1, z) * up, {
 		Color = ctx.colors.primary,
 		Material = Enum.Material.SmoothPlastic,
 		CanCollide = false,
 		Name = "SpawnMark",
 	})
-	Geometry.cylinder(m, 0.3, 11, mat.CFrame + Vector3.new(0, 0.05, 0), {
-		Color = ctx.colors.secondary,
+	Geometry.cylinder(m, 0.25, 7, ctx.CF(x, y + 0.175, z) * up, { -- bottom 0.05 above the outer disc's
+		-- dark centre, team-colour rim: never mistaken for a red or green buy pad
+		Color = Palette.Asphalt,
 		Material = Enum.Material.SmoothPlastic,
 		CanCollide = false,
 		Name = "SpawnMarkInner",
@@ -207,24 +459,38 @@ end
 Builder.register({
 	{
 		name = "Ground",
-		signature = function()
-			return "v1"
+		signature = function(ctx)
+			return ("L%d s%d t%d"):format(ctx.derived.land, math.min(ctx.derived.facilityStage, 1), math.min(ctx.tier, 1))
 		end,
 		build = ground,
 	},
 	{
+		name = "Wasteland",
+		signature = function(ctx)
+			return if ctx.derived.land < Land.MAX_LEVEL then "L" .. ctx.derived.land else nil
+		end,
+		build = wasteland,
+	},
+	{
 		name = "Fence",
-		signature = function()
-			return "v1"
+		signature = function(ctx)
+			return "L" .. ctx.derived.land
 		end,
 		build = fence,
 	},
 	{
 		name = "Door",
 		signature = function()
-			return "v1"
+			return "v3"
 		end,
 		build = door,
+	},
+	{
+		name = "SpawnMark",
+		signature = function(ctx)
+			return ("t%d p%s"):format(ctx.tier, tostring(pitLaneUnder(ctx)))
+		end,
+		build = spawnMark,
 	},
 })
 

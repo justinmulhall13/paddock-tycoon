@@ -62,7 +62,7 @@ World.Lobby = {
 }
 
 -- Owner door: the gap in each plot's fence on the promenade side.
-World.DOOR_LOCAL_X = -235
+World.DOOR_LOCAL_X = -95 -- inside the Starter Yard (Config/Land), near the camp
 World.DOOR_WIDTH = 28
 
 return World

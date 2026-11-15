@@ -10,6 +10,9 @@
 --   * When PlotIndex appears (a claim here, or walking into a free paddock) the panel turns into
 --     a confirmation, TEAM <COLOUR> IS YOURS, with TELEPORT TO MY PADDOCK (GoToPlot) and STAY
 --     HERE. Someone who walked in is already home, so for them it just closes.
+--   * Look: a Kit.window (chunky outline, coloured header with the title, red X on the
+--     confirmation), team cards in their colours with a white CLAIM pill, a bright green
+--     TELEPORT button with bold white outlined text. Text never renders under 14 px.
 --   * There is no close button before a claim: the rest of the game hangs off a plot. The panel
 --     steps aside instead (hidden, not dismissed) while another panel holds the LocalPlayer
 --     attribute "OpenPanel", while the player drives and while they are entered in a race that
@@ -64,7 +67,8 @@ local BACK_ACTION = "PaddockLobbyBack"
 
 local MINUTES = math.floor(Races.INTERVAL / 60)
 local EXPLAIN = ("Pick a colour to claim your paddock. Races start every %d minutes right here."):format(MINUTES)
-local DONE_BODY = ("Build your track, buy cars and hire drivers at your paddock. The Grand Prix runs on the central circuit every %d minutes."):format(MINUTES)
+local DONE_BODY = ("Build your track, buy cars and hire drivers. The Grand Prix runs every %d minutes."):format(MINUTES)
+local CLAIM_TITLE = "CHOOSE YOUR TEAM"
 
 -- Layout in design px; one UIScale fits the window into the free part of the screen. Kept in a
 -- table: a Luau function (this chunk included) has 200 registers.
@@ -75,27 +79,31 @@ local L = {
 	CLAIM_MIN_H = 248, -- the claim page scrolls its cards down to this height, then the scale shrinks
 	REF_W = 1280, -- screen that shows the window at scale 1
 	REF_H = 760,
-	MIN_SCALE = 0.6,
+	MIN_SCALE = 0.88, -- 16 px body text never renders under 14 px (Kit.safeScale)
 	MAX_SCALE = 1.1,
-	TOUCH_SCALE = 0.86, -- touch screens: 52 px buttons stay 44 px, 14 px text stays 12 px
-	FLOOR_SCALE = 0.45, -- last resort on tiny windows: smaller beats missing
+	TOUCH_SCALE = 0.88,
+	FLOOR_SCALE = 0.88,
+	SNAP_ONE = 0.08, -- fit scales within this of 1 snap to 1
+	FACE_BACK = 12, -- studs behind the character the camera swings to after a teleport home
+	FACE_UP = 4,
 	MARGIN = 12, -- screen px kept clear around the window
-	HUD_GAP = 10, -- screen px kept clear of RaceHud's panels
+	HUD_GAP = 10, -- screen px kept clear of RaceHud's panels and the side menu
 	TOP_FALLBACK = 64, -- Roblox topbar strip when GuiService.TopbarInset is unknown
-	PAD = 20,
+	PAD = 14, -- Kit.window's body padding
+	HEADER = 56, -- Kit.window header ...
+	HEADER_EDGE = 3, -- ... and the outline under it
 	GAP = 12,
-	TITLE_H = 40,
 	EXPLAIN_GAP = 8,
-	BUTTON_H = 52,
-	QUICK_W = 200,
-	CARD_H = 112,
+	BUTTON_H = 56,
+	QUICK_W = 210,
+	CARD_H = 116,
 	CARD_MIN_W = 150,
 	MAX_COLS = 3,
 	SCROLL_BAR = 6,
-	CARD_INSET = 4, -- room inside the scroller for a card's hover scale
-	BANNER_H = 88,
-	HOME_MIN_W = 290, -- TELEPORT TO MY PADDOCK
+	CARD_INSET = 6, -- room inside the scroller for a card's hover scale and outline
+	HOME_MIN_W = 320, -- TELEPORT TO MY PADDOCK
 	STAY_W = 170,
+	TEXT = 16, -- body copy size
 	REPLY_TIMEOUT = 12, -- GoToPlot streams the paddock in before the move (up to ~6 s)
 	HOME_COOLDOWN = 2.5, -- the server's teleport cooldown is 2 s
 	TICK = 0.5, -- re-fit while open: RaceHud's panels come and go
@@ -103,10 +111,9 @@ local L = {
 }
 
 local P = { -- palette on top of Kit.Colors
-	BODY_TEXT = Color3.fromRGB(214, 216, 228),
-	GHOST = Color3.fromRGB(52, 55, 70),
-	LIGHT = Color3.fromRGB(238, 240, 246),
-	SHEEN = Color3.fromRGB(176, 176, 188),
+	CLAIM_HEADER = C.Yellow,
+	HOME = C.Green, -- the one big action: bright green, bold white outlined text
+	STAY = C.PanelLight,
 }
 
 local POP_IN = TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
@@ -148,9 +155,10 @@ type Ui = {
 	holder: Frame,
 	fitScale: UIScale,
 	popScale: UIScale,
-	stripe: Frame?,
-	claim: Frame,
+	header: Frame,
 	title: TextLabel,
+	close: TextButton?,
+	claim: Frame,
 	scroller: ScrollingFrame,
 	explain: TextLabel,
 	gridFrame: Frame,
@@ -160,12 +168,6 @@ type Ui = {
 	freeText: TextLabel,
 	quick: TextButton,
 	done: Frame,
-	banner: Frame,
-	bannerEdge: UIStroke,
-	band: Frame,
-	band2: Frame,
-	kicker: TextLabel,
-	doneTitle: TextLabel,
 	doneBody: TextLabel,
 	home: TextButton,
 	stay: TextButton,
@@ -192,17 +194,10 @@ local onCard: (Team) -> ()
 local onQuick: () -> ()
 local goHome: () -> ()
 local stayHere: () -> ()
+local faceForward: () -> ()
 
 ------------------------------------------------------------------------------------------------
 -- Helpers
-
-local function luminance(c: Color3): number
-	return 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B
-end
-
-local function inkOn(c: Color3): Color3
-	return if luminance(c) > 0.5 then C.Carbon else C.Text
-end
 
 -- The team colour that reads on a dark panel: navy and racing green fall back to a livery
 -- colour that does, as the HQ tablet does.
@@ -217,34 +212,28 @@ local function vividOf(team: Team): Color3
 	return Color3.fromHex(team.primary)
 end
 
-local function textSize(text: string, size: number, width: number): Vector2
+-- Text metrics. Body copy is BuilderSans Bold, measured with Gotham Bold (a touch wider, so the
+-- boxes never come up short); titles and buttons are FredokaOne.
+local function textSize(text: string, size: number, width: number, font: Enum.Font): Vector2
 	local ok, v = pcall(function()
-		return TextService:GetTextSize(text, size, Enum.Font.TitilliumWeb, Vector2.new(width, 10000))
+		return TextService:GetTextSize(text, size, font, Vector2.new(width, 10000))
 	end)
 	if ok then
 		return v
 	end
-	local w = #text * size * 0.55
+	local w = #text * size * 0.6
 	return Vector2.new(math.min(w, width), math.ceil(w / math.max(1, width)) * size * 1.25)
 end
 
--- The bold and semibold faces run ~10 % wider than the regular one GetTextSize measures.
-local function textWidth(text: string, size: number): number
-	return math.ceil(textSize(text, size, 10000).X * 1.12)
+local function titleWidth(text: string, size: number): number
+	return math.ceil(textSize(text, size, 10000, Enum.Font.FredokaOne).X)
 end
 
 local function textHeight(text: string, size: number, width: number): number
-	return math.ceil(textSize(text, size, math.max(20, width / 1.12)).Y) + 2
+	return math.ceil(textSize(text, size, math.max(20, width), Enum.Font.GothamBold).Y) + 4
 end
 
-local function limit(label: TextLabel, max: number, min: number)
-	local c = Instance.new("UITextSizeConstraint")
-	c.MaxTextSize = max
-	c.MinTextSize = min
-	c.Parent = label
-end
-
-local TAKEN_W = textWidth("TAKEN", 14)
+local TAKEN_W = titleWidth("TAKEN", 18)
 
 ------------------------------------------------------------------------------------------------
 -- Ownership, race and panel state
@@ -264,13 +253,6 @@ local function ownedTeam(): Team?
 	end
 	local idx = ownedIndex()
 	return if idx then Teams.List[idx] else nil
-end
-
--- Kit.accent is the claimed team's primary (Main.client sets it on TeamId); dark ones swap to a
--- livery colour that reads on carbon.
-local function accent(): Color3
-	local team = ownedTeam()
-	return if team then vividOf(team) else Kit.accent
 end
 
 -- Is the character inside its own paddock's fence (the box Plots.contains uses)?
@@ -424,8 +406,6 @@ end
 
 local function buildCard(parent: Instance, team: Team, order: number): Card
 	local primary = Color3.fromHex(team.primary)
-	local secondary = Color3.fromHex(team.secondary)
-	local ink = inkOn(primary)
 
 	local b = Instance.new("TextButton")
 	b.Name = "Team_" .. team.name
@@ -436,73 +416,69 @@ local function buildCard(parent: Instance, team: Team, order: number): Card
 	b.LayoutOrder = order
 	b.ZIndex = 3
 	b.Selectable = true
-	Kit.corner(b, 10)
-	Kit.gradient(b, Color3.new(1, 1, 1), P.SHEEN, 90)
-	-- a hairline in the livery's second colour keeps the navy and green cards readable on carbon
-	Kit.stroke(b, secondary, 2, 0.15)
+	Kit.corner(b, 14)
+	Kit.stroke(b) -- the solid dark outline keeps the navy and green cards clear on the blue window
+	Kit.bevel(b, 6)
 	local pop = Instance.new("UIScale")
 	pop.Parent = b
-
-	-- livery stripes down the right edge, above the status bar
-	Kit.frame({ Name = "Livery", Color = secondary, Radius = 3, Position = UDim2.new(1, -30, 0, 12), Size = UDim2.new(0, 8, 1, -64), ZIndex = 4, Parent = b })
-	Kit.frame({ Name = "Livery2", Color = Color3.fromHex(team.accent), Radius = 2, Position = UDim2.new(1, -18, 0, 12), Size = UDim2.new(0, 3, 1, -64), ZIndex = 4, Parent = b })
 
 	local name = Kit.text({
 		Name = "Name",
 		Text = string.upper(team.name),
-		Font = Kit.Fonts.BlackItalic,
-		TextSize = 30,
-		Scaled = true,
-		Color = ink,
+		Font = Kit.Fonts.Title,
+		TextSize = 28,
+		Color = Kit.inkOn(primary, 28),
 		Position = UDim2.fromOffset(14, 8),
-		Size = UDim2.new(1, -50, 0, 34),
+		Size = UDim2.new(1, -28, 0, 34),
+		Outline = true,
 		ZIndex = 4,
 		Parent = b,
 	})
-	limit(name, 30, 20)
+	name.TextTruncate = Enum.TextTruncate.AtEnd
 	local motto = Kit.text({
 		Name = "Motto",
 		Text = team.motto,
-		Font = Kit.Fonts.SemiBold,
-		TextSize = 15,
-		Color = ink,
+		Font = Kit.Fonts.Body,
+		TextSize = L.TEXT,
+		Color = Kit.inkOn(primary, L.TEXT),
 		Position = UDim2.fromOffset(14, 42),
-		Size = UDim2.new(1, -50, 0, 20),
+		Size = UDim2.new(1, -28, 0, 20),
 		ZIndex = 4,
 		Parent = b,
 	})
-	motto.TextTransparency = 0.18
 	motto.TextTruncate = Enum.TextTruncate.AtEnd
 
-	local shade = Kit.frame({ Name = "Shade", Color = C.Carbon, Transparency = 0.35, Radius = 10, ZIndex = 5, Parent = b })
+	local shade = Kit.frame({ Name = "Shade", Color = C.Carbon, Transparency = 0.35, Radius = 14, ZIndex = 5, Parent = b })
 	shade.Visible = false
 
-	-- status bar: CLAIM on a free card, TAKEN and the owner's name on a taken one
+	-- status pill: a white CLAIM on a free card, TAKEN and the owner's name on a taken one
 	local bar = Kit.frame({
 		Name = "Status",
-		Color = P.LIGHT,
-		Radius = 6,
+		Color = C.White,
+		Radius = 10,
+		Stroke = true,
 		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 10, 1, -10),
-		Size = UDim2.new(1, -20, 0, 32),
+		Position = UDim2.new(0, 10, 1, -14),
+		Size = UDim2.new(1, -20, 0, 36),
 		ZIndex = 6,
 		Parent = b,
 	})
 	local barText = Kit.text({
 		Name = "State",
 		Text = "CLAIM",
-		Font = Kit.Fonts.Black,
-		TextSize = 17,
-		Color = C.Carbon,
+		Font = Kit.Fonts.Title,
+		TextSize = 20,
+		Color = C.Ink,
 		Position = UDim2.fromOffset(10, 0),
 		Size = UDim2.new(1, -20, 1, 0),
+		Outline = true,
 		ZIndex = 7,
 		Parent = bar,
 	})
 	local owner = Kit.text({
 		Name = "Owner",
-		Font = Kit.Fonts.Bold,
-		TextSize = 15,
+		Font = Kit.Fonts.Body,
+		TextSize = L.TEXT,
 		Color = C.Text,
 		Position = UDim2.fromOffset(18 + TAKEN_W, 0),
 		Size = UDim2.new(1, -(28 + TAKEN_W), 1, 0),
@@ -581,8 +557,9 @@ local function build(): Ui
 	local holder = Instance.new("Frame")
 	holder.Name = "Holder"
 	holder.BackgroundTransparency = 1
-	holder.AnchorPoint = Vector2.new(0.5, 0.5)
-	holder.Position = UDim2.fromScale(0.5, 0.5)
+	-- top-left anchored on a whole pixel (fit() floors it): a centre anchor on an odd scaled size
+	-- puts the whole card, and its text, on a half pixel
+	holder.Position = UDim2.fromOffset(0, 0)
 	holder.Size = UDim2.fromOffset(L.CLAIM_MAX_W, 440)
 	holder.Visible = false
 	holder.Parent = gui
@@ -601,24 +578,24 @@ local function build(): Ui
 	popScale.Name = "PopScale"
 	popScale.Parent = body
 
-	Kit.frame({
-		Name = "Shadow",
-		Color = Color3.new(0, 0, 0),
-		Transparency = 0.6,
-		Radius = 16,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0.5, 6),
-		Size = UDim2.new(1, 12, 1, 12),
-		ZIndex = 1,
+	local win = Kit.window({
+		Name = "Window",
+		Size = UDim2.fromScale(1, 1),
+		Accent = P.CLAIM_HEADER,
+		Title = CLAIM_TITLE,
+		HeaderHeight = L.HEADER,
+		ZIndex = 2,
+		OnClose = function()
+			stayHere()
+		end,
 		Parent = body,
 	})
-	local window = Kit.panel({ Name = "Window", Radius = 12, ZIndex = 2, Accent = accent(), Parent = body })
-	window.Active = true -- clicks on the window never reach the world behind it
-	local stripe: Frame? = nil
-	local found = window:FindFirstChild("AccentStripe")
-	if found and found:IsA("Frame") then
-		stripe = found
+	win.root.Active = true -- clicks on the window never reach the world behind it
+	local close = win.close
+	if close then
+		close.Visible = false -- the claim page has no way out: the rest of the game hangs off a plot
 	end
+	local content = win.body
 
 	-- Claim page ---------------------------------------------------------------------------------
 	local claim = Instance.new("Frame")
@@ -626,10 +603,7 @@ local function build(): Ui
 	claim.BackgroundTransparency = 1
 	claim.Size = UDim2.fromScale(1, 1)
 	claim.ZIndex = 3
-	claim.Parent = window
-
-	local title = Kit.text({ Name = "Title", Text = "CHOOSE YOUR TEAM", Font = Kit.Fonts.BlackItalic, TextSize = 32, Scaled = true, ZIndex = 3, Parent = claim })
-	limit(title, 32, 22)
+	claim.Parent = content
 
 	-- the explanation scrolls with the cards, so short phone screens keep room for a card row
 	local scroller = Instance.new("ScrollingFrame")
@@ -638,7 +612,7 @@ local function build(): Ui
 	scroller.BorderSizePixel = 0
 	scroller.ScrollingDirection = Enum.ScrollingDirection.Y
 	scroller.ScrollBarThickness = L.SCROLL_BAR
-	scroller.ScrollBarImageColor3 = C.Line
+	scroller.ScrollBarImageColor3 = C.White
 	scroller.VerticalScrollBarInset = Enum.ScrollBarInset.Always
 	scroller.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
 	scroller.CanvasSize = UDim2.new()
@@ -649,9 +623,9 @@ local function build(): Ui
 	local explain = Kit.text({
 		Name = "Explain",
 		Text = EXPLAIN,
-		Font = Kit.Fonts.SemiBold,
-		TextSize = 16,
-		Color = P.BODY_TEXT,
+		Font = Kit.Fonts.Body,
+		TextSize = L.TEXT,
+		Color = C.SubText,
 		Wrapped = true,
 		YAlign = Enum.TextYAlignment.Top,
 		ZIndex = 3,
@@ -685,15 +659,14 @@ local function build(): Ui
 	footer.BackgroundTransparency = 1
 	footer.ZIndex = 3
 	footer.Parent = claim
-	local freeText = Kit.text({ Name = "Free", Font = Kit.Fonts.Bold, TextSize = 15, Color = C.SubText, ZIndex = 3, Parent = footer })
+	local freeText = Kit.text({ Name = "Free", Font = Kit.Fonts.Title, TextSize = 20, Color = C.Text, Outline = true, ZIndex = 3, Parent = footer })
 	freeText.TextTruncate = Enum.TextTruncate.AtEnd
 	local quick = Kit.button({
 		Name = "QuickPick",
 		Text = "QUICK PICK",
-		Color = Kit.accent,
+		Color = C.Orange,
 		TextColor = C.Text,
-		TextSize = 20,
-		Radius = 8,
+		TextSize = 22,
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
 		Size = UDim2.fromOffset(L.QUICK_W, L.BUTTON_H),
@@ -712,42 +685,16 @@ local function build(): Ui
 	done.Size = UDim2.fromScale(1, 1)
 	done.ZIndex = 3
 	done.Visible = false
-	done.Parent = window
+	done.Parent = content
 
-	local banner = Kit.frame({ Name = "Banner", Color = Kit.accent, Radius = 10, ZIndex = 3, Parent = done })
-	Kit.gradient(banner, Color3.new(1, 1, 1), P.SHEEN, 90)
-	local bannerEdge = Kit.stroke(banner, C.Line, 2, 0.15)
-	local band = Kit.frame({ Name = "Livery", Radius = 3, Position = UDim2.new(1, -34, 0, 14), Size = UDim2.new(0, 10, 1, -28), ZIndex = 4, Parent = banner })
-	local band2 = Kit.frame({ Name = "Livery2", Radius = 2, Position = UDim2.new(1, -20, 0, 14), Size = UDim2.new(0, 4, 1, -28), ZIndex = 4, Parent = banner })
-	local kicker = Kit.text({
-		Name = "Kicker",
-		Text = "PADDOCK CLAIMED",
-		Font = Kit.Fonts.Black,
-		TextSize = 14,
-		Position = UDim2.fromOffset(20, 14),
-		Size = UDim2.new(1, -64, 0, 18),
-		ZIndex = 4,
-		Parent = banner,
-	})
-	kicker.TextTransparency = 0.15
-	local doneTitle = Kit.text({
-		Name = "Title",
-		Font = Kit.Fonts.BlackItalic,
-		TextSize = 34,
-		Scaled = true,
-		Position = UDim2.fromOffset(20, 34),
-		Size = UDim2.new(1, -64, 0, 42),
-		ZIndex = 4,
-		Parent = banner,
-	})
-	limit(doneTitle, 34, 20)
 	local doneBody = Kit.text({
 		Name = "Body",
 		Text = DONE_BODY,
-		Font = Kit.Fonts.SemiBold,
-		TextSize = 16,
-		Color = P.BODY_TEXT,
+		Font = Kit.Fonts.Body,
+		TextSize = 18,
+		Color = C.Text,
 		Wrapped = true,
+		Outline = true,
 		YAlign = Enum.TextYAlignment.Top,
 		ZIndex = 3,
 		Parent = done,
@@ -755,9 +702,9 @@ local function build(): Ui
 	local home = Kit.button({
 		Name = "Teleport",
 		Text = "TELEPORT TO MY PADDOCK",
-		Color = accent(),
-		TextSize = 20,
-		Radius = 8,
+		Color = P.HOME,
+		TextColor = C.Text,
+		TextSize = 22,
 		Size = UDim2.fromOffset(L.HOME_MIN_W, L.BUTTON_H),
 		ZIndex = 4,
 		OnClick = function()
@@ -769,9 +716,9 @@ local function build(): Ui
 	local stay = Kit.button({
 		Name = "Stay",
 		Text = "STAY HERE",
-		Color = P.GHOST,
-		TextSize = 20,
-		Radius = 8,
+		Color = P.STAY,
+		TextColor = C.Text,
+		TextSize = 22,
 		Size = UDim2.fromOffset(L.STAY_W, L.BUTTON_H),
 		ZIndex = 4,
 		OnClick = function()
@@ -790,9 +737,10 @@ local function build(): Ui
 		holder = holder,
 		fitScale = fitScale,
 		popScale = popScale,
-		stripe = stripe,
+		header = win.header,
+		title = win.title,
+		close = close,
 		claim = claim,
-		title = title,
 		scroller = scroller,
 		explain = explain,
 		gridFrame = gridFrame,
@@ -802,12 +750,6 @@ local function build(): Ui
 		freeText = freeText,
 		quick = quick,
 		done = done,
-		banner = banner,
-		bannerEdge = bannerEdge,
-		band = band,
-		band2 = band2,
-		kicker = kicker,
-		doneTitle = doneTitle,
 		doneBody = doneBody,
 		home = home,
 		stay = stay,
@@ -835,8 +777,8 @@ local function renderCards()
 		-- taken cards dim hard; free ones dim lightly while a claim is on its way
 		card.shade.Visible = not isFree or (busy ~= nil and not claiming)
 		card.shade.BackgroundTransparency = if isFree then 0.55 else 0.35
-		card.bar.BackgroundColor3 = if isFree then P.LIGHT else C.Carbon
-		card.barText.TextColor3 = if isFree then C.Carbon else C.SubText
+		card.bar.BackgroundColor3 = if isFree then C.White else C.Carbon
+		card.barText.TextColor3 = if isFree then C.Ink else C.Text
 		card.barText.Text = if not isFree then "TAKEN" elseif claiming then "CLAIMING..." else "CLAIM"
 		-- centred on a free card; left on a taken one, where the owner's name follows it
 		card.barText.TextXAlignment = if isFree then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left
@@ -851,10 +793,20 @@ local function renderCards()
 	end
 	u.freeText.Text = if free == 0 then "NO PADDOCK FREE" else ("%d OF %d FREE"):format(free, #u.cards)
 	local quickOn = free > 0 and busy == nil
-	u.quick.BackgroundColor3 = if quickOn then Kit.accent else C.Disabled
-	u.quick.TextColor3 = if quickOn then C.Text else C.SubText
+	Kit.setButtonEnabled(u.quick, quickOn)
 	u.quick.Text = if busy == "" then "PICKING..." else "QUICK PICK"
-	u.quick.Active = quickOn
+end
+
+-- The window title for this page, at the biggest size that fits the header.
+local function fitTitle(u: Ui, w: number)
+	local text = u.title.Text
+	local room = w - 18 - (if page == "Done" then L.HEADER - 14 + 16 else 18)
+	for _, size in { 30, 26, 22, 18 } do
+		if titleWidth(text, size) <= room or size == 18 then
+			u.title.TextSize = size
+			return
+		end
+	end
 end
 
 local function renderDone()
@@ -863,25 +815,13 @@ local function renderDone()
 		return
 	end
 	local team = ownedTeam()
-	local primary = if team then Color3.fromHex(team.primary) else Kit.accent
-	local secondary = if team then Color3.fromHex(team.secondary) else C.Line
-	local ink = inkOn(primary)
-	u.banner.BackgroundColor3 = primary
-	u.bannerEdge.Color = secondary
-	u.band.BackgroundColor3 = secondary
-	u.band2.BackgroundColor3 = if team then Color3.fromHex(team.accent) else C.Text
-	u.kicker.TextColor3 = ink
-	u.doneTitle.TextColor3 = ink
-	u.doneTitle.Text = if team then ("TEAM %s IS YOURS"):format(string.upper(team.name)) else "YOUR PADDOCK IS READY"
-	local c = accent()
-	u.home:SetAttribute("BaseColor", c)
-	u.home.BackgroundColor3 = if homeBusy then C.Disabled else c
-	u.home.TextColor3 = if homeBusy then C.SubText else inkOn(c)
-	u.home.Text = if homeBusy then "TELEPORTING..." else "TELEPORT TO MY PADDOCK"
-	u.home.Active = not homeBusy
-	if u.stripe then
-		u.stripe.BackgroundColor3 = c
+	if page == "Done" then
+		u.header.BackgroundColor3 = if team then vividOf(team) else Kit.accent
+		u.title.Text = if team then ("TEAM %s IS YOURS!"):format(string.upper(team.name)) else "YOUR PADDOCK IS READY!"
 	end
+	u.home:SetAttribute("BaseColor", P.HOME)
+	Kit.setButtonEnabled(u.home, not homeBusy)
+	u.home.Text = if homeBusy then "TELEPORTING..." else "TELEPORT TO MY PADDOCK"
 end
 
 ------------------------------------------------------------------------------------------------
@@ -898,12 +838,14 @@ type ClaimMetrics = {
 	height: number,
 }
 
+local CHROME_H = L.HEADER + L.HEADER_EDGE + 2 * L.PAD -- header, its outline, the body padding
+
 local function claimMetrics(w: number): ClaimMetrics
 	local innerW = w - 2 * L.PAD
 	-- the scroller reaches CARD_INSET past the text column each side; its bar is always inset
 	local canvasW = innerW + 2 * L.CARD_INSET - L.SCROLL_BAR
 	local explainW = canvasW - 2 * L.CARD_INSET
-	local explainH = textHeight(EXPLAIN, 16, explainW)
+	local explainH = textHeight(EXPLAIN, L.TEXT, explainW)
 	local cols = math.clamp(math.floor((explainW + L.GAP) / (L.CARD_MIN_W + L.GAP)), 1, L.MAX_COLS)
 	local cellW = math.floor((explainW - (cols - 1) * L.GAP) / cols)
 	local rows = math.ceil(#Teams.List / cols)
@@ -917,7 +859,7 @@ local function claimMetrics(w: number): ClaimMetrics
 		cellW = cellW,
 		gridH = gridH,
 		contentH = contentH,
-		height = L.PAD + L.TITLE_H + contentH + L.GAP + L.BUTTON_H + L.PAD,
+		height = CHROME_H + contentH + L.GAP + L.BUTTON_H,
 	}
 end
 
@@ -925,20 +867,19 @@ type DoneMetrics = { innerW: number, bodyH: number, side: boolean, height: numbe
 
 local function doneMetrics(w: number): DoneMetrics
 	local innerW = w - 2 * L.PAD
-	local bodyH = textHeight(DONE_BODY, 16, innerW)
+	local bodyH = textHeight(DONE_BODY, 18, innerW)
 	local side = innerW >= L.HOME_MIN_W + L.GAP + L.STAY_W
 	local buttons = if side then L.BUTTON_H else 2 * L.BUTTON_H + 10
-	return { innerW = innerW, bodyH = bodyH, side = side, height = L.PAD + L.BANNER_H + 14 + bodyH + 18 + buttons + L.PAD }
+	return { innerW = innerW, bodyH = bodyH, side = side, height = CHROME_H + 4 + bodyH + 18 + buttons }
 end
 
+-- Positions are inside the window body (Kit.window pads it by L.PAD).
 local function layoutClaim(u: Ui, w: number, h: number)
 	local m = claimMetrics(w)
-	u.title.Position = UDim2.fromOffset(L.PAD, L.PAD - 4)
-	u.title.Size = UDim2.fromOffset(m.innerW, L.TITLE_H)
-	local top = L.PAD + L.TITLE_H
-	local bottom = h - L.PAD - L.BUTTON_H - L.GAP
-	u.scroller.Position = UDim2.fromOffset(L.PAD - L.CARD_INSET, top)
-	u.scroller.Size = UDim2.fromOffset(m.innerW + 2 * L.CARD_INSET, math.max(2 * L.CARD_INSET, bottom - top))
+	local innerH = h - CHROME_H
+	local bottom = innerH - L.BUTTON_H - L.GAP
+	u.scroller.Position = UDim2.fromOffset(-L.CARD_INSET, 0)
+	u.scroller.Size = UDim2.fromOffset(m.innerW + 2 * L.CARD_INSET, math.max(2 * L.CARD_INSET, bottom))
 	u.scroller.CanvasSize = UDim2.fromOffset(0, m.contentH)
 	u.explain.Position = UDim2.fromOffset(L.CARD_INSET, 0)
 	u.explain.Size = UDim2.fromOffset(m.explainW, m.explainH)
@@ -947,31 +888,31 @@ local function layoutClaim(u: Ui, w: number, h: number)
 	u.grid.CellSize = UDim2.fromOffset(m.cellW, L.CARD_H)
 	u.grid.FillDirectionMaxCells = m.cols
 	local quickW = math.min(L.QUICK_W, math.floor(m.innerW * 0.55))
-	u.footer.Position = UDim2.fromOffset(L.PAD, h - L.PAD - L.BUTTON_H)
+	u.footer.Position = UDim2.fromOffset(0, innerH - L.BUTTON_H)
 	u.footer.Size = UDim2.fromOffset(m.innerW, L.BUTTON_H)
 	u.freeText.Size = UDim2.new(1, -(quickW + L.GAP), 1, 0)
 	u.quick.Size = UDim2.fromOffset(quickW, L.BUTTON_H)
+	fitTitle(u, w)
 end
 
 local function layoutDone(u: Ui, w: number)
 	local m = doneMetrics(w)
-	u.banner.Position = UDim2.fromOffset(L.PAD, L.PAD)
-	u.banner.Size = UDim2.fromOffset(m.innerW, L.BANNER_H)
-	local y = L.PAD + L.BANNER_H + 14
-	u.doneBody.Position = UDim2.fromOffset(L.PAD, y)
+	local y = 4
+	u.doneBody.Position = UDim2.fromOffset(0, y)
 	u.doneBody.Size = UDim2.fromOffset(m.innerW, m.bodyH)
 	y += m.bodyH + 18
 	if m.side then
-		u.home.Position = UDim2.fromOffset(L.PAD, y)
+		u.home.Position = UDim2.fromOffset(0, y)
 		u.home.Size = UDim2.fromOffset(m.innerW - L.STAY_W - L.GAP, L.BUTTON_H)
-		u.stay.Position = UDim2.fromOffset(L.PAD + m.innerW - L.STAY_W, y)
+		u.stay.Position = UDim2.fromOffset(m.innerW - L.STAY_W, y)
 		u.stay.Size = UDim2.fromOffset(L.STAY_W, L.BUTTON_H)
 	else
-		u.home.Position = UDim2.fromOffset(L.PAD, y)
+		u.home.Position = UDim2.fromOffset(0, y)
 		u.home.Size = UDim2.fromOffset(m.innerW, L.BUTTON_H)
-		u.stay.Position = UDim2.fromOffset(L.PAD, y + L.BUTTON_H + 10)
+		u.stay.Position = UDim2.fromOffset(0, y + L.BUTTON_H + 10)
 		u.stay.Size = UDim2.fromOffset(m.innerW, L.BUTTON_H)
 	end
+	fitTitle(u, w)
 end
 
 ------------------------------------------------------------------------------------------------
@@ -991,6 +932,12 @@ end
 local function hudObstacles(origin: Vector2): { Box }
 	local out: { Box } = {}
 	local pg = player:FindFirstChildOfClass("PlayerGui")
+	-- TopBar's side menu (cash and the big buttons down the left edge)
+	local topGui = pg and pg:FindFirstChild("TopBar")
+	local side = topGui and topGui:FindFirstChild("Side")
+	if side and side:IsA("GuiObject") and side.Visible and side.AbsoluteSize.X > 2 and side.AbsolutePosition.X + side.AbsoluteSize.X > 0 then
+		table.insert(out, boxOf(side, origin))
+	end
 	local found = pg and pg:FindFirstChild("RaceHud")
 	local race: ScreenGui? = nil
 	if found and found:IsA("ScreenGui") then
@@ -1099,13 +1046,26 @@ local function computeFit(u: Ui): Fit?
 		s = L.FLOOR_SCALE
 		dw = math.floor(math.min(maxW, w / s))
 	end
+	-- a scale this close to 1 draws at exactly 1, so the card's text lands on whole pixels
+	if s ~= 1 and math.abs(s - 1) < L.SNAP_ONE then
+		local dw1 = math.floor(math.min(maxW, w))
+		local need1 = if isDone then doneMetrics(dw1).height else L.CLAIM_MIN_H
+		if need1 <= h then
+			s = 1
+			dw = dw1
+		end
+	end
 	local natural = if isDone then doneMetrics(dw).height else claimMetrics(dw).height
+	-- even sizes, so the centred body inside sits on a whole pixel too
+	local fw = dw - dw % 2
+	local fh = math.floor(math.min(natural, h / s))
+	fh -= fh % 2
 	return {
 		scale = s,
-		x = math.floor((box.l + box.r) / 2 + 0.5),
-		y = math.floor((box.t + box.b) / 2 + 0.5),
-		w = dw,
-		h = math.floor(math.min(natural, h / s)),
+		x = math.floor((box.l + box.r) / 2 - fw * s / 2),
+		y = math.floor((box.t + box.b) / 2 - fh * s / 2),
+		w = fw,
+		h = fh,
 	}
 end
 
@@ -1235,6 +1195,16 @@ local function setPage(p: Page)
 	end
 	u.claim.Visible = p == "Claim"
 	u.done.Visible = p == "Done"
+	local close = u.close
+	if close then
+		close.Visible = p == "Done" -- the red X is STAY HERE; the claim page has no way out
+	end
+	if p == "Claim" then
+		u.header.BackgroundColor3 = P.CLAIM_HEADER
+		u.title.Text = CLAIM_TITLE
+	else
+		renderDone()
+	end
 	lastFit = ""
 	if shown then
 		refit()
@@ -1340,9 +1310,31 @@ function goHome()
 				wanted = false
 				update()
 			end
+			faceForward()
 		else
 			notify(msg or "Couldn't teleport you. Try again.", "Bad")
 		end
+	end)
+end
+
+-- After a teleport home, swing the camera in behind the character so the first thing on screen is
+-- the way the spawn faces (along the Dirt Loop's main straight), not wherever the camera pointed.
+function faceForward()
+	task.delay(0.15, function()
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		local cam = workspace.CurrentCamera
+		if not root or not root:IsA("BasePart") or not cam or cam.CameraType ~= Enum.CameraType.Custom then
+			return
+		end
+		local look = root.CFrame.LookVector
+		local flat = Vector3.new(look.X, 0, look.Z)
+		if flat.Magnitude < 0.1 then
+			return
+		end
+		flat = flat.Unit
+		local at = root.Position + Vector3.new(0, 1.5, 0)
+		cam.CFrame = CFrame.lookAt(at - flat * L.FACE_BACK + Vector3.new(0, L.FACE_UP, 0), at + flat * 6)
 	end)
 end
 

@@ -39,6 +39,8 @@ local LATER: { Entry } = {
 	{ name = "Lobby", path = { "UI", "Lobby" } }, -- claim screen + PADDOCK button: up first on join
 	{ name = "Tablet", path = { "UI", "Tablet" } },
 	{ name = "Shop", path = { "UI", "Shop" } },
+	{ name = "Offers", path = { "UI", "Offers" } }, -- after Shop and TopBar: timed Robux offers and cash nudges
+	{ name = "PadFX", path = { "Controllers", "PadFX" } }, -- bobs the Robux pad labels the server tags
 	{ name = "Rewards", path = { "UI", "Rewards" } },
 	{ name = "Celebrate", path = { "UI", "Celebrate" } },
 	{ name = "DayNight", path = { "Controllers", "DayNight" } },

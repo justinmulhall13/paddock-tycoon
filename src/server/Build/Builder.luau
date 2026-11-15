@@ -7,7 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Progress = require(Shared.Config.Progress)
-local World = require(Shared.Config.World)
+local Land = require(Shared.Config.Land)
 local TrackPath = require(Shared.Track.TrackPath)
 local Palette = require(script.Parent.Palette)
 local Placement = require(script.Parent.Placement)
@@ -61,23 +61,33 @@ Builder.SpotRequests = {
 
 local spotCache: { [string]: { [string]: Placement.Spot } } = {}
 
-local HALF_X = World.PLOT_SIZE_X / 2
-local HALF_Z = World.PLOT_SIZE_Z / 2
 Builder.PADDOCK_Z = -162 -- plot-local: everything below this Z is HQ/yard/pit, not trackside
 
+-- Spots stay inside the land this tier's track needs (Config/Land; it is always owned by then),
+-- out of the paddock and off the spawn apron by the start line.
 local function spotsFor(plotIndex: number, origin: CFrame, path: TrackPath.Path): { [string]: Placement.Spot }
 	local k = plotIndex .. ":" .. path.tier
 	local hit = spotCache[k]
 	if hit then
 		return hit
 	end
+	local land = Land.forTrack(path.tier)
+	local plaza = Land.plaza(path.tier)
 	local function isFree(p: Vector3): boolean
 		local l = origin:PointToObjectSpace(p)
-		return math.abs(l.X) < HALF_X - 10 and l.Z > Builder.PADDOCK_Z + 4 and l.Z < HALF_Z - 10
+		if Land.inside(plaza, l.X, l.Z, -2) then
+			return false
+		end
+		return Land.inside(land, l.X, l.Z, 10) and l.Z > Builder.PADDOCK_Z + 4
 	end
 	local spots = Placement.allocate(path.frames, path.track.width, Builder.SpotRequests, isFree)
 	spotCache[k] = spots
 	return spots
+end
+
+-- The structure spots of a plot at a track tier (cached; the same ones the layers build on).
+function Builder.spots(plot: any, tier: number): { [string]: Placement.Spot }
+	return spotsFor(plot.index, plot.origin, TrackPath.get(plot.origin, tier))
 end
 
 function Builder.makeCtx(plot: any, owned: { [string]: boolean }, rebirths: number): Ctx

@@ -10,14 +10,22 @@ named for their colour (Red, Orange, Silver, Blue, Green, Pink); drivers and spo
 fictional.
 
 Every session starts in the race lobby right behind the Grand Prix grid: pick a team colour to
-claim your paddock, then TELEPORT TO MY PADDOCK or STAY HERE (the PADDOCK button in the top bar
+claim your paddock, then TELEPORT TO MY PADDOCK or STAY HERE (the PADDOCK button in the side menu
 takes you home any time you're not in a race). The circuit is only driven in the server-wide race; GO TO RACE opens one minute before
 the start and brings you back to the lobby to pick which of your cars to race.
 
-Buying works like a classic tycoon: in your paddock you spawn facing a grid of glowing pads, each with the price
-painted on the disc and the name and price of the upgrade floating above it. Walk onto a pad to buy it (green =
-you can afford it, red = not yet). The HQ tablet still lists everything, including what unlocks
-next season.
+Your paddock starts small and scruffy: a fenced starter yard with a backyard dirt loop, a site
+trailer, a shipping container and a gazebo, surrounded by wasteland with LAND FOR SALE boards.
+You spawn right at the Dirt Loop's start line, so you can start running laps straight away.
+Buying works like a classic tycoon: glowing pads stand where each upgrade belongs (running shoes
+on the shelf inside the trailer, bikes by the bike rack, tools inside the container, track pieces
+beside the loop, the next plot of land at the fence), each with the price painted on the disc and
+the name and price floating above it. Walk onto a pad to buy it (green = you can afford it, red =
+not yet). Buying land moves the fence out and makes room for bigger circuits. Green Robux pads
+by the spawn sell the passes, and the HQ tablet still lists everything.
+
+The UI follows the usual Roblox simulator look: a big cash counter, a left-hand menu of chunky
+buttons with Robux offers on it, a timed Starter Pack, and crisp outlined FredokaOne text.
 
 Design: [`DESIGN.md`](DESIGN.md). Module contracts for the Grand Prix update:
 [`docs/specs/grand-prix.md`](docs/specs/grand-prix.md).
@@ -63,7 +71,8 @@ Vehicles are built in code by `src/shared/Vehicle/BodyKit.luau` and published to
 
 ```bash
 luau tools/sim.luau              # economy pacing: milestone times for a typical player
-luau tools/calibrate.luau | python3 tools/apply_prices.py   # regenerate catalog prices
+luau tools/calibrate.luau | python3 tools/apply_prices.py   # regenerate catalog prices (land prices are hand-tuned: check the diff)
+luau tools/test_progress.luau    # progression, land and buy-pad placement checks
 luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability)
 selene src                       # lint (selene.toml, roblox std)
 ```

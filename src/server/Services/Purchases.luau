@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Catalog = require(Shared.Config.Catalog)
+local Land = require(Shared.Config.Land)
 local Progress = require(Shared.Config.Progress)
 local Format = require(Shared.Util.Format)
 local Net = require(Shared.Net.Net)
@@ -103,7 +104,28 @@ function Purchases.newSeason(player: Player, prepaid: boolean?): (boolean, strin
 	return true, nil
 end
 
+-- Saves from before land existed own track tiers and annexes without the land under them
+-- (Progress already counts that land as owned): write the implied Land items into the save once,
+-- so the tablet and the pads agree.
+local function grantImpliedLand(player: Player, s: PlayerData.Session)
+	local owned = s.data.owned
+	local level = Land.level(owned)
+	local added = false
+	for _, t in Land.Tiers do
+		local id = t.id
+		if id and t.level <= level and not owned[id] then
+			owned[id] = true
+			added = true
+		end
+	end
+	if added then
+		PlayerData.patch(player, "owned")
+		PlayerData.refresh(player)
+	end
+end
+
 function Purchases.init()
+	PlayerData.Loaded:Connect(grantImpliedLand)
 	Net.func("Buy").OnServerInvoke = buy
 	Net.func("NewSeason").OnServerInvoke = function(player: Player)
 		return Purchases.newSeason(player, false)
