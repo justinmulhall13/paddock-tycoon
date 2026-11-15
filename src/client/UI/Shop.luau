@@ -65,6 +65,7 @@ local HERO_ASSET = "AeroFormula" -- ReplicatedStorage.Assets.Vehicles.<asset>
 -- Window size in logical pixels (a UIScale maps them to the screen)
 local MAX_W, MAX_H = 940, 600
 local MIN_W, MIN_H = 360, 300
+local SHORT_MIN_H = 220 -- on foot, very short touch screens may take the window down to this
 local MARGIN = 16 -- screen edge
 local TOP_RESERVE = 68 -- Roblox menu buttons and the top bar
 local HUD_GAP = 12 -- clearance kept around the drive HUD and the timing tower
@@ -1133,13 +1134,18 @@ local function finalSeason(): boolean
 	return rebirths ~= nil and rebirths >= FINAL_REBIRTH
 end
 
+-- A Save My Streak is already held: a second one would add nothing.
+local function streakSaved(): boolean
+	local daily = State.get("daily")
+	return type(daily) == "table" and daily.saved == true
+end
+
 local function refreshProducts(u: Ui)
 	local rate = num(State.get("incomeRate")) or 0
 	local raceBoosts = num(State.get("raceBoosts")) or 0
 	local credit = num(State.get("seasonCredit")) or 0
 	local fee = num(State.get("seasonFee")) or 0
-	local daily = State.get("daily")
-	local saved = type(daily) == "table" and daily.saved == true
+	local saved = streakSaved()
 	setText(u.incomeNote, if rate > 0 then ("YOUR INCOME %s/s"):format(Format.cash(rate)) else "")
 	local complete = plotComplete()
 	for _, card in u.productCards do
@@ -1187,6 +1193,8 @@ local function refreshProducts(u: Ui)
 				setText(card.caption, "THIS IS THE FINAL SEASON")
 			end
 			styleBuy(card.button, "OffSale", "FINAL SEASON")
+		elseif p.kind == "StreakSave" and saved then
+			styleBuy(card.button, "Owned", "STREAK SAVED")
 		else
 			refreshBuyButton(card.button, "Product", card.key, card.id, card.price)
 		end
@@ -1352,6 +1360,11 @@ local function computeFit(u: Ui): Fit?
 	end
 	local s = math.min(baseScale(size), w / MIN_W, h / MIN_H)
 	local minScale = if touchDevice() then TOUCH_MIN_SCALE else MIN_SCALE
+	-- on foot on very short phones the window gets shorter than MIN_H (its pages scroll) rather
+	-- than the buttons smaller, as Tablet.fit does
+	if s < minScale and touchDevice() and not DriveController.active() and w / MIN_W >= minScale and h / minScale >= SHORT_MIN_H then
+		s = minScale
+	end
 	if s < minScale - 1e-3 then
 		return nil
 	end
@@ -1450,12 +1463,13 @@ end
 local function bindGamepadClose(on: boolean)
 	local action = "PaddockShopClose"
 	if on then
+		-- above DriveInput (High + 100), which sinks B while seated: a tap closes the panel first
 		ContextActionService:BindActionAtPriority(action, function(_, inputState: Enum.UserInputState)
 			if inputState == Enum.UserInputState.Begin then
 				Shop.close()
 			end
 			return Enum.ContextActionResult.Sink
-		end, false, Enum.ContextActionPriority.High.Value + 10, Enum.KeyCode.ButtonB)
+		end, false, Enum.ContextActionPriority.High.Value + 200, Enum.KeyCode.ButtonB)
 	else
 		ContextActionService:UnbindAction(action)
 	end
@@ -1576,6 +1590,10 @@ function Shop.prompt(key: string)
 	end
 	if kind == "Product" and key == "SeasonFee" and finalSeason() then
 		toast("This is the final season. There is no fee left to pay.", "Info")
+		return
+	end
+	if kind == "Product" and key == "StreakSave" and streakSaved() then
+		toast("Your streak is already saved. One missed day will not break it.", "Info")
 		return
 	end
 	local _, forSale = priceFor(kind, id, fallback)

@@ -3,7 +3,9 @@
 An original F1-style tycoon for Roblox. Run laps of your own team's track, buy faster vehicles and
 bigger circuits, hire AI drivers, and race everyone on the server in a Grand Prix every 15 minutes
 on the shared central circuit. Driving is physics-based (spherecast suspension, slip-based tyres,
-engine, gearbox, aero), with a tachometer HUD and global leaderboards. All teams, drivers and
+engine, gearbox, aero), with a tachometer HUD and global leaderboards. Cars are simulated on
+the driver's client, so the server checks every lap against the car's ideal lap time and tracks
+race distance from the grid box; faked laps never reach the boards. All teams, drivers and
 sponsors are fictional.
 
 Design: [`DESIGN.md`](DESIGN.md). Module contracts for the Grand Prix update:

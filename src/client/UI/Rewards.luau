@@ -59,6 +59,7 @@ local STREAK_SAVE_KEY = "StreakSave"
 -- Window size in logical pixels (a UIScale maps them to the screen)
 local MAX_W, MAX_H = 880, 600
 local MIN_W, MIN_H = 360, 300
+local SHORT_MIN_H = 220 -- on foot, very short touch screens may take the window down to this
 local MARGIN = 16
 local TOP_RESERVE = 68
 local HUD_GAP = 12
@@ -1218,6 +1219,11 @@ local function computeFit(u: Ui): Fit?
 	end
 	local s = math.min(baseScale(size), w / MIN_W, h / MIN_H)
 	local minScale = if touchDevice() then TOUCH_MIN_SCALE else MIN_SCALE
+	-- on foot on very short phones the window gets shorter than MIN_H (its pages scroll) rather
+	-- than the buttons smaller, as Tablet.fit does
+	if s < minScale and touchDevice() and not DriveController.active() and w / MIN_W >= minScale and h / minScale >= SHORT_MIN_H then
+		s = minScale
+	end
 	if s < minScale - 1e-3 then
 		return nil
 	end
@@ -1293,12 +1299,13 @@ end
 local function bindGamepadClose(on: boolean)
 	local action = "PaddockRewardsClose"
 	if on then
+		-- above DriveInput (High + 100), which sinks B while seated: a tap closes the panel first
 		ContextActionService:BindActionAtPriority(action, function(_, inputState: Enum.UserInputState)
 			if inputState == Enum.UserInputState.Begin then
 				Rewards.close()
 			end
 			return Enum.ContextActionResult.Sink
-		end, false, Enum.ContextActionPriority.High.Value + 10, Enum.KeyCode.ButtonB)
+		end, false, Enum.ContextActionPriority.High.Value + 200, Enum.KeyCode.ButtonB)
 	else
 		ContextActionService:UnbindAction(action)
 	end

@@ -108,9 +108,14 @@ local function claimDaily(player: Player): (boolean, string?)
 	end
 	local reward = Rewards.Daily[((streak - 1) % #Rewards.Daily) + 1]
 	local cash = PlayerData.incomeSeconds(player, reward.seconds, reward.min)
-	s.data.daily.streak = streak
-	s.data.daily.lastDay = today()
-	s.data.daily.saved = false
+	local d = s.data.daily
+	-- A save bought ahead of time is spent only when it carries the streak over a missed day.
+	local usedSave = d.saved == true and d.lastDay == today() - 2
+	d.streak = streak
+	d.lastDay = today()
+	if usedSave then
+		d.saved = false
+	end
 	PlayerData.addCash(player, cash)
 	if reward.boostMinutes then
 		PlayerData.addBoost(player, reward.boostMinutes)

@@ -413,14 +413,24 @@ local function barrierOffset(a: Analysis, hw: number, i: number, side: number): 
 	return hw + STRAIGHT_BARRIER + (KERB_W + RUNOFF_W - STRAIGHT_BARRIER + 0.5) * w
 end
 
-local function collider(parent: Instance, p1: Vector3, p2: Vector3, height: number)
-	local mid = (p1 + p2) / 2
-	local len = (p2 - p1).Magnitude
+-- How far inboard of the barrier line each kind's track face sits; its collider's face goes there.
+local BARRIER_FACE: { [string]: number } = { armco = 0.23, hay = 1.1, foam = 1.3, tyre = 2.15 }
+local RAMP_LEN = 4 -- studs of armco the wedge into a deeper corner barrier covers
+
+-- Invisible car stop whose track-side face runs q1 -> q2 (`out` points away from the track).
+local function collider(parent: Instance, q1: Vector3, q2: Vector3, out: Vector3, height: number)
+	local d = Vector3.new(q2.X - q1.X, 0, q2.Z - q1.Z)
+	local len = d.Magnitude
 	if len < 0.1 then
 		return
 	end
-	local base = Vector3.new(mid.X, height / 2, mid.Z)
-	Geometry.part(parent, Vector3.new(1.6, height, len + 0.6), CFrame.lookAt(base, base + Vector3.new(p2.X - p1.X, 0, p2.Z - p1.Z)), {
+	local back = d.Unit:Cross(Vector3.yAxis)
+	if back:Dot(out) < 0 then
+		back = -back
+	end
+	local mid = (q1 + q2) / 2
+	local base = Vector3.new(mid.X, height / 2, mid.Z) + back * 0.8
+	Geometry.part(parent, Vector3.new(1.6, height, len + 0.6), CFrame.lookAt(base, base + d), {
 		Transparency = 1,
 		CastShadow = false,
 		CanQuery = false,
@@ -533,7 +543,7 @@ local function barriers(ctx: Builder.Ctx, m: Model)
 					end
 					local posts = math.max(1, math.floor(len / 10 + 0.5))
 					for k = 0, posts - 1 do
-						local pp = r.p1:Lerp(r.p2, k / posts) - r.right * 0.35
+						local pp = r.p1:Lerp(r.p2, k / posts) + r.right * 0.35 -- behind the rails
 						if armcoFree(pp) then
 							Geometry.part(visual, Vector3.new(0.35, 2.6, 0.35), CFrame.new(pp.X, 1.3, pp.Z), {
 								Color = Palette.SteelDark,
@@ -632,7 +642,20 @@ local function barriers(ctx: Builder.Ctx, m: Model)
 					})
 					CollectionService:AddTag(led, "NightNeon")
 				end
-				collider(colliders, r.p1, r.p2, 4)
+				local inset = BARRIER_FACE[r.kind]
+				collider(colliders, r.p1 - r.right * inset, r.p2 - r.right * inset, r.right, 4)
+				local prev = runs[ri - 1]
+				if prev and prev.kind == "armco" and r.kind ~= "armco" and (prev.p2 - r.p1).Magnitude < 0.05 then
+					-- armco into a deeper corner barrier: a short wedge over the rails' last few studs
+					-- turns a car sliding along them in, instead of snagging on this run's end (it
+					-- stops a car just short of the rails there; it never lets one into the tyres)
+					local back = prev.p2 - prev.p1
+					local rampLen = math.min(RAMP_LEN, back.Magnitude)
+					if rampLen > 0.5 then
+						local w0 = r.p1 - back.Unit * rampLen - prev.right * BARRIER_FACE.armco
+						collider(colliders, w0, r.p1 - r.right * inset, prev.right, 4)
+					end
+				end
 			end
 		end
 		task.wait()

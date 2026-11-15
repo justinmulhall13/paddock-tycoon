@@ -23,7 +23,6 @@ local Vehicles = require(Shared.Config.Vehicles)
 local Catalog = require(Shared.Config.Catalog)
 local Teams = require(Shared.Config.Teams)
 local Shop = require(Shared.Config.Shop)
-local Economy = require(Shared.Config.Economy)
 local LapTimes = require(Shared.Config.LapTimes)
 local VehicleSpecs = require(Shared.Vehicle.VehicleSpecs)
 local Format = require(Shared.Util.Format)
@@ -96,6 +95,7 @@ type Car = {
 	gridPos: Vector3?,
 	jumped: boolean,
 	newRecord: boolean,
+	disqualified: boolean,
 	-- AI only
 	profile: SpeedProfile.Profile?,
 	skill: number,
@@ -311,8 +311,9 @@ local function interp(d0: number, t0: number, d1: number, t1: number, d: number)
 	return math.clamp(t0 + (d - d0) / (d1 - d0) * (t1 - t0), t0, t1)
 end
 
-local function minLap(vmax: number): number
-	return Economy.minLapTime(lapLength, math.max(vmax, 1))
+-- The fastest believable lap in this car (Races.minLap): race and practice crossings use it.
+local function minLap(vehicle: string, vmax: number): number
+	return Races.minLap(vehicle, vmax, lapLength)
 end
 
 -- Lap times compare at millisecond resolution (the leaderboards store milliseconds).
@@ -364,7 +365,7 @@ local function practiceCrossing(player: Player, hot: Hot, tc: number)
 	local start = t.lapStart
 	if start then
 		local lapTime = tc - start
-		if lapTime >= minLap(t.vmax) then -- anything faster is an exploit: ignore it silently
+		if lapTime >= minLap(hot.vehicle, t.vmax) then -- anything faster is an exploit: ignore it silently
 			local valid = t.valid
 			local isRecord, prev = false, nil
 			if valid then
@@ -494,6 +495,7 @@ local function newCar(id: string, player: Player?, name: string, team: string, v
 		gridPos = nil,
 		jumped = false,
 		newRecord = false,
+		disqualified = false,
 		profile = nil,
 		skill = 1,
 		launch = {},
@@ -553,9 +555,29 @@ local function raceCrossing(r: Race, car: Car, tc: number)
 		return
 	end
 	local lapTime = tc - start
+	local floor = minLap(car.vehicle, car.vmax)
+	if car.player and lapTime < floor then
+		-- no real lap is this fast (a client moving its car): it doesn't count, the car is out and
+		-- it forfeits everything it earned in this race, the fastest lap included
+		retire(car, "Disqualified: that lap was impossibly fast")
+		car.disqualified = true
+		car.newRecord = false
+		local fastest = r.fastest
+		if fastest and fastest.id == car.id then
+			local best: { id: string, time: number }? = nil
+			for _, other in r.cars do
+				local b = other.best
+				if not other.disqualified and b and (best == nil or b < best.time) then
+					best = { id = other.id, time = b }
+				end
+			end
+			r.fastest = best
+		end
+		return
+	end
 	car.lap += 1
 	car.last = lapTime
-	if t.valid and lapTime >= minLap(car.vmax) then
+	if t.valid and lapTime >= floor then
 		local best = car.best
 		if best == nil or lapTime < best then
 			car.best = lapTime
@@ -594,7 +616,7 @@ local function raceProgress(r: Race, car: Car, d0: number, t0: number, at: numbe
 		car.cpNext += 1
 	end
 	local t = car.t
-	while not car.finished and d1 >= t.nextLine * lapLength do
+	while not car.finished and not car.dnf and d1 >= t.nextLine * lapLength do
 		local tc = interp(d0, t0, d1, at, t.nextLine * lapLength)
 		t.nextLine += 1
 		raceCrossing(r, car, tc)
@@ -1099,7 +1121,9 @@ local function lightsOut(r: Race)
 				continue
 			end
 			model:SetAttribute("Hold", false)
-			startTracker(car.t, chassis.Position, at)
+			-- from where the server placed the car, not where the client has it now: a car moved
+			-- off the grid early shows as a jump on the first sample (lap void, no free distance)
+			startTracker(car.t, car.gridPos or CircuitPath.gridSlot(car.slot).Position, at)
 			-- lap 1 is timed from lights out (the run-up from the grid is part of it, as the
 			-- RaceHud lap clock shows it): the line just ahead of the grid is not a lap start
 			car.t.lapStart = at
@@ -1125,22 +1149,26 @@ local function lightsOut(r: Race)
 	setState(States.Racing)
 end
 
+-- Took the flag, or still running at the end (grace or MAX_DURATION over) with at least half the
+-- distance done: classified at its position. Slow grids (bikes) can't finish a long event inside
+-- MAX_DURATION, so without this nobody would ever earn a position prize there. Retired cars and
+-- cars that barely moved (AFK on the grid) don't qualify. Payout and the results card share it.
+local function isClassified(r: Race, car: Car): boolean
+	return car.finished or (not car.dnf and car.lap >= math.max(1, math.ceil(r.laps / 2)))
+end
+
 local function payout(r: Race, car: Car, pos: number, fastestLap: boolean): number
 	local p = car.player
 	if not p or not p.Parent then
 		return 0
 	end
 	local s = PlayerData.get(p)
-	if not s then
+	if not s or car.disqualified then
 		return 0
 	end
 	local e = r.event
 	local seconds, floor = 0, 0
-	-- Still running at the flag (grace or MAX_DURATION over) with at least half the distance done:
-	-- classified at its position. Slow grids (bikes) can't finish a long event inside
-	-- MAX_DURATION, so without this nobody would ever earn a position prize there. Retired cars and
-	-- cars that barely moved (AFK on the grid) don't qualify.
-	local classified = car.finished or (not car.dnf and car.lap >= math.max(1, math.ceil(r.laps / 2)))
+	local classified = isClassified(r, car)
 	if classified then
 		seconds = Races.PRIZE_SECONDS[pos] or Races.PRIZE_FINISHER.seconds
 		floor = Races.PRIZE_FLOOR[pos] or Races.PRIZE_FINISHER.floor
@@ -1217,6 +1245,8 @@ local function results(r: Race)
 			pos = pos,
 			cash = cash,
 			finished = car.finished,
+			dnf = car.dnf,
+			classified = isClassified(r, car),
 			time = car.time,
 			best = car.best,
 			fastestLap = fastestLap,
@@ -1459,6 +1489,14 @@ local function startPractice(player: Player, vehicleId: any): (boolean, string?)
 	local model = VehicleService.spawnAt(player, id, CircuitPath.pitExit(), "Practice")
 	if not model then
 		return false, "Couldn't start practice. Try again in a moment"
+	end
+	-- the spawn yields (streaming in the pit exit), and the grid may have formed meanwhile
+	local after = workspace:GetAttribute("RaceState")
+	if after ~= States.Idle and after ~= States.Open then
+		local r = race
+		-- an entrant's grid car is still being placed (spawnRacer retries): only send others home
+		stopPractice(player, not (r and r.byPlayer[player]))
+		return false, "Practice reopens after the race"
 	end
 	practice[player] = { model = model, vehicle = id, t = newTracker(v.vmax) }
 	player:SetAttribute("LapStart", nil)

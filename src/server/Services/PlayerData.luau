@@ -334,6 +334,9 @@ local function onPlayerAdded(player: Player)
 		end)
 		inGroup = ok and result == true
 	end
+	if not player.Parent or profile.released then
+		return -- left during the group check (PlayerRemoving has released it)
+	end
 	local s: Session = {
 		player = player,
 		profile = profile,
@@ -346,6 +349,13 @@ local function onPlayerAdded(player: Player)
 		lastInput = os.clock(),
 	}
 	sessions[player] = s
+	-- Every write stamps lastOnline and the play time so far into the saved copy only, so a missed
+	-- final write can't pay offline earnings for time spent online. The live lastOnline stays as
+	-- loaded for the offline payout (AIDrivers).
+	profile.stamp = function(snapshot: { [string]: any })
+		snapshot.lastOnline = os.time()
+		snapshot.stats.playSeconds += math.floor(workspace:GetServerTimeNow() - s.joinedAt)
+	end
 	player:SetAttribute("TrackTier", s.derived.trackTier)
 	player:SetAttribute("Rebirths", data.rebirths)
 	player:SetAttribute("LifetimeCash", data.lifetimeCash)
@@ -362,13 +372,9 @@ function PlayerData.init()
 		task.spawn(onPlayerAdded, p)
 	end
 	Players.PlayerRemoving:Connect(function(player)
-		local s = sessions[player]
-		if s then
-			s.data.lastOnline = os.time()
-			s.data.stats.playSeconds += math.floor(workspace:GetServerTimeNow() - s.joinedAt)
-			sessions[player] = nil
-		end
-		SaveStore.release(player.UserId)
+		-- lastOnline and playSeconds come from profile.stamp, so a release BindToClose started first has them too
+		sessions[player] = nil
+		SaveStore.release(player.UserId, player)
 	end)
 	Net.event("Ready").OnServerEvent:Connect(function(player)
 		PlayerData.sync(player)

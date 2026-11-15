@@ -52,6 +52,14 @@ local function drivenVehicle(): Model?
 	return if ok and typeof(v) == "Instance" and v:IsA("Model") then v else nil
 end
 
+local function seated(): boolean
+	if not DriveController then
+		return false
+	end
+	local ok, on = pcall(DriveController.active)
+	return ok and on == true
+end
+
 local RaceHud = {}
 
 local player = Players.LocalPlayer
@@ -85,6 +93,13 @@ local TOUCH_CONTROLS_TOP = 0.66
 local TOAST_SHOW = 10
 local TOAST_TOP = 160
 local TOAST_TOP_TOUCH = 64 -- the chip's slot
+-- Touch floor (TopBar and Tablet keep one too): on touch screens the top panels stay at
+-- TOUCH_SCALE unless the lap panel and the chip would meet, and the buttons and result rows grow
+-- in design px so they still reach a 44 px target and 12 px text where their panel has room.
+local TOUCH_SCALE = 0.75
+local TOUCH_TARGET = 44
+local TOUCH_TEXT = 12
+local LAP_W, CHIP_W, TOAST_W = 480, 260, 300 -- design widths sharing the top of the screen
 local MAX_ROWS = Races.MAX_GRID
 local BUTTON_COOLDOWN = 0.75
 
@@ -307,7 +322,7 @@ type BannerUi = {
 	count: TextLabel,
 	button: TextButton,
 }
-type ChipUi = { root: Frame, caption: TextLabel, value: TextLabel, button: TextButton, note: TextLabel }
+type ChipUi = { root: Frame, scale: UIScale, caption: TextLabel, value: TextLabel, button: TextButton, hit: TextButton, note: TextLabel }
 type TowerRow = {
 	root: Frame,
 	pos: TextLabel,
@@ -332,7 +347,10 @@ type ResultRow = {
 	badgeText: TextLabel,
 }
 type ResultsUi = {
+	holder: Frame,
+	scale: UIScale,
 	root: Frame,
+	heads: { TextLabel },
 	title: TextLabel,
 	sub: TextLabel,
 	rows: { ResultRow },
@@ -343,11 +361,12 @@ type ResultsUi = {
 	recBadge: Frame,
 	close: TextButton,
 }
-type ToastUi = { holder: Frame, root: Frame, title: TextLabel, names: { TextLabel }, times: { TextLabel } }
+type ToastUi = { holder: Frame, scale: UIScale, root: Frame, title: TextLabel, names: { TextLabel }, times: { TextLabel } }
 
 type Ui = {
 	gui: ScreenGui,
 	scales: { UIScale },
+	stackScale: UIScale,
 	stripes: { Frame },
 	lap: LapUi,
 	lights: LightsUi,
@@ -606,11 +625,28 @@ local function buildChip(gui: ScreenGui, stripes: { Frame }, scales: { UIScale }
 		OnClick = onButton,
 		Parent = root,
 	})
+	-- touch: an invisible strip behind the button that reaches the 44 px target where the chip
+	-- itself is too short (fitScales sizes it); the button keeps its own presses
+	local hit = Instance.new("TextButton")
+	hit.Name = "PracticeHit"
+	hit.Text = ""
+	hit.BackgroundTransparency = 1
+	hit.AutoButtonColor = false
+	hit.AnchorPoint = button.AnchorPoint
+	hit.Position = button.Position
+	hit.Size = button.Size
+	hit.ZIndex = 2
+	hit.Parent = root
+	hit.Activated:Connect(function()
+		if button.Visible and button.Active then
+			onButton()
+		end
+	end)
 	local note = label(holder, "Note", "", 0, 68, 260, 18, Kit.Fonts.SemiBold, 13, C.Yellow, Enum.TextXAlignment.Right)
 	note.TextWrapped = true
 	note.AutomaticSize = Enum.AutomaticSize.Y -- long server messages wrap onto a second line
 	note.Visible = false
-	return { root = root, caption = caption, value = value, button = button, note = note }
+	return { root = root, scale = scale, caption = caption, value = value, button = button, hit = hit, note = note }
 end
 
 local function chequer(parent: Instance, x: number, y: number): Frame
@@ -708,10 +744,12 @@ local function buildResults(gui: ScreenGui, stripes: { Frame }, scales: { UIScal
 	local sub = label(root, "Sub", "", 0, 36, 200, 24, Kit.Fonts.SemiBold, 16, C.SubText, Enum.TextXAlignment.Right)
 	sub.AnchorPoint = Vector2.new(1, 0)
 	sub.Position = UDim2.new(1, -24, 0, 36)
-	label(root, "HPos", "POS", 24, 74, 40, 18, Kit.Fonts.SemiBold, 12, C.SubText)
-	label(root, "HName", "DRIVER", 72, 74, 160, 18, Kit.Fonts.SemiBold, 12, C.SubText)
-	label(root, "HTime", "TIME", 314, 74, 140, 18, Kit.Fonts.SemiBold, 12, C.SubText, Enum.TextXAlignment.Right)
-	label(root, "HBest", "BEST LAP", 464, 74, 110, 18, Kit.Fonts.SemiBold, 12, C.SubText, Enum.TextXAlignment.Right)
+	local heads = {
+		label(root, "HPos", "POS", 24, 74, 40, 18, Kit.Fonts.SemiBold, 12, C.SubText),
+		label(root, "HName", "DRIVER", 72, 74, 160, 18, Kit.Fonts.SemiBold, 12, C.SubText),
+		label(root, "HTime", "TIME", 314, 74, 140, 18, Kit.Fonts.SemiBold, 12, C.SubText, Enum.TextXAlignment.Right),
+		label(root, "HBest", "BEST LAP", 464, 74, 110, 18, Kit.Fonts.SemiBold, 12, C.SubText, Enum.TextXAlignment.Right),
+	}
 	local rows: { ResultRow } = {}
 	for i = 1, MAX_ROWS do
 		local r = box(root, "Row" .. i, 24, 96 + (i - 1) * 32, 612, 30, ROW_BG, 4)
@@ -763,7 +801,10 @@ local function buildResults(gui: ScreenGui, stripes: { Frame }, scales: { UIScal
 		Parent = footer,
 	})
 	return {
+		holder = holder,
+		scale = scale,
 		root = root,
+		heads = heads,
 		title = title,
 		sub = sub,
 		rows = rows,
@@ -800,7 +841,7 @@ local function buildToast(gui: ScreenGui, stripes: { Frame }, scales: { UIScale 
 		names[i] = n
 		times[i] = label(root, "Time" .. i, "", 196, y, 90, 24, Kit.Fonts.NumberMedium, 14, C.SubText, Enum.TextXAlignment.Right)
 	end
-	return { holder = holder, root = root, title = title, names = names, times = times }
+	return { holder = holder, scale = scale, root = root, title = title, names = names, times = times }
 end
 
 ------------------------------------------------------------------------------------------------
@@ -1708,9 +1749,15 @@ local function sortedAwards(raw: any): { { [string]: any } }
 	return awards
 end
 
+-- Took the flag, or still running with half the laps done when the race was called (the server
+-- pays these by position). Without the server's classified flag only a finish counts.
+local function classified(a: { [string]: any }): boolean
+	return a.finished == true or (a.classified == true and a.dnf ~= true)
+end
+
 local function resultTime(a: { [string]: any }, winnerTime: number?, isWinner: boolean): (string, Color3)
 	if a.finished ~= true then
-		return "DNF", DIM_TEXT
+		return if classified(a) then "CLASSIFIED" else "DNF", DIM_TEXT
 	end
 	local t = num(a.time)
 	if not t then
@@ -1727,6 +1774,73 @@ local function hideResults()
 	if u then
 		resultsToken += 1
 		setShown(u.results.root, false)
+	end
+end
+
+------------------------------------------------------------------------------------------------
+-- Viewport fit and the touch floor
+
+-- Built text size and size of each control the touch floor resizes, so a refit starts from them.
+local builtText: { [GuiObject]: number } = {}
+local builtSize: { [GuiObject]: Vector2 } = {}
+
+-- The viewport fit every panel shares, the gui's safe area and whether this is a touch screen.
+local function viewFit(u: Ui): (number, Vector2, boolean)
+	local camera = workspace.CurrentCamera
+	local vp = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	local area = u.gui.AbsoluteSize
+	if area.X < 50 or area.Y < 50 then
+		area = vp
+	end
+	return math.clamp(math.min(vp.X / 1600, vp.Y / 920), 0.45, 1), area, UserInputService.TouchEnabled
+end
+
+-- A button drawn at `scale`: on touch at least TOUCH_TARGET px tall where `room` (design px)
+-- allows, its label towards TOUCH_TEXT px (the button widens with it). Buttons here are anchored
+-- at their vertical centre, so they grow both ways.
+local function floorButton(b: TextButton, scale: number, touch: boolean, room: number)
+	local size = builtSize[b] or Vector2.new(b.Size.X.Offset, b.Size.Y.Offset)
+	builtSize[b] = size
+	local text = builtText[b] or b.TextSize
+	builtText[b] = text
+	if not touch then
+		b.Size = UDim2.fromOffset(size.X, size.Y)
+		b.TextSize = text
+		return
+	end
+	local t = math.clamp(math.ceil(TOUCH_TEXT / scale), text, math.floor(text * 1.25))
+	b.TextSize = t
+	local h = math.clamp(math.ceil(TOUCH_TARGET / scale), size.Y, math.max(size.Y, room))
+	b.Size = UDim2.fromOffset(math.ceil(size.X * t / text), h)
+end
+
+-- A label drawn at `scale`: on touch its text grows towards TOUCH_TEXT px, never past `room`.
+local function floorText(l: TextLabel, scale: number, touch: boolean, room: number)
+	local text = builtText[l] or l.TextSize
+	builtText[l] = text
+	l.TextSize = if touch then math.clamp(math.ceil(TOUCH_TEXT / scale), text, math.max(text, room)) else text
+end
+
+-- The results card. On touch screens it fits the screen height (it grows with the grid), and its
+-- CLOSE button and timing rows keep the touch floor.
+local function fitResults(u: Ui, s: number, area: Vector2, touch: boolean)
+	local res = u.results
+	local scale = s
+	-- on foot only: while seated the card shares the screen with DriveInput's toolbar and pedals
+	if touch and not seated() then
+		local fit = math.min((area.Y - 24) / math.max(1, res.holder.Size.Y.Offset), (area.X - 24) / math.max(1, res.holder.Size.X.Offset))
+		scale = math.clamp(fit, s, math.max(s, TOUCH_SCALE))
+	end
+	res.scale.Scale = scale
+	floorButton(res.close, scale, touch, 76)
+	for _, h in res.heads do
+		floorText(h, scale, touch, 22)
+	end
+	for _, row in res.rows do
+		floorText(row.pos, scale, touch, 26)
+		floorText(row.name, scale, touch, 26)
+		floorText(row.time, scale, touch, 26)
+		floorText(row.best, scale, touch, 26)
 	end
 end
 
@@ -1774,7 +1888,7 @@ local function showCard(u: Ui, awards: { { [string]: any } }, mine: { [string]: 
 	res.footer.Position = UDim2.fromOffset(24, footerY)
 	res.footer.Visible = true
 	local pos = num(mine.pos)
-	res.myPos.Text = if mine.finished == true and pos then "P" .. pos else "DNF"
+	res.myPos.Text = if classified(mine) and pos then "P" .. pos else "DNF"
 	res.flBadge.Visible = mine.fastestLap == true
 	res.recBadge.Visible = mine.newRecord == true
 	local height = footerY + 84 + 18
@@ -1783,6 +1897,7 @@ local function showCard(u: Ui, awards: { { [string]: any } }, mine: { [string]: 
 	if holder and holder:IsA("Frame") then
 		holder.Size = UDim2.fromOffset(660, height)
 	end
+	fitResults(u, viewFit(u))
 	local cash = math.max(0, math.floor((num(mine.cash) or 0) + 0.5))
 	res.prize.Text = Format.cash(0)
 	setShown(res.root, true)
@@ -2030,6 +2145,7 @@ local function refreshChip(u: Ui, s: string, now: number, mine: boolean)
 		setText(chip.caption, "NEXT RACE")
 		chip.caption.TextColor3 = C.SubText
 		chip.button.Visible = true
+		chip.hit.Visible = true
 		setChipTextWidth(chip, CHIP_TEXT_W)
 		local driving = inRaceCar()
 		styleButton(chip.button, if driving then "ON TRACK" else "PRACTICE", Kit.accent, not driving)
@@ -2046,6 +2162,7 @@ local function refreshChip(u: Ui, s: string, now: number, mine: boolean)
 		setText(chip.caption, "LIVE  ·  " .. string.upper(if ev then ev.name else "Grand Prix"))
 		chip.caption.TextColor3 = C.Red
 		chip.button.Visible = false
+		chip.hit.Visible = false
 		setChipTextWidth(chip, CHIP_TEXT_W_WIDE) -- no button: use the whole chip
 		if isRacing(s) then
 			local st = standings
@@ -2188,13 +2305,30 @@ local function fitScales()
 		return
 	end
 	local vp = camera.ViewportSize
-	local s = math.clamp(math.min(vp.X / 1600, vp.Y / 920), 0.45, 1)
+	local s, area, touch = viewFit(u)
 	for _, sc in u.scales do
 		sc.Scale = s
 	end
+	-- touch floor for the top panels, as large as the centred lap panel and a top-right panel
+	-- `w` wide allow side by side (16 px edge, 8 px gap)
+	local function topFit(w: number): number
+		return math.max(s, math.min(TOUCH_SCALE, (area.X / 2 - 24) / (LAP_W / 2 + w)))
+	end
+	local panelScale = if touch then topFit(CHIP_W) else s
+	u.stackScale.Scale = panelScale
+	-- the chip and the podium toast share the top right with DriveInput's pedals while seated
+	local onFoot = not seated()
+	local chipScale = if touch and onFoot then panelScale else s
+	u.chip.scale.Scale = chipScale
+	u.toast.scale.Scale = if touch and onFoot then topFit(TOAST_W) else s
+	floorButton(u.banner.button, panelScale, touch, 84)
+	local chipButton = u.chip.button
+	floorButton(chipButton, chipScale, touch, 60)
+	local bh = chipButton.Size.Y.Offset
+	u.chip.hit.Size = UDim2.fromOffset(chipButton.Size.X.Offset, if touch then math.max(bh, math.ceil(TOUCH_TARGET / chipScale)) else bh)
+	fitResults(u, s, area, touch)
 	-- the tower: on touch screens higher up and small enough to end above the drive controls
 	local top, towerScale = TOWER_TOP, s
-	local touch = UserInputService.TouchEnabled
 	if touch then
 		top = TOWER_TOP_TOUCH
 		towerScale = math.clamp((vp.Y * TOUCH_CONTROLS_TOP - top - 8) / TOWER_H, 0.3, s)
@@ -2255,6 +2389,7 @@ local function build(): Ui
 	return {
 		gui = gui,
 		scales = scales,
+		stackScale = stackScale,
 		stripes = stripes,
 		lap = lap,
 		lights = lights,
@@ -2271,7 +2406,8 @@ function RaceHud.init()
 	if ui then
 		return
 	end
-	ui = build()
+	local built = build()
+	ui = built
 
 	local s = Instance.new("Sound")
 	s.Name = "RaceStartBeep"
@@ -2289,6 +2425,7 @@ function RaceHud.init()
 	end
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
 	bindCamera()
+	built.gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitScales) -- the safe area can settle late
 	player:GetAttributeChangedSignal("TeamId"):Connect(refreshTeamColours)
 	refreshTeamColours()
 
@@ -2330,6 +2467,7 @@ function RaceHud.init()
 	if DriveController then
 		DriveController.Changed:Connect(function()
 			pcall(tickClock)
+			fitScales() -- the toast's touch floor depends on being seated
 			refresh()
 		end)
 	end

@@ -6,6 +6,9 @@
 -- joined are placed on the grid in their fastest ground car (slowest cars start at the front), the
 -- five red lights go out and it is lights to flag. Cash is paid by finishing position, measured in
 -- seconds of each driver's own income so a race is worth the same effort at every stage.
+local LapTimes = require("./LapTimes")
+local Economy = require("./Economy")
+local Vehicles = require("./Vehicles")
 
 export type Event = {
 	key: string,
@@ -50,6 +53,8 @@ export type Award = {
 	pos: number,
 	cash: number, -- 0 for AI
 	finished: boolean,
+	dnf: boolean, -- retired (or disqualified)
+	classified: boolean, -- took the flag, or still running with half the laps done (paid by position)
 	time: number?,
 	best: number?,
 	fastestLap: boolean,
@@ -76,6 +81,24 @@ Races.MAX_DURATION = 9 * 60 -- hard cap from lights out
 Races.RESULTS_SECONDS = 14 -- results shown before cars are cleared
 Races.JUMP_START_PENALTY = 5
 Races.JUMP_START_DISTANCE = 2.5 -- studs moved before lights out = jump start
+-- Fastest believable GP lap as a fraction of the car's ideal lap (LapTimes.GP). A racing line beats
+-- the centreline profile a little, never by this much.
+Races.LAP_FLOOR = 0.8
+
+-- Server floor for one GP-circuit lap (race, practice and the lap board): anything faster is an
+-- exploit. The flying car drives the circuit as the GP-1 it is built on (flight is off there), so
+-- it takes the GP-1's floor; anything else without an ideal lap keeps the top-speed floor.
+function Races.minLap(vehicleId: string, vmax: number, length: number): number
+	local ideal = LapTimes.GP[vehicleId]
+	local v = Vehicles.ById[vehicleId]
+	if ideal == nil and v and v.flying then
+		ideal = LapTimes.GP.F1
+	end
+	if type(ideal) == "number" and ideal > 0 then
+		return ideal * Races.LAP_FLOOR
+	end
+	return Economy.minLapTime(length, math.max(vmax, 1))
+end
 
 Races.MAX_GRID = 12
 Races.AI_FILL_TO = 8 -- AI rivals fill the grid up to this many cars when players are few

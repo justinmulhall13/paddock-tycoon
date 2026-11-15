@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Economy = require(Shared.Config.Economy)
+local LapTimes = require(Shared.Config.LapTimes)
 local Progress = require(Shared.Config.Progress)
 local Vehicles = require(Shared.Config.Vehicles)
 local Shop = require(Shared.Config.Shop)
@@ -25,6 +26,7 @@ local WRAP_WINDOW = 18 -- frames either side of the line that count as "at the l
 local MIN_PROGRESS = 0.9 -- fraction of the lap that must be covered in order
 local CLEAN_MARGIN = 3 -- studs past the track edge before a lap stops being clean
 local LOST_MARGIN = 2.5 -- times the track width before tracking pauses
+local LAP_FLOOR = 0.75 -- fastest countable lap, as a fraction of the ideal (skill 1) lap
 
 type State = {
 	path: TrackPath.Path?,
@@ -127,7 +129,11 @@ local function completeLap(player: Player, st: State, path: TrackPath.Path, now:
 		return
 	end
 	local t = now - st.lapStart
-	if t < Economy.minLapTime(path.length, math.max(vmax, 1)) then
+	-- the generated ideal lap where the table has one; Foot and the flying car keep the vmax floor
+	local row = if st.mode ~= "Foot" then LapTimes.Plot[path.tier] else nil
+	local ideal = row and row[st.mode]
+	local minTime = if ideal then ideal * LAP_FLOOR else Economy.minLapTime(path.length, math.max(vmax, 1))
+	if t < minTime then
 		return -- impossible lap (teleport or exploit): ignore silently
 	end
 	st.streak = if st.clean then st.streak + 1 else 0

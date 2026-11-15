@@ -89,7 +89,20 @@ local gearboxChoice = "Auto"
 local lastReset = -math.huge
 local lastExit = -math.huge
 local lastAssist = -math.huge
-local assistRequests = 0 -- SetAssists calls in flight (their attribute echoes are stale)
+-- T / G / C choices: a local choice is pending until the server confirms it, so echoes of older
+-- calls never undo it, and only the latest choice is sent (the server throttles both remotes).
+local settingsPending = false -- assists / gearbox not yet accepted by SetAssists
+local settingsVersion = 0 -- bumped on every T / G choice
+local gearboxDirty = false -- a G press not saved yet (a T alone leaves the saved gearbox alone)
+local gearboxVersion = 0 -- bumped by each G press
+local SAVE_TRIES = 4 -- refusals in a row before a choice is given up
+local SAVE_RETRY = 0.35 -- seconds between SetAssists calls (the server allows one per 0.3 s)
+local pendingCamera: string? = nil -- a C choice whose Camera echo has not come back yet
+local cameraToken = 0
+local lastCameraSend = -math.huge
+local CAMERA_SETTLE = 0.3 -- quiet seconds after a C press before the choice is sent
+local CAMERA_SPACING = 0.5 -- seconds between sends (the server drops calls under 0.25 s apart)
+local CAMERA_CONFIRM = 2 -- seconds the guard waits for the echo (none comes for an unchanged view)
 local lastFlight = -math.huge
 local flippedFor = 0
 local inPitLimit = false
@@ -476,6 +489,58 @@ local function exitVehicle()
 	Net.event("ExitVehicle"):FireServer()
 end
 
+-- Saves the latest T / G choice. One saver runs at a time and keeps sending the newest values
+-- until the server accepts them, spaced past its throttle (a T right after a G is refused once).
+local function saveSettings()
+	settingsVersion += 1
+	if settingsPending then
+		return -- the running saver sends the newer choice next
+	end
+	settingsPending = true
+	task.spawn(function()
+		local refused = 0
+		while true do
+			local version, gbVersion = settingsVersion, gearboxVersion
+			-- Full drives an automatic and the server would save "Auto" over the choice, so the
+			-- gearbox waits for the next send at another level
+			local sendGearbox = gearboxDirty and assistLevel ~= "Full"
+			local ok, accepted = pcall(function()
+				return Net.func("SetAssists"):InvokeServer(assistLevel, if sendGearbox then gearboxChoice else nil)
+			end)
+			if ok and accepted == true then
+				if sendGearbox and gbVersion == gearboxVersion then
+					gearboxDirty = false
+				end
+				if version == settingsVersion then
+					break
+				end
+				refused = 0
+			else
+				refused += 1
+				if refused >= SAVE_TRIES then
+					break
+				end
+			end
+			task.wait(SAVE_RETRY)
+		end
+		settingsPending = false
+		if refused >= SAVE_TRIES then
+			-- the server kept refusing: fall back to the assists it has on record
+			local level = validLevel(player:GetAttribute("Assists")) or "Standard"
+			if level ~= assistLevel then
+				assistLevel = level
+				local cur = current
+				if cur then
+					cur.sim:setAssists(level)
+					cur.sim:setGearbox(effectiveGearbox())
+				end
+				syncSettings()
+				DriveInput.toast("Couldn't save the assists: back to " .. level)
+			end
+		end
+	end)
+end
+
 local function cycleAssists()
 	local now = os.clock()
 	if now - lastAssist < 0.5 then
@@ -492,26 +557,7 @@ local function cycleAssists()
 	end
 	syncSettings()
 	DriveInput.toast("Assists: " .. nextLevel)
-	assistRequests += 1
-	task.spawn(function()
-		local ok, accepted = pcall(function()
-			return Net.func("SetAssists"):InvokeServer(nextLevel)
-		end)
-		assistRequests -= 1
-		if ok and accepted == false and assistRequests == 0 then
-			-- the server refused: fall back to whatever it has on record
-			local level = validLevel(player:GetAttribute("Assists")) or "Standard"
-			if level ~= assistLevel then
-				assistLevel = level
-				local cur = current
-				if cur then
-					cur.sim:setAssists(level)
-					cur.sim:setGearbox(effectiveGearbox())
-				end
-				syncSettings()
-			end
-		end
-	end)
+	saveSettings()
 end
 
 local function toggleGearbox()
@@ -526,21 +572,9 @@ local function toggleGearbox()
 	end
 	-- mirror locally (the tablet reads it) and save it with the current assist level
 	player:SetAttribute("Gearbox", gearboxChoice)
-	-- the server throttles SetAssists (0.3 s), so a G right after a T is refused: retry a few times,
-	-- always sending the latest choice, or the gearbox is never saved
-	assistRequests += 1
-	task.spawn(function()
-		for _ = 1, 4 do
-			local ok, accepted = pcall(function()
-				return Net.func("SetAssists"):InvokeServer(assistLevel, gearboxChoice)
-			end)
-			if not ok or accepted ~= false then
-				break
-			end
-			task.wait(0.35)
-		end
-		assistRequests -= 1
-	end)
+	gearboxDirty = true
+	gearboxVersion += 1
+	saveSettings()
 	syncSettings()
 	DriveInput.toast(if gearboxChoice == "Manual" then "Gearbox: Manual" else "Gearbox: Automatic")
 end
@@ -558,11 +592,27 @@ local function toggleFlight()
 	Net.event("Flight"):FireServer(not s.flying)
 end
 
+-- SetCamera has no reply, so the Camera echo confirms it. Only the last of a quick run of presses
+-- is sent, and the guard lapses on its own if no echo comes.
 local function cycleCamera()
 	local m = DriveCamera.cycle()
 	syncSettings()
-	Net.event("SetCamera"):FireServer(m) -- saved with the profile
 	DriveInput.toast("Camera: " .. m)
+	pendingCamera = m
+	cameraToken += 1
+	local token = cameraToken
+	task.delay(math.max(CAMERA_SETTLE, lastCameraSend + CAMERA_SPACING - os.clock()), function()
+		if token ~= cameraToken then
+			return -- a newer press sends instead
+		end
+		lastCameraSend = os.clock()
+		Net.event("SetCamera"):FireServer(m) -- saved with the profile
+		task.delay(CAMERA_CONFIRM, function()
+			if token == cameraToken then
+				pendingCamera = nil
+			end
+		end)
+	end)
 end
 
 local handlers: DriveInput.Handlers = {
@@ -590,12 +640,15 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 		warn("[DriveController] vehicle has no wheel mounts", model:GetFullName())
 		return
 	end
-	-- assists / gearbox: the server's values until the player changes them this session
-	assistLevel = validLevel(player:GetAttribute("Assists")) or assistLevel
-	-- the Gearbox attribute is the source of truth (server on load, tablet / G press locally)
-	local gb = player:GetAttribute("Gearbox")
-	if gb == "Auto" or gb == "Manual" then
-		gearboxChoice = gb
+	-- assists / gearbox: the server's values until the player changes them this session (a choice
+	-- still being saved wins over them)
+	if not settingsPending then
+		assistLevel = validLevel(player:GetAttribute("Assists")) or assistLevel
+		-- the Gearbox attribute is the source of truth (server on load, tablet / G press locally)
+		local gb = player:GetAttribute("Gearbox")
+		if gb == "Auto" or gb == "Manual" then
+			gearboxChoice = gb
+		end
 	end
 	local opts = { assists = assistLevel, gearbox = effectiveGearbox(), flightCeiling = World.FLIGHT_CEILING }
 	local okSim, made = pcall(VehiclePhysics.new, spec, mounts, opts :: any)
@@ -668,8 +721,8 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 	table.insert(
 		s.conns,
 		player:GetAttributeChangedSignal("Assists"):Connect(function()
-			-- while a T press is still being confirmed, an older echo must not undo the newer choice
-			if assistRequests > 0 then
+			-- while a T / G press is still being confirmed, an older echo must not undo the newer choice
+			if settingsPending then
 				return
 			end
 			local level = validLevel(player:GetAttribute("Assists"))
@@ -685,6 +738,9 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 	table.insert(
 		s.conns,
 		player:GetAttributeChangedSignal("Gearbox"):Connect(function()
+			if settingsPending then
+				return
+			end
 			local g = player:GetAttribute("Gearbox")
 			if (g == "Auto" or g == "Manual") and g ~= gearboxChoice and current == s then
 				gearboxChoice = g
@@ -822,6 +878,13 @@ function DriveController.init()
 	end
 	local function applySavedCamera()
 		local cam = player:GetAttribute("Camera")
+		if pendingCamera then
+			-- an echo of an older C press must not undo the newer choice
+			if cam == pendingCamera then
+				pendingCamera = nil
+			end
+			return
+		end
 		if type(cam) == "string" then
 			DriveCamera.setMode(cam)
 			settingsTable.camera = DriveCamera.mode()

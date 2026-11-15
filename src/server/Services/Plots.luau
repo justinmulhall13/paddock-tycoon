@@ -17,7 +17,7 @@ export type Plot = {
 	origin: CFrame,
 	model: Model,
 	owner: Player?,
-	friendCache: { [number]: boolean },
+	friendCache: { [number]: boolean | "pending" },
 }
 
 Plots.list = {} :: { Plot }
@@ -30,6 +30,7 @@ Plots.Released = releasedEvent.Event -- (plot, player)
 
 local HALF_X = World.PLOT_SIZE_X / 2
 local HALF_Z = World.PLOT_SIZE_Z / 2
+local FRIEND_RETRY_SECONDS = 10 -- a failed friend lookup is asked again after this
 
 function Plots.of(player: Player): Plot?
 	return byPlayer[player]
@@ -82,18 +83,26 @@ local function isAllowed(plot: Plot, player: Player): boolean
 		return true
 	end
 	if mode == "Friends" then
-		local cached = plot.friendCache[player.UserId]
+		local id = player.UserId
+		local cache = plot.friendCache
+		local cached = cache[id]
 		if cached == nil then
-			plot.friendCache[player.UserId] = false -- avoid re-entrancy while the call yields
+			cache[id] = "pending" -- one lookup at a time
 			task.spawn(function()
 				local ok, res = pcall(function()
 					return player:IsFriendsWith(owner.UserId)
 				end)
-				plot.friendCache[player.UserId] = ok and res == true
+				if ok then
+					cache[id] = res == true
+				else
+					task.wait(FRIEND_RETRY_SECONDS) -- a web error is not an answer: ask again later
+					if cache[id] == "pending" then
+						cache[id] = nil
+					end
+				end
 			end)
-			return true -- give the benefit of the doubt while the lookup runs
 		end
-		return cached
+		return cached ~= false -- give the benefit of the doubt while the lookup runs
 	end
 	return false
 end

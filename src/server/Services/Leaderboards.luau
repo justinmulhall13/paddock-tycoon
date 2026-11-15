@@ -13,6 +13,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Vehicles = require(Shared.Config.Vehicles)
+local Races = require(Shared.Config.Races)
+local CircuitPath = require(Shared.Track.CircuitPath)
 local Format = require(Shared.Util.Format)
 local PlayerData = require(script.Parent.PlayerData)
 
@@ -116,6 +118,38 @@ end
 
 local function decodeLap(value: number): (number, string?)
 	return (value // 100) / 1000, ORDER_TO_ID[value % 100]
+end
+
+-- The race server's floor (Races.minLap): a faked lap, even one already saved or stored, stays off
+-- the boards. A vehicle this build doesn't know keeps the plain bound.
+local function plausibleLap(seconds: number, vehicleId: string?): boolean
+	local v = if vehicleId then Vehicles.ById[vehicleId] else nil
+	if not v then
+		return seconds >= MIN_LAP
+	end
+	return seconds >= Races.minLap(v.id, v.vmax, CircuitPath.get().length) - 0.001 -- stored laps are whole ms
+end
+
+local function plausibleValue(value: number): boolean
+	return plausibleLap(decodeLap(value))
+end
+
+-- Lowest stored GP lap value any vehicle could legitimately reach: the sorted read starts there, so
+-- old faked laps below every floor can't fill the page and push the real ones out.
+local lapFloorValue: number? = nil
+local function minLapValue(): number
+	local v = lapFloorValue
+	if v then
+		return v
+	end
+	local length = CircuitPath.get().length
+	local lowest = math.huge
+	for _, veh in Vehicles.List do
+		lowest = math.min(lowest, Races.minLap(veh.id, veh.vmax, length))
+	end
+	v = math.max(1, math.floor(lowest * 1000 - 1) * 100)
+	lapFloorValue = v
+	return v
 end
 
 local function displayName(userId: number): string
@@ -311,7 +345,7 @@ local function readTop(def: StatDef): { Entry }?
 		return nil
 	end
 	local ok, page = pcall(function()
-		return store:GetSortedAsync(def.ascending, PAGE_SIZE, 1):GetCurrentPage()
+		return store:GetSortedAsync(def.ascending, PAGE_SIZE, if def.key == "GPLap" then minLapValue() else 1):GetCurrentPage()
 	end)
 	if not ok then
 		warnOnce("read:" .. def.key, ("reading %s failed, using in-server data: %s"):format(def.store, tostring(page)))
@@ -322,7 +356,9 @@ local function readTop(def: StatDef): { Entry }?
 		local userId = tonumber(item.key)
 		local value = item.value
 		if userId and userId > 0 and type(value) == "number" and value > 0 and #list < ROWS then
-			table.insert(list, { userId = userId, value = value })
+			if def.key ~= "GPLap" or plausibleValue(value) then -- a faked lap in the store stays off
+				table.insert(list, { userId = userId, value = value })
+			end
 		end
 	end
 	return list
@@ -385,6 +421,9 @@ local function settle(def: StatDef, userId: number, stored: number)
 	if p ~= nil and not better(def, p, stored) then
 		pending[key][userId] = nil
 	end
+	if key == "GPLap" and not plausibleValue(stored) then
+		return -- a faked lap already in the store: never shown, never the record
+	end
 	local cur = live[key][userId]
 	if cur == nil or better(def, stored, cur) then
 		live[key][userId] = stored
@@ -443,7 +482,7 @@ local function onLoaded(player: Player, s: PlayerData.Session)
 	collect(player, s.data.rebirths, s.data.lifetimeCash)
 	local race = s.data.race
 	-- same bounds as submitLap: a damaged save must not reach the global board
-	if race.gpBest >= MIN_LAP and race.gpBest <= MAX_LAP and Vehicles.ById[race.gpBestVehicle] then
+	if race.gpBest >= MIN_LAP and race.gpBest <= MAX_LAP and Vehicles.ById[race.gpBestVehicle] and plausibleLap(race.gpBest, race.gpBestVehicle) then
 		local value = encodeLap(race.gpBest, race.gpBestVehicle)
 		setLive("GPLap", player.UserId, value)
 		updateRecord(player.UserId, value)
@@ -460,7 +499,7 @@ function Leaderboards.submitLap(player: Player, seconds: number, vehicleId: stri
 	if type(seconds) ~= "number" or seconds ~= seconds or seconds < MIN_LAP or seconds > MAX_LAP then
 		return
 	end
-	if type(vehicleId) ~= "string" or not Vehicles.ById[vehicleId] then
+	if type(vehicleId) ~= "string" or not Vehicles.ById[vehicleId] or not plausibleLap(seconds, vehicleId) then
 		return
 	end
 	names[player.UserId] = player.Name

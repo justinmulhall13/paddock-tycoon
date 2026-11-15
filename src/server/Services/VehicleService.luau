@@ -81,6 +81,7 @@ type Car = {
 	charConn: RBXScriptConnection?,
 	vacantSince: number?,
 	strikes: number,
+	strikePos: Vector3?, -- where the current run of speed strikes began
 	lastPos: Vector3?,
 	lastCheck: number,
 	destroyed: boolean,
@@ -924,6 +925,7 @@ local function seatDriver(car: Car, hum: Humanoid): boolean
 	car.seat:Sit(hum)
 	car.lastPos = nil
 	car.strikes = 0
+	car.strikePos = nil
 	car.chassis.Anchored = false
 	giveOwnership(car)
 	return true
@@ -981,6 +983,7 @@ local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode
 			charConn = nil,
 			vacantSince = nil,
 			strikes = 0,
+			strikePos = nil,
 			lastPos = nil,
 			lastCheck = os.clock(),
 			destroyed = false,
@@ -1053,9 +1056,18 @@ local function plotGrid(plot: Plots.Plot, tier: number, slot: number): CFrame
 	return CFrame.lookAt(pos, pos + f.forward)
 end
 
-local function circuitReset(pos: Vector3): CFrame
+-- `from`: where a speed run began. The reset goes back there when it is up to a quarter lap
+-- behind (never forward, and never so far that lap progress would read it as a wrap).
+local function circuitReset(pos: Vector3, from: Vector3?): CFrame
 	local path = CircuitPath.get()
+	local n = #path.frames
 	local idx = TrackPath.nearest(path, pos, nil)
+	if from then
+		local back = TrackPath.nearest(path, from, nil)
+		if (idx - back) % n <= n / 4 then
+			idx = back
+		end
+	end
 	local f = path.frames[idx]
 	local p = f.position + Vector3.new(0, 2, 0)
 	return CFrame.lookAt(p, p + f.forward)
@@ -1078,12 +1090,12 @@ local function clampedWorld(pos: Vector3): CFrame
 	return CFrame.lookAt(p, p + inward.Unit)
 end
 
--- Where a reset puts the car (nil = leave it). Practice/Race: the nearest circuit frame. Plot:
--- the plot grid; the flying car is free in the world, so it is only pulled back inside the
--- world box (or, for speed, stopped where it is).
-local function resetCFrame(car: Car, pos: Vector3, outOfBounds: boolean): CFrame?
+-- Where a reset puts the car (nil = leave it). Practice/Race: the nearest circuit frame (to
+-- `from` when given). Plot: the plot grid; the flying car is free in the world, so it is only
+-- pulled back inside the world box (or, for speed, stopped where it is).
+local function resetCFrame(car: Car, pos: Vector3, outOfBounds: boolean, from: Vector3?): CFrame?
 	if car.mode == "Practice" or car.mode == "Race" then
-		return circuitReset(pos)
+		return circuitReset(pos, from)
 	end
 	local plot = Plots.of(car.player)
 	local s = PlayerData.get(car.player)
@@ -1118,6 +1130,7 @@ local function resetCar(car: Car, cf: CFrame, reason: string)
 	chassis.AssemblyAngularVelocity = Vector3.zero
 	car.lastPos = cf.Position
 	car.strikes = 0
+	car.strikePos = nil
 	car.model:SetAttribute("ResetAt", workspace:GetServerTimeNow())
 	notify(car.player, reason, "Bad")
 	task.delay(OWNER_RETURN_DELAY, function()
@@ -1179,19 +1192,27 @@ local function guardCar(car: Car, now: number)
 		return
 	end
 	local dt = math.max(1e-3, now - car.lastCheck)
-	local moved = if car.lastPos then (pos - (car.lastPos :: Vector3)).Magnitude / dt else 0
+	local prev = car.lastPos
+	local moved = if prev then (pos - prev).Magnitude / dt else 0
 	car.lastPos = pos
 	car.lastCheck = now
 	if math.max(chassis.AssemblyLinearVelocity.Magnitude, moved) > speedLimit(car, flying) then
+		if car.strikes == 0 then
+			car.strikePos = prev or pos -- the last sample before the run
+		end
 		car.strikes += 1
 		if car.strikes >= SPEED_STRIKES then
-			local cf = resetCFrame(car, pos, false)
+			local cf = resetCFrame(car, pos, false, car.strikePos)
 			if cf then
 				resetCar(car, cf, "Speed limit exceeded")
 			end
 		end
-	else
-		car.strikes = 0
+	elseif car.strikes > 0 then
+		-- decay, not clear: fast bursts split by single slow samples still add up
+		car.strikes -= 1
+		if car.strikes == 0 then
+			car.strikePos = nil
+		end
 	end
 	if occ then
 		local okOwner, owner = pcall(function()
@@ -1321,8 +1342,17 @@ local function exitRemote(player: Player)
 		return
 	end
 	local char = player.Character
-	local side = car.chassis.CFrame * CFrame.new(-(car.chassis.Size.X / 2 + 3), 2.5, 0)
-	local look = car.chassis.CFrame.LookVector
+	-- beside the car in world space (left of its heading, above its centre, upright), so a
+	-- flipped or rolled car never puts the driver into the ground
+	local cf = car.chassis.CFrame
+	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+	if look.Magnitude < 0.1 then
+		-- nose straight up or down: the roof points back or forward
+		local up = if cf.LookVector.Y > 0 then -cf.UpVector else cf.UpVector
+		look = Vector3.new(up.X, 0, up.Z)
+	end
+	look = if look.Magnitude > 1e-3 then look.Unit else Vector3.new(0, 0, -1)
+	local side = cf.Position - look:Cross(Vector3.yAxis) * (car.chassis.Size.X / 2 + 3) + Vector3.new(0, 2.5, 0)
 	if car.mode == "Race" then
 		unseat(car.seat) -- the car waits REENTER_SECONDS for its driver
 	else
@@ -1331,7 +1361,7 @@ local function exitRemote(player: Player)
 	if char and char.Parent then
 		task.defer(function()
 			if char.Parent then
-				char:PivotTo(CFrame.lookAt(side.Position, side.Position + look))
+				char:PivotTo(CFrame.lookAt(side, side + look))
 			end
 		end)
 	end

@@ -1290,10 +1290,11 @@ local function gantry(parent: Model)
 	local x = g.x
 	local steel = { Color = STEEL, Material = Enum.Material.Metal, Name = "GantryLeg" }
 	local legTop = g.beamY + 0.8 -- ends inside the beam
-	for _, z in { g.southZ, g.northZ } do
-		P(parent, Vector3.new(2.2, legTop, 2.2), CFrame.new(x, legTop / 2, z), steel)
-		P(parent, Vector3.new(3.2, 1.0, 3.2), CFrame.new(x, 0.3, z), { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "GantryFoot" })
-	end
+	P(parent, Vector3.new(2.2, legTop, 2.2), CFrame.new(x, legTop / 2, g.southZ), steel)
+	P(parent, Vector3.new(3.2, 1.0, 3.2), CFrame.new(x, 0.3, g.southZ), { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "GantryFoot" })
+	-- the north leg stands in the 1.8-deep pit wall: 1.6 deep, so it never sticks out past either
+	-- face for a car to snag on (and no face of it lies in the wall's); the wall is its foot
+	P(parent, Vector3.new(2.2, legTop, 1.6), CFrame.new(x, legTop / 2, g.northZ), steel)
 	local z0, z1 = g.southZ - 1.6, g.northZ + 1.6
 	local beam = P(parent, Vector3.new(2.6, 3.2, z1 - z0), CFrame.new(x, g.beamY, (z0 + z1) / 2), { Color = INK, Material = SMOOTH, Name = "GantryBeam" })
 	-- short labels (one long GUI does not render well); both faces

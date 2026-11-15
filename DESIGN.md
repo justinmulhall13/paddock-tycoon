@@ -66,19 +66,30 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   runs from 9% slower to 2% faster than the median entrant, inside 0.62-0.985 of the ideal
   profile. A driver who matches their best lap fights for the win; a newcomer is not lapped.
 - **Start.** Cars are held on the grid (engines can rev), then five red lights come on one per
-  second, hold for a random moment and go out. A jump start costs +5 s.
+  second, hold for a random moment and go out. A jump start costs +5 s, and distance is tracked
+  from the server's grid box, so a car that rolls or teleports off the grid early gains nothing
+  (its first lap is void).
 - **Race.** Progress is tracked in order along the circuit; a cut voids that lap for timing but
   does not change position. The pit lane has an 80 km/h limiter between the PIT LIMIT and END
   LIMIT lines (the drive controller cuts the throttle and brakes above it). Car-to-car contact
   is off on purpose: each car is simulated by its own driver's client, so contact between two
   client-owned cars resolves late and would let one player wreck another's race. A timing tower shows positions and gaps. When the winner finishes,
   everyone else finishes on their next line crossing (50 s grace).
+- **Lap floor.** No lap counts faster than 0.8 of the car's ideal lap (`LapTimes.GP`; the flying
+  car takes the GP-1's, since it drives the circuit as one). The best racing line is about 0.86 of
+  the ideal, so only a client moving its car gets under it. In practice the lap is dropped. In a
+  race the car is disqualified: no prize, no fastest lap (it passes to the next best), no record
+  bonus. The lap boards apply the same floor when they submit, load and read, so a faked lap
+  never shows. Plot laps use 0.75 of `LapTimes.Plot`.
+- **Classified** = took the flag, or still running with half the laps done when the race is
+  called. The results card shows P<n> for both (CLASSIFIED in the time column) and DNF for the rest.
 - **Prizes** are seconds of each driver's own income, with cash floors, so a race is worth the
   same effort at every stage: P1 2,400 s (40 min), P2 1,600, P3 1,200, P4 900, P5 720, P6 600,
   others 450, a started DNF 120. Fastest lap +360 s, a new all-time lap record +900 s. The Pit Wall pass adds
   50%; a Race Day product triples one race.
 - **Practice** runs between races: hot laps from the pit exit, timed and recorded on the boards,
-  but no cash.
+  but no cash. A practice press in the last moments of registration is checked again after its
+  car spawns, so no practice car survives into the grid.
 
 ## Driving physics
 - **Units.** The HUD shows km/h = studs/s × 1.6. Dynamics use 0.448 m per stud, so speeds on the
@@ -103,8 +114,15 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
 - **Upshift backfires** on GP cars: a flash, flame particles and a short exhaust crack (the
   built-in explosion sample sped up ~2x and faded out after 0.14 s).
 - **Server guard** at 4 Hz: plot cars stay on their plot, circuit cars stay on the circuit, and
-  repeated over-speed resets the car. A reset holds the car anchored while the server owns it,
-  then hands it back to the driver.
+  repeated over-speed resets the car. Speed strikes decay one per clean sample (bursts split by
+  a slow sample still add up), and a circuit speed reset puts the car back where the run began
+  (never forward, at most a quarter lap). A reset holds the car anchored while the server owns
+  it, then hands it back to the driver. Getting out puts the driver upright beside the car in
+  world space, so a car on its side or roof never drops them into the ground.
+- **Plot barriers.** Each barrier's invisible collider starts at its visible track face (armco
+  0.23, hay 1.1, foam 1.3, tyres 2.15 studs in from the barrier line), so cars stop at the
+  barrier and never sink into it. Where armco runs into a deeper corner barrier, a 4-stud wedge
+  over the last of the rails turns a sliding car in instead of letting it snag on the corner.
 - **Streaming.** The place uses StreamingEnabled. A car is `PersistentPerPlayer` for its driver,
   and a spawn far from the character (the race grid, the pit exit) streams the area in first, so
   the driver never lands on track that hasn't loaded. A spawn that pulls the driver out of
@@ -117,7 +135,13 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   throttle/brake bars and TC/ABS/assist and Auto/Manual indicators. Bikes show cadence (0–140).
 - **Race HUD:** registration banner with countdown and JOIN/LEAVE, a next-race chip with a
   PRACTICE button, start lights, timing tower, lap panel (lap, current, last delta, best, purple
-  flash on a race-fastest lap), results card and a practice lap popup.
+  flash on a race-fastest lap), results card and a practice lap popup. On touch screens the
+  top panels stay at 0.75 scale where they fit, buttons keep a 44 px target (PRACTICE gets an
+  invisible taller hit strip) and text 12 px. While seated, the chip, podium toast and results
+  card keep the normal scale so they stay clear of the touch pedals and toolbar.
+- **Settings keys.** T (assists), G (gearbox) and C (camera) apply at once. A pending choice
+  ignores older server echoes until the server confirms it, and only the latest choice is sent.
+  Full assists never overwrite the saved gearbox choice.
 
 ## Leaderboards
 - **Infield plaza:** MOST SEASONS (rebirths), TOP EARNERS (lifetime cash), FASTEST LAP (GP circuit).
@@ -171,14 +195,15 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   promenades to the infield over the track.
 - Each plot: perimeter fence, team HQ at the promenade edge, pit lane, track, trackside props.
   The **owner door** (laser curtain in team colour) is the only way in. Owner can set it
-  Locked / Friends / Open.
+  Locked / Friends / Open. On Friends, a visitor is let in while the friend check is still
+  running, and a failed check is retried after 10 s instead of being cached as "not a friend".
 - Lighting: Future-style realistic lighting, Atmosphere, Bloom, ColorCorrection, SunRays, Clouds.
   Day–night cycle (18 min) runs client-side from server time so every client agrees.
 
 ## Systems
 | System | Server | Client |
 |---|---|---|
-| Data | Session-locked DataStore (`SaveStore`), autosave 90 s, idempotent receipts, versioned migrations | `Sync`/`Patch` replicated state |
+| Data | Session-locked DataStore (`SaveStore`), autosave 90 s, idempotent receipts, versioned migrations. Another server's fresh lock is waited on (up to 30 s) before it is taken; a rejoin waits for this server's own release; BindToClose waits for every release in flight. Every saved snapshot stamps lastOnline and play time | `Sync`/`Patch` replicated state |
 | Plots | Assignment, ownership, door rules, teleport home | Door effects |
 | Builders | Builds track/facility/props and the world deterministically from owned items | Build-in animations |
 | Laps | In-order progress along the track spline (10 Hz), anti-cut, minimum lap time | Lap panel, sector colours |
@@ -193,7 +218,10 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 - Passes: Aero-Formula 999, 2x Cash 299, VIP 399, Apex Hypercar 499, Auto-Collect 199,
   Pit Wall 149 (+50% Grand Prix cash), Gold Livery 149, Neon Trails 99, Turbo Shoes 49.
 - Products: income packs (10 min 29, 1 h 149, 6 h 599), 2x boosts (15 min 49, 1 h 129),
-  Race Day Bonus 99 (triple one race's prize), Season Fee 299, Streak Save 49.
+  Race Day Bonus 99 (triple one race's prize), Season Fee 299, Streak Save 49. A Streak Save
+  bought ahead of time lasts until a missed day uses it; the shop shows STREAK SAVED while one
+  is held. Shop and Rewards scroll on short phone screens instead of refusing to open, and
+  gamepad B closes them before it can start the hold-to-exit.
 - Robux vehicles earn the same per lap as the owner's best earned car: fun, not pay-to-win.
 - Prices are read live with `GetProductInfoAsync`; the config price is only a fallback label.
   Ids in `Config/Shop.luau` stay 0 until the place is published; a 0 id is never sent to

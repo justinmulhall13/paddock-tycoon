@@ -12,22 +12,28 @@ local SaveStore = {}
 local STORE_NAME = "PaddockTycoon_v1"
 local AUTOSAVE_SECONDS = 90
 local LOCK_EXPIRE_SECONDS = 60 * 30 -- a dead server's lock is ignored after this
+local LOCK_WAIT_SECONDS = 30 -- a fresh lock from another server is taken after this (its last write gets time to land)
+local LOCK_RETRY_SECONDS = 3
+local RELEASE_WAIT_SECONDS = 60 -- a rejoin waits this long for this server's last write of the old session
 local MAX_RETRIES = 5
 
 export type Profile = {
 	userId: number,
+	player: Player, -- the session's owner; a rejoin is a new Player and gets a fresh profile
 	data: { [string]: any },
 	loadedAt: number,
 	lastSave: number,
 	released: boolean,
 	saving: boolean,
 	usingFallback: boolean, -- true when DataStores are unavailable (unpublished place); nothing is saved
+	stamp: ((snapshot: { [string]: any }) -> ())?, -- set by PlayerData: adds live session fields to each write
 }
 
 local jobId = if game.JobId ~= "" then game.JobId else ("studio-" .. HttpService:GenerateGUID(false))
 local profiles: { [number]: Profile } = {}
 local template: { [string]: any } = {}
 local migrate: ((data: { [string]: any }) -> ())? = nil
+local closing = false -- set by BindToClose: a load that finishes after this frees its lock at once
 
 local store: DataStore? = nil
 if game.GameId == 0 then
@@ -91,38 +97,74 @@ end
 -- Loads (and locks) a profile. Returns nil if the player left during loading or the lock could not be taken.
 function SaveStore.load(player: Player): Profile?
 	local userId = player.UserId
-	if profiles[userId] then
-		return profiles[userId]
+	-- A quick rejoin into this server waits for the old session's final write, then reads what it
+	-- wrote (handing back the released profile would mean nothing from the new session saves).
+	local t0 = os.clock()
+	while true do
+		local existing = profiles[userId]
+		if not existing then
+			break
+		elseif not existing.released then
+			if existing.player == player then
+				return existing
+			elseif existing.player.Parent == nil then
+				task.spawn(SaveStore.release, userId) -- its owner left without a release
+			end
+		end
+		if not player.Parent then
+			return nil
+		elseif os.clock() - t0 > RELEASE_WAIT_SECONDS then
+			player:Kick("Could not load your save data. Please rejoin in a moment.")
+			return nil
+		end
+		task.wait(0.1)
 	end
 
 	local profile: Profile = {
 		userId = userId,
+		player = player,
 		data = deepCopy(template),
 		loadedAt = os.time(),
 		lastSave = os.time(),
 		released = false,
 		saving = false,
 		usingFallback = store == nil,
+		stamp = nil,
 	}
 
 	if store then
 		local stolenFrom: string? = nil
-		local ok, loaded = retry("load " .. userId, function()
-			local result
-			(store :: DataStore):UpdateAsync(key(userId), function(old)
-				old = old or { data = deepCopy(template), lock = nil }
-				local lock = old.lock
-				if lock and lock.job ~= jobId and os.time() - (lock.time or 0) < LOCK_EXPIRE_SECONDS then
-					-- Another server still holds it. Steal after it has had time to save
-					-- (rejoin race). We record the steal for logging.
-					stolenFrom = lock.job
-				end
-				old.lock = { job = jobId, time = os.time() }
-				result = old
-				return old
+		local blocked = false
+		-- Another server's fresh lock usually means its last write is still landing: ask again for
+		-- a while before taking it. Studio takes it at once.
+		local deadline = os.clock() + (if RunService:IsStudio() then 0 else LOCK_WAIT_SECONDS)
+		local ok: boolean, loaded: any = false, nil
+		repeat
+			local force = os.clock() >= deadline
+			ok, loaded = retry("load " .. userId, function()
+				local result
+				(store :: DataStore):UpdateAsync(key(userId), function(old)
+					old = old or { data = deepCopy(template), lock = nil }
+					local lock = old.lock
+					blocked, stolenFrom, result = false, nil, nil
+					if lock and lock.job ~= jobId and os.time() - (lock.time or 0) < LOCK_EXPIRE_SECONDS then
+						if not force then
+							blocked = true
+							return nil -- leave it alone and ask again shortly
+						end
+						stolenFrom = lock.job -- waited long enough: take it (logged below)
+					end
+					old.lock = { job = jobId, time = os.time() }
+					result = old
+					return old
+				end)
+				return result
 			end)
-			return result
-		end)
+			local waiting = ok and blocked and player.Parent ~= nil and not closing
+			if waiting then
+				task.wait(LOCK_RETRY_SECONDS)
+			end
+		until not waiting
 		if (not ok or not loaded) and RunService:IsStudio() then
 			warn("[SaveStore] load failed in Studio, continuing without saves")
 			loaded = { data = deepCopy(template) }
@@ -146,10 +188,13 @@ function SaveStore.load(player: Player): Profile?
 		migrate(profile.data)
 	end
 
-	if not player.Parent then
-		-- left while loading: release immediately
-		profiles[userId] = profile
-		SaveStore.release(userId)
+	if not player.Parent or closing then
+		-- left while loading (or the server is closing): free the lock again, unless another
+		-- session for this user holds the entry by now
+		if profiles[userId] == nil then
+			profiles[userId] = profile
+			SaveStore.release(userId)
+		end
 		return nil
 	end
 
@@ -178,6 +223,13 @@ local function write(profile: Profile, releaseLock: boolean): boolean
 	end
 	profile.saving = true
 	local snapshot = deepCopy(profile.data)
+	local stamp = profile.stamp
+	if stamp then
+		local stamped, err = pcall(stamp, snapshot)
+		if not stamped then
+			warn(("[SaveStore] stamp failed for %d: %s"):format(profile.userId, tostring(err)))
+		end
+	end
 	local lockLost = false
 	local ok = retry("save " .. profile.userId, function()
 		(store :: DataStore):UpdateAsync(key(profile.userId), function(old)
@@ -215,14 +267,18 @@ function SaveStore.save(userId: number): boolean
 	return write(profile, false)
 end
 
-function SaveStore.release(userId: number)
+-- Final write; frees the session lock. With `owner`, only that player's profile is released.
+-- The entry stays until the write returns, so a rejoin (load) and BindToClose wait for it.
+function SaveStore.release(userId: number, owner: Player?)
 	local profile = profiles[userId]
-	if not profile or profile.released then
+	if not profile or profile.released or (owner ~= nil and profile.player ~= owner) then
 		return
 	end
 	profile.released = true
 	write(profile, true)
-	profiles[userId] = nil
+	if profiles[userId] == profile then
+		profiles[userId] = nil
+	end
 end
 
 -- Autosave loop
@@ -238,22 +294,23 @@ task.spawn(function()
 	end
 end)
 
--- PlayerData calls SaveStore.release on PlayerRemoving after it has written its final fields.
+-- PlayerData releases on PlayerRemoving; its profile.stamp adds the final fields to every write.
 
 game:BindToClose(function()
+	closing = true
 	if RunService:IsStudio() and store == nil then
 		return
 	end
-	local pending = 0
+	local ids = {}
 	for userId in profiles do
-		pending += 1
-		task.spawn(function()
-			SaveStore.release(userId)
-			pending -= 1
-		end)
+		table.insert(ids, userId)
 	end
+	for _, userId in ids do
+		task.spawn(SaveStore.release, userId)
+	end
+	-- Entries stay until their write returns, so this also waits for releases PlayerRemoving started.
 	local t0 = os.clock()
-	while pending > 0 and os.clock() - t0 < 25 do
+	while next(profiles) ~= nil and os.clock() - t0 < 25 do
 		task.wait(0.1)
 	end
 end)
