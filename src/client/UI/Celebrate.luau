@@ -1,0 +1,1195 @@
+--!strict
+-- Short full-screen moments for Net.event("Celebrate") (kind, id):
+--   Purchase (Catalog / Shop id), Trophy (Rewards id), Season (season number), Record (track id),
+--   Daily (streak day), Vault (cash amount), RaceWin, Podium (race moments read RaceResult).
+--
+-- Each moment is a broadcast-style banner sweep (a band opens across the upper third, an
+-- accent sweep runs through it, eyebrow + title + subtitle slide in), confetti from a pool of
+-- Frames, Sfx, and a light camera shake for Season and RaceWin. Every moment lasts at most 3 s,
+-- they play one at a time from a short queue (rapid purchases / vault collects / trophies merge
+-- into one moment), and nothing here ever takes input.
+--
+-- While driving or while a race is on, the band narrows to a column clear of the timing tower
+-- on the left and (touch screens) the drive pedals on the right, confetti stays in that column
+-- and fades out before the drive HUD (bottom right), and there is no screen flash. A race
+-- entrant gets no new moment during the grid, the lights and the first seconds after lights out.
+--
+--   Celebrate.init()
+--   Celebrate.play(kind, id?)   local trigger (same path as the remote)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Catalog = require(Shared.Config.Catalog)
+local Rewards = require(Shared.Config.Rewards)
+local Shop = require(Shared.Config.Shop)
+local Races = require(Shared.Config.Races)
+local Teams = require(Shared.Config.Teams)
+local Tracks = require(Shared.Config.Tracks)
+local Vehicles = require(Shared.Config.Vehicles)
+local Circuit = require(Shared.Config.Circuit)
+local Format = require(Shared.Util.Format)
+local Net = require(Shared.Net.Net)
+local Kit = require(script.Parent.Kit)
+local Sfx = require(script.Parent.Sfx)
+local State = require(script.Parent.Parent.State)
+
+local Celebrate = {}
+
+local player = Players.LocalPlayer
+local C = Kit.Colors
+local rng = Random.new()
+
+------------------------------------------------------------------------------------------------
+-- Tuning
+
+local POOL = 140 -- confetti pieces, built once
+local MAX_QUEUE = 6
+local STALE = 14 -- seconds before a queued low-priority moment is skipped
+local BETWEEN = 0.18
+local RESULT_WAIT = 0.6 -- how long a race moment waits for RaceResult to arrive
+local MAX_DURATION = 3
+local MAX_HOLD = 12 * 60 -- an entrant's moments wait out the whole race (MAX_DURATION + grace)
+
+local BAND_H = 132 -- design px
+local BAND_Y = 0.3 -- band centre, fraction of screen height
+local EXIT_TIME = 0.42
+
+local GRAVITY = 980 -- px/s^2 at scale 1
+local DRAG = 1.8
+local TERMINAL = 230
+local FLUTTER = 70
+local FADE_TIME = 0.45
+local CLIP_FADE = 28 -- px over which a piece fades once it leaves the band's column (narrow mode)
+
+local SHAKE_BIND = "CelebrateShake"
+local SHAKE_TIME = 0.75
+
+local RACING: { [string]: boolean } = { Grid = true, Lights = true, Racing = true, Finishing = true }
+
+local PRIORITY: { [string]: number } = {
+	Season = 3,
+	RaceWin = 3,
+	Trophy = 2,
+	Podium = 2,
+	Record = 2,
+	Daily = 1,
+	Vault = 1,
+	Purchase = 1,
+}
+
+local BRONZE = Color3.fromRGB(214, 140, 72)
+local SILVER = Color3.fromRGB(206, 212, 222)
+local GOLD_LIGHT = Color3.fromRGB(255, 232, 150)
+local GOLD_DEEP = Color3.fromRGB(255, 166, 36)
+local WHITE = Color3.new(1, 1, 1)
+local PURPLE_DEEP = Color3.fromRGB(116, 72, 255)
+
+local TIER_COLOR: { [string]: Color3 } = { Bronze = BRONZE, Silver = SILVER, Gold = C.Gold }
+local ORDINAL = { "First", "Second", "Third" }
+
+local BAND_OPEN = TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local RULE_OPEN = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, 0, false, 0.05)
+local SWEEP = TweenInfo.new(0.62, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, 0, false, 0.06)
+local EYEBROW_IN = TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, 0, false, 0.12)
+local TITLE_IN = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, 0, false, 0.16)
+local SUB_IN = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, 0.3)
+local TEXT_OUT = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+local BAND_CLOSE = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 0.1)
+local FLASH_OUT = TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+------------------------------------------------------------------------------------------------
+-- Types
+
+type Moment = {
+	kind: string,
+	id: string,
+	count: number,
+	amount: number,
+	priority: number,
+	queuedAt: number,
+}
+
+type Cue = { name: string, volume: number, pitch: number, fade: boolean }
+
+type Look = {
+	eyebrow: string,
+	title: string,
+	subtitle: string,
+	color: Color3,
+	palette: { Color3 },
+	confetti: number,
+	duration: number,
+	shake: number,
+	flash: boolean,
+	encore: boolean, -- a second confetti burst
+	sounds: { Cue },
+	countTo: number?, -- Vault: count the title up to this amount
+}
+
+type Ui = {
+	gui: ScreenGui,
+	root: Frame,
+	flash: Frame,
+	layer: Frame,
+	band: Frame,
+	sweep: Frame,
+	sweepGradient: UIGradient,
+	ruleTop: Frame,
+	ruleBottom: Frame,
+	content: Frame,
+	contentScale: UIScale,
+	eyebrow: TextLabel,
+	title: TextLabel,
+	subtitle: TextLabel,
+}
+
+local ui: Ui? = nil
+local queue: { Moment } = {}
+local running = false
+local started = false
+local lastResult: { pos: number, event: string?, at: number }? = nil
+
+------------------------------------------------------------------------------------------------
+-- Build
+
+local function noInput(obj: GuiObject)
+	obj.Active = false
+	pcall(function()
+		(obj :: any).Interactable = false
+	end)
+end
+
+local function build(): Ui
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "Celebrate"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.None
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.DisplayOrder = 14
+
+	local root = Instance.new("Frame")
+	root.Name = "Root"
+	root.BackgroundTransparency = 1
+	root.Size = UDim2.fromScale(1, 1)
+	root.Parent = gui
+	noInput(root)
+
+	local flash = Instance.new("Frame")
+	flash.Name = "Flash"
+	flash.BackgroundColor3 = WHITE
+	flash.BackgroundTransparency = 1
+	flash.BorderSizePixel = 0
+	flash.Size = UDim2.fromScale(1, 1)
+	flash.ZIndex = 1
+	flash.Parent = root
+
+	local layer = Instance.new("Frame")
+	layer.Name = "Confetti"
+	layer.BackgroundTransparency = 1
+	layer.Size = UDim2.fromScale(1, 1)
+	layer.ZIndex = 2
+	layer.Parent = root
+
+	local band = Instance.new("Frame")
+	band.Name = "Band"
+	band.AnchorPoint = Vector2.new(0.5, 0.5)
+	band.Position = UDim2.fromScale(0.5, BAND_Y)
+	band.Size = UDim2.fromOffset(0, 0)
+	band.BackgroundColor3 = WHITE -- the gradient below carries the colour
+	band.BackgroundTransparency = 0.06
+	band.BorderSizePixel = 0
+	band.ClipsDescendants = true
+	band.Visible = false
+	band.ZIndex = 5
+	band.Parent = root
+	Kit.gradient(band, Color3.fromRGB(40, 42, 56), C.Carbon, 90)
+
+	local sweep = Instance.new("Frame")
+	sweep.Name = "Sweep"
+	sweep.BackgroundColor3 = C.Gold
+	sweep.BorderSizePixel = 0
+	sweep.Size = UDim2.new(0, 260, 1, 0)
+	sweep.ZIndex = 6
+	sweep.Parent = band
+	local sweepGradient = Instance.new("UIGradient")
+	sweepGradient.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.55, 0.55),
+		NumberSequenceKeypoint.new(0.8, 0.25),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	sweepGradient.Parent = sweep
+
+	local function rule(name: string, anchorY: number): Frame
+		local f = Instance.new("Frame")
+		f.Name = name
+		f.AnchorPoint = Vector2.new(0.5, anchorY)
+		f.Position = UDim2.fromScale(0.5, anchorY)
+		f.Size = UDim2.fromOffset(0, 3)
+		f.BackgroundColor3 = C.Gold
+		f.BorderSizePixel = 0
+		f.ZIndex = 8
+		f.Parent = band
+		return f
+	end
+	local ruleTop = rule("RuleTop", 0)
+	local ruleBottom = rule("RuleBottom", 1)
+
+	local content = Instance.new("Frame")
+	content.Name = "Content"
+	content.BackgroundTransparency = 1
+	content.AnchorPoint = Vector2.new(0.5, 0.5)
+	content.Position = UDim2.fromScale(0.5, 0.5)
+	content.Size = UDim2.fromOffset(1200, BAND_H)
+	content.ZIndex = 7
+	content.Parent = band
+	local contentScale = Instance.new("UIScale")
+	contentScale.Parent = content
+
+	local eyebrow = Kit.text({
+		Name = "Eyebrow",
+		Font = Kit.Fonts.Bold,
+		TextSize = 19,
+		Color = C.Gold,
+		XAlign = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(0, 13),
+		Size = UDim2.new(1, 0, 0, 22),
+		ZIndex = 8,
+		Parent = content,
+	})
+	local title = Kit.text({
+		Name = "Title",
+		Font = Kit.Fonts.Black,
+		TextSize = 58,
+		Scaled = true,
+		XAlign = Enum.TextXAlignment.Center,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 34),
+		Size = UDim2.new(1, -80, 0, 60),
+		ZIndex = 8,
+		Parent = content,
+	})
+	local titleLimit = Instance.new("UITextSizeConstraint")
+	titleLimit.MaxTextSize = 58
+	titleLimit.MinTextSize = 22
+	titleLimit.Parent = title
+	local titleStroke = Instance.new("UIStroke")
+	titleStroke.Thickness = 2
+	titleStroke.Transparency = 0.55
+	titleStroke.Color = C.Carbon
+	titleStroke.Parent = title
+	local subtitle = Kit.text({
+		Name = "Subtitle",
+		Font = Kit.Fonts.SemiBold,
+		TextSize = 19,
+		Color = C.SubText,
+		Scaled = true,
+		XAlign = Enum.TextXAlignment.Center,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 96),
+		Size = UDim2.new(1, -80, 0, 22),
+		ZIndex = 8,
+		Parent = content,
+	})
+	local subLimit = Instance.new("UITextSizeConstraint")
+	subLimit.MaxTextSize = 19
+	subLimit.MinTextSize = 11
+	subLimit.Parent = subtitle
+
+	for _, d in root:GetDescendants() do
+		if d:IsA("GuiObject") then
+			d.Active = false
+		end
+	end
+
+	gui.Parent = player:WaitForChild("PlayerGui")
+	return {
+		gui = gui,
+		root = root,
+		flash = flash,
+		layer = layer,
+		band = band,
+		sweep = sweep,
+		sweepGradient = sweepGradient,
+		ruleTop = ruleTop,
+		ruleBottom = ruleBottom,
+		content = content,
+		contentScale = contentScale,
+		eyebrow = eyebrow,
+		title = title,
+		subtitle = subtitle,
+	}
+end
+
+------------------------------------------------------------------------------------------------
+-- Confetti (pooled Frames, simulated in parallel arrays: no per-frame allocation)
+
+local pieces: { Frame } = table.create(POOL)
+local alive: { boolean } = table.create(POOL, false)
+local px: { number } = table.create(POOL, 0)
+local py: { number } = table.create(POOL, 0)
+local vx: { number } = table.create(POOL, 0)
+local vy: { number } = table.create(POOL, 0)
+local rot: { number } = table.create(POOL, 0)
+local spin: { number } = table.create(POOL, 0)
+local age: { number } = table.create(POOL, 0)
+local life: { number } = table.create(POOL, 1)
+local pw: { number } = table.create(POOL, 8)
+local ph: { number } = table.create(POOL, 12)
+local phase: { number } = table.create(POOL, 0)
+local flip: { number } = table.create(POOL, 1)
+local activeCount = 0
+local confettiConn: RBXScriptConnection? = nil
+local gravity = GRAVITY
+local fadeStartY = math.huge
+local fadeEndY = math.huge
+local clipL = -math.huge -- narrow mode: pieces fade outside [clipL, clipR] (the band's column)
+local clipR = math.huge
+local floorY = 2000
+
+local function buildPieces(layer: Frame)
+	for i = 1, POOL do
+		local f = Instance.new("Frame")
+		f.Name = "Piece"
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.BorderSizePixel = 0
+		f.Size = UDim2.fromOffset(8, 12)
+		f.Visible = false
+		f.Active = false
+		f.ZIndex = 2
+		if i % 5 == 0 then
+			Kit.corner(f, 6) -- a few round flakes among the strips
+		end
+		f.Parent = layer
+		pieces[i] = f
+	end
+end
+
+local function kill(i: number)
+	alive[i] = false
+	pieces[i].Visible = false
+	activeCount -= 1
+end
+
+local function stepConfetti(dt: number)
+	local d = math.min(dt, 1 / 20)
+	local dragK = math.max(0, 1 - DRAG * d)
+	for i = 1, POOL do
+		if alive[i] then
+			local a = age[i] + d
+			age[i] = a
+			if a >= life[i] then
+				kill(i)
+			else
+				local v = vy[i] + gravity * d
+				if v > TERMINAL then
+					v = TERMINAL + (v - TERMINAL) * 0.85
+				end
+				vy[i] = v
+				local u = vx[i] * dragK
+				vx[i] = u
+				local ph0 = phase[i] + flip[i] * d
+				phase[i] = ph0
+				local x = px[i] + (u + math.sin(ph0) * FLUTTER) * d
+				local y = py[i] + v * d
+				px[i] = x
+				py[i] = y
+				local r = rot[i] + spin[i] * d
+				rot[i] = r
+				if y > floorY then
+					kill(i)
+				else
+					local f = pieces[i]
+					f.Position = UDim2.fromOffset(x, y)
+					f.Rotation = r
+					f.Size = UDim2.fromOffset(pw[i] * (0.2 + 0.8 * math.abs(math.cos(ph0))), ph[i])
+					local left = life[i] - a
+					local t = if left < FADE_TIME then 1 - left / FADE_TIME else 0
+					if y > fadeStartY then
+						t = math.max(t, math.clamp((y - fadeStartY) / (fadeEndY - fadeStartY), 0, 1))
+					end
+					if x < clipL then
+						t = math.max(t, math.min(1, (clipL - x) / CLIP_FADE))
+					elseif x > clipR then
+						t = math.max(t, math.min(1, (x - clipR) / CLIP_FADE))
+					end
+					f.BackgroundTransparency = t
+				end
+			end
+		end
+	end
+	if activeCount <= 0 then
+		activeCount = 0
+		local conn = confettiConn
+		confettiConn = nil
+		if conn then
+			conn:Disconnect()
+		end
+	end
+end
+
+-- Burst `n` pieces from a horizontal strip centred at (cx, cy), `spread` px wide.
+local function burst(n: number, palette: { Color3 }, cx: number, cy: number, spread: number, sf: number)
+	local made = 0
+	for i = 1, POOL do
+		if made >= n then
+			break
+		end
+		if not alive[i] then
+			made += 1
+			alive[i] = true
+			activeCount += 1
+			local side = rng:NextNumber(-1, 1)
+			px[i] = cx + side * spread * 0.5
+			py[i] = cy + rng:NextNumber(-12, 12) * sf
+			-- pieces fan outwards from the middle of the band and up
+			vx[i] = (side * 260 + rng:NextNumber(-160, 160)) * sf
+			vy[i] = -rng:NextNumber(300, 720) * sf
+			rot[i] = rng:NextNumber(0, 360)
+			spin[i] = rng:NextNumber(-420, 420)
+			age[i] = 0
+			life[i] = rng:NextNumber(1.5, 2.3)
+			pw[i] = rng:NextNumber(7, 12) * sf
+			ph[i] = rng:NextNumber(10, 17) * sf
+			phase[i] = rng:NextNumber(0, math.pi * 2)
+			flip[i] = rng:NextNumber(5, 11)
+			local f = pieces[i]
+			f.BackgroundColor3 = palette[rng:NextInteger(1, #palette)]
+			f.BackgroundTransparency = 0
+			f.Position = UDim2.fromOffset(px[i], py[i])
+			f.Visible = true
+		end
+	end
+	if made > 0 and not confettiConn then
+		confettiConn = RunService.PreRender:Connect(stepConfetti)
+	end
+end
+
+------------------------------------------------------------------------------------------------
+-- Camera shake: a decaying translation + slight roll applied after every camera script
+-- (DriveCamera binds at Camera + 1). The previous frame's offset is removed first when nothing
+-- rewrote the camera, so the shake can never accumulate.
+
+local shakeAmp = 0
+local shakeT = 0
+local shakeBound = false
+local lastSet: CFrame? = nil
+local lastOffset = CFrame.identity
+
+local function stopShake()
+	if shakeBound then
+		shakeBound = false
+		RunService:UnbindFromRenderStep(SHAKE_BIND)
+	end
+	local cam = workspace.CurrentCamera
+	if cam and lastSet and cam.CFrame == lastSet then
+		cam.CFrame = lastSet * lastOffset:Inverse()
+	end
+	lastSet = nil
+	lastOffset = CFrame.identity
+end
+
+local function shakeStep(dt: number)
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	shakeT += dt
+	local k = 1 - shakeT / SHAKE_TIME
+	if k <= 0 then
+		stopShake()
+		return
+	end
+	local base = cam.CFrame
+	if lastSet and base == lastSet then
+		base = base * lastOffset:Inverse()
+	end
+	local a = shakeAmp * k * k
+	local t = shakeT * 16
+	local off = CFrame.new(math.noise(t, 0.31) * a, math.noise(0.73, t) * a, 0)
+		* CFrame.Angles(0, 0, math.noise(t * 0.8, 4.1) * a * 0.04)
+	local new = base * off
+	cam.CFrame = new
+	lastSet = new
+	lastOffset = off
+end
+
+local function startShake(amplitude: number)
+	shakeAmp = amplitude
+	shakeT = 0
+	if not shakeBound then
+		shakeBound = true
+		RunService:BindToRenderStep(SHAKE_BIND, Enum.RenderPriority.Camera.Value + 5, shakeStep)
+	end
+end
+
+------------------------------------------------------------------------------------------------
+-- Context
+
+local function driving(): boolean
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local seat = hum and hum.SeatPart
+	local model = seat and seat:FindFirstAncestorWhichIsA("Model")
+	return model ~= nil and model:GetAttribute("IsVehicle") == true
+end
+
+local function constrained(): boolean
+	local st = workspace:GetAttribute("RaceState")
+	return (type(st) == "string" and RACING[st] == true) or driving()
+end
+
+local towerRef: GuiObject? = nil
+
+-- Right edge (absolute px) of RaceHud's timing tower when it is on screen.
+local function towerRight(): number?
+	local pg = player:FindFirstChildOfClass("PlayerGui")
+	if not pg then
+		return nil
+	end
+	local t = towerRef
+	if not (t and t:IsDescendantOf(pg)) then
+		t = nil
+		local u = ui
+		for _, child in pg:GetChildren() do
+			if child:IsA("ScreenGui") and not (u and child == u.gui) then
+				local found = child:FindFirstChild("TimingTower", true)
+				if found and found:IsA("GuiObject") then
+					t = found
+					break
+				end
+			end
+		end
+		towerRef = t
+	end
+	if t and t.Visible then
+		return t.AbsolutePosition.X + t.AbsoluteSize.X
+	end
+	return nil
+end
+
+local pedalRef: GuiObject? = nil
+
+-- Left edge (absolute px) of DriveInput's on-screen pedal block (DriveTouch > Root > Right)
+-- while the touch drive controls are on screen.
+local function pedalsLeft(): number?
+	local pg = player:FindFirstChildOfClass("PlayerGui")
+	if not pg then
+		return nil
+	end
+	local r = pedalRef
+	if not (r and r:IsDescendantOf(pg)) then
+		r = nil
+		local touchGui = pg:FindFirstChild("DriveTouch")
+		local touchRoot = touchGui and touchGui:FindFirstChild("Root")
+		local found = touchRoot and touchRoot:FindFirstChild("Right")
+		if found and found:IsA("GuiObject") then
+			r = found
+		end
+		pedalRef = r
+	end
+	if not r or not r.Visible then
+		return nil
+	end
+	local layer = r:FindFirstAncestorWhichIsA("LayerCollector")
+	if not layer or not layer.Enabled then
+		return nil
+	end
+	return r.AbsolutePosition.X
+end
+
+local function entered(): boolean
+	local id = workspace:GetAttribute("RaceId")
+	local mine = player:GetAttribute("RaceEntered")
+	return id ~= nil and mine ~= nil and mine == id
+end
+
+-- Seconds a new moment should wait so an entrant's race stays clear: nothing pops over the
+-- screen from the grid to the flag (trophies and purchases queue up and play on the results);
+-- 0 = play now.
+local function startHold(): number
+	if not entered() then
+		return 0
+	end
+	local st = workspace:GetAttribute("RaceState")
+	if st == "Grid" or st == "Lights" or st == "Racing" or st == "Finishing" then
+		return 0.5
+	end
+	return 0
+end
+
+local function luminance(c: Color3): number
+	return 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B
+end
+
+-- Readable on the carbon band.
+local function readable(c: Color3): Color3
+	if luminance(c) < 0.35 then
+		return c:Lerp(WHITE, 0.45)
+	end
+	return c
+end
+
+local function teamColors(): (Color3, Color3)
+	local id = player:GetAttribute("TeamId")
+	local team = if type(id) == "string" then Teams.ById[id] else nil
+	if team then
+		return Color3.fromHex(team.primary), Color3.fromHex(team.secondary)
+	end
+	return Kit.accent, WHITE
+end
+
+local function eventName(id: string): string
+	local r = lastResult
+	if r and r.event and os.clock() - r.at < 30 then
+		return r.event
+	end
+	local e = Races.EventByKey[id]
+	if not e then
+		local attr = workspace:GetAttribute("RaceEvent")
+		e = if type(attr) == "string" then Races.EventByKey[attr] else nil
+	end
+	return if e then e.name else "Grand Prix"
+end
+
+local function trackName(id: string): (string, boolean)
+	if id == Circuit.Track.id then
+		return Circuit.Track.name, true
+	end
+	local t = Tracks.ById[id]
+	return if t then t.name else "Your Circuit", false
+end
+
+local function isBigItem(id: string): boolean
+	local it = Catalog.ById[id]
+	if not it then
+		return Shop.PassByKey[id] ~= nil
+	end
+	local e = it.effects
+	return e.vehicle ~= nil or e.trackTier ~= nil or e.facilityStage ~= nil or e.aiDrivers ~= nil
+end
+
+local function trophyRank(id: string): number
+	local t = Rewards.TrophyById[id]
+	if not t then
+		return 0
+	end
+	return if t.tier == "Gold" then 3 elseif t.tier == "Silver" then 2 else 1
+end
+
+local function plural(n: number, one: string, many: string): string
+	return ("%d %s"):format(n, if n == 1 then one else many)
+end
+
+------------------------------------------------------------------------------------------------
+-- What each moment says
+
+local function snd(name: string, volume: number, pitch: number?, fade: boolean?): Cue
+	return { name = name, volume = volume, pitch = pitch or 1, fade = fade == true }
+end
+
+local function describe(m: Moment): Look
+	local primary, secondary = teamColors()
+	local teamPalette = { primary, secondary, WHITE, C.Gold }
+	local goldPalette = { C.Gold, GOLD_LIGHT, WHITE, GOLD_DEEP }
+	local look: Look = {
+		eyebrow = "",
+		title = "",
+		subtitle = "",
+		color = readable(primary),
+		palette = teamPalette,
+		confetti = 24,
+		duration = 2,
+		shake = 0,
+		flash = false,
+		encore = false,
+		sounds = {},
+		countTo = nil,
+	}
+	local kind, id = m.kind, m.id
+
+	if kind == "Purchase" then
+		local it = Catalog.ById[id]
+		local pass = Shop.PassByKey[id]
+		local product = Shop.ProductByKey[id]
+		local big = isBigItem(id)
+		if it then
+			local e = it.effects
+			local v = if e.vehicle then Vehicles.ById[e.vehicle] else nil
+			local class = if v then v.class else nil
+			look.eyebrow = if class == "Bicycle" then "NEW BIKE IN THE GARAGE"
+				elseif class == "Kart" then "NEW KART IN THE GARAGE"
+				elseif e.vehicle then "NEW CAR IN THE GARAGE"
+				elseif e.trackTier then "NEW CIRCUIT LAYOUT"
+				elseif e.aiDrivers then "DRIVER SIGNED"
+				elseif e.facilityStage then "HQ EXPANDED"
+				elseif it.branch == "Track" then "TRACK UPGRADE"
+				elseif it.branch == "Facility" then "FACILITY UPGRADE"
+				else "TEAM UPGRADE"
+			look.title = string.upper(it.name)
+			look.subtitle = it.desc
+		elseif pass then
+			look.eyebrow = "PASS UNLOCKED"
+			look.title = string.upper(pass.name)
+			look.subtitle = pass.desc
+			look.color = C.Robux
+			look.palette = { C.Robux, WHITE, C.Gold, Color3.fromRGB(120, 255, 190) }
+		elseif product then
+			look.eyebrow = "PURCHASE COMPLETE"
+			look.title = string.upper(product.name)
+			look.subtitle = product.desc
+			look.color = C.Robux
+			look.palette = { C.Robux, WHITE, C.Gold }
+		else
+			look.eyebrow = "PURCHASE COMPLETE"
+			look.title = "NEW UPGRADE"
+			look.subtitle = "It's being built on your plot now."
+		end
+		if m.count > 1 then
+			look.subtitle = ("Plus %s on the way."):format(plural(m.count - 1, "more upgrade", "more upgrades"))
+		end
+		look.confetti = if big then 46 else 22
+		look.duration = if big then 2.6 else 1.9
+		table.insert(look.sounds, snd("CashRegister", 0.9))
+		if big then
+			table.insert(look.sounds, snd("Pickup", 0.7, 1.1))
+		end
+	elseif kind == "Trophy" then
+		local t = Rewards.TrophyById[id]
+		local tier = if t then t.tier else "Gold"
+		local color = TIER_COLOR[tier] or C.Gold
+		look.eyebrow = string.upper(tier) .. " TROPHY UNLOCKED"
+		look.title = if t then string.upper(t.name) else "TROPHY UNLOCKED"
+		look.subtitle = if t then t.desc else "A new trophy for the cabinet."
+		if m.count > 1 then
+			look.subtitle = ("Plus %s for the cabinet."):format(plural(m.count - 1, "more trophy", "more trophies"))
+		end
+		look.color = color
+		look.palette = { color, color:Lerp(WHITE, 0.5), WHITE, C.Gold }
+		look.confetti = if tier == "Gold" then 60 else 40
+		look.duration = 2.6
+		table.insert(look.sounds, snd("Pickup", 1, 1))
+		if tier == "Gold" then
+			table.insert(look.sounds, snd("Crowd", 0.8, 1, true))
+		end
+	elseif kind == "Season" then
+		local r = State.get("rebirths")
+		local n = tonumber(id) or (if type(r) == "number" then r + 1 else 1)
+		n = math.max(1, math.floor(n))
+		local mult = 1 + (n - 1) * Catalog.REBIRTH_MULT_STEP
+		look.eyebrow = "A NEW SEASON BEGINS"
+		look.title = ("SEASON %d"):format(n)
+		look.subtitle = ("Lap cash is now %s. Time to build it all again."):format(Format.multiplier(mult))
+		look.color = C.Gold
+		look.palette = goldPalette
+		look.confetti = 90
+		look.encore = true
+		look.duration = MAX_DURATION
+		look.shake = 0.55
+		look.flash = true
+		table.insert(look.sounds, snd("Fireworks", 1))
+		table.insert(look.sounds, snd("Crowd", 1, 1, true))
+	elseif kind == "Record" then
+		local name, circuit = trackName(id)
+		look.eyebrow = "NEW LAP RECORD"
+		look.title = string.upper(name)
+		look.subtitle = if circuit then "A new all-time lap record on the Grand Prix circuit." else "Your fastest lap ever on this layout."
+		look.color = readable(C.Purple)
+		look.palette = { C.Purple, PURPLE_DEEP, WHITE, Color3.fromRGB(214, 170, 255) }
+		look.confetti = 36
+		look.duration = 2.4
+		table.insert(look.sounds, snd("Pickup", 1, 1.2))
+	elseif kind == "Daily" then
+		local n = math.max(1, math.floor(tonumber(id) or 1))
+		local reward = Rewards.Daily[((n - 1) % #Rewards.Daily) + 1]
+		look.eyebrow = "DAILY REWARD"
+		look.title = ("DAY %d"):format(n)
+		if reward and reward.boostMinutes then
+			look.subtitle = ("Bonus day: %d minutes of 2x cash on top."):format(reward.boostMinutes)
+		elseif n == 1 then
+			look.subtitle = "Your streak starts today. Come back tomorrow for more."
+		else
+			look.subtitle = ("%d days in a row. Come back tomorrow to keep it going."):format(n)
+		end
+		look.color = C.Cash
+		look.palette = { C.Cash, C.Gold, WHITE, Color3.fromRGB(40, 180, 90) }
+		look.confetti = 32
+		look.duration = 2.4
+		table.insert(look.sounds, snd("CashRegister", 1))
+	elseif kind == "Vault" then
+		look.eyebrow = "TEAM VAULT COLLECTED"
+		look.title = Format.cash(0)
+		look.countTo = m.amount
+		look.subtitle = "Your drivers' winnings are in the bank."
+		look.color = C.Cash
+		look.palette = { C.Cash, C.Gold, WHITE }
+		look.confetti = 26
+		look.duration = 2.2
+		table.insert(look.sounds, snd("CashRegister", 1))
+	elseif kind == "RaceWin" then
+		look.eyebrow = "RACE WINNER"
+		look.title = "VICTORY"
+		look.subtitle = ("You won the %s."):format(eventName(id))
+		look.color = C.Gold
+		look.palette = { C.Gold, GOLD_LIGHT, WHITE, primary }
+		look.confetti = 100
+		look.encore = true
+		look.duration = MAX_DURATION
+		look.shake = 0.6
+		look.flash = true
+		table.insert(look.sounds, snd("Fireworks", 1))
+		table.insert(look.sounds, snd("Crowd", 1, 1, true))
+	elseif kind == "Podium" then
+		local r = lastResult
+		local pos: number? = nil
+		if r and os.clock() - r.at < 30 and r.pos >= 2 and r.pos <= 3 then
+			pos = r.pos
+		else
+			local n = tonumber(id)
+			if n and n >= 2 and n <= 3 then
+				pos = math.floor(n)
+			end
+		end
+		local ev = eventName(id)
+		look.eyebrow = "PODIUM FINISH"
+		if pos then
+			look.title = ("P%d"):format(pos)
+			look.subtitle = ("%s place in the %s."):format(ORDINAL[pos], ev)
+		else
+			look.title = "ON THE PODIUM"
+			look.subtitle = ("A top-three finish in the %s."):format(ev)
+		end
+		local color = if pos == 3 then BRONZE else SILVER
+		look.color = color
+		look.palette = { color, WHITE, C.Gold, primary }
+		look.confetti = 56
+		look.duration = 2.8
+		table.insert(look.sounds, snd("Pickup", 1, 1.05))
+		table.insert(look.sounds, snd("Crowd", 0.8, 1, true))
+	end
+	look.duration = math.min(look.duration, MAX_DURATION)
+	return look
+end
+
+------------------------------------------------------------------------------------------------
+-- Playback
+
+local token = 0
+
+local function viewportScale(w: number, h: number): number
+	return math.clamp(math.min(w / 1400, h / 820), 0.55, 1.15)
+end
+
+local function show(m: Moment)
+	local u = ui
+	if not u then
+		return
+	end
+	local look = describe(m)
+	token += 1
+	local myToken = token
+
+	local size = u.root.AbsoluteSize
+	local cam = workspace.CurrentCamera
+	if (size.X < 10 or size.Y < 10) and cam then
+		size = cam.ViewportSize
+	end
+	local w, h = size.X, size.Y
+	if w < 10 or h < 10 then
+		return
+	end
+	local s = viewportScale(w, h)
+	local narrow = constrained()
+
+	-- band geometry: full width, or while narrow a column between the timing tower (left) and,
+	-- on touch screens, the drive pedals (right)
+	local bandL, bandR = 0, w
+	if narrow then
+		local rootX = u.root.AbsolutePosition.X
+		local margin = w * 0.2
+		local tr = towerRight()
+		if tr then
+			margin = math.max(margin, tr - rootX + 16)
+		end
+		bandL, bandR = margin, w - margin
+		local pl = pedalsLeft()
+		if pl then
+			bandR = math.min(bandR, pl - rootX - 16)
+		end
+		if bandR - bandL < w * 0.3 then
+			local c = (bandL + bandR) / 2
+			bandL, bandR = c - w * 0.15, c + w * 0.15
+		end
+	end
+	local bandW = bandR - bandL
+	local bandX = (bandL + bandR) / 2
+	local bandH = math.floor(BAND_H * s + 0.5)
+	local bandY = h * BAND_Y
+
+	-- paint
+	u.contentScale.Scale = s
+	u.content.Size = UDim2.fromOffset(bandW / s, BAND_H)
+	u.eyebrow.Text = look.eyebrow
+	u.eyebrow.TextColor3 = look.color
+	u.title.Text = look.title
+	u.subtitle.Text = look.subtitle
+	u.sweep.BackgroundColor3 = look.color
+	u.ruleTop.BackgroundColor3 = look.color
+	u.ruleBottom.BackgroundColor3 = look.color
+	for _, lbl in { u.eyebrow, u.title, u.subtitle } do
+		lbl.TextTransparency = 1
+	end
+	local titleStroke = u.title:FindFirstChildOfClass("UIStroke") :: UIStroke?
+	if titleStroke then
+		titleStroke.Transparency = 1
+	end
+	u.eyebrow.Position = UDim2.fromOffset(-30, 13)
+	u.title.Position = UDim2.new(0.5, 70, 0, 34)
+	u.ruleTop.Size = UDim2.fromOffset(0, 3)
+	u.ruleBottom.Size = UDim2.fromOffset(0, 3)
+	u.sweep.Size = UDim2.new(0, math.floor(260 * s), 1, 0)
+	u.sweep.Position = UDim2.fromOffset(-math.floor(260 * s), 0)
+	u.band.Position = UDim2.fromOffset(bandX, bandY)
+	u.band.Size = UDim2.fromOffset(bandW, 0)
+	u.band.Visible = true
+
+	-- in
+	TweenService:Create(u.band, BAND_OPEN, { Size = UDim2.fromOffset(bandW, bandH) }):Play()
+	TweenService:Create(u.ruleTop, RULE_OPEN, { Size = UDim2.new(1, 0, 0, 3) }):Play()
+	TweenService:Create(u.ruleBottom, RULE_OPEN, { Size = UDim2.new(1, 0, 0, 3) }):Play()
+	TweenService:Create(u.sweep, SWEEP, { Position = UDim2.fromOffset(bandW, 0) }):Play()
+	TweenService:Create(u.eyebrow, EYEBROW_IN, { TextTransparency = 0, Position = UDim2.fromOffset(0, 13) }):Play()
+	TweenService:Create(u.title, TITLE_IN, { TextTransparency = 0, Position = UDim2.new(0.5, 0, 0, 34) }):Play()
+	if titleStroke then
+		TweenService:Create(titleStroke, TITLE_IN, { Transparency = 0.55 }):Play()
+	end
+	TweenService:Create(u.subtitle, SUB_IN, { TextTransparency = 0 }):Play()
+
+	if look.countTo and look.countTo > 0 then
+		local target = look.countTo
+		local title = u.title
+		task.delay(0.15, function()
+			if token == myToken then
+				Kit.countTo(title, 0, target, 0.9, function(v: number): string
+					return if token == myToken then Format.cash(v) else title.Text
+				end)
+			end
+		end)
+	end
+
+	if look.flash and not narrow then
+		u.flash.BackgroundTransparency = 0.8
+		TweenService:Create(u.flash, FLASH_OUT, { BackgroundTransparency = 1 }):Play()
+	end
+	if look.shake > 0 then
+		startShake(look.shake)
+	end
+
+	-- confetti: out of the band, fading early near the drive HUD when narrow
+	local sf = math.clamp(h / 900, 0.5, 1.4)
+	gravity = GRAVITY * sf
+	floorY = h + 40
+	if narrow then
+		fadeStartY, fadeEndY = h * 0.46, h * 0.6
+		clipL, clipR = bandL, bandR -- keep the confetti off the timing tower and the pedals
+	else
+		fadeStartY, fadeEndY = math.huge, math.huge
+		clipL, clipR = -math.huge, math.huge
+	end
+	local count = if narrow then math.floor(look.confetti * 0.6) else look.confetti
+	local cx = bandX
+	task.delay(0.12, function()
+		if token == myToken then
+			burst(count, look.palette, cx, bandY, bandW * 0.85, sf)
+		end
+	end)
+	if look.encore then
+		task.delay(0.6, function()
+			if token == myToken then
+				burst(math.floor(count * 0.5), look.palette, cx, bandY, bandW * 0.6, sf)
+			end
+		end)
+	end
+
+	-- sound
+	for _, sd in look.sounds do
+		local playing = Sfx.play(sd.name, sd.volume, sd.pitch)
+		if playing and sd.fade then
+			task.delay(look.duration - 0.2, function()
+				Sfx.stop(playing, 0.9)
+			end)
+		end
+	end
+
+	-- out
+	task.delay(math.max(0.6, look.duration - EXIT_TIME), function()
+		if token ~= myToken then
+			return
+		end
+		for _, lbl in { u.eyebrow, u.subtitle } do
+			TweenService:Create(lbl, TEXT_OUT, { TextTransparency = 1 }):Play()
+		end
+		TweenService:Create(u.title, TEXT_OUT, { TextTransparency = 1, Position = UDim2.new(0.5, -40, 0, 34) }):Play()
+		if titleStroke then
+			TweenService:Create(titleStroke, TEXT_OUT, { Transparency = 1 }):Play()
+		end
+		TweenService:Create(u.ruleTop, TEXT_OUT, { Size = UDim2.fromOffset(0, 3) }):Play()
+		TweenService:Create(u.ruleBottom, TEXT_OUT, { Size = UDim2.fromOffset(0, 3) }):Play()
+		local close = TweenService:Create(u.band, BAND_CLOSE, { Size = UDim2.fromOffset(bandW, 0) })
+		close.Completed:Once(function()
+			if token == myToken then
+				u.band.Visible = false
+			end
+		end)
+		close:Play()
+	end)
+
+	task.wait(look.duration)
+end
+
+-- Waits out an entrant's race start; returns the seconds waited. Moments stay in the queue
+-- meanwhile, so new ones can still merge into them.
+local function holdForStart(): number
+	local t0 = os.clock()
+	while os.clock() - t0 < MAX_HOLD do
+		local h = startHold()
+		if h <= 0 then
+			break
+		end
+		task.wait(math.min(h, 0.5))
+	end
+	return os.clock() - t0
+end
+
+local function worker()
+	while #queue > 0 do
+		local held = holdForStart()
+		if held > 0.05 then
+			for _, q in queue do
+				q.queuedAt += held -- time spent holding does not make a moment stale
+			end
+		end
+		if #queue == 0 then
+			break
+		end
+		local m = table.remove(queue, 1) :: Moment
+		local waited = os.clock() - m.queuedAt
+		if waited > STALE and m.priority < 3 then
+			continue
+		end
+		if m.kind == "RaceWin" or m.kind == "Podium" then
+			local r = lastResult
+			if (not r or os.clock() - r.at > 30) and waited < RESULT_WAIT then
+				task.wait(RESULT_WAIT - waited)
+			end
+		end
+		-- protected: one bad moment must not stop the worker (running would stay true forever)
+		local ok, err = pcall(show, m)
+		if not ok then
+			warn("[Celebrate] " .. m.kind .. " moment failed: " .. tostring(err))
+		end
+		task.wait(BETWEEN)
+	end
+	running = false
+end
+
+local function pump()
+	if running or not ui then
+		return
+	end
+	running = true
+	task.spawn(worker)
+end
+
+-- Merge into a pending moment of the same kind (rapid purchases, collects, trophies).
+local function merge(kind: string, id: string): boolean
+	for _, q in queue do
+		if q.kind == kind then
+			if kind == "Purchase" then
+				q.count += 1
+				if isBigItem(id) or not isBigItem(q.id) then
+					q.id = id
+				end
+				return true
+			elseif kind == "Vault" then
+				q.amount += math.max(0, tonumber(id) or 0)
+				return true
+			elseif kind == "Trophy" then
+				q.count += 1
+				if trophyRank(id) >= trophyRank(q.id) then
+					q.id = id
+				end
+				return true
+			end
+		end
+	end
+	return false
+end
+
+function Celebrate.play(kind: string, id: string?)
+	local priority = PRIORITY[kind]
+	if not priority then
+		return
+	end
+	local key = if type(id) == "string" then string.sub(id, 1, 64) else ""
+	if merge(kind, key) then
+		return
+	end
+	if #queue >= MAX_QUEUE then
+		-- make room by dropping the oldest moment of the lowest priority (or skip this one)
+		local drop, lowest = 0, priority
+		for i, q in queue do
+			if q.priority < lowest then
+				drop, lowest = i, q.priority
+			end
+		end
+		if drop == 0 then
+			return
+		end
+		table.remove(queue, drop)
+	end
+	table.insert(queue, {
+		kind = kind,
+		id = key,
+		count = 1,
+		amount = if kind == "Vault" then math.max(0, tonumber(key) or 0) else 0,
+		priority = priority,
+		queuedAt = os.clock(),
+	})
+	pump()
+end
+
+function Celebrate.init()
+	if started then
+		return
+	end
+	started = true
+	local u = build()
+	buildPieces(u.layer)
+	ui = u
+	Net.event("Celebrate").OnClientEvent:Connect(function(kind: any, id: any)
+		if type(kind) ~= "string" then
+			return
+		end
+		Celebrate.play(kind, if type(id) == "string" then id elseif type(id) == "number" then tostring(id) else nil)
+	end)
+	Net.event("RaceResult").OnClientEvent:Connect(function(result: any)
+		if type(result) ~= "table" or type(result.awards) ~= "table" then
+			return
+		end
+		for _, a in result.awards do
+			if type(a) == "table" and a.userId == player.UserId and type(a.pos) == "number" then
+				local e = if type(result.event) == "string" then Races.EventByKey[result.event] else nil
+				lastResult = { pos = a.pos, event = if e then e.name else nil, at = os.clock() }
+				return
+			end
+		end
+	end)
+	pump()
+end
+
+return Celebrate

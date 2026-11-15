@@ -13,7 +13,7 @@ local SaveStore = require(script.Parent.SaveStore)
 
 local PlayerData = {}
 
-PlayerData.VERSION = 1
+PlayerData.VERSION = 2 -- 2: Grand Prix update (race stats, race boosts, driving settings; drops removed)
 
 PlayerData.DEFAULT = {
 	version = PlayerData.VERSION,
@@ -22,7 +22,7 @@ PlayerData.DEFAULT = {
 	owned = {}, -- [itemId] = true
 	rebirths = 0,
 	trophies = {}, -- [trophyId] = unix time
-	stats = { laps = 0, drops = 0, playSeconds = 0, cleanLaps = 0 }, -- drops: legacy, unused
+	stats = { laps = 0, playSeconds = 0, cleanLaps = 0 },
 	race = { started = 0, finishes = 0, wins = 0, podiums = 0, gpBest = 0, gpBestVehicle = "" }, -- gpBest seconds, 0 = none
 	bestLaps = {}, -- ["<trackId>/<vehicleId>"] = seconds
 	vault = 0,
@@ -56,8 +56,66 @@ local changedEvent = Instance.new("BindableEvent")
 PlayerData.Loaded = loadedEvent.Event -- (player, session)
 PlayerData.Changed = changedEvent.Event -- (player, key)
 
+local ASSISTS = { Full = true, Standard = true, Pro = true }
+local GEARBOX = { Auto = true, Manual = true }
+local DOOR = { Locked = true, Friends = true, Open = true }
+local CAMERA = { Chase = true, Far = true, Cockpit = true, Bumper = true }
+
+-- Replace a field that is missing or has the wrong type with the default (a corrupt or
+-- hand-edited save must never break the services that read it).
+local function fixType(t: { [string]: any }, defaults: { [string]: any })
+	for k, v in defaults do
+		if type(t[k]) ~= type(v) or t[k] ~= t[k] then -- t[k] ~= t[k]: NaN
+			t[k] = if type(v) == "table" then table.clone(v) else v
+		end
+	end
+end
+
 local function migrate(data: { [string]: any })
-	data.version = data.version or 1
+	local defaults = PlayerData.DEFAULT :: { [string]: any }
+	data.version = if type(data.version) == "number" then data.version else 1
+	-- SaveStore.reconcile has already filled missing keys (nested ones too); here we repair types
+	-- for the dictionaries the Grand Prix update reads, so old or damaged saves load cleanly.
+	fixType(data, {
+		cash = 0,
+		lifetimeCash = 0,
+		rebirths = 0,
+		vault = 0,
+		boostSeconds = 0,
+		lastOnline = 0,
+		owned = {},
+		trophies = {},
+		bestLaps = {},
+		receipts = {},
+		stats = defaults.stats,
+		race = defaults.race,
+		settings = defaults.settings,
+		daily = defaults.daily,
+		raceBoosts = 0,
+		seasonCredit = 0,
+	})
+	fixType(data.stats, defaults.stats)
+	fixType(data.race, defaults.race)
+	fixType(data.settings, defaults.settings)
+	fixType(data.daily, defaults.daily)
+	local set = data.settings
+	if not ASSISTS[set.assists] then
+		set.assists = defaults.settings.assists
+	end
+	if not GEARBOX[set.gearbox] then
+		set.gearbox = defaults.settings.gearbox
+	end
+	if not DOOR[set.door] then
+		set.door = defaults.settings.door
+	end
+	if not CAMERA[set.camera] then
+		set.camera = defaults.settings.camera
+	end
+	data.raceBoosts = math.max(0, math.floor(data.raceBoosts))
+	if data.version < 2 then
+		data.stats.drops = nil -- random drops were removed in the Grand Prix update
+	end
+	data.version = PlayerData.VERSION
 	-- prune receipts older than 90 days
 	local cutoff = os.time() - 90 * 86400
 	for id, t in data.receipts do
@@ -83,6 +141,15 @@ local function trophyCount(data: Data): number
 	return n
 end
 
+-- Remotes drop sparse numeric keys; send { ["3"] = true } instead of { [3] = true }.
+local function stringKeys(t: { [number]: boolean }): { [string]: boolean }
+	local out = {}
+	for k, v in t do
+		out[tostring(k)] = v
+	end
+	return out
+end
+
 local function replicatedSnapshot(s: Session): { [string]: any }
 	local d = s.data
 	return {
@@ -105,7 +172,7 @@ local function replicatedSnapshot(s: Session): { [string]: any }
 		incomeRate = PlayerData.incomeRate(s.player),
 		seasonFee = Progress.seasonFee(d.rebirths),
 		joinedAt = s.joinedAt,
-		playtimeClaimed = s.playtimeClaimed,
+		playtimeClaimed = stringKeys(s.playtimeClaimed),
 	}
 end
 
@@ -141,7 +208,7 @@ function PlayerData.patch(player: Player, key: string)
 	elseif key == "seasonFee" then
 		value = Progress.seasonFee(s.data.rebirths)
 	elseif key == "playtimeClaimed" then
-		value = s.playtimeClaimed
+		value = stringKeys(s.playtimeClaimed) -- sparse numeric keys don't survive remotes
 	else
 		value = (s.data :: any)[key]
 	end
@@ -185,7 +252,7 @@ function PlayerData.globalMult(player: Player): number
 	})
 end
 
--- Estimated $/s used to scale drops, gifts and income products.
+-- Estimated $/s used to scale race prizes, gifts and income products.
 function PlayerData.incomeRate(player: Player): number
 	local s = sessions[player]
 	if not s then
@@ -194,7 +261,7 @@ function PlayerData.incomeRate(player: Player): number
 	return Progress.incomeRate(s.derived, PlayerData.globalMult(player))
 end
 
--- Adds cash that has already had multipliers applied. Use for laps, vault, drops, products.
+-- Adds cash that has already had multipliers applied. Use for laps, vault, race prizes, products.
 function PlayerData.addCash(player: Player, amount: number)
 	local s = sessions[player]
 	if not s or amount ~= amount or amount <= 0 then
@@ -282,6 +349,9 @@ local function onPlayerAdded(player: Player)
 	player:SetAttribute("TrackTier", s.derived.trackTier)
 	player:SetAttribute("Rebirths", data.rebirths)
 	player:SetAttribute("LifetimeCash", data.lifetimeCash)
+	player:SetAttribute("Assists", data.settings.assists)
+	player:SetAttribute("Gearbox", data.settings.gearbox)
+	player:SetAttribute("Camera", data.settings.camera)
 	loadedEvent:Fire(player, s)
 	PlayerData.sync(player)
 end

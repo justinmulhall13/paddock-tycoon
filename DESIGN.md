@@ -1,7 +1,8 @@
 # Paddock Tycoon — Game Design (working title)
 
 Original F1-themed tycoon/simulator for Roblox. Fully PVE. Every plot is an original, fictional
-F1-style team (no real team names, sponsors or logos).
+F1-style team (no real team names, sponsors, drivers or logos). The binding module contracts for
+the Grand Prix update live in `docs/specs/grand-prix.md`.
 
 ## Locked decisions (from the owner)
 
@@ -10,22 +11,24 @@ F1-style team (no real team names, sponsors or logos).
 | Teams | Original F1-style teams with archetype liveries (Italian red, papaya, silver/teal, navy, racing green, pink, white/blue...) |
 | Start | Tiny, rough dirt track. Player runs laps **on foot** to earn first cash |
 | Progression | Buy better cars, upgrade the track, upgrade the facility (floors, trophies, lighting...) |
-| Length | ~3–5 h to max a plot, then **rebirth** for a permanent multiplier |
-| Driving | Cars can only be driven on the owner's **own track** |
+| Length | ~3–5 h to max a plot, then **rebirth** (New Season) for a permanent multiplier |
+| Driving | Realistic, physics-based handling. Cars are driven on the owner's **own track** and on the shared **Grand Prix circuit** (practice and races) |
+| Grand Prix | A central circuit between the two plot rows, shared by everyone. **A race every 15 minutes**; prizes by finishing position. Random drops are removed entirely |
 | Flying F1 car | Robux game pass, can fly **anywhere** on the map (still blocked by owner doors) |
-| Shop | **Big shop**: game passes (flying car, 2x cash, VIP, auto-collect, exclusive cars, trails...) + dev products (cash packs, boosts) |
+| Shop | **Big shop**: game passes (flying car, 2x cash, VIP, auto-collect, exclusive car, Pit Wall, trails...) + dev products (cash packs, boosts, Race Day) |
 | Owner door | Classic laser door on the facility; non-owners are bounced back; owner can whitelist friends |
-| Drops | **Shared** random drops spawn around the map; first player to touch one gets it |
-| Passive income | Only after hiring **AI drivers (max 2)** who lap the track by themselves. Income per AI lap scales with the car, the track tier, **fans in bleachers/grandstands** and **sponsor boards**. Cash accrues into a **Team Vault** that the owner collects (classic tycoon collector) |
-| Time of day | Day–night cycle (~12 min). Floodlights, neon and LED screens matter at night |
+| Passive income | Only after hiring **AI drivers (max 2)** who lap the track by themselves. Income per AI lap scales with the car, the track tier, **fans** and **sponsors**. Cash accrues into a **Team Vault** that the owner collects |
+| Time of day | Day–night cycle (18 min: ~13 day, ~5 night). Floodlights, neon and LED screens matter at night |
 
 ## Tooling
 - Code: Luau in a Rojo project (`src/`), synced into Studio with `rojo serve` + the Rojo plugin.
-- Art: procedural geometry from code (track, buildings, scenery, terrain) + AI-generated meshes
-  through the Studio MCP for hero assets (cars, trophies). Generated meshes are published assets
-  and persist. Cars are generated in a white/carbon livery and tinted per team with
-  `SurfaceAppearance.Color` (verified working).
-- Testing: Studio MCP (`execute_luau`, `start_stop_play`, `screen_capture`, input simulation).
+- Art: procedural geometry from code (tracks, circuit, buildings, scenery, and every vehicle).
+  The 13 vehicle bodies are built part by part by `Shared/Vehicle/BodyKit` (lofted
+  triangle-wedge bodywork, separable wheels, driver figure) and published to
+  `ReplicatedStorage.Assets.Vehicles` at server start. Parts carry a `Paint` attribute
+  (Primary / Secondary / Accent) so the team livery paints the body exactly; no baked text or logos.
+- Testing: Studio MCP (`execute_luau`, `start_stop_play`, `screen_capture`, input simulation);
+  plain `luau` for the economy sim and the physics test harness.
 
 ## Core loop
 1. Join, get assigned a free plot (6 per server); your character spawns at your team's HQ.
@@ -36,66 +39,157 @@ F1-style team (no real team names, sponsors or logos).
 4. Vehicle ladder: **on foot → Rusty Roadster → Carbon Sprint (bikes) → Rental Kart → Shifter Kart
    → Formula Junior → Formula 3 → Formula 2 → GP-1**, then GP-1 Evo (S2), GP-1 Champion (S3),
    Heritage '76 (S4). Robux: Apex Hypercar, Aero-Formula (flying). 13 vehicles in total.
-5. Track ladder: Dirt Loop → Kart Circuit → Club Circuit → National Circuit → Grand Prix Circuit.
+5. Track ladder: Dirt Loop → Kart Circuit → Club Circuit → National Circuit → Championship Circuit (the shared Grand Prix circuit is separate).
    Each new layout pays more per second than the last, even before you upgrade the car.
 6. Hire up to 2 AI drivers; they lap your track in your best car and pay into the Team Vault.
-   Fans (bleachers/grandstands) and sponsors (boards/banners/LED) raise everyone's lap cash.
-7. Complete the plot, pay the New Season fee, rebirth: +0.8x lap cash per season (additive),
+7. Once you own any vehicle, **race the Grand Prix** every 15 minutes for prize cash, and set hot
+   laps on the circuit in between.
+8. Complete the plot, pay the New Season fee, rebirth: +0.8x lap cash per season (additive),
    new gated content each season up to Season 4.
+
+## Grand Prix
+- **Schedule.** The first race starts 4 min after a server boots, then one every 15 min.
+  Registration opens 75 s before the start (JOIN on the race banner). The event is drawn by weight:
+
+  | Event | Laps | Prize mult |
+  |---|---|---|
+  | Sprint Race | 2 | x1.0 |
+  | Grand Prix | 3 | x1.4 |
+  | Feature Race | 4 | x1.8 |
+  | One-Lap Shootout | 1 | x0.8 |
+
+- **Grid.** Up to 12 cars. Each entrant brings their fastest owned ground vehicle (bikes count;
+  on foot cannot enter). Grid order is reversed by top speed, so slow cars start at the front.
+  Fictional AI rivals fill small grids up to 8 cars.
+- **Start.** Cars are held on the grid (engines can rev), then five red lights come on one per
+  second, hold for a random moment and go out. A jump start costs +5 s.
+- **Race.** Progress is tracked in order along the circuit; a cut voids that lap for timing but
+  does not change position. The pit lane has an 80 km/h limiter between the PIT LIMIT and END
+  LIMIT lines (the drive controller cuts the throttle and brakes above it). Car-to-car contact
+  is off on purpose: each car is simulated by its own driver's client, so contact between two
+  client-owned cars resolves late and would let one player wreck another's race. A timing tower shows positions and gaps. When the winner finishes,
+  everyone else finishes on their next line crossing (50 s grace).
+- **Prizes** are seconds of each driver's own income, with cash floors, so a race is worth the
+  same effort at every stage: P1 2,400 s (40 min), P2 1,600, P3 1,200, P4 900, P5 720, P6 600,
+  others 450, a started DNF 120. Fastest lap +360 s, a new all-time lap record +900 s. The Pit Wall pass adds
+  50%; a Race Day product triples one race.
+- **Practice** runs between races: hot laps from the pit exit, timed and recorded on the boards,
+  but no cash.
+
+## Driving physics
+- **Units.** The HUD shows km/h = studs/s × 1.6. Dynamics use 0.448 m per stud, so speeds on the
+  HUD are physically consistent. Cars feel real gravity (9.81 m/s²) through a counter-force on
+  the chassis; characters keep world gravity.
+- **Model** (shared `VehiclePhysics`, simulated on the driver's client, forces applied to an
+  invisible chassis): spherecast suspension per wheel; a Pacejka-style tyre model with load
+  sensitivity and a friction circle; engine torque curve, gearbox and RPM; aero drag and
+  downforce; weight transfer that emerges from the suspension; surface grip (kerbs 0.9, grass
+  0.55, gravel 0.45 with extra drag).
+- **Specs** are real-world-plausible (an F1-class car is ~800 kg, ~1000 hp, 8 gears, 4–5 g in
+  fast corners; karts ~1.5–2 g; bikes ~0.8 g), tuned so every car's top speed matches the ladder.
+- **Assists.** Full (traction control, ABS, stability, steering help, auto gearbox), Standard
+  (TC + ABS) or Pro (none). Gearbox Auto or Manual.
+- **Bikes** have two wheels on the centreline with a roll stabiliser and a visual lean; the
+  "engine" is the rider at constant power and the HUD shows cadence.
+- **Server guard** at 4 Hz: plot cars stay on their plot, circuit cars stay on the circuit, and
+  repeated over-speed resets the car. A reset holds the car anchored while the server owns it,
+  then hands it back to the driver.
+- **Streaming.** The place uses StreamingEnabled. A car is `PersistentPerPlayer` for its driver,
+  and a spawn far from the character (the race grid, the pit exit) streams the area in first, so
+  the driver never lands on track that hasn't loaded.
+
+## HUD
+- **Tachometer** in the bottom-right corner while driving: a 270° dial with a red zone, a large
+  gear numeral, km/h, a 15-LED rev-light strip (green → red → blue, flashing at the limiter),
+  throttle/brake bars and TC/ABS/assist and Auto/Manual indicators. Bikes show cadence (0–140).
+- **Race HUD:** registration banner with countdown and JOIN/LEAVE, a next-race chip with a
+  PRACTICE button, start lights, timing tower, lap panel (lap, current, last delta, best, purple
+  flash on a race-fastest lap), results card and a practice lap popup.
+
+## Leaderboards
+- **Infield plaza:** MOST SEASONS (rebirths), TOP EARNERS (lifetime cash), FASTEST LAP (GP circuit).
+  **LAP RECORD:** a big all-time top 10 with the car, beside the start/finish straight.
+- Global lists live in OrderedDataStores (`LB_Seasons_v1`, `LB_Money_v1`, `LB_GPLap_v1`; laps are
+  stored as `ms × 100 + vehicle order`, ascending). Every call is in pcall with a request-budget
+  check. Reads refresh every 60 s, staggered (the lap board first, so the record is known early);
+  seasons/earnings writes are debounced to 120 s per player; laps are written when they improve.
+  Writes go through `UpdateAsync` and never replace a better stored value.
+- Boards merge the global top 10 with live in-server values, so they update between reads and
+  fall back to in-server data in Studio or when DataStores fail.
 
 ## Pacing (tools/sim.luau, greedy cheapest-first player at 82% efficiency)
 
+Lap times come from the real physics: `Config/LapTimes.luau` holds the ideal SpeedProfile lap of
+every ground vehicle on every plot tier and on the Grand Prix circuit (generated by
+`tools/gen_laptimes.luau`; re-run it after changing VehicleSpecs, Tracks or Circuit, then
+recalibrate). `Progress.incomeRate`, `AIDrivers` and `tools/econ_core` all use the same numbers.
+
 | Milestone | Time |
 |---|---|
-| First purchase | 0:20 |
-| First bike | 2:30 |
-| First kart | 10:12 |
-| First AI driver | 20:21 |
-| Club Circuit | 30:22 |
-| First single-seater | 35:33 |
+| First purchase | 0:19 |
+| First bike | 2:31 |
+| First kart | 10:14 |
+| First AI driver | 20:13 |
+| Club Circuit | 30:07 |
+| First single-seater | 34:24 |
 | GP-1 | 68:18 |
-| Season 1 complete | 94:21 |
-| Seasons 2 / 3 / 4 | 63 / 54 / 52 min |
+| Season 1 complete | 96:17 |
+| Seasons 2 / 3 / 4 | 64 / 54 / 52 min |
 | Plot maxed | ~4.5 h |
 
+Cash comes mainly from racing. A win pays 40 minutes of the driver's own income (2nd 27 min,
+3rd 20 min, down to 7.5 min for any finisher), plus the fastest-lap and lap-record bonuses. The
+sim's player enters half of the races once it owns a vehicle, finishing positions spread evenly
+over an 8-car grid; even so, races are ~40% of its income from the first AI driver on (plot laps
+~30%, AI drivers ~30% late in the season). A player who races every 15 minutes and finishes on
+the podium earns well over half their cash from races (`luau tools/race_share.luau`).
 Prices are generated by `tools/calibrate.luau` (anchor milestones → per-item prices, rounded to
 friendly numbers) and written back with `luau tools/calibrate.luau | python3 tools/apply_prices.py`.
-Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog or Economy.
+Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Economy or Races.
 
 ## World
-- Two rows of three 640×500 plots face **Paddock Boulevard**, a public strip along world X.
-  The central **plaza** holds the spawn, leaderboards, the Robux showroom (spinning Aero-Formula
-  and Hypercar on turntables), the daily-reward stand and the drop zone.
-- Each plot: perimeter fence, team HQ at the boulevard edge, pit lane, track, trackside props.
-  The **owner door** (laser curtain in team colour) is the only way in; non-owners are pushed back.
-  Owner can set it Locked / Friends / Open.
+- Two rows of three 640×500 plots face each other across the **Grand Prix circuit**. Each row's
+  owner doors open onto a promenade (paving, lamps with team banners, palms, food trucks).
+- The circuit (~4,500–5,500 studs, 44 wide) has a long south main straight, a heavy braking zone
+  into T1, fast sweepers, a chicane and a hairpin; a pit lane with 6 team garages; a 12-box grid;
+  a start gantry with five light pairs; grandstands; tyre walls, armco and catch fences.
+- The **infield plaza** holds the spawn, the trophy monument, the Robux showroom (Aero-Formula and
+  Hypercar on turntables), the daily kiosk and the three leaderboards. Two footbridges link the
+  promenades to the infield over the track.
+- Each plot: perimeter fence, team HQ at the promenade edge, pit lane, track, trackside props.
+  The **owner door** (laser curtain in team colour) is the only way in. Owner can set it
+  Locked / Friends / Open.
 - Lighting: Future-style realistic lighting, Atmosphere, Bloom, ColorCorrection, SunRays, Clouds.
-  Day–night cycle (~12 min) runs client-side from server time so every client agrees.
+  Day–night cycle (18 min) runs client-side from server time so every client agrees.
 
 ## Systems
 | System | Server | Client |
 |---|---|---|
-| Data | Session-locked DataStore (`SaveStore`), autosave 90 s, idempotent receipts | `Sync`/`Patch` replicated state |
+| Data | Session-locked DataStore (`SaveStore`), autosave 90 s, idempotent receipts, versioned migrations | `Sync`/`Patch` replicated state |
 | Plots | Assignment, ownership, door rules, teleport home | Door effects |
-| Builders | Builds track/facility/props deterministically from owned items | Build-in animations |
-| Laps | Gate-plane crossings sampled on Heartbeat (foot + vehicle), in-order sectors, anti-cut progress check, minimum lap time | HUD timing tower, sector colours, start lights |
-| Vehicles | Spawn on own track only, network owner = driver, bounds + speed checks | Spherecast chassis, camera, audio, mobile controls, bike pedalling |
-| AI drivers | Lap timer per driver, pays into the vault | Animates a ghost car along the spline |
-| Drops | Spawns shared drops on the boulevard, first valid touch wins, Cash Rain | Light pillars, pickup effects |
-| Shop | ProcessReceipt, pass cache, boosts | Live prices, shop UI |
-| Retention | Trophies, daily streak, playtime gifts, leaderboards | Panels and toasts |
+| Builders | Builds track/facility/props and the world deterministically from owned items | Build-in animations |
+| Laps | In-order progress along the track spline (10 Hz), anti-cut, minimum lap time | Lap panel, sector colours |
+| Vehicles | Builds the chassis model, spawns on the plot grid or circuit, network owner = driver, 4 Hz bounds + speed guard | Physics sim, input, camera, audio, tyre/smoke FX, tachometer |
+| Races | Schedule, registration, grid, lights, standings (4 Hz), prizes, practice timing | Race HUD, start lights, AI ghost cars |
+| AI drivers | Lap timer per driver from a speed profile, pays into the vault | Ghost car along the track |
+| Leaderboards | OrderedDataStores with budget checks, debounced writes, in-server fallback | World boards (SurfaceGuis) |
+| Shop | ProcessReceipt, pass cache, boosts, Race Day | Live prices, shop UI |
+| Retention | Trophies (laps, cars, tracks, seasons, races, podiums, wins), daily streak, playtime gifts | Panels and toasts |
 
 ## Robux shop
 - Passes: Aero-Formula 999, 2x Cash 299, VIP 399, Apex Hypercar 499, Auto-Collect 199,
-  Drop Magnet 149, Gold Livery 149, Neon Trails 99, Turbo Shoes 49.
+  Pit Wall 149 (+50% Grand Prix cash), Gold Livery 149, Neon Trails 99, Turbo Shoes 49.
 - Products: income packs (10 min 29, 1 h 149, 6 h 599), 2x boosts (15 min 49, 1 h 129),
-  Cash Rain 99, Season Fee 299, Streak Save 49.
+  Race Day Bonus 99 (triple one race's prize), Season Fee 299, Streak Save 49.
 - Robux vehicles earn the same per lap as the owner's best earned car: fun, not pay-to-win.
 - Prices are read live with `GetProductInfoAsync`; the config price is only a fallback label.
+  Ids in `Config/Shop.luau` stay 0 until the place is published; a 0 id is never sent to
+  MarketplaceService. In Studio, set the workspace attribute `DevAllPasses` to own every pass.
 
 ## Art direction
 - Clean, bright, readable; every team colour shows up on the HQ, kerbs, barriers and cars.
-- Generated meshes for cars and hero props; everything else procedural from `Util/Geometry`.
+- Vehicles are procedural (`BodyKit`); everything else procedural from `Util/Geometry`.
 - **Every model and build is screenshot-reviewed from all angles** (front, rear, both sides,
   top, low three-quarters, underside where visible) for z-fighting, gaps, floating parts and
-  texture stretching before it ships.
+  texture stretching before it ships. `tools/dev/zscan2.luau` finds coplanar faces that differ in
+  look (exact for blocks, wedges and cylinder caps); the shipped vehicles have no visible pairs.

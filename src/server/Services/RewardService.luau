@@ -1,5 +1,7 @@
 --!strict
 -- Trophies (permanent, each adds bonus %), the daily login streak and session playtime gifts.
+-- RaceService calls RewardService.check after each Grand Prix (race trophies read data.race).
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -12,13 +14,32 @@ local PlayerData = require(script.Parent.PlayerData)
 local RewardService = {}
 
 local DAY = 86400
+local CLAIM_COOLDOWN = 0.5 -- seconds between requests to one claim remote per player (rate limit)
+
+-- One limiter per remote, so claiming the daily reward never blocks a playtime gift.
+local lastClaim: { [string]: { [Player]: number } } = { Daily = {}, Playtime = {} }
+
+local function throttled(kind: string, player: Player): boolean
+	local now = os.clock()
+	local times = lastClaim[kind]
+	local last = times[player]
+	if last and now - last < CLAIM_COOLDOWN then
+		return true
+	end
+	times[player] = now
+	return false
+end
 
 local function statValue(s: PlayerData.Session, stat: string): number
 	local d = s.data
 	if stat == "laps" then
 		return d.stats.laps
-	elseif stat == "drops" then
-		return d.stats.drops
+	elseif stat == "races" then
+		return d.race.started
+	elseif stat == "podiums" then
+		return d.race.podiums
+	elseif stat == "raceWins" then
+		return d.race.wins
 	elseif stat == "rebirths" then
 		return d.rebirths
 	elseif stat == "trackTier" then
@@ -74,6 +95,9 @@ function RewardService.dailyState(s: PlayerData.Session): (number, boolean)
 end
 
 local function claimDaily(player: Player): (boolean, string?)
+	if throttled("Daily", player) then
+		return false, "Slow down"
+	end
 	local s = PlayerData.get(player)
 	if not s then
 		return false, "Still loading"
@@ -97,6 +121,9 @@ local function claimDaily(player: Player): (boolean, string?)
 end
 
 local function claimPlaytime(player: Player, index: any): (boolean, string?)
+	if throttled("Playtime", player) then
+		return false, "Slow down"
+	end
 	local s = PlayerData.get(player)
 	if not s or type(index) ~= "number" then
 		return false, "Bad request"
@@ -136,6 +163,11 @@ function RewardService.init()
 	Net.func("ClaimPlaytime").OnServerInvoke = claimPlaytime
 	PlayerData.Loaded:Connect(function(player: Player)
 		task.defer(RewardService.check, player)
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		for _, times in lastClaim do
+			times[player] = nil
+		end
 	end)
 end
 

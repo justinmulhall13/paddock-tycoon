@@ -1,0 +1,1165 @@
+--!strict
+-- Acceptance tests for the realistic vehicle model (docs/specs/grand-prix.md §6).
+--
+--   cd <repo> && luau tools/test_physics.luau            -- every vehicle, every test
+--   luau tools/test_physics.luau -a F1 RentalKart         -- only these vehicles
+--   luau tools/test_physics.luau -a specs                 -- print spec / envelope numbers only
+--   luau tools/test_physics.luau -a quick F1              -- skip the behaviour/stress/flight tests
+--
+-- Each vehicle is a 6-DOF box integrated at 240 Hz by tools/lib/rbxshim.luau under world gravity
+-- 196.2, with VehiclePhysics forces updated once per frame (60 fps unless a test says otherwise),
+-- like RunService.PreSimulation in Roblox. Ground is a flat asphalt plane at y = 0.
+-- Box: width = track + tyre width (bikes 0.4 × wheelbase), length = 1.5 × wheelbase, height
+-- 0.6 studs, centred at the CoM, mass = spec mass / 7.3 (any Roblox mass works, this one checks
+-- the unit conversion). VehicleService's chassis (0.9 × car width, ≤ 0.7 high, 0.9 × car
+-- length) is within ~25 % of that for cars, but a placeholder bike's is only 0.6 studs wide (about
+-- a third of the roll inertia), so the stress test also runs on serviceBox(). Mounts sit where
+-- VehicleService puts them: the wheel centres at rest, tyre bottoms on the ground, the CoM
+-- weightFront between the axles and cogHeight up.
+--
+-- Per vehicle: settle (30/60/144 fps), 0-target and top speed (60 and 30 fps), 100-0 braking,
+-- a 60-stud skidpad, a fast skidpad near 70 % vmax (cars), envelope agreement for all of those,
+-- then Hold, reverse, manual box, neutral -> auto, rpm on downshifts, steering sign, a gravel
+-- trap, and slalom/brake stress at 30, 144 and jittery frame rates plus 20 fps on VehicleService's
+-- chassis box (bikes: the chassis must stay upright); AeroFormula also flies. The script errors
+-- (non-zero exit) when any check fails.
+local Shim = require("./lib/rbxshim")
+local VehicleSpecs = require("../src/shared/Vehicle/VehicleSpecs")
+local VehiclePhysics = require("../src/shared/Vehicle/VehiclePhysics")
+local Vehicles = require("../src/shared/Config/Vehicles")
+
+Shim.install(VehiclePhysics.new)
+
+local Vector3: any = Shim.Vector3
+local CFrame: any = Shim.CFrame
+local S = VehicleSpecs.METERS_PER_STUD
+local KMH = 1.6
+local WORLD_G = 196.2
+local PHYS_H = 1 / 240
+local G_STUDS = VehicleSpecs.G / S
+
+local args = { ... }
+local TRACE: number? = nil
+
+------------------------------------------------------------------------------------------------
+-- Rig: one vehicle on the shim rigid body
+
+type Rig = {
+	id: string,
+	spec: VehicleSpecs.Spec,
+	sim: VehiclePhysics.Sim,
+	body: Shim.RigidBody,
+	mounts: { VehiclePhysics.Mount },
+	cog: number,
+	cast: VehiclePhysics.Cast,
+	input: VehiclePhysics.Input,
+	snap: VehiclePhysics.Body,
+	physAcc: number,
+	time: number,
+	stepTime: number,
+	steps: number,
+	maxStep: number,
+	bad: string?,
+}
+
+-- The chassis box VehicleService builds around placeholder wheels and body: 0.9 × the footprint,
+-- min(0.7, 2·(cog − 0.15)) high. A bike's is far narrower than the harness box (about a third of
+-- the roll inertia VehiclePhysics estimates), so the stress test also runs on this one.
+local function serviceBox(spec: VehicleSpecs.Spec): any
+	local v = Vehicles.ById[spec.id]
+	local bike = spec.kind == "Bike"
+	local L = spec.wheelbase / S
+	local rF, rR = spec.wheelRadiusFront / S, spec.wheelRadiusRear / S
+	local track = math.max(spec.trackFront, spec.trackRear) / S
+	local bodyW = if bike then 0.5 else track * 0.55
+	local width = math.max(bodyW, (if bike then 0 else track) + spec.wheelWidth / S)
+	local length = math.max(v.length * 0.8, L + rF + rR)
+	local cog = math.max(0.3, spec.cogHeight / S)
+	return Vector3.new(math.max(0.6, width * 0.9), math.clamp(2 * (cog - 0.15), 0.2, 0.7), math.max(2, length * 0.9))
+end
+
+local function makeRig(id: string, assists: VehiclePhysics.Assist?, gearbox: VehiclePhysics.GearboxMode?, cast: VehiclePhysics.Cast?, box: any?): Rig
+	local spec = VehicleSpecs.get(id)
+	local bike = spec.kind == "Bike"
+	local L = spec.wheelbase / S
+	local a = L * (1 - spec.weightFront) -- CoM to front axle
+	local b = L * spec.weightFront -- CoM to rear axle
+	local cog = spec.cogHeight / S
+	local rF, rR = spec.wheelRadiusFront / S, spec.wheelRadiusRear / S
+	local ww = spec.wheelWidth / S
+	local awd = spec.drive == "AWD"
+	local mounts: { VehiclePhysics.Mount } = {}
+	local width
+	if bike then
+		mounts[1] = { name = "F", offset = Vector3.new(0, rF - cog, -a), radius = rF, width = ww, steer = true, drive = false, front = true }
+		mounts[2] = { name = "R", offset = Vector3.new(0, rR - cog, b), radius = rR, width = ww, steer = false, drive = true, front = false }
+		width = 0.4 * L
+	else
+		local tf, tr = spec.trackFront / S * 0.5, spec.trackRear / S * 0.5
+		mounts[1] = { name = "FL", offset = Vector3.new(-tf, rF - cog, -a), radius = rF, width = ww, steer = true, drive = awd, front = true }
+		mounts[2] = { name = "FR", offset = Vector3.new(tf, rF - cog, -a), radius = rF, width = ww, steer = true, drive = awd, front = true }
+		mounts[3] = { name = "RL", offset = Vector3.new(-tr, rR - cog, b), radius = rR, width = ww, steer = false, drive = true, front = false }
+		mounts[4] = { name = "RR", offset = Vector3.new(tr, rR - cog, b), radius = rR, width = ww, steer = false, drive = true, front = false }
+		width = 2 * math.max(tf, tr) + ww
+	end
+	-- an arbitrary Roblox assembly mass, so the unit conversion is exercised
+	local M = spec.massKg / 7.3
+	local body = Shim.rigidBody(box or Vector3.new(width, 0.6, 1.5 * L), M, CFrame.new(0, cog, 0))
+	local sim = VehiclePhysics.new(spec, mounts, { assists = assists or "Standard", gearbox = gearbox or "Auto" })
+	local cf = Shim.cframeOf(body)
+	return {
+		id = id,
+		spec = spec,
+		sim = sim,
+		body = body,
+		mounts = mounts,
+		cog = cog,
+		cast = cast or Shim.flatGround(),
+		input = {
+			throttle = 0,
+			brake = 0,
+			steer = 0,
+			handbrake = false,
+			hold = false,
+			shiftUp = false,
+			shiftDown = false,
+			pitch = 0,
+			lift = 0,
+		},
+		snap = {
+			cframe = cf,
+			com = cf.Position,
+			velocity = Vector3.new(0, 0, 0),
+			angularVelocity = Vector3.new(0, 0, 0),
+			mass = M,
+			worldGravity = WORLD_G,
+		},
+		physAcc = 0,
+		time = 0,
+		stepTime = 0,
+		steps = 0,
+		maxStep = 0,
+		bad = nil,
+	}
+end
+
+local function place(rig: Rig, x: number, y: number, z: number, yaw: number, speed: number?)
+	local b = rig.body
+	local cf = CFrame.new(x, y, z) * CFrame.Angles(0, yaw, 0)
+	b.px, b.py, b.pz = x, y, z
+	local r = b.r
+	r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9] = cf.R00, cf.R01, cf.R02, cf.R10, cf.R11, cf.R12, cf.R20, cf.R21, cf.R22
+	local v = speed or 0
+	local look = cf.LookVector
+	b.vx, b.vy, b.vz = look.X * v, 0, look.Z * v
+	Shim.setAngularVelocity(b, 0, 0, 0)
+end
+
+local function frame(rig: Rig, dt: number)
+	local b = rig.body
+	local cf = Shim.cframeOf(b)
+	local snap = rig.snap
+	snap.cframe = cf
+	snap.com = cf.Position
+	snap.velocity = Vector3.new(b.vx, b.vy, b.vz)
+	snap.angularVelocity = Vector3.new(b.wx, b.wy, b.wz)
+	local t0 = os.clock()
+	local f, tq = rig.sim:step(dt, rig.input, snap, rig.cast)
+	local el = os.clock() - t0
+	rig.stepTime += el
+	rig.steps += 1
+	if el > rig.maxStep then
+		rig.maxStep = el
+	end
+	rig.input.shiftUp = false
+	rig.input.shiftDown = false
+	local fx, fy, fz, tx, ty, tz = f.X, f.Y, f.Z, tq.X, tq.Y, tq.Z
+	if fx ~= fx or fy ~= fy or fz ~= fz or tx ~= tx or ty ~= ty or tz ~= tz then
+		rig.bad = rig.bad or string.format("NaN force at t=%.2f", rig.time)
+		fx, fy, fz, tx, ty, tz = 0, 0, 0, 0, 0, 0
+	end
+	rig.physAcc += dt
+	while rig.physAcc >= PHYS_H * 0.999 do
+		Shim.step(b, PHYS_H, fx, fy, fz, tx, ty, tz, WORLD_G)
+		rig.physAcc -= PHYS_H
+	end
+	rig.time += dt
+	if b.px ~= b.px or b.py ~= b.py or b.vx ~= b.vx then
+		rig.bad = rig.bad or string.format("NaN state at t=%.2f", rig.time)
+	elseif b.r[5] < 0.25 then
+		rig.bad = rig.bad or string.format("flipped at t=%.2f (up.Y %.2f)", rig.time, b.r[5])
+	end
+end
+
+local function forwardSpeed(rig: Rig): number
+	local b = rig.body
+	-- LookVector = -column 3
+	return -(b.vx * b.r[3] + b.vy * b.r[6] + b.vz * b.r[9])
+end
+
+local function horizontalSpeed(rig: Rig): number
+	local b = rig.body
+	return math.sqrt(b.vx * b.vx + b.vz * b.vz)
+end
+
+local function setInput(rig: Rig, throttle: number, brake: number, steer: number)
+	local i = rig.input
+	i.throttle, i.brake, i.steer = throttle, brake, steer
+end
+
+------------------------------------------------------------------------------------------------
+-- Envelope integrals
+
+local function envTime(id: string, v0: number, v1: number): number
+	local t, dv = 0, 0.05
+	local v = v0
+	while v < v1 do
+		local a = VehicleSpecs.envelope(id, v + dv * 0.5)
+		if a <= 1e-3 then
+			return math.huge
+		end
+		t += dv / a
+		v += dv
+	end
+	return t
+end
+
+local function envBrake(id: string, v0: number): number
+	local d, dv = 0, 0.05
+	local v = 0
+	while v < v0 do
+		local _, dec = VehicleSpecs.envelope(id, v + dv * 0.5)
+		d += (v + dv * 0.5) * dv / dec
+		v += dv
+	end
+	return d -- studs
+end
+
+------------------------------------------------------------------------------------------------
+-- Tests
+
+local failures: { string } = {}
+local function check(id: string, ok: boolean, what: string)
+	if not ok then
+		table.insert(failures, id .. ": " .. what)
+	end
+	return ok
+end
+
+local function testTarget(spec: VehicleSpecs.Spec): (number, string)
+	if spec.kind == "Bike" then
+		return 30 / KMH, "0-30"
+	elseif spec.kind == "Kart" then
+		return 60 / KMH, "0-60"
+	end
+	return 100 / KMH, "0-100"
+end
+
+-- Accept windows for the 0-target time (s)
+local ACCEL_TARGET: { [string]: number } = {
+	F4 = 4.0,
+	F3 = 3.5,
+	F2 = 3.1,
+	F1 = 2.7,
+	F1Evo = 2.55,
+	F1Champion = 2.4,
+	AeroFormula = 2.7,
+	Hypercar = 2.6,
+	Heritage76 = 3.6,
+}
+
+type Result = {
+	id: string,
+	settle: string,
+	top: number,
+	topEnv: number,
+	t0: number,
+	t0Env: number,
+	tMid: number,
+	tMidEnv: number,
+	label: string,
+	brake: number,
+	brakeEnv: number,
+	lat60: number,
+	lat60Env: number,
+	lat60Limited: boolean,
+	latFast: number,
+	latFastEnv: number,
+	fastR: number,
+	us: number,
+	ok: boolean,
+}
+
+-- Settle from a small drop; returns final height error, bounce (peak-to-peak over the last
+-- second) and the worst |wheel offset| at rest.
+local function settle(id: string, fps: number, secs: number): (number, number, number, string?)
+	local rig = makeRig(id)
+	place(rig, 0, rig.cog + 0.15, 0, 0)
+	local dt = 1 / fps
+	local lo, hi = math.huge, -math.huge
+	local n = math.floor(secs * fps + 0.5)
+	for i = 1, n do
+		setInput(rig, 0, 0, 0)
+		;(VehiclePhysics :: any)._debug = TRACE and fps == 60 and i >= 120 and i < 123
+		frame(rig, dt)
+		if TRACE and i % math.floor(fps / 10) == 0 then
+			local w = rig.sim.telemetry.wheels
+			print(string.format("settle t %.2f y %.3f z %.3f vz %.4f pitch %.4f wy %.4f slipF %.4f slipR %.4f", rig.time, rig.body.py - rig.cog, rig.body.pz, rig.body.vz, rig.body.r[8], rig.body.wx, (w.FL or w.F).slipRatio, (w.RL or w.R).slipRatio))
+		end
+		if i > n - fps then
+			lo = math.min(lo, rig.body.py)
+			hi = math.max(hi, rig.body.py)
+		end
+	end
+	local worst = 0
+	for _, w in rig.sim.telemetry.wheels do
+		worst = math.max(worst, math.abs(w.offset))
+	end
+	local drift = math.sqrt(rig.body.px ^ 2 + rig.body.pz ^ 2)
+	if drift > 0.2 then
+		rig.bad = rig.bad or string.format("crept %.2f studs at rest", drift)
+	end
+	return rig.body.py - rig.cog, hi - lo, worst, rig.bad
+end
+
+-- Full throttle from rest: time to the test speed, mid-range time and top speed.
+local function accelRun(id: string, fps: number, targetSpeed: number, midLo: number, midHi: number, maxT: number)
+	local rig = makeRig(id)
+	place(rig, 0, rig.cog, 0, 0)
+	local dt = 1 / fps
+	for _ = 1, fps do
+		setInput(rig, 0, 0, 0)
+		frame(rig, dt)
+	end
+	local t0, tTarget, tLo, tHi = rig.time, -1, -1, -1
+	local history = {}
+	local hist = 0
+	local topSpeed = 0
+	local shifts, lastGear = 0, 1
+	while rig.time - t0 < maxT do
+		setInput(rig, 1, 0, 0)
+		frame(rig, dt)
+		local v = forwardSpeed(rig)
+		local t = rig.time - t0
+		if tTarget < 0 and v >= targetSpeed then
+			tTarget = t
+		end
+		if tLo < 0 and v >= midLo then
+			tLo = t
+		end
+		if tHi < 0 and v >= midHi then
+			tHi = t
+		end
+		local g = rig.sim.telemetry.gear
+		if g ~= lastGear then
+			shifts += 1
+			lastGear = g
+		end
+		local trace = TRACE -- local copy: the new solver does not refine the upvalue
+		if trace and t < trace then
+			local tel = rig.sim.telemetry
+			local rl = tel.wheels.RL or tel.wheels.R
+			local ws = (rig.sim :: any).wheels
+			local fsum, dsum = 0, 0
+			for _, w in ws do
+				fsum += w.fxAcc / math.clamp(math.ceil(480 / fps), 4, 16)
+				dsum += w.d
+			end
+			local ea = VehicleSpecs.envelope(id, v)
+			print(string.format("t %.3f v %.2f g %d rpm %.0f tc %s tcm %.3f slip %.3f load %.0f Fx %.0f D %.0f a %.2f env %.2f", t, v, tel.gear, tel.rpm, tostring(tel.tc), (rig.sim :: any).tcMod, rl.slipRatio, rl.load, fsum, dsum, (v - (history[hist] or 0)) * fps * 0.448, ea * 0.448))
+		end
+		hist += 1
+		history[hist] = v
+		topSpeed = math.max(topSpeed, v)
+		-- settled: speed changed less than 0.03 studs/s over the last 3 s
+		if hist > 3 * fps and t > 10 then
+			local old = history[hist - 3 * fps]
+			if math.abs(v - old) < 0.03 then
+				break
+			end
+		end
+		if rig.bad then
+			break
+		end
+	end
+	-- top speed = mean over the last second
+	local sum, cnt = 0, 0
+	for i = math.max(1, hist - fps + 1), hist do
+		sum += history[i]
+		cnt += 1
+	end
+	return {
+		rig = rig,
+		tTarget = tTarget,
+		tMid = if tLo >= 0 and tHi >= 0 then tHi - tLo else -1,
+		top = sum / math.max(cnt, 1),
+		peak = topSpeed,
+		shifts = shifts,
+		gear = rig.sim.telemetry.gear,
+		rpm = rig.sim.telemetry.rpm,
+	}
+end
+
+-- Accelerate to v0, then full brakes: stopping distance (studs) from v0.
+local function brakeRun(id: string, v0: number, assists: VehiclePhysics.Assist?): (number, string?, boolean)
+	local rig = makeRig(id, assists)
+	place(rig, 0, rig.cog, 0, 0)
+	local dt = 1 / 60
+	while forwardSpeed(rig) < v0 + 0.5 and rig.time < 60 do
+		setInput(rig, 1, 0, 0)
+		frame(rig, dt)
+	end
+	local startZ: number? = nil
+	local absSeen = false
+	local t = 0
+	while t < 30 do
+		setInput(rig, 0, 1, 0)
+		frame(rig, dt)
+		t += dt
+		local v = forwardSpeed(rig)
+		if not startZ and v <= v0 then
+			startZ = rig.body.pz
+		end
+		if rig.sim.telemetry.abs then
+			absSeen = true
+		end
+		if v < 0.2 or rig.bad then
+			break
+		end
+	end
+	local dist = math.abs(rig.body.pz - (startZ or rig.body.pz))
+	return dist, rig.bad, absSeen
+end
+
+-- Skidpad: pure-pursuit steering on a right-hand circle of radius R, speed ramped slowly until
+-- the car can no longer hold the line. Returns the best 1 s average of v²/r (studs/s²) while on
+-- the line, the speed at which it was reached and whether the car ran out of speed first.
+local function skidpad(id: string, R: number, assists: VehiclePhysics.Assist?, fps: number?): (number, number, boolean, string?, number)
+	local rig = makeRig(id, assists)
+	local spec = rig.spec
+	local frameRate = fps or 60
+	local dt = 1 / frameRate
+	place(rig, 0, rig.cog, 0, 0)
+	local cx, cz = R, 0 -- centre to the right of a car facing -Z
+	local _, _, latEnv = VehicleSpecs.envelope(id, math.sqrt(1.5 * G_STUDS * R))
+	local vLim = math.sqrt(math.max(latEnv, 2) * R)
+	-- a better estimate with downforce: iterate v = sqrt(lat(v) R)
+	for _ = 1, 6 do
+		local _, _, l = VehicleSpecs.envelope(id, vLim)
+		vLim = math.sqrt(l * R)
+	end
+	local vTarget = 0
+	local vStart = 0.6 * vLim
+	local ramp = 0.012 * vLim -- studs/s per second
+	local L = spec.wheelbase / S
+	local lockRad = math.rad(spec.steering.lockDeg)
+	local window = frameRate -- 1 s
+	local buf = table.create(window, 0)
+	local bi, bn, bsum = 0, 0, 0
+	local best, bestV = 0, 0
+	local offLine = 0
+	local limited = false
+	local pinned, pinnedV = 0, 0
+	local tEnd = 260
+	local integ = 0
+	while rig.time < tEnd do
+		local b = rig.body
+		local dx, dz = b.px - cx, b.pz - cz
+		local r = math.sqrt(dx * dx + dz * dz)
+		local err = r - R
+		-- pursuit target ahead on the circle (clockwise seen from above = right turn)
+		local v = horizontalSpeed(rig)
+		local ld = math.max(6, 0.45 * v)
+		local phi = ld / R
+		-- driving along -Z from (0, 0) with the centre at +X, the polar angle about the centre grows
+		local ang = math.atan2(dz, dx) + phi
+		local tx, tz = cx + R * math.cos(ang), cz + R * math.sin(ang)
+		local lookX, lookZ = -b.r[3], -b.r[9]
+		local rightX, rightZ = b.r[1], b.r[7]
+		local qx, qz = tx - b.px, tz - b.pz
+		local fwdD = qx * lookX + qz * lookZ
+		local sideD = qx * rightX + qz * rightZ
+		local eta = math.atan2(sideD, fwdD)
+		local delta = math.atan(2 * L * math.sin(eta) / ld)
+		integ = math.clamp(integ + err * dt * 0.002, -0.05, 0.05)
+		delta += integ
+		local lock = lockRad * (1 - spec.steering.speedReduction * math.clamp(math.abs(forwardSpeed(rig)) / spec.vmax, 0, 1))
+		local steer = math.clamp(delta / lock, -1, 1)
+		-- speed control
+		if vTarget < vStart then
+			vTarget = math.min(vStart, vTarget + 0.4 * G_STUDS * dt)
+		else
+			vTarget += ramp * dt
+		end
+		-- slow vehicles: the target never runs far ahead of what the vehicle can do
+		vTarget = math.min(vTarget, v + 3)
+		local e = vTarget - v
+		local thr = math.clamp(0.25 + e * 0.35, 0, 1)
+		local brk = if e < -1.5 then math.clamp(-e * 0.05, 0, 0.4) else 0
+		setInput(rig, thr, brk, steer)
+		frame(rig, dt)
+		if TRACE and math.floor(rig.time * 4) ~= math.floor((rig.time - dt) * 4) then
+			local tel = rig.sim.telemetry
+			local w1 = tel.wheels[rig.mounts[1].name]
+			local w2 = tel.wheels[rig.mounts[#rig.mounts].name]
+			print(string.format("pad t %.2f v %.2f vT %.2f err %.2f steer %.2f thr %.2f gear %d rpm %.0f aF %.3f aR %.3f kR %.3f lean %.2f upY %.3f", rig.time, v, vTarget, err, steer, thr, tel.gear, tel.rpm, w1.slipAngle, w2.slipAngle, w2.slipRatio, tel.lean, rig.body.r[5]))
+		end
+		if rig.bad then
+			break
+		end
+		-- centripetal acceleration on the line
+		local ac = v * v / math.max(r, 1)
+		if vTarget >= vStart then
+			if math.abs(err) < 2.5 then
+				bi = bi % window + 1
+				bsum += ac - buf[bi]
+				buf[bi] = ac
+				bn = math.min(bn + 1, window)
+				if bn == window and bsum / window > best then
+					best = bsum / window
+					bestV = v
+				end
+				offLine = 0
+			else
+				offLine += dt
+				bn, bsum = 0, 0
+				table.clear(buf)
+				for k = 1, window do
+					buf[k] = 0
+				end
+				if offLine > 1.5 then
+					break
+				end
+			end
+			if thr >= 0.999 and e > 1 then
+				if pinned == 0 then
+					pinnedV = v
+				end
+				pinned += dt
+				if pinned > 4 then
+					if v - pinnedV < 0.5 then
+						limited = true -- flat out and no longer gaining speed
+						break
+					end
+					pinned = 0
+				end
+			else
+				pinned = 0
+			end
+			if v > spec.vmax * 0.985 then
+				limited = true
+			end
+		end
+	end
+	return best, bestV, limited, rig.bad, vLim
+end
+
+-- Hold, reverse, manual gearbox, Full assists and 30/144 fps behaviour on one car.
+local function behaviour(id: string): { string }
+	local notes: { string } = {}
+	local spec = VehicleSpecs.get(id)
+	-- Hold: brakes on, drive cut, engine may rev
+	do
+		local rig = makeRig(id)
+		place(rig, 0, rig.cog, 0, 0)
+		rig.input.hold = true
+		for _ = 1, 180 do
+			setInput(rig, 1, 0, 0)
+			frame(rig, 1 / 60)
+		end
+		local moved = math.sqrt(rig.body.px ^ 2 + rig.body.pz ^ 2)
+		local tel = rig.sim.telemetry
+		check(id, moved < 0.3, string.format("hold: moved %.2f studs", moved))
+		if not spec.engine.rider then
+			check(id, tel.rpm > spec.engine.idleRpm * 1.5, string.format("hold: engine did not rev (%.0f rpm)", tel.rpm))
+		end
+		rig.input.hold = false
+		for _ = 1, 60 do
+			setInput(rig, 1, 0, 0)
+			frame(rig, 1 / 60)
+		end
+		check(id, forwardSpeed(rig) > 3, "hold: no launch after release")
+		check(id, rig.bad == nil, "hold: " .. tostring(rig.bad))
+	end
+	-- Reverse: stopped + brake 0.3 s -> R; brake drives backwards; throttle at rest -> 1st
+	do
+		local rig = makeRig(id)
+		place(rig, 0, rig.cog, 0, 0)
+		for _ = 1, 30 do
+			setInput(rig, 0, 0, 0)
+			frame(rig, 1 / 60)
+		end
+		for _ = 1, 30 do
+			setInput(rig, 0, 1, 0)
+			frame(rig, 1 / 60)
+		end
+		check(id, rig.sim.telemetry.gear == -1, "reverse: did not engage R after 0.5 s of brake")
+		for _ = 1, 120 do
+			setInput(rig, 0, 1, 0)
+			frame(rig, 1 / 60)
+		end
+		local v = forwardSpeed(rig)
+		check(id, v < -1, string.format("reverse: speed %.2f after 2 s", v))
+		-- throttle now brakes; then at rest it selects 1st
+		for _ = 1, 240 do
+			setInput(rig, 1, 0, 0)
+			frame(rig, 1 / 60)
+			if rig.sim.telemetry.gear == 1 then
+				break
+			end
+		end
+		check(id, rig.sim.telemetry.gear == 1, "reverse: throttle at rest did not select 1st")
+		check(id, rig.bad == nil, "reverse: " .. tostring(rig.bad))
+	end
+	-- Manual gearbox
+	if #spec.gearbox.ratios > 1 then
+		local rig = makeRig(id, "Standard", "Manual")
+		place(rig, 0, rig.cog, 0, 0)
+		local maxGear = 1
+		for i = 1, 60 * 12 do
+			local tel = rig.sim.telemetry
+			setInput(rig, 1, 0, 0)
+			if tel.rpm > spec.gearbox.upRpm and i % 6 == 0 then
+				rig.input.shiftUp = true
+			end
+			frame(rig, 1 / 60)
+			maxGear = math.max(maxGear, rig.sim.telemetry.gear)
+		end
+		check(id, maxGear >= math.min(3, #spec.gearbox.ratios), "manual: shift-up edges did not change gear")
+		-- Full assists force the auto box
+		rig.sim:setAssists("Full")
+		local g0 = rig.sim.telemetry.gear
+		for _ = 1, 600 do
+			setInput(rig, 0, 1, 0)
+			frame(rig, 1 / 60)
+		end
+		check(id, rig.sim.telemetry.gear < g0 or g0 <= 1, "manual: Full assists did not force auto downshifts")
+		check(id, rig.bad == nil, "manual: " .. tostring(rig.bad))
+	end
+	-- Neutral left in the manual box, then the auto box (G, or Full assists): it must drive off
+	do
+		local rig = makeRig(id, "Standard", "Manual")
+		place(rig, 0, rig.cog, 0, 0)
+		for _ = 1, 30 do
+			setInput(rig, 0, 0, 0)
+			frame(rig, 1 / 60)
+		end
+		rig.input.shiftDown = true
+		frame(rig, 1 / 60)
+		check(id, rig.sim.telemetry.gear == 0, string.format("neutral: shift down from 1st gave gear %d", rig.sim.telemetry.gear))
+		rig.sim:setGearbox("Auto")
+		for _ = 1, 120 do
+			setInput(rig, 1, 0, 0)
+			frame(rig, 1 / 60)
+		end
+		check(id, rig.sim.telemetry.gear >= 1 and forwardSpeed(rig) > 3, string.format("neutral: auto box stayed in gear %d (%.1f studs/s)", rig.sim.telemetry.gear, forwardSpeed(rig)))
+	end
+	-- Off the throttle the engine keeps following the road: braking down through the gears the
+	-- rpm (tachometer, engine audio) must not sink to idle while a higher gear is still engaged
+	if not spec.engine.rider and #spec.gearbox.ratios > 2 then
+		local rig = makeRig(id)
+		place(rig, 0, rig.cog, 0, 0)
+		while forwardSpeed(rig) < 0.8 * spec.vmax and rig.time < 60 do
+			setInput(rig, 1, 0, 0)
+			frame(rig, 1 / 60)
+		end
+		local floorRpm = spec.engine.idleRpm + 0.2 * (spec.engine.redlineRpm - spec.engine.idleRpm)
+		local low, lowGear = math.huge, 0
+		local t0 = rig.time
+		while forwardSpeed(rig) > 2 and rig.time - t0 < 30 do
+			setInput(rig, 0, 0.6, 0)
+			frame(rig, 1 / 60)
+			local tel = rig.sim.telemetry
+			if tel.gear >= 2 and rig.time - t0 > 0.3 and tel.rpm < low then
+				low, lowGear = tel.rpm, tel.gear
+			end
+		end
+		check(id, low >= floorRpm, string.format("downshift: rpm fell to %.0f in gear %d while braking (floor %.0f)", low, lowGear, floorRpm))
+	end
+	-- Steering sign: + steer turns right (heading towards +X from -Z)
+	do
+		local rig = makeRig(id)
+		place(rig, 0, rig.cog, 0, 0)
+		local v = math.min(spec.vmax * 0.35, 25)
+		while forwardSpeed(rig) < v and rig.time < 30 do
+			setInput(rig, 1, 0, 0)
+			frame(rig, 1 / 60)
+		end
+		for _ = 1, 90 do
+			setInput(rig, 0.3, 0, 0.6)
+			frame(rig, 1 / 60)
+		end
+		local lookX = -rig.body.r[3]
+		check(id, lookX > 0.3, string.format("steer: +steer should turn right (look.X %.2f)", lookX))
+		local wt = rig.sim.telemetry.wheels[rig.mounts[1].name]
+		check(id, wt.steer < 0, "steer: wheel telemetry steer for a right turn should be negative")
+		if spec.kind == "Bike" then
+			check(id, rig.sim.telemetry.lean > 0.05, string.format("bike: lean %.2f should be + into a right turn", rig.sim.telemetry.lean))
+		end
+		check(id, rig.bad == nil, "steer: " .. tostring(rig.bad))
+	end
+	-- Speed-sensitive lock (spec §7): Standard trims the lock with speed, Pro steers the full lock
+	if spec.steering.speedReduction > 0.05 then
+		local function lockAt(assists: VehiclePhysics.Assist): number
+			local rig = makeRig(id, assists)
+			place(rig, 0, rig.cog, 0, 0)
+			local v = 0.6 * spec.vmax
+			while forwardSpeed(rig) < v and rig.time < 40 do
+				setInput(rig, 1, 0, 0)
+				frame(rig, 1 / 60)
+			end
+			for _ = 1, 15 do
+				setInput(rig, 0, 0, 1)
+				frame(rig, 1 / 60)
+			end
+			return rig.sim.telemetry.steer
+		end
+		local std, pro = lockAt("Standard"), lockAt("Pro")
+		check(id, std < 0.97 * pro, string.format("lock: Standard %.2f should be under Pro %.2f at speed", std, pro))
+		check(id, pro > 0.9, string.format("lock: Pro should reach the full lock at speed (%.2f)", pro))
+	end
+	-- Surfaces: a gravel trap (Pebble, Grip 0.45, Drag 2.5, as the circuit builds them) slows a
+	-- coasting vehicle harder than asphalt, and it can still drive out
+	do
+		local vGate = 0.5 * spec.vmax
+		local function run(gravelFrom: number?): (number, number, number, string?)
+			local cast = if gravelFrom
+				then Shim.flatGround({ { x0 = -1e6, x1 = 1e6, z0 = -1e6, z1 = gravelFrom, material = "Pebble", grip = 0.45, drag = 2.5 } })
+				else nil
+			local rig = makeRig(id, nil, nil, cast)
+			place(rig, 0, rig.cog, 0, 0)
+			while forwardSpeed(rig) < vGate and rig.time < 60 and not rig.bad do
+				setInput(rig, 1, 0, 0)
+				frame(rig, 1 / 60)
+			end
+			local gateZ = rig.body.pz
+			for _ = 1, 60 do
+				setInput(rig, 0, 0, 0)
+				frame(rig, 1 / 60)
+			end
+			local coasted = forwardSpeed(rig)
+			for _ = 1, 120 do
+				setInput(rig, 1, 0, 0)
+				frame(rig, 1 / 60)
+			end
+			return coasted, forwardSpeed(rig), gateZ, rig.bad
+		end
+		local vAsphalt, _, gateZ = run(nil)
+		-- the trap starts just past the front wheels at the gate, so the run-up is all asphalt
+		local vGravel, vOut, _, bad = run(gateZ - spec.wheelbase / S - 1)
+		local lostA, lostG = vGate - vAsphalt, vGate - vGravel
+		check(id, bad == nil, "gravel: " .. tostring(bad))
+		check(id, lostG > lostA + 0.08 * G_STUDS, string.format("gravel: lost %.1f studs/s coasting 1 s vs %.1f on asphalt", lostG, lostA))
+		-- engines pull out of it; riders settle at a slow crawl but never get stuck
+		check(id, vOut > math.min(vGravel + 1, 0.2 * spec.vmax), string.format("gravel: could not drive on (%.1f -> %.1f studs/s)", vGravel, vOut))
+		table.insert(notes, string.format("gravel coast 1 s from %.0f studs/s: -%.1f (asphalt -%.1f), drives on to %.1f", vGate, lostG, lostA, vOut))
+	end
+	-- Stress at 30 fps, 144 fps, a jittery frame rate (1/144..1/20 s) and 20 fps (the dt clamp) on
+	-- VehicleService's own chassis box: slalom at speed, then brake hard while turning, then settle
+	local stressCases = {
+		{ fps = 30, box = nil :: any, label = "30 fps" },
+		{ fps = 144, box = nil :: any, label = "144 fps" },
+		{ fps = 0, box = nil :: any, label = "jitter fps" },
+		{ fps = 20, box = serviceBox(spec), label = "20 fps service chassis" },
+	}
+	for _, case in stressCases do
+		local fps = case.fps
+		local rig = makeRig(id, nil, nil, nil, case.box)
+		place(rig, 0, rig.cog, 0, 0)
+		local seed = 12345
+		local function nextDt(): number
+			if fps > 0 then
+				return 1 / fps
+			end
+			seed = (seed * 1103515245 + 12345) % 2147483648
+			return 1 / 144 + (1 / 20 - 1 / 144) * (seed / 2147483648)
+		end
+		local label = case.label
+		local maxRoll = 0
+		while rig.time < 25 and not rig.bad do
+			local t = rig.time
+			if t < 12 then
+				setInput(rig, 1, 0, 0.7 * math.sin(t * 1.7))
+			elseif t < 17 then
+				setInput(rig, 0, 1, 0.5)
+			else
+				setInput(rig, 0, 0, 0)
+			end
+			frame(rig, nextDt())
+			maxRoll = math.max(maxRoll, math.abs(rig.body.r[4])) -- RightVector.Y = sin(roll)
+		end
+		if spec.kind == "Bike" then
+			-- the tyres never roll a single-track chassis; only the visual lean tilts the rider
+			check(id, maxRoll < 0.15, string.format("%s stress: bike chassis rolled to %.0f deg", label, math.deg(math.asin(math.min(1, maxRoll)))))
+		end
+		local lo, hi = math.huge, -math.huge
+		local t0 = rig.time
+		while rig.time - t0 < 2 do
+			setInput(rig, 0, 1, 0)
+			frame(rig, nextDt())
+			if rig.time - t0 > 1 then
+				lo = math.min(lo, rig.body.py)
+				hi = math.max(hi, rig.body.py)
+			end
+		end
+		check(id, rig.bad == nil, string.format("%s stress: %s", label, tostring(rig.bad)))
+		check(id, hi - lo < 0.5, string.format("%s stress: bounce %.2f studs at rest", label, hi - lo))
+		check(id, math.abs((lo + hi) * 0.5 - rig.cog) < 0.2, string.format("%s stress: rest height off by %.2f", label, (lo + hi) * 0.5 - rig.cog))
+	end
+	return notes
+end
+
+-- Flight: take off, climb, hold altitude, cruise at the cap, respect the ceiling.
+local function flightTest(id: string): string
+	local rig = makeRig(id)
+	local spec = rig.spec
+	local fl = spec.flight
+	assert(fl, "flight spec")
+	place(rig, 0, rig.cog, 0, 0)
+	for _ = 1, 30 do
+		frame(rig, 1 / 60)
+	end
+	rig.sim:setFlight(true)
+	local inp = rig.input
+	-- climb to ~60 studs
+	while rig.body.py < 60 and rig.time < 30 do
+		inp.lift = 1
+		setInput(rig, 0.5, 0, 0)
+		frame(rig, 1 / 60)
+	end
+	check(id, rig.body.py >= 60, string.format("flight: did not climb (y %.1f)", rig.body.py))
+	-- hold altitude at full thrust for 20 s, with some turning
+	local yLo, yHi, vMax = rig.body.py, rig.body.py, 0
+	for i = 1, 60 * 20 do
+		inp.lift = 0
+		setInput(rig, 1, 0, if i > 600 then 0.5 else 0)
+		frame(rig, 1 / 60)
+		if i == 121 then
+			yLo, yHi = rig.body.py, rig.body.py -- 2 s to level off after letting go of climb
+		elseif i > 121 then
+			yLo = math.min(yLo, rig.body.py)
+			yHi = math.max(yHi, rig.body.py)
+		end
+		local v = math.sqrt(rig.body.vx ^ 2 + rig.body.vy ^ 2 + rig.body.vz ^ 2)
+		vMax = math.max(vMax, v)
+	end
+	local capStuds = fl.maxSpeed / S
+	check(id, yHi - yLo < 12, string.format("flight: altitude wandered %.1f studs", yHi - yLo))
+	check(id, vMax <= capStuds * 1.06, string.format("flight: speed %.1f over cap %.1f", vMax, capStuds))
+	check(id, vMax >= capStuds * 0.85, string.format("flight: speed %.1f well under cap %.1f", vMax, capStuds))
+	-- climb to the ceiling
+	for _ = 1, 60 * 40 do
+		inp.lift = 1
+		setInput(rig, 0.6, 0, 0)
+		frame(rig, 1 / 60)
+	end
+	local ceilingY = rig.body.py
+	check(id, ceilingY <= 420 + 6 and ceilingY >= 420 - 30, string.format("flight: ceiling not held (y %.1f)", ceilingY))
+	local w = rig.sim.telemetry.wheels.FL
+	check(id, w.offset < -0.5 * spec.suspension.travel / S, "flight: wheels should hang at droop")
+	check(id, rig.sim.telemetry.flying, "flight: telemetry.flying false")
+	check(id, rig.bad == nil, "flight: " .. tostring(rig.bad))
+	-- land: switch off and fall back to the ground, wheels take the load
+	rig.sim:setFlight(false)
+	rig.body.py = rig.cog + 4
+	rig.body.vx, rig.body.vy, rig.body.vz = 0, 0, 0
+	for _ = 1, 60 * 4 do
+		inp.lift = 0
+		setInput(rig, 0, 1, 0)
+		frame(rig, 1 / 60)
+	end
+	check(id, math.abs(rig.body.py - rig.cog) < 0.2, string.format("flight: landing rest height off %.2f", rig.body.py - rig.cog))
+	check(id, rig.bad == nil, "landing: " .. tostring(rig.bad))
+	-- hard landing: Flight switched off while cruising in a turn 60+ studs up, at 20 fps on the
+	-- service chassis (the car free-falls and slams in at ~70 studs/s, still yawing)
+	local hard = makeRig(id, nil, nil, nil, serviceBox(spec))
+	place(hard, 0, hard.cog, 0, 0)
+	for _ = 1, 20 do
+		frame(hard, 1 / 20)
+	end
+	hard.sim:setFlight(true)
+	while hard.body.py < 60 and hard.time < 30 do
+		hard.input.lift = 1
+		setInput(hard, 0.6, 0, 0)
+		frame(hard, 1 / 20)
+	end
+	for _ = 1, 20 * 8 do
+		hard.input.lift = 0
+		setInput(hard, 1, 0, 0.5)
+		frame(hard, 1 / 20)
+	end
+	hard.sim:setFlight(false)
+	local hardUp = 1
+	for _ = 1, 20 * 6 do
+		setInput(hard, 0, 1, 0)
+		frame(hard, 1 / 20)
+		hardUp = math.min(hardUp, hard.body.r[5])
+	end
+	check(id, hard.bad == nil, "hard landing: " .. tostring(hard.bad))
+	check(id, hardUp > 0.5, string.format("hard landing: rolled to up.Y %.2f", hardUp))
+	check(id, math.abs(hard.body.py - hard.cog) < 0.2, string.format("hard landing: rest height off %.2f", hard.body.py - hard.cog))
+	return string.format("flight: climb ok, alt band %.1f studs, vmax %.1f/%.1f studs/s, ceiling y %.0f, hard landing up.Y >= %.2f", yHi - yLo, vMax, capStuds, ceilingY, hardUp)
+end
+
+------------------------------------------------------------------------------------------------
+-- Specs probe
+
+local function printSpecs()
+	print(string.format("%-11s %6s %5s %6s %6s %5s %5s %6s %6s %5s %5s %5s %5s", "id", "kg", "kW", "top", "vmax", "err%", "cdA", "clA", "0-X", "brk m", "lat0", "latV", "gears"))
+	for _, v in Vehicles.List do
+		local spec = VehicleSpecs.get(v.id)
+		local top = VehicleSpecs.topSpeed(v.id)
+		local target = testTarget(spec)
+		local _, _, lat0 = VehicleSpecs.envelope(v.id, 10)
+		local _, _, latV = VehicleSpecs.envelope(v.id, spec.vmax * 0.8)
+		print(
+			string.format(
+				"%-11s %6.0f %5.1f %6.1f %6.0f %5.1f %5.2f %6.2f %6.2f %5.1f %5.2f %5.2f %5d",
+				v.id,
+				spec.massKg,
+				(spec.engine.powerW or 0) / 1000,
+				top,
+				spec.vmax,
+				(top / spec.vmax - 1) * 100,
+				spec.aero.cdA,
+				spec.aero.clA,
+				envTime(v.id, 0, target),
+				envBrake(v.id, target) * S,
+				lat0 / G_STUDS,
+				latV / G_STUDS,
+				#spec.gearbox.ratios
+			)
+		)
+	end
+end
+
+------------------------------------------------------------------------------------------------
+-- Main
+
+local only: { [string]: boolean } = {}
+local mode = "all"
+for _, a in args do
+	if a == "specs" then
+		mode = "specs"
+	elseif a == "quick" then
+		mode = "quick"
+	elseif string.sub(a, 1, 6) == "trace=" then
+		TRACE = tonumber(string.sub(a, 7))
+	else
+		only[a] = true
+	end
+end
+
+-- every id in Vehicles.List must have a spec
+for _, v in Vehicles.List do
+	check(v.id, VehicleSpecs.find(v.id) ~= nil, "missing spec")
+end
+
+if mode == "specs" then
+	printSpecs()
+	return
+end
+
+local results: { Result } = {}
+local totalStep, totalSteps, worstStep = 0, 0, 0
+local behaviourNotes: { string } = {}
+
+for _, v in Vehicles.List do
+	local id = v.id
+	if next(only) and not only[id] then
+		continue
+	end
+	local spec = VehicleSpecs.get(id)
+	local target, label = testTarget(spec)
+	local res: Result = {
+		id = id,
+		settle = "",
+		top = 0,
+		topEnv = VehicleSpecs.topSpeed(id),
+		t0 = 0,
+		t0Env = envTime(id, 0, target),
+		tMid = 0,
+		tMidEnv = envTime(id, 0.35 * spec.vmax, 0.8 * spec.vmax),
+		label = label,
+		brake = 0,
+		brakeEnv = envBrake(id, target) * S,
+		lat60 = 0,
+		lat60Env = 0,
+		lat60Limited = false,
+		latFast = 0,
+		latFastEnv = 0,
+		fastR = 0,
+		us = 0,
+		ok = true,
+	}
+	local before = #failures
+
+	-- 1. settle at 30, 60 and 144 fps
+	local settleText = {}
+	for _, fps in { 30, 60, 144 } do
+		local dh, bounce, worst, bad = settle(id, fps, 4)
+		check(id, bad == nil, string.format("settle %d fps: %s", fps, tostring(bad)))
+		check(id, math.abs(dh) < 0.06, string.format("settle %d fps: rest height off %.3f studs", fps, dh))
+		check(id, bounce < 0.02, string.format("settle %d fps: still bouncing %.3f studs", fps, bounce))
+		check(id, worst < 0.06, string.format("settle %d fps: wheel offset %.3f at rest", fps, worst))
+		table.insert(settleText, string.format("%.3f", bounce))
+	end
+	res.settle = table.concat(settleText, "/")
+
+	-- 2. acceleration and top speed (60 fps), and frame-rate independence (30 fps)
+	local run = accelRun(id, 60, target, 0.35 * spec.vmax, 0.8 * spec.vmax, 150)
+	res.top, res.t0, res.tMid = run.top, run.tTarget, run.tMid
+	totalStep += run.rig.stepTime
+	totalSteps += run.rig.steps
+	worstStep = math.max(worstStep, run.rig.maxStep)
+	check(id, run.rig.bad == nil, "accel: " .. tostring(run.rig.bad))
+	check(id, math.abs(run.top / spec.vmax - 1) <= 0.05, string.format("top speed %.1f vs vmax %d", run.top, spec.vmax))
+	check(id, math.abs(run.top / res.topEnv - 1) <= 0.05, string.format("top speed %.1f vs VehicleSpecs.topSpeed %.1f", run.top, res.topEnv))
+	if spec.kind == "Bike" then
+		check(id, run.tTarget >= 3 and run.tTarget <= 9, string.format("%s %.2f s (bikes 4-8 s)", label, run.tTarget))
+	elseif spec.kind == "Kart" then
+		check(id, run.tTarget >= 2.5 and run.tTarget <= 5.5, string.format("%s %.2f s (karts 3-5 s)", label, run.tTarget))
+	else
+		local want = ACCEL_TARGET[id] or 3
+		check(id, run.tTarget > 0 and math.abs(run.tTarget / want - 1) <= 0.2, string.format("%s %.2f s (target %.1f s)", label, run.tTarget, want))
+	end
+	check(id, run.tTarget > 0 and math.abs(run.tTarget / res.t0Env - 1) <= 0.12, string.format("envelope %s %.2f s vs sim %.2f s", label, res.t0Env, run.tTarget))
+	if res.tMid > 0 then
+		check(id, math.abs(res.tMid / res.tMidEnv - 1) <= 0.12, string.format("envelope 35-80%% vmax %.2f s vs sim %.2f s", res.tMidEnv, res.tMid))
+	end
+	local run30 = accelRun(id, 30, target, 0.35 * spec.vmax, 0.8 * spec.vmax, 40)
+	check(id, run30.rig.bad == nil, "accel 30 fps: " .. tostring(run30.rig.bad))
+	check(id, run30.tTarget > 0 and math.abs(run30.tTarget / run.tTarget - 1) <= 0.08, string.format("30 fps %s %.2f s vs 60 fps %.2f s", label, run30.tTarget, run.tTarget))
+
+	-- 3. braking from the test speed (Standard: ABS)
+	local dist, bad, absSeen = brakeRun(id, target)
+	res.brake = dist * S
+	check(id, bad == nil, "brake: " .. tostring(bad))
+	local lo, hi
+	if spec.kind == "Bike" then
+		lo, hi = 3.5, 12
+	elseif spec.kind == "Kart" then
+		lo, hi = 6, 18
+	else
+		lo, hi = 14, 35
+	end
+	check(id, res.brake >= lo and res.brake <= hi, string.format("braking %.1f m (window %g-%g)", res.brake, lo, hi))
+	check(id, math.abs(res.brake / res.brakeEnv - 1) <= 0.12, string.format("envelope braking %.1f m vs sim %.1f m", res.brakeEnv, res.brake))
+	local _ = absSeen
+
+	-- 4. skidpad, radius 60 studs
+	local best, bestV, limited, sbad = skidpad(id, 60)
+	res.lat60 = best / G_STUDS
+	res.lat60Limited = limited
+	local _, _, envLat = VehicleSpecs.envelope(id, bestV)
+	res.lat60Env = envLat / G_STUDS
+	check(id, sbad == nil, "skidpad: " .. tostring(sbad))
+	if spec.kind == "Bike" then
+		check(id, res.lat60 <= 1.0 and (limited or res.lat60 >= 0.6), string.format("skidpad %.2f g (bikes <= 1.0)", res.lat60))
+	elseif spec.kind == "Kart" then
+		check(id, res.lat60 >= 1.4 and res.lat60 <= 2.2, string.format("skidpad %.2f g (karts 1.4-2.2)", res.lat60))
+	else
+		check(id, res.lat60 >= 1.3 and res.lat60 <= 3.2, string.format("skidpad %.2f g (cars at 60 studs 1.3-3.2)", res.lat60))
+	end
+	if not limited then
+		check(id, math.abs(res.lat60 / res.lat60Env - 1) <= 0.12, string.format("envelope lateral %.2f g vs sim %.2f g at %.0f studs/s", res.lat60Env, res.lat60, bestV))
+	end
+
+	-- 5. fast skidpad for cars: the radius where the limit sits near 70 % of vmax
+	if spec.kind == "Car" then
+		local vT = 0.7 * spec.vmax
+		local _, _, lt = VehicleSpecs.envelope(id, vT)
+		local R = vT * vT / lt
+		res.fastR = R
+		local fb, fv, flim, fbad = skidpad(id, R)
+		res.latFast = fb / G_STUDS
+		local _, _, le = VehicleSpecs.envelope(id, fv)
+		res.latFastEnv = le / G_STUDS
+		check(id, fbad == nil, "fast skidpad: " .. tostring(fbad))
+		check(id, res.latFast >= 2.0 and res.latFast <= 5.5, string.format("fast skidpad %.2f g (cars 2-5.5)", res.latFast))
+		if not flim then
+			check(id, math.abs(res.latFast / res.latFastEnv - 1) <= 0.12, string.format("envelope lateral %.2f g vs sim %.2f g at %.0f studs/s (R %.0f)", res.latFastEnv, res.latFast, fv, R))
+		end
+	end
+
+	-- 6. behaviour checks and stress at 30/144 fps
+	if mode ~= "quick" then
+		for _, n in behaviour(id) do
+			table.insert(behaviourNotes, id .. ": " .. n)
+		end
+		if spec.flight then
+			table.insert(behaviourNotes, id .. ": " .. flightTest(id))
+		end
+	end
+
+	res.us = run.rig.stepTime / math.max(run.rig.steps, 1) * 1e6
+	res.ok = #failures == before
+	table.insert(results, res)
+	print(string.format("[%s] %s", if res.ok then "ok" else "FAIL", id))
+	for i = before + 1, #failures do
+		print("    " .. failures[i])
+	end
+end
+
+print("")
+print(
+	string.format(
+		"%-11s %-17s %6s %6s %5s %7s %6s %6s %6s %6s %6s %6s %6s %6s %5s",
+		"vehicle",
+		"top st/s (km/h)",
+		"vmax",
+		"err%",
+		"test",
+		"time s",
+		"env s",
+		"brk m",
+		"env m",
+		"lat60g",
+		"env g",
+		"fastg",
+		"env g",
+		"R",
+		"us"
+	)
+)
+for _, r in results do
+	print(
+		string.format(
+			"%-11s %6.1f (%5.1f)    %6d %+5.1f%% %5s %7.2f %6.2f %6.1f %6.1f %5.2f%s %6.2f %6.2f %6.2f %6.0f %5.0f",
+			r.id,
+			r.top,
+			r.top * KMH,
+			VehicleSpecs.get(r.id).vmax,
+			(r.top / VehicleSpecs.get(r.id).vmax - 1) * 100,
+			r.label,
+			r.t0,
+			r.t0Env,
+			r.brake,
+			r.brakeEnv,
+			r.lat60,
+			if r.lat60Limited then "*" else " ",
+			r.lat60Env,
+			r.latFast,
+			r.latFastEnv,
+			r.fastR,
+			r.us
+		)
+	)
+end
+print("(* = speed-limited on the 60-stud pad; settle bounce 30/60/144 fps in the log)")
+for _, n in behaviourNotes do
+	print(n)
+end
+if totalSteps > 0 then
+	print(string.format("Sim:step cost under the luau CLI + shim: mean %.1f us, worst %.1f us over %d steps", totalStep / totalSteps * 1e6, worstStep * 1e6, totalSteps))
+end
+
+if #failures > 0 then
+	print("")
+	print(string.format("%d check(s) FAILED:", #failures))
+	for _, f in failures do
+		print("  " .. f)
+	end
+	error("physics acceptance tests failed")
+end
+print("all physics acceptance tests passed")

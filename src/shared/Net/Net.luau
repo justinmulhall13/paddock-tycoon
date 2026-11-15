@@ -26,6 +26,7 @@ Net.ClientEvents = {
 	"CollectVault", -- ()
 	"Ready", -- () client finished loading UI; server sends the first Sync
 	"Flight", -- (on: boolean) Aero-Formula pilot toggles flight mode (server validates the pass)
+	"SetCamera", -- (mode: "Chase" | "Far" | "Cockpit" | "Bumper") saved drive camera view
 }
 
 -- Server -> client, RemoteEvent

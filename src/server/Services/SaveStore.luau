@@ -178,13 +178,16 @@ local function write(profile: Profile, releaseLock: boolean): boolean
 	end
 	profile.saving = true
 	local snapshot = deepCopy(profile.data)
+	local lockLost = false
 	local ok = retry("save " .. profile.userId, function()
 		(store :: DataStore):UpdateAsync(key(profile.userId), function(old)
 			old = old or {}
 			if old.lock and old.lock.job ~= jobId then
 				-- another server stole the session; do not overwrite its newer data
+				lockLost = true
 				return nil
 			end
+			lockLost = false
 			old.data = snapshot
 			old.lock = if releaseLock then nil else { job = jobId, time = os.time() }
 			old.savedAt = os.time()
@@ -193,6 +196,11 @@ local function write(profile: Profile, releaseLock: boolean): boolean
 		return true
 	end)
 	profile.saving = false
+	if lockLost then
+		-- nothing was written (callers such as ProcessReceipt must not treat this as saved)
+		warn(("[SaveStore] save skipped for %d: another server holds the session lock"):format(profile.userId))
+		return false
+	end
 	if ok then
 		profile.lastSave = os.time()
 	end
@@ -221,7 +229,7 @@ end
 task.spawn(function()
 	while true do
 		task.wait(AUTOSAVE_SECONDS)
-		for userId, profile in profiles do
+		for _, profile in profiles do
 			if not profile.released and os.time() - profile.lastSave >= AUTOSAVE_SECONDS - 5 then
 				task.spawn(write, profile, false)
 				task.wait(0.5) -- spread requests out

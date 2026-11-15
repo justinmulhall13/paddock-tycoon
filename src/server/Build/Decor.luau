@@ -18,7 +18,7 @@ Decor.SPONSORS = {
 	{ "KORVEX", Color3.fromRGB(200, 20, 30), Color3.fromRGB(255, 255, 255) },
 	{ "LUMENTA", Color3.fromRGB(30, 30, 40), Color3.fromRGB(0, 220, 255) },
 	{ "BRAKEWELL", Color3.fromRGB(255, 140, 0), Color3.fromRGB(20, 20, 24) },
-	{ "SKYDRIFT", Color3.fromRGB(90, 40, 160), Color3.fromRGB(255, 255, 255) },
+	{ "STRATOVA", Color3.fromRGB(90, 40, 160), Color3.fromRGB(255, 255, 255) },
 	{ "TORQUA OIL", Color3.fromRGB(20, 90, 40), Color3.fromRGB(240, 220, 120) },
 	{ "PIXELWAVE", Color3.fromRGB(240, 240, 236), Color3.fromRGB(30, 30, 40) },
 }

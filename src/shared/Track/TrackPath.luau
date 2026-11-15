@@ -1,6 +1,7 @@
 --!strict
--- World-space track centreline for a plot + tier, shared by the server (lap timing, builders)
--- and the client (AI ghost cars, minimap). Deterministic and cached.
+-- World-space track centreline for a plot + tier (or any fillet-polygon layout, e.g. the Grand
+-- Prix circuit via CircuitPath), shared by the server (lap timing, builders) and the client (AI
+-- ghost cars, minimap). Deterministic and cached.
 local Tracks = require("../Config/Tracks")
 local Spline = require("../Util/Spline")
 
@@ -22,26 +23,28 @@ TrackPath.SURFACE_Y = 0.6 -- top of the racing surface above the plot ground
 
 local cache: { [string]: Path } = {}
 
-local function key(origin: CFrame, tier: number): string
+local function key(trackId: string, origin: CFrame): string
 	local p = origin.Position
 	local _, yaw = origin:ToOrientation()
-	return string.format("%d|%.1f|%.1f|%.1f|%.3f", tier, p.X, p.Y, p.Z, yaw)
+	return string.format("%s|%.1f|%.1f|%.1f|%.3f", trackId, p.X, p.Y, p.Z, yaw)
 end
 
-function TrackPath.get(origin: CFrame, tier: number): Path
-	local k = key(origin, tier)
+-- Path for any fillet-polygon layout (Tracks.TrackTier shape). `origin` maps layout space
+-- (points {x, z}, surface at SURFACE_Y) to world space; frame 1 is the frame nearest `startPoint`
+-- (layout space, Y ignored). Cached per (track id, origin).
+function TrackPath.fromTrack(track: Tracks.TrackTier, origin: CFrame, startPoint: Vector3): Path
+	local k = key(track.id, origin)
 	local hit = cache[k]
 	if hit then
 		return hit
 	end
-	local track = Tracks.byTier(tier)
 	local pts = {}
 	for _, p in Tracks.expand(track) do
 		table.insert(pts, origin:PointToWorldSpace(Vector3.new(p[1], TrackPath.SURFACE_Y, p[2])))
 	end
 	local raw = Spline.frames(pts, TrackPath.SPACING)
-	-- rotate so frame 1 is nearest the start line (plot-local x = 0 on the main straight)
-	local startWorld = origin:PointToWorldSpace(Vector3.new(0, TrackPath.SURFACE_Y, Tracks.MAIN_STRAIGHT_Z))
+	-- rotate so frame 1 is nearest the start line
+	local startWorld = origin:PointToWorldSpace(Vector3.new(startPoint.X, TrackPath.SURFACE_Y, startPoint.Z))
 	local startIdx = Spline.nearestIndex(raw, startWorld)
 	local n = #raw
 	local step = raw[2].distance - raw[1].distance
@@ -62,7 +65,7 @@ function TrackPath.get(origin: CFrame, tier: number): Path
 		table.insert(sectorIndex, math.clamp(math.floor(frac * n + 0.5) + 1, 2, n))
 	end
 	local path: Path = {
-		tier = tier,
+		tier = track.tier,
 		track = track,
 		frames = frames,
 		length = n * step,
@@ -73,6 +76,11 @@ function TrackPath.get(origin: CFrame, tier: number): Path
 	}
 	cache[k] = path
 	return path
+end
+
+-- Plot track for a tier: plot-local layout, start line at x = 0 on the main straight.
+function TrackPath.get(origin: CFrame, tier: number): Path
+	return TrackPath.fromTrack(Tracks.byTier(tier), origin, Vector3.new(0, 0, Tracks.MAIN_STRAIGHT_Z))
 end
 
 -- Index of the nearest frame, searching a window around `hint` first (cheap per-tick tracking).

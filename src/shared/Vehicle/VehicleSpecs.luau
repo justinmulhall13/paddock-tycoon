@@ -1,0 +1,1166 @@
+--!strict
+-- Physical vehicle specs for the realistic driving model (VehiclePhysics) and the AI/ghost speed
+-- envelope (SpeedProfile). Pure Luau, no Roblox types, so tools/test_physics.luau can run it.
+--
+-- Units: SI (kg, m, s, N, N·m, W, rad, m²). Dynamics run at METERS_PER_STUD = 0.448, so
+-- studs/s × 1.6 is a real km/h and Vehicles.vmax (studs/s) is a real top speed.
+--
+-- Scale: the car models were built at roughly 0.28 m/stud, so at 0.448 m/stud each model is
+-- 1.35-1.8x the size of the real car. Every length here (wheelbase, track, wheel radius, CoG
+-- height, suspension travel, tyre relaxation length) and the wheel inertia are the real car's
+-- values scaled up to the model's length (Vehicles.length), so this fallback geometry matches
+-- what VehicleService builds from the assets. Masses, powers, tyre friction and drag are
+-- real-world values, tuned so each car's flat-ground top speed matches vmax.
+--
+-- Downforce: the ladder caps top speeds well below the real cars' (an F4 tops out at 146 km/h
+-- here), so a real car's lift coefficient would leave the junior formulas, the Heritage car and
+-- the hypercar with almost no aero grip at the speeds they actually reach. Their clA is raised so
+-- each makes roughly its real share of downforce at its ladder speeds: every formula car pulls
+-- 2+ g in fast corners, and the GP-1 Champion about 4.5 g lateral and 5 g braking near vmax.
+--
+-- Top speed: every engine car is geared so the limiter in top gear sits 3 % above vmax. The
+-- torque curve fades from redline to zero at the limiter, so the car settles just under it
+-- (a soft governor, no limiter bounce). Bikes spin out the same way at their cadence limit.
+--
+-- Bikes: riders are power-limited (RustyBike 250 W, RoadBike 380 W sustained, plus a sprint
+-- bonus that fades with speed), with cadence-based gearing; their tiny cdA is what lets 250 W
+-- reach the ladder's 48 km/h.
+local Vehicles = require("../Config/Vehicles")
+
+export type Kind = "Car" | "Kart" | "Bike"
+export type Curve = { { number } } -- { rpm, value }
+export type Engine = {
+	idleRpm: number,
+	redlineRpm: number,
+	limiterRpm: number, -- torque is zero here (fuel cut / cadence limit)
+	torque: Curve, -- full-throttle crank torque { rpm, N·m }
+	inertia: number, -- kg·m² at the crank
+	braking: number, -- N·m engine braking at redline with the throttle shut (0 for riders)
+	powerW: number?, -- rated peak power (rider: sustained power)
+	rider: boolean?, -- human-powered: rpm = cadence, freewheel, no engine braking
+	launchRpm: number?, -- auto-clutch slip target at full throttle from standstill
+	sprintW: number?, -- rider: extra power at standstill, fading to 0 at sprintFade
+	sprintFade: number?, -- rider: m/s where the sprint bonus is gone
+}
+export type Gearbox = {
+	ratios: { number }, -- gearbox ratios (overall = ratio × final)
+	reverse: number, -- positive ratio, applied backwards
+	final: number,
+	shiftTime: number, -- s of torque cut per shift
+	upRpm: number, -- auto upshift point
+	downRpm: number, -- auto downshift point
+	efficiency: number?, -- driveline efficiency (default 0.92)
+}
+export type Pacejka = { B: number, C: number, E: number }
+export type Tyre = {
+	mu: number, -- peak friction at nominal (static) load on dry asphalt
+	loadSensitivity: number, -- mu ∝ (Fz / Fz0) ^ -loadSensitivity
+	lat: Pacejka, -- slip angle in radians
+	long: Pacejka, -- slip ratio
+	rolling: number, -- rolling resistance coefficient on asphalt
+	relax: number?, -- relaxation length, m
+	longGrip: number?, -- longitudinal peak as a fraction of the lateral peak (friction ellipse, default 1)
+}
+export type Spec = {
+	id: string,
+	kind: Kind,
+	vmax: number, -- studs/s, copied from Config/Vehicles (the design ladder)
+	massKg: number, -- incl. driver
+	cogHeight: number, -- m
+	weightFront: number, -- static fraction on the front axle
+	wheelbase: number,
+	trackFront: number,
+	trackRear: number, -- m (fallback geometry)
+	wheelRadiusFront: number,
+	wheelRadiusRear: number,
+	wheelWidth: number, -- m
+	wheelInertia: number, -- kg·m² per wheel (incl. tyre)
+	engine: Engine,
+	gearbox: Gearbox,
+	drive: "RWD" | "AWD",
+	diff: "Open" | "Locked", -- karts run a solid axle
+	frontShare: number, -- AWD: share of drive torque to the front axle (0 for RWD)
+	tyre: Tyre,
+	brakes: { torque: number, bias: number }, -- total max brake torque N·m, front share
+	aero: { cdA: number, clA: number, balance: number }, -- m², m², front share of downforce
+	suspension: {
+		freqFront: number, -- Hz, sprung corner frequency at static load
+		freqRear: number,
+		damping: number, -- damping ratio
+		travel: number, -- m of bump (and of droop) from the rest pose
+		antiRoll: number, -- anti-roll bar rate as a fraction of the wheel rate
+	},
+	steering: { lockDeg: number, speedReduction: number }, -- lock at 0 km/h; fraction removed at vmax
+	bike: { maxLeanDeg: number }?,
+	flight: { thrust: number, lift: number, maxSpeed: number, turnRate: number }?, -- N, N, m/s, rad/s
+	sound: { kind: string, idlePitch: number, redlinePitch: number },
+}
+
+local VehicleSpecs = {}
+
+VehicleSpecs.METERS_PER_STUD = 0.448
+VehicleSpecs.G = 9.81
+VehicleSpecs.AIR_DENSITY = 1.225
+VehicleSpecs.DRIVELINE_EFFICIENCY = 0.92
+-- Extra rolling resistance per unit of surface drag above 1 (grass, gravel, sand): the rolling
+-- coefficient on a surface is tyre.rolling × drag + OFFROAD_RESISTANCE × (drag − 1).
+VehicleSpecs.OFFROAD_RESISTANCE = 0.12
+-- Envelope calibration: how much of the ideal friction the simulated assists actually use.
+VehicleSpecs.TRACTION_USE = 0.96 -- TC holds the driven tyres just past peak slip
+VehicleSpecs.BRAKE_USE = 0.93 -- ABS cycles around peak slip
+VehicleSpecs.LATERAL_USE = 0.94 -- steady cornering never has both axles exactly at peak
+-- Bikes: the rider holds the drive acceleration under this share of the wheelie limit g·b/h
+-- (b = CoM to rear axle, h = CoM height), in the simulation and the envelope alike.
+VehicleSpecs.WHEELIE_USE = 0.8
+
+local S = VehicleSpecs.METERS_PER_STUD
+local G = VehicleSpecs.G
+local RHO = VehicleSpecs.AIR_DENSITY
+
+-- Enum.Material name -> grip multiplier on tyre mu. A hit part's "Grip" attribute replaces it.
+VehicleSpecs.SURFACE_GRIP = {
+	Asphalt = 1.0,
+	Concrete = 0.97,
+	Pavement = 0.95,
+	Slate = 0.93,
+	Basalt = 0.93,
+	Granite = 0.92,
+	Limestone = 0.85,
+	Sandstone = 0.85,
+	Brick = 0.88,
+	Cobblestone = 0.8,
+	SmoothPlastic = 0.9,
+	Plastic = 0.9,
+	Neon = 0.9,
+	Metal = 0.75,
+	DiamondPlate = 0.82,
+	CorrodedMetal = 0.78,
+	Wood = 0.8,
+	WoodPlanks = 0.8,
+	Marble = 0.7,
+	Glass = 0.65,
+	Fabric = 0.8,
+	Foil = 0.75,
+	Rock = 0.8,
+	CrackedLava = 0.8,
+	Salt = 0.7,
+	Grass = 0.6,
+	LeafyGrass = 0.6,
+	Ground = 0.62,
+	Pebble = 0.5,
+	Sand = 0.45,
+	Mud = 0.4,
+	Snow = 0.35,
+	Glacier = 0.2,
+	Ice = 0.15,
+	Water = 0.3,
+} :: { [string]: number }
+
+-- Enum.Material name -> rolling drag multiplier (1 = asphalt). A hit part's "Drag" attribute
+-- replaces it. See OFFROAD_RESISTANCE for how it turns into resistance.
+VehicleSpecs.SURFACE_DRAG = {
+	Grass = 1.6,
+	LeafyGrass = 1.7,
+	Ground = 1.8,
+	Pebble = 2.5,
+	Sand = 3.0,
+	Mud = 3.0,
+	Snow = 2.2,
+	Glacier = 1.2,
+	Ice = 1.0,
+	Water = 3.0,
+	Cobblestone = 1.15,
+	Rock = 1.3,
+} :: { [string]: number }
+
+VehicleSpecs.DEFAULT_GRIP = 0.9
+VehicleSpecs.DEFAULT_DRAG = 1.0
+
+function VehicleSpecs.rollingCoefficient(spec: Spec, drag: number): number
+	return spec.tyre.rolling * drag + VehicleSpecs.OFFROAD_RESISTANCE * math.max(0, drag - 1)
+end
+
+-- Pacejka magic formula, normalised so the peak is 1.
+function VehicleSpecs.magic(p: Pacejka, x: number): number
+	local bx = p.B * x
+	return math.sin(p.C * math.atan(bx - p.E * (bx - math.atan(bx))))
+end
+
+-- Slip (angle or ratio) where the normalised magic formula peaks.
+function VehicleSpecs.peakSlip(p: Pacejka): number
+	local best, bestX = -1, 0.1
+	local x = 0.002
+	while x < 1.5 do
+		local m = VehicleSpecs.magic(p, x)
+		if m > best then
+			best, bestX = m, x
+		end
+		x += 0.002
+	end
+	return bestX
+end
+
+local function interp(curve: Curve, x: number): number
+	local n = #curve
+	if x <= curve[1][1] then
+		return curve[1][2]
+	end
+	for i = 2, n do
+		local b = curve[i]
+		if x <= b[1] then
+			local a = curve[i - 1]
+			local t = (x - a[1]) / (b[1] - a[1])
+			return a[2] + (b[2] - a[2]) * t
+		end
+	end
+	return curve[n][2]
+end
+
+-- Rider power available at a road speed (m/s): sustained power plus a sprint that fades with speed.
+function VehicleSpecs.riderPower(spec: Spec, speedMs: number): number
+	local e = spec.engine
+	local p = e.powerW or 250
+	local sw, fade = e.sprintW or 0, e.sprintFade or 1
+	if sw > 0 and speedMs < fade then
+		p += sw * (1 - math.max(speedMs, 0) / fade)
+	end
+	return p
+end
+
+-- Full-throttle crank torque (N·m) at rpm. Riders also need the road speed (sprint bonus).
+function VehicleSpecs.torqueAt(spec: Spec, rpm: number, speedMs: number?): number
+	local e = spec.engine
+	local t = interp(e.torque, rpm)
+	if e.rider then
+		local w = math.max(rpm, 1) * math.pi / 30
+		t = math.min(t, VehicleSpecs.riderPower(spec, speedMs or 0) / w)
+	end
+	return math.max(t, 0)
+end
+
+------------------------------------------------------------------------------------------------
+-- Builders
+
+type Real = {
+	length: number, -- m, real overall length (the model length / this = scale)
+	wheelbase: number,
+	trackFront: number,
+	trackRear: number,
+	rFront: number,
+	rRear: number,
+	width: number, -- tyre width
+	cog: number,
+	wheelInertia: number,
+}
+
+type EngineIn = {
+	family: string,
+	powerW: number,
+	idle: number,
+	redline: number,
+	limiter: number,
+	inertia: number,
+	braking: number,
+	launch: number?, -- fraction of the limiter
+	-- riders
+	rider: boolean?,
+	sprintW: number?,
+	sprintFade: number?, -- fraction of vmax
+	crankTorque: number?,
+}
+
+type GearsIn = {
+	count: number,
+	first: number, -- 1st-gear limiter speed as a fraction of vmax
+	final: number,
+	shiftTime: number,
+	up: number, -- fraction of limiter
+	down: number, -- fraction of limiter
+	reverse: number, -- reverse-gear limiter speed as a fraction of vmax
+	efficiency: number?,
+	spread: number?, -- progression exponent (<1 = wider low gears)
+}
+
+type Params = {
+	id: string,
+	kind: Kind,
+	real: Real,
+	massKg: number,
+	weightFront: number,
+	engine: EngineIn,
+	gears: GearsIn,
+	drive: "RWD" | "AWD",
+	diff: "Open" | "Locked",
+	frontShare: number?,
+	tyre: Tyre,
+	brakeG: number, -- brake torque capacity as a deceleration in g
+	bias: number,
+	cdA: number?, -- if nil, solved so the sustained power holds dragMargin × vmax (bikes)
+	dragMargin: number?,
+	clA: number,
+	balance: number,
+	suspension: { freqFront: number, freqRear: number, damping: number, travel: number, antiRoll: number },
+	maxLeanDeg: number?,
+	flight: { thrustG: number, liftG: number, speedFrac: number, turnRate: number }?,
+	sound: { kind: string, idlePitch: number, redlinePitch: number },
+}
+
+-- Torque shapes: { rpm / limiter, torque / peak torque }. The last point is the limiter (0).
+local SHAPES: { [string]: Curve } = {
+	Kart4T = { { 0, 0.62 }, { 0.45, 0.86 }, { 0.65, 1.0 }, { 0.85, 0.95 }, { 0.959, 0.86 }, { 1, 0 } },
+	Kart2T = { { 0, 0.3 }, { 0.3, 0.46 }, { 0.55, 0.76 }, { 0.75, 0.95 }, { 0.85, 1.0 }, { 0.93, 0.95 }, { 0.964, 0.88 }, { 1, 0 } },
+	Inline4 = { { 0, 0.56 }, { 0.35, 0.8 }, { 0.55, 0.95 }, { 0.72, 1.0 }, { 0.85, 0.96 }, { 0.966, 0.86 }, { 1, 0 } },
+	V6 = { { 0, 0.55 }, { 0.35, 0.78 }, { 0.55, 0.93 }, { 0.75, 1.0 }, { 0.88, 0.97 }, { 0.966, 0.88 }, { 1, 0 } },
+	V6Turbo = { { 0, 0.45 }, { 0.3, 0.74 }, { 0.45, 0.97 }, { 0.6, 1.0 }, { 0.8, 0.98 }, { 0.969, 0.86 }, { 1, 0 } },
+	HybridV6 = { { 0, 0.62 }, { 0.33, 0.86 }, { 0.5, 0.97 }, { 0.7, 1.0 }, { 0.85, 0.96 }, { 0.967, 0.9 }, { 1, 0 } },
+	V8 = { { 0, 0.5 }, { 0.3, 0.72 }, { 0.5, 0.88 }, { 0.7, 0.98 }, { 0.8, 1.0 }, { 0.9, 0.97 }, { 0.963, 0.9 }, { 1, 0 } },
+	HybridV8 = { { 0, 0.85 }, { 0.3, 0.95 }, { 0.5, 1.0 }, { 0.75, 0.98 }, { 0.966, 0.88 }, { 1, 0 } },
+}
+
+local function engineFrom(e: EngineIn, vmaxMs: number): Engine
+	if e.rider then
+		local tq = e.crankTorque or 100
+		return {
+			idleRpm = 0,
+			redlineRpm = e.redline,
+			limiterRpm = e.limiter,
+			torque = { { 0, tq }, { e.redline, tq }, { e.limiter, 0 } },
+			inertia = e.inertia,
+			braking = 0,
+			powerW = e.powerW,
+			rider = true,
+			sprintW = e.sprintW or 0,
+			sprintFade = (e.sprintFade or 0.75) * vmaxMs,
+		}
+	end
+	local shape = SHAPES[e.family]
+	assert(shape, "unknown engine family " .. e.family)
+	-- peak torque so the curve's peak power equals powerW
+	local best = 0
+	for i = 0, 400 do
+		local f = i / 400
+		local w = f * e.limiter * math.pi / 30
+		best = math.max(best, interp(shape, f) * w)
+	end
+	local peak = e.powerW / best
+	local torque: Curve = {}
+	for _, pt in shape do
+		table.insert(torque, { math.floor(pt[1] * e.limiter + 0.5), math.floor(pt[2] * peak * 10 + 0.5) / 10 })
+	end
+	torque[1][1] = 0
+	return {
+		idleRpm = e.idle,
+		redlineRpm = e.redline,
+		limiterRpm = e.limiter,
+		torque = torque,
+		inertia = e.inertia,
+		braking = e.braking,
+		powerW = e.powerW,
+		launchRpm = math.floor((e.launch or 0.62) * e.limiter + 0.5),
+	}
+end
+
+local function round(x: number, places: number): number
+	local m = 10 ^ places
+	return math.floor(x * m + 0.5) / m
+end
+
+local TOP_GEAR_MARGIN = 1.03
+
+local function build(p: Params): Spec
+	local v = Vehicles.ById[p.id]
+	assert(v, "VehicleSpecs: no Vehicles entry for " .. p.id)
+	local vmaxMs = v.vmax * S
+	local real = p.real
+	local k = v.length * S / real.length -- model scale over the real car
+	local rF, rR = real.rFront * k, real.rRear * k
+	local rDrive = rR
+	local engine = engineFrom(p.engine, vmaxMs)
+	local wLim = engine.limiterRpm * math.pi / 30
+	local gi = p.gears
+	-- overall ratios: top gear reaches the limiter at TOP_GEAR_MARGIN × vmax (the driven tyres
+	-- slip ~1-2 % at top speed, and the torque fades to zero at the limiter), 1st at gi.first × vmax
+	local gTop = wLim * rDrive / (TOP_GEAR_MARGIN * vmaxMs)
+	local g1 = wLim * rDrive / (gi.first * vmaxMs)
+	local ratios = {}
+	local spread = gi.spread or 0.88
+	for i = 1, gi.count do
+		local t = if gi.count > 1 then ((i - 1) / (gi.count - 1)) ^ spread else 1
+		local g = g1 * (gTop / g1) ^ t
+		ratios[i] = round(g / gi.final, 3)
+	end
+	local gRev = wLim * rDrive / (gi.reverse * vmaxMs)
+	local eff = gi.efficiency or VehicleSpecs.DRIVELINE_EFFICIENCY
+	local m = p.massKg
+	local cdA = p.cdA
+	if cdA == nil then
+		-- solve the drag so the sustained power holds dragMargin × vmax on asphalt
+		local vd = (p.dragMargin or 1.08) * vmaxMs
+		local pw = (engine.powerW or 0) * eff
+		local roll = p.tyre.rolling * m * G * vd
+		cdA = math.max(0.02, (pw - roll) / (0.5 * RHO * vd ^ 3))
+	end
+	local h = v.handling
+	local spec: Spec = {
+		id = p.id,
+		kind = p.kind,
+		vmax = v.vmax,
+		massKg = m,
+		cogHeight = round(real.cog * k, 3),
+		weightFront = p.weightFront,
+		wheelbase = round(real.wheelbase * k, 3),
+		trackFront = round(real.trackFront * k, 3),
+		trackRear = round(real.trackRear * k, 3),
+		wheelRadiusFront = round(rF, 3),
+		wheelRadiusRear = round(rR, 3),
+		wheelWidth = round(real.width * k, 3),
+		wheelInertia = round(real.wheelInertia * k * k, 3),
+		engine = engine,
+		gearbox = {
+			ratios = ratios,
+			reverse = round(gRev / gi.final, 3),
+			final = gi.final,
+			shiftTime = gi.shiftTime,
+			upRpm = math.floor(gi.up * engine.limiterRpm + 0.5),
+			downRpm = math.floor(gi.down * engine.limiterRpm + 0.5),
+			efficiency = eff,
+		},
+		drive = p.drive,
+		diff = p.diff,
+		frontShare = if p.drive == "AWD" then p.frontShare or 0.4 else 0,
+		tyre = {
+			mu = p.tyre.mu,
+			loadSensitivity = p.tyre.loadSensitivity,
+			lat = p.tyre.lat,
+			long = p.tyre.long,
+			rolling = p.tyre.rolling,
+			relax = round((p.tyre.relax or 0.3) * k, 3),
+			longGrip = p.tyre.longGrip or 1,
+		},
+		brakes = {
+			torque = math.floor(p.brakeG * m * G * (rF + rR) * 0.5 + 0.5),
+			bias = p.bias,
+		},
+		aero = { cdA = round(cdA :: number, 3), clA = p.clA, balance = p.balance },
+		suspension = {
+			freqFront = p.suspension.freqFront,
+			freqRear = p.suspension.freqRear,
+			damping = p.suspension.damping,
+			travel = round(p.suspension.travel * k, 3),
+			antiRoll = p.suspension.antiRoll,
+		},
+		steering = {
+			lockDeg = h.steerLow,
+			speedReduction = round(1 - h.steerHigh / h.steerLow, 3),
+		},
+		bike = if p.maxLeanDeg then { maxLeanDeg = p.maxLeanDeg } else nil,
+		flight = if p.flight
+			then {
+				thrust = math.floor(p.flight.thrustG * m * G + 0.5),
+				lift = math.floor(p.flight.liftG * m * G + 0.5),
+				maxSpeed = round(p.flight.speedFrac * vmaxMs, 2),
+				turnRate = p.flight.turnRate,
+			}
+			else nil,
+		sound = p.sound,
+	}
+	return spec
+end
+
+------------------------------------------------------------------------------------------------
+-- The ladder
+
+local SLICK_LAT: Pacejka = { B = 11, C = 1.45, E = 0.2 }
+local SLICK_LONG: Pacejka = { B = 14, C = 1.6, E = 0.3 }
+local KART_LAT: Pacejka = { B = 11, C = 1.4, E = 0.1 }
+local KART_LONG: Pacejka = { B = 14, C = 1.6, E = 0.2 }
+local BIKE_LAT: Pacejka = { B = 8, C = 1.3, E = 0 }
+local BIKE_LONG: Pacejka = { B = 12, C = 1.6, E = 0 }
+local CROSSPLY_LAT: Pacejka = { B = 9, C = 1.4, E = 0 }
+local CROSSPLY_LONG: Pacejka = { B = 12, C = 1.6, E = 0.1 }
+
+local function formula(id: string, power: number, mu: number, cdA: number, clA: number, brakeG: number): Params
+	-- shared open-wheel template; F4..F2 override geometry and engines below
+	return {
+		id = id,
+		kind = "Car",
+		real = {
+			length = 5.6,
+			wheelbase = 3.6,
+			trackFront = 1.6,
+			trackRear = 1.55,
+			rFront = 0.36,
+			rRear = 0.36,
+			width = 0.37,
+			cog = 0.28,
+			wheelInertia = 1.2,
+		},
+		massKg = 798,
+		weightFront = 0.45,
+		engine = {
+			family = "HybridV6",
+			powerW = power,
+			idle = 4000,
+			redline = 11800,
+			limiter = 12200,
+			inertia = 0.06,
+			braking = 55,
+			launch = 0.6,
+		},
+		gears = { count = 8, first = 0.31, final = 3.0, shiftTime = 0.03, up = 0.955, down = 0.6, reverse = 0.12 },
+		drive = "RWD",
+		diff = "Open",
+		tyre = { mu = mu, loadSensitivity = 0.12, lat = SLICK_LAT, long = SLICK_LONG, rolling = 0.013, relax = 0.3 },
+		brakeG = brakeG,
+		bias = 0.57,
+		cdA = cdA,
+		clA = clA,
+		balance = 0.44,
+		suspension = { freqFront = 3.4, freqRear = 3.6, damping = 0.5, travel = 0.05, antiRoll = 0.5 },
+		sound = { kind = "HybridV6", idlePitch = 0.55, redlinePitch = 1.9 },
+	}
+end
+
+local PARAMS: { Params } = {}
+
+local rustyBike: Params = {
+	id = "RustyBike",
+	kind = "Bike",
+	real = {
+		length = 1.75,
+		wheelbase = 1.06,
+		trackFront = 0,
+		trackRear = 0,
+		rFront = 0.335,
+		rRear = 0.335,
+		width = 0.045,
+		cog = 1.02,
+		wheelInertia = 0.12,
+	},
+	massKg = 95,
+	weightFront = 0.4,
+	engine = {
+		family = "Rider",
+		rider = true,
+		powerW = 250,
+		sprintW = 560,
+		sprintFade = 1.1,
+		crankTorque = 95,
+		idle = 0,
+		redline = 118,
+		limiter = 128,
+		inertia = 0.08,
+		braking = 0,
+	},
+	gears = { count = 7, first = 0.3, final = 1, shiftTime = 0.09, up = 0.74, down = 0.53, reverse = 0.12, efficiency = 0.95 },
+	drive = "RWD",
+	diff = "Open",
+	tyre = { mu = 0.85, loadSensitivity = 0.05, lat = BIKE_LAT, long = BIKE_LONG, rolling = 0.008, relax = 0.15 },
+	brakeG = 0.6,
+	bias = 0.6,
+	dragMargin = 1.08,
+	clA = 0,
+	balance = 0.5,
+	suspension = { freqFront = 3.0, freqRear = 3.0, damping = 0.55, travel = 0.03, antiRoll = 0 },
+	maxLeanDeg = 42,
+	sound = { kind = "Bike", idlePitch = 1, redlinePitch = 1 },
+}
+table.insert(PARAMS, rustyBike)
+
+local roadBike: Params = {
+	id = "RoadBike",
+	kind = "Bike",
+	real = {
+		length = 1.72,
+		wheelbase = 0.99,
+		trackFront = 0,
+		trackRear = 0,
+		rFront = 0.335,
+		rRear = 0.335,
+		width = 0.028,
+		cog = 1.0,
+		wheelInertia = 0.08,
+	},
+	massKg = 80,
+	weightFront = 0.42,
+	engine = {
+		family = "Rider",
+		rider = true,
+		powerW = 380,
+		sprintW = 520,
+		sprintFade = 0.75,
+		crankTorque = 115,
+		idle = 0,
+		redline = 118,
+		limiter = 128,
+		inertia = 0.06,
+		braking = 0,
+	},
+	gears = { count = 11, first = 0.27, final = 1, shiftTime = 0.06, up = 0.74, down = 0.55, reverse = 0.1, efficiency = 0.97 },
+	drive = "RWD",
+	diff = "Open",
+	tyre = { mu = 0.95, loadSensitivity = 0.05, lat = BIKE_LAT, long = BIKE_LONG, rolling = 0.005, relax = 0.15 },
+	brakeG = 0.62,
+	bias = 0.62,
+	dragMargin = 1.08,
+	clA = 0,
+	balance = 0.5,
+	suspension = { freqFront = 3.0, freqRear = 3.0, damping = 0.55, travel = 0.03, antiRoll = 0 },
+	maxLeanDeg = 45,
+	sound = { kind = "Bike", idlePitch = 1, redlinePitch = 1 },
+}
+table.insert(PARAMS, roadBike)
+
+local rentalKart: Params = {
+	id = "RentalKart",
+	kind = "Kart",
+	real = {
+		length = 1.9,
+		wheelbase = 1.06,
+		trackFront = 1.0,
+		trackRear = 1.15,
+		rFront = 0.13,
+		rRear = 0.14,
+		width = 0.18,
+		cog = 0.26,
+		wheelInertia = 0.05,
+	},
+	massKg = 165,
+	weightFront = 0.42,
+	engine = {
+		family = "Kart4T",
+		powerW = 9500,
+		idle = 1700,
+		redline = 3500,
+		limiter = 3650,
+		inertia = 0.03,
+		braking = 3,
+		launch = 0.85,
+	},
+	-- a three-step automatic standing in for the rental kart's CVT
+	gears = { count = 3, first = 0.5, final = 1, shiftTime = 0.1, up = 0.97, down = 0.6, reverse = 0.25 },
+	drive = "RWD",
+	diff = "Locked",
+	tyre = { mu = 1.62, loadSensitivity = 0.08, lat = KART_LAT, long = KART_LONG, rolling = 0.02, relax = 0.12 },
+	brakeG = 1.4,
+	bias = 0.3, -- hydraulic brakes on all four wheels, rear-biased
+	cdA = 0.62,
+	clA = 0,
+	balance = 0.5,
+	suspension = { freqFront = 4.0, freqRear = 4.0, damping = 0.5, travel = 0.025, antiRoll = 0 },
+	sound = { kind = "Single", idlePitch = 0.7, redlinePitch = 1.5 },
+}
+table.insert(PARAMS, rentalKart)
+
+local racingKart: Params = {
+	id = "RacingKart",
+	kind = "Kart",
+	real = {
+		length = 1.85,
+		wheelbase = 1.04,
+		trackFront = 1.06,
+		trackRear = 1.22,
+		rFront = 0.13,
+		rRear = 0.14,
+		width = 0.2,
+		cog = 0.24,
+		wheelInertia = 0.05,
+	},
+	massKg = 175,
+	weightFront = 0.42,
+	engine = {
+		family = "Kart2T",
+		powerW = 20000,
+		idle = 3500,
+		redline = 13300,
+		limiter = 13800,
+		inertia = 0.012,
+		braking = 4,
+		launch = 0.7,
+	},
+	gears = { count = 6, first = 0.48, final = 6, shiftTime = 0.06, up = 0.955, down = 0.62, reverse = 0.2 },
+	drive = "RWD",
+	diff = "Locked",
+	tyre = { mu = 1.95, loadSensitivity = 0.08, lat = KART_LAT, long = KART_LONG, rolling = 0.018, relax = 0.12 },
+	brakeG = 1.5,
+	bias = 0.3,
+	cdA = 0.55,
+	clA = 0,
+	balance = 0.5,
+	suspension = { freqFront = 4.2, freqRear = 4.2, damping = 0.5, travel = 0.025, antiRoll = 0 },
+	sound = { kind = "TwoStroke", idlePitch = 0.6, redlinePitch = 2.1 },
+}
+table.insert(PARAMS, racingKart)
+
+do
+	local f4 = formula("F4", 120000, 1.6, 0.85, 5.6, 3.0)
+	f4.real = {
+		length = 4.4,
+		wheelbase = 2.75,
+		trackFront = 1.5,
+		trackRear = 1.45,
+		rFront = 0.3,
+		rRear = 0.31,
+		width = 0.28,
+		cog = 0.3,
+		wheelInertia = 0.9,
+	}
+	f4.massKg = 570
+	f4.weightFront = 0.42
+	f4.engine = {
+		family = "Inline4",
+		powerW = 120000,
+		idle = 2500,
+		redline = 7050,
+		limiter = 7300,
+		inertia = 0.12,
+		braking = 25,
+		launch = 0.65,
+	}
+	f4.gears = { count = 6, first = 0.4, final = 3.6, shiftTime = 0.06, up = 0.955, down = 0.6, reverse = 0.15 }
+	f4.bias = 0.6
+	f4.balance = 0.42
+	f4.suspension = { freqFront = 2.8, freqRear = 3.0, damping = 0.5, travel = 0.05, antiRoll = 0.4 }
+	f4.sound = { kind = "Inline4", idlePitch = 0.6, redlinePitch = 1.7 }
+	table.insert(PARAMS, f4)
+
+	local f3 = formula("F3", 280000, 1.56, 1.0, 4.8, 3.8)
+	f3.real = {
+		length = 4.97,
+		wheelbase = 3.0,
+		trackFront = 1.55,
+		trackRear = 1.5,
+		rFront = 0.3,
+		rRear = 0.32,
+		width = 0.3,
+		cog = 0.29,
+		wheelInertia = 1.0,
+	}
+	f3.massKg = 673
+	f3.weightFront = 0.43
+	f3.engine = {
+		family = "V6",
+		powerW = 280000,
+		idle = 3000,
+		redline = 8500,
+		limiter = 8800,
+		inertia = 0.1,
+		braking = 35,
+		launch = 0.62,
+	}
+	f3.gears = { count = 6, first = 0.38, final = 3.4, shiftTime = 0.05, up = 0.955, down = 0.6, reverse = 0.14 }
+	f3.bias = 0.58
+	f3.balance = 0.43
+	f3.suspension = { freqFront = 3.0, freqRear = 3.2, damping = 0.5, travel = 0.05, antiRoll = 0.45 }
+	f3.sound = { kind = "V6", idlePitch = 0.6, redlinePitch = 1.8 }
+	table.insert(PARAMS, f3)
+
+	local f2 = formula("F2", 455000, 1.62, 1.15, 4.0, 4.5)
+	f2.real = {
+		length = 5.22,
+		wheelbase = 3.135,
+		trackFront = 1.53,
+		trackRear = 1.5,
+		rFront = 0.33,
+		rRear = 0.34,
+		width = 0.33,
+		cog = 0.29,
+		wheelInertia = 1.1,
+	}
+	f2.massKg = 795
+	f2.weightFront = 0.44
+	f2.engine = {
+		family = "V6Turbo",
+		powerW = 455000,
+		idle = 3000,
+		redline = 9300,
+		limiter = 9600,
+		inertia = 0.09,
+		braking = 45,
+		launch = 0.6,
+	}
+	f2.gears = { count = 6, first = 0.36, final = 3.3, shiftTime = 0.045, up = 0.955, down = 0.6, reverse = 0.13 }
+	f2.suspension = { freqFront = 3.2, freqRear = 3.4, damping = 0.5, travel = 0.05, antiRoll = 0.5 }
+	f2.sound = { kind = "V6Turbo", idlePitch = 0.55, redlinePitch = 1.8 }
+	table.insert(PARAMS, f2)
+
+	table.insert(PARAMS, formula("F1", 680000, 1.7, 1.3, 3.7, 5.5))
+
+	local evo = formula("F1Evo", 710000, 1.76, 1.35, 4.0, 5.8)
+	table.insert(PARAMS, evo)
+
+	local champ = formula("F1Champion", 746000, 1.84, 1.4, 4.2, 6.0)
+	champ.sound = { kind = "HybridV6", idlePitch = 0.55, redlinePitch = 2.0 }
+	table.insert(PARAMS, champ)
+
+	local h76 = formula("Heritage76", 360000, 1.62, 1.05, 2.6, 2.6)
+	h76.real = {
+		length = 4.4,
+		wheelbase = 2.5,
+		trackFront = 1.42,
+		trackRear = 1.52,
+		rFront = 0.3,
+		rRear = 0.33,
+		width = 0.4,
+		cog = 0.33,
+		wheelInertia = 1.2,
+	}
+	h76.massKg = 650
+	h76.weightFront = 0.42
+	h76.engine = {
+		family = "V8",
+		powerW = 360000,
+		idle = 3000,
+		redline = 10400,
+		limiter = 10800,
+		inertia = 0.14,
+		braking = 40,
+		launch = 0.6,
+	}
+	h76.gears = { count = 5, first = 0.44, final = 4.0, shiftTime = 0.18, up = 0.955, down = 0.6, reverse = 0.15 }
+	-- tall crossply tyres: lots of cornering grip, less in traction and braking (friction ellipse)
+	h76.tyre = {
+		mu = 1.62,
+		loadSensitivity = 0.06,
+		lat = CROSSPLY_LAT,
+		long = CROSSPLY_LONG,
+		rolling = 0.015,
+		relax = 0.4,
+		longGrip = 0.84,
+	}
+	h76.bias = 0.6
+	h76.balance = 0.42
+	h76.suspension = { freqFront = 2.4, freqRear = 2.6, damping = 0.42, travel = 0.08, antiRoll = 0.3 }
+	h76.sound = { kind = "V8", idlePitch = 0.6, redlinePitch = 1.7 }
+	table.insert(PARAMS, h76)
+
+	local hyper = formula("Hypercar", 500000, 1.5, 0.95, 4.4, 4.0)
+	hyper.real = {
+		length = 4.9,
+		wheelbase = 3.15,
+		trackFront = 1.65,
+		trackRear = 1.6,
+		rFront = 0.36,
+		rRear = 0.36,
+		width = 0.33,
+		cog = 0.34,
+		wheelInertia = 1.3,
+	}
+	hyper.massKg = 1250
+	hyper.weightFront = 0.47
+	hyper.engine = {
+		family = "HybridV8",
+		powerW = 500000,
+		idle = 2000,
+		redline = 8500,
+		limiter = 8800,
+		inertia = 0.2,
+		braking = 50,
+		launch = 0.55,
+	}
+	hyper.gears = { count = 7, first = 0.32, final = 3.2, shiftTime = 0.06, up = 0.955, down = 0.6, reverse = 0.12 }
+	hyper.drive = "AWD"
+	hyper.frontShare = 0.35
+	hyper.tyre = { mu = 1.5, loadSensitivity = 0.1, lat = SLICK_LAT, long = SLICK_LONG, rolling = 0.013, relax = 0.3 }
+	hyper.bias = 0.55
+	hyper.balance = 0.45
+	hyper.suspension = { freqFront = 2.8, freqRear = 3.0, damping = 0.5, travel = 0.07, antiRoll = 0.55 }
+	hyper.sound = { kind = "HybridV8", idlePitch = 0.5, redlinePitch = 1.6 }
+	table.insert(PARAMS, hyper)
+
+	local aero = formula("AeroFormula", 680000, 1.7, 1.3, 3.7, 5.5)
+	aero.massKg = 820
+	aero.flight = { thrustG = 1.0, liftG = 1.1, speedFrac = 0.95, turnRate = 1.3 }
+	table.insert(PARAMS, aero)
+end
+
+local BY_ID: { [string]: Spec } = {}
+for _, p in PARAMS do
+	BY_ID[p.id] = build(p)
+end
+for _, v in Vehicles.List do
+	assert(BY_ID[v.id], "VehicleSpecs: missing spec for " .. v.id)
+end
+
+VehicleSpecs.ById = BY_ID
+
+function VehicleSpecs.find(id: string): Spec?
+	return BY_ID[id]
+end
+
+function VehicleSpecs.get(id: string): Spec
+	local s = BY_ID[id]
+	if not s then
+		error("VehicleSpecs: unknown vehicle " .. tostring(id))
+	end
+	return s
+end
+
+------------------------------------------------------------------------------------------------
+-- Envelope: quasi-static performance on flat dry asphalt with Standard assists (TC + ABS),
+-- mirroring the simulation's drivetrain, tyre and aero model. Used by SpeedProfile.
+
+type Env = {
+	spec: Spec,
+	m: number,
+	wf: number,
+	h: number,
+	L: number,
+	rF: number,
+	rR: number,
+	nF: number,
+	nR: number,
+	fz0F: number,
+	fz0R: number,
+	shareF: number, -- roll stiffness share of the front axle
+	tF: number,
+	tR: number,
+	overall: { number },
+	band: { number }, -- m/s of road speed each gear covers in the auto box (upshift to upshift)
+	eff: number,
+	launch: number,
+	up: number,
+	kp: number,
+	top: number?,
+}
+
+local envCache: { [string]: Env } = {}
+
+local function env(id: string): Env
+	local cached = envCache[id]
+	if cached then
+		return cached
+	end
+	local spec = VehicleSpecs.get(id)
+	local bike = spec.kind == "Bike"
+	local nF, nR = if bike then 1 else 2, if bike then 1 else 2
+	local m = spec.massKg
+	local wf = spec.weightFront
+	local overall = {}
+	for i, r in spec.gearbox.ratios do
+		overall[i] = r * spec.gearbox.final
+	end
+	local band: { number } = {}
+	local upW = spec.gearbox.upRpm * math.pi / 30
+	local prev = 0
+	for i, g in overall do
+		local vUp = upW / g * spec.wheelRadiusRear
+		band[i] = math.max(vUp - prev, 0.1)
+		prev = vUp
+	end
+	local susp = spec.suspension
+	local kF = (m * wf / nF) * (2 * math.pi * susp.freqFront) ^ 2
+	local kR = (m * (1 - wf) / nR) * (2 * math.pi * susp.freqRear) ^ 2
+	local rollF = kF * spec.trackFront ^ 2 * (0.5 + susp.antiRoll)
+	local rollR = kR * spec.trackRear ^ 2 * (0.5 + susp.antiRoll)
+	local e: Env = {
+		spec = spec,
+		m = m,
+		wf = wf,
+		h = spec.cogHeight,
+		L = spec.wheelbase,
+		rF = spec.wheelRadiusFront,
+		rR = spec.wheelRadiusRear,
+		nF = nF,
+		nR = nR,
+		fz0F = m * G * wf / nF,
+		fz0R = m * G * (1 - wf) / nR,
+		shareF = if rollF + rollR > 0 then rollF / (rollF + rollR) else 0.5,
+		tF = spec.trackFront,
+		tR = spec.trackRear,
+		overall = overall,
+		band = band,
+		eff = spec.gearbox.efficiency or VehicleSpecs.DRIVELINE_EFFICIENCY,
+		launch = spec.engine.launchRpm or (spec.engine.limiterRpm * 0.62),
+		up = spec.gearbox.upRpm,
+		kp = VehicleSpecs.peakSlip(spec.tyre.long),
+	}
+	envCache[id] = e
+	return e
+end
+
+local function wheelGrip(spec: Spec, fz: number, fz0: number): number
+	if fz <= 0 then
+		return 0
+	end
+	local ratio = math.clamp(fz / fz0, 0.1, 6)
+	return spec.tyre.mu * ratio ^ -spec.tyre.loadSensitivity * fz
+end
+
+-- Engine force at the contact patches (N) at a road speed, in the gear the auto box would hold,
+-- the drivetrain inertia that force has to spin up (as an equivalent mass, kg) and that gear.
+local function engineForce(e: Env, vms: number, slip: number): (number, number, number)
+	local spec = e.spec
+	local eng = spec.engine
+	local r = e.rR / (1 + slip) -- the driven wheels turn (1 + slip) times faster than they roll
+	local n = #e.overall
+	local gear = n
+	for i = 1, n do
+		local rpm = vms / r * e.overall[i] * 30 / math.pi
+		if rpm < e.up then
+			gear = i
+			break
+		end
+	end
+	local g = e.overall[gear]
+	local rpm = vms / r * g * 30 / math.pi
+	local engineMass = eng.inertia * (g / r) ^ 2
+	if eng.rider then
+		return VehicleSpecs.torqueAt(spec, rpm, vms) * g * e.eff / r, engineMass, gear
+	end
+	if rpm < e.launch then
+		rpm = e.launch -- auto clutch slipping at the launch rpm: the engine is decoupled
+		engineMass = 0
+	end
+	return VehicleSpecs.torqueAt(spec, rpm) * g * e.eff / r, engineMass, gear
+end
+
+local function accelMs(e: Env, vms: number): number
+	local spec = e.spec
+	local m = e.m
+	local q = 0.5 * RHO * vms * vms
+	local drag = q * spec.aero.cdA
+	local df = q * spec.aero.clA
+	local bal = spec.aero.balance
+	local roll = spec.tyre.rolling * (m * G + df)
+	-- rotating inertia: every wheel, plus the engine through the gearbox when it drives
+	local nWheels = e.nF + e.nR
+	local wheelMass = spec.wheelInertia / (e.rR * e.rR)
+	local nFree = if spec.drive == "AWD" then 0 else e.nF
+	local mTraction = m + nFree * wheelMass
+	local a = 0
+	local slip = 0
+	local gear = 1
+	local slope = spec.tyre.long.B * spec.tyre.long.C -- dF/dslip per unit of peak force
+	local lg = spec.tyre.longGrip or 1
+	-- fixed point in (accel, slip), relaxed: weight transfer feeds back strongly on bikes
+	for i = 1, 12 do
+		local fe, engineMass, g = engineForce(e, vms, slip)
+		gear = g
+		local mEngine = m + nWheels * wheelMass + engineMass
+		local transfer = m * a * e.h / e.L
+		local fzF = math.max(0, m * G * e.wf + df * bal - transfer)
+		local fzR = math.max(0, m * G * (1 - e.wf) + df * (1 - bal) + transfer)
+		local limF = e.nF * wheelGrip(spec, fzF / e.nF, e.fz0F) * lg
+		local limR = e.nR * wheelGrip(spec, fzR / e.nR, e.fz0R) * lg
+		local lim, capacity
+		if spec.drive == "AWD" then
+			local fs = spec.frontShare
+			lim = math.min(limF / fs, limR / (1 - fs))
+			capacity = limF + limR
+		else
+			lim = limR
+			capacity = limR
+		end
+		if e.nF == 1 then
+			-- single track: the rider keeps the front wheel down
+			lim = math.min(lim, VehicleSpecs.WHEELIE_USE * m * G * e.wf * e.L / e.h / VehicleSpecs.TRACTION_USE)
+		end
+		local drive = math.min(fe, VehicleSpecs.TRACTION_USE * lim)
+		local aNew = math.min((fe - drag - roll) / mEngine, (VehicleSpecs.TRACTION_USE * lim - drag - roll) / mTraction)
+		a = if i == 1 then aNew else a + (aNew - a) * 0.5
+		slip = if capacity > 0 then math.min(e.kp, drive / (capacity * slope)) else 0
+	end
+	-- the shift at the end of this gear: shiftTime with no drive while drag and rolling
+	-- resistance slow the car, spread over the gear's speed band
+	if a > 0 and gear < #e.overall then
+		local resist = (drag + roll) / m
+		a /= 1 + spec.gearbox.shiftTime * (a + resist) / e.band[gear]
+	end
+	return a
+end
+
+local function decelMs(e: Env, vms: number): number
+	local spec = e.spec
+	local m = e.m
+	local q = 0.5 * RHO * vms * vms
+	local drag = q * spec.aero.cdA
+	local df = q * spec.aero.clA
+	local bal = spec.aero.balance
+	local roll = spec.tyre.rolling * (m * G + df)
+	local tb = spec.brakes.torque
+	local capF = tb * spec.brakes.bias / e.rF
+	local capR = tb * (1 - spec.brakes.bias) / e.rR
+	local use = VehicleSpecs.BRAKE_USE * (spec.tyre.longGrip or 1)
+	local a = 0
+	for i = 1, 12 do
+		local transfer = m * a * e.h / e.L
+		local fzF = math.max(0, m * G * e.wf + df * bal + transfer)
+		local fzR = math.max(0, m * G * (1 - e.wf) + df * (1 - bal) - transfer)
+		local limF = e.nF * wheelGrip(spec, fzF / e.nF, e.fz0F) * use
+		local limR = e.nR * wheelGrip(spec, fzR / e.nR, e.fz0R) * use
+		local f = math.min(capF, limF) + math.min(capR, limR)
+		local aNew = (f + drag + roll) / m
+		a = if i == 1 then aNew else a + (aNew - a) * 0.5
+	end
+	return a
+end
+
+local function axleGrip(spec: Spec, n: number, fzAxle: number, fz0: number, transfer: number): number
+	if n == 1 then
+		return wheelGrip(spec, fzAxle, fz0)
+	end
+	local half = fzAxle * 0.5
+	local outer = half + transfer
+	local inner = math.max(0, half - transfer)
+	if inner <= 0 then
+		outer = fzAxle
+	end
+	return wheelGrip(spec, outer, fz0) + wheelGrip(spec, inner, fz0)
+end
+
+local function lateralMs(e: Env, vms: number): number
+	local spec = e.spec
+	local m = e.m
+	local q = 0.5 * RHO * vms * vms
+	local df = q * spec.aero.clA
+	local bal = spec.aero.balance
+	local fzF = m * G * e.wf + df * bal
+	local fzR = m * G * (1 - e.wf) + df * (1 - bal)
+	local a = 0
+	for i = 1, 8 do
+		local moment = m * a * e.h
+		local trF = if e.nF > 1 then moment * e.shareF / e.tF else 0
+		local trR = if e.nR > 1 then moment * (1 - e.shareF) / e.tR else 0
+		local gF = axleGrip(spec, e.nF, fzF, e.fz0F, trF)
+		local gR = axleGrip(spec, e.nR, fzR, e.fz0R, trR)
+		local aNew = math.min(gF / (m * e.wf), gR / (m * (1 - e.wf))) * VehicleSpecs.LATERAL_USE
+		a = if i == 1 then aNew else (a + aNew) * 0.5
+	end
+	return a
+end
+
+-- (accel, decel, lateral) in studs/s² at `speed` studs/s on flat dry asphalt, Standard assists.
+-- accel is full-throttle acceleration (negative above top speed), decel the maximum braking
+-- deceleration (positive), lateral the steady-state cornering limit.
+function VehicleSpecs.envelope(id: string, speed: number): (number, number, number)
+	local e = env(id)
+	local vms = math.max(0, speed) * S
+	return accelMs(e, vms) / S, decelMs(e, vms) / S, lateralMs(e, vms) / S
+end
+
+-- Flat-ground top speed (studs/s) from the power, drag and gearing model.
+function VehicleSpecs.topSpeed(id: string): number
+	local e = env(id)
+	local cached = e.top
+	if cached then
+		return cached
+	end
+	local lo, hi = 0.5, 0.5
+	while hi < 400 and accelMs(e, hi * S) > 0 do
+		lo = hi
+		hi += 2
+	end
+	for _ = 1, 40 do
+		local mid = (lo + hi) * 0.5
+		if accelMs(e, mid * S) > 0 then
+			lo = mid
+		else
+			hi = mid
+		end
+	end
+	e.top = lo
+	return lo
+end
+
+return VehicleSpecs

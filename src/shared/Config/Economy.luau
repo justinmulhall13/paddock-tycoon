@@ -55,7 +55,7 @@ export type MultCtx = {
 	cashPass: boolean,
 	vip: boolean,
 	group: boolean,
-	boostMult: number, -- active timed boosts (dev products, drops), 1 when none
+	boostMult: number, -- active timed 2x boosts (dev products, daily/playtime gifts), 1 when none
 }
 
 function Economy.globalMult(ctx: MultCtx): number
@@ -86,14 +86,5 @@ end
 function Economy.minLapTime(length: number, vmax: number): number
 	return length / (vmax * 1.3)
 end
-
--- Drop value in seconds of the player's current income rate (min floor so early drops still feel good).
-Economy.DropSeconds = {
-	Cash = 20,
-	Crate = 90,
-	GoldenNut = 300,
-	CashRain = 6, -- per pickup during a Cash Rain event
-}
-Economy.DROP_MIN_VALUE = 15
 
 return Economy

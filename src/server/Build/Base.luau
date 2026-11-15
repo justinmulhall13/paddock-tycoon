@@ -83,7 +83,7 @@ local function fenceRun(ctx: Builder.Ctx, m: Model, a: Vector3, b: Vector3, wrap
 			for _ = 1, repeats do
 				local t = Instance.new("TextLabel")
 				t.BackgroundTransparency = 1
-				t.Size = UDim2.new(1 / repeats, 0, 0.8, 0)
+				t.Size = UDim2.fromScale(1 / repeats, 0.8)
 				t.FontFace = Font.new("rbxasset://fonts/families/TitilliumWeb.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
 				t.Text = string.upper(ctx.team.name)
 				t.TextScaled = true

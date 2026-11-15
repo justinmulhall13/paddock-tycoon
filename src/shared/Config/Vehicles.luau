@@ -256,7 +256,7 @@ Vehicles.List = {
 		flying = true,
 		pass = "FlyingCar",
 		handling = h(80, 25, 8, 2.2, 1.0, 160, 0.5, 2.6, 0.4),
-		blurb = "Wheels fold into hover turbines. Fly anywhere.",
+		blurb = "The GP-1, cleared for take-off. Fly anywhere, land on any track.",
 	},
 } :: { Vehicle }
 

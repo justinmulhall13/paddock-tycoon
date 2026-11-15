@@ -1,6 +1,7 @@
 --!strict
 -- Hired AI drivers (max 2) lap the owner's track in the owner's best car and pay into the Team
--- Vault. The server only runs a lap clock; clients animate ghost cars from the plot attributes
+-- Vault. The server only runs a lap clock (AILapTime = the car's SpeedProfile lap on this layout
+-- x Economy.AI_LAP_SLOWDOWN); clients animate ghost cars from the plot attributes
 -- AIDrivers / AIVehicle / AILapTime / AIEpoch / AITier, so every client sees the same positions.
 -- Auto-Collect sends winnings straight to the wallet. Offline drivers earn a share, capped.
 local Players = game:GetService("Players")
@@ -13,6 +14,7 @@ local Tracks = require(Shared.Config.Tracks)
 local Vehicles = require(Shared.Config.Vehicles)
 local Format = require(Shared.Util.Format)
 local TrackPath = require(Shared.Track.TrackPath)
+local SpeedProfile = require(Shared.Track.SpeedProfile)
 local Net = require(Shared.Net.Net)
 local PlayerData = require(script.Parent.PlayerData)
 local Plots = require(script.Parent.Plots)
@@ -40,9 +42,17 @@ local function aiLapCash(player: Player, s: PlayerData.Session, vehicle: string)
 		* Economy.AI_SHARE
 end
 
+-- Lap time from the car's ideal speed profile on this layout, slowed down a touch (AI drivers are
+-- a little off a clean player lap). Falls back to the old corner-factor estimate if the profile
+-- can't be built, so the vault keeps paying.
 local function aiLapTime(plot: Plots.Plot, tier: number, vehicle: string): number
-	local v = Vehicles.ById[vehicle]
 	local path = TrackPath.get(plot.origin, tier)
+	local ok, profile = pcall(SpeedProfile.build, path, vehicle, nil)
+	if ok and profile and profile.lapTime > 0 then
+		return profile.lapTime * Economy.AI_LAP_SLOWDOWN
+	end
+	warn("[AIDrivers] speed profile failed for " .. vehicle .. ": " .. tostring(profile))
+	local v = Vehicles.ById[vehicle]
 	return Economy.lapTime(path.length, v.vmax, v.cornerFactor) * Economy.AI_LAP_SLOWDOWN
 end
 

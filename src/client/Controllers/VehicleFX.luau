@@ -1,0 +1,1223 @@
+--!strict
+-- Visual and audio effects for every car under workspace.Vehicles (local and remote).
+--
+-- Wheels: Motor6D "Joint".Transform = suspension offset * (bike lean) * steer * spin, in the joint
+--         frame of spec §5 (X = axle to the car's right, Y = up, Z = backwards). Conventions follow
+--         VehiclePhysics telemetry: steer is a rotation about +Y (+ = toward the car's left) and
+--         the rolling angle about +X decreases when rolling forward.
+-- Bikes:  BodyJoint.Transform leans the body about the ground line under the chassis.
+-- Local car: driven by VehiclePhysics telemetry. Remote cars: spin from forward speed, steer from
+--         yaw rate, suspension from one cheap ray per wheel (nearby cars only).
+-- Audio:  a small pool of engine "voices" (EngineLow + EngineHigh cross-faded by rpm, limiter
+--         stutter, tyre squeal) assigned to the nearest cars within AUDIO_RANGE. Bikes get a soft
+--         wind/freewheel loop instead of an engine.
+-- FX:     pooled skid-mark Trails, tyre smoke / dust (ParticleEmitter:Emit by slip), landing
+--         sparks, subtle upshift pops on GP cars, and flight thrusters + underglow for the
+--         Aero-Formula (its wheels always stay on and keep animating).
+-- Every effect instance is created once (pools) and reused; nothing is created per frame.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Vehicles = require(Shared.Config.Vehicles)
+local Sounds = require(Shared.Config.Sounds)
+local Teams = require(Shared.Config.Teams)
+local VehicleSpecs = require(Shared.Vehicle.VehicleSpecs)
+local VehiclePhysics = require(Shared.Vehicle.VehiclePhysics)
+
+local VehicleFX = {}
+
+local S = VehicleSpecs.METERS_PER_STUD
+local G_STUDS = VehicleSpecs.G / S -- real gravity in studs/s^2
+
+local FULL_RANGE = 240 -- suspension rays, skids, smoke, sparks
+local SPIN_RANGE = 650 -- beyond this remote wheels are left alone
+local AUDIO_RANGE = 300
+local MAX_VOICES = 6
+local MAX_SKID_RIGS = 28
+local SKID_LIFETIME = 6 -- Trail.Lifetime of a skid mark
+local MAX_SPARK_RIGS = 3
+local MAX_POP_RIGS = 3
+local MAX_THRUSTERS = 4
+local VOICE_PERIOD = 0.2
+
+local TEX_SMOKE = "rbxasset://textures/particles/smoke_main.dds"
+local TEX_SPARK = "rbxasset://textures/particles/sparkles_main.dds"
+local TEX_FIRE = "rbxasset://textures/particles/fire_main.dds"
+local WIND_ID = "rbxasset://sounds/action_falling.mp3" -- built-in soft wind loop
+-- Optional extra ids, used when Config/Sounds defines them (TyreSqueal is set; Backfire and Wind are not).
+local OPTIONAL = Sounds :: any
+local SQUEAL_ID: string? = if type(OPTIONAL.TyreSqueal) == "string" then OPTIONAL.TyreSqueal else nil
+local POP_ID: string? = if type(OPTIONAL.Backfire) == "string" then OPTIONAL.Backfire else nil
+local WIND_SOUND: string = if type(OPTIONAL.Wind) == "string" then OPTIONAL.Wind else WIND_ID
+
+-- surface classes for marks and smoke
+local LOOSE: { [string]: string } = {
+	Grass = "Grass",
+	LeafyGrass = "Grass",
+	Ground = "Dust",
+	Sand = "Dust",
+	Pebble = "Dust",
+	Mud = "Dust",
+	Salt = "Dust",
+	Snow = "Dust",
+	Limestone = "Dust",
+	Sandstone = "Dust",
+}
+
+local SMOKE_COLOR: { [string]: ColorSequence } = {
+	Tyre = ColorSequence.new(Color3.fromRGB(228, 228, 232), Color3.fromRGB(200, 200, 206)),
+	Dust = ColorSequence.new(Color3.fromRGB(184, 158, 118), Color3.fromRGB(160, 140, 108)),
+	Grass = ColorSequence.new(Color3.fromRGB(132, 122, 88), Color3.fromRGB(118, 112, 84)),
+}
+local TRAIL_COLOR: { [string]: ColorSequence } = {
+	Tyre = ColorSequence.new(Color3.fromRGB(20, 20, 22)),
+	Dust = ColorSequence.new(Color3.fromRGB(96, 78, 56)),
+	Grass = ColorSequence.new(Color3.fromRGB(62, 66, 36)),
+}
+
+type SkidRig = {
+	a0: Attachment,
+	a1: Attachment,
+	center: Attachment,
+	trail: Trail,
+	smoke: ParticleEmitter,
+	class: string,
+	freeAt: number, -- os.clock() when released (its marks fade over SKID_LIFETIME)
+}
+
+type Voice = {
+	anchor: Attachment,
+	low: Sound,
+	high: Sound,
+	squeal: Sound?,
+	wind: Sound,
+	car: Car?,
+}
+
+type FlashRig = {
+	anchor: Attachment,
+	emitter: ParticleEmitter,
+	light: PointLight?,
+	sound: Sound?,
+	timer: number,
+}
+
+type Thruster = {
+	left: Attachment,
+	right: Attachment,
+	glow: Attachment,
+	jetL: ParticleEmitter,
+	jetR: ParticleEmitter,
+	light: PointLight,
+	car: Car?,
+}
+
+type Wheel = {
+	name: string,
+	joint: Motor6D?,
+	offset: Vector3, -- chassis-local mount (wheel centre at rest)
+	radius: number,
+	width: number,
+	steers: boolean,
+	front: boolean,
+	angle: number, -- rolling angle about the joint +X (decreases rolling forward)
+	susp: number,
+	steer: number, -- road-wheel angle about the joint +Y (+ = left)
+	skid: number,
+	contact: boolean,
+	contactPos: Vector3,
+	surface: string,
+	rig: SkidRig?,
+	rigIdle: number,
+	smokeAcc: number,
+}
+
+export type Car = {
+	model: Model,
+	chassis: BasePart,
+	id: string,
+	spec: VehicleSpecs.Spec?,
+	cfg: Vehicles.Vehicle?,
+	wheels: { Wheel },
+	bodyJoint: Motor6D?,
+	leanPivot: Vector3,
+	leanAxis: Vector3,
+	bike: boolean,
+	gp: boolean,
+	travel: number,
+	wheelbase: number,
+	lock: number,
+	maxLean: number,
+	lean: number,
+	steerEst: number,
+	rpm: number,
+	idleRpm: number,
+	redlineRpm: number,
+	limiter: boolean,
+	gear: number,
+	throttle: number,
+	prevSpeed: number,
+	prevVy: number,
+	landCooldown: number,
+	squeal: number,
+	dist: number,
+	full: boolean,
+	wantVoice: boolean,
+	voice: Voice?,
+	thruster: Thruster?,
+	flyingAttr: boolean,
+	flying: boolean,
+	teamColor: Color3,
+	exhaust: Vector3,
+	groundY: number, -- chassis-local height of the ground under the car at rest
+	seat: BasePart?,
+	riderJoint: Motor6D?, -- the seated rider's root joint (bikes lean the rider too)
+	riderWritten: CFrame?, -- Transform we last wrote, to tell it apart from the Animator's
+	riderBase: CFrame,
+	conns: { RBXScriptConnection },
+}
+
+local cars: { Car } = {}
+local restoreRider: (car: Car) -> ()
+local carByModel: { [Model]: Car } = {}
+local pending: { [Model]: boolean } = {}
+
+local localModel: Model? = nil
+local localTelemetry: (() -> VehiclePhysics.Telemetry?)? = nil
+
+local castParams = RaycastParams.new()
+castParams.FilterType = Enum.RaycastFilterType.Exclude
+castParams.RespectCanCollide = true
+castParams.CollisionGroup = "Car" -- only what cars can touch: no characters, ghosts or other cars
+castParams.IgnoreWater = true
+
+local holder: Instance = workspace.Terrain
+
+------------------------------------------------------------------------------------------------
+-- Pools
+
+local skidFree: { SkidRig } = {}
+local skidCount = 0
+local voices: { Voice } = {}
+local sparks: { FlashRig } = {}
+local pops: { FlashRig } = {}
+local thrusters: { Thruster } = {}
+local sparkNext, popNext = 1, 1
+
+local function attachment(name: string): Attachment
+	local a = Instance.new("Attachment")
+	a.Name = name
+	a.Parent = holder
+	return a
+end
+
+local function newSkidRig(): SkidRig
+	local a0 = attachment("SkidA")
+	local a1 = attachment("SkidB")
+	local center = attachment("SkidSmoke")
+	local trail = Instance.new("Trail")
+	trail.Name = "SkidMark"
+	trail.Attachment0 = a0
+	trail.Attachment1 = a1
+	trail.FaceCamera = false
+	trail.Lifetime = SKID_LIFETIME
+	trail.MinLength = 0.15
+	trail.LightInfluence = 1
+	trail.LightEmission = 0
+	trail.Color = TRAIL_COLOR.Tyre
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.35),
+		NumberSequenceKeypoint.new(0.75, 0.6),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.Enabled = false
+	trail.Parent = a0
+	local smoke = Instance.new("ParticleEmitter")
+	smoke.Name = "TyreSmoke"
+	smoke.Texture = TEX_SMOKE
+	smoke.Rate = 0
+	smoke.Enabled = true
+	smoke.Color = SMOKE_COLOR.Tyre
+	smoke.LightInfluence = 0.7
+	smoke.LightEmission = 0
+	smoke.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(1, 5.5),
+	})
+	smoke.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.55),
+		NumberSequenceKeypoint.new(0.6, 0.8),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	smoke.Lifetime = NumberRange.new(1.1, 2.2)
+	smoke.Speed = NumberRange.new(1.5, 4)
+	smoke.SpreadAngle = Vector2.new(35, 35)
+	smoke.EmissionDirection = Enum.NormalId.Top
+	smoke.Acceleration = Vector3.new(0, 1.8, 0)
+	smoke.Drag = 1.5
+	smoke.RotSpeed = NumberRange.new(-40, 40)
+	smoke.Rotation = NumberRange.new(0, 360)
+	smoke.Parent = center
+	return { a0 = a0, a1 = a1, center = center, trail = trail, smoke = smoke, class = "Tyre", freeAt = 0 }
+end
+
+-- A released rig is only moved to another wheel once its old marks have faded: a Trail that is
+-- re-enabled somewhere else could otherwise join its last segment to the new spot (a long streak
+-- across the track). The free list is FIFO, so index 1 is the rig released longest ago.
+local function acquireSkid(): SkidRig?
+	local oldest = skidFree[1]
+	if oldest and os.clock() - oldest.freeAt >= SKID_LIFETIME then
+		table.remove(skidFree, 1)
+		return oldest
+	end
+	if skidCount < MAX_SKID_RIGS then
+		skidCount += 1
+		return newSkidRig()
+	end
+	if oldest then
+		-- pool exhausted: recycle the oldest and drop its remaining marks
+		table.remove(skidFree, 1)
+		oldest.trail:Clear()
+		return oldest
+	end
+	return nil
+end
+
+local function releaseSkid(rig: SkidRig)
+	rig.trail.Enabled = false
+	rig.freeAt = os.clock()
+	table.insert(skidFree, rig)
+end
+
+local function newSound(name: string, id: string, parent: Instance, maxDist: number): Sound
+	local s = Instance.new("Sound")
+	s.Name = name
+	s.SoundId = id
+	s.Looped = true
+	s.Volume = 0
+	s.RollOffMode = Enum.RollOffMode.InverseTapered
+	s.RollOffMinDistance = 12
+	s.RollOffMaxDistance = maxDist
+	s.Parent = parent
+	return s
+end
+
+local function buildVoices()
+	for i = 1, MAX_VOICES do
+		local anchor = attachment("EngineVoice" .. i)
+		local squeal: Sound? = nil
+		local squealId = SQUEAL_ID
+		if squealId then
+			squeal = newSound("TyreSqueal", squealId, anchor, 160)
+		end
+		table.insert(voices, {
+			anchor = anchor,
+			low = newSound("EngineLow", Sounds.EngineLow, anchor, AUDIO_RANGE),
+			high = newSound("EngineHigh", Sounds.EngineHigh, anchor, AUDIO_RANGE),
+			squeal = squeal,
+			wind = newSound("Wind", WIND_SOUND, anchor, 90),
+			car = nil,
+		})
+	end
+end
+
+local function flashRig(kind: "Spark" | "Pop"): FlashRig
+	local anchor = attachment(kind)
+	local e = Instance.new("ParticleEmitter")
+	e.Name = kind
+	e.Rate = 0
+	e.Enabled = true
+	e.LightEmission = 1
+	e.LightInfluence = 0
+	local light: PointLight? = nil
+	local sound: Sound? = nil
+	if kind == "Spark" then
+		e.Texture = TEX_SPARK
+		e.Color = ColorSequence.new(Color3.fromRGB(255, 226, 150), Color3.fromRGB(255, 140, 40))
+		e.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.35),
+			NumberSequenceKeypoint.new(1, 0.05),
+		})
+		e.Lifetime = NumberRange.new(0.25, 0.55)
+		e.Speed = NumberRange.new(18, 40)
+		e.SpreadAngle = Vector2.new(70, 70)
+		e.EmissionDirection = Enum.NormalId.Top
+		e.Acceleration = Vector3.new(0, -70, 0)
+		e.Drag = 2.5
+	else
+		e.Texture = TEX_FIRE
+		e.Color = ColorSequence.new(Color3.fromRGB(255, 210, 120), Color3.fromRGB(255, 96, 24))
+		e.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.55),
+			NumberSequenceKeypoint.new(1, 0.1),
+		})
+		e.Transparency = NumberSequence.new(0.15, 1)
+		e.Lifetime = NumberRange.new(0.06, 0.14)
+		e.Speed = NumberRange.new(6, 11)
+		e.SpreadAngle = Vector2.new(14, 14)
+		e.EmissionDirection = Enum.NormalId.Back
+		local l = Instance.new("PointLight")
+		l.Color = Color3.fromRGB(255, 150, 60)
+		l.Range = 7
+		l.Brightness = 3
+		l.Shadows = false
+		l.Enabled = false
+		l.Parent = anchor
+		light = l
+		if POP_ID then
+			local s = Instance.new("Sound")
+			s.Name = "Pop"
+			s.SoundId = POP_ID
+			s.Volume = 0.35
+			s.RollOffMode = Enum.RollOffMode.InverseTapered
+			s.RollOffMinDistance = 8
+			s.RollOffMaxDistance = 140
+			s.Parent = anchor
+			sound = s
+		end
+	end
+	e.Parent = anchor
+	return { anchor = anchor, emitter = e, light = light, sound = sound, timer = 0 }
+end
+
+local function buildFlashRigs()
+	for _ = 1, MAX_SPARK_RIGS do
+		table.insert(sparks, flashRig("Spark"))
+	end
+	for _ = 1, MAX_POP_RIGS do
+		table.insert(pops, flashRig("Pop"))
+	end
+end
+
+local function jet(parent: Attachment): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	e.Name = "Thruster"
+	e.Texture = TEX_FIRE
+	e.Color = ColorSequence.new(Color3.fromRGB(210, 240, 255), Color3.fromRGB(90, 170, 255))
+	e.LightEmission = 1
+	e.LightInfluence = 0
+	e.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.7),
+		NumberSequenceKeypoint.new(1, 0.08),
+	})
+	e.Transparency = NumberSequence.new(0.1, 1)
+	e.Lifetime = NumberRange.new(0.1, 0.18)
+	e.Speed = NumberRange.new(14, 22)
+	e.SpreadAngle = Vector2.new(6, 6)
+	e.EmissionDirection = Enum.NormalId.Back
+	e.Rate = 80
+	e.Enabled = false
+	e.Parent = parent
+	return e
+end
+
+local function newThruster(): Thruster
+	local left = attachment("ThrusterL")
+	local right = attachment("ThrusterR")
+	local glow = attachment("Underglow")
+	local light = Instance.new("PointLight")
+	light.Range = 14
+	light.Brightness = 2.2
+	light.Shadows = false
+	light.Enabled = false
+	light.Parent = glow
+	return { left = left, right = right, glow = glow, jetL = jet(left), jetR = jet(right), light = light, car = nil }
+end
+
+------------------------------------------------------------------------------------------------
+-- Car records
+
+-- Hand the rider's root joint back to the Animator.
+restoreRider = function(car: Car)
+	local j = car.riderJoint
+	if j and car.riderWritten and j.Transform == car.riderWritten then
+		j.Transform = car.riderBase
+	end
+	car.riderJoint = nil
+	car.riderWritten = nil
+end
+
+local function releaseRigs(car: Car)
+	for _, w in car.wheels do
+		local rig = w.rig
+		if rig then
+			w.rig = nil
+			releaseSkid(rig)
+		end
+		w.smokeAcc = 0
+	end
+end
+
+local function stopVoice(v: Voice)
+	v.car = nil
+	v.low.Volume, v.high.Volume, v.wind.Volume = 0, 0, 0
+	v.low:Stop()
+	v.high:Stop()
+	v.wind:Stop()
+	local sq = v.squeal
+	if sq then
+		sq.Volume = 0
+		sq:Stop()
+	end
+end
+
+local function releaseThruster(car: Car)
+	local t = car.thruster
+	if t then
+		car.thruster = nil
+		t.car = nil
+		t.jetL.Enabled = false
+		t.jetR.Enabled = false
+		t.light.Enabled = false
+	end
+end
+
+local function removeCar(model: Model)
+	local known = carByModel[model]
+	if known then
+		restoreRider(known)
+	end
+	pending[model] = nil
+	local car = carByModel[model]
+	if not car then
+		return
+	end
+	carByModel[model] = nil
+	local idx = table.find(cars, car)
+	if idx then
+		cars[idx] = cars[#cars]
+		cars[#cars] = nil
+	end
+	releaseRigs(car)
+	local v = car.voice
+	if v then
+		car.voice = nil
+		stopVoice(v)
+	end
+	releaseThruster(car)
+	for _, c in car.conns do
+		c:Disconnect()
+	end
+end
+
+local function findJoint(part: Instance, name: string, part1: Instance?, chassis: BasePart): Motor6D?
+	local j = part:FindFirstChild(name)
+	if j and j:IsA("Motor6D") then
+		return j
+	end
+	local c = chassis:FindFirstChild(name)
+	if c and c:IsA("Motor6D") and (part1 == nil or c.Part1 == part1) then
+		return c
+	end
+	for _, d in chassis:GetChildren() do
+		if d:IsA("Motor6D") and part1 ~= nil and d.Part1 == part1 then
+			return d
+		end
+	end
+	return nil
+end
+
+local function attrNumber(inst: Instance, name: string, default: number): number
+	local v = inst:GetAttribute(name)
+	return if type(v) == "number" then v else default
+end
+
+local function setupCar(model: Model)
+	local chassis = model:WaitForChild("Chassis", 10)
+	if not chassis or not chassis:IsA("BasePart") or not model.Parent or carByModel[model] then
+		pending[model] = nil
+		return
+	end
+	local wheelsFolder = model:WaitForChild("Wheels", 5)
+	if not pending[model] or not model.Parent then
+		return
+	end
+	pending[model] = nil
+	local id = model:GetAttribute("VehicleId")
+	local vid = if type(id) == "string" then id else ""
+	local cfg = Vehicles.ById[vid]
+	local okSpec, spec = pcall(VehicleSpecs.get, vid)
+	local sp: VehicleSpecs.Spec? = if okSpec then spec else nil
+
+	local wheels: { Wheel } = {}
+	local frontZ, rearZ, nf, nr = 0, 0, 0, 0
+	local groundY = math.huge
+	for _, a in chassis:GetChildren() do
+		if a:IsA("Attachment") and string.sub(a.Name, 1, 6) == "Mount_" then
+			local name = string.sub(a.Name, 7)
+			local wheelPart = if wheelsFolder then wheelsFolder:FindFirstChild("Wheel_" .. name) else nil
+			local joint = if wheelPart then findJoint(wheelPart, "Joint", wheelPart, chassis) else nil
+			local radius = attrNumber(a, "Radius", if wheelPart and wheelPart:IsA("BasePart") then wheelPart.Size.Y * 0.5 else 1)
+			local front = a:GetAttribute("Front") == true
+			local offset = a.Position
+			if front then
+				frontZ += offset.Z
+				nf += 1
+			else
+				rearZ += offset.Z
+				nr += 1
+			end
+			groundY = math.min(groundY, offset.Y - radius)
+			table.insert(wheels, {
+				name = name,
+				joint = joint,
+				offset = offset,
+				radius = radius,
+				width = attrNumber(a, "Width", 0.8),
+				steers = a:GetAttribute("Steer") == true,
+				front = front,
+				angle = 0,
+				susp = 0,
+				steer = 0,
+				skid = 0,
+				contact = false,
+				contactPos = chassis.Position,
+				surface = "Asphalt",
+				rig = nil,
+				rigIdle = 0,
+				smokeAcc = 0,
+			})
+		end
+	end
+	if groundY == math.huge then
+		groundY = -chassis.Size.Y * 0.5
+	end
+	local wheelbase = if nf > 0 and nr > 0 then math.abs(frontZ / nf - rearZ / nr) else chassis.Size.Z / 0.9 * 0.6
+
+	local bodyRoot = model:FindFirstChild("BodyRoot")
+	local bodyJoint = if bodyRoot then findJoint(bodyRoot, "BodyJoint", bodyRoot, chassis) else nil
+	local leanPivot, leanAxis = Vector3.new(0, groundY, 0), Vector3.zAxis
+	if bodyJoint then
+		leanPivot = bodyJoint.C0:PointToObjectSpace(Vector3.new(0, groundY, 0))
+		leanAxis = bodyJoint.C0:VectorToObjectSpace(Vector3.zAxis)
+	end
+
+	local team = model:GetAttribute("TeamId")
+	local t = if type(team) == "string" then Teams.ById[team] else nil
+	local bike = (sp ~= nil and sp.kind == "Bike") or (cfg ~= nil and cfg.class == "Bicycle")
+	local car: Car = {
+		model = model,
+		chassis = chassis,
+		id = vid,
+		spec = sp,
+		cfg = cfg,
+		wheels = wheels,
+		bodyJoint = bodyJoint,
+		leanPivot = leanPivot,
+		leanAxis = leanAxis,
+		bike = bike,
+		gp = cfg ~= nil and (cfg.class == "GP" or cfg.class == "Aero"),
+		travel = if sp then math.max(sp.suspension.travel / S, 0.05) else 0.35,
+		wheelbase = math.max(wheelbase, 1),
+		lock = math.rad(if sp then sp.steering.lockDeg else 25),
+		maxLean = math.rad(if sp and sp.bike then sp.bike.maxLeanDeg else 40),
+		lean = 0,
+		steerEst = 0,
+		rpm = if sp then sp.engine.idleRpm else 1000,
+		idleRpm = if sp then sp.engine.idleRpm else 1000,
+		redlineRpm = if sp then sp.engine.redlineRpm else 8000,
+		limiter = false,
+		gear = 1,
+		throttle = 0,
+		prevSpeed = 0,
+		prevVy = 0,
+		landCooldown = 0,
+		squeal = 0,
+		dist = math.huge,
+		full = false,
+		wantVoice = false,
+		voice = nil,
+		thruster = nil,
+		flyingAttr = model:GetAttribute("Flying") == true,
+		flying = false,
+		teamColor = if t then Color3.fromHex(t.primary) else Color3.fromRGB(90, 200, 255),
+		exhaust = Vector3.new(0, chassis.Size.Y * 0.5 + 0.25, chassis.Size.Z * 0.5 + 0.2),
+		groundY = groundY,
+		seat = nil,
+		riderJoint = nil,
+		riderWritten = nil,
+		riderBase = CFrame.identity,
+		conns = {},
+	}
+	local seat = model:FindFirstChild("DriverSeat")
+	if bike and seat and seat:IsA("BasePart") then
+		car.seat = seat
+		local function bindRider()
+			restoreRider(car)
+			local occ = (seat :: any).Occupant
+			local char = if typeof(occ) == "Instance" and occ:IsA("Humanoid") then occ.Parent else nil
+			if char then
+				local lower = char:FindFirstChild("LowerTorso")
+				local root = char:FindFirstChild("HumanoidRootPart")
+				local j = (lower and lower:FindFirstChild("Root")) or (root and root:FindFirstChild("RootJoint"))
+				if j and j:IsA("Motor6D") then
+					car.riderJoint = j
+				end
+			end
+		end
+		table.insert(car.conns, seat:GetPropertyChangedSignal("Occupant"):Connect(bindRider))
+		bindRider()
+	end
+	table.insert(
+		car.conns,
+		model:GetAttributeChangedSignal("Flying"):Connect(function()
+			car.flyingAttr = model:GetAttribute("Flying") == true
+		end)
+	)
+	carByModel[model] = car
+	table.insert(cars, car)
+end
+
+local function addCar(child: Instance)
+	if not child:IsA("Model") or carByModel[child] or pending[child] then
+		return
+	end
+	pending[child] = true
+	task.spawn(setupCar, child)
+end
+
+------------------------------------------------------------------------------------------------
+-- Per-frame simulation of the visuals
+
+local function wrap(a: number): number
+	return a % (2 * math.pi)
+end
+
+local function approach(cur: number, target: number, k: number, dt: number): number
+	return cur + (target - cur) * (1 - math.exp(-k * dt))
+end
+
+local function popAt(car: Car)
+	local rig = pops[popNext]
+	popNext = (popNext % #pops) + 1
+	local cf = car.chassis.CFrame
+	rig.anchor.CFrame = cf.Rotation + cf:PointToWorldSpace(car.exhaust)
+	rig.emitter:Emit(4)
+	local l = rig.light
+	if l then
+		l.Enabled = true
+	end
+	rig.timer = 0.06
+	local s = rig.sound
+	if s then
+		s.PlaybackSpeed = 0.9 + math.random() * 0.25
+		s:Play()
+	end
+end
+
+local function sparkAt(pos: Vector3, count: number)
+	local rig = sparks[sparkNext]
+	sparkNext = (sparkNext % #sparks) + 1
+	rig.anchor.Position = pos
+	rig.emitter:Emit(count)
+end
+
+-- Remote rpm estimate from wheel speed and the spec gearbox (auto-box style shift points).
+local function estimateEngine(car: Car, speed: number, accel: number, dt: number)
+	local sp = car.spec
+	if not sp or car.bike then
+		return
+	end
+	local gb = sp.gearbox
+	local n = #gb.ratios
+	if n == 0 then
+		return
+	end
+	local omega = math.abs(speed) * S / math.max(sp.wheelRadiusRear, 0.1) -- rad/s at the wheel
+	local wheelRpm = omega * 60 / (2 * math.pi)
+	local g = math.clamp(car.gear, 1, n)
+	local rpm = wheelRpm * gb.ratios[g] * gb.final
+	if rpm > gb.upRpm and g < n then
+		g += 1
+		if car.gp and accel > 2 and car.full then
+			popAt(car)
+		end
+	elseif rpm < gb.downRpm and g > 1 then
+		g -= 1
+	end
+	car.gear = g
+	rpm = math.max(wheelRpm * gb.ratios[g] * gb.final, sp.engine.idleRpm)
+	car.rpm = approach(car.rpm, math.min(rpm, sp.engine.limiterRpm), 12, dt)
+	car.limiter = rpm >= sp.engine.limiterRpm * 0.995
+	car.throttle = approach(car.throttle, math.clamp(accel / 10 + 0.2, 0, 1), 6, dt)
+end
+
+local function stepRemote(car: Car, dt: number)
+	local chassis = car.chassis
+	local cf = chassis.CFrame
+	local look, up, right = cf.LookVector, cf.UpVector, cf.RightVector
+	local vel = chassis.AssemblyLinearVelocity
+	local ang = chassis.AssemblyAngularVelocity
+	local vf = vel:Dot(look)
+	local yawRate = ang:Dot(up) -- > 0 = turning left
+	local accel = (vf - car.prevSpeed) / math.max(dt, 1e-3)
+	car.prevSpeed = vf
+
+	-- front steer from the turn radius the car is actually following (+ = left, like telemetry)
+	local steerTarget = 0
+	if math.abs(vf) > 1.5 then
+		steerTarget = math.clamp(math.atan(yawRate * car.wheelbase / vf), -car.lock, car.lock)
+	end
+	local steer = approach(car.steerEst, steerTarget, 10, dt)
+	car.steerEst = steer
+
+	if car.bike then
+		local lat = -vf * yawRate -- lateral acceleration, + = right
+		car.lean = approach(car.lean, math.clamp(math.atan(lat / G_STUDS), -car.maxLean, car.maxLean), 8, dt)
+	end
+
+	local pos = chassis.Position
+	local maxSkid = 0
+	for _, w in car.wheels do
+		w.angle = wrap(w.angle - vf / math.max(w.radius, 0.1) * dt)
+		w.steer = if w.steers then steer else 0
+		if car.full then
+			local mount = cf:PointToWorldSpace(w.offset)
+			local reach = car.travel * 2 + w.radius + 0.5
+			local hit = workspace:Raycast(mount + up * car.travel, up * -reach, castParams)
+			local target = -car.travel
+			if hit then
+				target = math.clamp(car.travel + w.radius - hit.Distance, -car.travel, car.travel)
+				w.contact = true
+				w.contactPos = hit.Position
+				w.surface = hit.Material.Name
+			else
+				w.contact = false
+			end
+			w.susp = approach(w.susp, target, 30, dt)
+			-- slip estimate from the rigid-body velocity at the contact patch
+			if w.contact then
+				local pv = vel + ang:Cross(mount - pos)
+				local wr = right
+				if w.steer ~= 0 then
+					-- the wheel's axle direction after turning by w.steer about up (+ = left)
+					wr = right * math.cos(w.steer) + look * math.sin(w.steer)
+				end
+				local lat = math.abs(pv:Dot(wr))
+				w.skid = math.clamp((lat - 5) / 12, 0, 1)
+			else
+				w.skid = 0
+			end
+		else
+			w.susp = approach(w.susp, 0, 6, dt)
+			w.contact = false
+			w.skid = 0
+		end
+		if w.skid > maxSkid and not LOOSE[w.surface] then
+			maxSkid = w.skid
+		end
+	end
+	car.squeal = maxSkid
+	local sp = car.spec
+	car.flying = car.flyingAttr and sp ~= nil and sp.flight ~= nil
+	estimateEngine(car, vf, accel, dt)
+end
+
+local function stepLocal(car: Car, tel: VehiclePhysics.Telemetry)
+	local cf = car.chassis.CFrame
+	local maxSkid = 0
+	local wheelsTel = tel.wheels
+	for _, w in car.wheels do
+		local wt = wheelsTel[w.name]
+		if wt then
+			w.susp = wt.offset
+			w.steer = if w.steers then wt.steer else 0
+			w.angle = wt.angle
+			w.contact = wt.contact
+			w.skid = math.clamp(wt.skid, 0, 1)
+			w.surface = wt.surface or "Asphalt"
+			local p = wt.position
+			w.contactPos = if p then p else cf:PointToWorldSpace(w.offset - Vector3.new(0, w.radius - wt.offset, 0))
+		end
+		if w.contact and w.skid > maxSkid and not LOOSE[w.surface] then
+			maxSkid = w.skid
+		end
+	end
+	car.squeal = maxSkid
+	car.lean = tel.lean
+	if car.gp and tel.gear > car.gear and car.gear >= 1 and tel.throttle > 0.5 then
+		popAt(car)
+	end
+	car.gear = tel.gear
+	car.rpm = tel.rpm
+	car.idleRpm = tel.idleRpm
+	car.redlineRpm = tel.redlineRpm
+	car.limiter = tel.limiter
+	car.throttle = tel.throttle
+	car.flying = tel.flying
+	car.prevSpeed = tel.speed
+end
+
+local function applyJoints(car: Car)
+	local lean = if car.bike then car.lean else 0
+	for _, w in car.wheels do
+		local j = w.joint
+		if j then
+			local t = CFrame.new(0, w.susp, 0)
+			if lean ~= 0 then
+				local r = w.radius
+				t = t * CFrame.new(0, -r, 0) * CFrame.Angles(0, 0, -lean) * CFrame.new(0, r, 0)
+			end
+			-- the VehiclePhysics header formula: offset * steer (about +Y) * roll (about +X)
+			j.Transform = t * CFrame.Angles(0, w.steer, 0) * CFrame.Angles(w.angle, 0, 0)
+		end
+	end
+	local bj = car.bodyJoint
+	if bj and car.bike then
+		local p = car.leanPivot
+		bj.Transform = CFrame.new(p) * CFrame.fromAxisAngle(car.leanAxis, -lean) * CFrame.new(-p)
+	end
+	local rj = car.riderJoint
+	local part0 = rj and rj.Part0
+	if rj and part0 and car.bike then
+		-- the Animator rewrites Transform each frame; if it didn't, reuse the last pose so the
+		-- lean never compounds
+		local base = if car.riderWritten ~= nil and rj.Transform == car.riderWritten then car.riderBase else rj.Transform
+		car.riderBase = base
+		local cf = car.chassis.CFrame
+		local c0 = part0.CFrame * rj.C0 -- joint frame in world space
+		local p = c0:PointToObjectSpace(cf:PointToWorldSpace(Vector3.new(0, car.groundY, 0)))
+		local axis = c0:VectorToObjectSpace(cf.ZVector)
+		local written = CFrame.new(p) * CFrame.fromAxisAngle(axis, -lean) * CFrame.new(-p) * base
+		rj.Transform = written
+		car.riderWritten = written
+	end
+end
+
+local function wheelFX(car: Car, dt: number)
+	local chassis = car.chassis
+	local cf = chassis.CFrame
+	local right, up = cf.RightVector, cf.UpVector
+	local speed = chassis.AssemblyLinearVelocity.Magnitude
+	for _, w in car.wheels do
+		local class = LOOSE[w.surface] or "Tyre"
+		local loose = class ~= "Tyre"
+		local eff = if w.contact then w.skid else 0
+		if loose and w.contact and speed > 18 then
+			eff = math.max(eff, 0.55 * math.min(speed / 60, 1))
+		end
+		local rig = w.rig
+		if not rig and eff > 0.3 then
+			rig = acquireSkid()
+			w.rig = rig
+			w.rigIdle = 0
+		end
+		if rig then
+			local p = w.contactPos + up * 0.06
+			local half = right * (w.width * 0.5)
+			rig.a0.Position = p + half
+			rig.a1.Position = p - half
+			rig.center.Position = p + up * 0.25
+			if rig.class ~= class then
+				rig.class = class
+				rig.trail.Color = TRAIL_COLOR[class]
+				rig.smoke.Color = SMOKE_COLOR[class]
+			end
+			local marking = w.contact and eff > 0.4 and speed > 3
+			if rig.trail.Enabled ~= marking then
+				rig.trail.Enabled = marking
+			end
+			if w.contact and eff > 0.5 then
+				local rate = (eff - 0.45) * (if loose then 30 else 46) * math.clamp(speed / 20, 0.6, 1.6)
+				w.smokeAcc += rate * dt
+				local n = math.floor(w.smokeAcc)
+				if n > 0 then
+					w.smokeAcc -= n
+					rig.smoke:Emit(n)
+				end
+			end
+			if eff < 0.2 then
+				w.rigIdle += dt
+				if w.rigIdle > 0.4 then
+					w.rig = nil
+					releaseSkid(rig)
+				end
+			else
+				w.rigIdle = 0
+			end
+		end
+	end
+end
+
+local function landing(car: Car, dt: number)
+	local vy = car.chassis.AssemblyLinearVelocity.Y
+	local prev = car.prevVy
+	car.prevVy = vy
+	car.landCooldown -= dt
+	if not car.full or car.landCooldown > 0 or car.flying then
+		return
+	end
+	if vy - prev > 30 and prev < -18 then
+		-- only metal-on-tarmac makes sparks; grass and gravel just thud
+		local hard = false
+		for _, w in car.wheels do
+			if w.contact and not LOOSE[w.surface] then
+				hard = true
+				break
+			end
+		end
+		if hard then
+			car.landCooldown = 0.35
+			local cf = car.chassis.CFrame
+			local pos = cf.Position - cf.UpVector * (car.chassis.Size.Y * 0.5)
+			sparkAt(pos, math.clamp(math.floor(-prev * 0.8), 10, 48))
+		end
+	end
+end
+
+local function updateThruster(car: Car)
+	if not car.flying then
+		releaseThruster(car)
+		return
+	end
+	local t = car.thruster
+	if not t then
+		for _, th in thrusters do
+			if th.car == nil then
+				t = th
+				break
+			end
+		end
+		if not t and #thrusters < MAX_THRUSTERS then
+			t = newThruster()
+			table.insert(thrusters, t)
+		end
+		if not t then
+			return
+		end
+		t.car = car
+		car.thruster = t
+		t.light.Color = car.teamColor
+		t.jetL.Enabled = true
+		t.jetR.Enabled = true
+		t.light.Enabled = true
+	end
+	local th = t :: Thruster
+	local chassis = car.chassis
+	local cf = chassis.CFrame
+	local rot = cf.Rotation
+	local half = chassis.Size * 0.5
+	th.left.CFrame = rot + cf:PointToWorldSpace(Vector3.new(-half.X * 0.45, half.Y * 0.4, half.Z + 0.15))
+	th.right.CFrame = rot + cf:PointToWorldSpace(Vector3.new(half.X * 0.45, half.Y * 0.4, half.Z + 0.15))
+	th.glow.Position = cf:PointToWorldSpace(Vector3.new(0, -half.Y - 0.6, 0))
+end
+
+------------------------------------------------------------------------------------------------
+-- Audio
+
+local ranked: { Car } = {}
+
+local function byDistance(a: Car, b: Car): boolean
+	return a.dist < b.dist
+end
+
+local function assignVoices()
+	table.clear(ranked)
+	for _, car in cars do
+		car.wantVoice = false
+		if car.dist <= AUDIO_RANGE or car.model == localModel then
+			table.insert(ranked, car)
+		end
+	end
+	table.sort(ranked, byDistance)
+	for i = 1, math.min(#ranked, MAX_VOICES) do
+		ranked[i].wantVoice = true
+	end
+	for _, v in voices do
+		local c = v.car
+		if c and not c.wantVoice then
+			c.voice = nil
+			stopVoice(v)
+		end
+	end
+	for i = 1, math.min(#ranked, MAX_VOICES) do
+		local car = ranked[i]
+		if not car.voice then
+			for _, v in voices do
+				if v.car == nil then
+					v.car = car
+					car.voice = v
+					if car.bike then
+						v.wind:Play()
+					else
+						v.low:Play()
+						v.high:Play()
+						v.wind:Play()
+					end
+					local sq = v.squeal
+					if sq then
+						sq:Play()
+					end
+					break
+				end
+			end
+		end
+	end
+end
+
+local function smoothstep(a: number, b: number, x: number): number
+	local t = math.clamp((x - a) / (b - a), 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+local clock = 0
+
+local function updateVoice(v: Voice, dt: number)
+	local car = v.car :: Car
+	local chassis = car.chassis
+	v.anchor.Position = chassis.Position
+	local speed = chassis.AssemblyLinearVelocity.Magnitude
+	local isLocal = car.model == localModel
+	if car.bike then
+		local f = math.clamp(speed / 40, 0, 1)
+		v.wind.Volume = approach(v.wind.Volume, 0.05 + 0.4 * f, 6, dt)
+		v.wind.PlaybackSpeed = 0.75 + 0.5 * f
+		return
+	end
+	local sp = car.spec
+	local idlePitch = if sp then sp.sound.idlePitch else 0.8
+	local redPitch = if sp then sp.sound.redlinePitch else 2
+	local span = math.max(car.redlineRpm - car.idleRpm, 1)
+	local x = math.clamp((car.rpm - car.idleRpm) / span, 0, 1.08)
+	local pitch = idlePitch + (redPitch - idlePitch) * x
+	local base = (if isLocal then 0.55 else 0.42) * (0.62 + 0.38 * car.throttle)
+	if car.limiter then
+		-- fuel-cut stutter around 18 Hz
+		if math.floor(clock * 18) % 2 == 0 then
+			base *= 0.4
+			pitch *= 0.97
+		end
+	end
+	local hi = smoothstep(0.25, 0.7, x)
+	v.low.Volume = base * (1 - hi * 0.85)
+	v.high.Volume = base * (0.15 + hi * 0.85)
+	v.low.PlaybackSpeed = pitch
+	v.high.PlaybackSpeed = pitch
+	-- a whisper of wind in fast cars, mostly for the cockpit view
+	local f = math.clamp(speed / 160, 0, 1)
+	v.wind.Volume = if isLocal then 0.18 * f * f else 0
+	v.wind.PlaybackSpeed = 0.8 + 0.4 * f
+	local sq = v.squeal
+	if sq then
+		local s = math.clamp((car.squeal - 0.3) / 0.5, 0, 1)
+		sq.Volume = approach(sq.Volume, 0.55 * s, 14, dt)
+		sq.PlaybackSpeed = 0.92 + 0.16 * s
+	end
+end
+
+------------------------------------------------------------------------------------------------
+-- Frame loop
+
+local voiceTimer = 0
+
+local function step(dt: number)
+	dt = math.min(dt, 0.1)
+	clock += dt
+	local cam = workspace.CurrentCamera
+	local camPos = if cam then cam.CFrame.Position else Vector3.zero
+	local getter = localTelemetry
+	local tel = if getter then getter() else nil
+
+	for _, rig in pops do
+		if rig.timer > 0 then
+			rig.timer -= dt
+			if rig.timer <= 0 then
+				local l = rig.light
+				if l then
+					l.Enabled = false
+				end
+			end
+		end
+	end
+
+	for _, car in cars do
+		local chassis = car.chassis
+		if not chassis.Parent then
+			continue
+		end
+		local isLocal = car.model == localModel
+		car.dist = if isLocal then -1 else (chassis.Position - camPos).Magnitude
+		if car.dist > SPIN_RANGE then
+			car.full = false
+			releaseRigs(car)
+			releaseThruster(car)
+			-- keep the frame-to-frame baselines fresh, so a car coming back into range doesn't
+			-- read a stale speed / vertical velocity as a landing (sparks) or an upshift (pop)
+			local v = chassis.AssemblyLinearVelocity
+			car.prevVy = v.Y
+			car.prevSpeed = v:Dot(chassis.CFrame.LookVector)
+			continue
+		end
+		car.full = isLocal or car.dist <= FULL_RANGE
+		if isLocal and tel then
+			stepLocal(car, tel)
+		else
+			stepRemote(car, dt)
+		end
+		applyJoints(car)
+		if car.full then
+			wheelFX(car, dt)
+		else
+			releaseRigs(car)
+		end
+		landing(car, dt)
+		updateThruster(car)
+	end
+
+	voiceTimer += dt
+	if voiceTimer >= VOICE_PERIOD then
+		voiceTimer = 0
+		assignVoices()
+	end
+	for _, v in voices do
+		if v.car then
+			updateVoice(v, dt)
+		end
+	end
+end
+
+------------------------------------------------------------------------------------------------
+-- Public API
+
+local initialised = false
+
+function VehicleFX.init()
+	if initialised then
+		return
+	end
+	initialised = true
+	buildVoices()
+	buildFlashRigs()
+	task.spawn(function()
+		local folder = workspace:WaitForChild("Vehicles")
+		local exclude: { Instance } = { folder }
+		castParams.FilterDescendantsInstances = exclude
+		folder.ChildAdded:Connect(addCar)
+		folder.ChildRemoved:Connect(function(child: Instance)
+			if child:IsA("Model") then
+				removeCar(child)
+			end
+		end)
+		for _, child in folder:GetChildren() do
+			addCar(child)
+		end
+	end)
+	RunService.PreRender:Connect(step)
+	Players.LocalPlayer.CharacterRemoving:Connect(function()
+		localModel = nil
+		localTelemetry = nil
+	end)
+end
+
+-- The car the local player is driving; its visuals follow the physics telemetry.
+function VehicleFX.setLocal(model: Model?, telemetry: (() -> VehiclePhysics.Telemetry?)?)
+	localModel = model
+	localTelemetry = telemetry
+	if model and not carByModel[model] then
+		addCar(model)
+	end
+end
+
+return VehicleFX

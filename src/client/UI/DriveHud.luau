@@ -1,0 +1,884 @@
+--!strict
+-- Driving HUD: a broadcast-style tachometer in the bottom-right corner while the local player
+-- drives (DriveController.active()).
+--
+--   * 270 degree dial: a tick per 1000 rpm (labels x1000), half ticks, a red zone from
+--     redlineRpm, a dotted outer arc that lights up to the needle, a smoothed needle and a big
+--     gear numeral (R / N / 1..8) in the centre. Bicycles show CADENCE on a 0..140 scale.
+--   * Speed in km/h under the gear, an F1-style 15-LED rev strip above (5 green, 5 red, 5 blue,
+--     filled by telemetry.shiftLight, flashing at the limiter).
+--   * A side panel with throttle / brake bars, TC and ABS lamps, the assist level and A / M.
+--
+-- Everything is built once in init(). The dial is re-laid (no new instances) when the vehicle
+-- changes. The PreRender update never allocates: label refs are cached and a property is only
+-- written when its value changes.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Teams = require(Shared.Config.Teams)
+local Kit = require(script.Parent.Kit)
+local DriveController = require(script.Parent.Parent.Controllers.DriveController)
+
+local DriveHud = {}
+
+-- The subset of VehiclePhysics.Telemetry the HUD reads.
+type Telemetry = {
+	rpm: number,
+	redlineRpm: number,
+	maxRpm: number,
+	gear: number,
+	kmh: number,
+	throttle: number,
+	brake: number,
+	limiter: boolean,
+	shiftLight: number,
+	tc: boolean,
+	abs: boolean,
+	flying: boolean,
+	unit: string,
+}
+
+------------------------------------------------------------------------------------------------
+-- Layout (design pixels; a UIScale fits it to the screen)
+
+local ROOT_W, ROOT_H = 432, 330
+local DIAL = 280
+local DIAL_X, DIAL_Y = ROOT_W - DIAL, 46
+local SIDE_W, SIDE_H = 140, 132
+local MARGIN = 16
+
+local ARC_START = -135 -- degrees, clockwise from 12 o'clock
+local ARC_SWEEP = 270
+local SEGMENTS = 90 -- outer dotted arc, one dot per 3 degrees
+local MAJOR_POOL = 21
+local MINOR_POOL = 21
+local LED_COUNT = 15
+local LED_SIZE = 13
+
+local NEEDLE_RATE = 22 -- 1/s, needle smoothing
+local SETTINGS_POLL = 0.25
+
+local C = Kit.Colors
+local LED_GREEN = Color3.fromRGB(40, 222, 96)
+local LED_RED = Color3.fromRGB(240, 32, 32)
+local LED_BLUE = Color3.fromRGB(52, 130, 255)
+local LED_OFF = Color3.fromRGB(38, 40, 50)
+local ARC_IDLE = Color3.fromRGB(60, 62, 78)
+local ARC_LIT = Color3.fromRGB(240, 242, 248)
+local ARC_RED_IDLE = Color3.fromRGB(104, 26, 30)
+local ARC_RED_LIT = Color3.fromRGB(255, 44, 44)
+local TICK_MAJOR = Color3.fromRGB(232, 234, 242)
+local TICK_MINOR = Color3.fromRGB(130, 134, 152)
+local NEEDLE = Color3.fromRGB(255, 84, 36)
+local LAMP_IDLE_BG = Color3.fromRGB(40, 42, 54)
+local LAMP_ON_BG = Color3.fromRGB(255, 184, 28)
+local LAMP_ON_TEXT = Color3.fromRGB(20, 20, 24)
+local THROTTLE = Color3.fromRGB(40, 222, 96)
+local BRAKE = Color3.fromRGB(240, 40, 40)
+
+local GEAR_TEXT: { [number]: string } = { [-1] = "R", [0] = "N" }
+for g = 1, 12 do
+	GEAR_TEXT[g] = tostring(g)
+end
+
+-- Speed strings are made once so the speed readout never formats at runtime.
+local SPEED_TEXT: { string } = table.create(1000)
+for i = 0, 999 do
+	SPEED_TEXT[i + 1] = tostring(i)
+end
+
+local ASSIST_TEXT: { [string]: string } = { Full = "FULL", Standard = "STANDARD", Pro = "PRO" }
+
+------------------------------------------------------------------------------------------------
+-- Built UI
+
+type Ui = {
+	gui: ScreenGui,
+	root: Frame,
+	scale: UIScale,
+	segments: { Frame },
+	majors: { Frame },
+	minors: { Frame },
+	labels: { TextLabel },
+	needle: Frame,
+	bezelStroke: UIStroke,
+	gear: TextLabel,
+	unitLabel: TextLabel,
+	speed: TextLabel,
+	speedUnit: TextLabel,
+	leds: { Frame },
+	ledColor: { Color3 },
+	throttleFill: Frame,
+	brakeFill: Frame,
+	tcLamp: Frame,
+	tcText: TextLabel,
+	absLamp: Frame,
+	absText: TextLabel,
+	assistValue: TextLabel,
+	boxLetter: TextLabel,
+	sideStripe: Frame?,
+}
+
+local ui: Ui? = nil
+
+-- dial configuration (per vehicle)
+local cfgUnit: string? = nil
+local cfgMaxRpm = -1
+local cfgRedline = -1
+local dialMax = 1
+local segmentRed: { boolean } = table.create(SEGMENTS, false)
+
+-- last written values (only write on change)
+local wanted = false
+local shownFrac = 0
+local lastRotation = math.huge
+local litSegments = 0
+local lastGear: string? = nil
+local lastSpeed = -1
+local lastThrottle = -1
+local lastBrake = -1
+local lastLedState = -1
+local lastTc: boolean? = nil
+local lastAbs: boolean? = nil
+local lastAssists: string? = nil
+local lastGearbox: string? = nil
+local lastFlying: boolean? = nil
+local settingsClock = 0
+local slideTween: Tween? = nil
+
+local SHOWN_POS = UDim2.new(1, -MARGIN, 1, -MARGIN)
+local HIDDEN_POS = UDim2.new(1, ROOT_W + 160, 1, -MARGIN)
+local SLIDE_IN = TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local SLIDE_OUT = TweenInfo.new(0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+
+-- Telemetry from a diverging sim can be NaN or infinite: read it as 0 so the needle smoothing and
+-- the cached readouts recover on the next good frame.
+local function finite(x: number?): number
+	if x == nil or x ~= x or x == math.huge or x == -math.huge then
+		return 0
+	end
+	return x
+end
+
+local function polar(r: number, deg: number): UDim2
+	local a = math.rad(deg)
+	return UDim2.fromScale(0.5 + r * math.sin(a), 0.5 - r * math.cos(a))
+end
+
+local function angleFor(frac: number): number
+	return ARC_START + ARC_SWEEP * frac
+end
+
+local function teamAccent(): Color3
+	local id = Players.LocalPlayer:GetAttribute("TeamId")
+	local team = if type(id) == "string" then Teams.ById[id] else nil
+	return if team then Color3.fromHex(team.accent) else Kit.accent
+end
+
+local function teamPrimary(): Color3
+	local id = Players.LocalPlayer:GetAttribute("TeamId")
+	local team = if type(id) == "string" then Teams.ById[id] else nil
+	return if team then Color3.fromHex(team.primary) else Kit.accent
+end
+
+local function circle(parent: Instance, name: string, size: UDim2, color: Color3, transparency: number, z: number): Frame
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.Position = UDim2.fromScale(0.5, 0.5)
+	f.Size = size
+	f.BackgroundColor3 = color
+	f.BackgroundTransparency = transparency
+	f.BorderSizePixel = 0
+	f.ZIndex = z
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0.5, 0)
+	c.Parent = f
+	f.Parent = parent
+	return f
+end
+
+local function bar(parent: Instance, name: string, size: UDim2, color: Color3, z: number): Frame
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.Size = size
+	f.BackgroundColor3 = color
+	f.BorderSizePixel = 0
+	f.ZIndex = z
+	f.Parent = parent
+	return f
+end
+
+local function pedalBar(parent: Instance, label: string, y: number, color: Color3): Frame
+	Kit.text({
+		Name = label .. "Label",
+		Text = label,
+		Font = Kit.Fonts.Bold,
+		TextSize = 13,
+		Color = C.SubText,
+		Size = UDim2.fromOffset(34, 16),
+		Position = UDim2.fromOffset(16, y - 8),
+		Parent = parent,
+	})
+	local track = Instance.new("Frame")
+	track.Name = label .. "Track"
+	track.BackgroundColor3 = LAMP_IDLE_BG
+	track.BorderSizePixel = 0
+	track.Size = UDim2.fromOffset(SIDE_W - 66, 8)
+	track.Position = UDim2.fromOffset(52, y - 4)
+	track.ZIndex = 2
+	Kit.corner(track, 3)
+	track.Parent = parent
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.BackgroundColor3 = color
+	fill.BorderSizePixel = 0
+	fill.Size = UDim2.fromScale(0, 1)
+	fill.ZIndex = 3
+	Kit.corner(fill, 3)
+	fill.Parent = track
+	return fill
+end
+
+local function lamp(parent: Instance, name: string, text: string, x: number, width: number): (Frame, TextLabel)
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.BackgroundColor3 = LAMP_IDLE_BG
+	f.BorderSizePixel = 0
+	f.Size = UDim2.fromOffset(width, 22)
+	f.Position = UDim2.fromOffset(x, 60)
+	f.ZIndex = 2
+	Kit.corner(f, 4)
+	f.Parent = parent
+	local t = Kit.text({
+		Name = "Text",
+		Text = text,
+		Font = Kit.Fonts.Black,
+		TextSize = 14,
+		Color = C.SubText,
+		XAlign = Enum.TextXAlignment.Center,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 3,
+		Parent = f,
+	})
+	return f, t
+end
+
+local function build(): Ui
+	local player = Players.LocalPlayer
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "DriveHud"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.DisplayOrder = 4
+	gui.Enabled = false
+
+	local root = Instance.new("Frame")
+	root.Name = "Tach"
+	root.BackgroundTransparency = 1
+	root.AnchorPoint = Vector2.new(1, 1)
+	root.Size = UDim2.fromOffset(ROOT_W, ROOT_H)
+	root.Position = HIDDEN_POS
+	root.Parent = gui
+	local scale = Instance.new("UIScale")
+	scale.Parent = root
+
+	-- Rev-light strip --------------------------------------------------------------------
+	local strip = Instance.new("Frame")
+	strip.Name = "RevLights"
+	strip.BackgroundColor3 = C.Carbon
+	strip.BackgroundTransparency = 0.12
+	strip.BorderSizePixel = 0
+	local stripW = LED_COUNT * LED_SIZE + 12 * 3 + 2 * 9 + 24
+	strip.AnchorPoint = Vector2.new(0.5, 0)
+	strip.Position = UDim2.fromOffset(DIAL_X + DIAL / 2, 4)
+	strip.Size = UDim2.fromOffset(stripW, 30)
+	Kit.corner(strip, 15)
+	Kit.stroke(strip, Color3.new(1, 1, 1), 1, 0.86)
+	Kit.gradient(strip, Color3.new(1, 1, 1), Color3.fromRGB(180, 180, 192), 90)
+	strip.Parent = root
+	local leds: { Frame } = table.create(LED_COUNT)
+	local ledColor: { Color3 } = table.create(LED_COUNT)
+	for i = 1, LED_COUNT do
+		local group = (i - 1) // 5
+		local x = 12 + (i - 1) * (LED_SIZE + 3) + group * 6
+		local led = Instance.new("Frame")
+		led.Name = "Led" .. i
+		led.BackgroundColor3 = LED_OFF
+		led.BorderSizePixel = 0
+		led.AnchorPoint = Vector2.new(0, 0.5)
+		led.Position = UDim2.new(0, x, 0.5, 0)
+		led.Size = UDim2.fromOffset(LED_SIZE, LED_SIZE)
+		led.ZIndex = 3
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0.5, 0)
+		c.Parent = led
+		local ring = Instance.new("UIStroke")
+		ring.Color = Color3.new(0, 0, 0)
+		ring.Transparency = 0.5
+		ring.Thickness = 1
+		ring.Parent = led
+		led.Parent = strip
+		leds[i] = led
+		ledColor[i] = if group == 0 then LED_GREEN elseif group == 1 then LED_RED else LED_BLUE
+	end
+
+	-- Dial ---------------------------------------------------------------------------------
+	local dial = Instance.new("Frame")
+	dial.Name = "Dial"
+	dial.BackgroundTransparency = 1
+	dial.Size = UDim2.fromOffset(DIAL, DIAL)
+	dial.Position = UDim2.fromOffset(DIAL_X, DIAL_Y)
+	dial.Parent = root
+
+	local face = circle(dial, "Face", UDim2.fromScale(1, 1), C.Carbon, 0.1, 1)
+	Kit.gradient(face, Color3.fromRGB(255, 255, 255), Color3.fromRGB(150, 150, 165), 90)
+	local rim = Instance.new("UIStroke")
+	rim.Color = Color3.new(1, 1, 1)
+	rim.Transparency = 0.82
+	rim.Thickness = 2
+	rim.Parent = face
+	local inner = circle(dial, "InnerRing", UDim2.fromScale(0.86, 0.86), C.Carbon, 1, 1)
+	local innerStroke = Instance.new("UIStroke")
+	innerStroke.Color = Color3.new(1, 1, 1)
+	innerStroke.Transparency = 0.93
+	innerStroke.Thickness = 1
+	innerStroke.Parent = inner
+
+	-- outer dotted arc (static positions; colours change)
+	local segments: { Frame } = table.create(SEGMENTS)
+	for j = 1, SEGMENTS do
+		local deg = ARC_START + (j - 0.5) * (ARC_SWEEP / SEGMENTS)
+		local s = bar(dial, "Seg" .. j, UDim2.fromOffset(5, 11), ARC_IDLE, 2)
+		s.Position = polar(0.462, deg)
+		s.Rotation = deg
+		segments[j] = s
+	end
+
+	-- tick and label pools (laid out per vehicle in configure)
+	local majors: { Frame } = table.create(MAJOR_POOL)
+	for i = 1, MAJOR_POOL do
+		local t = bar(dial, "Major" .. i, UDim2.fromOffset(3, 15), TICK_MAJOR, 3)
+		t.Visible = false
+		majors[i] = t
+	end
+	local minors: { Frame } = table.create(MINOR_POOL)
+	for i = 1, MINOR_POOL do
+		local t = bar(dial, "Minor" .. i, UDim2.fromOffset(2, 8), TICK_MINOR, 3)
+		t.Visible = false
+		minors[i] = t
+	end
+	local labels: { TextLabel } = table.create(MAJOR_POOL)
+	for i = 1, MAJOR_POOL do
+		local l = Kit.text({
+			Name = "Num" .. i,
+			Font = Kit.Fonts.Bold,
+			TextSize = 15,
+			Color = C.SubText,
+			XAlign = Enum.TextXAlignment.Center,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(30, 18),
+			ZIndex = 3,
+			Parent = dial,
+		})
+		l.Visible = false
+		labels[i] = l
+	end
+
+	-- needle: a full-size spoke rotated about the dial centre, the bar sits on its upper half
+	local spoke = Instance.new("Frame")
+	spoke.Name = "NeedleSpoke"
+	spoke.BackgroundTransparency = 1
+	spoke.Size = UDim2.fromScale(1, 1)
+	spoke.Rotation = ARC_START
+	spoke.ZIndex = 4
+	spoke.Parent = dial
+	local glow = Instance.new("Frame")
+	glow.Name = "Glow"
+	glow.AnchorPoint = Vector2.new(0.5, 1)
+	glow.Position = UDim2.fromScale(0.5, 0.25)
+	glow.Size = UDim2.new(0, 10, 0.225, 0)
+	glow.BackgroundColor3 = NEEDLE
+	glow.BackgroundTransparency = 0.78
+	glow.BorderSizePixel = 0
+	glow.ZIndex = 4
+	Kit.corner(glow, 5)
+	glow.Parent = spoke
+	local needleBar = Instance.new("Frame")
+	needleBar.Name = "Needle"
+	needleBar.AnchorPoint = Vector2.new(0.5, 1)
+	needleBar.Position = UDim2.fromScale(0.5, 0.25)
+	needleBar.Size = UDim2.new(0, 4, 0.22, 0)
+	needleBar.BackgroundColor3 = NEEDLE
+	needleBar.BorderSizePixel = 0
+	needleBar.ZIndex = 5
+	Kit.corner(needleBar, 2)
+	needleBar.Parent = spoke
+
+	-- gear bezel and numeral
+	local bezel = circle(dial, "Bezel", UDim2.fromScale(0.46, 0.46), C.PanelLight, 0.25, 6)
+	Kit.gradient(bezel, Color3.fromRGB(255, 255, 255), Color3.fromRGB(165, 165, 180), 90)
+	local bezelStroke = Instance.new("UIStroke")
+	bezelStroke.Color = teamAccent()
+	bezelStroke.Thickness = 2.5
+	bezelStroke.Parent = bezel
+	local gear = Kit.text({
+		Name = "Gear",
+		Text = "N",
+		Font = Kit.Fonts.Black,
+		TextSize = 86,
+		Color = C.Text,
+		XAlign = Enum.TextXAlignment.Center,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.45),
+		Size = UDim2.fromScale(1, 0.8),
+		ZIndex = 7,
+		Parent = bezel,
+	})
+	local unitLabel = Kit.text({
+		Name = "Unit",
+		Text = "RPM x1000",
+		Font = Kit.Fonts.SemiBold,
+		TextSize = 11,
+		Color = C.SubText,
+		XAlign = Enum.TextXAlignment.Center,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.86),
+		Size = UDim2.fromScale(1, 0.16),
+		ZIndex = 7,
+		Parent = bezel,
+	})
+
+	-- speed (in the open bottom of the dial)
+	local speed = Kit.text({
+		Name = "Speed",
+		Text = "0",
+		Font = Kit.Fonts.Number,
+		TextSize = 40,
+		Color = C.Text,
+		XAlign = Enum.TextXAlignment.Center,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.745),
+		Size = UDim2.fromOffset(96, 40),
+		ZIndex = 6,
+		Parent = dial,
+	})
+	local speedUnit = Kit.text({
+		Name = "SpeedUnit",
+		Text = "km/h",
+		Font = Kit.Fonts.Bold,
+		TextSize = 14,
+		Color = C.SubText,
+		XAlign = Enum.TextXAlignment.Center,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0.745, 40),
+		Size = UDim2.fromOffset(96, 16),
+		ZIndex = 6,
+		Parent = dial,
+	})
+
+	-- Side panel: pedals, lamps, assists, gearbox -----------------------------------------------
+	local side = Kit.panel({
+		Name = "Side",
+		Size = UDim2.fromOffset(SIDE_W, SIDE_H),
+		Position = UDim2.fromOffset(0, ROOT_H - SIDE_H - 8),
+		Radius = 6,
+		Accent = teamPrimary(),
+		Parent = root,
+	})
+	local throttleFill = pedalBar(side, "THR", 20, THROTTLE)
+	local brakeFill = pedalBar(side, "BRK", 42, BRAKE)
+	local tcLamp, tcText = lamp(side, "TC", "TC", 16, 48)
+	local absLamp, absText = lamp(side, "ABS", "ABS", 70, 56)
+	Kit.text({
+		Name = "AssistCaption",
+		Text = "ASSISTS",
+		Font = Kit.Fonts.SemiBold,
+		TextSize = 11,
+		Color = C.SubText,
+		Size = UDim2.fromOffset(80, 12),
+		Position = UDim2.fromOffset(16, 92),
+		Parent = side,
+	})
+	local assistValue = Kit.text({
+		Name = "AssistValue",
+		Text = "STANDARD",
+		Font = Kit.Fonts.Black,
+		TextSize = 15,
+		Color = C.Text,
+		Size = UDim2.fromOffset(84, 18),
+		Position = UDim2.fromOffset(16, 105),
+		Parent = side,
+	})
+	local box = Instance.new("Frame")
+	box.Name = "Gearbox"
+	box.BackgroundColor3 = C.Text
+	box.BorderSizePixel = 0
+	box.Size = UDim2.fromOffset(28, 28)
+	box.Position = UDim2.fromOffset(SIDE_W - 42, 93)
+	box.ZIndex = 2
+	Kit.corner(box, 4)
+	box.Parent = side
+	local boxLetter = Kit.text({
+		Name = "Letter",
+		Text = "A",
+		Font = Kit.Fonts.Black,
+		TextSize = 20,
+		Color = C.Carbon,
+		XAlign = Enum.TextXAlignment.Center,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 3,
+		Parent = box,
+	})
+
+	gui.Parent = player:WaitForChild("PlayerGui")
+
+	return {
+		gui = gui,
+		root = root,
+		scale = scale,
+		segments = segments,
+		majors = majors,
+		minors = minors,
+		labels = labels,
+		needle = spoke,
+		bezelStroke = bezelStroke,
+		gear = gear,
+		unitLabel = unitLabel,
+		speed = speed,
+		speedUnit = speedUnit,
+		leds = leds,
+		ledColor = ledColor,
+		throttleFill = throttleFill,
+		brakeFill = brakeFill,
+		tcLamp = tcLamp,
+		tcText = tcText,
+		absLamp = absLamp,
+		absText = absText,
+		assistValue = assistValue,
+		boxLetter = boxLetter,
+		sideStripe = side:FindFirstChild("AccentStripe") :: Frame?,
+	}
+end
+
+------------------------------------------------------------------------------------------------
+-- Dial configuration (once per vehicle; repositions pooled instances only)
+
+local function configure(u: Ui, tel: Telemetry)
+	cfgUnit = tel.unit
+	cfgMaxRpm = finite(tel.maxRpm)
+	cfgRedline = finite(tel.redlineRpm)
+	local cadence = tel.unit == "CADENCE"
+	local majorStep: number, minorStep: number, labelDiv: number
+	if cadence then
+		dialMax, majorStep, minorStep, labelDiv = 140, 20, 10, 1
+	else
+		local top = math.max(2000, cfgMaxRpm, cfgRedline * 1.05)
+		dialMax = math.ceil(top / 1000) * 1000
+		majorStep, minorStep, labelDiv = 1000, 500, 1000
+		if dialMax / majorStep + 1 > MAJOR_POOL then
+			majorStep, minorStep = 2000, 1000
+			-- the scale must end on a major tick, or the last tick and label fall past the arc
+			dialMax = math.ceil(top / majorStep) * majorStep
+		end
+	end
+	local redline = cfgRedline
+	if redline <= 0 or redline >= dialMax then
+		redline = math.huge -- no red zone (e.g. a bike whose cadence limit is off the scale)
+	end
+
+	local majorCount = math.floor(dialMax / majorStep + 0.5) + 1
+	for i = 1, MAJOR_POOL do
+		local tick = u.majors[i]
+		local label = u.labels[i]
+		if i <= majorCount then
+			local value = (i - 1) * majorStep
+			local deg = angleFor(value / dialMax)
+			local red = value >= redline
+			tick.Position = polar(0.393, deg)
+			tick.Rotation = deg
+			tick.BackgroundColor3 = if red then ARC_RED_LIT else TICK_MAJOR
+			tick.Visible = true
+			label.Position = polar(0.305, deg)
+			label.Text = tostring(math.floor(value / labelDiv + 0.5))
+			label.TextColor3 = if red then ARC_RED_LIT else C.SubText
+			label.Visible = true
+		else
+			tick.Visible = false
+			label.Visible = false
+		end
+	end
+	local minorIndex = 0
+	local v = minorStep
+	while v < dialMax and minorIndex < MINOR_POOL do
+		if v % majorStep ~= 0 then
+			minorIndex += 1
+			local tick = u.minors[minorIndex]
+			local deg = angleFor(v / dialMax)
+			tick.Position = polar(0.405, deg)
+			tick.Rotation = deg
+			tick.BackgroundColor3 = if v >= redline then ARC_RED_IDLE else TICK_MINOR
+			tick.Visible = true
+		end
+		v += minorStep
+	end
+	for i = minorIndex + 1, MINOR_POOL do
+		u.minors[i].Visible = false
+	end
+	for j = 1, SEGMENTS do
+		local red = (j - 0.5) / SEGMENTS * dialMax >= redline
+		segmentRed[j] = red
+		u.segments[j].BackgroundColor3 = if red then ARC_RED_IDLE else ARC_IDLE
+	end
+	litSegments = 0
+	u.unitLabel.Text = if cadence then "CADENCE" else "RPM x1000"
+	lastFlying = nil
+end
+
+------------------------------------------------------------------------------------------------
+-- Per-frame update (PreRender). No allocation: compare, then write.
+
+local function setLeds(u: Ui, state: number)
+	-- state 0..15 = lit count; 16 = all lit (limiter flash on); 17 = all dark (flash off)
+	for i = 1, LED_COUNT do
+		local on = if state == 16 then true elseif state == 17 then false else i <= state
+		u.leds[i].BackgroundColor3 = if on then u.ledColor[i] else LED_OFF
+	end
+end
+
+local function setLamp(f: Frame, t: TextLabel, active: boolean, available: boolean)
+	f.BackgroundColor3 = if active then LAMP_ON_BG else LAMP_IDLE_BG
+	t.TextColor3 = if active then LAMP_ON_TEXT elseif available then C.SubText else C.Disabled
+end
+
+local function pollSettings(u: Ui)
+	local ok, s = pcall(DriveController.settings)
+	if not ok or type(s) ~= "table" then
+		return
+	end
+	local settings = s :: any
+	local assists = if type(settings.assists) == "string" then settings.assists else "Standard"
+	local gearbox = if type(settings.gearbox) == "string" then settings.gearbox else "Auto"
+	if assists ~= lastAssists then
+		lastAssists = assists
+		u.assistValue.Text = ASSIST_TEXT[assists] or string.upper(assists)
+		lastTc, lastAbs = nil, nil -- availability changed: redraw the lamps
+	end
+	if gearbox ~= lastGearbox then
+		lastGearbox = gearbox
+		u.boxLetter.Text = if gearbox == "Manual" then "M" else "A"
+	end
+end
+
+local function update(dt: number)
+	local u = ui
+	if not u or not wanted then
+		return
+	end
+	local raw = DriveController.telemetry()
+	if raw == nil then
+		return
+	end
+	local tel = (raw :: any) :: Telemetry
+
+	if tel.unit ~= cfgUnit or finite(tel.maxRpm) ~= cfgMaxRpm or finite(tel.redlineRpm) ~= cfgRedline then
+		configure(u, tel)
+	end
+
+	settingsClock -= dt
+	if settingsClock <= 0 then
+		settingsClock = SETTINGS_POLL
+		pollSettings(u)
+	end
+
+	-- needle and lit arc
+	local target = math.clamp(finite(tel.rpm) / dialMax, 0, 1.015)
+	shownFrac += (target - shownFrac) * (1 - math.exp(-dt * NEEDLE_RATE))
+	if shownFrac ~= shownFrac then
+		shownFrac = 0
+	end
+	local rotation = angleFor(shownFrac)
+	if math.abs(rotation - lastRotation) > 0.05 then
+		lastRotation = rotation
+		u.needle.Rotation = rotation
+	end
+	local lit = math.clamp(math.floor(shownFrac * SEGMENTS + 0.5), 0, SEGMENTS)
+	if lit ~= litSegments then
+		local a, b = math.min(lit, litSegments), math.max(lit, litSegments)
+		for j = a + 1, b do
+			local on = j <= lit
+			local red = segmentRed[j]
+			u.segments[j].BackgroundColor3 = if red then (if on then ARC_RED_LIT else ARC_RED_IDLE)
+				else (if on then ARC_LIT else ARC_IDLE)
+		end
+		litSegments = lit
+	end
+
+	-- gear numeral
+	local flying = tel.flying == true
+	local gearText = if flying then "F" else (GEAR_TEXT[tel.gear] or "N")
+	if gearText ~= lastGear then
+		lastGear = gearText
+		u.gear.Text = gearText
+		u.gear.TextColor3 = if tel.gear == -1 and not flying then Kit.Colors.Yellow else C.Text
+	end
+	if flying ~= lastFlying then
+		lastFlying = flying
+		u.unitLabel.Text = if flying then "FLIGHT" elseif cfgUnit == "CADENCE" then "CADENCE" else "RPM x1000"
+	end
+
+	-- speed
+	local kmh = math.clamp(math.floor(math.abs(finite(tel.kmh)) + 0.5), 0, 999)
+	if kmh ~= lastSpeed then
+		lastSpeed = kmh
+		u.speed.Text = SPEED_TEXT[kmh + 1]
+	end
+
+	-- pedals (quantised to 1/40 so the bars only redraw on a visible change)
+	local thr = math.floor(math.clamp(finite(tel.throttle), 0, 1) * 40 + 0.5)
+	if thr ~= lastThrottle then
+		lastThrottle = thr
+		u.throttleFill.Size = UDim2.fromScale(thr / 40, 1)
+	end
+	local brk = math.floor(math.clamp(finite(tel.brake), 0, 1) * 40 + 0.5)
+	if brk ~= lastBrake then
+		lastBrake = brk
+		u.brakeFill.Size = UDim2.fromScale(brk / 40, 1)
+	end
+
+	-- rev lights
+	local ledState: number
+	if tel.limiter then
+		ledState = if (os.clock() % 0.14) < 0.07 then 16 else 17
+	else
+		ledState = math.clamp(math.floor(finite(tel.shiftLight) * LED_COUNT + 0.5), 0, LED_COUNT)
+	end
+	if ledState ~= lastLedState then
+		lastLedState = ledState
+		setLeds(u, ledState)
+	end
+
+	-- assist lamps
+	local tc, abs = tel.tc == true, tel.abs == true
+	if tc ~= lastTc or abs ~= lastAbs then
+		lastTc, lastAbs = tc, abs
+		local available = lastAssists ~= "Pro"
+		setLamp(u.tcLamp, u.tcText, tc, available)
+		setLamp(u.absLamp, u.absText, abs, available)
+	end
+end
+
+------------------------------------------------------------------------------------------------
+-- Show / hide and screen fit
+
+local function fitScale()
+	local u = ui
+	local camera = workspace.CurrentCamera
+	if not u or not camera then
+		return
+	end
+	local vp = camera.ViewportSize
+	local s = math.clamp(math.min(vp.X / 1600, vp.Y / 920), 0.42, 1)
+	if UserInputService.TouchEnabled then
+		-- the touch pedals sit above the bottom 38 % of the screen: stay below them
+		s = math.min(s, (vp.Y * 0.36 - MARGIN) / ROOT_H)
+		s = math.max(s, 0.3)
+	end
+	u.scale.Scale = s
+end
+
+local function resetReadouts()
+	shownFrac = 0
+	lastRotation = math.huge
+	lastGear = nil
+	lastSpeed = -1
+	lastThrottle = -1
+	lastBrake = -1
+	lastLedState = -1
+	lastTc, lastAbs = nil, nil
+	lastAssists, lastGearbox = nil, nil
+	lastFlying = nil
+	settingsClock = 0
+	cfgUnit = nil
+	cfgMaxRpm = -1
+	cfgRedline = -1
+end
+
+local function setShown(on: boolean)
+	local u = ui
+	if not u or on == wanted then
+		return
+	end
+	wanted = on
+	if slideTween then
+		slideTween:Cancel()
+		slideTween = nil
+	end
+	if on then
+		resetReadouts()
+		fitScale()
+		u.gui.Enabled = true
+		local t = TweenService:Create(u.root, SLIDE_IN, { Position = SHOWN_POS })
+		slideTween = t
+		t:Play()
+	else
+		local t = TweenService:Create(u.root, SLIDE_OUT, { Position = HIDDEN_POS })
+		slideTween = t
+		t.Completed:Once(function(state)
+			if state == Enum.PlaybackState.Completed and not wanted then
+				u.gui.Enabled = false
+			end
+		end)
+		t:Play()
+	end
+end
+
+local function refreshTeamColours()
+	local u = ui
+	if not u then
+		return
+	end
+	u.bezelStroke.Color = teamAccent()
+	if u.sideStripe then
+		u.sideStripe.BackgroundColor3 = teamPrimary()
+	end
+end
+
+function DriveHud.init()
+	if ui then
+		return
+	end
+	ui = build()
+	fitScale()
+
+	local function bindCamera()
+		local camera = workspace.CurrentCamera
+		if camera then
+			camera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScale)
+		end
+		fitScale()
+	end
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
+	bindCamera()
+
+	Players.LocalPlayer:GetAttributeChangedSignal("TeamId"):Connect(refreshTeamColours)
+	DriveController.Changed:Connect(function()
+		setShown(DriveController.active())
+	end)
+	setShown(DriveController.active())
+	RunService.PreRender:Connect(update)
+end
+
+-- For other UI: whether the tachometer is on screen (e.g. to move things out of its corner).
+function DriveHud.visible(): boolean
+	return wanted
+end
+
+return DriveHud

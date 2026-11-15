@@ -1,0 +1,931 @@
+--!strict
+-- Driver input for the client drive controller: keyboard, gamepad and touch, merged into one
+-- VehiclePhysics.Input table that is reused every frame (no per-frame allocation).
+--
+-- Bindings use ContextActionService above every default PlayerModule binding and sink what they
+-- handle, so Space / gamepad A never make the seated character jump out of the car.
+--
+-- Steering is smoothed here with a speed-dependent build rate; the speed-sensitive lock itself is
+-- applied by VehiclePhysics.
+--
+-- Keyboard: W/Up throttle, S/Down brake, A/D/Left/Right steer, Space handbrake, E/Q shift,
+--           C camera, R reset, T assists, G gearbox, F flight, X exit.
+--           While flying: E/Q climb/dive, Up/Down pitch.
+-- Gamepad:  RT/LT throttle/brake, left stick steer, X handbrake, RB/LB shift (climb/dive while
+--           flying), right stick look (pitch while flying), Y camera, hold B exit,
+--           D-pad up flight, D-pad down reset.
+-- Touch:    steer buttons (or tilt), analog pedals, handbrake, gear +/-, camera, reset, exit, fly.
+local ContextActionService = game:GetService("ContextActionService")
+local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
+local TweenService = game:GetService("TweenService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local VehiclePhysics = require(Shared.Vehicle.VehiclePhysics)
+local Kit = require(script.Parent.Parent.UI.Kit)
+
+local DriveInput = {}
+
+export type Handlers = {
+	camera: () -> (),
+	reset: () -> (),
+	assists: () -> (),
+	gearbox: () -> (),
+	flight: () -> (),
+	exit: () -> (),
+}
+
+export type Options = {
+	vmax: number, -- studs/s, for the speed-dependent steer rate
+	canFly: boolean,
+}
+
+local PRIORITY = Enum.ContextActionPriority.High.Value + 100
+local ACTION_KEYS = "PaddockDriveKeys"
+local ACTION_PAD = "PaddockDrivePad"
+local ACTION_MOUSE = "PaddockDriveMouse"
+
+local PAD_DEADZONE = 0.12
+local TRIGGER_DEADZONE = 0.03
+local EXIT_HOLD = 0.6 -- seconds B must be held on a gamepad
+local TILT_RANGE = math.rad(32) -- device roll for full lock
+
+-- Pedal ramps for digital inputs (units per second).
+local THROTTLE_UP, THROTTLE_DOWN = 5.5, 9
+local BRAKE_UP, BRAKE_DOWN = 7, 12
+-- Digital steering: build rate falls with speed; return-to-centre is always quick.
+local STEER_BUILD_LOW, STEER_BUILD_HIGH = 5.5, 2.2
+local STEER_RETURN = 7.5
+local STEER_ANALOG = 14
+
+local input: VehiclePhysics.Input = {
+	throttle = 0,
+	brake = 0,
+	steer = 0,
+	handbrake = false,
+	hold = false,
+	shiftUp = false,
+	shiftDown = false,
+	pitch = 0,
+	lift = 0,
+}
+
+local enabled = false
+local handlers: Handlers? = nil
+local options: Options = { vmax = 100, canFly = false }
+
+-- raw device state
+local keys: { [Enum.KeyCode]: boolean } = {}
+local padThrottle, padBrake = 0, 0
+local padSteer, padLookX, padLookY = 0, 0, 0
+local padHandbrake = false
+local padLiftUp, padLiftDown = false, false
+local padExitAt: number? = nil
+local shiftUpQueued, shiftDownQueued = false, false
+local mouseLook = 0
+local mouseLookHeld = false
+
+-- touch state
+local touchSteerLeft, touchSteerRight = false, false
+local touchThrottle, touchBrake = 0, 0
+local touchHandbrake = false
+local touchLiftUp, touchLiftDown = false, false
+local tiltOn = false
+local tiltSteer = 0
+local tiltNeutral: number? = nil
+
+-- smoothed outputs
+local digitalThrottle, digitalBrake = 0, 0
+local shownGas, shownBrake = -1, -1 -- last pedal fill drawn (twentieths)
+
+local defaultTouchControls: boolean? = nil
+
+------------------------------------------------------------------------------------------------
+-- Touch UI (built once, only on touch devices)
+
+type TouchUI = {
+	gui: ScreenGui,
+	root: Frame,
+	scales: { UIScale },
+	steerL: TextButton,
+	steerR: TextButton,
+	gas: TextButton,
+	gasFill: Frame,
+	brake: TextButton,
+	brakeFill: Frame,
+	handbrake: TextButton,
+	gearUp: TextButton,
+	gearDown: TextButton,
+	tilt: TextButton,
+	fly: TextButton,
+	toolbar: Frame,
+}
+
+local touchUI: TouchUI? = nil
+local toastGui: ScreenGui? = nil
+local toastLabel: TextLabel? = nil
+local toastScale: UIScale? = nil
+local toastToken = 0
+local toastHiding = false
+local TOAST_IN = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local TOAST_OUT = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+local TOAST_SECONDS = 1.6
+
+local pressedTouches: { [InputObject]: string } = {}
+local touchButtons: { [string]: TextButton } = {}
+
+local IDLE_BG = Kit.Colors.Carbon
+local IDLE_T = 0.35
+local PRESS_T = 0.05
+local FILL_CLEAR = 44 -- px at the top of a pedal kept free for its label (design size)
+
+local function setPressedLook(b: TextButton, pressed: boolean)
+	b.BackgroundColor3 = if pressed then Kit.accent else IDLE_BG
+	b.BackgroundTransparency = if pressed then PRESS_T else IDLE_T
+end
+
+local function chevron(parent: GuiObject, pointRight: boolean)
+	-- two rotated bars make a clean arrow without relying on font glyphs
+	for i = 0, 1 do
+		local bar = Instance.new("Frame")
+		bar.Name = "Chevron" .. i
+		bar.AnchorPoint = Vector2.new(0.5, 0.5)
+		bar.Size = UDim2.fromScale(0.12, 0.42)
+		local dx = if pointRight then 0.04 else -0.04
+		bar.Position = UDim2.fromScale(0.5 - dx * 0.25, if i == 0 then 0.36 else 0.64)
+		local tilt = if i == 0 then -35 else 35
+		bar.Rotation = if pointRight then tilt else -tilt
+		bar.BackgroundColor3 = Kit.Colors.Text
+		bar.BorderSizePixel = 0
+		bar.ZIndex = 3
+		Kit.corner(bar, 3)
+		bar.Parent = parent
+	end
+end
+
+local function makeButton(id: string, parent: Instance, text: string, size: UDim2, pos: UDim2, anchor: Vector2, textSize: number?): TextButton
+	local b = Instance.new("TextButton")
+	b.Name = id
+	b.AutoButtonColor = false
+	b.Text = text
+	b.FontFace = Kit.Fonts.Black
+	b.TextSize = textSize or 18
+	b.TextColor3 = Kit.Colors.Text
+	b.Size = size
+	b.Position = pos
+	b.AnchorPoint = anchor
+	b.BorderSizePixel = 0
+	b.ZIndex = 2
+	b.Selectable = false
+	setPressedLook(b, false)
+	Kit.corner(b, 14)
+	Kit.stroke(b, Color3.new(1, 1, 1), 1.5, 0.75)
+	b.Parent = parent
+	touchButtons[id] = b
+	return b
+end
+
+local function fillBar(parent: GuiObject): Frame
+	local f = Instance.new("Frame")
+	f.Name = "Fill"
+	f.AnchorPoint = Vector2.new(0.5, 1)
+	f.Position = UDim2.new(0.5, 0, 1, -6)
+	f.Size = UDim2.new(1, -12, 0, 0)
+	f.BackgroundColor3 = Kit.Colors.Text
+	f.BackgroundTransparency = 0.75
+	f.BorderSizePixel = 0
+	f.ZIndex = 1
+	Kit.corner(f, 10)
+	f.Parent = parent
+	return f
+end
+
+local function pedalAmount(b: GuiObject, pos: Vector3): number
+	-- higher on the pedal = more; the bottom third still gives a firm half press
+	local top = b.AbsolutePosition.Y
+	local h = math.max(1, b.AbsoluteSize.Y)
+	local u = 1 - math.clamp((pos.Y - top) / h, 0, 1)
+	return math.clamp(0.45 + 0.75 * u, 0.45, 1)
+end
+
+local function setTouch(id: string, down: boolean, pos: Vector3?)
+	if id == "SteerLeft" then
+		touchSteerLeft = down
+	elseif id == "SteerRight" then
+		touchSteerRight = down
+	elseif id == "Gas" then
+		local b = touchButtons.Gas
+		touchThrottle = if down and pos then pedalAmount(b, pos) elseif down then 1 else 0
+	elseif id == "Brake" then
+		local b = touchButtons.Brake
+		touchBrake = if down and pos then pedalAmount(b, pos) elseif down then 1 else 0
+	elseif id == "Handbrake" then
+		touchHandbrake = down
+	elseif id == "GearUp" then
+		touchLiftUp = down
+		if down then
+			shiftUpQueued = true
+		end
+	elseif id == "GearDown" then
+		touchLiftDown = down
+		if down then
+			shiftDownQueued = true
+		end
+	elseif down then
+		local h = handlers
+		if not h then
+			return
+		end
+		if id == "Camera" then
+			h.camera()
+		elseif id == "Reset" then
+			h.reset()
+		elseif id == "Exit" then
+			h.exit()
+		elseif id == "Fly" then
+			h.flight()
+		elseif id == "Tilt" then
+			tiltOn = not tiltOn
+			tiltNeutral = nil
+			tiltSteer = 0
+			local ui = touchUI
+			if ui then
+				ui.tilt.Text = if tiltOn then "TILT ON" else "TILT"
+				ui.steerL.Visible = not tiltOn
+				ui.steerR.Visible = not tiltOn
+			end
+		end
+	end
+	local b = touchButtons[id]
+	if b then
+		setPressedLook(b, down or (id == "Tilt" and tiltOn))
+	end
+end
+
+local function hookButton(b: TextButton)
+	b.InputBegan:Connect(function(io: InputObject)
+		if not enabled then
+			return
+		end
+		local t = io.UserInputType
+		if t == Enum.UserInputType.Touch or t == Enum.UserInputType.MouseButton1 then
+			pressedTouches[io] = b.Name
+			setTouch(b.Name, true, io.Position)
+		end
+	end)
+end
+
+local function layoutTouch()
+	local ui = touchUI
+	if not ui then
+		return
+	end
+	local cam = workspace.CurrentCamera
+	local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
+	-- design size 1280x720; phones land around 0.6
+	local k = math.clamp(math.min(vp.X / 1280, vp.Y / 720) * 1.15, 0.55, 1.25)
+	for _, sc in ui.scales do
+		sc.Scale = k
+	end
+end
+
+local function buildTouchUI(): TouchUI
+	local player = Players.LocalPlayer
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "DriveTouch"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.DisplayOrder = 5
+	gui.Enabled = false
+
+	local root = Instance.new("Frame")
+	root.Name = "Root"
+	root.BackgroundTransparency = 1
+	root.Size = UDim2.fromScale(1, 1)
+	root.Parent = gui
+
+	-- Left: steering. Each half of the screen scales from its own outer corner.
+	local left = Instance.new("Frame")
+	left.Name = "Left"
+	left.BackgroundTransparency = 1
+	left.AnchorPoint = Vector2.new(0, 1)
+	left.Position = UDim2.new(0, 28, 1, -28)
+	left.Size = UDim2.fromOffset(300, 150)
+	left.Parent = root
+	local scale = Instance.new("UIScale")
+	scale.Parent = left
+	local steerL = makeButton("SteerLeft", left, "", UDim2.fromOffset(136, 136), UDim2.fromOffset(0, 150), Vector2.new(0, 1))
+	chevron(steerL, false)
+	local steerR = makeButton("SteerRight", left, "", UDim2.fromOffset(136, 136), UDim2.fromOffset(152, 150), Vector2.new(0, 1))
+	chevron(steerR, true)
+
+	-- Right: pedals. They sit above the bottom-right corner, which the tachometer uses.
+	local right = Instance.new("Frame")
+	right.Name = "Right"
+	right.BackgroundTransparency = 1
+	right.AnchorPoint = Vector2.new(1, 1)
+	right.Position = UDim2.new(1, -24, 0.62, 0)
+	right.Size = UDim2.fromOffset(350, 230)
+	right.Parent = root
+	local scaleR = Instance.new("UIScale")
+	scaleR.Parent = right
+	local gas = makeButton("Gas", right, "GAS", UDim2.fromOffset(110, 210), UDim2.fromScale(1, 1), Vector2.new(1, 1), 20)
+	gas.TextYAlignment = Enum.TextYAlignment.Top
+	Kit.padding(gas, 0, 12)
+	local gasFill = fillBar(gas)
+	local brake = makeButton("Brake", right, "BRAKE", UDim2.fromOffset(110, 150), UDim2.new(1, -124, 1, 0), Vector2.new(1, 1), 18)
+	brake.TextYAlignment = Enum.TextYAlignment.Top
+	Kit.padding(brake, 0, 12)
+	local brakeFill = fillBar(brake)
+	local handbrake = makeButton("Handbrake", right, "HANDBRAKE", UDim2.fromOffset(96, 60), UDim2.new(1, -248, 1, 0), Vector2.new(1, 1), 13)
+	local gearUp = makeButton("GearUp", right, "GEAR +", UDim2.fromOffset(110, 50), UDim2.new(1, -124, 1, -162), Vector2.new(1, 1), 15)
+	local gearDown = makeButton("GearDown", right, "GEAR -", UDim2.fromOffset(96, 50), UDim2.new(1, -248, 1, -72), Vector2.new(1, 1), 15)
+
+	-- Bottom centre: utility row (kept clear of the top-centre lap panel and the side panels).
+	local toolbar = Instance.new("Frame")
+	toolbar.Name = "Toolbar"
+	toolbar.BackgroundTransparency = 1
+	toolbar.AnchorPoint = Vector2.new(0.5, 1)
+	toolbar.Position = UDim2.new(0.5, 0, 1, -14)
+	toolbar.Size = UDim2.fromOffset(420, 46)
+	toolbar.Parent = root
+	local scaleT = Instance.new("UIScale")
+	scaleT.Parent = toolbar
+	local list = Kit.list(toolbar, 8, true, Enum.HorizontalAlignment.Center)
+	list.VerticalAlignment = Enum.VerticalAlignment.Center
+	local function tool(id: string, text: string, order: number): TextButton
+		local b = makeButton(id, toolbar, text, UDim2.fromOffset(74, 40), UDim2.new(), Vector2.zero, 14)
+		b.LayoutOrder = order
+		return b
+	end
+	tool("Camera", "CAM", 1)
+	tool("Reset", "RESET", 2)
+	local tilt = tool("Tilt", "TILT", 3)
+	local fly = tool("Fly", "FLY", 4)
+	tool("Exit", "EXIT", 5)
+	tilt.Visible = UserInputService.AccelerometerEnabled
+
+	gui.Parent = player:WaitForChild("PlayerGui")
+
+	local ui: TouchUI = {
+		gui = gui,
+		root = root,
+		scales = { scale, scaleR, scaleT },
+		steerL = steerL,
+		steerR = steerR,
+		gas = gas,
+		gasFill = gasFill,
+		brake = brake,
+		brakeFill = brakeFill,
+		handbrake = handbrake,
+		gearUp = gearUp,
+		gearDown = gearDown,
+		tilt = tilt,
+		fly = fly,
+		toolbar = toolbar,
+	}
+	for _, b in touchButtons do
+		hookButton(b)
+	end
+	return ui
+end
+
+local function releaseAllTouches()
+	for io, id in pressedTouches do
+		pressedTouches[io] = nil
+		setTouch(id, false, nil)
+	end
+	touchSteerLeft, touchSteerRight = false, false
+	touchThrottle, touchBrake = 0, 0
+	touchHandbrake = false
+	touchLiftUp, touchLiftDown = false, false
+end
+
+------------------------------------------------------------------------------------------------
+-- Toast (all devices): short confirmations such as "Assists: Standard".
+
+local function ensureToast(): TextLabel
+	local label = toastLabel
+	if label then
+		return label
+	end
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "DriveToast"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 6
+	gui.Enabled = true
+	local panel = Kit.panel({
+		Name = "Toast",
+		Size = UDim2.fromOffset(300, 44),
+		Position = UDim2.fromScale(0.5, 0.3),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Parent = gui,
+	})
+	panel.Visible = false
+	panel.AutomaticSize = Enum.AutomaticSize.X
+	Kit.padding(panel, 18, 0)
+	-- the padding also moves Kit's accent stripe; put it back on the panel edge so it never
+	-- sits on the first letter
+	local stripe = panel:FindFirstChild("AccentStripe")
+	if stripe and stripe:IsA("GuiObject") then
+		stripe.Position = UDim2.fromOffset(-18, 8)
+	end
+	local scale = Instance.new("UIScale")
+	scale.Name = "PopScale"
+	scale.Parent = panel
+	toastScale = scale
+	local t = Kit.text({
+		Name = "Text",
+		Text = "",
+		Size = UDim2.fromScale(0, 1),
+		Font = Kit.Fonts.Bold,
+		TextSize = 20,
+		XAlign = Enum.TextXAlignment.Center,
+		AutoX = true,
+		Parent = panel,
+	})
+	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	toastGui = gui
+	toastLabel = t
+	return t
+end
+
+-- Own pop tweens (not Kit.popIn/popOut): a toast that arrives while the previous one is popping
+-- out must cancel the hide instead of vanishing with it.
+function DriveInput.toast(text: string)
+	local label = ensureToast()
+	local panel = label.Parent :: GuiObject
+	local scale = toastScale :: UIScale
+	label.Text = text
+	toastToken += 1
+	local token = toastToken
+	if not panel.Visible or toastHiding then
+		toastHiding = false
+		if not panel.Visible then
+			scale.Scale = 0.85
+			panel.Visible = true
+		end
+		TweenService:Create(scale, TOAST_IN, { Scale = 1 }):Play()
+	end
+	task.delay(TOAST_SECONDS, function()
+		if toastToken ~= token or not panel.Visible then
+			return
+		end
+		toastHiding = true
+		local out = TweenService:Create(scale, TOAST_OUT, { Scale = 0.85 })
+		out.Completed:Once(function()
+			if toastToken == token and toastHiding then
+				toastHiding = false
+				panel.Visible = false
+				scale.Scale = 1
+			end
+		end)
+		out:Play()
+	end)
+end
+
+------------------------------------------------------------------------------------------------
+-- Device handlers
+
+local function fire(name: string)
+	local h = handlers
+	if not h then
+		return
+	end
+	if name == "camera" then
+		h.camera()
+	elseif name == "reset" then
+		h.reset()
+	elseif name == "assists" then
+		h.assists()
+	elseif name == "gearbox" then
+		h.gearbox()
+	elseif name == "flight" then
+		h.flight()
+	elseif name == "exit" then
+		h.exit()
+	end
+end
+
+local KEY_EVENTS: { [Enum.KeyCode]: string } = {
+	[Enum.KeyCode.C] = "camera",
+	[Enum.KeyCode.R] = "reset",
+	[Enum.KeyCode.T] = "assists",
+	[Enum.KeyCode.G] = "gearbox",
+	[Enum.KeyCode.F] = "flight",
+	[Enum.KeyCode.X] = "exit",
+}
+
+local DRIVE_KEYS = {
+	Enum.KeyCode.W,
+	Enum.KeyCode.A,
+	Enum.KeyCode.S,
+	Enum.KeyCode.D,
+	Enum.KeyCode.Up,
+	Enum.KeyCode.Down,
+	Enum.KeyCode.Left,
+	Enum.KeyCode.Right,
+	Enum.KeyCode.Space,
+	Enum.KeyCode.E,
+	Enum.KeyCode.Q,
+	Enum.KeyCode.C,
+	Enum.KeyCode.R,
+	Enum.KeyCode.T,
+	Enum.KeyCode.G,
+	Enum.KeyCode.F,
+	Enum.KeyCode.X,
+}
+
+local PAD_KEYS = {
+	Enum.KeyCode.ButtonR2,
+	Enum.KeyCode.ButtonL2,
+	Enum.KeyCode.Thumbstick1,
+	Enum.KeyCode.Thumbstick2,
+	Enum.KeyCode.ButtonX,
+	Enum.KeyCode.ButtonR1,
+	Enum.KeyCode.ButtonL1,
+	Enum.KeyCode.ButtonY,
+	Enum.KeyCode.ButtonB,
+	Enum.KeyCode.ButtonA, -- sunk: A is jump, which would unseat the driver
+	Enum.KeyCode.DPadUp,
+	Enum.KeyCode.DPadDown,
+}
+
+local function onKey(_: string, state: Enum.UserInputState, io: InputObject): Enum.ContextActionResult
+	local down = state == Enum.UserInputState.Begin
+	if state == Enum.UserInputState.Change then
+		return Enum.ContextActionResult.Sink
+	end
+	local code = io.KeyCode
+	if UserInputService:GetFocusedTextBox() then
+		keys[code] = false
+		return Enum.ContextActionResult.Pass
+	end
+	keys[code] = down
+	if down then
+		if code == Enum.KeyCode.E then
+			shiftUpQueued = true
+		elseif code == Enum.KeyCode.Q then
+			shiftDownQueued = true
+		else
+			local ev = KEY_EVENTS[code]
+			if ev then
+				fire(ev)
+			end
+		end
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+local function shapeStick(v: number): number
+	local a = math.abs(v)
+	if a < PAD_DEADZONE then
+		return 0
+	end
+	local u = (a - PAD_DEADZONE) / (1 - PAD_DEADZONE)
+	return math.sign(v) * math.min(1, u ^ 1.35)
+end
+
+local function onPad(_: string, state: Enum.UserInputState, io: InputObject): Enum.ContextActionResult
+	local code = io.KeyCode
+	local released = state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel
+	local began = state == Enum.UserInputState.Begin
+	if code == Enum.KeyCode.ButtonR2 then
+		padThrottle = if released then 0 else io.Position.Z
+	elseif code == Enum.KeyCode.ButtonL2 then
+		padBrake = if released then 0 else io.Position.Z
+	elseif code == Enum.KeyCode.Thumbstick1 then
+		padSteer = if released then 0 else shapeStick(io.Position.X)
+	elseif code == Enum.KeyCode.Thumbstick2 then
+		padLookX = if released then 0 else shapeStick(io.Position.X)
+		padLookY = if released then 0 else shapeStick(io.Position.Y)
+	elseif code == Enum.KeyCode.ButtonX then
+		padHandbrake = not released
+	elseif code == Enum.KeyCode.ButtonR1 then
+		padLiftUp = not released
+		if began then
+			shiftUpQueued = true
+		end
+	elseif code == Enum.KeyCode.ButtonL1 then
+		padLiftDown = not released
+		if began then
+			shiftDownQueued = true
+		end
+	elseif code == Enum.KeyCode.ButtonY then
+		if began then
+			fire("camera")
+		end
+	elseif code == Enum.KeyCode.ButtonB then
+		padExitAt = if began then os.clock() else nil
+	elseif code == Enum.KeyCode.DPadUp then
+		if began then
+			fire("flight")
+		end
+	elseif code == Enum.KeyCode.DPadDown then
+		if began then
+			fire("reset")
+		end
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+local function onMouse(_: string, state: Enum.UserInputState, _io: InputObject): Enum.ContextActionResult
+	if state == Enum.UserInputState.Begin then
+		mouseLookHeld = true
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+	elseif state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
+		mouseLookHeld = false
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
+	return Enum.ContextActionResult.Sink
+end
+
+-- Forget every held key / button / stick. Also used when the window loses focus or a TextBox
+-- takes the keyboard, since the key-up events then never reach the bindings (stuck throttle).
+local function releaseHeld()
+	table.clear(keys)
+	padThrottle, padBrake, padSteer, padLookX, padLookY = 0, 0, 0, 0, 0
+	padHandbrake, padLiftUp, padLiftDown = false, false, false
+	padExitAt = nil
+	if mouseLookHeld then
+		mouseLookHeld = false
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
+end
+
+local function clearDevices()
+	releaseHeld()
+	shiftUpQueued, shiftDownQueued = false, false
+	digitalThrottle, digitalBrake = 0, 0
+	mouseLook = 0
+	input.throttle, input.brake, input.steer = 0, 0, 0
+	input.handbrake, input.hold, input.shiftUp, input.shiftDown = false, false, false, false
+	input.pitch, input.lift = 0, 0
+	releaseAllTouches()
+end
+
+------------------------------------------------------------------------------------------------
+-- Public API
+
+local initialised = false
+
+function DriveInput.init()
+	if initialised then
+		return
+	end
+	initialised = true
+	UserInputService.WindowFocusReleased:Connect(function()
+		if enabled then
+			releaseHeld()
+		end
+	end)
+	UserInputService.TextBoxFocused:Connect(function()
+		if enabled then
+			releaseHeld()
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(io: InputObject)
+		if not enabled then
+			return
+		end
+		if io.UserInputType == Enum.UserInputType.MouseMovement and mouseLookHeld then
+			mouseLook = math.clamp(mouseLook + io.Delta.X * 0.006, -math.pi, math.pi)
+			return
+		end
+		local id = pressedTouches[io]
+		if id == "Gas" or id == "Brake" then
+			setTouch(id, true, io.Position)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(io: InputObject)
+		local id = pressedTouches[io]
+		if id then
+			pressedTouches[io] = nil
+			setTouch(id, false, nil)
+		end
+	end)
+	UserInputService.DeviceGravityChanged:Connect(function(g: InputObject)
+		if not (enabled and tiltOn) then
+			return
+		end
+		-- roll of the device around the screen normal, relative to how it was held when tilt was
+		-- switched on (works in either landscape orientation)
+		local p = g.Position
+		local angle = math.atan2(p.X, -p.Y)
+		local neutral = tiltNeutral
+		if neutral == nil then
+			tiltNeutral = angle
+			neutral = angle
+		end
+		local d = angle - (neutral :: number)
+		d = (d + math.pi) % (2 * math.pi) - math.pi
+		tiltSteer = math.clamp(-d / TILT_RANGE, -1, 1)
+	end)
+	local cam = workspace.CurrentCamera
+	if cam then
+		cam:GetPropertyChangedSignal("ViewportSize"):Connect(layoutTouch)
+	end
+end
+
+function DriveInput.enable(h: Handlers, opts: Options)
+	handlers = h
+	options = opts
+	clearDevices()
+	if enabled then
+		return
+	end
+	enabled = true
+	ContextActionService:BindActionAtPriority(ACTION_KEYS, onKey, false, PRIORITY, table.unpack(DRIVE_KEYS))
+	ContextActionService:BindActionAtPriority(ACTION_PAD, onPad, false, PRIORITY, table.unpack(PAD_KEYS))
+	ContextActionService:BindActionAtPriority(ACTION_MOUSE, onMouse, false, PRIORITY, Enum.UserInputType.MouseButton2)
+	if UserInputService.TouchEnabled then
+		if not touchUI then
+			touchUI = buildTouchUI()
+		end
+		local ui = touchUI :: TouchUI
+		layoutTouch()
+		ui.gui.Enabled = true
+		ui.fly.Visible = opts.canFly
+		if defaultTouchControls == nil then
+			defaultTouchControls = GuiService.TouchControlsEnabled
+		end
+		GuiService.TouchControlsEnabled = false
+	end
+end
+
+function DriveInput.disable()
+	if not enabled then
+		return
+	end
+	enabled = false
+	handlers = nil
+	ContextActionService:UnbindAction(ACTION_KEYS)
+	ContextActionService:UnbindAction(ACTION_PAD)
+	ContextActionService:UnbindAction(ACTION_MOUSE)
+	clearDevices()
+	local ui = touchUI
+	if ui then
+		ui.gui.Enabled = false
+	end
+	if defaultTouchControls ~= nil then
+		GuiService.TouchControlsEnabled = defaultTouchControls
+		defaultTouchControls = nil
+	end
+	local tg = toastGui
+	if tg then
+		local panel = tg:FindFirstChild("Toast") :: GuiObject?
+		if panel then
+			toastToken += 1 -- drops any pending hide
+			toastHiding = false
+			panel.Visible = false
+		end
+	end
+end
+
+function DriveInput.enabled(): boolean
+	return enabled
+end
+
+-- Touch layout follows the gearbox and flight state (shift buttons become climb/dive).
+function DriveInput.setMode(manual: boolean, flying: boolean, canFly: boolean)
+	options.canFly = canFly
+	local ui = touchUI
+	if not ui then
+		return
+	end
+	ui.fly.Visible = canFly
+	ui.fly.Text = if flying then "LAND" else "FLY"
+	ui.gearUp.Visible = manual or flying
+	ui.gearDown.Visible = manual or flying
+	ui.gearUp.Text = if flying then "CLIMB" else "GEAR +"
+	ui.gearDown.Text = if flying then "DIVE" else "GEAR -"
+end
+
+-- Look-around yaw offset (radians) from the right stick or a right-mouse drag; 0 = straight.
+function DriveInput.look(): number
+	if math.abs(padLookX) > 0 then
+		return padLookX * math.rad(150)
+	end
+	return mouseLook
+end
+
+local function approach(cur: number, target: number, rate: number, dt: number): number
+	local d = target - cur
+	local step = rate * dt
+	if d > step then
+		return cur + step
+	elseif d < -step then
+		return cur - step
+	end
+	return target
+end
+
+-- Build this frame's input. `speed` is the forward speed in studs/s, `assists` the current level.
+-- Edge events (shiftUp/shiftDown) are consumed here, so call it once per simulation frame.
+function DriveInput.read(dt: number, speed: number, assists: string, flying: boolean): VehiclePhysics.Input
+	if not enabled then
+		input.throttle, input.brake, input.steer = 0, 0, 0
+		input.handbrake, input.shiftUp, input.shiftDown = false, false, false
+		input.pitch, input.lift = 0, 0
+		return input
+	end
+	local frac = math.clamp(math.abs(speed) / math.max(options.vmax, 1), 0, 1)
+	if not mouseLookHeld and mouseLook ~= 0 then
+		-- released: swing back to straight ahead
+		mouseLook *= math.exp(-5 * dt)
+		if math.abs(mouseLook) < 0.002 then
+			mouseLook = 0
+		end
+	end
+
+	-- keyboard pedals (arrows pitch the nose while flying)
+	local kThrottle = keys[Enum.KeyCode.W] or (not flying and keys[Enum.KeyCode.Up]) or false
+	local kBrake = keys[Enum.KeyCode.S] or (not flying and keys[Enum.KeyCode.Down]) or false
+	digitalThrottle = approach(digitalThrottle, if kThrottle then 1 else 0, if kThrottle then THROTTLE_UP else THROTTLE_DOWN, dt)
+	digitalBrake = approach(digitalBrake, if kBrake then 1 else 0, if kBrake then BRAKE_UP else BRAKE_DOWN, dt)
+
+	local throttle = digitalThrottle
+	if padThrottle > TRIGGER_DEADZONE then
+		throttle = math.max(throttle, padThrottle)
+	end
+	if touchThrottle > 0 then
+		throttle = math.max(throttle, touchThrottle)
+	end
+	local brake = digitalBrake
+	if padBrake > TRIGGER_DEADZONE then
+		brake = math.max(brake, padBrake)
+	end
+	if touchBrake > 0 then
+		brake = math.max(brake, touchBrake)
+	end
+	input.throttle = math.clamp(throttle, 0, 1)
+	input.brake = math.clamp(brake, 0, 1)
+
+	-- steering. VehiclePhysics already narrows the lock with speed (and adds steering help in
+	-- Full), so this only smooths: digital steer builds more slowly at speed, which keeps keyboard
+	-- and touch drivers from snapping the wheel at 300 km/h; Pro builds at the low-speed rate.
+	local rateFrac = if assists == "Pro" then 0 else frac
+	local steer = input.steer
+	if padSteer ~= 0 then
+		steer = approach(steer, padSteer, STEER_ANALOG, dt)
+	elseif tiltOn and touchUI ~= nil then
+		steer = approach(steer, tiltSteer, STEER_ANALOG, dt)
+	else
+		local left = keys[Enum.KeyCode.A] or keys[Enum.KeyCode.Left] or touchSteerLeft
+		local right = keys[Enum.KeyCode.D] or keys[Enum.KeyCode.Right] or touchSteerRight
+		local target = (if right then 1 else 0) - (if left then 1 else 0)
+		local building = target ~= 0 and (steer == 0 or math.sign(target) == math.sign(steer)) and math.abs(target) > math.abs(steer)
+		local rate = if building then STEER_BUILD_LOW + (STEER_BUILD_HIGH - STEER_BUILD_LOW) * rateFrac else STEER_RETURN
+		steer = approach(steer, target, rate, dt)
+	end
+	input.steer = math.clamp(steer, -1, 1)
+
+	input.handbrake = keys[Enum.KeyCode.Space] == true or padHandbrake or touchHandbrake
+
+	-- shifting (edges) or, in the air, climb/dive and pitch
+	if flying then
+		input.shiftUp, input.shiftDown = false, false
+		local up = keys[Enum.KeyCode.E] or padLiftUp or touchLiftUp
+		local down = keys[Enum.KeyCode.Q] or padLiftDown or touchLiftDown
+		input.lift = (if up then 1 else 0) - (if down then 1 else 0)
+		local pitch = (if keys[Enum.KeyCode.Up] then 1 else 0) - (if keys[Enum.KeyCode.Down] then 1 else 0)
+		if padLookY ~= 0 then
+			pitch = padLookY
+		end
+		input.pitch = pitch
+	else
+		input.shiftUp = shiftUpQueued
+		input.shiftDown = shiftDownQueued
+		input.lift, input.pitch = 0, 0
+	end
+	shiftUpQueued, shiftDownQueued = false, false
+
+	-- gamepad: hold B to exit
+	local exitAt = padExitAt
+	if exitAt and os.clock() - exitAt >= EXIT_HOLD then
+		padExitAt = nil
+		fire("exit")
+	end
+
+	-- touch pedal fill bars
+	local ui = touchUI
+	if ui and ui.gui.Enabled then
+		local g = math.floor(input.throttle * 20 + 0.5)
+		local b = math.floor(input.brake * 20 + 0.5)
+		-- fill = fraction of the pedal below its label (top 44 px), so it never covers the text
+		if g ~= shownGas then
+			shownGas = g
+			ui.gasFill.Size = UDim2.new(1, -12, g / 20, -FILL_CLEAR * g / 20)
+		end
+		if b ~= shownBrake then
+			shownBrake = b
+			ui.brakeFill.Size = UDim2.new(1, -12, b / 20, -FILL_CLEAR * b / 20)
+		end
+	end
+	return input
+end
+
+return DriveInput

@@ -21,16 +21,36 @@ local function applyProps(p: BasePart, props: PartProps?)
 	p.TopSurface = Enum.SurfaceType.Smooth
 	p.BottomSurface = Enum.SurfaceType.Smooth
 	if props then
-		if props.Color then p.Color = props.Color end
-		if props.Material then p.Material = props.Material end
-		if props.Transparency then p.Transparency = props.Transparency end
-		if props.Reflectance then p.Reflectance = props.Reflectance end
-		if props.CanCollide ~= nil then p.CanCollide = props.CanCollide end
-		if props.CanQuery ~= nil then p.CanQuery = props.CanQuery end
-		if props.CanTouch ~= nil then p.CanTouch = props.CanTouch end
-		if props.CastShadow ~= nil then p.CastShadow = props.CastShadow end
-		if props.CollisionGroup then p.CollisionGroup = props.CollisionGroup end
-		if props.Name then p.Name = props.Name end
+		if props.Color then
+			p.Color = props.Color
+		end
+		if props.Material then
+			p.Material = props.Material
+		end
+		if props.Transparency then
+			p.Transparency = props.Transparency
+		end
+		if props.Reflectance then
+			p.Reflectance = props.Reflectance
+		end
+		if props.CanCollide ~= nil then
+			p.CanCollide = props.CanCollide
+		end
+		if props.CanQuery ~= nil then
+			p.CanQuery = props.CanQuery
+		end
+		if props.CanTouch ~= nil then
+			p.CanTouch = props.CanTouch
+		end
+		if props.CastShadow ~= nil then
+			p.CastShadow = props.CastShadow
+		end
+		if props.CollisionGroup then
+			p.CollisionGroup = props.CollisionGroup
+		end
+		if props.Name then
+			p.Name = props.Name
+		end
 	end
 end
 

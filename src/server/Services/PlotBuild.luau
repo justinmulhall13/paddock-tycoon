@@ -13,9 +13,12 @@ local Economy = require(Shared.Config.Economy)
 
 local Build = ServerScriptService:WaitForChild("Server"):WaitForChild("Build")
 local Builder = require(Build.Builder)
+-- Requiring a layer module registers its layers with Builder. World-only builders (WorldHub and
+-- the central Grand Prix circuit) and the helpers register nothing, so they are skipped.
+local NOT_LAYERS = { Builder = true, Palette = true, Placement = true, WorldHub = true, Circuit = true, Decor = true }
 for _, m in Build:GetChildren() do
-	if m:IsA("ModuleScript") and m.Name ~= "Builder" and m.Name ~= "Palette" and m.Name ~= "Placement" and m.Name ~= "WorldHub" then
-		require(m) :: any
+	if m:IsA("ModuleScript") and not NOT_LAYERS[m.Name] then
+		local _ = require(m) :: any
 	end
 end
 

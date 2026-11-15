@@ -1,0 +1,1152 @@
+--!strict
+-- Procedural vehicle bodies. Every vehicle in Config/Vehicles is built here from parts, at the
+-- exact wheelbase / track / tyre size of its VehicleSpecs entry, and published as the template
+-- ReplicatedStorage.Assets.Vehicles.<asset> that VehicleService, GhostCars, the showroom and the
+-- shop all clone. Original designs only: no text, logos or brand marks anywhere on a car.
+--
+-- Template contract (what VehicleService.findWheels / takeSeat / tint expect):
+--   * nose towards -Z, tyres standing on y = 0, centreline on x = 0, WorldPivot = identity
+--   * one Model per wheel named Wheel_FL/FR/RL/RR (bikes Wheel_F/R) whose PrimaryPart "Tyre" is a
+--     cylinder sized (width, 2r, 2r) on the axle (local X); every other part in it spins along
+--   * an Attachment "Seat" where the driver sits
+--   * livery parts carry the attribute Paint = "Primary" | "Secondary" | "Accent"; spawners recolour
+--     them with the team colours (Primary also takes the Gold Livery)
+--
+-- Bodies are built as faceted lofts between cross-section rings: each face is an exact triangle
+-- made of WedgeParts with its outer face on the surface and its thickness extruded inwards, so
+-- neighbouring faces only ever meet at edges (no coplanar overlaps, no z-fighting). Driven cars
+-- leave the cockpit open (no halo, no closed canopy) because a seated Roblox avatar is wider and
+-- taller than a real driver and would clip through them.
+local VehicleSpecs = require("./VehicleSpecs")
+local Vehicles = require("../Config/Vehicles")
+
+local BodyKit = {}
+
+local S = VehicleSpecs.METERS_PER_STUD
+local SHELL = 0.08 -- loft face thickness
+
+------------------------------------------------------------------------------------------------
+-- styles
+
+type Style = {
+	color: Color3,
+	material: Enum.Material,
+	paint: string?,
+	reflectance: number?,
+	transparency: number?,
+}
+
+local function rgb(r: number, g: number, b: number): Color3
+	return Color3.fromRGB(r, g, b)
+end
+
+BodyKit.DEFAULT_PRIMARY = rgb(236, 238, 242)
+BodyKit.DEFAULT_SECONDARY = rgb(22, 24, 29)
+BodyKit.DEFAULT_ACCENT = rgb(214, 172, 58)
+
+local ST = {
+	primary = { color = BodyKit.DEFAULT_PRIMARY, material = Enum.Material.SmoothPlastic, paint = "Primary", reflectance = 0.06 },
+	secondary = { color = BodyKit.DEFAULT_SECONDARY, material = Enum.Material.SmoothPlastic, paint = "Secondary", reflectance = 0.04 },
+	accent = { color = BodyKit.DEFAULT_ACCENT, material = Enum.Material.Metal, paint = "Accent", reflectance = 0.12 },
+	carbon = { color = rgb(30, 31, 35), material = Enum.Material.SmoothPlastic },
+	matte = { color = rgb(14, 14, 16), material = Enum.Material.SmoothPlastic },
+	tyre = { color = rgb(26, 26, 28), material = Enum.Material.Rubber },
+	rim = { color = rgb(58, 60, 66), material = Enum.Material.Metal, reflectance = 0.1 },
+	rimLight = { color = rgb(176, 180, 188), material = Enum.Material.Metal, reflectance = 0.15 },
+	chrome = { color = rgb(196, 199, 205), material = Enum.Material.Metal, reflectance = 0.25 },
+	steel = { color = rgb(120, 124, 132), material = Enum.Material.Metal },
+	rust = { color = rgb(122, 62, 40), material = Enum.Material.CorrodedMetal },
+	leather = { color = rgb(92, 58, 36), material = Enum.Material.Leather },
+	glass = { color = rgb(26, 36, 46), material = Enum.Material.Glass, transparency = 0.45, reflectance = 0.2 },
+	redLight = { color = rgb(255, 40, 40), material = Enum.Material.Neon },
+	whiteLight = { color = rgb(235, 242, 255), material = Enum.Material.Neon },
+	stripeRed = { color = rgb(214, 38, 44), material = Enum.Material.SmoothPlastic },
+	stripeYellow = { color = rgb(240, 196, 40), material = Enum.Material.SmoothPlastic },
+	stripeWhite = { color = rgb(235, 235, 235), material = Enum.Material.SmoothPlastic },
+	wicker = { color = rgb(150, 112, 64), material = Enum.Material.WoodPlanks },
+}
+
+local function apply(p: BasePart, style: Style)
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Color = style.color
+	p.Material = style.material
+	p.Reflectance = style.reflectance or 0
+	p.Transparency = style.transparency or 0
+	if style.paint then
+		p:SetAttribute("Paint", style.paint)
+	end
+end
+
+local function box(parent: Instance, size: Vector3, cf: CFrame, style: Style, name: string?): Part
+	local p = Instance.new("Part")
+	p.Size = size
+	p.CFrame = cf
+	apply(p, style)
+	p.Name = name or "Panel"
+	p.Parent = parent
+	return p
+end
+
+-- Cylinder along `axis` (world direction) centred at `pos`.
+local function cyl(parent: Instance, length: number, diameter: number, pos: Vector3, axis: Vector3, style: Style, name: string?): Part
+	local p = Instance.new("Part")
+	p.Shape = Enum.PartType.Cylinder
+	p.Size = Vector3.new(length, diameter, diameter)
+	local x = axis.Unit
+	local helper = if math.abs(x.Y) < 0.9 then Vector3.yAxis else Vector3.zAxis
+	local z = x:Cross(helper).Unit
+	local y = z:Cross(x).Unit
+	p.CFrame = CFrame.fromMatrix(pos, x, y, z)
+	apply(p, style)
+	p.Name = name or "Tube"
+	p.Parent = parent
+	return p
+end
+
+local function ball(parent: Instance, diameter: number, pos: Vector3, style: Style)
+	local p = Instance.new("Part")
+	p.Shape = Enum.PartType.Ball
+	p.Size = Vector3.new(diameter, diameter, diameter)
+	p.CFrame = CFrame.new(pos)
+	apply(p, style)
+	p.Name = "Joint"
+	p.Parent = parent
+end
+
+-- Round tube from a to b.
+local function rod(parent: Instance, a: Vector3, b: Vector3, diameter: number, style: Style)
+	local d = b - a
+	if d.Magnitude < 1e-3 then
+		return
+	end
+	cyl(parent, d.Magnitude, diameter, (a + b) / 2, d, style, "Rod")
+end
+
+-- Flat bar from a to b (`up` = the bar's thin side normal).
+local function bar(parent: Instance, a: Vector3, b: Vector3, width: number, thick: number, up: Vector3, style: Style)
+	local d = b - a
+	if d.Magnitude < 1e-3 then
+		return
+	end
+	local z = d.Unit
+	local x = up:Cross(z)
+	if x.Magnitude < 1e-4 then
+		x = Vector3.xAxis
+	end
+	x = x.Unit
+	local y = z:Cross(x).Unit
+	local p = Instance.new("Part")
+	p.Size = Vector3.new(width, thick, d.Magnitude)
+	p.CFrame = CFrame.fromMatrix((a + b) / 2, x, y, -z)
+	apply(p, style)
+	p.Name = "Bar"
+	p.Parent = parent
+end
+
+local function wedgePart(parent: Instance, size: Vector3, cf: CFrame, style: Style)
+	local w = Instance.new("WedgePart")
+	w.Size = size
+	w.CFrame = cf
+	apply(w, style)
+	w.Name = "Wedge"
+	w.Parent = parent
+end
+
+-- Exact triangle a,b,c from two WedgeParts; the outer face lies on the triangle and the slab is
+-- extruded `t` studs away from `inside` (towards the body interior).
+local function tri(parent: Instance, a: Vector3, b: Vector3, c: Vector3, inside: Vector3, t: number, style: Style)
+	local ab, ac, bc = b - a, c - a, c - b
+	local abd, acd, bcd = ab:Dot(ab), ac:Dot(ac), bc:Dot(bc)
+	if abd > acd and abd > bcd then
+		c, a = a, c
+	elseif acd > bcd and acd > abd then
+		a, b = b, a
+	end
+	ab, ac, bc = b - a, c - a, c - b
+	local n = ac:Cross(ab)
+	if n.Magnitude < 1e-6 or bc.Magnitude < 1e-4 then
+		return
+	end
+	local right = n.Unit
+	local up = bc:Cross(right).Unit
+	local back = bc.Unit
+	local height = math.abs(ab:Dot(up))
+	local centroid = (a + b + c) / 3
+	local out = if (centroid - inside):Dot(right) >= 0 then right else -right
+	local shift = -out * (t / 2)
+	local d1 = math.abs(ab:Dot(back))
+	local d2 = math.abs(ac:Dot(back))
+	if height > 1e-3 and d1 > 1e-3 then
+		wedgePart(parent, Vector3.new(t, height, d1), CFrame.fromMatrix((a + b) / 2 + shift, right, up, back), style)
+	end
+	if height > 1e-3 and d2 > 1e-3 then
+		wedgePart(parent, Vector3.new(t, height, d2), CFrame.fromMatrix((a + c) / 2 + shift, -right, up, -back), style)
+	end
+end
+
+local function quad(parent: Instance, a: Vector3, b: Vector3, c: Vector3, d: Vector3, inside: Vector3, t: number, style: Style)
+	tri(parent, a, b, c, inside, t, style)
+	tri(parent, a, c, d, inside, t, style)
+end
+
+type Ring = { Vector3 }
+
+local function centroid(r: Ring): Vector3
+	local s = Vector3.zero
+	for _, p in r do
+		s += p
+	end
+	return s / #r
+end
+
+-- Six-point rounded-box cross-section at z, centred on x = cx (bottom, mid and top half-widths).
+local function ring(z: number, cx: number, hwB: number, hwM: number, hwT: number, yB: number, yM: number, yT: number): Ring
+	return {
+		Vector3.new(cx - hwB, yB, z),
+		Vector3.new(cx + hwB, yB, z),
+		Vector3.new(cx + hwM, yM, z),
+		Vector3.new(cx + hwT, yT, z),
+		Vector3.new(cx - hwT, yT, z),
+		Vector3.new(cx - hwM, yM, z),
+	}
+end
+
+-- The cap sits CAP_LIFT proud of the ring plane so the loft's slab ends (which lie in that plane)
+-- are hidden behind it instead of sharing its plane.
+local CAP_LIFT = 0.02
+local function cap(parent: Instance, r: Ring, inside: Vector3, style: Style)
+	local c = centroid(r)
+	local n = #r
+	local normal = (r[2] - r[1]):Cross(r[3] - r[1])
+	if normal.Magnitude < 1e-6 then
+		normal = c - inside
+	end
+	normal = normal.Unit
+	if normal:Dot(c - inside) < 0 then
+		normal = -normal
+	end
+	local lift = normal * CAP_LIFT
+	for i = 1, n do
+		tri(parent, c + lift, r[i] + lift, r[(i % n) + 1] + lift, inside, SHELL, style)
+	end
+end
+
+-- Faceted solid through the rings (all with the same point count, in the same order). Caps close
+-- the first / last ring when a style is given for them.
+local function loft(parent: Instance, rings: { Ring }, style: Style, capFirst: Style?, capLast: Style?)
+	local n = #rings[1]
+	for k = 1, #rings - 1 do
+		local A, B = rings[k], rings[k + 1]
+		local inside = (centroid(A) + centroid(B)) / 2
+		for i = 1, n do
+			local j = (i % n) + 1
+			quad(parent, A[i], A[j], B[j], B[i], inside, SHELL, style)
+		end
+	end
+	if capFirst then
+		cap(parent, rings[1], centroid(rings[2]), capFirst)
+	end
+	if capLast then
+		cap(parent, rings[#rings], centroid(rings[#rings - 1]), capLast)
+	end
+end
+
+local function mirrorRing(r: Ring): Ring
+	local out = table.create(#r)
+	for i = #r, 1, -1 do
+		local p = r[i]
+		table.insert(out, Vector3.new(-p.X, p.Y, p.Z))
+	end
+	return out
+end
+
+local function seat(parent: BasePart, cf: CFrame)
+	local a = Instance.new("Attachment")
+	a.Name = "Seat"
+	a.CFrame = parent.CFrame:ToObjectSpace(cf)
+	a.Parent = parent
+end
+
+------------------------------------------------------------------------------------------------
+-- wheels
+
+type WheelOpts = {
+	rim: Style,
+	stripe: Style?, -- sidewall compound band
+	lugs: number?,
+	rimScale: number?, -- rim diameter / tyre diameter
+}
+
+local function carWheel(parent: Instance, name: string, pos: Vector3, r: number, w: number, o: WheelOpts)
+	local m = Instance.new("Model")
+	m.Name = name
+	local tyre = cyl(m, w, 2 * r, pos, Vector3.xAxis, ST.tyre, "Tyre")
+	m.PrimaryPart = tyre
+	local rimD = 2 * r * (o.rimScale or 0.64)
+	local width = w
+	if o.stripe then
+		width += 0.2
+		cyl(m, width, 2 * r * 0.8, pos, Vector3.xAxis, o.stripe, "Band")
+	end
+	width += 0.2
+	cyl(m, width, rimD, pos, Vector3.xAxis, o.rim, "Rim")
+	local lugs = o.lugs or 5
+	width += 0.2
+	for i = 1, lugs do
+		local a = (i / lugs) * math.pi * 2
+		local off = Vector3.new(0, math.sin(a), math.cos(a)) * (rimD * 0.3)
+		cyl(m, width, math.max(0.12, rimD * 0.14), pos + off, Vector3.xAxis, ST.matte, "Lug")
+	end
+	m.Parent = parent
+end
+
+-- Bike wheel: a tyre and a rim made of short overlapping segments (round tubes for the tyre and a
+-- thin rim, alternating-width boxes for a deep carbon rim so no two side faces share a plane),
+-- spokes, and an invisible "Tyre" disc that gives VehicleService the wheel's size.
+local function bikeWheel(parent: Instance, name: string, pos: Vector3, r: number, w: number, rimDepth: number, rimStyle: Style, spokes: number)
+	local m = Instance.new("Model")
+	m.Name = name
+	local tyre = cyl(m, w, 2 * r, pos, Vector3.xAxis, ST.tyre, "Tyre")
+	tyre.Transparency = 1
+	m.PrimaryPart = tyre
+	local SEG = 20
+	local function at(R: number, a: number): Vector3
+		return pos + Vector3.new(0, math.sin(a) * R, math.cos(a) * R)
+	end
+	local tyreD = math.max(w, 0.18)
+	local tyreR = r - tyreD / 2
+	local rimR = tyreR - tyreD / 2 - rimDepth / 2 + 0.02
+	for i = 1, SEG do
+		local a0, a1 = (i - 1) / SEG * math.pi * 2, i / SEG * math.pi * 2
+		local p0, p1 = at(tyreR, a0), at(tyreR, a1)
+		local dir = (p1 - p0).Unit
+		cyl(m, (p1 - p0).Magnitude + tyreD * 0.5, tyreD, (p0 + p1) / 2, dir, ST.tyre, "TyreSeg")
+		local q0, q1 = at(rimR, a0), at(rimR, a1)
+		if rimDepth > 0.15 then
+			local mid = (q0 + q1) / 2
+			local radial = (mid - pos).Unit
+			local seg = Instance.new("Part")
+			seg.Size = Vector3.new(if i % 2 == 0 then 0.12 else 0.1, rimDepth, (q1 - q0).Magnitude + 0.04)
+			seg.CFrame = CFrame.fromMatrix(mid, Vector3.xAxis, radial, -(q1 - q0).Unit)
+			apply(seg, rimStyle)
+			seg.Name = "RimSeg"
+			seg.Parent = m
+		else
+			cyl(m, (q1 - q0).Magnitude + 0.05, math.max(0.08, rimDepth), (q0 + q1) / 2, (q1 - q0).Unit, rimStyle, "RimSeg")
+		end
+	end
+	cyl(m, w + 0.3, 0.22, pos, Vector3.xAxis, ST.steel, "Hub")
+	local inner = rimR - rimDepth / 2 + 0.02
+	for i = 1, spokes do
+		local a = (i / spokes) * math.pi * 2
+		local side = if i % 2 == 0 then 0.1 else -0.1
+		rod(m, pos + Vector3.new(side, 0, 0), at(inner, a), 0.035, ST.chrome)
+	end
+	m.Parent = parent
+end
+
+------------------------------------------------------------------------------------------------
+-- formula cars (F4 .. GP-1 Champion, the Aero-Formula)
+
+type Dims = {
+	wb: number,
+	tf: number,
+	tr: number,
+	rf: number,
+	rr: number,
+	ww: number,
+}
+
+local function dimsOf(id: string): Dims
+	local s = VehicleSpecs.get(id)
+	return {
+		wb = s.wheelbase / S,
+		tf = s.trackFront / S,
+		tr = s.trackRear / S,
+		rf = s.wheelRadiusFront / S,
+		rr = s.wheelRadiusRear / S,
+		ww = s.wheelWidth / S,
+	}
+end
+
+type FormulaOpts = {
+	tier: number, -- 1 F4, 2 F3, 3 F2, 4 GP-1, 5 Evo, 6 Champion
+	compound: Style,
+	accentWings: boolean?, -- endplates / fins in the Accent colour
+	goldRims: boolean?,
+}
+
+local function formula(model: Model, d: Dims, o: FormulaOpts)
+	local zF, zR = -d.wb / 2, d.wb / 2
+	local tier = o.tier
+	local hwFront = d.tf / 2
+	local hwRear = d.tr / 2
+	local inF = hwFront - d.ww / 2 -- inner face of the front tyres
+	local inR = hwRear - d.ww / 2
+
+	-- floor and plank
+	local floor = box(model, Vector3.new(math.min(3.4, 2 * inR - 0.3), 0.14, (zR - 1.2) - (zF + 1.3)), CFrame.new(0, 0.25, ((zR - 1.2) + (zF + 1.3)) / 2), ST.carbon, "Floor")
+	box(model, Vector3.new(0.9, 0.06, (zR - 1.6) - (zF + 2.0)), CFrame.new(0, 0.15, ((zR - 1.6) + (zF + 2.0)) / 2), ST.matte, "Plank")
+
+	-- nose and survival cell (closed top ahead of the cockpit)
+	local tip = zF - 2.7
+	local noseRings = {
+		ring(tip, 0, 0.16, 0.2, 0.13, 0.6, 0.71, 0.8),
+		ring(zF - 1.15, 0, 0.4, 0.48, 0.34, 0.5, 0.82, 1.06),
+		ring(zF + 0.9, 0, 0.78, 0.88, 0.64, 0.34, 0.95, 1.38),
+		ring(-0.8, 0, 0.98, 1.06, 0.86, 0.34, 0.95, 1.46),
+	}
+	loft(model, noseRings, ST.primary, ST.secondary, ST.primary)
+	-- cockpit walls (open cockpit from -0.8 to 2.0)
+	local wallL: Ring = {
+		Vector3.new(-0.98, 0.34, 0),
+		Vector3.new(-0.68, 0.34, 0),
+		Vector3.new(-0.62, 1.46, 0),
+		Vector3.new(-0.86, 1.46, 0),
+		Vector3.new(-1.06, 0.95, 0),
+	}
+	local function shifted(r: Ring, z: number): Ring
+		local out = table.create(#r)
+		for _, p in r do
+			table.insert(out, Vector3.new(p.X, p.Y, z))
+		end
+		return out
+	end
+	loft(model, { shifted(wallL, -0.8), shifted(wallL, 2.0) }, ST.primary, nil, nil)
+	local wallR = mirrorRing(wallL)
+	loft(model, { shifted(wallR, -0.8), shifted(wallR, 2.0) }, ST.primary, nil, nil)
+	box(model, Vector3.new(1.3, 0.24, 2.75), CFrame.new(0, 0.48, 0.6), ST.matte, "CockpitFloor")
+	-- cockpit rim pads (dark) and the headrest behind the driver
+	box(model, Vector3.new(0.3, 0.12, 2.7), CFrame.new(-0.74, 1.52, 0.6), ST.matte, "Pad")
+	box(model, Vector3.new(0.3, 0.12, 2.7), CFrame.new(0.74, 1.52, 0.6), ST.matte, "Pad")
+	box(model, Vector3.new(1.18, 0.5, 0.3), CFrame.new(0, 1.42, 1.83), ST.matte, "Headrest")
+
+	-- engine cover and airbox
+	local airTop = if tier <= 1 then 2.0 else 2.25
+	local engine = {
+		ring(2.0, 0, 0.98, 1.02, 0.34, 0.34, 1.3, airTop),
+		ring(3.5, 0, 0.86, 0.8, 0.22, 0.34, 1.06, airTop - 0.5),
+		ring(zR - 0.4, 0, 0.55, 0.5, 0.16, 0.34, 0.8, 1.15),
+		ring(zR + 0.95, 0, 0.32, 0.3, 0.12, 0.42, 0.6, 0.8),
+	}
+	loft(model, engine, ST.primary, ST.primary, ST.carbon)
+	-- airbox intake (in front of the airbox face, never on its plane)
+	box(model, Vector3.new(0.44, 0.38, 0.12), CFrame.new(0, airTop - 0.36, 1.9), ST.matte, "Intake")
+	if tier >= 2 then
+		-- shark fin: thin wedge rising out of the airbox, tall at the front
+		local z0, z1 = 2.1, zR + 0.8
+		local h = airTop + 0.05 - 1.2
+		wedgePart(model, Vector3.new(0.06, h, z1 - z0), CFrame.new(0, 1.2 + h / 2, (z0 + z1) / 2) * CFrame.Angles(0, math.pi, 0), if o.accentWings then ST.accent else ST.secondary)
+	end
+	-- rear light
+	box(model, Vector3.new(0.34, 0.16, 0.1), CFrame.new(0, 0.6, zR + 1.0), ST.redLight, "RainLight")
+
+	-- sidepods
+	local podScale = if tier <= 1 then 0.86 elseif tier <= 3 then 0.94 else 1
+	local function pod(side: number)
+		local function at(z: number, cx: number, hwB: number, hwM: number, hwT: number, yM: number, yT: number): Ring
+			return ring(z, side * cx, hwB * podScale, hwM * podScale, hwT * podScale, 0.36, yM, yT)
+		end
+		local rings = {
+			at(-1.0, 1.5, 0.52, 0.56, 0.42, 0.86, 1.26),
+			at(1.0, 1.5, 0.54, 0.56, 0.44, 0.84, 1.2),
+			at(3.1, 1.28, 0.42, 0.42, 0.3, 0.7, 0.98),
+			at(zR - 0.9, 0.96, 0.2, 0.2, 0.12, 0.5, 0.62),
+		}
+		if side < 0 then
+			for i, r in rings do
+				rings[i] = mirrorRing(mirrorRing(r)) -- same order; points already mirrored by cx sign
+			end
+		end
+		loft(model, rings, ST.primary, ST.matte, ST.primary)
+		-- intake lip
+		box(model, Vector3.new(1.0 * podScale, 0.1, 0.14), CFrame.new(side * 1.5, 1.32, -1.06), ST.secondary, "PodLip")
+		-- mirror on a stalk
+		local mount = Vector3.new(side * 1.06, 1.3, -0.6)
+		local mirror = Vector3.new(side * 1.5, 1.66, -0.75)
+		rod(model, mount, mirror, 0.07, ST.carbon)
+		box(model, Vector3.new(0.4, 0.22, 0.1), CFrame.new(mirror + Vector3.new(0, 0.06, 0)), ST.secondary, "Mirror")
+		if tier >= 5 then
+			-- bargeboard fins ahead of the sidepod
+			for k = 0, 2 do
+				box(model, Vector3.new(0.05, 0.42 - k * 0.08, 0.7), CFrame.new(side * (1.15 + k * 0.22), 0.55, -1.75 + k * 0.25), if o.accentWings then ST.accent else ST.carbon, "Fin")
+			end
+		end
+	end
+	pod(1)
+	pod(-1)
+
+	-- diffuser
+	wedgePart(model, Vector3.new(math.min(3.2, 2 * inR - 0.3), 0.62, 2.2), CFrame.new(0, 0.49, zR + 0.1), ST.carbon)
+
+	-- front wing
+	local span = 2 * (hwFront + d.ww / 2) - 0.08
+	local wz = tip + 0.2
+	box(model, Vector3.new(span - 0.2, 0.1, 1.05), CFrame.new(0, 0.36, wz), ST.secondary, "FrontWing")
+	local flaps = if tier <= 1 then 1 elseif tier <= 4 then 2 else 3
+	for k = 1, flaps do
+		local f = box(model, Vector3.new(span - 0.4 - k * 0.3, 0.07, 0.48), CFrame.new(0, 0.42 + k * 0.17, wz + 0.25 + k * 0.28) * CFrame.Angles(math.rad(14 + k * 9), 0, 0), if k == flaps then ST.primary else ST.secondary, "Flap")
+		f.Name = "Flap" .. k
+	end
+	for _, side in { -1, 1 } do
+		box(model, Vector3.new(0.08, 0.72, 1.5), CFrame.new(side * (span / 2 - 0.04), 0.6, wz + 0.18), if o.accentWings then ST.accent else ST.primary, "Endplate")
+	end
+	-- nose pylons
+	for _, side in { -1, 1 } do
+		box(model, Vector3.new(0.06, 0.24, 0.6), CFrame.new(side * 0.12, 0.53, tip + 0.45), ST.carbon, "Pylon")
+	end
+
+	-- rear wing
+	local ex = inR - 0.18
+	local rz = zR + 1.6
+	for _, side in { -1, 1 } do
+		box(model, Vector3.new(0.1, 1.6, 1.8), CFrame.new(side * ex, 1.85, rz), if o.accentWings then ST.accent else ST.primary, "RearEndplate")
+	end
+	local wingW = 2 * ex - 0.05
+	box(model, Vector3.new(wingW, 0.12, 0.86), CFrame.new(0, 2.2, rz + 0.05), ST.secondary, "RearWing")
+	box(model, Vector3.new(wingW, 0.08, 0.5), CFrame.new(0, 2.5, rz - 0.18) * CFrame.Angles(math.rad(-24), 0, 0), ST.primary, "RearFlap")
+	if tier >= 3 then
+		box(model, Vector3.new(wingW, 0.07, 0.42), CFrame.new(0, 1.22, rz + 0.25), ST.secondary, "BeamWing")
+	end
+	box(model, Vector3.new(0.12, 1.6, 0.34), CFrame.new(0, 1.35, rz - 0.35), ST.carbon, "Pylon")
+
+	-- suspension (static; the wheels steer and travel inside it)
+	-- each arm runs from inside the bodywork (x, y) to the upright just inside the rim
+	local function wishbone(s: number, hubX: number, z: number, arms: { { number } })
+		for _, a in arms do
+			local h = Vector3.new(s * hubX, a[3], z)
+			rod(model, Vector3.new(s * a[1], a[2], z - 0.55), h, 0.08, ST.carbon)
+			rod(model, Vector3.new(s * a[1], a[2], z + 0.55), h, 0.08, ST.carbon)
+		end
+	end
+	for _, s in { -1, 1 } do
+		wishbone(s, inF - 0.2, zF, { { 0.4, 1.02, d.rf + 0.22 }, { 0.45, 0.6, d.rf - 0.3 } })
+		wishbone(s, inR - 0.2, zR, { { 0.35, 0.85, d.rr + 0.2 }, { 0.35, 0.5, d.rr - 0.32 } })
+	end
+
+	-- wheels
+	local rim = if o.goldRims then ST.accent else ST.rim
+	carWheel(model, "Wheel_FL", Vector3.new(-hwFront, d.rf, zF), d.rf, d.ww, { rim = rim, stripe = o.compound })
+	carWheel(model, "Wheel_FR", Vector3.new(hwFront, d.rf, zF), d.rf, d.ww, { rim = rim, stripe = o.compound })
+	carWheel(model, "Wheel_RL", Vector3.new(-hwRear, d.rr, zR), d.rr, d.ww, { rim = rim, stripe = o.compound })
+	carWheel(model, "Wheel_RR", Vector3.new(hwRear, d.rr, zR), d.rr, d.ww, { rim = rim, stripe = o.compound })
+
+	seat(floor, CFrame.new(0, 0.62, 1.05))
+end
+
+------------------------------------------------------------------------------------------------
+-- Heritage '76: cigar tub, full-width front wing, exposed engine and a high rear wing
+
+local function heritage(model: Model, d: Dims)
+	local zF, zR = -d.wb / 2, d.wb / 2
+	local hwFront, hwRear = d.tf / 2, d.tr / 2
+	local inF, inR = hwFront - d.ww / 2, hwRear - d.ww / 2
+
+	local floor = box(model, Vector3.new(2.0, 0.14, d.wb - 1.6), CFrame.new(0, 0.3, 0.2), ST.carbon, "Floor")
+	local tip = zF - 2.1
+	loft(model, {
+		ring(tip, 0, 0.3, 0.36, 0.24, 0.42, 0.62, 0.78),
+		ring(zF + 0.4, 0, 0.62, 0.7, 0.52, 0.38, 0.85, 1.22),
+		ring(-0.9, 0, 0.95, 1.02, 0.84, 0.38, 0.95, 1.45),
+	}, ST.primary, ST.secondary, ST.primary)
+	-- cockpit walls
+	local wallL: Ring = {
+		Vector3.new(-0.95, 0.38, 0),
+		Vector3.new(-0.68, 0.38, 0),
+		Vector3.new(-0.62, 1.45, 0),
+		Vector3.new(-0.84, 1.45, 0),
+		Vector3.new(-1.02, 0.95, 0),
+	}
+	local function shifted(r: Ring, z: number): Ring
+		local out = table.create(#r)
+		for _, p in r do
+			table.insert(out, Vector3.new(p.X, p.Y, z))
+		end
+		return out
+	end
+	loft(model, { shifted(wallL, -0.9), shifted(wallL, 1.7) }, ST.primary, nil, ST.primary)
+	loft(model, { shifted(mirrorRing(wallL), -0.9), shifted(mirrorRing(wallL), 1.7) }, ST.primary, nil, ST.primary)
+	box(model, Vector3.new(1.3, 0.24, 2.6), CFrame.new(0, 0.5, 0.4), ST.matte, "CockpitFloor")
+	-- low wraparound screen
+	box(model, Vector3.new(1.9, 0.42, 0.06), CFrame.new(0, 1.66, -0.95) * CFrame.Angles(math.rad(-28), 0, 0), ST.glass, "Screen")
+
+	-- wedge radiator pods beside the cockpit
+	for _, s in { -1, 1 } do
+		local rings = {
+			ring(-1.2, s * 1.45, 0.45, 0.48, 0.36, 0.4, 0.72, 0.98),
+			ring(1.9, s * 1.45, 0.47, 0.5, 0.4, 0.4, 0.78, 1.12),
+		}
+		loft(model, rings, ST.primary, ST.matte, ST.secondary)
+	end
+	-- tall airbox behind the driver
+	loft(model, {
+		ring(1.7, 0, 0.6, 0.62, 0.3, 0.4, 1.4, 2.7),
+		ring(3.1, 0, 0.5, 0.42, 0.18, 0.4, 1.1, 1.6),
+	}, ST.primary, ST.primary, ST.primary)
+	box(model, Vector3.new(0.5, 0.42, 0.12), CFrame.new(0, 2.38, 1.62), ST.matte, "Intake")
+	-- exposed engine: block, cam covers, exhaust trumpets
+	box(model, Vector3.new(1.3, 0.62, 2.1), CFrame.new(0, 0.86, zR - 0.6), ST.steel, "Engine")
+	for _, s in { -1, 1 } do
+		box(model, Vector3.new(0.3, 0.2, 1.9), CFrame.new(s * 0.42, 1.27, zR - 0.6), ST.chrome, "CamCover")
+		for k = 0, 2 do
+			local a = Vector3.new(s * 0.6, 0.9, zR - 1.2 + k * 0.5)
+			local b = Vector3.new(s * 0.95, 1.05, zR + 0.9 + k * 0.1)
+			rod(model, a, b, 0.14, ST.chrome)
+		end
+	end
+	box(model, Vector3.new(0.9, 0.5, 0.9), CFrame.new(0, 0.62, zR + 0.75), ST.carbon, "Gearbox")
+	box(model, Vector3.new(0.3, 0.16, 0.1), CFrame.new(0, 0.62, zR + 1.25), ST.redLight, "RainLight")
+
+	-- full-width front wing with endplates
+	local span = 2 * (hwFront + d.ww / 2) - 0.1
+	box(model, Vector3.new(span - 0.2, 0.12, 1.2), CFrame.new(0, 0.42, tip + 0.5) * CFrame.Angles(math.rad(6), 0, 0), ST.primary, "FrontWing")
+	for _, s in { -1, 1 } do
+		box(model, Vector3.new(0.08, 0.5, 1.3), CFrame.new(s * (span / 2 - 0.04), 0.52, tip + 0.5), ST.secondary, "Endplate")
+	end
+	-- high rear wing on a central pylon
+	local rz = zR + 1.45
+	local ww = math.min(2 * inR + 0.6, 4.6)
+	box(model, Vector3.new(ww, 0.12, 1.1), CFrame.new(0, 2.85, rz) * CFrame.Angles(math.rad(-8), 0, 0), ST.primary, "RearWing")
+	for _, s in { -1, 1 } do
+		box(model, Vector3.new(0.08, 0.9, 1.4), CFrame.new(s * (ww / 2 + 0.04), 2.75, rz), ST.secondary, "RearEndplate")
+	end
+	box(model, Vector3.new(0.14, 1.9, 0.4), CFrame.new(0, 1.85, rz - 0.15), ST.carbon, "Pylon")
+	-- roll hoop
+	rod(model, Vector3.new(-0.42, 1.4, 1.55), Vector3.new(-0.3, 2.35, 1.6), 0.1, ST.chrome)
+	rod(model, Vector3.new(0.42, 1.4, 1.55), Vector3.new(0.3, 2.35, 1.6), 0.1, ST.chrome)
+
+	-- suspension
+	for _, s in { -1, 1 } do
+		for _, y in { d.rf + 0.25, d.rf - 0.3 } do
+			rod(model, Vector3.new(s * 0.5, y, zF - 0.5), Vector3.new(s * (inF - 0.2), y, zF), 0.09, ST.steel)
+			rod(model, Vector3.new(s * 0.5, y, zF + 0.5), Vector3.new(s * (inF - 0.2), y, zF), 0.09, ST.steel)
+		end
+		for _, y in { d.rr + 0.25, d.rr - 0.3 } do
+			rod(model, Vector3.new(s * 0.45, y, zR - 0.6), Vector3.new(s * (inR - 0.2), y, zR), 0.09, ST.steel)
+			rod(model, Vector3.new(s * 0.45, y, zR + 0.5), Vector3.new(s * (inR - 0.2), y, zR), 0.09, ST.steel)
+		end
+	end
+	local opts: WheelOpts = { rim = ST.rimLight, stripe = ST.stripeWhite, lugs = 6, rimScale = 0.7 }
+	carWheel(model, "Wheel_FL", Vector3.new(-hwFront, d.rf, zF), d.rf, d.ww, opts)
+	carWheel(model, "Wheel_FR", Vector3.new(hwFront, d.rf, zF), d.rf, d.ww, opts)
+	carWheel(model, "Wheel_RL", Vector3.new(-hwRear, d.rr, zR), d.rr, d.ww, opts)
+	carWheel(model, "Wheel_RR", Vector3.new(hwRear, d.rr, zR), d.rr, d.ww, opts)
+	seat(floor, CFrame.new(0, 0.66, 0.8))
+end
+
+------------------------------------------------------------------------------------------------
+-- Apex Hypercar: open-top sports prototype (barchetta). A centre tub carries the cockpit, low
+-- sidepods fill the space between the axles and arched fenders cover the top of every wheel.
+
+-- Annular sector around an axle along X: radii r0..r1, x half-width `half`, angles a0..a1 (0 =
+-- towards -Z, pi = towards +Z, over the top). The inner face is left open: the tyre fills it.
+local function arcBand(parent: Instance, c: Vector3, r0: number, r1: number, half: number, a0: number, a1: number, segs: number, style: Style)
+	local function at(r: number, a: number, x: number): Vector3
+		return c + Vector3.new(x, math.sin(a) * r, -math.cos(a) * r)
+	end
+	local t = math.min(0.08, (r1 - r0) * 0.5)
+	for i = 1, segs do
+		local u0 = a0 + (a1 - a0) * (i - 1) / segs
+		local u1 = a0 + (a1 - a0) * i / segs
+		local mid = (at(r0, u0, 0) + at(r1, u1, 0)) / 2
+		quad(parent, at(r1, u0, half), at(r1, u1, half), at(r1, u1, -half), at(r1, u0, -half), mid, t, style)
+		quad(parent, at(r0, u0, half), at(r0, u1, half), at(r1, u1, half), at(r1, u0, half), mid, t, style)
+		quad(parent, at(r0, u0, -half), at(r0, u1, -half), at(r1, u1, -half), at(r1, u0, -half), mid, t, style)
+	end
+	for _, a in { a0, a1 } do
+		local mid = (at(r0, (a0 + a1) / 2, 0) + at(r1, (a0 + a1) / 2, 0)) / 2
+		quad(parent, at(r0, a, half), at(r1, a, half), at(r1, a, -half), at(r0, a, -half), mid, t, style)
+	end
+end
+
+local function hypercar(model: Model, d: Dims)
+	local zF, zR = -d.wb / 2, d.wb / 2
+	local r = d.rf
+	local hw = d.tf / 2
+	local outer = hw + d.ww / 2
+	-- centre tub between the wheels, clear of the narrower (rear) track's rims and lugs
+	local bodyHw = math.min(hw, d.tr / 2) - d.ww / 2 - 0.42
+	local W = outer - 0.05 -- full-width body ahead of / behind the wheels
+	local fFront, fBack = zF - r - 0.42, zF + r + 0.42 -- front wheel well
+	local rFront, rBack = zR - d.rr - 0.42, zR + d.rr + 0.42
+	local nose, tail = fFront - 1.15, rBack + 1.25
+	local floor = box(model, Vector3.new(2 * bodyHw, 0.14, tail - nose - 0.6), CFrame.new(0, 0.25, (tail + nose) / 2), ST.carbon, "Floor")
+
+	-- nose ahead of the front wheels (full width), with a dark splitter lip
+	loft(model, {
+		ring(nose, 0, W - 0.35, W - 0.25, W - 0.9, 0.34, 0.62, 0.84),
+		ring(fFront + 0.05, 0, W, W, W - 0.55, 0.34, 0.95, 1.42),
+	}, ST.primary, ST.primary, ST.matte)
+	box(model, Vector3.new(2 * W - 0.4, 0.1, 1.6), CFrame.new(0, 0.24, nose + 0.55), ST.carbon, "Splitter")
+	-- tail behind the rear wheels (full width)
+	loft(model, {
+		ring(rBack - 0.05, 0, W, W, W - 0.45, 0.42, 1.1, 1.62),
+		ring(tail, 0, W - 0.15, W - 0.1, W - 0.55, 0.5, 1.05, 1.5),
+	}, ST.primary, ST.matte, ST.matte)
+	box(model, Vector3.new(2 * W - 1.0, 0.1, 0.1), CFrame.new(0, 1.32, tail + 0.05), ST.redLight, "TailLight")
+	wedgePart(model, Vector3.new(2 * W - 1.2, 0.7, 1.6), CFrame.new(0, 0.71, tail - 0.4), ST.carbon)
+
+	-- centre tub: between the front wheels, cockpit, rear deck between the rear wheels
+	local tubFront = fFront + 0.05
+	loft(model, {
+		ring(tubFront, 0, bodyHw, bodyHw, bodyHw - 0.5, 0.34, 0.95, 1.42),
+		ring(fBack, 0, bodyHw, bodyHw, bodyHw - 0.4, 0.34, 1.1, 1.75),
+		ring(-1.7, 0, bodyHw, bodyHw, bodyHw - 0.35, 0.34, 1.15, 1.9),
+	}, ST.primary, nil, ST.primary)
+	local wall: Ring = {
+		Vector3.new(-bodyHw, 0.34, 0),
+		Vector3.new(-1.25, 0.34, 0),
+		Vector3.new(-1.2, 1.9, 0),
+		Vector3.new(-(bodyHw - 0.35), 1.9, 0),
+		Vector3.new(-bodyHw, 1.15, 0),
+	}
+	local function shifted(rr: Ring, z: number): Ring
+		local out = table.create(#rr)
+		for _, p in rr do
+			table.insert(out, Vector3.new(p.X, p.Y, z))
+		end
+		return out
+	end
+	loft(model, { shifted(wall, -1.7), shifted(wall, 1.9) }, ST.primary, nil, nil)
+	loft(model, { shifted(mirrorRing(wall), -1.7), shifted(mirrorRing(wall), 1.9) }, ST.primary, nil, nil)
+	box(model, Vector3.new(2.4, 0.26, 3.5), CFrame.new(0, 0.49, 0.1), ST.matte, "CockpitFloor")
+	loft(model, {
+		ring(1.9, 0, bodyHw, bodyHw, bodyHw - 0.35, 0.34, 1.15, 1.9),
+		ring(rFront, 0, bodyHw, bodyHw, bodyHw - 0.4, 0.34, 1.12, 1.82),
+		ring(rBack - 0.05, 0, bodyHw, bodyHw, bodyHw - 0.45, 0.42, 1.1, 1.62),
+	}, ST.primary, ST.primary, nil)
+	-- headrest fairings behind the seats
+	for _, s in { -1, 1 } do
+		loft(model, {
+			ring(1.95, s * 0.62, 0.42, 0.45, 0.3, 1.8, 2.3, 2.62),
+			ring(4.6, s * 0.62, 0.32, 0.35, 0.18, 1.7, 1.88, 2.0),
+		}, ST.primary, ST.matte, ST.primary)
+	end
+	-- windscreen
+	box(model, Vector3.new(2.6, 0.62, 0.06), CFrame.new(0, 2.12, -1.86) * CFrame.Angles(math.rad(-38), 0, 0), ST.glass, "Screen")
+	box(model, Vector3.new(2.7, 0.08, 0.14), CFrame.new(0, 2.38, -1.66) * CFrame.Angles(math.rad(-38), 0, 0), ST.matte, "ScreenFrame")
+
+	-- sidepods between the axles, wheel line to tub
+	for _, s in { -1, 1 } do
+		local cx = s * (bodyHw + W) / 2
+		local hwp = (W - bodyHw) / 2 + 0.15
+		loft(model, {
+			ring(fBack - 0.05, cx, hwp, hwp, hwp * 0.8, 0.34, 1.0, 1.5),
+			ring(0.0, cx, hwp, hwp, hwp * 0.75, 0.34, 0.95, 1.35),
+			ring(rFront + 0.05, cx, hwp, hwp, hwp * 0.8, 0.34, 1.0, 1.48),
+		}, ST.primary, ST.matte, ST.matte)
+		box(model, Vector3.new(0.08, 0.5, 1.6), CFrame.new(cx + s * (hwp + 0.03), 0.92, -0.8), ST.matte, "SideIntake")
+		box(model, Vector3.new(W - bodyHw - 0.2, 0.1, d.wb - 2 * r - 1.2), CFrame.new(cx, 0.22, 0), ST.secondary, "Sill")
+	end
+
+	-- fenders over every wheel
+	for _, wz in { zF, zR } do
+		local rr = if wz == zF then r else d.rr
+		for _, s in { -1, 1 } do
+			arcBand(model, Vector3.new(s * hw, rr, wz), rr + 0.14, rr + 0.42, d.ww / 2 + 0.2, 0, math.pi, 8, ST.primary)
+		end
+	end
+	-- headlights on the nose, mirrors, roll hoop, fin, rear wing
+	local slope = math.atan((1.42 - 0.84) / (fFront + 0.05 - nose))
+	for _, s in { -1, 1 } do
+		local z = nose + 0.65
+		local y = 0.84 + (z - nose) * math.tan(slope) + 0.04
+		box(model, Vector3.new(1.0, 0.06, 0.34), CFrame.new(s * (W - 1.2), y, z) * CFrame.Angles(-slope, 0, 0), ST.whiteLight, "Headlight")
+		local m = Vector3.new(s * (bodyHw + 0.25), 2.05, -1.4)
+		rod(model, Vector3.new(s * (bodyHw - 0.2), 1.85, -1.3), m, 0.08, ST.carbon)
+		box(model, Vector3.new(0.45, 0.26, 0.12), CFrame.new(m + Vector3.new(0, 0.08, 0)), ST.secondary, "Mirror")
+	end
+	rod(model, Vector3.new(-0.62, 2.6, 2.0), Vector3.new(0.62, 2.6, 2.0), 0.12, ST.matte)
+	local finZ0, finZ1 = 4.4, tail - 0.4
+	wedgePart(model, Vector3.new(0.07, 1.0, finZ1 - finZ0), CFrame.new(0, 1.95 + 0.5, (finZ0 + finZ1) / 2) * CFrame.Angles(0, math.pi, 0), ST.secondary)
+	local wingW = 2 * W - 0.5
+	local rz = tail - 0.55
+	box(model, Vector3.new(wingW, 0.12, 0.95), CFrame.new(0, 2.95, rz), ST.secondary, "RearWing")
+	box(model, Vector3.new(wingW, 0.08, 0.42), CFrame.new(0, 3.18, rz + 0.36) * CFrame.Angles(math.rad(-26), 0, 0), ST.primary, "RearFlap")
+	for _, s in { -1, 1 } do
+		box(model, Vector3.new(0.1, 1.2, 1.5), CFrame.new(s * (wingW / 2 + 0.05), 2.75, rz + 0.1), ST.primary, "RearEndplate")
+		box(model, Vector3.new(0.1, 1.4, 0.4), CFrame.new(s * 1.1, 2.2, rz - 0.15), ST.carbon, "Pylon")
+	end
+
+	local opts: WheelOpts = { rim = ST.rimLight, lugs = 5, rimScale = 0.72 }
+	carWheel(model, "Wheel_FL", Vector3.new(-hw, r, zF), r, d.ww, opts)
+	carWheel(model, "Wheel_FR", Vector3.new(hw, r, zF), r, d.ww, opts)
+	carWheel(model, "Wheel_RL", Vector3.new(-d.tr / 2, d.rr, zR), d.rr, d.ww, opts)
+	carWheel(model, "Wheel_RR", Vector3.new(d.tr / 2, d.rr, zR), d.rr, d.ww, opts)
+	seat(floor, CFrame.new(-0.55, 0.72, 0.4))
+end
+
+------------------------------------------------------------------------------------------------
+-- karts
+
+local function kart(model: Model, d: Dims, racing: boolean)
+	local zF, zR = -d.wb / 2, d.wb / 2
+	local hwF, hwR = d.tf / 2, d.tr / 2
+	local inF = hwF - d.ww / 2
+	local frameY = 0.3
+	local floor = box(model, Vector3.new(1.1, 0.06, d.wb + 0.6), CFrame.new(0, 0.2, 0.1), ST.carbon, "Floor")
+	-- tubular frame
+	local tube = if racing then ST.chrome else ST.steel
+	for _, s in { -1, 1 } do
+		rod(model, Vector3.new(s * 0.45, frameY, zF - 0.5), Vector3.new(s * 0.65, frameY, zR + 0.15), 0.14, tube)
+		rod(model, Vector3.new(s * 0.45, frameY, zF - 0.5), Vector3.new(s * (inF - 0.08), frameY + 0.12, zF), 0.12, tube)
+		ball(model, 0.16, Vector3.new(s * 0.45, frameY, zF - 0.5), tube)
+	end
+	rod(model, Vector3.new(-0.45, frameY, zF - 0.5), Vector3.new(0.45, frameY, zF - 0.5), 0.12, tube)
+	rod(model, Vector3.new(-0.62, frameY, 0.4), Vector3.new(0.62, frameY, 0.4), 0.12, tube)
+	-- rear axle (static tube; the wheels spin over its ends)
+	rod(model, Vector3.new(-(hwR - 0.15), d.rr, zR), Vector3.new(hwR - 0.15, d.rr, zR), 0.16, ST.steel)
+	for _, s in { -1, 1 } do
+		box(model, Vector3.new(0.14, 0.5, 0.3), CFrame.new(s * 0.68, (frameY + d.rr) / 2 + 0.05, zR), tube, "Bearing")
+	end
+	-- front stub axles and kingpins
+	for _, s in { -1, 1 } do
+		rod(model, Vector3.new(s * (inF - 0.45), d.rf, zF), Vector3.new(s * (inF - 0.04), d.rf, zF), 0.1, ST.steel)
+		rod(model, Vector3.new(s * (inF - 0.45), d.rf - 0.18, zF), Vector3.new(s * (inF - 0.45), d.rf + 0.2, zF), 0.12, tube)
+	end
+
+	-- bodywork
+	if racing then
+		-- low front spoiler with a raised centre
+		loft(model, {
+			ring(zF - 1.05, 0, 0.9, 1.0, 0.8, 0.18, 0.3, 0.42),
+			ring(zF - 0.55, 0, 1.3, 1.35, 1.1, 0.18, 0.34, 0.5),
+		}, ST.primary, ST.primary, ST.primary)
+		-- nassau panel ahead of the feet
+		box(model, Vector3.new(0.95, 0.68, 0.1), CFrame.new(0, 0.72, zF + 0.05) * CFrame.Angles(math.rad(-18), 0, 0), ST.primary, "Nassau")
+		box(model, Vector3.new(0.8, 0.1, 0.5), CFrame.new(0, 1.04, zF + 0.25) * CFrame.Angles(math.rad(-18), 0, 0), ST.secondary, "NassauTop")
+	else
+		-- rental: chunky surround bumper and a big nose cone
+		loft(model, {
+			ring(zF - 1.0, 0, 1.1, 1.2, 0.9, 0.16, 0.36, 0.55),
+			ring(zF - 0.45, 0, 1.25, 1.3, 1.0, 0.16, 0.42, 0.72),
+			ring(zF + 0.15, 0, 0.6, 0.62, 0.45, 0.2, 0.52, 0.9),
+		}, ST.primary, ST.matte, ST.primary)
+	end
+	-- side pods between the wheels
+	local podLen = (zR - d.rr - 0.15) - (zF + d.rf + 0.15)
+	local podZ = ((zR - d.rr - 0.15) + (zF + d.rf + 0.15)) / 2
+	for _, s in { -1, 1 } do
+		local cx = s * (0.7 + (hwR - 0.7) * 0.5)
+		local hw = (hwR - 0.7) * 0.5
+		loft(model, {
+			ring(podZ - podLen / 2, cx, hw * 0.7, hw * 0.8, hw * 0.6, 0.16, 0.3, 0.42),
+			ring(podZ - podLen / 4, cx, hw, hw, hw * 0.85, 0.16, 0.34, if racing then 0.5 else 0.58),
+			ring(podZ + podLen / 2, cx, hw, hw, hw * 0.85, 0.16, 0.34, if racing then 0.5 else 0.58),
+		}, ST.primary, ST.primary, ST.secondary)
+	end
+	-- rear bumper
+	if racing then
+		rod(model, Vector3.new(-(hwR - 0.2), 0.42, zR + d.rr + 0.3), Vector3.new(hwR - 0.2, 0.42, zR + d.rr + 0.3), 0.14, ST.secondary)
+		for _, s in { -1, 1 } do
+			rod(model, Vector3.new(s * 0.6, 0.32, zR + 0.2), Vector3.new(s * 0.9, 0.42, zR + d.rr + 0.3), 0.1, tube)
+		end
+	else
+		loft(model, {
+			ring(zR + d.rr + 0.1, 0, hwR + 0.1, hwR + 0.15, hwR, 0.16, 0.4, 0.62),
+			ring(zR + d.rr + 0.6, 0, hwR, hwR + 0.05, hwR - 0.1, 0.16, 0.36, 0.55),
+		}, ST.secondary, ST.secondary, ST.secondary)
+	end
+	-- seat, steering, engine
+	box(model, Vector3.new(1.0, 0.14, 0.95), CFrame.new(0, 0.42, 0.55), ST.matte, "SeatBase")
+	box(model, Vector3.new(1.0, 1.0, 0.14), CFrame.new(0, 0.95, 1.05) * CFrame.Angles(math.rad(-14), 0, 0), ST.matte, "SeatBack")
+	rod(model, Vector3.new(0, 0.32, zF + 0.1), Vector3.new(0, 1.12, -0.55), 0.08, ST.steel)
+	local wheelAt = Vector3.new(0, 1.16, -0.5)
+	local sw = cyl(model, 0.08, 0.78, wheelAt, Vector3.new(0, 0.55, 1), ST.matte, "SteeringWheel")
+	sw.Name = "SteeringWheel"
+	box(model, Vector3.new(0.5, 0.55, 0.62), CFrame.new(0.85, 0.66, zR - 0.55), ST.steel, "Engine")
+	box(model, Vector3.new(0.52, 0.08, 0.5), CFrame.new(0.85, 0.98, zR - 0.55), ST.chrome, "EngineFins")
+	rod(model, Vector3.new(0.85, 0.7, zR - 0.2), Vector3.new(0.95, 0.75, zR + 0.55), 0.12, ST.chrome)
+	box(model, Vector3.new(0.34, 0.34, 0.2), CFrame.new(-0.85, 0.62, zR - 0.6), ST.matte, "AirBox")
+
+	local opts: WheelOpts = { rim = if racing then ST.accent else ST.rimLight, lugs = 3, rimScale = 0.62 }
+	carWheel(model, "Wheel_FL", Vector3.new(-hwF, d.rf, zF), d.rf, d.ww, opts)
+	carWheel(model, "Wheel_FR", Vector3.new(hwF, d.rf, zF), d.rf, d.ww, opts)
+	carWheel(model, "Wheel_RL", Vector3.new(-hwR, d.rr, zR), d.rr, d.ww, opts)
+	carWheel(model, "Wheel_RR", Vector3.new(hwR, d.rr, zR), d.rr, d.ww, opts)
+	seat(floor, CFrame.new(0, 0.72, 0.45))
+end
+
+------------------------------------------------------------------------------------------------
+-- bikes
+
+local function bike(model: Model, d: Dims, road: boolean)
+	local zF, zR = -d.wb / 2, d.wb / 2
+	local r = d.rf
+	local frame = if road then ST.primary else ST.rust
+	local accentTube = if road then ST.secondary else ST.rust
+	local tubeD = if road then 0.16 else 0.13
+	local bb = Vector3.new(0, r * 0.8, 0.18) -- bottom bracket
+	local st = Vector3.new(0, r * 2.45, 0.78) -- seat cluster
+	local htTop = Vector3.new(0, r * 2.55, zF + 0.74)
+	local htBot = Vector3.new(0, 2 * r + 0.12, zF + 0.6) -- clear of the front tyre
+	local hubF = Vector3.new(0, r, zF)
+	local hubR = Vector3.new(0, r, zR)
+	-- main triangle
+	rod(model, st, htTop, tubeD, frame)
+	rod(model, htBot, bb, tubeD * 1.15, frame)
+	rod(model, bb, st, tubeD, frame)
+	rod(model, htBot, htTop, tubeD * 1.3, accentTube)
+	ball(model, tubeD * 1.2, st, frame)
+	ball(model, tubeD * 1.3, bb, frame)
+	-- rear triangle (stays split around the wheel)
+	for _, s in { -1, 1 } do
+		local drop = hubR + Vector3.new(s * 0.2, 0, 0)
+		rod(model, bb + Vector3.new(s * 0.1, 0, 0), drop, tubeD * 0.75, frame)
+		rod(model, st + Vector3.new(s * 0.08, -0.08, 0.02), drop, tubeD * 0.7, frame)
+		-- fork legs
+		rod(model, htBot + Vector3.new(s * 0.14, 0, 0), hubF + Vector3.new(s * 0.2, 0, 0), tubeD * 0.85, if road then ST.secondary else ST.chrome)
+	end
+	rod(model, htBot + Vector3.new(-0.2, 0, 0), htBot + Vector3.new(0.2, 0, 0), 0.12, if road then ST.secondary else ST.chrome)
+	-- seatpost and saddle
+	local saddle = st + Vector3.new(0, 0.42, 0.12)
+	rod(model, st, saddle, 0.09, ST.chrome)
+	if road then
+		wedgePart(model, Vector3.new(0.32, 0.12, 0.85), CFrame.new(saddle + Vector3.new(0, 0.08, 0.05)) * CFrame.Angles(0, math.pi, 0), ST.matte)
+	else
+		box(model, Vector3.new(0.5, 0.16, 0.7), CFrame.new(saddle + Vector3.new(0, 0.1, 0.08)), ST.leather, "Saddle")
+		for _, s in { -1, 1 } do
+			cyl(model, 0.22, 0.12, saddle + Vector3.new(s * 0.16, -0.03, 0.32), Vector3.zAxis, ST.chrome, "Spring")
+		end
+	end
+	-- stem and bars
+	local stemTop = htTop + Vector3.new(0, 0.35, -0.08)
+	rod(model, htTop, stemTop, 0.1, ST.chrome)
+	if road then
+		local barC = stemTop + Vector3.new(0, 0, -0.32)
+		rod(model, stemTop, barC, 0.09, ST.matte)
+		rod(model, barC + Vector3.new(-0.62, 0, 0), barC + Vector3.new(0.62, 0, 0), 0.1, ST.matte)
+		for _, s in { -1, 1 } do
+			local a = barC + Vector3.new(s * 0.62, 0, 0)
+			local b = a + Vector3.new(0, -0.32, -0.22)
+			local c = b + Vector3.new(0, -0.08, 0.28)
+			rod(model, a, b, 0.1, ST.matte)
+			rod(model, b, c, 0.1, ST.matte)
+			box(model, Vector3.new(0.1, 0.22, 0.14), CFrame.new(a + Vector3.new(0, 0.08, -0.08)), ST.secondary, "Hood")
+		end
+	else
+		local barC = stemTop + Vector3.new(0, 0.05, -0.1)
+		for _, s in { -1, 1 } do
+			local a = barC + Vector3.new(s * 0.2, 0, 0)
+			local b = barC + Vector3.new(s * 0.62, 0.1, 0.42)
+			rod(model, a, b, 0.1, ST.chrome)
+			cyl(model, 0.32, 0.15, b + Vector3.new(s * 0.06, 0, 0.1), b - a, ST.leather, "Grip")
+		end
+		rod(model, barC + Vector3.new(-0.2, 0, 0), barC + Vector3.new(0.2, 0, 0), 0.1, ST.chrome)
+		-- lamp and basket
+		-- lamp on the head tube, behind the basket and above the fender
+		local lamp = (htTop + htBot) / 2 + Vector3.new(0, -0.07, -0.21)
+		box(model, Vector3.new(0.22, 0.22, 0.26), CFrame.new(lamp), ST.chrome, "Lamp")
+		box(model, Vector3.new(0.16, 0.16, 0.04), CFrame.new(lamp + Vector3.new(0, 0, -0.15)), ST.whiteLight, "LampGlass")
+		local basket = Vector3.new(0, 2 * r + 0.58, zF - 0.25) -- clear of the front fender
+		box(model, Vector3.new(0.95, 0.06, 0.75), CFrame.new(basket - Vector3.new(0, 0.28, 0)), ST.wicker, "BasketFloor")
+		for _, s in { -1, 1 } do
+			box(model, Vector3.new(0.06, 0.5, 0.75), CFrame.new(basket + Vector3.new(s * 0.5, 0, 0)), ST.wicker, "BasketSide")
+			box(model, Vector3.new(1.06, 0.5, 0.06), CFrame.new(basket + Vector3.new(0, 0, s * 0.405)), ST.wicker, "BasketEnd")
+		end
+		rod(model, basket - Vector3.new(0, 0.3, -0.3), htTop + Vector3.new(0, -0.05, -0.05), 0.06, ST.steel)
+		-- fenders (arcs over each wheel)
+		for _, hub in { hubF, hubR } do
+			local R = r + 0.14
+			local segs = 6
+			for k = 0, segs - 1 do
+				local a0 = math.rad(25 + k * 22)
+				local a1 = math.rad(25 + (k + 1) * 22)
+				local sign = if hub == hubF then -1 else 1
+				local p0 = hub + Vector3.new(0, math.sin(a0) * R, sign * math.cos(a0) * R)
+				local p1 = hub + Vector3.new(0, math.sin(a1) * R, sign * math.cos(a1) * R)
+				bar(model, p0, p1, 0.3, 0.05, (p0 + p1) / 2 - hub, ST.primary)
+			end
+		end
+	end
+	-- drivetrain: chainring, cranks, pedals, chain line
+	local ringPos = bb + Vector3.new(0.28, 0, 0)
+	cyl(model, 0.05, if road then 0.75 else 0.62, ringPos, Vector3.xAxis, ST.chrome, "Chainring")
+	for _, s in { -1, 1 } do
+		local arm = bb + Vector3.new(s * 0.3, s * 0.38, s * -0.12)
+		rod(model, bb + Vector3.new(s * 0.26, 0, 0), arm, 0.08, ST.chrome)
+		box(model, Vector3.new(0.3, 0.06, 0.18), CFrame.new(arm + Vector3.new(s * 0.14, 0, 0)), ST.matte, "Pedal")
+	end
+	local chainX = Vector3.new(0.3, 0, 0)
+	local ringR = if road then 0.37 else 0.3
+	bar(model, bb + chainX + Vector3.new(0, ringR, 0), hubR + chainX + Vector3.new(0, 0.15, 0), 0.04, 0.04, Vector3.xAxis, ST.steel)
+	bar(model, bb + chainX + Vector3.new(0, -ringR, 0), hubR + chainX + Vector3.new(0, -0.15, 0), 0.04, 0.04, Vector3.xAxis, ST.steel)
+	-- tail light on the seat post, facing back (clear of the rear wheel)
+	box(model, Vector3.new(0.12, 0.2, 0.08), CFrame.new(st + Vector3.new(0, 0.12, 0.11)), ST.redLight, "TailLight")
+
+	bikeWheel(model, "Wheel_F", hubF, r, d.ww, if road then 0.2 else 0.08, if road then ST.rimLight else ST.chrome, if road then 16 else 24)
+	bikeWheel(model, "Wheel_R", hubR, d.rr, d.ww, if road then 0.2 else 0.08, if road then ST.rimLight else ST.chrome, if road then 18 else 24)
+	local anchor = box(model, Vector3.new(0.2, 0.2, 0.2), CFrame.new(bb), ST.matte, "Anchor")
+	anchor.Transparency = 1
+	seat(anchor, CFrame.new(saddle + Vector3.new(0, 0.05, 0.1)))
+	model:SetAttribute("BarPoint", stemTop + Vector3.new(0, 0, if road then -0.32 else -0.1))
+	model:SetAttribute("PedalPoint", bb)
+end
+
+------------------------------------------------------------------------------------------------
+
+local FORMULA: { [string]: FormulaOpts } = {
+	F4 = { tier = 1, compound = ST.stripeWhite },
+	F3 = { tier = 2, compound = ST.stripeYellow },
+	F2 = { tier = 3, compound = ST.stripeYellow },
+	F1 = { tier = 4, compound = ST.stripeRed },
+	F1Evo = { tier = 5, compound = ST.stripeRed },
+	F1Champion = { tier = 6, compound = ST.stripeRed, accentWings = true, goldRims = true },
+	-- the Aero-Formula is the GP-1 itself, with its normal wheels; VehicleFX adds the thrust glow
+	AeroFormula = { tier = 4, compound = ST.stripeRed, accentWings = true },
+}
+
+-- Recolours every Paint-tagged part (nil keeps the template colour). SurfaceAppearances on authored
+-- meshes take the primary colour.
+function BodyKit.paint(model: Instance, primary: Color3?, secondary: Color3?, accent: Color3?)
+	for _, d in model:GetDescendants() do
+		local which = d:GetAttribute("Paint")
+		local c = if which == "Primary" then primary elseif which == "Secondary" then secondary elseif which == "Accent" then accent else nil
+		if d:IsA("BasePart") then
+			if c then
+				d.Color = c
+			end
+		elseif d:IsA("SurfaceAppearance") then
+			local sc = c or primary
+			if sc then
+				pcall(function()
+					(d :: any).Color = sc
+				end)
+			end
+		end
+	end
+end
+
+-- A seated driver figure (suit = Primary, helmet = Accent) for driverless displays: the AI race
+-- cars and plot drivers. Player cars never get one; the player's own avatar sits in the seat.
+function BodyKit.addDriver(model: Model)
+	local seatAt: Attachment? = nil
+	for _, d in model:GetDescendants() do
+		if d:IsA("Attachment") and d.Name == "Seat" then
+			seatAt = d
+			break
+		end
+	end
+	if not seatAt then
+		return
+	end
+	local fig = Instance.new("Model")
+	fig.Name = "Driver"
+	local seatPos = seatAt.WorldPosition
+	local suit, helmet = ST.primary, ST.accent
+	local function head(at: Vector3)
+		ball(fig, 0.95, at, helmet)
+		box(fig, Vector3.new(0.62, 0.24, 0.12), CFrame.new(at + Vector3.new(0, 0.06, -0.43)), { color = rgb(18, 20, 24), material = Enum.Material.Glass, reflectance = 0.3 }, "Visor")
+	end
+	local bar = model:GetAttribute("BarPoint")
+	if typeof(bar) == "Vector3" then
+		-- rider: hips on the saddle, back leaning to the bars, feet on the pedals
+		local hip = seatPos + Vector3.new(0, 0.2, 0.05)
+		local reach = bar - hip
+		local shoulder = hip + Vector3.new(0, math.max(1.0, reach.Y + 0.55), reach.Z * 0.55)
+		local tb = shoulder - hip
+		local torso = Instance.new("Part")
+		torso.Size = Vector3.new(0.85, 0.45, tb.Magnitude + 0.3)
+		torso.CFrame = CFrame.lookAt((hip + shoulder) / 2, shoulder)
+		apply(torso, suit)
+		torso.Name = "Torso"
+		torso.Parent = fig
+		head(shoulder + Vector3.new(0, 0.55, -0.2))
+		for _, s in { -1, 1 } do
+			local sh = shoulder + Vector3.new(s * 0.38, -0.05, 0)
+			rod(fig, sh, bar + Vector3.new(s * 0.55, 0.02, 0), 0.24, suit)
+			local pedal = model:GetAttribute("PedalPoint")
+			if typeof(pedal) == "Vector3" then
+				local foot = pedal + Vector3.new(s * 0.45, s * 0.3, -s * 0.1)
+				local knee = (hip + foot) / 2 + Vector3.new(s * 0.1, 0.35, -0.45)
+				rod(fig, hip + Vector3.new(s * 0.22, 0, 0), knee, 0.3, ST.secondary)
+				rod(fig, knee, foot, 0.26, ST.secondary)
+			end
+		end
+	else
+		-- seated upright (karts) or reclined in a cockpit (formula, hypercar)
+		local kartish = model:GetAttribute("SeatKind") == "Kart"
+		local lean = if kartish then 0.15 else 0.55
+		local hip = seatPos + Vector3.new(0, 0.15, 0)
+		local shoulder = hip + Vector3.new(0, if kartish then 1.05 else 0.85, lean)
+		local torso = Instance.new("Part")
+		torso.Size = Vector3.new(0.9, 0.5, (shoulder - hip).Magnitude + 0.25)
+		torso.CFrame = CFrame.lookAt((hip + shoulder) / 2, shoulder)
+		apply(torso, suit)
+		torso.Name = "Torso"
+		torso.Parent = fig
+		head(shoulder + Vector3.new(0, 0.55, -0.05))
+		for _, s in { -1, 1 } do
+			local sh = shoulder + Vector3.new(s * 0.4, -0.08, 0)
+			local hand = hip + Vector3.new(s * 0.32, if kartish then 0.95 else 0.75, -1.05)
+			rod(fig, sh, hand, 0.24, suit)
+			rod(fig, hip + Vector3.new(s * 0.22, 0, 0), hip + Vector3.new(s * 0.22, if kartish then 0.1 else 0.05, -1.7), 0.3, suit)
+		end
+	end
+	fig.Parent = model
+end
+
+-- Builds the body model for a vehicle id (nose -Z, tyres on y = 0).
+function BodyKit.build(vehicleId: string): Model
+	local v = Vehicles.ById[vehicleId]
+	assert(v, "BodyKit: unknown vehicle " .. tostring(vehicleId))
+	local model = Instance.new("Model")
+	model.Name = v.asset
+	local d = dimsOf(vehicleId)
+	local f = FORMULA[vehicleId]
+	if f then
+		formula(model, d, f)
+	elseif vehicleId == "Heritage76" then
+		heritage(model, d)
+	elseif vehicleId == "Hypercar" then
+		hypercar(model, d)
+	elseif vehicleId == "RentalKart" then
+		kart(model, d, false)
+	elseif vehicleId == "RacingKart" then
+		kart(model, d, true)
+	elseif vehicleId == "RustyBike" then
+		bike(model, d, false)
+	elseif vehicleId == "RoadBike" then
+		bike(model, d, true)
+	else
+		error("BodyKit: no design for " .. vehicleId)
+	end
+	model:SetAttribute("BodyKit", true)
+	model:SetAttribute("SeatKind", v.seat)
+	model.WorldPivot = CFrame.identity
+	return model
+end
+
+-- Publishes a template for every vehicle into ReplicatedStorage.Assets.Vehicles (an existing
+-- template with the same name is kept, so authored assets can still override a design).
+function BodyKit.publish(replicatedStorage: Instance)
+	local assets = replicatedStorage:FindFirstChild("Assets")
+	if not assets then
+		assets = Instance.new("Folder")
+		assets.Name = "Assets"
+		assets.Parent = replicatedStorage
+	end
+	local lib = (assets :: Instance):FindFirstChild("Vehicles")
+	if not lib then
+		lib = Instance.new("Folder")
+		lib.Name = "Vehicles"
+		lib.Parent = assets
+	end
+	for _, v in Vehicles.List do
+		if not (lib :: Instance):FindFirstChild(v.asset) then
+			local ok, res = pcall(BodyKit.build, v.id)
+			if ok then
+				res.Parent = lib
+			else
+				warn("[BodyKit] " .. v.id .. ": " .. tostring(res))
+			end
+		end
+	end
+end
+
+return BodyKit

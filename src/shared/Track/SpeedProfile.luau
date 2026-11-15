@@ -1,0 +1,260 @@
+--!strict
+-- Ideal speed profile of one vehicle around a closed track path: the fastest speed at every
+-- frame given the corner limit (lateral grip at that speed, downforce included), how hard the car
+-- can accelerate out of corners and how late it can brake into them. Used by the server for AI
+-- rival lap times and race positions, and by clients to animate ghost cars between updates.
+--
+-- Method: corner speeds from frame curvature, then a forward pass (acceleration, friction circle)
+-- and a backward pass (braking), both started at the slowest corner so the closed loop is
+-- consistent, then integrate time. All numbers in studs and seconds. Pure Luau (Vector3 only).
+local VehicleSpecs = require("../Vehicle/VehicleSpecs")
+local Vehicles = require("../Config/Vehicles")
+local TrackPath = require("./TrackPath")
+
+export type Profile = {
+	speeds: { number }, -- studs/s at each frame (frame 1 = the start/finish line)
+	times: { number }, -- seconds from the line to each frame (times[1] = 0)
+	lapTime: number, -- seconds for one flying lap
+	length: number, -- studs per lap
+}
+
+local SpeedProfile = {}
+
+SpeedProfile.MIN_SPEED = 4 -- studs/s floor (no frame is ever slower than this)
+
+local CURVE_SPAN = 2 -- frames either side used to measure curvature (smooths arc joins)
+local STRAIGHT_CURVATURE = 1e-5 -- per stud; below this a frame counts as straight
+local MIN_LONG_FACTOR = 0.1 -- friction circle never removes all acceleration/braking
+local ENVELOPE_STEP = 2 -- studs/s between envelope samples
+local CORNER_ITERATIONS = 8
+
+type Envelope = {
+	top: number,
+	accel: { number },
+	decel: { number },
+	lateral: { number },
+}
+
+local envelopes: { [string]: Envelope } = {}
+local cache: { [TrackPath.Path]: { [string]: Profile } } = setmetatable({}, { __mode = "k" }) :: any
+
+local function topSpeed(vehicleId: string): number
+	local top = VehicleSpecs.topSpeed(vehicleId)
+	if type(top) ~= "number" or top ~= top or top <= 0 then
+		local v = Vehicles.ById[vehicleId]
+		top = if v then v.vmax else 60
+	end
+	return top
+end
+
+-- Envelope sampled once per vehicle so a profile build only does table lookups.
+local function envelopeFor(vehicleId: string): Envelope
+	local hit = envelopes[vehicleId]
+	if hit then
+		return hit
+	end
+	local top = topSpeed(vehicleId)
+	local count = math.ceil(top * 1.15 / ENVELOPE_STEP) + 2
+	local accel: { number } = table.create(count, 0)
+	local decel: { number } = table.create(count, 0)
+	local lateral: { number } = table.create(count, 0)
+	for k = 1, count do
+		local a, d, l = VehicleSpecs.envelope(vehicleId, (k - 1) * ENVELOPE_STEP)
+		accel[k] = math.max(0, a)
+		decel[k] = math.max(1, d)
+		lateral[k] = math.max(1, l)
+	end
+	local env: Envelope = { top = top, accel = accel, decel = decel, lateral = lateral }
+	envelopes[vehicleId] = env
+	return env
+end
+
+local function lookup(list: { number }, speed: number): number
+	local f = math.max(0, speed) / ENVELOPE_STEP
+	local i = math.floor(f)
+	local n = #list
+	if i >= n - 1 then
+		return list[n]
+	end
+	local u = f - i
+	return list[i + 1] + (list[i + 2] - list[i + 1]) * u
+end
+
+-- Unsigned curvature (1/studs) at every frame from the heading change across a few frames.
+local function curvatures(path: TrackPath.Path): { number }
+	local frames = path.frames
+	local n = #frames
+	local out = table.create(n, 0)
+	local span = math.min(CURVE_SPAN, math.max(1, n // 4))
+	local arc = 2 * span * path.spacing
+	for i = 1, n do
+		local a = frames[((i - 1 - span) % n) + 1].forward
+		local b = frames[((i - 1 + span) % n) + 1].forward
+		local ax, az = a.X, a.Z
+		local bx, bz = b.X, b.Z
+		local la, lb = math.sqrt(ax * ax + az * az), math.sqrt(bx * bx + bz * bz)
+		if la > 1e-6 and lb > 1e-6 then
+			local cross = (ax * bz - az * bx) / (la * lb)
+			local dot = (ax * bx + az * bz) / (la * lb)
+			local k = math.abs(math.atan2(cross, dot)) / arc
+			out[i] = if k < STRAIGHT_CURVATURE then 0 else k
+		end
+	end
+	return out
+end
+
+-- Fraction of the longitudinal envelope left after cornering (friction circle).
+local function longFactor(env: Envelope, speed: number, k: number): number
+	if k <= 0 then
+		return 1
+	end
+	local used = speed * speed * k / lookup(env.lateral, speed)
+	if used >= 1 then
+		return MIN_LONG_FACTOR
+	end
+	return math.max(MIN_LONG_FACTOR, math.sqrt(1 - used * used))
+end
+
+local function cornerSpeed(env: Envelope, k: number): number
+	if k <= 0 then
+		return env.top
+	end
+	-- lateral grip grows with speed (downforce), so iterate down to the fixed point
+	local v = env.top
+	for _ = 1, CORNER_ITERATIONS do
+		local nv = math.min(env.top, math.sqrt(lookup(env.lateral, v) / k))
+		if math.abs(nv - v) < 0.05 then
+			v = nv
+			break
+		end
+		v = nv
+	end
+	return math.max(SpeedProfile.MIN_SPEED, v)
+end
+
+local function compute(path: TrackPath.Path, vehicleId: string, skill: number): Profile
+	local env = envelopeFor(vehicleId)
+	local n = #path.frames
+	local ds = path.spacing
+	local k = curvatures(path)
+	local limit = table.create(n, 0)
+	local slowest, slowestV = 1, math.huge
+	for i = 1, n do
+		local v = cornerSpeed(env, k[i])
+		limit[i] = v
+		if v < slowestV then
+			slowest, slowestV = i, v
+		end
+	end
+	-- forward pass: how fast the car can be after accelerating from the previous frame
+	local speeds = table.create(n, 0)
+	speeds[slowest] = limit[slowest]
+	local prev = slowest
+	for step = 1, n - 1 do
+		local i = ((slowest - 1 + step) % n) + 1
+		local vp = speeds[prev]
+		local a = lookup(env.accel, vp) * longFactor(env, vp, k[prev])
+		speeds[i] = math.min(limit[i], math.sqrt(vp * vp + 2 * a * ds))
+		prev = i
+	end
+	-- backward pass: how fast the car can be and still brake for the next frame
+	local nxt = slowest
+	for step = 1, n - 1 do
+		local i = ((slowest - 1 - step) % n) + 1
+		local vn = speeds[nxt]
+		local d = lookup(env.decel, vn) * longFactor(env, vn, k[nxt])
+		speeds[i] = math.min(speeds[i], math.sqrt(vn * vn + 2 * d * ds))
+		nxt = i
+	end
+	-- the AI drives a fraction of the ideal profile
+	for i = 1, n do
+		speeds[i] = math.max(SpeedProfile.MIN_SPEED, speeds[i] * skill)
+	end
+	local times = table.create(n, 0)
+	local t = 0
+	for i = 1, n do
+		times[i] = t
+		local v = (speeds[i] + speeds[(i % n) + 1]) / 2
+		t += ds / math.max(SpeedProfile.MIN_SPEED, v)
+	end
+	return {
+		speeds = speeds,
+		times = times,
+		lapTime = t,
+		length = n * ds,
+	}
+end
+
+-- Cached per path + vehicle + skill (skill defaults to 1 = the ideal profile).
+function SpeedProfile.build(path: TrackPath.Path, vehicleId: string, skill: number?): Profile
+	local s = math.clamp(skill or 1, 0.2, 1.5)
+	local key = string.format("%s|%.4f", vehicleId, s)
+	local perPath = cache[path]
+	if not perPath then
+		perPath = {}
+		cache[path] = perPath
+	end
+	local hit = perPath[key]
+	if hit then
+		return hit
+	end
+	local profile = compute(path, vehicleId, s)
+	perPath[key] = profile
+	return profile
+end
+
+-- Speed (studs/s) at a distance along the lap (any distance; wraps).
+function SpeedProfile.speedAt(profile: Profile, distance: number): number
+	local speeds = profile.speeds
+	local n = #speeds
+	local ds = profile.length / n
+	local f = (distance % profile.length) / ds
+	local i = math.floor(f)
+	local u = f - i
+	local a = speeds[(i % n) + 1]
+	local b = speeds[((i + 1) % n) + 1]
+	return a + (b - a) * u
+end
+
+-- Seconds from the line to a distance. Distances past a lap (or negative, behind the line) add
+-- whole lap times, so timeAt is continuous and increasing over any distance.
+function SpeedProfile.timeAt(profile: Profile, distance: number): number
+	local times = profile.times
+	local n = #times
+	local length = profile.length
+	local laps = math.floor(distance / length)
+	local f = (distance - laps * length) / (length / n)
+	local i = math.floor(f)
+	local u = f - i
+	if i >= n then
+		i, u = n - 1, 1
+	end
+	local t0 = times[i + 1]
+	local t1 = if i + 1 < n then times[i + 2] else profile.lapTime
+	return laps * profile.lapTime + t0 + (t1 - t0) * u
+end
+
+-- Studs since the line after t seconds of driving the profile from the line at speed. Keeps
+-- counting past a lap (laps * length + progress); the inverse of timeAt.
+function SpeedProfile.distanceAt(profile: Profile, t: number): number
+	local times = profile.times
+	local n = #times
+	local lapTime = profile.lapTime
+	local laps = math.floor(t / lapTime)
+	local r = t - laps * lapTime
+	local lo, hi = 1, n
+	while lo < hi do
+		local mid = (lo + hi + 1) // 2
+		if times[mid] <= r then
+			lo = mid
+		else
+			hi = mid - 1
+		end
+	end
+	local t0 = times[lo]
+	local t1 = if lo < n then times[lo + 1] else lapTime
+	local u = if t1 > t0 then math.clamp((r - t0) / (t1 - t0), 0, 1) else 0
+	return laps * profile.length + (lo - 1 + u) * (profile.length / n)
+end
+
+return SpeedProfile

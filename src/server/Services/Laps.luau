@@ -1,5 +1,6 @@
 --!strict
--- Lap timing for owners on their own track, on foot or in a vehicle. Progress is tracked as
+-- Lap timing for owners on their own track, on foot or in a vehicle (Mode "Plot" only; GP circuit
+-- laps are timed by RaceService). Progress is tracked as
 -- in-order advancement along the track spline (10 Hz), so cutting the infield voids the lap.
 -- Also owns character setup: run speed from shoes/passes and the "Character" collision group.
 local Players = game:GetService("Players")
@@ -68,7 +69,13 @@ local function subject(player: Player): (BasePart?, string, number)
 	local seat = hum.SeatPart
 	if seat then
 		local vehicle = seat:FindFirstAncestorWhichIsA("Model")
-		if vehicle and vehicle:GetAttribute("IsVehicle") and vehicle:GetAttribute("OwnerUserId") == player.UserId then
+		-- only plot driving is timed here; Practice/Race cars belong to RaceService
+		if
+			vehicle
+			and vehicle:GetAttribute("IsVehicle")
+			and vehicle:GetAttribute("OwnerUserId") == player.UserId
+			and vehicle:GetAttribute("Mode") == "Plot"
+		then
 			local id = vehicle:GetAttribute("VehicleId") :: string
 			local v = Vehicles.ById[id]
 			local chassis = vehicle.PrimaryPart

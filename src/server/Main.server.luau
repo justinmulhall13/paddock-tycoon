@@ -1,0 +1,90 @@
+--!strict
+-- Server entry. Boots every service in dependency order (docs/specs/grand-prix.md §11).
+-- Each step runs protected: a service that fails to load or init warns loudly with a traceback
+-- and the rest of the server still starts. PlayerData starts last so every Loaded listener is
+-- connected before the first profile loads.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Server = script.Parent
+local Services = Server:WaitForChild("Services")
+local Build = Server:WaitForChild("Build")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+
+local bootStart = os.clock()
+local failed: { string } = {}
+
+-- require(folder[name])[method](...) inside xpcall. Returns the method's first result (or nil).
+local function call(folder: Instance, name: string, method: string, ...: any): any
+	local args = table.pack(...)
+	local result: any = nil
+	local ok, err = xpcall(function()
+		local module = folder:FindFirstChild(name)
+		if not module or not module:IsA("ModuleScript") then
+			error(("module %s.%s not found"):format(folder.Name, name), 0)
+		end
+		local api = require(module :: ModuleScript) :: any
+		local fn = api[method]
+		if type(fn) ~= "function" then
+			error(("%s has no function %s"):format(name, method), 0)
+		end
+		result = fn(table.unpack(args, 1, args.n))
+	end, debug.traceback)
+	if not ok then
+		local label = name .. "." .. method
+		table.insert(failed, label)
+		warn(("[Main] %s FAILED, continuing without it:\n%s"):format(label, tostring(err)))
+	end
+	return result
+end
+
+local function content(): Folder
+	local existing = workspace:FindFirstChild("Content")
+	if existing and existing:IsA("Folder") then
+		return existing
+	end
+	if existing then
+		warn(("[Main] workspace.Content is a %s, expected a Folder; using it anyway"):format(existing.ClassName))
+		return existing :: any
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "Content"
+	folder.Parent = workspace
+	return folder
+end
+
+-- 1. Remotes and collision groups
+call(Shared:WaitForChild("Net"), "Net", "init")
+call(Services, "Physics", "init")
+
+-- 2. The world: hub, promenades and the Grand Prix circuit (WorldHub.build also builds the circuit)
+call(Build, "WorldHub", "build")
+call(Build, "WorldHub", "lighting")
+call(Services, "DayNight", "init") -- after lighting(): snapshots the daytime values
+call(Build, "WorldHub", "sea")
+
+-- 3. Plots, then the services that hang off them
+call(Services, "Plots", "init", content())
+call(Services, "PlotBuild", "init")
+call(Services, "Purchases", "init")
+call(Services, "Laps", "init")
+call(Services, "RewardService", "init")
+
+-- 4. Driving, racing and the platform
+-- vehicle bodies: procedural templates in ReplicatedStorage.Assets.Vehicles (BodyKit)
+call(Shared:WaitForChild("Vehicle"), "BodyKit", "publish", ReplicatedStorage)
+call(Services, "VehicleService", "init")
+call(Services, "AIDrivers", "init")
+call(Services, "Leaderboards", "init")
+call(Services, "RaceService", "init")
+call(Services, "Monetization", "init")
+call(Services, "Trails", "init") -- Neon Trails pass visuals
+call(Services, "DevHook", "init") -- Studio only: ServerStorage.DevHook test commands
+
+-- 5. Player data last: every Loaded listener above is connected before the first profile loads
+call(Services, "PlayerData", "init")
+
+if #failed > 0 then
+	warn(("[Main] server started with %d failure(s): %s"):format(#failed, table.concat(failed, ", ")))
+else
+	print(("[Main] server ready in %.2fs"):format(os.clock() - bootStart))
+end

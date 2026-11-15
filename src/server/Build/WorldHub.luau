@@ -1,29 +1,34 @@
 --!strict
--- The shared world: an island with Paddock Boulevard between the two rows of plots, the central
--- plaza (spawn, trophy monument, leaderboards, Robux showroom, daily-reward kiosk), quay walls
--- around the island and the sea. Deterministic; rebuilt at server start.
+-- The shared world: the island with the two promenades in front of the plot rows, the central
+-- Grand Prix circuit between them (Build/Circuit), the infield plaza (spawn, trophy monument,
+-- leaderboards, Robux showroom, daily-reward kiosk) reached over the two footbridges, quay walls
+-- round the island and the sea. Deterministic; rebuilt at server start.
 --
--- World frame: boulevard along X (z -90..90 between the plot fences), plaza at x -130..130,
--- north plots face -Z (yaw 0), south plots +Z (yaw 180). Plot ground top y = 0.
+-- World frame: promenades along X at |z| 380..430 in front of the plot fences, circuit zone
+-- |x| <= 960, |z| <= 375, plaza at x -130..130, z -90..90 in the infield. North plots face -Z
+-- (yaw 0), south plots +Z (yaw 180). Plot ground top y = 0.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Geometry = require(Shared.Util.Geometry)
 local World = require(Shared.Config.World)
+local Circuit = require(Shared.Config.Circuit)
+local Teams = require(Shared.Config.Teams)
 local Palette = require(script.Parent.Palette)
 local Decor = require(script.Parent.Decor)
-local Teams = require(Shared.Config.Teams)
+local CircuitBuild = require(script.Parent.Circuit)
 
 local WorldHub = {}
 
-local HALF_X = World.PLOT_SIZE_X / 2
-local ROW_EDGE = World.BOULEVARD_HALF_WIDTH + World.PLOT_GAP / 2 -- 90: plot fences
-local ISLAND_X = World.Plots[3].x + HALF_X + 40 -- 1040
-local ISLAND_Z = ROW_EDGE + World.PLOT_SIZE_Z + 2 -- 592: quay just past the plots' back fences
-local PLAZA_X = World.PLAZA_HALF_LENGTH -- 130
-local WALK_Y = 0.3 -- promenade / plaza top
-local MEDIAN = 6 -- planted median half-width
-local CROSS = 20 -- half-width of the paved median crossing at each owner door
+local ROW_EDGE = World.ROW_EDGE -- 430: plot fences
+local PROM_IN = World.PROMENADE_INNER -- 380: circuit side of the promenades
+local ISLAND_X = World.ISLAND_X -- 1040
+local ISLAND_Z = World.ISLAND_Z -- 932
+local PLAZA_X = Circuit.Plaza.x1 -- 130
+local PLAZA_Z = Circuit.Plaza.z1 -- 90
+local WALK_Y = 0.3 -- promenade paving top (level with the circuit turf)
+local PY = 0.5 -- infield plaza paving top
+local PATH_Y = 0.4 -- infield footpaths
 WorldHub.WATER_Y = -3
 WorldHub.ISLAND_X = ISLAND_X
 WorldHub.ISLAND_Z = ISLAND_Z
@@ -58,15 +63,23 @@ local function nightLight(class: string, parent: Instance, props: { [string]: an
 	return l
 end
 
--- Owner-door x positions along the boulevard (world). South plots are yawed 180, mirroring x.
-local DOORS = {}
+-- Owner-door x positions on each promenade (north doors on the north promenade only). South
+-- plots are yawed 180, mirroring the plot-local door x.
+local DOORS: { [number]: { number } } = { [1] = {}, [-1] = {} }
 for _, s in World.Plots do
-	table.insert(DOORS, s.x + (if s.yaw == 0 then World.DOOR_LOCAL_X else -World.DOOR_LOCAL_X))
+	local north = s.yaw == 0
+	table.insert(DOORS[if north then 1 else -1], s.x + (if north then World.DOOR_LOCAL_X else -World.DOOR_LOCAL_X))
 end
 
-local function nearDoor(x: number, pad: number): boolean
-	for _, dx in DOORS do
-		if math.abs(x - dx) < pad then
+-- Footbridge x per promenade side (the low wall opens for the stairs there).
+local BRIDGE_X: { [number]: { number } } = { [1] = {}, [-1] = {} }
+for _, b in Circuit.Bridges do
+	table.insert(BRIDGE_X[if b.footOut > 0 then 1 else -1], b.x)
+end
+
+local function near(list: { number }, x: number, pad: number): boolean
+	for _, v in list do
+		if math.abs(x - v) < pad then
 			return true
 		end
 	end
@@ -75,10 +88,10 @@ end
 
 -- ─────────────────────────────── ground and quay ───────────────────────────────
 local function ground(m: Model)
-	-- lawn under the gaps between plots (top -0.2, below the plot slabs and the promenade)
+	-- lawn under everything (top -0.2, below the plot slabs, promenades and the circuit turf);
+	-- runs 1 stud into the quay walls; split at x = 10 so the seam never lines up with the quay
+	-- seam at x = 0
 	for _, sx in { -1, 1 } do
-		-- runs 1 stud into the quay walls so its edges never share a plane with the promenade or quay ends
-		-- split at x = 10 so the seam never lines up with the quay seam at x = 0
 		local a, b = if sx < 0 then -ISLAND_X - 1 else 10, if sx < 0 then 10 else ISLAND_X + 1
 		P(m, Vector3.new(b - a, 4, 2 * ISLAND_Z + 2), CFrame.new((a + b) / 2, -2.2, 0), {
 			Color = Palette.GrassDark,
@@ -100,7 +113,7 @@ local function ground(m: Model)
 	end
 	for _, sx in { -1, 1 } do
 		quay(sx * (ISLAND_X + 1), 0, 2, 2 * ISLAND_Z)
-		-- bollards on the east/west quays (the plot harbours carry their own)
+		-- bollards on the east/west quays beside the plots (the plot harbours carry their own)
 		for z = -ISLAND_Z + 30, ISLAND_Z - 30, 40 do
 			if math.abs(z) > ROW_EDGE + 4 then
 				vcyl(m, 1.2, 1.3, Vector3.new(sx * (ISLAND_X + 1.2), 0.6, z), { Color = Palette.Black, Material = Enum.Material.Metal, Name = "Bollard" })
@@ -256,168 +269,182 @@ local function roundPlanter(m: Model, pos: Vector3, rng: Random)
 	palm(m, pos + Vector3.new(0, 1.5, 0), rng)
 end
 
--- ─────────────────────────────── boulevard ───────────────────────────────
-local function boulevard(m: Model, rng: Random)
+-- ─────────────────────────────── promenades ───────────────────────────────
+local function promenades(m: Model, rng: Random)
+	local depth = ROW_EDGE - PROM_IN
+	local midZ = (ROW_EDGE + PROM_IN) / 2
 	local paver = { Color = PAVER, Material = Enum.Material.Pavement, Name = "Promenade" }
-	for _, sx in { -1, 1 } do
-		local cx, lx = sx * (PLAZA_X + ISLAND_X) / 2, ISLAND_X - PLAZA_X
-		for _, sz in { -1, 1 } do
-			P(m, Vector3.new(lx, 1, ROW_EDGE - MEDIAN), CFrame.new(cx, WALK_Y - 0.5, sz * (MEDIAN + ROW_EDGE) / 2), paver)
-		end
-	end
-	-- median: planters with palms, paved crossings opposite each owner door
-	local curb = { Color = STONE_DARK, Material = Enum.Material.Concrete, Name = "PlanterCurb" }
-	local soil = { Color = Palette.Grass, Material = Enum.Material.Grass, Name = "PlanterGrass" }
-	local crossing = { Color = PLAZA_STONE, Material = Enum.Material.Pavement, Name = "Crossing" }
-	for _, sx in { -1, 1 } do
-		local doors = {}
-		for _, dx in DOORS do
-			if dx * sx > PLAZA_X then
-				table.insert(doors, math.abs(dx))
-			end
-		end
-		table.sort(doors)
-		local x = PLAZA_X
-		local function planter(a: number, b: number)
-			local len, cx = b - a, sx * (a + b) / 2
-			P(m, Vector3.new(len, 1.1, 2 * MEDIAN), CFrame.new(cx, 0.25, 0), curb) -- top 0.8
-			P(m, Vector3.new(len - 1.2, 1.1, 2 * MEDIAN - 1.2), CFrame.new(cx, 0.35, 0), soil) -- top 0.9
-			local count = math.max(1, math.floor(len / 30))
-			for k = 0, count - 1 do
-				palm(m, Vector3.new(sx * (a + (k + 0.5) * len / count), 0.9, rng:NextNumber(-1.5, 1.5)), rng)
-			end
-		end
-		for _, d in doors do
-			planter(x, d - CROSS)
-			P(m, Vector3.new(2 * CROSS, 1, 2 * MEDIAN), CFrame.new(sx * d, WALK_Y - 0.5, 0), crossing)
-			x = d + CROSS
-		end
-		planter(x, ISLAND_X)
-	end
-	-- lamps (with team banners) along the fence edge, granite bands across the paving under
-	-- them, hedges between them; benches backing onto the planters
 	local band = { Color = STONE_DARK, Material = Enum.Material.Slate, Name = "PaverBand" }
+	local apron = { Color = PLAZA_STONE, Material = Enum.Material.Pavement, Name = "DoorApron" }
 	local hedge = { Color = Color3.fromRGB(52, 98, 44), Material = Enum.Material.Grass, Name = "Hedge" }
-	local k = 0
-	for x = -ISLAND_X + 30, ISLAND_X - 30, 60 do
-		if math.abs(x) > PLAZA_X + 20 then
-			for _, sz in { -1, 1 } do
-				P(m, Vector3.new(2, 0.2, ROW_EDGE - MEDIAN - 0.4), CFrame.new(x, WALK_Y, sz * (MEDIAN + ROW_EDGE) / 2), band)
+	local wallProps = { Color = Color3.fromRGB(214, 212, 206), Material = Enum.Material.Concrete, Name = "PromenadeWall" }
+	local coping = { Color = STONE_DARK, Material = Enum.Material.Slate, Name = "PromenadeCoping" }
+	local trucks = { { -330, 1 }, { 690, 1 }, { -690, -1 }, { 560, -1 } }
+	local function nearTruck(x: number, sz: number, pad: number): boolean
+		for _, t in trucks do
+			if t[2] == sz and math.abs(x - t[1]) < pad then
+				return true
 			end
 		end
-		if math.abs(x) > PLAZA_X + 20 and not nearDoor(x, CROSS + 4) then
-			for _, sz in { -1, 1 } do
-				k += 1
-				lamp(m, Vector3.new(x, WALK_Y, sz * (ROW_EDGE - 5)), Vector3.new(0, 0, -sz), Teams.List[k % #Teams.List + 1])
-			end
-		end
-		-- hedge from this lamp to the next, clear of doors, the gantries and the island edge
-		local h0, h1 = x + 6, x + 54
-		local mid = (h0 + h1) / 2
-		if math.min(math.abs(h0), math.abs(h1)) > PLAZA_X + 20 and math.max(math.abs(h0), math.abs(h1)) < ISLAND_X - 4 and not nearDoor(mid, 24 + 24) then
-			for _, sz in { -1, 1 } do
-				P(m, Vector3.new(h1 - h0, 2.2, 2.6), CFrame.new(mid, WALK_Y + 1.1, sz * (ROW_EDGE - 1.8)), hedge)
-			end
-		end
-		local bx = x + 30
-		if math.abs(bx) > PLAZA_X + 20 and math.abs(bx) < ISLAND_X - 10 and not nearDoor(bx, CROSS + 6) then
-			for _, sz in { -1, 1 } do
-				local p = Vector3.new(bx, WALK_Y, sz * (MEDIAN + 3.2))
-				bench(m, CFrame.lookAt(p, p + Vector3.new(0, 0, sz)))
-			end
-		end
+		return false
 	end
-	-- food trucks with a couple of cafe tables each, hatches facing the open promenade
-	for i, t in { { 330, -1 }, { -330, 1 }, { 690, 1 }, { -690, -1 } } do
+	local k = 0
+	for _, sz in { 1, -1 } do
+		local doors, bridges = DOORS[sz], BRIDGE_X[sz]
+		-- paving: the whole band between the circuit and the plot fences, in two parts (one
+		-- would pass the 2048-stud part limit), split at x = 40 clear of the lawn/turf/quay seams
+		for _, r in { { -ISLAND_X, 40 }, { 40, ISLAND_X } } do
+			P(m, Vector3.new(r[2] - r[1], 1, depth), CFrame.new((r[1] + r[2]) / 2, WALK_Y - 0.5, sz * midZ), paver)
+		end
+		-- a paved apron in front of every owner door, 0.1 proud of the paving and inset 0.2 from
+		-- its edges
+		for _, dx in doors do
+			P(m, Vector3.new(36, 0.2, depth - 0.4), CFrame.new(dx, WALK_Y, sz * midZ), apron)
+		end
+		-- low wall along the circuit edge; it opens only for the footbridge stairs
+		local cuts = { -ISLAND_X }
+		for _, bx in bridges do
+			table.insert(cuts, bx - Circuit.BRIDGE_WIDTH / 2 - 1)
+			table.insert(cuts, bx + Circuit.BRIDGE_WIDTH / 2 + 1)
+		end
+		table.insert(cuts, ISLAND_X)
+		table.sort(cuts)
+		for i = 1, #cuts - 1, 2 do
+			local a, b = cuts[i], cuts[i + 1]
+			local wz = sz * (PROM_IN + 0.5)
+			P(m, Vector3.new(b - a, 1.2, 1), CFrame.new((a + b) / 2, WALK_Y + 0.6, wz), wallProps)
+			P(m, Vector3.new(b - a, 0.25, 1.4), CFrame.new((a + b) / 2, WALK_Y + 1.325, wz), coping)
+		end
+		-- lamps with team banners along the fence side, granite bands across the paving under
+		-- them, hedges between them (gaps at the doors), benches facing the circuit
+		for x = -ISLAND_X + 30, ISLAND_X - 30, 60 do
+			local doorHere = near(doors, x, 24)
+			if not doorHere then
+				P(m, Vector3.new(2, 0.2, depth - 0.4), CFrame.new(x, WALK_Y, sz * midZ), band)
+				k += 1
+				lamp(m, Vector3.new(x, WALK_Y + 0.1, sz * (ROW_EDGE - 5)), Vector3.new(0, 0, -sz), Teams.List[k % #Teams.List + 1])
+			end
+			local h0, h1 = x + 6, x + 54
+			if h1 < ISLAND_X - 4 and not near(doors, (h0 + h1) / 2, 48) then
+				P(m, Vector3.new(h1 - h0, 2.2, 2.6), CFrame.new((h0 + h1) / 2, WALK_Y + 1.1, sz * (ROW_EDGE - 1.8)), hedge)
+			end
+			local bx = x + 30
+			if bx < ISLAND_X - 10 and not near(doors, bx, 26) and not near(bridges, bx, 12) and not nearTruck(bx, sz, 22) then
+				local p = Vector3.new(bx, WALK_Y, sz * (PROM_IN + 6.5))
+				bench(m, CFrame.lookAt(p, p + Vector3.new(0, 0, -sz)))
+			end
+		end
+		-- palms in round planters down the middle of the promenade
+		for x = -ISLAND_X + 80, ISLAND_X - 80, 140 do
+			if not near(doors, x, 30) and not near(bridges, x, 16) and not nearTruck(x, sz, 26) then
+				roundPlanter(m, Vector3.new(x, WALK_Y, sz * (midZ - 3)), rng)
+			end
+		end
+		task.wait()
+	end
+	-- food trucks with a couple of cafe tables each, hatches facing the circuit
+	for i, t in trucks do
 		local x, sz = t[1], t[2]
 		local sp = Decor.sponsor(i * 3)
-		local p = Vector3.new(x, WALK_Y, sz * (MEDIAN + 22))
-		foodTruck(m, CFrame.lookAt(p, p + Vector3.new(0, 0, sz)), sp)
+		local p = Vector3.new(x, WALK_Y, sz * (ROW_EDGE - 16))
+		foodTruck(m, CFrame.lookAt(p, p + Vector3.new(0, 0, -sz)), sp)
 		for _, dx in { -7, 7 } do
-			cafeTable(m, Vector3.new(x + dx, WALK_Y, sz * (MEDIAN + 36)), sp[2])
+			cafeTable(m, Vector3.new(x + dx, WALK_Y, sz * (ROW_EDGE - 30)), sp[2])
 		end
 	end
-	-- railings and benches where the boulevard meets the sea
+	-- sea railings where the promenades and the circuit band meet the east and west quays
 	local rail = { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "QuayRail" }
+	local glass = { Color = Color3.fromRGB(150, 196, 220), Material = Enum.Material.Glass, Transparency = 0.5, CanCollide = false, Name = "QuayGlass" }
 	for _, sx in { -1, 1 } do
 		local x = sx * (ISLAND_X + 1)
-		P(m, Vector3.new(0.4, 0.3, 2 * ROW_EDGE), CFrame.new(x, 3.4, 0), rail)
-		P(m, Vector3.new(0.12, 0.12, 2 * ROW_EDGE), CFrame.new(x, 1.8, 0), rail)
-		for z = -ROW_EDGE + 3, ROW_EDGE - 3, 6 do
-			P(m, Vector3.new(0.2, 3.3, 0.2), CFrame.new(x, 1.65, z), rail)
+		local len = 2 * ROW_EDGE
+		P(m, Vector3.new(0.4, 0.3, len), CFrame.new(x, 3.45, 0), rail)
+		P(m, Vector3.new(0.3, 0.25, len), CFrame.new(x, 0.125, 0), rail)
+		P(m, Vector3.new(0.12, 3.05, len - 0.4), CFrame.new(x, 1.775, 0), glass)
+		local posts = math.floor(len / 40)
+		for j = 0, posts do
+			-- posts sunk into the quay cap and capped 0.15 above the top rail
+			P(m, Vector3.new(0.5, 4.05, 0.5), CFrame.new(x, 1.725, -ROW_EDGE + j * len / posts), rail)
 		end
-		for _, z in { -30, 30 } do
+		for _, z in { -(PROM_IN + 25), PROM_IN + 25 } do
 			local p = Vector3.new(sx * (ISLAND_X - 5), WALK_Y, z)
-			bench(m, CFrame.lookAt(p, p + Vector3.new(-sx, 0, 0)))
-		end
-	end
-end
-
--- Full-width gantry over the boulevard at each plaza entrance.
-local function gantries(m: Model)
-	for _, sx in { -1, 1 } do
-		local x = sx * (PLAZA_X + 12)
-		for _, sz in { -1, 1 } do
-			local z = sz * (ROW_EDGE - 10)
-			P(m, Vector3.new(3, 23, 3), CFrame.new(x, WALK_Y + 12.5, z), { Color = INK, Material = SMOOTH, Name = "GantryPillar" })
-			P(m, Vector3.new(4, 1, 4), CFrame.new(x, WALK_Y + 0.5, z), { Color = STONE_DARK, Material = Enum.Material.Concrete, Name = "GantryFoot" })
-			P(m, Vector3.new(3.4, 0.6, 3.4), CFrame.new(x, WALK_Y + 24.3, z), { Color = GOLD, Material = Enum.Material.Metal, Name = "GantryCap" })
-		end
-		local span = 2 * (ROW_EDGE - 10) - 3
-		P(m, Vector3.new(2.6, 4.4, span), CFrame.new(x, WALK_Y + 19, 0), { Color = INK, Material = SMOOTH, Name = "GantryBeam" })
-		-- sign plates on both faces (short GUIs stay sharp; one 157-stud GUI does not render)
-		for _, side in { -1, 1 } do
-			for _, z in { -46, 0, 46 } do
-				local plate = P(m, Vector3.new(0.3, 3.4, 30), CFrame.new(x + side * 1.45, WALK_Y + 19, z), { Color = INK, Material = SMOOTH, Name = "GantrySign" })
-				Decor.label(plate, if side > 0 then Enum.NormalId.Right else Enum.NormalId.Left, "PADDOCK BOULEVARD", GOLD, { pps = 14, glow = true, bg = INK })
-			end
-		end
-		-- a row of lamps under the beam
-		for k = -4, 4 do
-			local lampPart = vcyl(m, 0.3, 1.4, Vector3.new(x, WALK_Y + 16.65, k * 14), { Color = Color3.fromRGB(255, 236, 200), Material = Enum.Material.Neon, Name = "GantryLamp" })
-			CollectionService:AddTag(lampPart, "NightNeon")
+			bench(m, CFrame.lookAt(p, p + Vector3.new(sx, 0, 0)))
 		end
 	end
 end
 
 -- ─────────────────────────────── plaza ───────────────────────────────
-local function plazaFloor(m: Model)
-	P(m, Vector3.new(2 * PLAZA_X, 1, 2 * ROW_EDGE), CFrame.new(0, WALK_Y - 0.5, 0), {
+local function plazaFloor(m: Model, rng: Random)
+	P(m, Vector3.new(2 * PLAZA_X, 1, 2 * PLAZA_Z), CFrame.new(0, PY - 0.5, 0), {
 		Color = PLAZA_STONE,
 		Material = Enum.Material.Pavement,
 		Name = "PlazaFloor",
 	})
 	-- inlaid dark border, 0.1 proud of the floor
 	local band = { Color = STONE_DARK, Material = Enum.Material.Slate, Name = "PlazaBand" }
-	local bx, bz = PLAZA_X - 5, ROW_EDGE - 10
+	local bx, bz = PLAZA_X - 5, PLAZA_Z - 10
 	for _, sz in { -1, 1 } do
-		P(m, Vector3.new(2 * bx + 1.2, 0.2, 1.2), CFrame.new(0, WALK_Y, sz * bz), band)
+		P(m, Vector3.new(2 * bx + 1.2, 0.2, 1.2), CFrame.new(0, PY, sz * bz), band)
 	end
 	for _, sx in { -1, 1 } do
-		P(m, Vector3.new(1.2, 0.2, 2 * bz - 1.2), CFrame.new(sx * bx, WALK_Y, 0), band)
+		P(m, Vector3.new(1.2, 0.2, 2 * bz - 1.2), CFrame.new(sx * bx, PY, 0), band)
 	end
-	local rng = Random.new(11)
 	for _, sx in { -1, 1 } do
 		for _, sz in { -1, 1 } do
-			roundPlanter(m, Vector3.new(sx * 40, WALK_Y, sz * 62), rng)
+			roundPlanter(m, Vector3.new(sx * 40, PY, sz * 62), rng)
 		end
 	end
 	-- team flags framing the monument on the far side from the spawn
 	for i, a in { -165, -145, -125, -55, -35, -15 } do
 		local r = math.rad(a)
-		flagpole(m, Vector3.new(math.cos(r) * 36, WALK_Y, math.sin(r) * 36), Teams.List[i])
+		flagpole(m, Vector3.new(math.cos(r) * 36, PY, math.sin(r) * 36), Teams.List[i])
 	end
 	-- corner lamps
 	for _, sx in { -1, 1 } do
 		for _, sz in { -1, 1 } do
-			lamp(m, Vector3.new(sx * (PLAZA_X - 14), WALK_Y, sz * (ROW_EDGE - 4)), Vector3.new(-sx, 0, -sz).Unit)
+			lamp(m, Vector3.new(sx * (PLAZA_X - 14), PY, sz * (PLAZA_Z - 4)), Vector3.new(-sx, 0, -sz).Unit)
 		end
+	end
+end
+
+-- Footpaths across the infield turf: north bridge -> plaza, south bridge -> plaza, plaza ->
+-- paddock. Rectangles meeting edge to edge, 0.1 below the plaza paving.
+local function paths(m: Model, rng: Random)
+	local props = { Color = PAVER, Material = Enum.Material.Pavement, Name = "InfieldPath" }
+	local w = Circuit.BRIDGE_WIDTH
+	local function rect(x0: number, x1: number, z0: number, z1: number)
+		P(m, Vector3.new(x1 - x0, 1, z1 - z0), CFrame.new((x0 + x1) / 2, PATH_Y - 0.5, (z0 + z1) / 2), props)
+	end
+	for _, b in Circuit.Bridges do
+		if b.footIn > 0 then
+			rect(b.x - w / 2, b.x + w / 2, PLAZA_Z, b.footIn)
+		else
+			-- south: down from the bridge, then west into the plaza's east side
+			local zTurn = -80
+			rect(b.x - w / 2, b.x + w / 2, b.footIn, zTurn)
+			rect(PLAZA_X, b.x + w / 2, zTurn, zTurn + w)
+		end
+	end
+	-- plaza -> paddock behind the pit building
+	local paddockZ = Circuit.Pit.garageFront + Circuit.Pit.garageDepth + 30
+	rect(-w / 2, w / 2, paddockZ, -PLAZA_Z)
+	-- palms along the paths
+	for _, z in { 130, 175 } do
+		for _, sx in { -1, 1 } do
+			palm(m, Vector3.new(sx * 14, 0.3, z), rng)
+		end
+	end
+	for _, z in { -130, -170 } do
+		palm(m, Vector3.new(345, 0.3, z), rng)
+	end
+	for _, x in { 190, 260 } do
+		palm(m, Vector3.new(x, 0.3, -96), rng)
 	end
 end
 
 local function monument(m: Model)
 	local marble = { Color = WHITE, Material = Enum.Material.Marble, Name = "Dais" }
-	local y = WALK_Y
+	local y = PY
 	for _, d in { 48, 38, 28 } do
 		vcyl(m, 0.8, d, Vector3.new(0, y + 0.4, 0), marble)
 		y += 0.8
@@ -427,7 +454,7 @@ local function monument(m: Model)
 	for k = 0, 3 do
 		local a = k * math.pi / 2
 		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
-		local p = dir * 16.5 + Vector3.new(0, WALK_Y + 1.6, 0)
+		local p = dir * 16.5 + Vector3.new(0, PY + 1.6, 0)
 		local fixture = vcyl(m, 0.5, 1.2, p + Vector3.new(0, 0.25, 0), { Color = Palette.Black, Material = Enum.Material.Metal, Name = "Uplight" })
 		local att = Instance.new("Attachment")
 		att.Name = "Aim"
@@ -463,12 +490,13 @@ end
 
 local function leaderboard(m: Model, cf: CFrame, title: string, stat: string)
 	for _, x in { -10, 10 } do
-		P(m, Vector3.new(1.4, 6, 1.4), cf * CFrame.new(x, WALK_Y + 3, 0), { Color = STEEL, Material = Enum.Material.Metal, Name = "BoardLeg" })
+		P(m, Vector3.new(1.4, 6, 1.4), cf * CFrame.new(x, PY + 3, 0), { Color = STEEL, Material = Enum.Material.Metal, Name = "BoardLeg" })
 	end
-	local frame = P(m, Vector3.new(24, 18, 1.4), cf * CFrame.new(0, WALK_Y + 15, 0), { Color = INK, Material = SMOOTH, Name = "BoardFrame" })
+	local frame = P(m, Vector3.new(24, 18, 1.4), cf * CFrame.new(0, PY + 15, 0), { Color = INK, Material = SMOOTH, Name = "BoardFrame" })
 	Decor.label(frame, Enum.NormalId.Back, title, GOLD, { pps = 12 })
-	P(m, Vector3.new(24.4, 0.6, 2), cf * CFrame.new(0, WALK_Y + 24.1, 0), { Color = GOLD, Material = Enum.Material.Metal, Name = "BoardCap" })
-	local screen = P(m, Vector3.new(22.6, 16.6, 0.2), cf * CFrame.new(0, WALK_Y + 15, -0.8), { Color = Color3.fromRGB(12, 14, 18), Material = SMOOTH, Name = "BoardScreen" })
+	P(m, Vector3.new(24.4, 0.6, 2), cf * CFrame.new(0, PY + 24.3, 0), { Color = GOLD, Material = Enum.Material.Metal, Name = "BoardCap" })
+	local screen = P(m, Vector3.new(22.6, 16.6, 0.2), cf * CFrame.new(0, PY + 15, -0.8), { Color = Color3.fromRGB(12, 14, 18), Material = SMOOTH, Name = "BoardScreen" })
+	local withCar = stat == "GPLap"
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "Leaderboard"
 	gui.Face = Enum.NormalId.Front
@@ -513,8 +541,14 @@ local function leaderboard(m: Model, cf: CFrame, title: string, stat: string)
 			t.Parent = row
 		end
 		cell("Rank", tostring(r), 0.02, 0.1, Enum.TextXAlignment.Center, if r <= 3 then GOLD else Color3.fromRGB(180, 184, 192))
-		cell("Name", "-", 0.14, 0.56, Enum.TextXAlignment.Left, Color3.new(1, 1, 1))
-		cell("Value", "", 0.7, 0.27, Enum.TextXAlignment.Right, Color3.fromRGB(143, 211, 244))
+		if withCar then
+			cell("Name", "-", 0.14, 0.34, Enum.TextXAlignment.Left, Color3.new(1, 1, 1))
+			cell("Car", "", 0.49, 0.25, Enum.TextXAlignment.Left, Color3.fromRGB(200, 204, 212))
+			cell("Value", "", 0.75, 0.23, Enum.TextXAlignment.Right, Color3.fromRGB(143, 211, 244))
+		else
+			cell("Name", "-", 0.14, 0.56, Enum.TextXAlignment.Left, Color3.new(1, 1, 1))
+			cell("Value", "", 0.7, 0.27, Enum.TextXAlignment.Right, Color3.fromRGB(143, 211, 244))
+		end
 	end
 	gui.Parent = screen
 	screen:SetAttribute("Stat", stat)
@@ -526,14 +560,14 @@ local function showroom(m: Model)
 	local x0, x1, z0, z1 = -124, -62, -40, 40
 	local cx, w, d = (x0 + x1) / 2, x1 - x0, z1 - z0
 	local H = 14
-	P(m, Vector3.new(w, 1, d), CFrame.new(cx, WALK_Y + 0.5, 0), { Color = INK, Material = Enum.Material.Granite, Name = "ShowroomFloor" })
-	local fy = WALK_Y + 1
+	P(m, Vector3.new(w, 1, d), CFrame.new(cx, PY + 0.5, 0), { Color = INK, Material = Enum.Material.Granite, Name = "ShowroomFloor" })
+	local fy = PY + 1
 	local gx, gz = x0 + 0.6, z1 - 0.6 -- glass planes, inset from the floor edge
 	local postX1 = x1 - 0.6
 	local glass = { Color = Color3.fromRGB(150, 196, 220), Material = Enum.Material.Glass, Transparency = 0.55, Name = "ShowroomGlass" }
-	-- solid feature wall at the back so the cars read against a dark backdrop
-	-- wall and glass are sunk into the floor slab and stop short of the post tops, so no face
-	-- shares a plane with a post or the floor
+	-- solid feature wall at the back so the cars read against a dark backdrop; wall and glass
+	-- are sunk into the floor slab and stop short of the post tops, so no face shares a plane
+	-- with a post or the floor
 	local wall = P(m, Vector3.new(0.6, H + 0.3, 2 * gz), CFrame.new(gx, fy - 0.5 + (H + 0.3) / 2, 0), { Color = INK, Material = SMOOTH, Name = "ShowroomWall" })
 	Decor.label(wall, Enum.NormalId.Right, "R$ EXCLUSIVES", GOLD, { pps = 10 })
 	P(m, Vector3.new(0.8, 0.3, 2 * gz - 1.2), CFrame.new(gx, fy + 0.55, 0), { Color = CYAN, Material = Enum.Material.Neon, CastShadow = false, Name = "ShowroomGlow" })
@@ -550,16 +584,19 @@ local function showroom(m: Model)
 	local rx0, rx1, rz = x0, x1 + 8, d / 2 + 2
 	local rcx, rw = (rx0 + rx1) / 2, rx1 - rx0
 	P(m, Vector3.new(rw, 1.2, 2 * rz), CFrame.new(rcx, fy + H + 0.6, 0), { Color = WHITE, Material = SMOOTH, Name = "ShowroomRoof" })
+	-- the exterior edge lines follow the day/night cycle; the display lighting inside (wall strip,
+	-- turntable rings, ceiling spots) stays on around the clock, like a real showroom's
 	local glow = { Color = CYAN, Material = Enum.Material.Neon, CastShadow = false, Name = "ShowroomGlow" }
 	for _, sz in { -1, 1 } do
-		P(m, Vector3.new(rw, 0.3, 0.3), CFrame.new(rcx, fy + H - 0.15, sz * (rz - 0.15)), glow)
+		local edge = P(m, Vector3.new(rw, 0.3, 0.3), CFrame.new(rcx, fy + H - 0.15, sz * (rz - 0.15)), glow)
+		CollectionService:AddTag(edge, "NightNeon")
 	end
 	local fascia = P(m, Vector3.new(0.6, 3, 2 * rz), CFrame.new(rx1 + 0.3, fy + H + 0.6, 0), { Color = INK, Material = SMOOTH, Name = "ShowroomFascia" })
 	Decor.label(fascia, Enum.NormalId.Right, "ROBUX SHOWROOM", GOLD, { pps = 14, glow = true, bg = INK })
 	for _, sz in { -1, 1 } do
 		P(m, Vector3.new(0.9, H, 0.9), CFrame.new(rx1 - 0.9, fy + H / 2, sz * (rz - 0.9)), frame)
 		-- these posts stand beyond the floor slab, so give them a foot block down to the plaza
-		P(m, Vector3.new(1.3, 1, 1.3), CFrame.new(rx1 - 0.9, WALK_Y + 0.5, sz * (rz - 0.9)), { Color = INK, Material = Enum.Material.Granite, Name = "ShowroomFoot" })
+		P(m, Vector3.new(1.3, 1, 1.3), CFrame.new(rx1 - 0.9, PY + 0.5, sz * (rz - 0.9)), { Color = INK, Material = Enum.Material.Granite, Name = "ShowroomFoot" })
 	end
 	-- turntables; the Shop service parks the showcase vehicles on top (y = fy + 0.8)
 	for i, slot in { "AeroFormula", "Hypercar" } do
@@ -590,7 +627,7 @@ local function showroom(m: Model)
 end
 
 local function dailyKiosk(m: Model)
-	local cf = CFrame.lookAt(Vector3.new(0, WALK_Y, -62), Vector3.new(0, WALK_Y, 0))
+	local cf = CFrame.lookAt(Vector3.new(0, PY, -62), Vector3.new(0, PY, 0))
 	local white = { Color = WHITE, Material = SMOOTH, Name = "Kiosk" }
 	local counter = P(m, Vector3.new(14, 3.6, 4), cf * CFrame.new(0, 1.8, -1), { Color = INK, Material = SMOOTH, Name = "KioskCounter" })
 	CollectionService:AddTag(counter, "DailyKiosk")
@@ -609,22 +646,6 @@ local function dailyKiosk(m: Model)
 	P(m, Vector3.new(2.8, 2.8, 0.5), box, { Color = GOLD, Material = SMOOTH, Name = "GiftRibbon" })
 	P(m, Vector3.new(0.5, 3.0, 3.0), box, { Color = GOLD, Material = SMOOTH, Name = "GiftRibbon" })
 	Geometry.ball(m, 1.1, box * CFrame.new(0, 1.7, 0), { Color = GOLD, Material = SMOOTH, Name = "GiftBow" })
-end
-
-local function dropZones(m: Model)
-	-- invisible rectangles the Drops service samples from
-	local folder = Instance.new("Folder")
-	folder.Name = "DropZones"
-	local props = { Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false, Name = "DropZone" }
-	for _, sx in { -1, 1 } do
-		for _, sz in { -1, 1 } do
-			local x0, x1 = PLAZA_X + 24, ISLAND_X - 30
-			local z0, z1 = MEDIAN + 10, ROW_EDGE - 14
-			P(folder, Vector3.new(x1 - x0, 1, z1 - z0), CFrame.new(sx * (x0 + x1) / 2, WALK_Y + 0.5, sz * (z0 + z1) / 2), props)
-		end
-	end
-	P(folder, Vector3.new(50, 1, 40), CFrame.new(-10, WALK_Y + 0.5, 0), props)
-	folder.Parent = m
 end
 
 -- ─────────────────────────────── sea ───────────────────────────────
@@ -708,7 +729,9 @@ function WorldHub.lighting()
 	terrain.WaterWaveSpeed = 8
 end
 
--- Builds workspace.World (replacing any previous one).
+-- Builds workspace.World (replacing any previous one): island, promenades, infield plaza and
+-- the Grand Prix circuit. Yields while the circuit builds; World is parented first so the
+-- circuit streams in under it.
 function WorldHub.build(parent: Instance?): Model
 	local target = parent or workspace
 	local old = target:FindFirstChild("World")
@@ -719,21 +742,21 @@ function WorldHub.build(parent: Instance?): Model
 	m.Name = "World"
 	local rng = Random.new(7)
 	ground(m)
-	plazaFloor(m)
-	monument(m)
-	showroom(m)
-	dailyKiosk(m)
-	gantries(m)
-	dropZones(m)
-	boulevard(m, rng)
-	leaderboard(m, CFrame.lookAt(Vector3.new(100, 0, -36), Vector3.new(20, 0, -10)), "MOST LAPS", "Laps")
-	leaderboard(m, CFrame.lookAt(Vector3.new(108, 0, 0), Vector3.new(0, 0, 0)), "TOP EARNERS", "Earned")
-	leaderboard(m, CFrame.lookAt(Vector3.new(100, 0, 36), Vector3.new(20, 0, 10)), "MOST SEASONS", "Seasons")
+	local hub = Instance.new("Model")
+	hub.Name = "Hub"
+	plazaFloor(hub, rng)
+	monument(hub)
+	showroom(hub)
+	dailyKiosk(hub)
+	leaderboard(hub, CFrame.lookAt(Vector3.new(100, 0, -36), Vector3.new(20, 0, -10)), "MOST SEASONS", "Seasons")
+	leaderboard(hub, CFrame.lookAt(Vector3.new(108, 0, 0), Vector3.new(0, 0, 0)), "TOP EARNERS", "Money")
+	leaderboard(hub, CFrame.lookAt(Vector3.new(100, 0, 36), Vector3.new(20, 0, 10)), "FASTEST LAP", "GPLap")
+	paths(hub, rng)
 	-- spawn: invisible pad north of the monument, players face the trophy
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = "PlazaSpawn"
 	spawn.Size = Vector3.new(16, 1, 16)
-	spawn.CFrame = CFrame.lookAt(Vector3.new(0, WALK_Y + 0.5, 50), Vector3.new(0, WALK_Y + 0.5, 0))
+	spawn.CFrame = CFrame.lookAt(Vector3.new(0, PY + 0.5, 50), Vector3.new(0, PY + 0.5, 0))
 	spawn.Anchored = true
 	spawn.Transparency = 1
 	spawn.CanCollide = false
@@ -746,7 +769,14 @@ function WorldHub.build(parent: Instance?): Model
 		decal:Destroy()
 	end
 	spawn.Parent = m
+	hub.Parent = m
+	local prom = Instance.new("Model")
+	prom.Name = "Promenades"
+	promenades(prom, rng)
+	prom.Parent = m
 	m.Parent = target
+	task.wait()
+	CircuitBuild.build(m)
 	return m
 end
 

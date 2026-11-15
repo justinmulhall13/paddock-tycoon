@@ -28,8 +28,8 @@ local Shop = {}
 
 Shop.Passes = {
 	{ key = "FlyingCar", id = 0, name = "Aero-Formula", price = 999, icon = "Wing", desc = "A GP car that flies. Lift off anywhere on the map and land on any track. Earns like your best car." },
-	{ key = "CashX2", id = 0, name = "2x Cash", price = 299, icon = "X2", desc = "Double cash from every lap, drop and the Team Vault. Forever." },
-	{ key = "VIP", id = 0, name = "VIP Paddock Pass", price = 399, icon = "Crown", desc = "+20% cash, VIP lounge on the boulevard, gold name tag and gold livery." },
+	{ key = "CashX2", id = 0, name = "2x Cash", price = 299, icon = "X2", desc = "Double cash from every lap, race and the Team Vault. Forever." },
+	{ key = "VIP", id = 0, name = "VIP Paddock Pass", price = 399, icon = "Crown", desc = "+20% cash from every lap, race and the Team Vault. Forever." },
 	{ key = "Hypercar", id = 0, name = "Apex Hypercar", price = 499, icon = "Car", desc = "An exclusive closed-cockpit hypercar. Earns like your best car." },
 	{ key = "AutoCollect", id = 0, name = "Auto-Collect Vault", price = 199, icon = "Vault", desc = "Team Vault winnings go straight to your wallet, even while you race." },
 	{ key = "PitWall", id = 0, name = "Pit Wall Pass", price = 149, icon = "Flag", desc = "+50% cash from every Grand Prix you race." },

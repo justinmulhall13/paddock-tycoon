@@ -205,8 +205,7 @@ local function playClick()
 end
 Kit.playClick = playClick
 
-export type ButtonProps = TextProps & {
-	Color: Color3?,
+export type ButtonProps = TextProps & { -- TextProps.Color is the button fill here
 	TextColor: Color3?,
 	Radius: number?,
 	OnClick: (() -> ())?,

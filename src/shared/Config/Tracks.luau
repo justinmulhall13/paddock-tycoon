@@ -85,7 +85,7 @@ Tracks.Tiers = {
 	{
 		id = "GrandPrixCircuit",
 		tier = 4,
-		name = "Grand Prix Circuit",
+		name = "Championship Circuit",
 		width = 42,
 		surface = "Asphalt",
 		lapBase = 2100,
@@ -136,8 +136,12 @@ function Tracks.expand(track: TrackTier): { { number } }
 			local a1 = math.atan2(t1[2] - cz, t1[1] - cx)
 			local a2 = math.atan2(t2[2] - cz, t2[1] - cx)
 			local sweep = a2 - a1
-			while sweep > math.pi do sweep -= 2 * math.pi end
-			while sweep < -math.pi do sweep += 2 * math.pi end
+			while sweep > math.pi do
+				sweep -= 2 * math.pi
+			end
+			while sweep < -math.pi do
+				sweep += 2 * math.pi
+			end
 			local steps = math.max(2, math.ceil(math.abs(sweep) / ARC_STEP))
 			for k = 0, steps do
 				local a = a1 + sweep * k / steps

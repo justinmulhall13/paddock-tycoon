@@ -12,5 +12,6 @@ local Sounds = {
 	Fireworks = "rbxassetid://9114447104",
 	MusicRace = "rbxassetid://1836371100",
 	MusicLofi = "rbxassetid://100001805913571",
+	TyreSqueal = "rbxassetid://109487442763183", -- seamless drift/skid loop, volume follows tyre slip
 }
 return Sounds

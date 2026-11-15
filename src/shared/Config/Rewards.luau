@@ -17,7 +17,7 @@ Rewards.Trophies = {
 	{ id = "wings", name = "Wings & Slicks", desc = "Buy your first single-seater.", stat = "vehicleOrder", goal = 5, tier = "Silver" },
 	{ id = "gp1", name = "The Pinnacle", desc = "Buy the GP-1.", stat = "vehicleOrder", goal = 8, tier = "Gold" },
 	{ id = "club", name = "Club Racing", desc = "Build the Club Circuit.", stat = "trackTier", goal = 2, tier = "Bronze" },
-	{ id = "gp", name = "Grand Prix Host", desc = "Build the Grand Prix Circuit.", stat = "trackTier", goal = 4, tier = "Gold" },
+	{ id = "gp", name = "Championship Host", desc = "Build the Championship Circuit.", stat = "trackTier", goal = 4, tier = "Gold" },
 	{ id = "season2", name = "Second Season", desc = "Start a New Season.", stat = "rebirths", goal = 1, tier = "Silver" },
 	{ id = "season4", name = "Dynasty", desc = "Reach Season 4.", stat = "rebirths", goal = 3, tier = "Gold" },
 	{ id = "race1", name = "Lights Out", desc = "Start a Grand Prix.", stat = "races", goal = 1, tier = "Bronze" },

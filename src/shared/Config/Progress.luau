@@ -5,6 +5,7 @@ local Catalog = require("./Catalog")
 local Vehicles = require("./Vehicles")
 local Tracks = require("./Tracks")
 local Economy = require("./Economy")
+local LapTimes = require("./LapTimes")
 
 local Progress = {}
 
@@ -27,11 +28,21 @@ function Progress.derive(owned: { [string]: any }, trophyCount: number?): Derive
 		local it = Catalog.ById[id]
 		if it then
 			local e = it.effects
-			if e.walkSpeed and e.walkSpeed > walk then walk = e.walkSpeed end
-			if e.trackTier and e.trackTier > tier then tier = e.trackTier end
-			if e.aiDrivers and e.aiDrivers > ai then ai = e.aiDrivers end
-			if e.facilityStage and e.facilityStage > stage then stage = e.facilityStage end
-			if e.vehicle then table.insert(vehicles, e.vehicle) end
+			if e.walkSpeed and e.walkSpeed > walk then
+				walk = e.walkSpeed
+			end
+			if e.trackTier and e.trackTier > tier then
+				tier = e.trackTier
+			end
+			if e.aiDrivers and e.aiDrivers > ai then
+				ai = e.aiDrivers
+			end
+			if e.facilityStage and e.facilityStage > stage then
+				stage = e.facilityStage
+			end
+			if e.vehicle then
+				table.insert(vehicles, e.vehicle)
+			end
 		end
 	end
 	table.sort(vehicles, function(a, b)
@@ -107,7 +118,20 @@ function Progress.lapMult(vehicleId: string?, derived: Derived): number
 	return v.lapMult
 end
 
--- Estimated income per second for drop/product scaling: best of foot and best vehicle, plus AI.
+-- Clean lap time of a vehicle on the plot track at `tier`: the real physics SpeedProfile lap
+-- (Config/LapTimes, generated) with the old corner-factor estimate as a fallback for vehicles the
+-- table doesn't cover (the flying car).
+function Progress.lapTime(vehicleId: string, tier: number): number
+	local row = LapTimes.Plot[tier]
+	local t = row and row[vehicleId]
+	if t then
+		return t
+	end
+	local v = Vehicles.ById[vehicleId]
+	return Economy.lapTime(Tracks.byTier(tier).approxLength, v.vmax, v.cornerFactor)
+end
+
+-- Estimated income per second for race prize / product scaling: best of foot and best vehicle, plus AI.
 function Progress.incomeRate(derived: Derived, globalMult: number): number
 	local track = Tracks.byTier(derived.trackTier)
 	local length = track.approxLength
@@ -117,9 +141,11 @@ function Progress.incomeRate(derived: Derived, globalMult: number): number
 	local mult = 1
 	if derived.bestVehicle then
 		local v = Vehicles.ById[derived.bestVehicle]
-		local t = Economy.lapTime(length, v.vmax, v.cornerFactor)
+		local t = Progress.lapTime(v.id, derived.trackTier)
 		local r = Economy.lapCash(track.lapBase, v.lapMult, derived.bonusPct, globalMult, 1) / t
-		if r > best then best, lapT, mult = r, t, v.lapMult end
+		if r > best then
+			best, lapT, mult = r, t, v.lapMult
+		end
 	end
 	local ai = 0
 	if derived.aiDrivers > 0 then

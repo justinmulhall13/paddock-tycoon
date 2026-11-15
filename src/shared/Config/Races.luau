@@ -95,12 +95,12 @@ end
 
 -- Prize by finishing position, in seconds of the driver's own income, with a cash floor.
 -- Index = position; positions past the table use PRIZE_FINISHER. DNF = PRIZE_DNF.
-Races.PRIZE_SECONDS = { 720, 480, 360, 270, 220, 180 }
-Races.PRIZE_FLOOR = { 2500, 1700, 1200, 900, 700, 600 }
-Races.PRIZE_FINISHER = { seconds = 150, floor = 500 }
-Races.PRIZE_DNF = { seconds = 60, floor = 200 } -- started and covered at least one lap
-Races.FASTEST_LAP_BONUS = { seconds = 120, floor = 400 }
-Races.RECORD_BONUS = { seconds = 300, floor = 1000 } -- new all-time circuit lap record
+Races.PRIZE_SECONDS = { 2400, 1600, 1200, 900, 720, 600 } -- a win = 40 min of income
+Races.PRIZE_FLOOR = { 3000, 2000, 1500, 1100, 900, 750 }
+Races.PRIZE_FINISHER = { seconds = 450, floor = 600 }
+Races.PRIZE_DNF = { seconds = 120, floor = 250 } -- started and covered at least one lap
+Races.FASTEST_LAP_BONUS = { seconds = 360, floor = 500 }
+Races.RECORD_BONUS = { seconds = 900, floor = 1500 } -- new all-time circuit lap record
 
 -- Hot laps between races: timed and recorded, but they pay no cash (cash comes from racing).
 Races.PRACTICE_PAYS = false
@@ -115,5 +115,36 @@ Races.States = {
 	Finishing = "Finishing", -- winner has finished, grace period
 	Results = "Results",
 }
+
+-- Fictional AI rival drivers. RaceService draws names without repeats within a race.
+Races.AI_NAMES = {
+	"Teo Ashcombe",
+	"Rhea Lindqvist",
+	"Dario Venn",
+	"Ines Moreau",
+	"Kofi Asante-Reid",
+	"Bruno Castellan",
+	"Aled Penhallow",
+	"Noor Haddad",
+	"Oskar Brekke",
+	"Tomas Ferreiro",
+	"Leon Achterberg",
+	"Cass Delaney",
+	"Priya Raman",
+	"Felix Okoro",
+	"Zara Quinlan",
+	"Matteo Lunardi",
+	"Elsa Norberg",
+	"Diego Arancibia",
+	"Ren Okabe",
+	"Sacha Morel",
+} :: { string }
+
+-- An entrant out of their car during a race has this long to get back in before they retire.
+Races.REENTER_SECONDS = 10
+
+-- Extra runtime field RaceService sets on every Standing in RaceUpdate payloads:
+--   dnf: retired (left the server, or out of the car for REENTER_SECONDS). The HUD shows "DNF".
+export type StandingFlags = { dnf: boolean }
 
 return Races
