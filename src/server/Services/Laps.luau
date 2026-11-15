@@ -11,7 +11,6 @@ local Economy = require(Shared.Config.Economy)
 local LapTimes = require(Shared.Config.LapTimes)
 local Progress = require(Shared.Config.Progress)
 local Vehicles = require(Shared.Config.Vehicles)
-local Shop = require(Shared.Config.Shop)
 local TrackPath = require(Shared.Track.TrackPath)
 local Net = require(Shared.Net.Net)
 local PlayerData = require(script.Parent.PlayerData)
@@ -61,7 +60,9 @@ local function newState(): State
 end
 
 -- The thing being timed: the player's own vehicle if seated in it, else the character root.
-local function subject(player: Player): (BasePart?, string, number)
+-- On foot the top speed is the sprint speed once it is unlocked: the client sets the sprinting
+-- WalkSpeed locally (it never replicates), so sprinted laps must not read as cuts or exploits.
+local function subject(player: Player, derived: Progress.Derived): (BasePart?, string, number)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -71,7 +72,7 @@ local function subject(player: Player): (BasePart?, string, number)
 	local seat = hum.SeatPart
 	if seat then
 		local vehicle = seat:FindFirstAncestorWhichIsA("Model")
-		-- only plot driving is timed here; Practice/Race cars belong to RaceService
+		-- only plot driving is timed here; race cars belong to RaceService
 		if
 			vehicle
 			and vehicle:GetAttribute("IsVehicle")
@@ -87,7 +88,7 @@ local function subject(player: Player): (BasePart?, string, number)
 		end
 		return nil, "Foot", 0
 	end
-	return root, "Foot", hum.WalkSpeed
+	return root, "Foot", Progress.runSpeed(hum.WalkSpeed, derived.canSprint, true)
 end
 
 function Laps.walkSpeed(player: Player): number
@@ -95,11 +96,7 @@ function Laps.walkSpeed(player: Player): number
 	if not s then
 		return Progress.BASE_WALK
 	end
-	local speed = s.derived.walkSpeed
-	if s.passes.TurboShoes then
-		speed *= Shop.TURBO_SHOES_MULT
-	end
-	return speed
+	return Progress.walkSpeed(s.derived, s.passes.TurboShoes == true)
 end
 
 local function applyWalkSpeed(player: Player)
@@ -186,7 +183,7 @@ local function step(player: Player, st: State, now: number)
 	if not plot or not s then
 		return
 	end
-	local part, mode, vmax = subject(player)
+	local part, mode, vmax = subject(player, s.derived)
 	if not part then
 		st.idx = nil
 		resetLap(st)

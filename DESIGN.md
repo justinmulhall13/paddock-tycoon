@@ -12,7 +12,7 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
 | Start | Tiny, rough dirt track. Player runs laps **on foot** to earn first cash |
 | Progression | Buy better cars, upgrade the track, upgrade the facility (floors, trophies, lighting...) |
 | Length | ~3–5 h to max a plot, then **rebirth** (New Season) for a permanent multiplier |
-| Driving | Realistic, physics-based handling. Cars are driven on the owner's **own track** and on the shared **Grand Prix circuit** (practice and races) |
+| Driving | Realistic, physics-based handling. Cars are driven on the owner's **own track**, and on the shared **Grand Prix circuit** only in the server-wide race every 15 minutes |
 | Grand Prix | A central circuit between the two plot rows, shared by everyone. **A race every 15 minutes**; prizes by finishing position. Random drops are removed entirely |
 | Flying F1 car | Robux game pass, can fly **anywhere** on the map (still blocked by owner doors) |
 | Shop | **Big shop**: game passes (flying car, 2x cash, VIP, auto-collect, exclusive car, Pit Wall, trails...) + dev products (cash packs, boosts, Race Day) |
@@ -31,10 +31,16 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   plain `luau` for the economy sim and the physics test harness.
 
 ## Core loop
-1. Join, get assigned a free plot (6 per server); your character spawns inside the owner door,
-   facing your buy pads.
+1. Join in the **race lobby** on the south promenade, right behind the starting grid. A claim
+   screen offers the six team colours (taken ones show their owner; QUICK PICK takes the first
+   free one); walking into a free paddock claims it too. Once claimed, TELEPORT TO MY PADDOCK
+   (or the PADDOCK button in the top bar, any time off a race) puts you inside your owner door,
+   facing your buy pads, and every respawn lands there. 6 plots per server.
 2. Run laps of the Dirt Loop on foot. Every lap pays cash; sectors flash green/purple; clean laps
-   build a streak (+5% per lap, max +50%).
+   build a streak (+5% per lap, max +50%). The **Running Shoes** unlock sprinting: hold Shift
+   (gamepad L3, or the RUN button above jump on touch) for ×1.35 (`Progress.SPRINT_MULT`) while on
+   foot, so 19 → 25.7 studs/s in Running Shoes and 25 → 33.75 in Carbon Spikes. The server's
+   foot-lap floor and the economy model assume sprinted laps; Shift Lock is off so Shift is free.
 3. Spend cash by **walking onto buy pads**, the classic tycoon button: a grid of up to 12 glowing
    discs on the paddock beside the spawn (two rows of six facing it), one per upgrade you can buy
    next, cheapest nearest. The price is painted on each disc (reading upright from the spawn) and
@@ -51,14 +57,18 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
 5. Track ladder: Dirt Loop → Kart Circuit → Club Circuit → National Circuit → Championship Circuit (the shared Grand Prix circuit is separate).
    Each new layout pays more per second than the last, even before you upgrade the car.
 6. Hire up to 2 AI drivers; they lap your track in your best car and pay into the Team Vault.
-7. Once you own any vehicle, **race the Grand Prix** every 15 minutes for prize cash, and set hot
-   laps on the circuit in between.
+7. Once you own any vehicle, **race the Grand Prix** every 15 minutes for prize cash. The circuit
+   is driven only in these races.
 8. Complete the plot, pay the New Season fee, rebirth: +0.8x lap cash per season (additive),
    new gated content each season up to Season 4.
 
 ## Grand Prix
 - **Schedule.** The first race starts 4 min after a server boots, then one every 15 min.
-  Registration opens 75 s before the start (JOIN on the race banner). The event is drawn by weight:
+  **GO TO RACE** opens one minute before lights out (`Races.ENTRY_LEAD`): it takes you to the race
+  lobby (a plot car is put away) and opens the car picker, where you choose which of your own
+  ground cars to race; you can change it until the grid forms 17 s before the start (43 s of
+  entries). The grid uses the picked car (or your fastest if it was lost since). The event is
+  drawn by weight:
 
   | Event | Laps | Prize mult |
   |---|---|---|
@@ -85,9 +95,8 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   client-owned cars resolves late and would let one player wreck another's race. A timing tower shows positions and gaps. When the winner finishes,
   everyone else finishes on their next line crossing (50 s grace).
 - **Lap floor.** No lap counts faster than 0.8 of the car's ideal lap (`LapTimes.GP`; the flying
-  car takes the GP-1's, since it drives the circuit as one). The best racing line is about 0.86 of
-  the ideal, so only a client moving its car gets under it. In practice the lap is dropped. In a
-  race the car is disqualified: no prize, no fastest lap (it passes to the next best), no record
+  car's old lap-board entries take the GP-1's; it can no longer race). The best racing line is about 0.86 of
+  the ideal, so only a client moving its car gets under it. In a race such a car is disqualified: no prize, no fastest lap (it passes to the next best), no record
   bonus. The lap boards apply the same floor when they submit, load and read, so a faked lap
   never shows. Plot laps use 0.75 of `LapTimes.Plot`.
 - **Classified** = took the flag, or still running with half the laps done when the race is
@@ -96,9 +105,9 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   same effort at every stage: P1 2,400 s (40 min), P2 1,600, P3 1,200, P4 900, P5 720, P6 600,
   others 450, a started DNF 120. Fastest lap +360 s, a new all-time lap record +900 s. The Pit Wall pass adds
   50%; a Race Day product triples one race.
-- **Practice** runs between races: hot laps from the pit exit, timed and recorded on the boards,
-  but no cash. A practice press in the last moments of registration is checked again after its
-  car spawns, so no practice car survives into the grid.
+- **Closed between races.** No practice: only race cars use the circuit. The Aero-Formula may
+  fly anywhere else, but it can't be got out on the circuit, and one that lands on it or flies
+  low over it (inside the zone, under 46 studs) is lifted 60 studs clear in flight mode.
 
 ## Driving physics
 - **Units.** The HUD shows km/h = studs/s × 1.6. Dynamics use 0.448 m per stud, so speeds on the
@@ -133,21 +142,23 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   barrier and never sink into it. Where armco runs into a deeper corner barrier, a 4-stud wedge
   over the last of the rails turns a sliding car in instead of letting it snag on the corner.
 - **Streaming.** The place uses StreamingEnabled. A car is `PersistentPerPlayer` for its driver,
-  and a spawn far from the character (the race grid, the pit exit) streams the area in first, so
-  the driver never lands on track that hasn't loaded. A spawn that pulls the driver out of
-  another car (practice from the driver's seat, the race grid from a plot car) keeps asking the
+  and a spawn far from the character (the race grid) streams the area in first, so the driver
+  never lands on track that hasn't loaded; the lobby and paddock teleports do the same. A spawn
+  that pulls the driver out of another car (the race grid from a plot car) keeps asking the
   seat for 1.5 s, because a humanoid still leaving its old seat ignores the first Sit.
 
 ## HUD
 - **Tachometer** in the bottom-right corner while driving: a 270° dial with a red zone, a large
   gear numeral, km/h, a 15-LED rev-light strip (green → red → blue, flashing at the limiter),
   throttle/brake bars and TC/ABS/assist and Auto/Manual indicators. Bikes show cadence (0–140).
-- **Race HUD:** registration banner with countdown and JOIN/LEAVE, a next-race chip with a
-  PRACTICE button, start lights, timing tower, lap panel (lap, current, last delta, best, purple
-  flash on a race-fastest lap), results card and a practice lap popup. On touch screens the
-  top panels stay at 0.75 scale where they fit, buttons keep a 44 px target (PRACTICE gets an
-  invisible taller hit strip) and text 12 px. While seated, the chip, podium toast and results
-  card keep the normal scale so they stay clear of the touch pedals and toolbar.
+- **Race HUD:** a next-race chip (countdown only), and from one minute out the registration
+  banner with GO TO RACE (CHANGE CAR once entered). The **car picker** lists your ground cars
+  fastest first (name, class, top speed; SELECTED or SUGGESTED), a tap enters or switches car,
+  WITHDRAW leaves; it closes when entries close. Then start lights, timing tower, lap panel (lap,
+  current, last delta, best, purple flash on a race-fastest lap) and the results card. On touch
+  screens the top panels stay at 0.75 scale where they fit, buttons keep a 44 px target and text
+  12 px. While seated, the chip, podium toast and results card keep the normal scale so they stay
+  clear of the touch pedals and toolbar.
 - **Settings keys.** T (assists), G (gearbox) and C (camera) apply at once. A pending choice
   ignores older server echoes until the server confirms it, and only the latest choice is sent.
   Full assists never overwrite the saved gearbox choice.
@@ -199,7 +210,11 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 - The circuit (~4,500–5,500 studs, 44 wide) has a long south main straight, a heavy braking zone
   into T1, fast sweepers, a chicane and a hairpin; a pit lane with 6 team garages; a 12-box grid;
   a start gantry with five light pairs; grandstands; tyre walls, armco and catch fences.
-- The **infield plaza** holds the spawn, the trophy monument, the Robux showroom (Aero-Formula and
+- The **race lobby** (`World.Lobby`) is the spawn: a RACE LOBBY pad on the south promenade, a
+  GRAND PRIX arch with a team-colour band over the opening in the promenade wall, and a paved
+  viewing terrace with benches in the gap between the main grandstands, looking over the back of
+  the grid.
+- The **infield plaza** holds the trophy monument, the Robux showroom (Aero-Formula and
   Hypercar on turntables), the daily kiosk and the three leaderboards. Two footbridges link the
   promenades to the infield over the track.
 - Each plot: perimeter fence, team HQ at the promenade edge, pit lane, track, trackside props.
@@ -218,7 +233,7 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 | Builders | Builds track/facility/props and the world deterministically from owned items | Build-in animations |
 | Laps | In-order progress along the track spline (10 Hz), anti-cut, minimum lap time | Lap panel, sector colours |
 | Vehicles | Builds the chassis model, spawns on the plot grid or circuit, network owner = driver, 4 Hz bounds + speed guard | Physics sim, input, camera, audio, tyre/smoke FX, tachometer |
-| Races | Schedule, registration, grid, lights, standings (4 Hz), prizes, practice timing | Race HUD, start lights, AI ghost cars |
+| Races | Schedule, GO TO RACE entries with the picked car, grid, lights, standings (4 Hz), prizes | Race HUD, car picker, start lights, AI ghost cars |
 | AI drivers | Lap timer per driver from a speed profile, pays into the vault | Ghost car along the track |
 | Leaderboards | OrderedDataStores with budget checks, debounced writes, in-server fallback | World boards (SurfaceGuis) |
 | Shop | ProcessReceipt, pass cache, boosts, Race Day | Live prices, shop UI |

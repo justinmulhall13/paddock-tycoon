@@ -1,5 +1,9 @@
 --!strict
--- Plot assignment, ownership, the owner door and spawn-at-home. Each plot is one fictional team.
+-- Plot ownership, the owner door and spawn-at-home. Each plot is one team, named by its colour.
+--
+-- Nobody owns a plot on joining: the first spawn of a session is the race lobby, where the claim
+-- screen (ClaimPlot) picks a free team colour. Walking into a free paddock claims it too. Once a
+-- player owns a plot, every respawn puts them inside its door.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -31,6 +35,8 @@ Plots.Released = releasedEvent.Event -- (plot, player)
 local HALF_X = World.PLOT_SIZE_X / 2
 local HALF_Z = World.PLOT_SIZE_Z / 2
 local FRIEND_RETRY_SECONDS = 10 -- a failed friend lookup is asked again after this
+local CLAIM_COOLDOWN = 0.5
+local lastClaim: { [Player]: number } = {}
 
 function Plots.of(player: Player): Plot?
 	return byPlayer[player]
@@ -136,26 +142,46 @@ local function eject(plot: Plot, player: Player)
 	Net.event("Notify"):FireClient(player, "That's the " .. plot.team.name .. " team's paddock. Owners only!", "Bad")
 end
 
-local function claim(player: Player): Plot?
-	if byPlayer[player] then
-		return byPlayer[player]
+-- Give `plot` (a free one) to a loaded player who has none yet.
+local function claimPlot(player: Player, plot: Plot): Plot
+	plot.owner = player
+	plot.friendCache = {}
+	byPlayer[player] = plot
+	plot.model:SetAttribute("OwnerUserId", player.UserId)
+	plot.model:SetAttribute("OwnerName", player.DisplayName)
+	player:SetAttribute("PlotIndex", plot.index)
+	player:SetAttribute("TeamId", plot.team.id)
+	local s = PlayerData.get(player)
+	plot.model:SetAttribute("DoorMode", s and s.data.settings.door or "Locked")
+	claimedEvent:Fire(plot, player)
+	return plot
+end
+
+-- Remote "ClaimPlot": a free team colour (nil = the first free one).
+local function claimRemote(player: Player, teamId: any): (boolean, string?, number?)
+	if teamId ~= nil and type(teamId) ~= "string" then
+		return false, "Bad team", nil
+	end
+	local c = os.clock()
+	local last = lastClaim[player]
+	if last and c - last < CLAIM_COOLDOWN then
+		return false, "One moment", nil
+	end
+	lastClaim[player] = c
+	local mine = byPlayer[player]
+	if mine then
+		return true, nil, mine.index
+	end
+	if not PlayerData.get(player) then
+		return false, "Still loading", nil
 	end
 	for _, plot in Plots.list do
-		if plot.owner == nil then
-			plot.owner = player
-			plot.friendCache = {}
-			byPlayer[player] = plot
-			plot.model:SetAttribute("OwnerUserId", player.UserId)
-			plot.model:SetAttribute("OwnerName", player.DisplayName)
-			player:SetAttribute("PlotIndex", plot.index)
-			player:SetAttribute("TeamId", plot.team.id)
-			local s = PlayerData.get(player)
-			plot.model:SetAttribute("DoorMode", s and s.data.settings.door or "Locked")
-			claimedEvent:Fire(plot, player)
-			return plot
+		if plot.owner == nil and (teamId == nil or plot.team.id == teamId) then
+			claimPlot(player, plot)
+			return true, nil, plot.index
 		end
 	end
-	return nil
+	return false, if teamId then "That team was just taken. Pick another colour" else "Every paddock is taken", nil
 end
 
 local function release(player: Player)
@@ -201,25 +227,27 @@ function Plots.init(contentFolder: Folder)
 	end
 
 	PlayerData.Loaded:Connect(function(player: Player)
-		local plot = claim(player)
-		if not plot then
+		if #Players:GetPlayers() > #Plots.list then
 			player:Kick("This server is full. Please join another one!")
 			return
 		end
-		local function onCharacter(char: Model)
+		-- the character already here is the session's first spawn (the race lobby); every later
+		-- one goes home once the player owns a plot
+		player.CharacterAdded:Connect(function(char: Model)
 			task.defer(function()
 				local root = char:WaitForChild("HumanoidRootPart", 5)
-				if root and byPlayer[player] == plot then
+				local plot = byPlayer[player]
+				if root and plot then
 					char:PivotTo(Plots.spawnCFrame(plot))
 				end
 			end)
-		end
-		player.CharacterAdded:Connect(onCharacter)
-		if player.Character then
-			onCharacter(player.Character)
-		end
+		end)
 	end)
-	Players.PlayerRemoving:Connect(release)
+	Players.PlayerRemoving:Connect(function(player)
+		release(player)
+		lastClaim[player] = nil
+	end)
+	Net.func("ClaimPlot").OnServerInvoke = claimRemote
 
 	Net.func("SetDoor").OnServerInvoke = function(player: Player, mode: any)
 		if mode ~= "Locked" and mode ~= "Friends" and mode ~= "Open" then
@@ -245,7 +273,10 @@ function Plots.init(contentFolder: Folder)
 				local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 				if root then
 					local plot = Plots.at(root.Position)
-					if plot and not isAllowed(plot, player) then
+					if plot and plot.owner == nil and byPlayer[player] == nil and PlayerData.get(player) then
+						-- classic tycoon: walking into a free paddock claims it
+						claimPlot(player, plot)
+					elseif plot and not isAllowed(plot, player) then
 						eject(plot, player)
 					end
 				end

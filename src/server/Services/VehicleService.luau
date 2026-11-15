@@ -8,7 +8,7 @@
 --
 -- Modes:
 --   Plot      ground cars on the owner's own track; the Aero-Formula anywhere in the world
---   Practice  hot laps on the GP circuit (spawned by RaceService)
+--             except the GP circuit, which is only driven in races (it is lifted off in flight)
 --   Race      a Grand Prix car (spawned by RaceService, held on the grid until lights out).
 --             Leaving it starts a REENTER_SECONDS window (a "Get in" prompt); after that the car
 --             is removed and RaceService retires the driver.
@@ -32,7 +32,7 @@ local Plots = require(script.Parent.Plots)
 
 local VehicleService = {}
 
-export type Mode = "Plot" | "Practice" | "Race"
+export type Mode = "Plot" | "Race"
 
 local S = VehicleSpecs.METERS_PER_STUD
 local MASS_PER_KG = 0.1 -- Roblox mass units per spec kg (forces scale with AssemblyMass, so only ratios matter)
@@ -40,7 +40,7 @@ local SPAWN_COOLDOWN = 1.5
 local EXIT_COOLDOWN = 0.3
 local FLIGHT_COOLDOWN = 0.4
 local ASSIST_COOLDOWN = 0.3
-local EXIT_GRACE = 0.3 -- Plot/Practice: an empty car is removed after this
+local EXIT_GRACE = 0.3 -- Plot: an empty car is removed after this
 local GUARD_PERIOD = 0.25
 local SPEED_STRIKES = 4
 local REENTER_SECONDS = Races.REENTER_SECONDS
@@ -49,6 +49,8 @@ local SIT_CHECK = 1.5 -- seconds after a spawn by which the driver must be seate
 local SIT_RETRY = 0.2 -- seconds between Sit attempts inside that window
 local STREAM_RADIUS = 150 -- spawns farther than this from the character stream the target area first
 local STREAM_TIMEOUT = 6 -- seconds RequestStreamAroundAsync may wait
+local CIRCUIT_KEEP_OUT = 6 -- studs past the circuit zone the flying car may not come down to
+local CIRCUIT_LIFT = 60 -- height above the circuit surface the flying car is lifted to
 local GOLD_LIVERY = Color3.fromHex("#D4AF37")
 local PLACEHOLDER_TYRE = Color3.fromRGB(32, 32, 35)
 local PLACEHOLDER_BODY = Color3.fromRGB(230, 230, 230)
@@ -1007,8 +1009,8 @@ local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode
 		chassis.Anchored = false
 		giveOwnership(c)
 		player:SetAttribute("Vehicle", v.id)
-		-- A humanoid that was just pulled out of another car (practice from the driver's seat,
-		-- the race grid from a plot car) can ignore the first Sit while it leaves its old seat, so
+		-- A humanoid that was just pulled out of another car (the race grid from a plot car)
+		-- can ignore the first Sit while it leaves its old seat, so
 		-- ask again until it takes. If it never does (humanoid busy, character swapped), the
 		-- Occupant signal never fires: treat it as an exit so the empty car is cleared (or parked).
 		task.spawn(function()
@@ -1090,11 +1092,11 @@ local function clampedWorld(pos: Vector3): CFrame
 	return CFrame.lookAt(p, p + inward.Unit)
 end
 
--- Where a reset puts the car (nil = leave it). Practice/Race: the nearest circuit frame (to
+-- Where a reset puts the car (nil = leave it). Race: the nearest circuit frame (to
 -- `from` when given). Plot: the plot grid; the flying car is free in the world, so it is only
 -- pulled back inside the world box (or, for speed, stopped where it is).
 local function resetCFrame(car: Car, pos: Vector3, outOfBounds: boolean, from: Vector3?): CFrame?
-	if car.mode == "Practice" or car.mode == "Race" then
+	if car.mode == "Race" then
 		return circuitReset(pos, from)
 	end
 	local plot = Plots.of(car.player)
@@ -1157,6 +1159,20 @@ local function speedLimit(car: Car, flying: boolean): number
 	return limit * 1.35 + 20
 end
 
+-- The Aero-Formula off a race: the GP circuit is closed, so a car that lands on it (or flies
+-- low over it) is lifted clear of the zone in flight mode, keeping its heading.
+local function liftOffCircuit(car: Car, pos: Vector3)
+	local look = car.chassis.CFrame.LookVector
+	local flat = Vector3.new(look.X, 0, look.Z)
+	flat = if flat.Magnitude < 0.1 then Vector3.new(0, 0, -1) else flat.Unit
+	local p = Vector3.new(pos.X, CircuitPath.SURFACE_Y + CIRCUIT_LIFT, pos.Z)
+	local s = PlayerData.get(car.player)
+	if s and s.passes.FlyingCar then
+		car.model:SetAttribute("Flying", true)
+	end
+	resetCar(car, CFrame.lookAt(p, p + flat), "The Grand Prix circuit is closed between races")
+end
+
 -- 4 Hz per car: bounds for the mode, speed, ownership, dead drivers.
 local function guardCar(car: Car, now: number)
 	if car.destroyed or car.chassis.Anchored or not car.model.Parent then
@@ -1174,9 +1190,19 @@ local function guardCar(car: Car, now: number)
 	local inside: boolean
 	if flying then
 		inside = insideWorld(pos, true)
+		if inside and car.mode == "Plot" and CircuitPath.contains(pos, CIRCUIT_KEEP_OUT) then
+			liftOffCircuit(car, pos)
+			car.lastCheck = now
+			return
+		end
 	elseif car.mode == "Plot" then
 		if car.vehicle.flying then
 			inside = insideWorld(pos, true)
+			if inside and CircuitPath.contains(pos, CIRCUIT_KEEP_OUT) then
+				liftOffCircuit(car, pos)
+				car.lastCheck = now
+				return
+			end
 		else
 			inside = plot ~= nil and Plots.contains(plot, pos, -4) and pos.Y > -20
 		end
@@ -1249,12 +1275,17 @@ function VehicleService.spawn(player: Player, vehicleId: any): (boolean, string?
 	local plot = Plots.of(player)
 	local s = PlayerData.get(player)
 	local char, _, root = aliveHumanoid(player)
-	if not plot or not s or not char or not root then
+	if not plot then
+		return false, "Claim a paddock first"
+	end
+	if not s or not char or not root then
 		return false, "Not ready"
 	end
 	local at: CFrame
 	if Plots.contains(plot, root.Position) then
 		at = plotGrid(plot, s.derived.trackTier, 0)
+	elseif v.flying and CircuitPath.contains(root.Position, CIRCUIT_KEEP_OUT + 8) then
+		return false, "The Grand Prix circuit is only open for races"
 	elseif v.flying then
 		local look = root.CFrame.LookVector
 		local flat = Vector3.new(look.X, 0, look.Z)
@@ -1276,10 +1307,10 @@ function VehicleService.spawn(player: Player, vehicleId: any): (boolean, string?
 	return true, nil
 end
 
--- Practice/Race cars on the GP circuit (RaceService). Race cars start with Hold = true.
+-- Race cars on the GP circuit (RaceService). They start with Hold = true.
 function VehicleService.spawnAt(player: Player, vehicleId: string, cf: CFrame, mode: Mode): Model?
 	local v = Vehicles.ById[vehicleId]
-	if not v or (mode ~= "Practice" and mode ~= "Race") then
+	if not v or mode ~= "Race" then
 		return nil
 	end
 	if not canUse(player, v, false) then

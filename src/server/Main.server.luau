@@ -77,6 +77,7 @@ call(Services, "VehicleService", "init")
 call(Services, "AIDrivers", "init")
 call(Services, "Leaderboards", "init")
 call(Services, "RaceService", "init")
+call(Services, "Lobby", "init") -- race lobby teleports (GoToPlot); GoToRace lives in RaceService
 call(Services, "Monetization", "init")
 call(Services, "Trails", "init") -- Neon Trails pass visuals
 call(Services, "DevHook", "init") -- Studio only: ServerStorage.DevHook test commands

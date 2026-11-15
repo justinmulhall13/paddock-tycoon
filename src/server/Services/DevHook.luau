@@ -8,7 +8,6 @@
 --   ServerStorage.DevHook:Invoke("setcash", amount)      -- set cash exactly (buy-pad colour tests)
 --   ServerStorage.DevHook:Invoke("spawn", vehicleId)    -- spawn on the plot like the garage does
 --   ServerStorage.DevHook:Invoke("grid", vehicleId, slot) -- spawn on a GP grid slot like a race does
---                                                          (slot "pit": practice spawn at the pit exit)
 --   ServerStorage.DevHook:Invoke("state")               -- summary of the first player's session
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -70,8 +69,8 @@ local commands: { [string]: (Player, ...any) -> any } = {
 	-- spawn on a Grand Prix grid slot the way RaceService does (errors come back as text)
 	grid = function(p: Player, vehicleId: any, slot: any)
 		local CircuitPath = require(Shared.Track.CircuitPath)
-		local cf = if slot == "pit" then CircuitPath.pitExit() else CircuitPath.gridSlot(tonumber(slot) or 1)
-		local ok, res = pcall(VehicleService.spawnAt, p, vehicleId, cf, if slot == "pit" then "Practice" else "Race")
+		local cf = CircuitPath.gridSlot(tonumber(slot) or 1)
+		local ok, res = pcall(VehicleService.spawnAt, p, vehicleId, cf, "Race")
 		return { ok, tostring(res) }
 	end,
 	state = function(p: Player)

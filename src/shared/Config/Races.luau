@@ -2,9 +2,10 @@
 -- Grand Prix races on the central circuit. Pure data + types (no Roblox instances), shared by the
 -- server (RaceService), the client HUD and tools/sim.
 --
--- Rhythm: a race every 15 minutes. Registration opens OPEN_SECONDS before the start; players who
--- joined are placed on the grid in their fastest ground car (slowest cars start at the front), the
--- five red lights go out and it is lights to flag. Cash is paid by finishing position, measured in
+-- Rhythm: a race every 15 minutes. GO TO RACE opens ENTRY_LEAD (one minute) before lights out:
+-- players go to the race lobby outside the circuit, pick one of their own ground cars and are
+-- placed on the grid in it (slowest cars start at the front), the five red lights go out and it
+-- is lights to flag. The circuit is driven only in these races. Cash is paid by finishing position, measured in
 -- seconds of each driver's own income so a race is worth the same effort at every stage.
 local LapTimes = require("./LapTimes")
 local Economy = require("./Economy")
@@ -72,9 +73,11 @@ local Races = {}
 
 Races.INTERVAL = 15 * 60 -- seconds between race starts
 Races.FIRST_DELAY = 4 * 60 -- the first race after a server starts
-Races.OPEN_SECONDS = 75 -- registration window before the start
+Races.ENTRY_LEAD = 60 -- GO TO RACE opens this long before lights out (registration + grid + lights)
 Races.GRID_SECONDS = 12 -- cars sit on the grid (engines can rev, no drive) before the lights
 Races.LIGHT_INTERVAL = 1.0 -- seconds between each red light
+-- registration window: what is left of the lead after the grid and the five lights (43 s)
+Races.OPEN_SECONDS = Races.ENTRY_LEAD - Races.GRID_SECONDS - 5 * Races.LIGHT_INTERVAL
 Races.LIGHTS_OUT_DELAY = { 0.6, 2.4 } -- random hold with all five lit
 Races.FINISH_GRACE = 50 -- after the winner finishes, others have this long to cross the line
 Races.MAX_DURATION = 9 * 60 -- hard cap from lights out
@@ -85,9 +88,10 @@ Races.JUMP_START_DISTANCE = 2.5 -- studs moved before lights out = jump start
 -- the centreline profile a little, never by this much.
 Races.LAP_FLOOR = 0.8
 
--- Server floor for one GP-circuit lap (race, practice and the lap board): anything faster is an
--- exploit. The flying car drives the circuit as the GP-1 it is built on (flight is off there), so
--- it takes the GP-1's floor; anything else without an ideal lap keeps the top-speed floor.
+-- Server floor for one GP-circuit lap (races and the lap board): anything faster is an
+-- exploit. The flying car can't race (the circuit is closed to it); lap-board entries it set
+-- before then are held to the GP-1's floor, the car it is built on. Anything else without an
+-- ideal lap keeps the top-speed floor.
 function Races.minLap(vehicleId: string, vmax: number, length: number): number
 	local ideal = LapTimes.GP[vehicleId]
 	local v = Vehicles.ById[vehicleId]
@@ -131,9 +135,6 @@ Races.PRIZE_FINISHER = { seconds = 450, floor = 600 }
 Races.PRIZE_DNF = { seconds = 120, floor = 250 } -- started and covered at least one lap
 Races.FASTEST_LAP_BONUS = { seconds = 360, floor = 500 }
 Races.RECORD_BONUS = { seconds = 900, floor = 1500 } -- new all-time circuit lap record
-
--- Hot laps between races: timed and recorded, but they pay no cash (cash comes from racing).
-Races.PRACTICE_PAYS = false
 
 -- RaceState attribute values on workspace (with RaceAt = server time of the next start).
 Races.States = {

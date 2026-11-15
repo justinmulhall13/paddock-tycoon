@@ -148,7 +148,7 @@ local function makePad(plot: Plots.Plot, st: State, it: Catalog.Item, slot: numb
 	anchor.WorldCFrame = origin * CFrame.new(0, LABEL_Y[slot], 0)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "Label"
-	gui.Size = UDim2.new(9.5, 0, 3.2, 0)
+	gui.Size = UDim2.fromScale(9.5, 3.2)
 	gui.MaxDistance = 110
 	gui.LightInfluence = 0
 	gui.Adornee = anchor

@@ -1,21 +1,23 @@
 --!strict
 -- Grand Prix race UI, in the style of a TV timing package (docs/specs/grand-prix.md §8).
 --
---   * Registration banner (RaceState Open): event, countdown to lights out, JOIN / LEAVE and the
---     car you would race.
---   * Next-race chip (top right, Idle): countdown plus a PRACTICE button. Non-entrants see a
---     LIVE chip while a race runs.
+--   * Registration banner (RaceState Open, the last minute before lights out): event and
+--     countdown to lights out with GO TO RACE, or once entered the car you will race and
+--     CHANGE CAR.
+--   * Car picker (centre): your ground cars, fastest first. A tap enters the race in that car (or
+--     switches to it), WITHDRAW leaves. GO TO RACE / CHANGE CAR open it; it closes with entries.
+--   * Next-race chip (top right, Idle): countdown to the next race. Non-entrants see a LIVE chip
+--     while a race runs.
 --   * Start lights: five big red light pairs for entrants, and the world's RaceLight parts
 --     (tag RaceLight, attribute Index) for everyone.
 --   * Timing tower (left) during Racing / Finishing: position, team bar, name, gap.
---   * Lap panel (top centre): race laps, GP-circuit practice laps and the owner's plot laps
---     (Lap / Sector events), with sector boxes and a purple flash on a race-fastest lap.
+--   * Lap panel (top centre): race laps and the owner's plot laps (Lap / Sector events), with
+--     sector boxes and a purple flash on a race-fastest lap.
 --   * Results card for entrants (count-up prize, fastest-lap and record badges) and a compact
 --     podium toast for everyone else.
---   * Practice-lap popup.
 --
 -- Lap timers run on the client from local start-line crossings (instant feedback); the server's
--- Lap / PracticeLap / RaceUpdate payloads are authoritative for every recorded time.
+-- Lap / RaceUpdate payloads are authoritative for every recorded time.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
@@ -102,6 +104,22 @@ local TOUCH_TEXT = 12
 local LAP_W, CHIP_W, TOAST_W = 480, 260, 300 -- design widths sharing the top of the screen
 local MAX_ROWS = Races.MAX_GRID
 local BUTTON_COOLDOWN = 0.75
+-- Car picker (design px). The list scrolls past PICK_ROWS cards, or fewer where the screen is
+-- short; on touch a card grows to the 44 px target.
+local PICK_W = 560
+local PICK_LIST_Y = 84
+local PICK_CARD_H = 60
+local PICK_CARD_GAP = 6
+local PICK_ROWS = 5
+local PICK_EMPTY_H = 72
+local PICK_FOOT_GAP = 10
+local PICK_FOOT_H = 58
+local PICK_PAD = 14
+local PICK_TOP = 64 -- below the Roblox topbar strip, level with the top stack
+local PICK_NOTE_SHOW = 4
+-- The picker takes the shared LocalPlayer attribute "OpenPanel" like Tablet, Shop and Lobby: one
+-- panel at a time (the paddock claim screen steps aside for it, and it closes for the others).
+local PANEL_NAME = "RacePicker"
 
 local POP_IN = TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local POP_OUT = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
@@ -217,13 +235,15 @@ local function circuitPath(): TrackPath.Path?
 	return circuitCache
 end
 
--- Highest-vmax owned ground vehicle (mirrors VehicleService.fastestGround).
-local function fastestGround(): Vehicles.Vehicle?
-	local best: Vehicles.Vehicle? = nil
+-- Owned ground vehicles, the cars JoinRace accepts (the flying car can't race), fastest first.
+local function ownedGround(): { Vehicles.Vehicle }
+	local list: { Vehicles.Vehicle } = {}
+	local seen: { [string]: boolean } = {}
 	local function consider(id: any)
 		local v = if type(id) == "string" then Vehicles.ById[id] else nil
-		if v and not v.flying and (best == nil or v.vmax > (best :: Vehicles.Vehicle).vmax) then
-			best = v
+		if v and not v.flying and not seen[v.id] then
+			seen[v.id] = true
+			table.insert(list, v)
 		end
 	end
 	local derived = State.get("derived")
@@ -240,7 +260,18 @@ local function fastestGround(): Vehicles.Vehicle?
 			end
 		end
 	end
-	return best
+	table.sort(list, function(a: Vehicles.Vehicle, b: Vehicles.Vehicle): boolean
+		if a.vmax ~= b.vmax then
+			return a.vmax > b.vmax
+		end
+		return a.order > b.order
+	end)
+	return list
+end
+
+-- Top speed as the Tablet garage shows it.
+local function kmh(vmax: number): number
+	return math.floor(vmax * Vehicles.DISPLAY_SPEED_SCALE + 0.5)
 end
 
 ------------------------------------------------------------------------------------------------
@@ -312,7 +343,6 @@ type LapUi = {
 }
 
 type LightsUi = { root: Frame, caption: TextLabel, lamps: { Frame }, glows: { UIStroke } }
-type PopupUi = { root: Frame, caption: TextLabel, time: TextLabel, badge: Frame, badgeText: TextLabel }
 type BannerUi = {
 	root: Frame,
 	caption: TextLabel,
@@ -322,7 +352,7 @@ type BannerUi = {
 	count: TextLabel,
 	button: TextButton,
 }
-type ChipUi = { root: Frame, scale: UIScale, caption: TextLabel, value: TextLabel, button: TextButton, hit: TextButton, note: TextLabel }
+type ChipUi = { root: Frame, scale: UIScale, caption: TextLabel, value: TextLabel }
 type TowerRow = {
 	root: Frame,
 	pos: TextLabel,
@@ -362,6 +392,36 @@ type ResultsUi = {
 	close: TextButton,
 }
 type ToastUi = { holder: Frame, scale: UIScale, root: Frame, title: TextLabel, names: { TextLabel }, times: { TextLabel } }
+type PickLook = "Selected" | "Suggested" | "Busy" | "None"
+type PickCard = {
+	root: TextButton,
+	stroke: UIStroke,
+	name: TextLabel,
+	class: TextLabel,
+	speedCaption: TextLabel,
+	speed: TextLabel,
+	tag: Frame,
+	tagText: TextLabel,
+	id: string?,
+	look: PickLook,
+	hover: boolean,
+}
+type PickerUi = {
+	holder: Frame,
+	scale: UIScale,
+	root: Frame,
+	caption: TextLabel,
+	title: TextLabel,
+	countCaption: TextLabel,
+	count: TextLabel,
+	list: ScrollingFrame,
+	empty: TextLabel,
+	cards: { PickCard },
+	footer: Frame,
+	note: TextLabel,
+	withdraw: TextButton,
+	close: TextButton,
+}
 
 type Ui = {
 	gui: ScreenGui,
@@ -370,12 +430,12 @@ type Ui = {
 	stripes: { Frame },
 	lap: LapUi,
 	lights: LightsUi,
-	popup: PopupUi,
 	banner: BannerUi,
 	chip: ChipUi,
 	tower: TowerUi,
 	results: ResultsUi,
 	toast: ToastUi,
+	picker: PickerUi,
 }
 
 local ui: Ui? = nil
@@ -554,17 +614,6 @@ local function buildLights(stack: Frame, stripes: { Frame }): LightsUi
 	return { root = root, caption = caption, lamps = lamps, glows = glows }
 end
 
-local function buildPopup(stack: Frame, stripes: { Frame }): PopupUi
-	local root = panel(stripes, { Name = "PracticePopup", Size = UDim2.fromOffset(420, 62), LayoutOrder = 3, Parent = stack })
-	root.Visible = false
-	local caption = label(root, "Caption", "PRACTICE LAP", 16, 6, 220, 14, Kit.Fonts.Black, 12, C.SubText)
-	local time = label(root, "Time", "", 16, 20, 220, 36, Kit.Fonts.Number, 30)
-	local badge, badgeText = pill(root, "Badge", 0, 0, 180, 30, "", C.Green, C.Carbon)
-	badge.AnchorPoint = Vector2.new(1, 0.5)
-	badge.Position = UDim2.new(1, -14, 0.5, 0)
-	return { root = root, caption = caption, time = time, badge = badge, badgeText = badgeText }
-end
-
 local function buildBanner(stack: Frame, stripes: { Frame }, onButton: () -> ()): BannerUi
 	local root = panel(stripes, { Name = "Registration", Size = UDim2.fromOffset(600, 96), LayoutOrder = 4, Parent = stack })
 	root.Visible = false
@@ -579,16 +628,17 @@ local function buildBanner(stack: Frame, stripes: { Frame }, onButton: () -> ())
 	local sub = label(root, "Sub", "", 18, 60, 284, 20, Kit.Fonts.SemiBold, 14, C.SubText)
 	sub.TextTruncate = Enum.TextTruncate.AtEnd
 	box(root, "Div", 600 - 286, 16, 1, 64, C.Line).ZIndex = 3
-	local countCaption = label(root, "CountCaption", "LIGHTS OUT IN", 600 - 272, 16, 120, 14, Kit.Fonts.SemiBold, 12, C.SubText)
-	local count = label(root, "Count", "0:00", 600 - 272, 30, 120, 44, Kit.Fonts.Number, 36)
+	-- the countdown column ends before the button (GO TO RACE / CHANGE CAR need the width)
+	local countCaption = label(root, "CountCaption", "LIGHTS OUT IN", 600 - 272, 16, 100, 14, Kit.Fonts.SemiBold, 12, C.SubText)
+	local count = label(root, "Count", "0:00", 600 - 272, 30, 100, 44, Kit.Fonts.Number, 36)
 	local button = Kit.button({
-		Name = "Join",
-		Text = "JOIN",
-		Size = UDim2.fromOffset(124, 50),
+		Name = "Action",
+		Text = "GO TO RACE",
+		Size = UDim2.fromOffset(148, 50),
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -16, 0.5, 0),
 		Color = C.Green,
-		TextSize = 22,
+		TextSize = 20,
 		Radius = 6,
 		ZIndex = 3,
 		OnClick = onButton,
@@ -597,56 +647,24 @@ local function buildBanner(stack: Frame, stripes: { Frame }, onButton: () -> ())
 	return { root = root, caption = caption, title = title, sub = sub, countCaption = countCaption, count = count, button = button }
 end
 
-local function buildChip(gui: ScreenGui, stripes: { Frame }, scales: { UIScale }, onButton: () -> ()): ChipUi
+-- Text only, so the holder is just the chip (Notify reserves the holder's area for it).
+local function buildChip(gui: ScreenGui, stripes: { Frame }, scales: { UIScale }): ChipUi
 	local holder = Instance.new("Frame")
 	holder.Name = "ChipHolder"
 	holder.BackgroundTransparency = 1
 	holder.AnchorPoint = Vector2.new(1, 0)
 	holder.Position = UDim2.new(1, -16, 0, 64)
-	holder.Size = UDim2.fromOffset(260, 90)
+	holder.Size = UDim2.fromOffset(260, 64)
 	holder.Parent = gui
 	local scale = Instance.new("UIScale")
 	scale.Parent = holder
 	table.insert(scales, scale)
 	local root = panel(stripes, { Name = "NextRace", Size = UDim2.fromOffset(260, 64), Parent = holder })
 	root.Visible = false
-	local caption = label(root, "Caption", "NEXT RACE", 16, 8, 140, 14, Kit.Fonts.Black, 12, C.SubText)
+	local caption = label(root, "Caption", "NEXT RACE", 16, 8, 232, 14, Kit.Fonts.Black, 12, C.SubText)
 	caption.TextTruncate = Enum.TextTruncate.AtEnd
-	local value = label(root, "Value", "", 16, 22, 140, 34, Kit.Fonts.Number, 28)
-	local button = Kit.button({
-		Name = "Practice",
-		Text = "PRACTICE",
-		Size = UDim2.fromOffset(104, 40),
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -12, 0.5, 0),
-		TextSize = 16,
-		Radius = 6,
-		ZIndex = 3,
-		OnClick = onButton,
-		Parent = root,
-	})
-	-- touch: an invisible strip behind the button that reaches the 44 px target where the chip
-	-- itself is too short (fitScales sizes it); the button keeps its own presses
-	local hit = Instance.new("TextButton")
-	hit.Name = "PracticeHit"
-	hit.Text = ""
-	hit.BackgroundTransparency = 1
-	hit.AutoButtonColor = false
-	hit.AnchorPoint = button.AnchorPoint
-	hit.Position = button.Position
-	hit.Size = button.Size
-	hit.ZIndex = 2
-	hit.Parent = root
-	hit.Activated:Connect(function()
-		if button.Visible and button.Active then
-			onButton()
-		end
-	end)
-	local note = label(holder, "Note", "", 0, 68, 260, 18, Kit.Fonts.SemiBold, 13, C.Yellow, Enum.TextXAlignment.Right)
-	note.TextWrapped = true
-	note.AutomaticSize = Enum.AutomaticSize.Y -- long server messages wrap onto a second line
-	note.Visible = false
-	return { root = root, scale = scale, caption = caption, value = value, button = button, hit = hit, note = note }
+	local value = label(root, "Value", "", 16, 22, 232, 34, Kit.Fonts.Number, 28)
+	return { root = root, scale = scale, caption = caption, value = value }
 end
 
 local function chequer(parent: Instance, x: number, y: number): Frame
@@ -844,11 +862,117 @@ local function buildToast(gui: ScreenGui, stripes: { Frame }, scales: { UIScale 
 	return { holder = holder, scale = scale, root = root, title = title, names = names, times = times }
 end
 
+-- The car picker: a centred card in the results card's style. It is a child of the gui, not the
+-- top stack (TopBar and Notify measure the stack). Its holder's UIScale is set by fitPicker, the
+-- cards are made on demand (makePickCard) and stacked by a list in the scrolling frame.
+local function buildPicker(gui: ScreenGui, stripes: { Frame }, onClose: () -> (), onWithdraw: () -> ()): PickerUi
+	local holder = Instance.new("Frame")
+	holder.Name = "PickerHolder"
+	holder.BackgroundTransparency = 1
+	holder.AnchorPoint = Vector2.new(0.5, 0)
+	holder.Position = UDim2.new(0.5, 0, 0, PICK_TOP)
+	holder.Size = UDim2.fromOffset(PICK_W, PICK_LIST_Y + PICK_CARD_H + PICK_FOOT_GAP + PICK_FOOT_H + PICK_PAD)
+	holder.Parent = gui
+	local scale = Instance.new("UIScale")
+	scale.Parent = holder
+	local root = panel(stripes, {
+		Name = "CarPicker",
+		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Radius = 8,
+		Parent = holder,
+	})
+	root.Visible = false
+	root.Active = true -- a tap between the cars lands on the panel, not the world behind it
+	local caption = label(root, "Caption", "", 24, 14, 360, 16, Kit.Fonts.Black, 13, C.Yellow)
+	caption.TextTruncate = Enum.TextTruncate.AtEnd
+	local title = label(root, "Title", "PICK YOUR RACE CAR", 24, 30, 360, 34, Kit.Fonts.Black, 28)
+	local countCaption = label(root, "CountCaption", "LIGHTS OUT IN", 0, 16, 140, 14, Kit.Fonts.SemiBold, 12, C.SubText, Enum.TextXAlignment.Right)
+	countCaption.AnchorPoint = Vector2.new(1, 0)
+	countCaption.Position = UDim2.new(1, -24, 0, 16)
+	local count = label(root, "Count", "0:00", 0, 30, 140, 40, Kit.Fonts.Number, 36, C.Text, Enum.TextXAlignment.Right)
+	count.AnchorPoint = Vector2.new(1, 0)
+	count.Position = UDim2.new(1, -24, 0, 30)
+
+	local list = Instance.new("ScrollingFrame")
+	list.Name = "Cars"
+	list.BackgroundTransparency = 1
+	list.BorderSizePixel = 0
+	list.Position = UDim2.fromOffset(24, PICK_LIST_Y)
+	list.Size = UDim2.fromOffset(PICK_W - 48, PICK_CARD_H)
+	list.CanvasSize = UDim2.new()
+	list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	list.ScrollingDirection = Enum.ScrollingDirection.Y
+	list.ScrollBarThickness = 4
+	list.ScrollBarImageColor3 = C.Line
+	list.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar -- cards narrow while it shows
+	list.ZIndex = 3
+	list.Parent = root
+	Kit.list(list, PICK_CARD_GAP)
+	local empty = label(root, "Empty", "You need a car or a bike to race. Buy one at your HQ.", 24, PICK_LIST_Y, PICK_W - 48, PICK_EMPTY_H, Kit.Fonts.SemiBold, 16, C.SubText, Enum.TextXAlignment.Center)
+	empty.TextWrapped = true
+	empty.Visible = false
+
+	local footer = Instance.new("Frame")
+	footer.Name = "Footer"
+	footer.BackgroundTransparency = 1
+	footer.Position = UDim2.fromOffset(24, PICK_LIST_Y + PICK_CARD_H + PICK_FOOT_GAP)
+	footer.Size = UDim2.fromOffset(PICK_W - 48, PICK_FOOT_H)
+	footer.Parent = root
+	local withdraw = Kit.button({
+		Name = "Withdraw",
+		Text = "WITHDRAW",
+		Size = UDim2.fromOffset(132, 42),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.fromScale(0, 0.5),
+		Color = C.Red,
+		TextSize = 18,
+		Radius = 6,
+		ZIndex = 3,
+		OnClick = onWithdraw,
+		Parent = footer,
+	})
+	withdraw.Visible = false
+	local close = Kit.button({
+		Name = "Close",
+		Text = "CLOSE",
+		Size = UDim2.fromOffset(104, 42),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(1, 0.5),
+		Color = C.PanelLight,
+		TextSize = 18,
+		Radius = 6,
+		ZIndex = 3,
+		OnClick = onClose,
+		Parent = footer,
+	})
+	-- between the buttons; layoutPickerFooter moves it as WITHDRAW comes and goes
+	local note = label(footer, "Note", "", 0, 0, 200, PICK_FOOT_H, Kit.Fonts.SemiBold, 14, C.SubText)
+	note.TextWrapped = true
+	return {
+		holder = holder,
+		scale = scale,
+		root = root,
+		caption = caption,
+		title = title,
+		countCaption = countCaption,
+		count = count,
+		list = list,
+		empty = empty,
+		cards = {},
+		footer = footer,
+		note = note,
+		withdraw = withdraw,
+		close = close,
+	}
+end
+
 ------------------------------------------------------------------------------------------------
 -- Runtime state
 
 type Clock = {
-	mode: string?, -- "Plot" | "Practice" | "Race"
+	mode: string?, -- "Plot" | "Race"
 	path: TrackPath.Path?,
 	vehicle: Model?,
 	idx: number?,
@@ -856,7 +980,6 @@ type Clock = {
 	lapStart: number, -- os.clock() at the last line crossing
 	laps: number, -- laps completed in this stint
 	progress: number,
-	splits: { number },
 	lastCross: number,
 }
 
@@ -869,7 +992,6 @@ local clock: Clock = {
 	lapStart = 0,
 	laps = 0,
 	progress = 0,
-	splits = {},
 	lastCross = -math.huge,
 }
 
@@ -904,10 +1026,8 @@ local prevPos: { [string]: number } = {}
 local lapMode: string? = nil
 local lastTenths = -1
 local sectorClearAt: number? = nil
-local practiceSectorBest: { [string]: { number } } = {}
 local plotS3Best: { [string]: number } = {}
 local plotLast: { [string]: any } = {} -- last lap / best for the plot panel, per track+mode
-local practiceLast: { time: number?, best: number?, delta: string?, deltaColor: Color3? } = {}
 local tagOverride: { text: string, color: Color3, untilAt: number }? = nil
 local litNow = 0
 local lightsOutAt = -math.huge
@@ -915,7 +1035,6 @@ local beep: Sound? = nil
 local lastBannerSecond = -1
 local lastChipSecond = -1
 local buttonReadyAt = 0
-local chipNoteToken = 0
 local resultsToken = 0
 local toastToken = 0
 local tickAccum = 0
@@ -1045,19 +1164,6 @@ local function renderLapPanel()
 			lap.tag.TextColor3 = C.Text
 		end
 		lap.strip.Visible = false
-	elseif mode == "Practice" then
-		local path = clock.path
-		setText(lap.title, "PRACTICE  " .. (if path then string.upper(path.track.name) else ""))
-		setText(lap.lapValue, tostring(clock.laps + 1))
-		local v = clock.vehicle and Vehicles.ById[str(clock.vehicle:GetAttribute("VehicleId")) or ""]
-		if override then
-			setText(lap.tag, override.text)
-			lap.tag.TextColor3 = override.color
-		else
-			setText(lap.tag, if v then string.upper(v.name) else "")
-			lap.tag.TextColor3 = C.SubText
-		end
-		lap.strip.Visible = true
 	else
 		local path = clock.path
 		setText(lap.title, if path then string.upper(path.track.name) else "")
@@ -1104,11 +1210,6 @@ local function enterLapMode(mode: string?)
 	if mode == "Race" then
 		local me = race.me
 		setLastBest(me and num(me.last), nil, nil, me and num(me.best))
-	elseif mode == "Practice" then
-		local stats = State.get("race")
-		local saved = if type(stats) == "table" then num(stats.gpBest) else nil
-		local best = practiceLast.best or (if saved and saved > 0 then saved else nil)
-		setLastBest(practiceLast.time, practiceLast.delta, practiceLast.deltaColor, best)
 	else
 		local path = clock.path
 		local key = if path then trackKey(path, clock.vehicle) else ""
@@ -1176,18 +1277,17 @@ local function resetClock(mode: string?, path: TrackPath.Path?, vehicle: Model?)
 	clock.timing = false
 	clock.laps = 0
 	clock.progress = 0
-	table.clear(clock.splits)
 	clock.lastCross = -math.huge
 end
 
--- RaceService stamps LapStart (server time of the current lap's start) on practice and race
--- crossings, and at lights out. The local detector resets the timer first for responsiveness;
--- this pulls it onto the server's clock so the live time matches the recorded one, and starts it
--- if the local detector missed the line (or the clock was reset mid-lap: back in the car after a
--- respawn, a new character).
+-- RaceService stamps LapStart (server time of the current lap's start) on race crossings and at
+-- lights out. The local detector resets the timer first for responsiveness; this pulls it onto
+-- the server's clock so the live time matches the recorded one, and starts it if the local
+-- detector missed the line (or the clock was reset mid-lap: back in the car after a respawn, a
+-- new character).
 local function onLapStart()
 	local at = num(player:GetAttribute("LapStart"))
-	if not at or (clock.mode ~= "Practice" and clock.mode ~= "Race") then
+	if not at or clock.mode ~= "Race" then
 		return
 	end
 	local age = serverNow() - at
@@ -1204,24 +1304,9 @@ local function onLapStart()
 		clock.timing = true
 		clock.lastCross = now
 		clock.progress = 0
-		table.clear(clock.splits)
 		sectorClearAt = now + SECTOR_HOLD
 	end
 	clock.lapStart = now - math.max(0, age)
-end
-
-local function localSector(k: number, seconds: number)
-	-- practice only: the server sends sectors with the lap, the panel shows them live
-	local vehicle = clock.vehicle
-	local key = vehicle and str(vehicle:GetAttribute("VehicleId")) or "?"
-	local bests = practiceSectorBest[key]
-	if not bests then
-		bests = {}
-		practiceSectorBest[key] = bests
-	end
-	local prev = bests[k]
-	local color = if prev == nil or seconds < prev then C.Green else C.Yellow
-	setSector(k, seconds, color)
 end
 
 local function tickClock()
@@ -1230,9 +1315,9 @@ local function tickClock()
 	local path: TrackPath.Path? = nil
 	if pos then
 		local vmode = vehicle and vehicle:GetAttribute("Mode")
-		if vmode == "Practice" or vmode == "Race" then
+		if vmode == "Race" then
 			path = circuitPath()
-			mode = if path then vmode :: string else nil
+			mode = if path then "Race" else nil
 		else
 			local model = ownPlotModel()
 			local origin = model and model:GetAttribute("Origin")
@@ -1244,7 +1329,7 @@ local function tickClock()
 	end
 	if mode ~= clock.mode or path ~= clock.path or vehicle ~= clock.vehicle then
 		resetClock(mode, path, vehicle)
-		if mode == "Practice" or mode == "Race" then
+		if mode == "Race" then
 			-- a lap may already be running on the server (back in the car mid-race): adopt it
 			-- rather than showing the race total / OUT LAP until the next line
 			onLapStart()
@@ -1261,8 +1346,8 @@ local function tickClock()
 			clock.idx = nil
 			clock.timing = false -- the server voids this lap too
 		end
-		-- Practice / Race: keep the last frame, so the distance covered while off in the
-		-- scenery still counts on rejoining (RaceService's in-order progress does the same)
+		-- Race: keep the last frame, so the distance covered while off in the scenery still
+		-- counts on rejoining (RaceService's in-order progress does the same)
 		return
 	end
 	local last = clock.idx
@@ -1305,22 +1390,7 @@ local function tickClock()
 		clock.lapStart = now
 		clock.lastCross = now
 		clock.progress = idx - 1
-		table.clear(clock.splits)
 		sectorClearAt = now + SECTOR_HOLD
-		return
-	end
-	if clock.timing and mode == "Practice" then
-		for k, si in path.sectorIndex do
-			if #clock.splits == k - 1 and clock.progress >= si - 1 then
-				local split = now - clock.lapStart
-				local prevSplit = clock.splits[k - 1] or 0
-				table.insert(clock.splits, split)
-				if sectorClearAt then
-					clearSectors()
-				end
-				localSector(k, split - prevSplit)
-			end
-		end
 	end
 end
 
@@ -1397,87 +1467,6 @@ local function onPlotSector(info: any)
 	end
 	local d = num(info.delta)
 	setSector(k, t, if d == nil then C.Green elseif d < 0 then C.Purple else C.Yellow)
-end
-
-local popupToken = 0
-
-local function showPopup(timeText: string, badgeText: string, badgeColor: Color3, badgeTextColor: Color3)
-	local u = ui
-	if not u then
-		return
-	end
-	local p = u.popup
-	p.time.Text = timeText
-	p.badgeText.Text = badgeText
-	p.badge.BackgroundColor3 = badgeColor
-	p.badgeText.TextColor3 = badgeTextColor
-	setShown(p.root, true)
-	popupToken += 1
-	local token = popupToken
-	task.delay(4.5, function()
-		if popupToken == token then
-			setShown(p.root, false)
-		end
-	end)
-end
-
-local function onPracticeLap(info: any)
-	if type(info) ~= "table" then
-		return
-	end
-	local t = num(info.time)
-	if not t then
-		return
-	end
-	local valid = info.valid ~= false
-	local best = num(info.best)
-	local record = info.record == true and valid
-	local pb = valid and best ~= nil and t <= best + 1e-6
-	local dText, dColor, badge, badgeColor, badgeTextColor
-	if not valid then
-		dText, dColor = "DELETED", C.Red
-		badge, badgeColor, badgeTextColor = "LAP DELETED", C.Red, C.Text
-	elseif record then
-		dText, dColor = "LAP RECORD", C.Purple
-		badge, badgeColor, badgeTextColor = "NEW LAP RECORD", C.Gold, C.Carbon
-	elseif pb or best == nil then
-		dText, dColor = "PERSONAL BEST", C.Green
-		badge, badgeColor, badgeTextColor = "PERSONAL BEST", C.Green, C.Carbon
-	else
-		local d = t - (best :: number)
-		dText, dColor = Format.delta(d), C.Yellow
-		badge, badgeColor, badgeTextColor = Format.delta(d), C.Yellow, C.Carbon
-	end
-	practiceLast.time = t
-	practiceLast.best = best or practiceLast.best
-	practiceLast.delta = dText
-	practiceLast.deltaColor = dColor
-	if lapMode == "Practice" then
-		setLastBest(t, dText, dColor, practiceLast.best)
-		if record or pb then
-			flashPurple()
-		end
-		-- authoritative sectors from the server's splits
-		local splits = info.sectors
-		if valid and type(splits) == "table" then
-			local vehicle = clock.vehicle
-			local key = vehicle and str(vehicle:GetAttribute("VehicleId")) or "?"
-			local bests = practiceSectorBest[key] or {}
-			practiceSectorBest[key] = bests
-			local prevSplit = 0
-			for k = 1, 3 do
-				local split = if k == 3 then t else num(splits[k])
-				if split and split > prevSplit then
-					local s = split - prevSplit
-					local prev = bests[k]
-					bests[k] = if prev then math.min(prev, s) else s
-					setSector(k, s, if prev == nil or s < prev then C.Purple else C.Yellow)
-					prevSplit = split
-				end
-			end
-		end
-	end
-	showPopup(Format.lapTime(t), badge, badgeColor, badgeTextColor)
 end
 
 ------------------------------------------------------------------------------------------------
@@ -1680,7 +1669,6 @@ local function onRaceUpdate(raw: any)
 		race.finishedShown = false
 		table.clear(teamById)
 		table.clear(prevPos)
-		practiceLast.time = nil
 	end
 	race.startedAt = st.startedAt
 	race.laps = st.laps
@@ -2002,65 +1990,399 @@ local function invoke(name: string, ...: any): (boolean, string?)
 	return res == true, if type(msg) == "string" then msg else nil
 end
 
-local function chipNote(text: string)
+local function eventLine(): string
+	local ev = eventOf(workspace:GetAttribute("RaceEvent"))
+	local laps = num(workspace:GetAttribute("RaceLaps")) or (if ev then ev.laps else 0)
+	return string.format("%s  ·  %d LAP%s", string.upper(if ev then ev.name else "Grand Prix"), laps, if laps == 1 then "" else "S")
+end
+
+------------------------------------------------------------------------------------------------
+-- Car picker
+
+local pickerOpen = false
+local pickerBusy: string? = nil -- the car whose JoinRace is in flight
+-- The server's last answer (id = the car it accepted, nil = withdrawn), trusted for a moment
+-- because RaceEntered / RaceVehicle can replicate a little after the invoke returns.
+local pickerAnswer: { id: string?, untilAt: number }? = nil
+local pickerNote: { text: string, color: Color3, untilAt: number }? = nil
+local pickerKey = "" -- what the cards last showed: repaint only on a change
+local pickerCount = -1 -- cars at the last fit
+local pickerCardH = PICK_CARD_H
+local pickerFitLap = false -- the lap panel was on screen at the last fit
+local lastPickerSecond = -1
+
+local function setPickerNote(text: string, color: Color3)
+	pickerNote = { text = text, color = color, untilAt = os.clock() + PICK_NOTE_SHOW }
+end
+
+-- The car this player is entered with, or nil when not entered.
+local function pickerChoice(): string?
+	local answer = pickerAnswer
+	if answer then
+		if os.clock() < answer.untilAt then
+			return answer.id
+		end
+		pickerAnswer = nil
+	end
+	return if entered() then str(player:GetAttribute("RaceVehicle")) else nil
+end
+
+-- The footer line sits between WITHDRAW (when shown) and CLOSE, both of which the touch floor
+-- can widen.
+local function layoutPickerFooter(p: PickerUi)
+	local w = PICK_W - 48
+	local x = if p.withdraw.Visible then p.withdraw.Size.X.Offset + 12 else 0
+	local right = p.close.Size.X.Offset + 12
+	p.note.Position = UDim2.fromOffset(x, 0)
+	p.note.Size = UDim2.fromOffset(math.max(40, w - x - right), PICK_FOOT_H)
+end
+
+-- Centred in the room below the top stack's lap panel and clear of the timing tower (both are
+-- normally hidden while entries are open, the tower always: it only shows once racing). On
+-- touch screens the card keeps the 0.75 floor on foot, its cars reach the 44 px target, and a
+-- short screen shows fewer rows (the list scrolls) rather than running off the bottom.
+local function fitPicker(u: Ui, s: number, area: Vector2, touch: boolean)
+	local p = u.picker
+	local scale = if touch and not seated() then math.max(s, TOUCH_SCALE) else s
+	local side = 16
+	local tower = u.tower.root
+	if tower.Visible then
+		side = math.max(side, tower.AbsolutePosition.X - u.gui.AbsolutePosition.X + tower.AbsoluteSize.X + 8)
+	end
+	scale = math.max(0.3, math.min(scale, (area.X - 2 * side) / PICK_W))
+	pickerFitLap = shownState[u.lap.root] == true
+	local top = PICK_TOP
+	if pickerFitLap then
+		top += math.ceil(u.lap.root.Size.Y.Offset * u.stackScale.Scale) + 8
+	end
+	local room = area.Y - top - 16
+	local cardH = if touch then math.max(PICK_CARD_H, math.ceil(TOUCH_TARGET / scale)) else PICK_CARD_H
+	local n = math.max(0, pickerCount)
+	local function listHeight(rows: number): number
+		return if n == 0 then PICK_EMPTY_H else rows * (cardH + PICK_CARD_GAP) - PICK_CARD_GAP
+	end
+	local function height(rows: number): number
+		return PICK_LIST_Y + listHeight(rows) + PICK_FOOT_GAP + PICK_FOOT_H + PICK_PAD
+	end
+	local rows = math.clamp(n, 1, PICK_ROWS)
+	while rows > 1 and height(rows) * scale > room do
+		rows -= 1
+	end
+	local h = height(rows)
+	if h * scale > room then
+		scale = math.max(0.3, room / h) -- not even one row fits at the floor: shrink
+	end
+	pickerCardH = cardH
+	p.scale.Scale = scale
+	p.holder.Size = UDim2.fromOffset(PICK_W, h)
+	p.holder.Position = UDim2.new(0.5, 0, 0, math.floor(top + math.max(0, (room - h * scale) / 2)))
+	p.list.Size = UDim2.fromOffset(PICK_W - 48, listHeight(rows))
+	p.footer.Position = UDim2.fromOffset(24, PICK_LIST_Y + listHeight(rows) + PICK_FOOT_GAP)
+	for _, c in p.cards do
+		c.root.Size = UDim2.new(1, 0, 0, cardH)
+		floorText(c.name, scale, touch, 24)
+		floorText(c.class, scale, touch, 16)
+		floorText(c.speedCaption, scale, touch, 16)
+		floorText(c.speed, scale, touch, 24)
+		floorText(c.tagText, scale, touch, 18)
+	end
+	floorText(p.caption, scale, touch, 16)
+	floorText(p.countCaption, scale, touch, 16)
+	floorText(p.empty, scale, touch, 20)
+	floorText(p.note, scale, touch, 16)
+	floorButton(p.withdraw, scale, touch, PICK_FOOT_H)
+	floorButton(p.close, scale, touch, PICK_FOOT_H)
+	layoutPickerFooter(p)
+end
+
+local function paintCard(c: PickCard)
+	local look = c.look
+	local selected = look == "Selected"
+	c.root.BackgroundColor3 = if selected then ROW_MINE elseif c.hover then C.PanelLight else ROW_BG
+	c.root.BackgroundTransparency = if selected or c.hover then 0 else 0.15
+	c.stroke.Color = if selected then C.Green else C.Yellow
+	c.stroke.Transparency = if selected then 0 elseif look == "Suggested" then 0.35 else 1
+	c.tag.Visible = look ~= "None"
+	if selected then
+		c.tag.BackgroundColor3 = C.Green
+		c.tagText.TextColor3 = C.Carbon
+		setText(c.tagText, "SELECTED")
+	elseif look == "Suggested" then
+		c.tag.BackgroundColor3 = C.Yellow
+		c.tagText.TextColor3 = C.Carbon
+		setText(c.tagText, "SUGGESTED")
+	elseif look == "Busy" then
+		c.tag.BackgroundColor3 = C.PanelLight
+		c.tagText.TextColor3 = C.Text
+		setText(c.tagText, "...")
+	end
+end
+
+local onPickCar: (string) -> ()
+
+-- One car: the whole card is the button. Its text hangs off the card's vertical centre, so a card
+-- grown to the touch target stays balanced.
+local function makePickCard(p: PickerUi, index: number): PickCard
+	local root = Instance.new("TextButton")
+	root.Name = "Car" .. index
+	root.Text = ""
+	root.AutoButtonColor = false
+	root.BackgroundColor3 = ROW_BG
+	root.BackgroundTransparency = 0.15
+	root.BorderSizePixel = 0
+	root.Size = UDim2.new(1, 0, 0, pickerCardH)
+	root.LayoutOrder = index
+	root.ZIndex = 3
+	Kit.corner(root, 6)
+	local stroke = Kit.stroke(root, C.Green, 2, 1)
+	local name = label(root, "Name", "", 16, 0, 200, 26, Kit.Fonts.Bold, 18)
+	name.Position = UDim2.new(0, 16, 0.5, -24)
+	name.Size = UDim2.new(1, -260, 0, 26)
+	name.TextTruncate = Enum.TextTruncate.AtEnd
+	local class = label(root, "Class", "", 16, 0, 200, 18, Kit.Fonts.SemiBold, 12, C.SubText)
+	class.Position = UDim2.new(0, 16, 0.5, 2)
+	class.Size = UDim2.new(1, -260, 0, 18)
+	local speedCaption = label(root, "SpeedCaption", "TOP SPEED", 0, 0, 110, 14, Kit.Fonts.SemiBold, 12, C.SubText, Enum.TextXAlignment.Right)
+	speedCaption.AnchorPoint = Vector2.new(1, 0)
+	speedCaption.Position = UDim2.new(1, -132, 0.5, -22)
+	local speed = label(root, "Speed", "", 0, 0, 120, 26, Kit.Fonts.NumberMedium, 20, C.Text, Enum.TextXAlignment.Right)
+	speed.AnchorPoint = Vector2.new(1, 0)
+	speed.Position = UDim2.new(1, -132, 0.5, -6)
+	local tag, tagText = pill(root, "Tag", 0, 0, 108, 26, "", C.Green, C.Carbon)
+	tag.AnchorPoint = Vector2.new(1, 0.5)
+	tag.Position = UDim2.new(1, -12, 0.5, 0)
+	tag.Visible = false
+	local c: PickCard = {
+		root = root,
+		stroke = stroke,
+		name = name,
+		class = class,
+		speedCaption = speedCaption,
+		speed = speed,
+		tag = tag,
+		tagText = tagText,
+		id = nil,
+		look = "None",
+		hover = false,
+	}
+	-- hover only with a mouse: a tap fires MouseEnter without a matching MouseLeave
+	root.MouseEnter:Connect(function()
+		c.hover = not UserInputService.TouchEnabled
+		paintCard(c)
+	end)
+	root.MouseLeave:Connect(function()
+		c.hover = false
+		paintCard(c)
+	end)
+	root.Activated:Connect(function()
+		local id = c.id
+		if id then
+			Kit.playClick()
+			onPickCar(id)
+		end
+	end)
+	root.Parent = p.list
+	p.cards[index] = c
+	return c
+end
+
+local function lookFor(id: string, chosen: string?, suggested: string?): PickLook
+	if pickerBusy == id then
+		return "Busy"
+	elseif chosen == id then
+		return "Selected"
+	elseif suggested == id then
+		return "Suggested"
+	end
+	return "None"
+end
+
+-- Fill the cards, fastest first: the entered car SELECTED, otherwise the fastest SUGGESTED.
+-- Returns the number of cars and the entered car.
+local function paintPicker(u: Ui): (number, string?)
+	local p = u.picker
+	local cars = ownedGround()
+	local chosen = pickerChoice()
+	local ids: { string } = {}
+	for _, v in cars do
+		table.insert(ids, v.id)
+	end
+	local key = table.concat(ids, ",") .. "|" .. (chosen or "") .. "|" .. (pickerBusy or "")
+	if key == pickerKey then
+		return #cars, chosen
+	end
+	pickerKey = key
+	local suggested = if chosen == nil and cars[1] then cars[1].id else nil
+	local made = false
+	for i, v in cars do
+		local c = p.cards[i]
+		if not c then
+			c = makePickCard(p, i)
+			made = true
+		end
+		c.id = v.id
+		c.root.Visible = true
+		setText(c.name, v.name)
+		setText(c.class, string.upper(v.class))
+		setText(c.speed, kmh(v.vmax) .. " km/h")
+		c.look = lookFor(v.id, chosen, suggested)
+		paintCard(c)
+	end
+	for i = #cars + 1, #p.cards do
+		local c = p.cards[i]
+		c.root.Visible = false
+		c.id = nil
+	end
+	p.list.Visible = #cars > 0
+	p.empty.Visible = #cars == 0
+	p.withdraw.Visible = chosen ~= nil
+	if made or #cars ~= pickerCount then
+		pickerCount = #cars
+		fitPicker(u, viewFit(u))
+	else
+		layoutPickerFooter(p)
+	end
+	return #cars, chosen
+end
+
+local function closePicker()
+	pickerOpen = false
+	if player:GetAttribute("OpenPanel") == PANEL_NAME then
+		player:SetAttribute("OpenPanel", nil)
+	end
 	local u = ui
-	if not u then
-		return
+	if u then
+		setShown(u.picker.root, false)
 	end
-	chipNoteToken += 1
-	local token = chipNoteToken
-	u.chip.note.Text = text
-	u.chip.note.Visible = true
-	task.delay(3.5, function()
-		if chipNoteToken == token then
-			u.chip.note.Visible = false
-		end
-	end)
 end
 
-local function onJoinButton()
+-- 10 Hz while open: countdown, cards and the footer line. Entries closing closes it.
+local function renderPicker(u: Ui, s: string, now: number)
+	if not pickerOpen then
+		return
+	end
+	if s ~= Races.States.Open then
+		closePicker()
+		return
+	end
+	local p = u.picker
+	setText(p.caption, eventLine())
+	local at = num(workspace:GetAttribute("RaceAt"))
+	local left = if at then math.max(0, at - now) else 0
+	local second = math.ceil(left)
+	if second ~= lastPickerSecond then
+		lastPickerSecond = second
+		p.count.Text = clockText(left)
+		p.count.TextColor3 = if left <= 10 then C.Yellow else C.Text
+	end
+	if (shownState[u.lap.root] == true) ~= pickerFitLap then
+		fitPicker(u, viewFit(u))
+	end
+	local count, chosen = paintPicker(u)
+	-- the footer line: the last answer for a few seconds, else what a tap does
+	local note = pickerNote
+	if note and os.clock() > note.untilAt then
+		pickerNote = nil
+		note = nil
+	end
+	if note then
+		setText(p.note, note.text)
+		p.note.TextColor3 = note.color
+	else
+		setText(p.note, if count == 0 then "" elseif chosen then "Tap another car to switch" else "Tap a car to enter")
+		p.note.TextColor3 = C.SubText
+	end
+end
+
+local function repaintPicker()
+	local u = ui
+	if u then
+		renderPicker(u, raceState(), serverNow())
+	end
+end
+
+local function openPicker()
+	local u = ui
+	if not u or raceState() ~= Races.States.Open then
+		return
+	end
+	if not pickerOpen then
+		pickerOpen = true
+		pickerKey = ""
+		lastPickerSecond = -1
+		u.picker.list.CanvasPosition = Vector2.zero
+	end
+	player:SetAttribute("OpenPanel", PANEL_NAME) -- after pickerOpen: our own listener ignores it
+	repaintPicker()
+	setShown(u.banner.root, false) -- the picker takes the banner's place until it closes
+	setShown(u.picker.root, true)
+end
+
+function onPickCar(id: string)
+	-- already racing this car, or a pick is on its way
+	if pickerBusy or pickerChoice() == id then
+		return
+	end
 	local now = os.clock()
 	if now < buttonReadyAt then
 		return
 	end
 	buttonReadyAt = now + BUTTON_COOLDOWN
-	local leaving = entered()
+	local switching = pickerChoice() ~= nil
+	pickerBusy = id
+	repaintPicker()
 	task.spawn(function()
-		local ok, msg = invoke(if leaving then "LeaveRace" else "JoinRace")
-		if msg or not ok then
-			bannerNote = {
-				text = msg or (if leaving then "Couldn't withdraw." else "Couldn't enter this race."),
-				untilAt = os.clock() + 4,
-			}
-		elseif not leaving then
-			bannerNote = { text = "You're in! Get ready for the grid.", untilAt = os.clock() + 4 }
+		local ok, msg = invoke("JoinRace", id)
+		pickerBusy = nil
+		if ok then
+			pickerAnswer = { id = id, untilAt = os.clock() + 2 }
+			local v = Vehicles.ById[id]
+			local fallback = if switching and v then "You'll race the " .. v.name else "You're in! Get ready for the grid."
+			setPickerNote(msg or fallback, C.Green)
+		else
+			setPickerNote(msg or "Couldn't enter this race.", C.Yellow)
 		end
+		repaintPicker()
 	end)
 end
 
-local function inRaceCar(): boolean
-	local v = drivenVehicle()
-	local mode = v and v:GetAttribute("Mode")
-	return mode == "Race" or mode == "Practice"
-end
-
-local function onPracticeButton()
+local function onWithdraw()
 	local now = os.clock()
-	if now < buttonReadyAt then
-		return
-	end
-	-- the button reads ON TRACK (disabled) while practising; a stray press would respawn the car
-	-- at the pit exit and throw the lap away
-	if inRaceCar() then
+	if pickerBusy or now < buttonReadyAt then
 		return
 	end
 	buttonReadyAt = now + BUTTON_COOLDOWN
 	task.spawn(function()
-		local ok, msg = invoke("Practice")
+		local ok, msg = invoke("LeaveRace")
+		if ok then
+			pickerAnswer = { id = nil, untilAt = os.clock() + 2 }
+		end
+		setPickerNote(msg or (if ok then "You've withdrawn from the race" else "Couldn't withdraw."), if ok then C.SubText else C.Yellow)
+		repaintPicker()
+	end)
+end
+
+-- The banner's button: GO TO RACE (the server takes you to the race lobby, then the picker
+-- opens) or, once entered, CHANGE CAR (straight to the picker).
+local function onBannerButton()
+	local now = os.clock()
+	if now < buttonReadyAt then
+		return
+	end
+	buttonReadyAt = now + BUTTON_COOLDOWN
+	if pickerChoice() ~= nil then
+		openPicker()
+		return
+	end
+	task.spawn(function()
+		local ok, msg = invoke("GoToRace")
 		if not ok then
-			chipNote(msg or "Practice isn't available right now.")
-		elseif msg then
-			chipNote(msg)
+			bannerNote = { text = msg or "Couldn't get you to the race.", untilAt = os.clock() + 4 }
+			return
+		end
+		openPicker()
+		if msg then
+			setPickerNote(msg, C.SubText)
 		end
 	end)
 end
@@ -2070,19 +2392,18 @@ end
 
 local function refreshBanner(u: Ui, s: string, now: number)
 	local open = s == Races.States.Open
-	setShown(u.banner.root, open)
+	-- the picker carries the same event, laps and countdown, so it takes the banner's place
+	setShown(u.banner.root, open and not pickerOpen)
 	if not open then
 		lastBannerSecond = -1
 		return
 	end
 	local b = u.banner
-	local ev = eventOf(workspace:GetAttribute("RaceEvent"))
-	local laps = num(workspace:GetAttribute("RaceLaps")) or (if ev then ev.laps else 0)
-	setText(b.title, string.format("%s  ·  %d LAP%s", string.upper(if ev then ev.name else "Grand Prix"), laps, if laps == 1 then "" else "S"))
-	local joined = entered()
-	-- Once entered, the server's pick (RaceVehicle) is authoritative; before that, mirror it.
-	local enteredId = if joined then player:GetAttribute("RaceVehicle") else nil
-	local car = (if type(enteredId) == "string" then Vehicles.ById[enteredId] else nil) or fastestGround()
+	setText(b.title, eventLine())
+	-- Once entered, the car is the server's (RaceVehicle); before that, the picker's suggestion.
+	local chosen = pickerChoice()
+	local joined = chosen ~= nil
+	local car: Vehicles.Vehicle? = if chosen then Vehicles.ById[chosen] else ownedGround()[1]
 	local note = bannerNote
 	if note and os.clock() > note.untilAt then
 		bannerNote = nil
@@ -2095,8 +2416,10 @@ local function refreshBanner(u: Ui, s: string, now: number)
 		b.sub.TextColor3 = C.Yellow
 	else
 		b.sub.TextColor3 = C.SubText
-		if car then
-			sub = (if joined then "Entered in your " else "Your car: ") .. car.name
+		if joined then
+			sub = "Entered in your " .. (if car then car.name else "car")
+		elseif car then
+			sub = "Your fastest: " .. car.name
 		else
 			sub = "Buy a bike or a car at your HQ to race"
 		end
@@ -2107,10 +2430,11 @@ local function refreshBanner(u: Ui, s: string, now: number)
 	setText(b.sub, sub)
 	setText(b.caption, if joined then "YOU ARE ENTERED" else "REGISTRATION OPEN")
 	b.caption.TextColor3 = if joined then C.Green else C.Yellow
+	-- GO TO RACE stays live without a car: the picker then says how to get one
 	if joined then
-		styleButton(b.button, "LEAVE", C.Red, true)
+		styleButton(b.button, "CHANGE CAR", C.PanelLight, true)
 	else
-		styleButton(b.button, "JOIN", C.Green, car ~= nil)
+		styleButton(b.button, "GO TO RACE", C.Green, true)
 	end
 	local at = num(workspace:GetAttribute("RaceAt"))
 	local left = if at then math.max(0, at - now) else 0
@@ -2119,16 +2443,6 @@ local function refreshBanner(u: Ui, s: string, now: number)
 		lastBannerSecond = second
 		b.count.Text = clockText(left)
 		b.count.TextColor3 = if left <= 10 then C.Yellow else C.Text
-	end
-end
-
-local CHIP_TEXT_W = 140 -- beside the PRACTICE button
-local CHIP_TEXT_W_WIDE = 232
-
-local function setChipTextWidth(chip: ChipUi, w: number)
-	if chip.caption.Size.X.Offset ~= w then
-		chip.caption.Size = UDim2.fromOffset(w, chip.caption.Size.Y.Offset)
-		chip.value.Size = UDim2.fromOffset(w, chip.value.Size.Y.Offset)
 	end
 end
 
@@ -2144,11 +2458,6 @@ local function refreshChip(u: Ui, s: string, now: number, mine: boolean)
 	if s == Races.States.Idle then
 		setText(chip.caption, "NEXT RACE")
 		chip.caption.TextColor3 = C.SubText
-		chip.button.Visible = true
-		chip.hit.Visible = true
-		setChipTextWidth(chip, CHIP_TEXT_W)
-		local driving = inRaceCar()
-		styleButton(chip.button, if driving then "ON TRACK" else "PRACTICE", Kit.accent, not driving)
 		local at = num(workspace:GetAttribute("RaceAt"))
 		local left = if at then math.max(0, at - now) else 0
 		local second = math.ceil(left)
@@ -2161,9 +2470,6 @@ local function refreshChip(u: Ui, s: string, now: number, mine: boolean)
 		local ev = eventOf(workspace:GetAttribute("RaceEvent"))
 		setText(chip.caption, "LIVE  ·  " .. string.upper(if ev then ev.name else "Grand Prix"))
 		chip.caption.TextColor3 = C.Red
-		chip.button.Visible = false
-		chip.hit.Visible = false
-		setChipTextWidth(chip, CHIP_TEXT_W_WIDE) -- no button: use the whole chip
 		if isRacing(s) then
 			local st = standings
 			local total = math.max(1, num(workspace:GetAttribute("RaceLaps")) or (if st then num(st.laps) else nil) or 1)
@@ -2201,9 +2507,6 @@ local function decideLapMode(s: string): string?
 	if race.me and isRacing(s) and (current == nil or race.raceId == current) then
 		return "Race"
 	end
-	if clock.mode == "Practice" then
-		return "Practice"
-	end
 	if clock.mode == "Plot" and clock.timing then
 		return "Plot"
 	end
@@ -2219,6 +2522,7 @@ local function refresh()
 	local now = serverNow()
 	local current = num(workspace:GetAttribute("RaceId"))
 	local mine = entered() or (race.me ~= nil and current ~= nil and race.raceId == current)
+	renderPicker(u, s, now) -- first: entries closing closes it before the banner looks
 	refreshBanner(u, s, now)
 	refreshChip(u, s, now, mine)
 	refreshLights(u, s, mine)
@@ -2322,11 +2626,8 @@ local function fitScales()
 	u.chip.scale.Scale = chipScale
 	u.toast.scale.Scale = if touch and onFoot then topFit(TOAST_W) else s
 	floorButton(u.banner.button, panelScale, touch, 84)
-	local chipButton = u.chip.button
-	floorButton(chipButton, chipScale, touch, 60)
-	local bh = chipButton.Size.Y.Offset
-	u.chip.hit.Size = UDim2.fromOffset(chipButton.Size.X.Offset, if touch then math.max(bh, math.ceil(TOUCH_TARGET / chipScale)) else bh)
 	fitResults(u, s, area, touch)
+	fitPicker(u, s, area, touch)
 	-- the tower: on touch screens higher up and small enough to end above the drive controls
 	local top, towerScale = TOWER_TOP, s
 	if touch then
@@ -2378,12 +2679,12 @@ local function build(): Ui
 
 	local lap = buildLap(stack, stripes)
 	local lights = buildLights(stack, stripes)
-	local popup = buildPopup(stack, stripes)
-	local banner = buildBanner(stack, stripes, onJoinButton)
-	local chip = buildChip(gui, stripes, scales, onPracticeButton)
+	local banner = buildBanner(stack, stripes, onBannerButton)
+	local chip = buildChip(gui, stripes, scales)
 	local tower = buildTower(gui, stripes)
 	local results = buildResults(gui, stripes, scales, hideResults)
 	local toast = buildToast(gui, stripes, scales)
+	local picker = buildPicker(gui, stripes, closePicker, onWithdraw)
 
 	gui.Parent = player:WaitForChild("PlayerGui")
 	return {
@@ -2393,12 +2694,12 @@ local function build(): Ui
 		stripes = stripes,
 		lap = lap,
 		lights = lights,
-		popup = popup,
 		banner = banner,
 		chip = chip,
 		tower = tower,
 		results = results,
 		toast = toast,
+		picker = picker,
 	}
 end
 
@@ -2444,7 +2745,6 @@ function RaceHud.init()
 		end
 	end)
 	Net.event("RaceResult").OnClientEvent:Connect(onRaceResult)
-	Net.event("PracticeLap").OnClientEvent:Connect(onPracticeLap)
 	Net.event("Lap").OnClientEvent:Connect(onPlotLap)
 	Net.event("Sector").OnClientEvent:Connect(onPlotSector)
 
@@ -2458,6 +2758,13 @@ function RaceHud.init()
 		workspace:GetAttributeChangedSignal(attr):Connect(refresh)
 	end
 	player:GetAttributeChangedSignal("RaceEntered"):Connect(refresh)
+	player:GetAttributeChangedSignal("RaceVehicle"):Connect(refresh) -- the picker's SELECTED card
+	player:GetAttributeChangedSignal("OpenPanel"):Connect(function()
+		local open = player:GetAttribute("OpenPanel")
+		if pickerOpen and open ~= nil and open ~= PANEL_NAME then
+			closePicker() -- another panel opened
+		end
+	end)
 	player:GetAttributeChangedSignal("LapStart"):Connect(onLapStart)
 	State.Changed:Connect(function(key: string)
 		if key == "derived" or key == "passes" then

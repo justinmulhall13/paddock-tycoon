@@ -34,7 +34,8 @@
       },
       "$properties": {
         "CharacterWalkSpeed": 16,
-        "CameraMaxZoomDistance": 160
+        "CameraMaxZoomDistance": 160,
+        "EnableMouseLockOption": false
       }
     },
 

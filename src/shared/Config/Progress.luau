@@ -6,6 +6,7 @@ local Vehicles = require("./Vehicles")
 local Tracks = require("./Tracks")
 local Economy = require("./Economy")
 local LapTimes = require("./LapTimes")
+local Shop = require("./Shop")
 
 local Progress = {}
 
@@ -17,9 +18,33 @@ export type Derived = {
 	vehicles: { string }, -- owned vehicle ids, ladder order
 	bestVehicle: string?, -- highest-earning owned vehicle usable on the current track
 	bonusPct: number,
+	canSprint: boolean, -- Running Shoes owned: hold to sprint on foot
 }
 
 Progress.BASE_WALK = 16
+-- Sprinting multiplies the walk speed once Running Shoes are owned. 1.35 is the most that keeps
+-- the first bike worth buying: a Trail Runners sprint (29.7 studs/s) still earns less on the Dirt
+-- Loop than the Rusty Roadster's x1.6 laps (break-even is x1.40), and a Carbon Spikes sprint
+-- (33.8) stays well under the Carbon Sprint Bike (40). It still feels big: a Running Shoes
+-- sprint (25.7) beats walking in Carbon Spikes (25).
+Progress.SPRINT_MULT = 1.35
+Progress.SPRINT_UNLOCK = "shoes1" -- Running Shoes
+
+function Progress.canSprint(owned: { [string]: any }): boolean
+	return owned[Progress.SPRINT_UNLOCK] ~= nil
+end
+
+-- Walk speed on foot (studs/s): the best shoes owned, times the Turbo Shoes pass. The server sets
+-- this as Humanoid.WalkSpeed.
+function Progress.walkSpeed(derived: Derived, turboShoes: boolean): number
+	return derived.walkSpeed * (if turboShoes then Shop.TURBO_SHOES_MULT else 1)
+end
+
+-- Run speed for a walk speed: SPRINT_MULT faster while sprint is held, once it is unlocked. The
+-- client sets it while sprinting (local only), so the server's foot lap checks use it too.
+function Progress.runSpeed(walk: number, canSprint: boolean, sprinting: boolean): number
+	return if canSprint and sprinting then walk * Progress.SPRINT_MULT else walk
+end
 
 function Progress.derive(owned: { [string]: any }, trophyCount: number?): Derived
 	local walk, tier, ai, stage = Progress.BASE_WALK, 0, 0, 0
@@ -63,6 +88,7 @@ function Progress.derive(owned: { [string]: any }, trophyCount: number?): Derive
 		vehicles = vehicles,
 		bestVehicle = best,
 		bonusPct = Economy.bonusPct(Economy.bonusFromOwned(Catalog, owned, trophyCount or 0)),
+		canSprint = Progress.canSprint(owned),
 	}
 end
 
@@ -132,10 +158,12 @@ function Progress.lapTime(vehicleId: string, tier: number): number
 end
 
 -- Estimated income per second for race prize / product scaling: best of foot and best vehicle, plus AI.
+-- Foot laps assume sprinting once it is unlocked (holding a key costs nothing, so players do).
 function Progress.incomeRate(derived: Derived, globalMult: number): number
 	local track = Tracks.byTier(derived.trackTier)
 	local length = track.approxLength
-	local footT = Economy.lapTime(length, derived.walkSpeed, Vehicles.FOOT_CORNER_FACTOR)
+	local footSpeed = Progress.runSpeed(derived.walkSpeed, derived.canSprint, true)
+	local footT = Economy.lapTime(length, footSpeed, Vehicles.FOOT_CORNER_FACTOR)
 	local best = Economy.lapCash(track.lapBase, 1, derived.bonusPct, globalMult, 1) / footT
 	local lapT = footT
 	local mult = 1

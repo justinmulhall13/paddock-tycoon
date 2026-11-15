@@ -9,11 +9,11 @@ deviate, keep the public names and shapes listed here, and record the deviation 
   Drop Magnet pass or Cash Rain product.
 - **There is a central Grand Prix circuit between the two plot rows.** It is a different, bigger
   layout than any plot track, and everybody shares it.
-- **Races run every 15 minutes.** Players join during a registration window. Each brings their
-  fastest owned ground car. Grid order is reversed by top speed, so slow cars start at the front.
-  AI rivals fill small grids. Prizes are paid by finishing position; race cash replaces drop cash.
-- **Practice runs between races.** These are hot laps on the circuit. They are timed and recorded,
-  but pay no cash.
+- **Races run every 15 minutes.** GO TO RACE opens one minute before lights out and takes the
+  player to the race lobby behind the grid, where they pick which of their own ground cars to
+  race. Grid order is reversed by top speed, so slow cars start at the front. AI rivals fill small
+  grids. Prizes are paid by finishing position; race cash replaces drop cash.
+- **The circuit is only driven in races.** There is no practice; the flying car is kept off it.
 - **Driving is realistic and physics-based:**
   - raycast/spherecast suspension
   - a tyre slip model (Pacejka-style) with load sensitivity and a friction circle
@@ -96,7 +96,6 @@ These are already done and are binding:
   - Inside the main straight, separated by a pit wall, with entry before the last corner and exit
     after T1 or rejoining the straight.
   - 6 team garages in the team colours, in a pit building behind the pit lane.
-  - The practice spawn is at the pit-lane exit.
 - **Grid.** 12 grid boxes, painted, 2 per row (staggered), behind the start line.
 - **Start gantry.** It spans the start line and carries 5 light pairs. Tag each light part
   `RaceLight` with attribute `Index` 1..5 (two parts per index is fine). Lights are dark red by
@@ -107,7 +106,7 @@ These are already done and are binding:
   - the daily kiosk
   - flagpoles and planters
   - 3 leaderboards (see §9)
-  - `PlazaSpawn`
+  - (the spawn moved to the race lobby on the south promenade: `LobbySpawn`, `World.Lobby`)
 
   Keep the existing designs and their tags (DailyKiosk, ShowroomTurntable/ShowroomPlaque,
   NightLight/NightNeon, BigScreen, FireworkSpot, Leaderboard). Reposition them; don't redesign
@@ -142,7 +141,6 @@ CircuitPath.get(): TrackPath.Path -- cached; frames in world space, frame 1 on t
 	-- { id = "PaddockGP", tier = -1, name = "Paddock Grand Prix", width = 44, surface = "Asphalt",
 	--   lapBase = 0, approxLength, points, sectors = { a, b } }
 CircuitPath.gridSlot(i: number): CFrame -- grid box i (1 = pole), on the surface, facing forward
-CircuitPath.pitExit(): CFrame -- practice spawn, on the pit-lane surface, facing the direction of travel
 CircuitPath.contains(pos: Vector3, margin: number?): boolean -- inside the drivable circuit zone
 	-- (track + runoff + pit lane), used by the server guard; margin grows the zone (+)
 CircuitPath.onPitLane(pos: Vector3): boolean
@@ -156,7 +154,7 @@ the circuit path. Generalise `TrackPath` with `TrackPath.fromTrack(track, toWorl
 
 ```
 Model "Vehicle_<UserId>"   attributes: IsVehicle=true, VehicleId, OwnerUserId, TeamId,
-                           Mode ("Plot" | "Practice" | "Race"), Flying (bool), Hold (bool)
+                           Mode ("Plot" | "Race"), Flying (bool), Hold (bool)
   Chassis (Part, PrimaryPart) invisible, CanCollide, CollisionGroup "Car", RootPriority 127,
           Massless=false, CustomPhysicalProperties(density so mass is sane, friction 0.2,
           elasticity 0, frictionWeight 1, elasticityWeight 1). Size = (car width × 0.9,
@@ -191,15 +189,16 @@ Model "Vehicle_<UserId>"   attributes: IsVehicle=true, VehicleId, OwnerUserId, T
   on the race grid until lights out.
 - **The server guard** runs at 4 Hz per car:
   - Mode Plot: inside the own plot (`Plots.contains(plot, pos, -4)`).
-  - Mode Practice/Race: inside `CircuitPath.contains(pos, 8)`.
-  - Flying: inside world bounds and the flight ceiling.
+  - Mode Race: inside `CircuitPath.contains(pos, 8)`.
+  - Flying: inside world bounds and the flight ceiling. A Plot-mode flying car inside
+    `CircuitPath.contains(pos, 6)` is lifted 60 studs above the surface in flight mode.
   - Speed check: ≤ 1.35 × vmax + 20 for 4 consecutive checks, else reset.
-  - A reset for Plot puts the car back on the plot grid. For Practice/Race it uses the nearest
+  - A reset for Plot puts the car back on the plot grid. For Race it uses the nearest
     track frame position (2 studs up, facing forward, velocity zero).
 - **Server API (D1):**
   ```lua
   VehicleService.spawn(player, vehicleId): (ok, msg)      -- remote "SpawnVehicle" (plot grid / flying anywhere)
-  VehicleService.spawnAt(player, vehicleId, cf, mode: "Practice"|"Race"): Model?
+  VehicleService.spawnAt(player, vehicleId, cf, mode: "Race"): Model?
   VehicleService.despawn(player)
   VehicleService.active(player): Model?
   VehicleService.fastestGround(player): string?           -- highest vmax owned non-flying vehicle
@@ -393,10 +392,11 @@ Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:res
   - Use `Kit` fonts and colours; scale for phone (UIScale by viewport).
   - Tween in/out; no per-frame allocations.
 - **`RaceHud`:**
-  - **Registration banner** when RaceState = "Open": event name, countdown to `RaceAt`, a JOIN
-    button calling JoinRace (LEAVE when joined), and the vehicle that will be used.
-  - **Next-race chip** (top-right) when Idle: "Next race 12:31", plus a PRACTICE button calling
-    Practice.
+  - **Registration banner** when RaceState = "Open": event name, countdown to `RaceAt` and a
+    GO TO RACE button (GoToRace, then the car picker); entered players see their car and CHANGE CAR.
+  - **Car picker:** one card per owned ground car, fastest first; a tap calls JoinRace(vehicleId)
+    (also to switch); WITHDRAW calls LeaveRace. Closes when entries close.
+  - **Next-race chip** (top-right) when Idle: "Next race 12:31".
   - **Start lights overlay:** 5 big red light pairs at top centre on RaceLights; also light the
     world's `RaceLight` parts (Neon, red) for Index ≤ lit, and turn all off at −1.
   - **Timing tower** (left) during Racing/Finishing: position, team colour bar, name, and gap
@@ -405,7 +405,6 @@ Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:res
     purple flash on a race-fastest lap.
   - **Results card** on RaceResult: position, time/gap, best lap, prize cash (count-up), fastest
     lap and record badges.
-  - **Practice lap popup** on PracticeLap.
   - **Plot laps:** it also shows the plot-lap timing (Lap/Sector events) in the same lap panel
     when driving or running on the own plot.
 - **`GhostCars`:**
@@ -442,7 +441,7 @@ Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:res
 - **API:**
   ```lua
   Leaderboards.init()
-  Leaderboards.submitLap(player, seconds, vehicleId) -- GP circuit lap (practice or race)
+  Leaderboards.submitLap(player, seconds, vehicleId) -- GP circuit lap in a race
   Leaderboards.record(): { seconds: number, name: string, vehicle: string }? -- all-time best known
   ```
 
@@ -453,12 +452,14 @@ Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:res
   −1 = out).
   - Schedule: the first start is at `FIRST_DELAY`, then every `INTERVAL`, with a random Event
     weighted by `weight`.
-- **JoinRace / LeaveRace** while Open. Entry needs a loaded session and at least one ground vehicle
-  (`VehicleService.fastestGround`). On-foot players cannot enter; reply with a friendly message.
-  The entrant list is player attribute `RaceEntered` = RaceId.
+- **GoToRace / JoinRace / LeaveRace** while Open (`ENTRY_LEAD` = 60 s before lights out, so
+  `OPEN_SECONDS` = 43). GoToRace teleports the player on foot to the race lobby (`World.Lobby`,
+  Lobby.teleport puts a plot car away first and streams the lobby in). JoinRace(vehicleId) takes an
+  owned, non-flying car and can be called again to switch. The entrant list is player attribute
+  `RaceEntered` = RaceId, with `RaceVehicle` = the picked car.
 - **Grid** (state Grid):
-  - Practicing non-entrants are removed from the circuit and sent home.
-  - Entrants exit any vehicle and get `VehicleService.spawnAt(p, fastestGround, CircuitPath.gridSlot(i), "Race")`
+  - Entrants exit any vehicle and get `VehicleService.spawnAt(p, picked car (fastestGround if it
+    was lost since), CircuitPath.gridSlot(i), "Race")`
     with `Hold = true`. Grid order is by ascending vmax, with ties broken randomly.
   - AI rivals fill to `AI_FILL_TO`, given the slots after the players. An AI's car is drawn from
     the entrants' cars and their ladder neighbours. AI names are fictional (Races.AI_NAMES, ≥ 16)
@@ -486,13 +487,8 @@ Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:res
     - RewardService.check. Celebrate "RaceWin" / "Podium". RaceResult goes to everyone.
 - **Results** (state Results): after `RESULTS_SECONDS`, despawn race cars, send entrants home
   (`Plots.spawnCFrame`), and go back to Idle.
-- **Practice:**
-  - Allowed in Idle/Open: `spawnAt(p, id or fastestGround, CircuitPath.pitExit(), "Practice")`.
-  - Laps are timed like plot laps (in-order progress, cut = invalid).
-  - PracticeLap goes to the driver. Valid laps go to `Leaderboards.submitLap` and update
-    `data.race.gpBest/gpBestVehicle`.
-  - No cash.
-- **Race laps** also go to `Leaderboards.submitLap` when valid.
+- **Race laps** go to `Leaderboards.submitLap` when valid and update
+  `data.race.gpBest/gpBestVehicle`.
 - **Disconnects:** an entrant who leaves is removed; their standing shows "DNF" until results.
 
 ### SpeedProfile (`src/shared/Track/SpeedProfile.luau`)

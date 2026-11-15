@@ -1,6 +1,6 @@
 --!strict
 -- The central Grand Prix circuit in world space: the lap path (TrackPath-compatible, so
--- TrackPath.nearest/sample work on it), grid slots, the practice spawn, the pit lane and the
+-- TrackPath.nearest/sample work on it), grid slots, the pit lane and the
 -- drivable-zone test the server guard uses. Shared by the server (races, builders) and the client
 -- (ghost cars, spectator camera). Deterministic and cached.
 local Circuit = require("../Config/Circuit")
@@ -245,13 +245,6 @@ function CircuitPath.gridSlot(i: number): CFrame
 	local back = g.front + (slot - 1) * g.pitch + g.carBack
 	local lateral = if slot % 2 == 1 then g.lateral else -g.lateral
 	return TrackPath.sample(CircuitPath.get(), -back, lateral)
-end
-
--- Practice spawn: on the pit-lane fast lane at the exit, facing the direction of travel (+X).
-function CircuitPath.pitExit(): CFrame
-	local s = Circuit.Pit.spawn
-	local pos = Vector3.new(s[1], Circuit.Pit.surfaceY, s[2])
-	return CFrame.lookAt(pos, pos + Vector3.xAxis)
 end
 
 -- Every fillet arc of the layout with the frames it covers (for kerbs, gravel and signage).

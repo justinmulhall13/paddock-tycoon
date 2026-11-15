@@ -36,6 +36,7 @@ local LATER: { Entry } = {
 	{ name = "Sfx", path = { "UI", "Sfx" } }, -- first: Notify / Celebrate play through it
 	{ name = "Notify", path = { "UI", "Notify" } },
 	{ name = "TopBar", path = { "UI", "TopBar" } }, -- before the panels that register buttons on it
+	{ name = "Lobby", path = { "UI", "Lobby" } }, -- claim screen + PADDOCK button: up first on join
 	{ name = "Tablet", path = { "UI", "Tablet" } },
 	{ name = "Shop", path = { "UI", "Shop" } },
 	{ name = "Rewards", path = { "UI", "Rewards" } },
@@ -43,6 +44,7 @@ local LATER: { Entry } = {
 	{ name = "DayNight", path = { "Controllers", "DayNight" } },
 	{ name = "WorldFX", path = { "Controllers", "WorldFX" } },
 	{ name = "Ambience", path = { "Controllers", "Ambience" } },
+	{ name = "Sprint", path = { "Controllers", "Sprint" } },
 }
 -- ============================================================================================
 

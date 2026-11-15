@@ -9,7 +9,12 @@ race distance from the grid box; faked laps never reach the boards. The six team
 named for their colour (Red, Orange, Silver, Blue, Green, Pink); drivers and sponsors are
 fictional.
 
-Buying works like a classic tycoon: you spawn facing a grid of glowing pads, each with the price
+Every session starts in the race lobby right behind the Grand Prix grid: pick a team colour to
+claim your paddock, then TELEPORT TO MY PADDOCK or STAY HERE (the PADDOCK button in the top bar
+takes you home any time you're not in a race). The circuit is only driven in the server-wide race; GO TO RACE opens one minute before
+the start and brings you back to the lobby to pick which of your cars to race.
+
+Buying works like a classic tycoon: in your paddock you spawn facing a grid of glowing pads, each with the price
 painted on the disc and the name and price of the upgrade floating above it. Walk onto a pad to buy it (green =
 you can afford it, red = not yet). The HQ tablet still lists everything, including what unlocks
 next season.
@@ -40,10 +45,10 @@ In Studio:
 - Set the workspace attribute `DevAllPasses = true` to own every game pass while testing.
   Pass and product ids in `src/shared/Config/Shop.luau` are 0 until they are created.
 - Set the workspace attribute `DevFirstRace` (seconds) to bring the first Grand Prix forward;
-  anything under 102 s (registration, grid and lights plus a margin) is raised to 102 s, and `DevRaceEvent` (`Sprint`, `GrandPrix`, `Feature` or `Shootout`) to force the event.
+  anything under 70 s (the one-minute GO TO RACE lead plus a margin) is raised to 70 s, and `DevRaceEvent` (`Sprint`, `GrandPrix`, `Feature` or `Shootout`) to force the event.
 - `ServerStorage.DevHook` (Studio only) runs test commands from the command bar or the Studio
   MCP: `grant`, `pass`, `cash`, `setcash` (set cash exactly, e.g. to check pad colours), `spawn`,
-  `grid <vehicle> <slot | "pit">`, `state`.
+  `grid <vehicle> <slot>`, `state`.
 - Studio autopilot: set the local player's attribute `DevAutopilot = true` (optionally
   `DevAutopilotPace`, default 0.85 of the ideal speed) while in a car on the circuit, and the
   real driving physics follows the pit lane and the circuit by itself (steering rate-limited

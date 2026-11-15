@@ -44,6 +44,23 @@ World.WORLD_HALF_X = 1.5 * World.PLOT_SIZE_X + World.PLOT_GAP + 160
 World.WORLD_HALF_Z = World.ROW_EDGE + World.PLOT_SIZE_Z + 160
 World.FLIGHT_CEILING = 420 -- flying car height limit above ground
 
+-- Race lobby: every session's first spawn, and where GO TO RACE brings players. On the south
+-- promenade in the gap between the two main grandstands, right behind the starting grid; the
+-- spawn faces the circuit (+Z). The paved viewing terrace in the gap reaches the catch fence.
+World.Lobby = {
+	x = -140, -- centre line of the gap between the MainWest and MainEast stands
+	spawnZ = -404, -- spawn pad centre (mid promenade)
+	gapX0 = -168, -- terrace / arch span between the stand end walls
+	gapX1 = -112,
+	terraceZ0 = -378, -- terrace: from the promenade wall opening ...
+	terraceZ1 = -344, -- ... to the catch fence
+	-- "in the lobby" box (GO TO RACE skips the teleport when the player is already here)
+	boxX0 = -200,
+	boxX1 = -80,
+	boxZ0 = -430,
+	boxZ1 = -344,
+}
+
 -- Owner door: the gap in each plot's fence on the promenade side.
 World.DOOR_LOCAL_X = -235
 World.DOOR_WIDTH = 28

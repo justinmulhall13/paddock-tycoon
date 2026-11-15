@@ -295,7 +295,7 @@ local function resetTarget(s: Session): CFrame
 	end
 	local mode = s.model:GetAttribute("Mode")
 	local path: TrackPath.Path? = nil
-	if mode == "Practice" or mode == "Race" then
+	if mode == "Race" then
 		if CircuitPath.onPitLane(pos) then
 			-- stay in the pit lane rather than jumping over the pit wall: the nearest lane frame,
 			-- facing the direction of travel (a spun car must not be left facing backwards)

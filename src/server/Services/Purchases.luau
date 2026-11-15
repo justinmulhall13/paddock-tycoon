@@ -33,8 +33,11 @@ local function buy(player: Player, itemId: any): (boolean, string?)
 	lastBuy[player] = now
 	local s = PlayerData.get(player)
 	local plot = Plots.of(player)
-	if not s or not plot then
+	if not s then
 		return false, "Still loading"
+	end
+	if not plot then
+		return false, "Claim a paddock first"
 	end
 	local ok, why = Progress.available(s.data.owned, s.data.rebirths, itemId)
 	if not ok then
@@ -61,8 +64,11 @@ Purchases.buy = buy -- the walk-over pads (BuyPads) buy through the same checks 
 function Purchases.newSeason(player: Player, prepaid: boolean?): (boolean, string?)
 	local s = PlayerData.get(player)
 	local plot = Plots.of(player)
-	if not s or not plot then
+	if not s then
 		return false, "Still loading"
+	end
+	if not plot then
+		return false, "Claim a paddock first"
 	end
 	local d = s.data
 	if not Progress.isComplete(d.owned, d.rebirths) then

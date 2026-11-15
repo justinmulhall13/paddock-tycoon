@@ -6,15 +6,16 @@
 --   * Info pill: team tag (code on the team colour, once the plot is claimed), cash with an
 --     animated count-up (Kit.countTo) and a floating "+$x" on gains, income per second, a 2x
 --     boost chip with a live countdown (boostSeconds) and the season number (rebirths + 1).
---   * Menu buttons (HQ, SHOP, REWARDS, ...) registered by their modules with
+--   * Menu buttons (PADDOCK, HQ, SHOP, REWARDS, ...) registered by their modules with
 --     TopBar.registerButton(name, icon, callback). Each is a 44 px touch target; labels drop to
 --     icons on phones and narrow windows.
 --   * Sets Kit.accent to the claimed team's primary colour and fires TopBar.AccentChanged.
 --
 --   TopBar.init()
 --   TopBar.registerButton(name, icon?, callback): TextButton
---       icon: an asset id ("rbxassetid://..."), a built-in icon key (Tablet / HQ, Shop / Bag,
---       Rewards / Gift, Trophy, Flag / Race, Settings), a 1-2 character glyph, or nil (label only)
+--       icon: an asset id ("rbxassetid://..."), a built-in icon key (Tablet / HQ, Paddock / Garage,
+--       Shop / Bag, Rewards / Gift, Trophy, Flag / Race, Settings), a 1-2 character glyph, or nil
+--       (label only)
 --   TopBar.setBadge(name, value)   true / number = show a badge on that button, false / 0 = hide
 --   TopBar.setActive(name, on)     underline the button while its panel is open
 --   TopBar.team(): string?         the claimed team id
@@ -71,7 +72,9 @@ local COMPACT: Mode = { name = "Compact", tag = 64, cash = 122, cashSize = 23, r
 local TINY: Mode = { name = "Tiny", tag = 0, cash = 104, cashSize = 21, rateSize = 11, boost = 66, season = 36, labels = false }
 local MODES = { FULL, COMPACT, TINY }
 
-local ORDER: { [string]: number } = { HQ = 1, SHOP = 2, REWARDS = 3 }
+-- PADDOCK first: it is the claim screen for new players (badged until they claim) and the way
+-- home after every race
+local ORDER: { [string]: number } = { PADDOCK = 0, HQ = 1, SHOP = 2, REWARDS = 3 }
 
 local MOVE = TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 local DROP = TweenInfo.new(0.55, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
@@ -220,6 +223,9 @@ local ICON_ALIAS: { [string]: string } = {
 	tablet = "tablet",
 	hq = "tablet",
 	home = "tablet",
+	paddock = "garage",
+	garage = "garage",
+	plot = "garage",
 	shop = "bag",
 	store = "bag",
 	bag = "bag",
@@ -267,6 +273,13 @@ local function drawIcon(holder: Frame, kind: string)
 		iconBox(holder, 6, 5, 8, 2, 1)
 		iconBox(holder, 6, 9, 8, 2, 1)
 		iconBox(holder, 6, 13, 5, 2, 1)
+	elseif kind == "garage" then
+		-- pit garage: canopy over a box with a slatted roller door
+		iconBox(holder, 0, 2, 20, 4, 1)
+		iconBox(holder, 2, 6, 16, 13, 1)
+		iconBox(holder, 5, 9, 10, 10, 0, true, C.Carbon)
+		iconBox(holder, 5, 11, 10, 2, 0)
+		iconBox(holder, 5, 15, 10, 2, 0)
 	elseif kind == "bag" then
 		iconBox(holder, 6, 1, 8, 9, 4, false)
 		iconBox(holder, 2, 7, 16, 12, 3)

@@ -107,7 +107,7 @@ function Core.newState()
 end
 
 function Core.effective(state)
-	local walk, tier, ai = 16, 0, 0
+	local walk, tier, ai = Progress.BASE_WALK, 0, 0
 	local bestV = nil
 	for id in state.owned do
 		local e = Catalog.ById[id].effects
@@ -189,7 +189,9 @@ function Core.incomeRate(state)
 	local length = Core.lengths[tier]
 	local bonus = Economy.bonusPct(Economy.bonusFromOwned(Catalog, state.owned, 0))
 	local gm = Economy.rebirthMult(state.rebirths, Catalog.REBIRTH_MULT_STEP)
-	local footTime = Economy.lapTime(length, walk, Vehicles.FOOT_CORNER_FACTOR)
+	-- foot laps are sprinted once Running Shoes unlock it (holding a key costs nothing)
+	local footSpeed = Progress.runSpeed(walk, Progress.canSprint(state.owned), true)
+	local footTime = Economy.lapTime(length, footSpeed, Vehicles.FOOT_CORNER_FACTOR)
 	local footCash = Economy.lapCash(track.lapBase, 1, bonus, gm, Core.AVG_STREAK)
 	local best = footCash / footTime
 	local lapT, lapC = footTime, footCash

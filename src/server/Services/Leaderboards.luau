@@ -491,7 +491,7 @@ end
 
 -- Public API -----------------------------------------------------------------------------------
 
--- A valid GP-circuit lap (practice or race). Written to the global board when it improves.
+-- A valid GP-circuit lap in a race. Written to the global board when it improves.
 function Leaderboards.submitLap(player: Player, seconds: number, vehicleId: string)
 	if typeof(player) ~= "Instance" or not player:IsA("Player") then
 		return

@@ -51,8 +51,6 @@ local SCREEN_RATE = 4 -- Hz
 local SCREEN_CANVAS = 480 -- target canvas width in pixels
 local SCREEN_FADE = TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local GUI_WAIT = 3 -- seconds to wait for a builder's SurfaceGui that replicates after its part
--- RaceService opens entries this long before RaceAt (lights sequence + grid + registration)
-local ENTRY_LEAD = 5 * Races.LIGHT_INTERVAL + Races.GRID_SECONDS + Races.OPEN_SECONDS
 
 -- fireworks
 local POOL = 12
@@ -630,7 +628,7 @@ local LAMP_OFF = rgb(48, 10, 12)
 local LAMP_ON = rgb(255, 34, 34)
 
 local view: View = {
-	chip = "PRACTICE",
+	chip = "NEXT RACE",
 	chipColor = C.PanelLight,
 	chipText = C.Text,
 	kicker = "",
@@ -860,7 +858,7 @@ local function computeView()
 		view.chip, view.chipColor, view.chipText = "ENTRIES OPEN", C.Green, C.Carbon
 		view.kicker = "LIGHTS OUT IN"
 		view.big = if remaining then clockText(remaining) else "--:--"
-		view.sub = eventLine(ev, laps) .. "  •  PRESS JOIN ON THE RACE BANNER"
+		view.sub = eventLine(ev, laps) .. "  •  PRESS GO TO RACE"
 	elseif state == S.Grid then
 		view.chip, view.chipColor, view.chipText = "LIVE", C.Red, C.Text
 		view.kicker = "FORMING ON THE GRID"
@@ -910,11 +908,12 @@ local function computeView()
 		view.big = if name then string.upper(name) else "--"
 		view.sub = eventLine(ev, laps)
 	else
-		view.chip, view.chipColor, view.chipText = "PRACTICE", C.PanelLight, C.Text
-		view.kicker = "NEXT RACE IN"
+		-- Idle already carries the next race's RaceAt / RaceEvent / RaceLaps, so count down to it
+		view.chip, view.chipColor, view.chipText = "NEXT RACE", C.PanelLight, C.Text
+		view.kicker = "LIGHTS OUT IN"
 		view.big = if remaining and remaining > 0 then clockText(remaining) else "--:--"
-		local opensIn = if remaining then remaining - ENTRY_LEAD else nil
-		view.sub = if opensIn and opensIn > 0 then "HOT LAPS OPEN  •  ENTRIES OPEN IN " .. clockText(opensIn) else "HOT LAPS OPEN"
+		local opensIn = if remaining then remaining - Races.ENTRY_LEAD else nil
+		view.sub = if opensIn and opensIn > 0 then eventLine(ev, laps) .. "  •  ENTRIES OPEN IN " .. clockText(opensIn) else eventLine(ev, laps)
 	end
 
 	-- this session's RaceResult first; else the optional RaceWinner / RaceWinnerCar attributes

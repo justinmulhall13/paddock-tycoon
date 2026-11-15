@@ -7,8 +7,8 @@
 --             (Progress.available), next season's content is teased at the end, and a summary
 --             shows plot completion, the lap-cash bonus and estimated income.
 --   GARAGE    the whole vehicle ladder (Vehicles.List): owned / locked state, top speed, class,
---             lap-cash multiplier, DRIVE (SpawnVehicle) and GP PRACTICE (Practice), plus the
---             driving settings: assists (SetAssists) and gearbox (player attribute Gearbox).
+--             lap-cash multiplier and DRIVE (SpawnVehicle), plus the driving settings: assists
+--             (SetAssists) and gearbox (player attribute Gearbox).
 --   TEAM      owner door (SetDoor), AI drivers (plot attributes), the Team Vault (CollectVault),
 --             lap records on the plot track and Grand Prix stats.
 --   SEASON    the New Season: requirements, fee, next multiplier and a confirm dialog that
@@ -133,9 +133,7 @@ local DOOR_TEXT: { [string]: string } = {
 
 -- Preallocated UDim2s for repainted cards (no UDim2 churn while repainting).
 local U = {
-	-- garage buttons
-	BTN_LEFT = UDim2.new(0.5, -16, 0, TOUCH),
-	BTN_RIGHT_POS = UDim2.new(0.5, 4, 1, -(TOUCH + 12)),
+	-- garage button
 	BTN_LEFT_POS = UDim2.new(0, 12, 1, -(TOUCH + 12)),
 	BTN_FULL = UDim2.new(1, -24, 0, TOUCH),
 	-- upgrade-card note line: beside the BUY button, or two wrapped lines across a locked card
@@ -233,11 +231,6 @@ end
 local function raceLive(): boolean
 	local s = raceState()
 	return s == Races.States.Grid or s == Races.States.Lights or s == Races.States.Racing or s == Races.States.Finishing
-end
-
-local function practiceOpen(): boolean
-	local s = raceState()
-	return s == Races.States.Idle or s == Races.States.Open
 end
 
 local function myTeam(): Teams.Team?
@@ -1551,7 +1544,6 @@ type GarageCard = {
 	speedFill: Frame,
 	status: TextLabel,
 	primary: TextButton,
-	secondary: TextButton,
 }
 
 type SettingsUi = {
@@ -1606,7 +1598,6 @@ do
 	end
 
 	local busyVehicle: string? = nil
-	local busyAction: string? = nil
 	local assistsShown = "Standard"
 	local gearboxShown = "Auto"
 
@@ -1615,28 +1606,16 @@ do
 		if not e then
 			return
 		end
-		local p, s = c.primary, c.secondary
-		local mine = busyVehicle == e.v.id
+		local p = c.primary
 		if e.owned then
-			p.Size = U.BTN_LEFT
-			p.Position = U.BTN_LEFT_POS
-			s.Visible = true
-			setButton(p, e.trackOk and busyVehicle == nil, if mine and busyAction == "drive" then "..." else "DRIVE", P.DRIVE_COLOR)
-			local open = practiceOpen()
-			local label = if mine and busyAction == "practice" then "..." elseif open then "GP PRACTICE" else "RACE LIVE"
-			setButton(s, open and busyVehicle == nil, label, P.GHOST)
+			setButton(p, e.trackOk and busyVehicle == nil, if busyVehicle == e.v.id then "..." else "DRIVE", P.DRIVE_COLOR)
+		elseif e.buyable and e.itemId then
+			local busy = buying[e.itemId] == true
+			setButton(p, cashNow() >= e.price and not busy, if busy then "..." else "BUY " .. Format.cash(e.price), P.BUY_COLOR)
+		elseif e.v.pass then
+			setButton(p, true, "IN THE SHOP", P.GHOST, P.EXCLUSIVE)
 		else
-			p.Size = U.BTN_FULL
-			p.Position = U.BTN_LEFT_POS
-			s.Visible = false
-			if e.buyable and e.itemId then
-				local busy = buying[e.itemId] == true
-				setButton(p, cashNow() >= e.price and not busy, if busy then "..." else "BUY " .. Format.cash(e.price), P.BUY_COLOR)
-			elseif e.v.pass then
-				setButton(p, true, "IN THE SHOP", P.GHOST, P.EXCLUSIVE)
-			else
-				setButton(p, false, "LOCKED", P.GHOST)
-			end
+			setButton(p, false, "LOCKED", P.GHOST)
 		end
 	end
 
@@ -1665,19 +1644,18 @@ do
 		paintGarage(c)
 	end
 
-	local function vehicleAction(e: GarageEntry, action: string)
+	local function driveVehicle(e: GarageEntry)
 		if busyVehicle then
 			return
 		end
-		busyVehicle, busyAction = e.v.id, action
+		busyVehicle = e.v.id
 		repaintAfford()
-		local remote = if action == "drive" then "SpawnVehicle" else "Practice"
-		request(remote, function(ok: boolean, msg: string?)
-			busyVehicle, busyAction = nil, nil
+		request("SpawnVehicle", function(ok: boolean, msg: string?)
+			busyVehicle = nil
 			if ok then
 				closeTablet()
 				if msg then
-					notify(msg, "Good") -- e.g. "Practice: set your fastest lap"
+					notify(msg, "Good")
 				end
 			else
 				flash(msg or "Couldn't get the car out", "Bad")
@@ -1695,7 +1673,7 @@ do
 			if not e.trackOk then
 				flash(("The %s needs the %s on your plot"):format(e.v.name, trackName(e.v.minTrackTier)), "Info")
 			elseif busyVehicle == nil then
-				vehicleAction(e, "drive")
+				driveVehicle(e)
 			end
 		elseif e.buyable and e.itemId then
 			buyItem(e.itemId)
@@ -1706,18 +1684,6 @@ do
 		else
 			flash(e.reason, "Info")
 		end
-	end
-
-	local function onGarageSecondary(c: GarageCard)
-		local e = c.entry
-		if not e or not e.owned or busyVehicle then
-			return
-		end
-		if not practiceOpen() then
-			flash("Practice reopens after the race", "Info")
-			return
-		end
-		vehicleAction(e, "practice")
 	end
 
 	local function makeGarageCard(g: Grid): GarageCard
@@ -1733,16 +1699,7 @@ do
 			end
 		end)
 		primary.Position = U.BTN_LEFT_POS
-		primary.Size = U.BTN_LEFT
-		local secondary = button(root, "Secondary", "GP PRACTICE", P.GHOST, function()
-			local c = ref.card
-			if c then
-				onGarageSecondary(c)
-			end
-		end)
-		secondary.Position = U.BTN_RIGHT_POS
-		secondary.Size = U.BTN_LEFT
-		secondary.TextSize = 17
+		primary.Size = U.BTN_FULL
 		local order = txt(root, "Order", "", Kit.Fonts.Number, 44, C.Text, UDim2.new(1, -14, 0, 0), UDim2.fromOffset(90, 48), Enum.TextXAlignment.Right)
 		order.AnchorPoint = Vector2.new(1, 0)
 		order.TextTransparency = 0.84
@@ -1779,7 +1736,6 @@ do
 			speedFill = speedFill,
 			status = txt(root, "Status", "", Kit.Fonts.Bold, 13, C.SubText, UDim2.fromOffset(16, 162), UDim2.new(1, -32, 0, 18)),
 			primary = primary,
-			secondary = secondary,
 		}
 		shrinkToFit(c.name, 24, 16)
 		shrinkToFit(c.status, 13, 11)
@@ -1794,7 +1750,7 @@ do
 		local d = derivedNow()
 		local tier = trackTier()
 		local best = str(d.bestVehicle)
-		-- the grid car RaceService picks: the fastest owned ground vehicle
+		-- the fastest owned ground vehicle: the race car picker suggests it
 		local raceCar: string? = nil
 		local raceVmax = -1
 		for _, e in GARAGE do
@@ -1823,7 +1779,7 @@ do
 			if e.owned then
 				local tags = "OWNED"
 				if v.id == raceCar then
-					tags ..= " · GRID CAR"
+					tags ..= " · FASTEST"
 				end
 				if v.id == best then
 					tags ..= " · TOP EARNER"
@@ -2406,12 +2362,12 @@ do
 		local gpBest = num(race.gpBest)
 		team.raceBest.Text = if gpBest > 0
 			then ("Best GP lap  %s  ·  %s"):format(Format.lapTime(gpBest), vehicleName(str(race.gpBestVehicle)))
-			else "No Grand Prix lap set yet. Try GP PRACTICE in the Garage."
+			else "No Grand Prix lap set yet. Enter the next race."
 		local boosts = math.floor(num(State.data.raceBoosts))
 		team.raceBoost.Text = if boosts == 1
 			then "Race Day bonus ready: your next Grand Prix prize is tripled."
 			elseif boosts > 1 then ("Race Day bonus ready: your next %d Grand Prix prizes are tripled."):format(boosts)
-			else "A race runs every 15 minutes. Join from the banner when registration opens."
+			else "A Grand Prix runs every 15 minutes. GO TO RACE opens one minute before; pick your car in the lobby by the grid."
 
 		-- lap records on the plot track
 		local track = Tracks.byTier(trackTier())
@@ -3566,13 +3522,12 @@ end
 -- Wiring
 
 do
+	-- Nothing on the tablet depends on the race any more (the GP circuit is only driven in the
+	-- server-wide race), so a race change only matters when it should close the tablet.
 	local function onRaceChanged()
 		if isOpen and blocked() then
 			closeTablet()
-			return
 		end
-		dirtyAfford = true -- GP PRACTICE availability
-		queueRefresh()
 	end
 
 	local function registerTopBar()

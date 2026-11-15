@@ -1,5 +1,5 @@
 --!strict
--- Grand Prix races and practice on the central circuit (spec §10).
+-- Grand Prix races on the central circuit (spec §10). The circuit is only driven in these races.
 --
 -- One state machine on workspace attributes: RaceState, RaceAt (server time of lights out),
 -- RaceEvent, RaceLaps, RaceId, RaceEntrants and RaceLit (0..5 red lights, -1 = out).
@@ -12,7 +12,8 @@
 -- SpeedProfile from a standing start. Standings go to everyone at 4 Hz; the gap is the time
 -- behind the leader at the same distance (every car's time is kept at each 50-stud checkpoint).
 --
--- Practice (Idle/Open): hot laps from the pit exit, timed the same way, no cash.
+-- Entry: while Open, a player presses GO TO RACE (teleported to the race lobby outside the
+-- circuit), picks one of their own ground cars and is placed on the grid in that car.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -35,6 +36,7 @@ local Plots = require(script.Parent.Plots)
 local RewardService = require(script.Parent.RewardService)
 local VehicleService = require(script.Parent.VehicleService)
 local Leaderboards = require(script.Parent.Leaderboards)
+local Lobby = require(script.Parent.Lobby)
 
 local RaceService = {}
 
@@ -46,7 +48,6 @@ local LOST_MARGIN = 2.5 -- x track width from the centreline: tracking pauses (t
 local TRACK_LIMIT = 5 -- studs past the track edge (car centre) that void a lap for timing
 local SPEED_SLACK = 1.35 -- most a car can advance per tick, as a multiple of its vmax
 local JOIN_COOLDOWN = 0.5
-local PRACTICE_COOLDOWN = 3
 local GRID_RETRY = 1.5
 local AI_REACTION = { 0.18, 0.45 } -- seconds from lights out
 local LAUNCH_STEP = 0.05 -- AI standing-start samples
@@ -65,7 +66,6 @@ type Tracker = {
 	lapStart: number?, -- server time of the last line crossing (nil before the first)
 	valid: boolean, -- the current lap still counts for timing
 	vmax: number,
-	splits: { number }, -- practice sector splits (cumulative)
 	resetAt: any, -- last seen model ResetAt (guard resets void the lap)
 	started: boolean, -- has a first sample
 }
@@ -121,19 +121,15 @@ type Race = {
 	standings: Races.Standings,
 }
 
-type Hot = { model: Model, vehicle: string, t: Tracker }
-
 local path: TrackPath.Path
 local frames: { any }
 local frameCount = 0
 local spacing = 4
 local lapLength = 1
 local trackWidth = 44
-local sectorDist: { number } = {}
 
 local race: Race? = nil
-local practice: { [Player]: Hot } = {}
-local entered: { [Player]: boolean } = {}
+local entered: { [Player]: string } = {} -- entrant -> the car they picked
 local enteredCount = 0
 local raceId = 0
 local slotAt = 0 -- RaceAt of the next scheduled slot
@@ -209,11 +205,18 @@ local function ownsVehicle(player: Player, id: string): boolean
 	return s.data.owned[Catalog.vehicleItemId(id)] == true
 end
 
+-- A car this player can race: owned, and a ground car (the circuit is no place for flight).
+local function raceable(player: Player, id: any): boolean
+	local v = if type(id) == "string" then Vehicles.ById[id] else nil
+	return v ~= nil and not v.flying and ownsVehicle(player, v.id)
+end
+
 local function sendHome(player: Player)
 	local plot = Plots.of(player)
 	local char = player.Character
-	if plot and char and char.Parent then
-		char:PivotTo(Plots.spawnCFrame(plot))
+	if char and char.Parent then
+		-- no paddock claimed yet (every session starts without one): back to the race lobby
+		char:PivotTo(if plot then Plots.spawnCFrame(plot) else Lobby.spawnCFrame())
 	end
 end
 
@@ -236,7 +239,6 @@ local function newTracker(vmax: number): Tracker
 		lapStart = nil,
 		valid = true,
 		vmax = vmax,
-		splits = {},
 		resetAt = nil,
 		started = false,
 	}
@@ -264,7 +266,6 @@ local function startTracker(t: Tracker, pos: Vector3, at: number)
 	t.lapStart = nil
 	t.valid = true
 	t.started = true
-	table.clear(t.splits)
 end
 
 -- One 10 Hz sample of a driven car. Returns whether it moved on, with the previous distance/time.
@@ -311,7 +312,7 @@ local function interp(d0: number, t0: number, d1: number, t1: number, d: number)
 	return math.clamp(t0 + (d - d0) / (d1 - d0) * (t1 - t0), t0, t1)
 end
 
--- The fastest believable lap in this car (Races.minLap): race and practice crossings use it.
+-- The fastest believable lap in this car (Races.minLap): every race crossing uses it.
 local function minLap(vehicle: string, vmax: number): number
 	return Races.minLap(vehicle, vmax, lapLength)
 end
@@ -329,7 +330,7 @@ local function currentRecord(): { seconds: number, name: string, vehicle: string
 	return nil
 end
 
--- A valid GP lap by a player (race or practice): leaderboard, personal best, record fanfare.
+-- A valid GP lap by a player in a race: leaderboard, personal best, record fanfare.
 -- Returns (new all-time record, previous personal best).
 local function playerLap(player: Player, seconds: number, vehicle: string): (boolean, number?)
 	local rec = currentRecord()
@@ -356,97 +357,6 @@ local function playerLap(player: Player, seconds: number, vehicle: string): (boo
 		notifyAll(("New circuit record: %s, %s in the %s"):format(player.DisplayName, Format.lapTime(seconds), vehicleName(vehicle)), "Gold")
 	end
 	return isRecord, prev
-end
-
--- ─────────────────────────────── practice ───────────────────────────────
-
-local function practiceCrossing(player: Player, hot: Hot, tc: number)
-	local t = hot.t
-	local start = t.lapStart
-	if start then
-		local lapTime = tc - start
-		if lapTime >= minLap(hot.vehicle, t.vmax) then -- anything faster is an exploit: ignore it silently
-			local valid = t.valid
-			local isRecord, prev = false, nil
-			if valid then
-				isRecord, prev = playerLap(player, lapTime, hot.vehicle)
-			else
-				local s = PlayerData.get(player)
-				prev = if s and s.data.race.gpBest > 0 then s.data.race.gpBest else nil
-			end
-			local s = PlayerData.get(player)
-			local best = if s and s.data.race.gpBest > 0 then s.data.race.gpBest else nil
-			Net.event("PracticeLap"):FireClient(player, {
-				time = lapTime,
-				best = best,
-				delta = if prev then lapTime - prev else nil,
-				record = isRecord,
-				sectors = t.splits,
-				valid = valid,
-				vehicle = hot.vehicle,
-			})
-		end
-	end
-	t.lapStart = tc
-	t.valid = true
-	table.clear(t.splits)
-	player:SetAttribute("LapStart", tc)
-end
-
-local function practiceTick(at: number)
-	for player, hot in practice do
-		local model = VehicleService.active(player)
-		if model ~= hot.model or not model or model:GetAttribute("Mode") ~= "Practice" then
-			practice[player] = nil
-			player:SetAttribute("LapStart", nil)
-			continue
-		end
-		local chassis = model.PrimaryPart
-		if not chassis or not VehicleService.occupied(player) then
-			continue
-		end
-		local t = hot.t
-		local resetAt = model:GetAttribute("ResetAt")
-		if resetAt ~= t.resetAt then
-			t.resetAt = resetAt
-			t.valid = false
-		end
-		if not t.started then
-			startTracker(t, chassis.Position, at)
-			continue
-		end
-		local moved, d0, t0 = advance(t, chassis.Position, at)
-		if not moved then
-			continue
-		end
-		local d1 = t.distance
-		local start = t.lapStart
-		if start then
-			local base = (t.nextLine - 1) * lapLength
-			while #t.splits < #sectorDist and d1 - base >= sectorDist[#t.splits + 1] do
-				table.insert(t.splits, interp(d0, t0, d1, at, base + sectorDist[#t.splits + 1]) - start)
-			end
-		end
-		while d1 >= t.nextLine * lapLength do
-			local tc = interp(d0, t0, d1, at, t.nextLine * lapLength)
-			t.nextLine += 1
-			practiceCrossing(player, hot, tc)
-		end
-	end
-end
-
-local function stopPractice(player: Player, home: boolean)
-	if practice[player] then
-		practice[player] = nil
-		player:SetAttribute("LapStart", nil)
-	end
-	local model = VehicleService.active(player)
-	if model and model:GetAttribute("Mode") == "Practice" then
-		VehicleService.despawn(player)
-		if home then
-			sendHome(player)
-		end
-	end
 end
 
 -- ─────────────────────────────── race cars ───────────────────────────────
@@ -966,11 +876,13 @@ end
 local function buildGrid(id: number, event: Races.Event): Race?
 	type Entry = { player: Player, vehicle: string, vmax: number, tie: number }
 	local list: { Entry } = {}
-	for p in entered do
+	for p, picked in entered do
 		if p.Parent and PlayerData.get(p) then
-			local vid = VehicleService.fastestGround(p)
+			-- the car they picked; if it was lost since (a new season), their fastest one
+			local vid = if raceable(p, picked) then picked else VehicleService.fastestGround(p)
 			if vid then
 				table.insert(list, { player = p, vehicle = vid, vmax = Vehicles.ById[vid].vmax, tie = rng:NextNumber() })
+				p:SetAttribute("RaceVehicle", vid)
 			else
 				clearEntry(p)
 				notify(p, "You need a car or a bike to race", "Bad")
@@ -978,15 +890,8 @@ local function buildGrid(id: number, event: Races.Event): Race?
 		end
 	end
 	if #list == 0 then
-		return nil -- no race this slot: practice carries on
+		return nil -- no race this slot
 	end
-	-- practice ends for everyone; non-entrants leave the circuit
-	for p in practice do
-		if not entered[p] then
-			stopPractice(p, true)
-		end
-	end
-	table.clear(practice)
 	for p in entered do
 		p:SetAttribute("LapStart", nil)
 	end
@@ -1370,7 +1275,6 @@ local function runCycle()
 			table.remove(r.cars, i)
 			r.byPlayer[p] = nil
 			if p.Parent then
-				stopPractice(p, true) -- a practice car left from before the grid has to go too
 				clearEntry(p)
 				notify(p, "You couldn't make the grid this time", "Bad")
 			end
@@ -1418,31 +1322,61 @@ end
 
 -- ─────────────────────────────── remotes ───────────────────────────────
 
-local function joinRace(player: Player): (boolean, string?)
+-- Remote "JoinRace": enter (or switch car) with one of your own ground cars while Open.
+local function joinRace(player: Player, vehicleId: any): (boolean, string?)
+	if type(vehicleId) ~= "string" then
+		return false, "Pick a car"
+	end
 	if throttled(player, "join", JOIN_COOLDOWN) then
 		return false, "One moment"
 	end
 	if workspace:GetAttribute("RaceState") ~= States.Open then
-		return false, "Registration isn't open right now"
+		return false, "Entries are closed"
 	end
 	if not PlayerData.get(player) then
 		return false, "Still loading"
 	end
-	if entered[player] then
-		return true, "You're already on the entry list"
+	local v = Vehicles.ById[vehicleId]
+	if not v then
+		return false, "Bad vehicle"
 	end
-	local vid = VehicleService.fastestGround(player)
-	if not vid then
-		return false, "You need a car or a bike to race. Buy one at your HQ!"
+	if v.flying then
+		return false, "The " .. v.name .. " can't race. Pick a ground car"
+	end
+	if not ownsVehicle(player, vehicleId) then
+		return false, "You don't own the " .. v.name
+	end
+	if entered[player] then
+		entered[player] = vehicleId
+		player:SetAttribute("RaceVehicle", vehicleId)
+		return true, ("You'll race the %s"):format(v.name)
 	end
 	if enteredCount >= Races.MAX_GRID then
 		return false, "The grid is full"
 	end
-	entered[player] = true
+	entered[player] = vehicleId
 	setEntrants(enteredCount + 1)
 	player:SetAttribute("RaceEntered", workspace:GetAttribute("RaceId"))
-	player:SetAttribute("RaceVehicle", vid)
-	return true, ("You're in! You'll race the %s"):format(vehicleName(vid))
+	player:SetAttribute("RaceVehicle", vehicleId)
+	return true, ("You're in! You'll race the %s"):format(v.name)
+end
+
+-- Remote "GoToRace": entries are open, so take the player to the race lobby (on foot; a plot
+-- car is put away) where they pick their car. Already in the lobby: nothing to move.
+local function goToRace(player: Player): (boolean, string?)
+	if workspace:GetAttribute("RaceState") ~= States.Open then
+		return false, "Entries are closed"
+	end
+	if not PlayerData.get(player) then
+		return false, "Still loading"
+	end
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local model = VehicleService.active(player)
+	if root and not model and Lobby.contains(root.Position) then
+		return true, nil
+	end
+	return Lobby.teleport(player, Lobby.spawnCFrame())
 end
 
 local function leaveRace(player: Player): (boolean, string?)
@@ -1461,48 +1395,6 @@ local function leaveRace(player: Player): (boolean, string?)
 	return true, "You've withdrawn from the race"
 end
 
-local function startPractice(player: Player, vehicleId: any): (boolean, string?)
-	if vehicleId ~= nil and type(vehicleId) ~= "string" then
-		return false, "Bad vehicle"
-	end
-	if throttled(player, "practice", PRACTICE_COOLDOWN) then
-		return false, "One moment"
-	end
-	local state = workspace:GetAttribute("RaceState")
-	if state ~= States.Idle and state ~= States.Open then
-		return false, "Practice reopens after the race"
-	end
-	if not PlayerData.get(player) then
-		return false, "Still loading"
-	end
-	local id = if vehicleId then vehicleId :: string else VehicleService.fastestGround(player)
-	if not id then
-		return false, "You need a car or a bike to practise. Buy one at your HQ!"
-	end
-	local v = Vehicles.ById[id]
-	if not v then
-		return false, "Bad vehicle"
-	end
-	if not ownsVehicle(player, id) then
-		return false, "You don't own the " .. v.name
-	end
-	local model = VehicleService.spawnAt(player, id, CircuitPath.pitExit(), "Practice")
-	if not model then
-		return false, "Couldn't start practice. Try again in a moment"
-	end
-	-- the spawn yields (streaming in the pit exit), and the grid may have formed meanwhile
-	local after = workspace:GetAttribute("RaceState")
-	if after ~= States.Idle and after ~= States.Open then
-		local r = race
-		-- an entrant's grid car is still being placed (spawnRacer retries): only send others home
-		stopPractice(player, not (r and r.byPlayer[player]))
-		return false, "Practice reopens after the race"
-	end
-	practice[player] = { model = model, vehicle = id, t = newTracker(v.vmax) }
-	player:SetAttribute("LapStart", nil)
-	return true, "Practice: set your fastest lap"
-end
-
 -- ─────────────────────────────── init ───────────────────────────────
 
 function RaceService.inRace(player: Player): boolean
@@ -1518,17 +1410,6 @@ function RaceService.init()
 	spacing = path.spacing
 	lapLength = path.length
 	trackWidth = path.track.width
-	table.clear(sectorDist)
-	local sectors = (path :: any).sectorIndex
-	if type(sectors) == "table" and #sectors > 0 then
-		for _, idx in sectors do
-			table.insert(sectorDist, (idx - 1) * spacing)
-		end
-	else
-		for _, frac in path.track.sectors do
-			table.insert(sectorDist, frac * lapLength)
-		end
-	end
 
 	workspace:SetAttribute("RaceState", States.Idle)
 	workspace:SetAttribute("RaceLit", 0)
@@ -1536,7 +1417,7 @@ function RaceService.init()
 
 	Net.func("JoinRace").OnServerInvoke = joinRace
 	Net.func("LeaveRace").OnServerInvoke = leaveRace
-	Net.func("Practice").OnServerInvoke = startPractice
+	Net.func("GoToRace").OnServerInvoke = goToRace
 
 	local function onPlayer(player: Player)
 		-- a racer who died gets back in their waiting car on respawn (within the re-entry window)
@@ -1562,7 +1443,6 @@ function RaceService.init()
 			entered[player] = nil
 			setEntrants(math.max(0, enteredCount - 1))
 		end
-		practice[player] = nil
 		lastCall[player] = nil
 		local r = race
 		local car = r and r.byPlayer[player]
@@ -1576,7 +1456,7 @@ function RaceService.init()
 	local devFirst = workspace:GetAttribute("DevFirstRace") -- Studio play tests: seconds to the first start
 	if RunService:IsStudio() and type(devFirst) == "number" and devFirst > 0 then
 		-- never shorter than registration + grid + lights, or runCycle skips to the next slot
-		firstDelay = math.max(devFirst, Races.OPEN_SECONDS + Races.GRID_SECONDS + 5 * Races.LIGHT_INTERVAL + 10)
+		firstDelay = math.max(devFirst, Races.ENTRY_LEAD + 10)
 	end
 	slotAt = now() + firstDelay
 	task.spawn(function()
@@ -1595,10 +1475,6 @@ function RaceService.init()
 		while true do
 			task.wait(TICK)
 			local at = now()
-			local ok, err = pcall(practiceTick, at)
-			if not ok then
-				warn("[RaceService] practice: " .. tostring(err))
-			end
 			local r = race
 			if r then
 				local okR, errR = pcall(raceTick, r, at)

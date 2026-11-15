@@ -110,7 +110,6 @@ Circuit.Pit = {
 	wallTo = 440,
 	limitIn = -470, -- pit speed-limit lines (x)
 	limitOut = 410,
-	spawn = { 395, -277 }, -- practice spawn on the fast lane at the exit, facing +X
 	-- garages: six bays in the pit building behind the working lane
 	garageX0 = -186, -- west end of the first bay
 	garageBay = 62, -- bay width (wall to wall)

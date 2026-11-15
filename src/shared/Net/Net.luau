@@ -14,9 +14,11 @@ Net.Functions = {
 	"ClaimDaily", -- ()
 	"ClaimPlaytime", -- (index: number)
 	"SetDoor", -- (mode: "Locked" | "Friends" | "Open")
-	"JoinRace", -- () enter the next Grand Prix while registration is open
+	"JoinRace", -- (vehicleId: string) enter the next Grand Prix in this car while registration is open
 	"LeaveRace", -- () withdraw before the start
-	"Practice", -- (vehicleId: string?) hot laps on the GP circuit; nil = fastest owned ground car
+	"GoToRace", -- () registration is open: teleport to the race lobby outside the GP circuit
+	"ClaimPlot", -- (teamId: string?) claim a free paddock (nil = any free one)
+	"GoToPlot", -- () teleport to your own paddock
 	"SetAssists", -- (level: "Full" | "Standard" | "Pro")
 }
 
@@ -41,7 +43,6 @@ Net.ServerEvents = {
 	"RaceUpdate", -- (standings: Races.Standings) ~4 Hz to everyone while a race runs
 	"RaceLights", -- (lit: number) 0..5 red lights; -1 = lights out (go)
 	"RaceResult", -- (result: Races.Result) final classification, to everyone
-	"PracticeLap", -- (info: { time, best, record, sectors, valid, vehicle }) GP-circuit hot lap
 }
 
 local FOLDER = "NetRemotes"
