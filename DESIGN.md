@@ -21,7 +21,7 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
 | Pit stops | In the Grand Prix, tyre traction wears down as you race; stopping in your team's bay (an arrow points to it) brings out a crew who change the wheels in about 5 s |
 | HUD | Kept small and pushed to the screen edges: always visible, never in the way |
 | Passive income | Only after hiring **AI drivers (max 2)** who lap the track by themselves. Income per AI lap scales with the car, the track tier, **fans** and **sponsors**. Cash accrues into a **Team Vault** that the owner collects |
-| Time of day | Day–night cycle (18 min: ~13 day, ~5 night). Floodlights, neon and LED screens matter at night |
+| Time of day | Day–night cycle (18 min: ~13 day, ~5 night). Nights are moonlit and playable without lights; floodlights, the paddock's Yard Lights, neon and LED screens make them look good |
 
 ## Tooling
 - Code: Luau in a Rojo project (`src/`), synced into Studio with `rojo serve` + the Rojo plugin.
@@ -37,8 +37,8 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
 1. Join in the **race lobby** on the south promenade, right behind the starting grid. A claim
    screen offers the six team colours (taken ones show their owner; QUICK PICK takes the first
    free one); walking into a free paddock claims it too. Once claimed, TELEPORT TO MY PADDOCK
-   (or the PADDOCK button in the side menu, any time off a race) puts you on the spawn mat 6
-   studs off the Dirt Track's start line, facing along the main straight with the camera behind
+   (or the PADDOCK button in the side menu, any time off a race) puts you on the spawn mat 9
+   studs off the Dirt Track's edge by the start line, facing along the main straight with the camera behind
    you, so the first thing to do is run. Every respawn lands there (`Config/Land.spawn`; on the
    pit lane from the National Circuit on). 6 plots per server.
 2. Run laps of the Dirt Track on foot. Every lap pays cash; sectors flash green/purple; clean laps
@@ -263,6 +263,10 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   to 0.5 s for the seat to clear before it moves you beside the bike, so your own client
   doesn't pull you back inside it. Cars keep E / Q for shifting (climb and dive in flight) and
   X to get out; the gamepad camera is the right stick click on every vehicle (Y too in a car).
+- **Free-look camera** (`DriveCamera`) on every vehicle: a right-mouse drag or the right stick
+  swings the chase camera round and up or down at any time, and once let go it eases back to a
+  fairly high rest view behind the vehicle (karts sit 7.8 studs up, not low behind the bumper).
+  Touch screens have no drag-look yet.
 - **The rider** sits on the saddle with feet on the pedals and hands on the grips, leans with
   the bike and pedals with the crank: `RiderRig` poses R15 (pelvis, torso and head with the
   lean, two-bone IK legs on the pedals and arms on the grips) and R6 (a simpler pose) avatars
@@ -328,8 +332,8 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
 - **Pit HUD** (`UI/PitHud`, in a race): a TRACTION gauge (traction %, coloured as it falls)
   right under the lap panel, and BOX BOX ("Pit this lap for new tyres") under it while the
   team calls you in. From the last 320 studs before the pit entry on the lap you are called in,
-  and on the pit lane, a bobbing arrow in team colours stands over your box with a YOUR BAY
-  board (within 400 studs), and a YOUR BAY pointer at the screen edge shows where it is while it
+  and on the pit lane, a bobbing arrow in team colours stands over your box, turned to face the camera, with a YOUR
+  BAY board (within 400 studs) that fades out where it would sit under the HUD, and a YOUR BAY pointer at the screen edge shows where it is while it
   is off screen. On the lane: PIT LANE ("Stop in your box"), CREW BUSY, PIT STOP with the crew's
   progress, then GO GO GO ("Fresh tyres") only when the stop fitted new tyres (`PitServed`).
 - **Toasts and celebrations.** Toasts (`UI/Notify`) are 236 × 50 cards top right under the
@@ -338,7 +342,10 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   to 40% of the screen), for at most 2.4 s with a little confetti; Season, RaceWin, Podium and
   Record keep the full-width band. The not-enough-cash card (`UI/Offers`) is 232 × 94 beside
   the cash panel; when that would cover the registration banner it sits under the banner, right
-  of the side menu. Pad labels are 160 × 72 (Robux pads 154 × 84).
+  of the side menu. Pad labels are 160 × 72 (Robux pads 154 × 84) and hide while they would
+  draw under the side menu.
+- **Chat** uses the new Roblox chat (`TextChatService`, set in `default.project.json`) with its
+  window moved to the right edge, centred vertically, so it never sits under the side menu.
 - **Settings keys.** T (assists), G (gearbox) and C (camera) apply at once. A pending choice
   ignores older server echoes until the server confirms it, and only the latest choice is sent.
   Full assists never overwrite the saved gearbox choice.
@@ -422,10 +429,10 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   In lap order: the start straight along z -125 past a plywood start gate, a 180-degree
   first-turn berm, a switchback (a left then a right hairpin, legs 30.5 studs apart), the back
   straight, an S section climbing back towards the start, and an r24 sweeper onto the start
-  straight; the hairpins are r15 and nothing is tighter. The spawn stays at (-8, -138), beside
+  straight; the hairpins are r15 and nothing is tighter. The spawn is at (-8, -141), beside
   the start line. The dirt meets the lawn on a 4-stud sloped verge (about 8.5 degrees, trampled
-  dirt then dead grass), not a step, so a bike riding back on is never launched; it narrows
-  beside the spawn mat. Dressing, all homemade with no brands:
+  dirt then dead grass), not a step, so a bike riding back on is never launched; it runs at full
+  width all the way round (the spawn mat stands 9 studs off the edge, clear of it). Dressing, all homemade with no brands:
   - **Corner-cut blockers:** stacks of three old tyres along the inside of every bend, 1.9 studs
     past the dirt edge and at most 2.9 studs apart (alternate tops whitewashed), collidable for
     characters and vehicles, with the Cone Markers on top once bought. On foot the lap rules
@@ -433,10 +440,12 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
     clean; more than 0.8 stud past it on the inside of a bend, or 3.5 studs anywhere else, voids
     it. The checks start once a runner has been on the dirt since the line (the spawn and pads
     sit off it), and "Lap not counted" shows only after 90% of a lap.
-  - **Berms** on the outside of the hairpins: solid, gentle banks with the dirt's grip, level
-    with the dirt at the edge, 0.4 stud up at a crest 3 studs out and down to the lawn at 8,
-    both faces under about 11 degrees, a grassy back and ramped end caps, so a bike rides over
-    them.
+  - **Berms** on the outside of the hairpins: solid, rounded banks of loose dirt with the dirt's
+    grip, built in place of the verge there. They rise 0.04 stud to a broad crest a stud past
+    the edge, stay dirt to 3.8 out and run down a grassed back to the lawn about 9.7 out; every
+    convex fold is under 0.07 rad and the back under 7 degrees, so a bike running wide over the
+    crest at 22-30 studs/s, or riding back over it from the lawn, keeps its wheels down. Each
+    berm grows out of the verge and tapers back into it, with no end face.
   - a solid **tabletop jump** (2.4 high) in the back lawn off the racing line, a scaffold
     **announcer stand** with a hand-painted COMMENTARY panel, tin roof, horn and ladder over the
     S section, three **marshal posts** (crate, faded flag, sand bucket) outside the hairpins and
@@ -454,7 +463,21 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   Locked / Friends / Open. On Friends, a visitor is let in while the friend check is still
   running, and a failed check is retried after 10 s instead of being cached as "not a friend".
 - Lighting: Future-style realistic lighting, Atmosphere, Bloom, ColorCorrection, SunRays, Clouds.
-  Day–night cycle (18 min) runs client-side from server time so every client agrees.
+  The server's `DayNight` runs the 18-minute cycle and blends Lighting between a day, a warm dusk
+  and a clear moonlit night look (Lighting replicates, so every client sees the same sky). The
+  night stays playable with no lights at all: a bright blue-grey ambient and moonlight keep the
+  ground, tracks, buildings and players at about 40% of their daytime brightness, while the dark
+  blue sky with stars and a moon (`WorldHub` Sky), glowing lamps and neon still say night. Lights
+  tagged `NightLight` and parts tagged `NightNeon` switch on with the workspace `Night` attribute.
+- **Night lighting on the Grand Prix circuit** (`Circuit`): 63 lights in all, from floodlight
+  masts round the lap, lamp banks over the main straight and the pit lane, lights along the pit
+  wall, the stands and the garages, and fill lights where the lap would otherwise have dark
+  gaps. Shadows stay off so the cost stays flat.
+- **Yard Lights** (`t_yardlights`, $120, unlocked by Clear the Junk): tall wooden poles with
+  two yellow work-light heads each, a string of bulbs across the paddock and a battered diesel
+  generator on a pallet. They light the paddock and the track at night at every track tier and
+  HQ stage (`Config/Land.yardLights` places them clear of the pads, spots, keep-outs, the spawn
+  mat and the track; at most 16 lights per plot).
 
 ## Systems
 | System | Server | Client |
@@ -469,6 +492,7 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 | Leaderboards | OrderedDataStores with budget checks, debounced writes, in-server fallback | World boards (SurfaceGuis) |
 | Shop | ProcessReceipt, pass cache, boosts, Race Day | Live prices, shop UI |
 | Retention | Trophies (laps, cars, tracks, seasons, races, podiums, wins), daily streak, playtime gifts | Panels and toasts |
+| Admin | `AdminService`: the `Admin` RemoteFunction runs test commands (cash, unlocks, races, tyre wear, passes, time of day, save reset) only for the user ids in `Config/Admins`, rate-limited, every call printed to the server output | `UI/AdminPanel`: an ADMIN button and panel plus chat commands, built only for an admin |
 
 ## Robux shop
 - Passes: Aero-Formula 999, 2x Cash 299, VIP 399, Apex Hypercar 499, Auto-Collect 199,

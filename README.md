@@ -23,7 +23,8 @@ straight away. Buying works like a classic tycoon: glowing pads stand where each
 container, track pieces spread round the yard, the next plot of land at the fence), each with the
 price painted on the disc and the name and price floating above it. Walk onto a pad to buy it
 (green = you can afford it, red = not yet); upgrades are only bought on their pads, so you walk
-round and find them. Buying land moves the fence out and makes room for bigger circuits. Green
+round and find them. Yard Lights ($120, right after clearing the junk) light the paddock and
+the track at night. Buying land moves the fence out and makes room for bigger circuits. Green
 Robux pads by the spawn sell the passes. Every vehicle you own stands on show on your plot (bikes
 at the bike rack, cars in the workshop): press E or click it to take it to the track. The HQ
 button opens the garage, where you pick which of your vehicles to drive; Team and Season are at
@@ -77,6 +78,14 @@ In Studio:
   like a pad, lifting and steering into a slide over ~7° body slip). It writes
   `DevAutopilotLap`, `DevAutopilotLaps` and `DevAutopilotOff` (worst distance from the
   centreline) back to the player, so tests can drive whole laps without a keyboard.
+
+Admin tools (the user ids in `src/shared/Config/Admins.luau` only; the server checks every call):
+an ADMIN button in the side menu opens a panel with one-click cash, NEXT UPGRADE, EVERYTHING,
+races, tyre wear, Robux passes, time of day and RESET MY SAVE (press it twice). The same commands
+work as chat commands, which never reach the chat: `/cash 5m`, `/setcash 0`, `/next`, `/grant`,
+`/pass VIP off`, `/passes on`, `/race GrandPrix 0`, `/wear 40`, `/time night`, `/reset` and
+`/admin`. They need the new chat: in an existing place set `TextChatService.ChatVersion` to
+`TextChatService` (Rojo's project file already does).
 
 Vehicles are built in code by `src/shared/Vehicle/BodyKit.luau` and published to
 `ReplicatedStorage.Assets.Vehicles` when the server starts; there are no mesh assets to import.
