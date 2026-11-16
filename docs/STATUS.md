@@ -9,7 +9,20 @@ Updated 2026-11-16 (evening). Newest first. A new chat should read this, then `C
   hop, bikes never pit, garage rack prompt, showcase loft caps), moonlit brighter nights, 63 Grand Prix
   floodlights, Yard Lights ($120), free-look drive camera (karts 7.8 studs up), owner-only admin tools,
   TextChatService chat on the right.
-- Round 4 has NOT been checked in Studio yet (a Studio check agent was re-running when this was written).
+
+## Round 4 Studio check (done 2026-11-16): full report in `docs/round4-studio-check.md`
+30 items work. Problems to fix next, most severe first:
+- [high] Bike on its first plot spawn: DriveController finds no wheel mounts and the bike sits sunk.
+- [medium] The bay arrow is drawn behind the top-centre PitHud panel on a straight approach to the box.
+- [medium] A 5-second jump-start penalty was given in a Grand Prix while the car never left its grid slot.
+- [low] Lit night areas (Yard Lights, Dirt Track) come out brighter than noon; unlit night is about 18-23% of
+  daytime, not the 40% the design comment says.
+- [low] Hay-barrier colliders stand about 1.5 studs past the wider berm foot.
+- [low] Getting off a bike beside a garage display drops the rider onto the display car.
+- [low] The Grand Prix ends at once when the only human retires.
+- [low] Admin `wear` accepts a bike. Startup console: three Infinite-yield warnings.
+- [low] The place still runs legacy chat (set `TextChatService.ChatVersion` by hand).
+Eight items were not checked (listed in the report).
 
 ## In progress (uncommitted in the working tree): Grand Prix stadium rework
 The owner said the stadium's sponsors "look like ass" (the track itself is fine). Spec: `docs/specs/venue.md`.
