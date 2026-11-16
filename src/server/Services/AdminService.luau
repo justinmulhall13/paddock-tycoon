@@ -3,7 +3,8 @@
 -- (UI/AdminPanel: the ADMIN panel and the chat commands) calls the "Admin" RemoteFunction with a
 -- command name and up to two arguments; the server runs it only when the caller's UserId is in
 -- Config/Admins, whatever the client sends. Every call answers (ok, message) and is printed to
--- the server output.
+-- the server output. An admin can also type the commands in chat ("/cash 5m"): the server reads
+-- them from Player.Chatted, so they work with the legacy chat too, and answers with a toast.
 --
 --   cash <amount>          add cash
 --   setcash <amount>       set cash exactly
@@ -242,10 +243,60 @@ local function run(player: Player, cmd: any, a: any, b: any): (boolean, string)
 	return good, text
 end
 
+-- "5m" -> 5000000 for the chat path (the panel sends plain numbers); anything else passes through
+local CASH_ARGS: { [string]: boolean } = { cash = true, setcash = true }
+local function chatAmount(s: string?): any
+	if not s then
+		return nil
+	end
+	local num, suffix = string.match(string.lower(s), "^%$?([%d%.]+)([kmb]?)$")
+	local n = tonumber(num)
+	if not n then
+		return s
+	end
+	return n * (if suffix == "k" then 1e3 elseif suffix == "m" then 1e6 elseif suffix == "b" then 1e9 else 1)
+end
+
+-- Chat commands typed by an admin ("/cash 5m"), read from Player.Chatted so they work with the
+-- legacy chat as well as TextChatService (where UI/AdminPanel's local TextChatCommands catch them
+-- first and the message is never sent, so nothing runs twice). The answer comes back as a toast.
+local function hookChat(player: Player)
+	if not Admins.is(player) then
+		return
+	end
+	player.Chatted:Connect(function(message: string)
+		if string.sub(message, 1, 1) ~= "/" then
+			return
+		end
+		local words = {}
+		for w in string.gmatch(string.sub(message, 2), "%S+") do
+			table.insert(words, w)
+		end
+		local name = string.lower(words[1] or "")
+		if not commands[name] then
+			return -- not ours (/e dance, /admin, other slash commands)
+		end
+		local a: any, b: any = words[2], words[3]
+		if CASH_ARGS[name] then
+			a = chatAmount(a)
+		elseif name == "race" then
+			b = tonumber(b) or 0
+		elseif name == "wear" then
+			a = tonumber(a) or 0
+		end
+		local ok, text = run(player, name, a, b)
+		Net.event("Notify"):FireClient(player, text, if ok then "Good" else "Bad")
+	end)
+end
+
 function AdminService.init()
 	Net.func("Admin").OnServerInvoke = function(player: Player, cmd: any, a: any, b: any)
 		return run(player, cmd, a, b)
 	end
+	for _, p in Players:GetPlayers() do
+		hookChat(p)
+	end
+	Players.PlayerAdded:Connect(hookChat)
 	Players.PlayerRemoving:Connect(function(p)
 		lastCall[p] = nil
 	end)

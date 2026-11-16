@@ -84,8 +84,9 @@ an ADMIN button in the side menu opens a panel with one-click cash, NEXT UPGRADE
 races, tyre wear, Robux passes, time of day and RESET MY SAVE (press it twice). The same commands
 work as chat commands, which never reach the chat: `/cash 5m`, `/setcash 0`, `/next`, `/grant`,
 `/pass VIP off`, `/passes on`, `/race GrandPrix 0`, `/wear 40`, `/time night`, `/reset` and
-`/admin`. They need the new chat: in an existing place set `TextChatService.ChatVersion` to
-`TextChatService` (Rojo's project file already does).
+`/admin` (the panel toggle needs the new chat; the rest also work in the legacy chat, read on the
+server from `Player.Chatted`). Rojo's project file sets `TextChatService.ChatVersion` to
+`TextChatService`; in an existing place set it by hand.
 
 Vehicles are built in code by `src/shared/Vehicle/BodyKit.luau` and published to
 `ReplicatedStorage.Assets.Vehicles` when the server starts; there are no mesh assets to import.
