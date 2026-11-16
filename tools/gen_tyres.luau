@@ -7,7 +7,7 @@
 --   python3 tools/lib/clibundle.py . tools/gen_tyres.luau build/gen_tyres.luau
 --   luau build/gen_tyres.luau > src/shared/Config/TyrePace.luau
 --# selene: allow(undefined_variable)
-local GRIPS = { 1, 0.9, 0.8, 0.7, 0.6, 0.5 }
+local GRIPS = { 1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4 } -- down to the lowest floor (Tyres.GRIP_FLOOR_BY_VEHICLE)
 
 -- Every module is loaded fresh for each grip level (the envelope and profile caches are per
 -- module instance), then the friction of each vehicle is scaled before its first envelope.

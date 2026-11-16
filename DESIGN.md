@@ -73,7 +73,9 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
    the only way to buy a cash upgrade: the HQ tablet has no buy buttons, and the server refuses
    the client's `Buy` remote ("Walk onto its pad in your paddock to buy it"). Every purchase
    builds in with a staggered rise animation, sound and confetti.
-   **HQ and Team Office.** The HQ button (or B) opens the garage only: the vehicles you own with
+   **HQ and Team Office.** The HQ button (or B) opens the garage only, titled HQ GARAGE with no
+   tab strip: a Robux strip on top (2X CASH, VIP PASS, FLYING CAR, only the passes not owned yet,
+   as many as fit one row; nothing in the garage sells for cash), then the vehicles you own with
    DRIVE (spawns or swaps the car), a DRIVING / LAST DRIVEN tag, a NEW ribbon until a new car is
    first driven, the next cash car up the ladder as one locked card that says where to find its
    pad (FIND ITS PAD only shows a hint), the Robux cars with their Robux buy button, and the
@@ -83,10 +85,17 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
    studs/s; it never opens in a race. TEAM (the 2x Cash / VIP strip, owner door, Team Vault, AI
    drivers, Grand Prix stats) and SEASON (the New Season) moved to the **Team Office**, a walk-up
    kiosk inside the HQ with a "Team Office / Open" prompt (E, 8 studs, line of sight, your own
-   plot only, hidden while seated): a filing cabinet and old monitor on the trailer's back wall
+   plot only, hidden while seated; it closes once you walk 16 studs from the kiosk): a filing cabinet and old monitor on the trailer's back wall
    at stage 0, a steel pedestal with a wall screen between the workshop bays at stage 1, a white
    podium under the team banner in the factory hall from stage 2. Nothing in the office sells an
-   item; the vault banks on its pad and AI drivers are hired on their pad in the HQ.
+   item; the vault banks on its pad and AI drivers are hired on their pad in the HQ. Escape is left
+   to the Roblox menu (close with the close button, gamepad B, a tap outside or HQ again).
+   **Garage displays** (`Services/Garage`, slots in `Config/GarageSlots`). Every vehicle you own
+   stands on show in its place on your plot (bikes at the bike rack, cars in the workshop bays,
+   the Robux AeroFormula on its showcase) with its name floating above it. Its "Take to track"
+   prompt (E) or a click spawns it, and the display hides while you drive it (one copy at a time).
+   A bike you leave parked goes back to the rack once you are 40 studs away for 20 s. The prompts
+   show only for the plot's owner (`Controllers/GarageGate`).
    **Land.** A fresh plot owns only the 240 × 240 Starter Yard round the Dirt Track and the camp;
    the rest is wasteland (dead grass, weeds, rocks, an old wire fence, LAND FOR SALE boards with
    the name and price). Six land items in the Track branch move the team fence out:
@@ -134,23 +143,24 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   (its first lap is void).
 - **Race.** Progress is tracked in order along the circuit; a cut voids that lap for timing but
   does not change position. The pit lane is part of the lap, so a lap through it counts (the
-  stop's time included). It has an 80 km/h (50 studs/s) limiter between the PIT LIMIT and END
-  LIMIT lines (the drive controller cuts the throttle and brakes above it; the server publishes
+  stop's time included). It has a 100 km/h (62.5 studs/s) limiter between the PIT LIMIT and END
+  LIMIT lines (`Circuit.Pit.limitIn` -300, `limitOut` 290, round the boxes only) (the drive controller cuts the throttle and brakes above it; the server publishes
   the limit as the car's `PitLimit` attribute and has no speeding penalty). Car-to-car contact
   is off on purpose: each car is simulated by its own driver's client, so contact between two
   client-owned cars resolves late and would let one player wreck another's race. A timing tower shows positions and gaps. When the winner finishes,
   everyone else finishes on their next line crossing (50 s grace).
 - **Tyres and traction** (`Config/Tyres`). Every race car's traction starts at 100% and wears
-  at the 10 Hz race tick, from distance and cornering load: 1.4% per 1,000 studs plus 10.5% per
-  1,000 studs per g of lateral load (capped at 5 g); bikes wear 0.75 of that. On the Grand Prix
-  circuit at 0.85 of the ideal profile that is about 14% a lap on a bike, 19% on the Rental
-  Kart, 22% on the Racing Kart and 23-24% in a single-seater. Traction never falls below 50%.
-  Grip follows it on a curve (`Tyres.grip`): close to new down to 75% traction, where the car
-  keeps 90% of its grip, then falling to 60% at the 50% floor (bikes 95% and 85%: two tyres and
-  no downforce). The drive controller reads the car's `TyreGrip` attribute every frame and
+  at the 10 Hz race tick, from distance and cornering load: 1.8% per 1,000 studs plus 13.7% per
+  1,000 studs per g of lateral load (capped at 5 g). On the Grand Prix circuit at 0.85 of the
+  ideal profile that is about 25% a lap on the Rental Kart, 29% on the Racing Kart and 30-31% in
+  a single-seater, so the tyres reach the floor during lap 2. Traction never falls below 50%.
+  Bikes don't wear (no gauge, no call, no stop): a bike has to stay planted. Grip follows
+  traction on a curve (`Tyres.grip`): close to new down to 75% traction, where the car keeps 90%
+  of its grip, then falling to 50% at the floor (45% on the Racing Kart, 40% on the Rental Kart:
+  karts lose less time per unit of grip, so theirs go further off for a stop to pay). The drive controller reads the car's `TyreGrip` attribute every frame and
   passes it to `Sim:setGripScale`, which scales the tyres' peak friction and the Full-assist
-  steering and yaw caps. Under 75% traction the team calls **BOX BOX** (`PitCall`), never on the
-  final lap, so never in the One-Lap Shootout, and not once the leader has taken the flag.
+  steering and yaw caps. Under 75% traction the team calls **BOX BOX** (`PitCall`) in races of 3 or
+  more laps only (not in a Sprint or the One-Lap Shootout), never on the final lap, and not once the leader has taken the flag.
 - **Pit stops.** Each team has one box in front of its garage on the pit lane and one crew of six
   mechanics in team colours (`Services/PitService`, drawn by `Controllers/PitCrew` on every
   client). Driving into the pit lane brings the crew out to your box; stopping in it (2 studs of
@@ -163,11 +173,12 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   visit to the lane, and one car per crew at a time (CREW BUSY while a team-mate is served).
   The car pulls out forward and across to the fast lane, so the crew wait clear of that path
   and walk back in once it has gone; crews are built within 480 studs of the camera, animated
-  within 360 and not redrawn once they stand settled in the garage. With the 9-20 s a stop
-  costs, one stop (for an AI rival at 0.85 skill) never pays in a Sprint, is about even in a
-  Grand Prix in a car, and gains about 14 s in an F2 or F1 and 7 s on the Racing Kart over a
-  Feature; it costs a bike 7-9 s. A player sliding about on worn tyres loses more than the ideal
-  profile does, so for them the stop pays more.
+  within 360 and not redrawn once they stand settled in the garage. A stop costs about 13 s in a kart and 15-18 s
+  in a single-seater (the limited lane, braking into the box, 5 s and back up to speed). One
+  stop against none at 0.85 skill is about even in a Sprint (so no call there), gains 4.5-7 s in
+  a Grand Prix in a kart or F4 and 12 s in an F2 or F1, and 13-21 s over a Feature. A player
+  sliding about on worn tyres loses more than the ideal profile does, so for them the stop pays
+  more.
 - **AI rivals pit too.** In races of 3 or more laps each AI car (not AI bikes) plans one stop:
   at the end of the lap its traction falls under 75% or at half distance, whichever is first
   (30% of the time a lap early), never on the last lap, team-mates on different laps. It drives

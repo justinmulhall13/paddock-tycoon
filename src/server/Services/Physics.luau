@@ -1,6 +1,7 @@
 --!strict
 -- Collision groups. Cars only hit barriers and the ground; characters walk through barriers
--- (so players can always reach the track on foot); ghosts (AI cars) hit nothing.
+-- (so players can always reach the track on foot); foot barriers (the tier-0 tyre markers) stop
+-- characters only; ghosts (AI cars) hit nothing.
 -- Car-to-car contact is off on purpose: every car is simulated by its own driver's client, so
 -- contact between two client-owned cars resolves late and unevenly (launches, cars stuck together)
 -- and would let one player wreck another's race. Drivers race wheel to wheel and pass through.
@@ -8,7 +9,7 @@ local PhysicsService = game:GetService("PhysicsService")
 
 local Physics = {}
 
-Physics.GROUPS = { "Car", "CarBarrier", "Character", "Ghost" }
+Physics.GROUPS = { "Car", "CarBarrier", "FootBarrier", "Character", "Ghost" }
 
 function Physics.init()
 	for _, g in Physics.GROUPS do
@@ -19,6 +20,7 @@ function Physics.init()
 	PhysicsService:CollisionGroupSetCollidable("Car", "Character", false)
 	PhysicsService:CollisionGroupSetCollidable("Car", "Car", false)
 	PhysicsService:CollisionGroupSetCollidable("Character", "CarBarrier", false)
+	PhysicsService:CollisionGroupSetCollidable("Car", "FootBarrier", false)
 	PhysicsService:CollisionGroupSetCollidable("Character", "Character", false)
 	for _, g in Physics.GROUPS do
 		PhysicsService:CollisionGroupSetCollidable("Ghost", g, false)

@@ -24,13 +24,15 @@ container, track pieces spread round the yard, the next plot of land at the fenc
 price painted on the disc and the name and price floating above it. Walk onto a pad to buy it
 (green = you can afford it, red = not yet); upgrades are only bought on their pads, so you walk
 round and find them. Buying land moves the fence out and makes room for bigger circuits. Green
-Robux pads by the spawn sell the passes. The HQ button opens the garage, where you pick which of
-your vehicles to drive; Team and Season are at the Team Office kiosk inside your HQ.
+Robux pads by the spawn sell the passes. Every vehicle you own stands on show on your plot (bikes
+at the bike rack, cars in the workshop): press E or click it to take it to the track. The HQ
+button opens the garage, where you pick which of your vehicles to drive; Team and Season are at
+the Team Office kiosk inside your HQ.
 
 On a bike, E gets off and E (the bike's Ride prompt) gets back on; the rider leans with the bike
-and pedals. In the Grand Prix your tyres lose traction as you race: the team calls BOX BOX, and
-stopping in your team's bay on the pit lane brings out the crew, who change the wheels in 5
-seconds.
+and pedals. In Grand Prix races of 3 laps or more your car's tyres lose traction as you race: the team
+calls BOX BOX, and stopping in your team's bay on the pit lane brings out the crew, who change
+the wheels in 5 seconds.
 
 The UI follows the usual Roblox simulator look, kept compact and tight to the screen edges: a
 cash counter, a left-hand column of chunky buttons with Robux offers on it, a timed Starter Pack,

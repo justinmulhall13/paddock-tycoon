@@ -5,26 +5,23 @@
 --
 -- Traction is tyre life, FULL (100 %) down to FLOOR (PitHud's TRACTION gauge shows it). It wears with
 -- distance and with cornering load: every 1,000 studs cost BASE_WEAR, plus LOAD_WEAR for each g of
--- lateral load (speed^2 x path curvature at the 10 Hz race tick); bikes wear BIKE_WEAR of that.
--- Driven at 0.85 of the ideal profile on the Grand Prix circuit that is about 14 % a lap on a
--- bike, 19 % on the Rental Kart, 22 % on the Racing Kart and 23-24 % in a single-seater.
+-- lateral load (speed^2 x path curvature at the 10 Hz race tick). Driven at 0.85 of the ideal
+-- profile on the Grand Prix circuit that is about 25 % a lap on the Rental Kart, 29 % on the Racing
+-- Kart and 30-31 % in a single-seater, so the tyres hit the floor during lap 2. Bikes don't wear
+-- (BIKE_WEAR 0): a bike has to stay planted, and a stop never paid on one.
 --
--- Grip follows traction on a curve (Tyres.grip): the tyres feel close to new down to KNEE, where
--- the team calls BOX BOX, then fall away to the grip floor. A car keeps GRIP_AT_KNEE (90 %) of its
--- grip at the call and GRIP_FLOOR (60 %) at the floor; a bike 95 % and 85 % (two tyres and no
--- downforce: a bike on worn tyres would be hard to hold up). A driver who pits when called never
--- drives on less than about 85 % grip; a single-seater at the floor laps about 30 % slower
--- (TyrePace).
+-- Grip follows traction on a curve (Tyres.grip): the tyres feel close to new down to KNEE, then
+-- fall away to the grip floor: GRIP_AT_KNEE (90 %) at the knee, GRIP_FLOOR (50 %) at the floor, 45 %
+-- on the Racing Kart and 40 % on the Rental Kart (karts lose less time per unit of grip).
 --
--- With the 9-20 s a stop costs (pit lane at the limit plus STOP_TIME) and the worn-tyre lap times
--- in TyrePace, one stop (RaceService's AI rivals at 0.85 skill, stop against no stop):
---   * Sprint (2 laps): never pays.
---   * Grand Prix (3 laps): about even in a car (+0.5 to +1.7 s in a single-seater, -2 s on the
---     Rental Kart); it costs a bike about 9 s.
---   * Feature (4 laps): +14 s in an F2 or F1 (a stop at half distance), +7 s on the Racing Kart,
---     about even in the F4 and on the Rental Kart; it costs a bike about 7 s.
+-- A stop costs about 13 s in a kart and 15-18 s in a single-seater (the pit lane at PIT_LIMIT
+-- between limitIn and limitOut, braking into the box, STOP_TIME and back up to speed). Estimated
+-- gain of one stop against none at 0.85 skill (TyrePace worn-lap factors, one car, no traffic):
+--   * Sprint (2 laps): about even (Rental Kart -7 s, F4 0 s, F1 +3 s): no call, AI rivals stay out.
+--   * Grand Prix (3 laps): +4.5 s Rental Kart, +5.5 s Racing Kart, +7 s F4, +12 s F2 / F1.
+--   * Feature (4 laps): +13 to +21 s in every car.
 -- A driver who slides about on worn tyres loses more than the ideal profile does, so for a player
--- the stop pays more than this, most of all past the call.
+-- the stop pays more than this.
 --
 -- Race cars carry the state as model attributes (RaceService writes them, DriveController and
 -- PitHud read them):
@@ -42,19 +39,22 @@ local Tyres = {}
 
 Tyres.FULL = 100
 Tyres.FLOOR = 50 -- traction never falls below this
-Tyres.BASE_WEAR = 1.4 -- traction % per 1,000 studs
-Tyres.LOAD_WEAR = 10.5 -- traction % per 1,000 studs per g of lateral load
+Tyres.BASE_WEAR = 1.8 -- traction % per 1,000 studs
+Tyres.LOAD_WEAR = 13.7 -- traction % per 1,000 studs per g of lateral load
 Tyres.LOAD_CAP = 5 -- g: a sample above this (a bad speed sample) counts as this
-Tyres.BIKE_WEAR = 0.75 -- two narrow tyres at low load: bikes wear this share of a car's rate
+Tyres.BIKE_WEAR = 0 -- bikes don't wear: a bike has to stay planted, and a stop never paid on one
 Tyres.KNEE = 75 -- traction where the tyres go off (Tyres.grip)
 Tyres.GRIP_AT_KNEE = 0.9 -- grip left at KNEE
-Tyres.GRIP_FLOOR = 0.6 -- grip left at FLOOR
+Tyres.GRIP_FLOOR = 0.5 -- grip left at FLOOR
+-- Karts lose less time a lap per unit of grip (low power, little speed to lose in the bends), so
+-- their tyres go further off for a stop to pay on them too.
+Tyres.GRIP_FLOOR_BY_VEHICLE = { RentalKart = 0.4, RacingKart = 0.45 } :: { [string]: number }
 Tyres.BIKE_GRIP_AT_KNEE = 0.95
 Tyres.BIKE_GRIP_FLOOR = 0.85
 Tyres.BOX_CALL = 75 -- traction under which the team calls BOX BOX (never on the final lap)
 
 -- Pit lane and the stop
-Tyres.PIT_LIMIT = 80 / 1.6 -- studs/s between the PIT LIMIT and END LIMIT lines (80 km/h)
+Tyres.PIT_LIMIT = 100 / 1.6 -- studs/s between the PIT LIMIT and END LIMIT lines (100 km/h)
 Tyres.STOP_SPEED = 2 -- studs/s: slower than this inside your box starts the stop
 Tyres.BOX_SLACK = 2 -- studs outside the painted box that still count as in it
 Tyres.LEAVE_DISTANCE = 3 -- a car this far from where it stopped has left: the stop is cancelled
@@ -69,7 +69,7 @@ Tyres.JACK_LIFT = 0.45 -- studs a car is lifted
 Tyres.BIKE_LIFT = 0.3 -- studs a bike is lifted on its stand
 
 -- AI rivals
-Tyres.AI_STOP_LAPS = 3 -- AI rivals stop once in races this long or longer
+Tyres.AI_STOP_LAPS = 3 -- AI rivals stop once (and players are called in) in races this long or longer
 Tyres.AI_EARLY = 0.3 -- chance an AI rival stops a lap earlier than its tyres ask (not before lap 1)
 Tyres.AI_BRAKE = 0.55 -- share of its braking limit an AI rival uses into the pit lane and its box
 
@@ -85,14 +85,17 @@ function Tyres.wear(distance: number, speed: number, curvature: number, bike: bo
 	return if bike then w * Tyres.BIKE_WEAR else w
 end
 
--- Tyre friction multiplier for a traction (%): FULL to KNEE loses a little, KNEE to FLOOR the rest.
-function Tyres.grip(traction: number, bike: boolean?): number
+-- Tyre friction multiplier for a traction (%): FULL to KNEE loses a little, KNEE to FLOOR the rest
+-- (down to the vehicle's own floor when `vehicleId` has one).
+function Tyres.grip(traction: number, bike: boolean?, vehicleId: string?): number
 	local t = math.clamp(traction, Tyres.FLOOR, Tyres.FULL)
 	local knee = if bike then Tyres.BIKE_GRIP_AT_KNEE else Tyres.GRIP_AT_KNEE
 	if t >= Tyres.KNEE then
 		return 1 - (1 - knee) * (Tyres.FULL - t) / (Tyres.FULL - Tyres.KNEE)
 	end
-	local floor = if bike then Tyres.BIKE_GRIP_FLOOR else Tyres.GRIP_FLOOR
+	local floor = if bike
+		then Tyres.BIKE_GRIP_FLOOR
+		else (vehicleId and Tyres.GRIP_FLOOR_BY_VEHICLE[vehicleId]) or Tyres.GRIP_FLOOR
 	return knee - (knee - floor) * (Tyres.KNEE - t) / (Tyres.KNEE - Tyres.FLOOR)
 end
 

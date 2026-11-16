@@ -10,7 +10,8 @@
 --     see a LIVE pill while a race runs.
 --   * Start lights: five red light pairs for entrants, and the world's RaceLight parts (tag
 --     RaceLight, attribute Index) for everyone.
---   * Timing tower (left edge) during Racing / Finishing: position, team bar, name, gap.
+--   * Timing tower (left edge) during Racing / Finishing: the leader's lap on top, then position,
+--     team swatch, name (the surname alone when the whole name is too long) and gap.
 --   * Lap panel (a compact strip, top centre): race laps and the owner's plot laps (Lap / Sector
 --     events), with sector boxes and a purple flash on a race-fastest lap. In a race the sector
 --     slot under it is left free for PitHud's traction gauge.
@@ -84,6 +85,7 @@ local Paint = {
 	GAIN = Color3.fromRGB(30, 150, 70),
 	LOSS = Color3.fromRGB(170, 34, 34),
 	DIM_TEXT = Color3.fromRGB(150, 160, 192),
+	SWATCH_RIM = Color3.fromRGB(232, 238, 255), -- light rim round a timing row's team swatch
 }
 
 local TICK = 0.1 -- lap clock / countdown rate
@@ -97,9 +99,18 @@ local RESULT_SHOW = Races.RESULTS_SECONDS + 4
 -- Timing tower placement: top left, level with the lap panel (the TopBar side menu hides while
 -- the tower shows, so that corner is free). On touch screens it also shrinks so it ends above
 -- the drive controls (DriveInput's steering cluster starts about 68 % down a phone screen).
-local TOWER_W = 246
+local TOWER_W = 264
 local TOWER_HEAD = 28
 local TOWER_ROW = 24 -- row pitch (22 px rows)
+-- Tower row columns (design px): position box, team swatch, name, then the tag or chequer and the
+-- gap against the right edge. The name takes whatever the tag and chequer leave free.
+local TOWER_COL = {
+	SWATCH_X = 27,
+	NAME_X = 38,
+	GAP_W = 60, -- "+12.345", "+2 LAPS", "LEADER"
+	TAG_W = 40, -- "BEST" (the fastest lap), "+10s"
+	CHEQUER_W = 14,
+}
 local TOWER_H = TOWER_HEAD + 4 + Races.MAX_GRID * TOWER_ROW
 local TOWER_TOP = 64
 local TOWER_TOP_TOUCH = 64
@@ -189,9 +200,16 @@ local function teamOf(id: any): Teams.Team?
 	return if type(id) == "string" then Teams.ById[id] else nil
 end
 
+-- A team's swatch on the timing and results rows: its primary colour, lifted to at least 80 %
+-- brightness so the dark ones (Blue's navy, Green's racing green) keep their hue and still read
+-- on the navy rows. The rows also give the swatch a light rim.
 local function teamColor(id: any): Color3
 	local t = teamOf(id)
-	return if t then Color3.fromHex(t.primary) else C.Line
+	if not t then
+		return C.Line
+	end
+	local h, s, v = Color3.fromHex(t.primary):ToHSV()
+	return Color3.fromHSV(h, s, math.max(v, 0.8))
 end
 
 local function myTeamColor(): Color3
@@ -489,6 +507,7 @@ type TowerRow = {
 	chequer: Frame,
 	id: string?,
 	flash: Tween?,
+	nameW: number, -- the name's current width (it gives way to the tag or chequer)
 }
 type TowerUi = { root: Frame, scale: UIScale, title: TextLabel, rows: { TowerRow } }
 type ResultRow = {
@@ -920,10 +939,13 @@ do
 		scale.Parent = root
 		local header = hudPanel({ Name = "Header", Color = myTeamColor(), Radius = 8, Size = UDim2.fromOffset(TOWER_W, TOWER_HEAD), Parent = root })
 		table.insert(stripes, header)
+		-- the leader's lap ("LAP 2/3", "FINAL LAP"): the lap panel already names the event
 		local title = label(header, "Title", "", 10, 0, TOWER_W - 20, TOWER_HEAD, Kit.Fonts.Title, 16)
 		title.TextTruncate = Enum.TextTruncate.AtEnd
 		inkFollows(header, title)
-		-- row (22 px): position | team bar | name | tag or chequer | gap (66 px holds "LAP 12/15")
+		-- row (22 px): position | team swatch | name | tag or chequer | gap. The tag and chequer
+		-- sit against the gap column; the name is resized round them as they come and go.
+		local gapX = TOWER_W - 6 - TOWER_COL.GAP_W
 		local rows: { TowerRow } = {}
 		for i = 1, MAX_ROWS do
 			local r = box(root, "Row" .. i, 0, TOWER_HEAD + 4 + (i - 1) * TOWER_ROW, TOWER_W, 22, Paint.ROW_BG, 6)
@@ -942,15 +964,18 @@ do
 				ZIndex = 4,
 				Parent = posBox,
 			})
-			local bar = box(r, "TeamBar", 27, 3, 4, 16, C.Line, 2)
+			-- the team swatch: a light rim keeps the dark team colours (Blue, Green) readable on
+			-- the navy rows and on your own blue row
+			local bar = box(r, "TeamBar", TOWER_COL.SWATCH_X, 4, 6, 14, C.Line, 2)
 			bar.ZIndex = 3
-			local name = label(r, "Name", "", 36, 0, 100, 22, Kit.Fonts.BodyHeavy, 14)
+			Kit.stroke(bar, Paint.SWATCH_RIM, 1, 0).Name = "Rim"
+			local name = label(r, "Name", "", TOWER_COL.NAME_X, 0, gapX - 4 - TOWER_COL.NAME_X, 22, Kit.Fonts.BodyHeavy, 14)
 			name.TextTruncate = Enum.TextTruncate.AtEnd
-			local tag, tagText = pill(r, "Tag", 138, 3, 32, 16, "", C.Purple)
+			local tag, tagText = pill(r, "Tag", gapX - 4 - TOWER_COL.TAG_W, 3, TOWER_COL.TAG_W, 16, "", C.Purple)
 			tag.Visible = false
-			local cq = chequer(r, 147, 4)
-			local gap = label(r, "Gap", "", 174, 0, 66, 22, Kit.Fonts.Number, 14, C.Text, Enum.TextXAlignment.Right)
-			rows[i] = { root = r, pos = pos, bar = bar, name = name, gap = gap, tag = tag, tagText = tagText, chequer = cq, id = nil, flash = nil }
+			local cq = chequer(r, gapX - 4 - TOWER_COL.CHEQUER_W, 4)
+			local gap = label(r, "Gap", "", gapX, 0, TOWER_COL.GAP_W, 22, Kit.Fonts.Number, 14, C.Text, Enum.TextXAlignment.Right)
+			rows[i] = { root = r, pos = pos, bar = bar, name = name, gap = gap, tag = tag, tagText = tagText, chequer = cq, id = nil, flash = nil, nameW = name.Size.X.Offset }
 		end
 		return { root = root, scale = scale, title = title, rows = rows }
 	end
@@ -990,10 +1015,10 @@ do
 		inkFollows(win.header, sub)
 		local hy = RES_HEAD_Y
 		local heads = {
-			label(root, "HPos", "POS", 24, hy, 40, 18, Kit.Fonts.Body, 14, C.SubText),
+			label(root, "HPos", "PLACE", 24, hy, 46, 18, Kit.Fonts.Body, 14, C.SubText),
 			label(root, "HName", "DRIVER", 72, hy, 160, 18, Kit.Fonts.Body, 14, C.SubText),
-			label(root, "HTime", "TIME", 314, hy, 140, 18, Kit.Fonts.Body, 14, C.SubText, Enum.TextXAlignment.Right),
-			label(root, "HBest", "BEST LAP", 464, hy, 110, 18, Kit.Fonts.Body, 14, C.SubText, Enum.TextXAlignment.Right),
+			label(root, "HTime", "TIME", 304, hy, 130, 18, Kit.Fonts.Body, 14, C.SubText, Enum.TextXAlignment.Right),
+			label(root, "HBest", "BEST LAP", 440, hy, 110, 18, Kit.Fonts.Body, 14, C.SubText, Enum.TextXAlignment.Right),
 		}
 		local rows: { ResultRow } = {}
 		for i = 1, MAX_ROWS do
@@ -1013,13 +1038,15 @@ do
 				ZIndex = 4,
 				Parent = posBox,
 			})
-			local bar = box(r, "TeamBar", 38, 5, 4, 20, C.Line, 2)
+			local bar = box(r, "TeamBar", 38, 5, 5, 20, C.Line, 2)
 			bar.ZIndex = 3
+			Kit.stroke(bar, Paint.SWATCH_RIM, 1, 0).Name = "Rim"
 			local name = label(r, "Name", "", 48, 0, 230, 30, Kit.Fonts.Title, 18)
 			name.TextTruncate = Enum.TextTruncate.AtEnd
-			local time = label(r, "Time", "", 290, 0, 140, 30, Kit.Fonts.Number, 16, C.Text, Enum.TextXAlignment.Right)
-			local best = label(r, "Best", "", 440, 0, 110, 30, Kit.Fonts.Number, 16, C.SubText, Enum.TextXAlignment.Right)
-			local badge, badgeText = pill(r, "Badge", 560, 5, 46, 20, "", C.Purple)
+			local time = label(r, "Time", "", 280, 0, 130, 30, Kit.Fonts.Number, 16, C.Text, Enum.TextXAlignment.Right)
+			local best = label(r, "Best", "", 416, 0, 110, 30, Kit.Fonts.Number, 16, C.SubText, Enum.TextXAlignment.Right)
+			-- RECORD (a new circuit record) or BEST (the race's fastest lap)
+			local badge, badgeText = pill(r, "Badge", 538, 5, 68, 20, "", C.Purple)
 			badge.Visible = false
 			rows[i] = { root = r, pos = pos, bar = bar, name = name, time = time, best = best, badge = badge, badgeText = badgeText }
 		end
@@ -1783,15 +1810,13 @@ end
 ------------------------------------------------------------------------------------------------
 -- Timing tower
 
-local function gapText(car: { [string]: any }, leader: { [string]: any }, total: number, length: number?): (string, Color3)
+local function gapText(car: { [string]: any }, leader: { [string]: any }, length: number?): (string, Color3)
 	if car.dnf == true then
 		return "DNF", Paint.DIM_TEXT
 	end
 	if car == leader then
-		if car.finished == true then
-			return "FINISH", C.Text
-		end
-		return string.format("LAP %d/%d", math.min((num(car.lap) or 0) + 1, total), total), C.Text
+		-- the leader's lap is in the tower header
+		return if car.finished == true then "FINISH" else "LEADER", C.Text
 	end
 	local behind = (num(leader.distance) or 0) - (num(car.distance) or 0)
 	if length and length > 0 and behind >= length and car.finished ~= true then
@@ -1805,6 +1830,47 @@ local function gapText(car: { [string]: any }, leader: { [string]: any }, total:
 	return "", C.Text
 end
 
+-- A tower name that fits `width` px at 14 px: the whole name, else (TV style) the driver's
+-- surname alone ("ASANTE-REID"), else the whole name cut with an ellipsis by the label.
+local towerName: (string, number) -> string
+do
+	local NAME_FONT = Enum.Font.BuilderSansExtraBold -- Kit.Fonts.BodyHeavy, for measuring
+	local fits: { [string]: string } = {} -- "<name>|<width>" -> the text shown
+
+	local function wide(text: string): number
+		return TextService:GetTextSize(text, 14, NAME_FONT, Vector2.new(4096, 4096)).X
+	end
+
+	function towerName(raw: string, width: number): string
+		local key = raw .. "|" .. width
+		local hit = fits[key]
+		if hit then
+			return hit
+		end
+		local full = string.upper(raw)
+		local text = full
+		if wide(full) > width then
+			local last = string.match(full, "%S+$")
+			if last and last ~= full and wide(last) <= width then
+				text = last
+			end
+		end
+		fits[key] = text
+		return text
+	end
+end
+
+-- The tower header: the leader's lap, as on a TV timing tower (the lap panel names the event).
+local function towerTitle(leader: { [string]: any }?, total: number): string
+	if not leader then
+		return "POSITIONS"
+	elseif leader.finished == true then
+		return "CHEQUERED FLAG"
+	end
+	local lap = math.min((num(leader.lap) or 0) + 1, total)
+	return if lap >= total and total > 1 then "FINAL LAP" else string.format("LAP %d/%d", lap, total)
+end
+
 local function renderTower(st: { [string]: any })
 	local u = ui
 	if not u then
@@ -1813,9 +1879,9 @@ local function renderTower(st: { [string]: any })
 	local tower = u.tower
 	local cars = st.cars :: { { [string]: any } }
 	local leader = cars[1]
-	local total = num(st.laps) or 1
-	local ev = eventOf(st.event)
-	setText(tower.title, string.upper(if ev then ev.name else "Grand Prix"))
+	local total = math.max(1, num(st.laps) or 1)
+	setText(tower.title, towerTitle(leader, total))
+	local nameMax = TOWER_W - 6 - TOWER_COL.GAP_W - 4 - TOWER_COL.NAME_X
 	local path = circuitPath()
 	local length = if path then path.length else nil
 	local fastest = st.fastest
@@ -1832,8 +1898,7 @@ local function renderTower(st: { [string]: any })
 		local mine = id == MY_ID
 		setText(row.pos, tostring(i))
 		row.bar.BackgroundColor3 = teamColor(car.team)
-		setText(row.name, string.upper(str(car.name) or "?"))
-		local gap, gapColor = gapText(car, leader, total, length)
+		local gap, gapColor = gapText(car, leader, length)
 		setText(row.gap, gap)
 		row.gap.TextColor3 = gapColor
 		row.name.TextColor3 = if car.dnf == true then Paint.DIM_TEXT else C.Text
@@ -1845,13 +1910,26 @@ local function renderTower(st: { [string]: any })
 			row.tagText.TextColor3 = C.Carbon
 			setText(row.tagText, string.format("+%ds", math.floor(penalty + 0.5)))
 		elseif car.finished ~= true and fastestId == id then
+			-- the race's fastest lap: purple, as on the lap panel
 			row.tag.Visible = true
 			row.tag.BackgroundColor3 = C.Purple
 			row.tagText.TextColor3 = C.Text
-			setText(row.tagText, "FL")
+			setText(row.tagText, "BEST")
 		else
 			row.tag.Visible = false
 		end
+		-- the name takes the room the tag or chequer leave
+		local nameW = nameMax
+		if row.tag.Visible then
+			nameW -= TOWER_COL.TAG_W + 4
+		elseif row.chequer.Visible then
+			nameW -= TOWER_COL.CHEQUER_W + 4
+		end
+		if row.nameW ~= nameW then
+			row.nameW = nameW
+			row.name.Size = UDim2.fromOffset(nameW, 22)
+		end
+		setText(row.name, towerName(str(car.name) or "?", nameW))
 		-- position change flash (green gained, red lost); steady highlight for the local player
 		local base = if mine then Paint.ROW_MINE else Paint.ROW_BG
 		local before = prevPos[id]
@@ -2140,12 +2218,12 @@ local function showCard(u: Ui, awards: { { [string]: any } }, mine: { [string]: 
 		if a.newRecord == true then
 			row.badge.Visible = true
 			row.badge.BackgroundColor3 = C.Gold
-			row.badgeText.Text = "REC"
+			row.badgeText.Text = "RECORD"
 			row.badgeText.TextColor3 = C.Carbon
 		elseif a.fastestLap == true then
 			row.badge.Visible = true
 			row.badge.BackgroundColor3 = C.Purple
-			row.badgeText.Text = "FL"
+			row.badgeText.Text = "BEST"
 			row.badgeText.TextColor3 = C.Text
 		else
 			row.badge.Visible = false

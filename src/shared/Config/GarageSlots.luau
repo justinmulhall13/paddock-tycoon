@@ -32,14 +32,17 @@
 --              side between the workbench (X -28.6) and bay 1's pad; then the longer cars across a
 --              bay just inside its roller door (door slots, which shut that bay's opening, so never
 --              the locked showcase); karts also fit by the east tyre racks and behind each bay's
---              pad, between the pads at Z -197
+--              pad, between the pads at Z -197. The Team Office kiosk on the pier between the bays
+--              (X -2.1..2.1) and the floor in front of it stay clear: the door slots end 4.4 studs
+--              short of it
 --     overflow a row in front of the workshop's promenade wall either side of its door (X -2..2),
 --              then the row along the fence east of the HQ
 --   stage 2+ factory (hall X -70..70, Z -228..-170, garages X -64..-38 / -30..-4 / 4..30 / 38..64)
 --     bikes    inside the hall along its promenade wall, either side of the entrance (X -5..5),
 --              clear of the parts racks (X 32..52) and the pads at Z -213
 --     cars     on the four lifts (posts 6.5 either side of each garage centre at Z -200, beam 5.6 up),
---              then either side of each garage's pad (Z -186), nose to the opening
+--              then either side of each garage's pad (Z -186), nose to the opening; the two by the
+--              middle pier end 2.5 or more off the Team Office kiosk on it (X -2.3..2.3) and its mat
 --     overflow the row along the fence east of the reflecting pools (X 21..67)
 
 export type Slot = {

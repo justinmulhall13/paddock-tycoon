@@ -4,11 +4,13 @@
 -- upgrades are bought on the walk-over pads round the paddock (Server/BuyPads), so players walk
 -- round and find them. It opens in one of two modes:
 --
---   HQ (the TopBar "HQ" button or B): the GARAGE only. The vehicles you own with DRIVE
+--   HQ (the TopBar "HQ" button or B): the GARAGE only, titled HQ GARAGE with no tab strip. A
+--             Robux strip on top (2X CASH, VIP, FLYING CAR: the passes not owned yet, live
+--             prices, as many as fit one row), the driving settings: assists (SetAssists) and
+--             gearbox (player attribute Gearbox), then the vehicles you own with DRIVE
 --             (SpawnVehicle), the one you drive now or drove last marked, cars new since you
 --             joined marked NEW, the next car up the ladder as a locked card that says where to
---             find it, the Robux cars with their Robux buy button, and the driving settings:
---             assists (SetAssists) and gearbox (player attribute Gearbox).
+--             find it, and the Robux cars with their Robux buy button.
 --   TEAM OFFICE (the "Team Office" prompt on the kiosk inside your own HQ, Build/Facility):
 --     TEAM    the 2x Cash / VIP strip, owner door (SetDoor), the Team Vault (it banks on its pad),
 --             AI drivers (plot attributes), Grand Prix stats and lap records on the plot track.
@@ -16,13 +18,16 @@
 --             spells out what resets.
 --
 -- Robux is always one tap away (Config/Shop keys through the Shop module; no ids here): a green
--- "+" beside the header cash opens the shop's cash tab, Robux cars buy straight from their garage
--- card, the office leads with 2x Cash (then VIP), and the vault, Grand Prix and season cards
--- offer Auto-Collect, Race Day and the season fee (the fee goes through the confirm dialog:
--- bought with a complete plot, it starts the season). Robux prices show the U+E002 glyph.
+-- "+" beside the header cash opens the shop's cash tab, the garage leads with its pass strip and
+-- Robux cars buy straight from their garage card, the office leads with 2x Cash (then VIP), and
+-- the vault, Grand Prix and season cards offer Auto-Collect, Race Day and the season fee (the
+-- fee goes through the confirm dialog: bought with a complete plot, it starts the season). Robux
+-- prices show the U+E002 glyph. Nothing here sells for cash.
 --
--- Close with Escape, gamepad B, the close button or a tap outside the panel. The HQ button or B
--- closes the garage, and turns an open office into the garage. It never opens in a race (a
+-- Close with the close button, gamepad B, a tap outside the panel, or the HQ button or B again
+-- (they close the garage, and turn an open office into the garage); the office also closes when
+-- you walk away from its kiosk. Escape is left to the Roblox menu: closing with it too opened
+-- that menu, which then held the driving keys until a second Escape. It never opens in a race (a
 -- Notify toast says why) and closes itself if one starts, so the timing tower (left) is never
 -- covered. In a car the garage opens once the car is nearly stopped, so you can pick another car
 -- without getting out (DRIVE swaps it in place), and closes again if the car drives off; sitting
@@ -88,7 +93,7 @@ local L = {
 	GUTTER = 12, -- screen px kept clear around the panel
 	HEADER_H = 72,
 	TITLE_SIZE = 32,
-	TITLE_MIN = 20, -- the office title shrinks to this before it falls back to "OFFICE"
+	TITLE_MIN = 20, -- a title shrinks to this before it falls back to its short form (MODE_SHORT)
 	CASH_W = 168, -- the cash pill, its green Robux "+" included
 	PLUS_W = 40,
 	TAB_MIN = 104,
@@ -102,11 +107,16 @@ local L = {
 	CAR_CARD_H = 266,
 	ROBUX_W = 104, -- a Robux button's default width (callers resize it)
 	PROMO_H = 68, -- the 2x Cash / VIP strip at the top of TEAM
+	STRIP_H = 64, -- the garage's Robux pass tiles (2X CASH, VIP, FLYING CAR)
+	STRIP_TILE_MIN = 320, -- narrower than this a tile drops off the row (lowest priority first)
+	RIBBON_ROOM = 14, -- a ribbon overhangs the top of its tile by this much
 	SMALLEST_TEXT = 15, -- smallest design text: the desktop scale never draws it under 14 px
 	SHADE_ALPHA = 0.5,
 	SEATED_OPEN_SPEED = 5, -- studs/s (8 km/h): in a car the garage opens below this
 	SEATED_CLOSE_SPEED = 12, -- studs/s (19 km/h): an open garage closes once the car passes this
 	SEATED_POLL = 0.2, -- seconds between those speed checks while the garage is open in a car
+	OFFICE_LEAVE = 16, -- studs from where you used the kiosk (its prompt reaches 8): further closes the office
+	OFFICE_POLL = 0.25,
 	REPLY_TIMEOUT = 10,
 	STATUS_HOLD = 2.8,
 	FINAL_REBIRTH = Catalog.MAX_GATED_REBIRTH + 6, -- Purchases.newSeason stops here
@@ -140,8 +150,9 @@ local PANEL_NAME = "Tablet" -- shared LocalPlayer attribute "OpenPanel": one pan
 local TABS = { "Garage", "Team", "Season" }
 local TAB_LABEL: { [string]: string } = { Garage = "GARAGE", Team = "TEAM", Season = "SEASON" }
 local MODE_TABS: { [string]: { string } } = { Garage = { "Garage" }, Office = { "Team", "Season" } }
-local MODE_TITLE: { [string]: string } = { Garage = "HQ", Office = "TEAM OFFICE" }
-local OFFICE_SHORT = "OFFICE" -- the office title on panels too narrow for the full one
+-- A mode with one tab (the garage) hides the tab strip, so its title says what it is.
+local MODE_TITLE: { [string]: string } = { Garage = "HQ GARAGE", Office = "TEAM OFFICE" }
+local MODE_SHORT: { [string]: string } = { Garage = "GARAGE", Office = "OFFICE" } -- titles on panels too narrow for the full one
 local OFFICE_TAG = "TeamOffice" -- CollectionService tag on the kiosk's ProximityPrompt (Build/Facility)
 
 local ASSIST_TEXT: { [string]: string } = {
@@ -1100,7 +1111,10 @@ type SettingsUi = {
 	desc: TextLabel,
 }
 
-type GarageUi = { page: Frame, grid: Grid, settings: SettingsUi }
+-- One tile of the garage's Robux pass strip.
+type PassTile = { root: TextButton, key: string, title: TextLabel, sub: TextLabel, pill: Kit.RobuxPill }
+
+type GarageUi = { page: Frame, grid: Grid, settings: SettingsUi, strip: Frame, tiles: { PassTile } }
 
 local gar: GarageUi = nil :: any
 local garItems: { GarageEntry } = {}
@@ -1119,8 +1133,20 @@ local refreshSettings: (boolean) -> ()
 local saveGearbox: (number) -> ()
 local buildGarage: (Frame) -> GarageUi
 local layoutGarage: (number, number) -> ()
+local refreshStrip: () -> ()
 do
 	local TAG_W = 124
+
+	-- The Robux pass strip on top of the garage, in priority order. A tile goes once its pass is
+	-- owned; a narrow panel shows only the first tiles that fit one row, so the strip stays one
+	-- row tall and the cars stay in view.
+	type PassSpec = { key: string, icon: string, title: string, sub: string, ribbon: string?, ribbonColor: Color3? }
+	local STRIP_PASSES: { PassSpec } = {
+		{ key = "CashX2", icon = "2x", title = "2X CASH", sub = "Double cash, forever", ribbon = "BEST VALUE", ribbonColor = C.Red },
+		{ key = "VIP", icon = "VIP", title = "VIP PASS", sub = "+20% cash, forever" },
+		{ key = "FlyingCar", icon = "FLY", title = "FLYING CAR", sub = "Lift off anywhere", ribbon = "EXCLUSIVE", ribbonColor = P.EXCLUSIVE },
+	}
+	local garW, garH = 0, 0 -- the last garage layout, for a relayout when a pass is bought
 	local MAX_VMAX = 1
 	for _, v in Vehicles.List do
 		MAX_VMAX = math.max(MAX_VMAX, v.vmax)
@@ -1524,6 +1550,59 @@ do
 		return { root = root, assistsCaption = assistsCaption, gearboxCaption = gearboxCaption, assists = assists, gearbox = gearbox, desc = desc }
 	end
 
+	-- Big green Robux tiles: icon tile, pass name, one line, a white price pill (pulsing), a
+	-- ribbon on the headline ones and a staggered idle shine. A tap opens the Roblox prompt.
+	local function buildStrip(top: Frame): (Frame, { PassTile })
+		local strip = Instance.new("Frame")
+		strip.Name = "RobuxStrip"
+		strip.BackgroundTransparency = 1
+		strip.Parent = top
+		local tiles: { PassTile } = {}
+		for i, spec in STRIP_PASSES do
+			local key = spec.key
+			local root = Kit.button({
+				Name = key,
+				Text = "",
+				Color = C.Robux,
+				Size = UDim2.fromOffset(L.STRIP_TILE_MIN, L.STRIP_H),
+				Radius = 14,
+				LayoutOrder = i,
+				OnClick = function()
+					promptRobux(key)
+				end,
+				Parent = strip,
+			})
+			-- children sit on the face above the 6 px lip: 58 px tall
+			local iconBox = Kit.frame({ Name = "Icon", Color = C.Yellow, Radius = 10, Position = UDim2.fromOffset(10, 7), Size = UDim2.fromOffset(44, 44), ZIndex = 3, Parent = root })
+			Kit.stroke(iconBox, C.Outline, 2, 0)
+			Kit.bevel(iconBox, 4)
+			local icon = txt(iconBox, "Text", spec.icon, Kit.Fonts.Title, if #spec.icon <= 2 then 24 else 18, C.Text, UDim2.new(), UDim2.new(1, 0, 1, -4), Enum.TextXAlignment.Center)
+			icon.ZIndex = 4
+			local title = txt(root, "Title", spec.title, Kit.Fonts.Title, 22, C.Text, UDim2.fromOffset(64, 4), UDim2.fromOffset(120, 28))
+			title.ZIndex = 3
+			local sub = txt(root, "Sub", spec.sub, Kit.Fonts.Body, 15, C.Text, UDim2.fromOffset(64, 32), UDim2.fromOffset(120, 20))
+			sub.ZIndex = 3
+			local pill = Kit.robuxPill(root, "...", {
+				Name = "Price",
+				Height = 36,
+				TextSize = 20,
+				MinWidth = 84,
+				Color = C.White,
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.new(1, -10, 0, 11),
+				ZIndex = 3,
+				Attention = "pulse",
+			})
+			local ribbon = spec.ribbon
+			if ribbon then
+				Kit.ribbon(root, ribbon, spec.ribbonColor, { Corner = "TopRight", TextSize = 15 })
+			end
+			Kit.attention(root, "shine", { Delay = 0.8 * i })
+			tiles[i] = { root = root, key = key, title = title, sub = sub, pill = pill }
+		end
+		return strip, tiles
+	end
+
 	function buildGarage(content: Frame): GarageUi
 		local page = Instance.new("Frame")
 		page.Name = "Garage"
@@ -1532,11 +1611,59 @@ do
 		page.Visible = false
 		page.Parent = content
 		local grid = newGrid(page, L.CAR_CARD_W, L.CAR_CARD_H, makeGarageCard, bindGarage :: any)
-		return { page = page, grid = grid, settings = buildSettings(grid.top) }
+		local strip, tiles = buildStrip(grid.top)
+		return { page = page, grid = grid, settings = buildSettings(grid.top), strip = strip, tiles = tiles }
+	end
+
+	-- Lays the pass strip out `w` wide: the passes not owned yet, as many as fit one row, sharing
+	-- it evenly. Returns the height it takes at the top of the garage (0 once all are owned).
+	local function layoutStrip(w: number): number
+		local cols = math.max(1, math.floor((w + GAP) / (L.STRIP_TILE_MIN + GAP)))
+		local shown: { PassTile } = {}
+		for _, t in gar.tiles do
+			local want = #shown < cols and ShopConfig.PassByKey[t.key] ~= nil and not ownsPass(t.key)
+			t.root.Visible = want
+			if want then
+				table.insert(shown, t)
+			end
+		end
+		local n = #shown
+		gar.strip.Visible = n > 0
+		if n == 0 then
+			return 0
+		end
+		local tileW = math.floor((w - (n - 1) * GAP) / n)
+		for i, t in shown do
+			t.root.Position = UDim2.fromOffset((i - 1) * (tileW + GAP), 0)
+			t.root.Size = UDim2.fromOffset(tileW, L.STRIP_H)
+			-- the name and its line get the room the price pill leaves
+			local textW = math.max(60, tileW - 64 - t.pill.root.Size.X.Offset - 18)
+			t.title.Size = UDim2.fromOffset(textW, 28)
+			t.sub.Size = UDim2.fromOffset(textW, 20)
+			fitTitle(t.title, 22, 16, textW)
+		end
+		gar.strip.Position = UDim2.fromOffset(0, L.RIBBON_ROOM)
+		gar.strip.Size = UDim2.fromOffset(w, L.STRIP_H)
+		return L.RIBBON_ROOM + L.STRIP_H + GAP
+	end
+
+	-- Live prices on the pass tiles, and the strip relaid when a pass was bought.
+	function refreshStrip()
+		if not gar then
+			return
+		end
+		for _, t in gar.tiles do
+			t.pill.setPrice(robuxPrice(t.key))
+		end
+		if garW > 0 then
+			layoutGarage(garW, garH)
+		end
 	end
 
 	function layoutGarage(w: number, h: number)
+		garW, garH = w, h
 		local st = gar.settings
+		local stripH = layoutStrip(w)
 		local inner = w - 36
 		local side = inner >= 600
 		local assistsW = if side then math.min(372, math.floor(inner * 0.6) - 16) else inner
@@ -1558,8 +1685,10 @@ do
 		st.desc.Visible = showDesc
 		st.desc.Position = UDim2.fromOffset(18, descY)
 		st.desc.Size = UDim2.new(1, -36, 0, descH)
-		local topH = if showDesc then descY + descH + 8 else gy + TOUCH + 16
-		st.root.Size = UDim2.new(1, 0, 0, topH)
+		local cardH = if showDesc then descY + descH + 8 else gy + TOUCH + 16
+		st.root.Position = UDim2.fromOffset(0, stripH)
+		st.root.Size = UDim2.new(1, 0, 0, cardH)
+		local topH = stripH + cardH
 		gar.grid.minTotal = topH + 200
 		gridResize(gar.grid, w, h, topH)
 	end
@@ -2652,18 +2781,19 @@ do
 	end
 
 	-- Lays out the header for a panel `w` wide in the current mode; returns the header height
-	-- (strip, rule and, on narrow panels, the tab row under the strip). Only the mode's tabs show.
+	-- (strip, rule and, on narrow panels, the tab row under the strip). Only the mode's tabs show,
+	-- and a mode with a single tab (the garage) shows no tab strip at all.
 	local function layoutHeader(w: number): number
 		local names = MODE_TABS[currentMode]
 		local n = #names
 		-- the title takes the largest whole size that leaves the cash pill and close button room;
-		-- the office falls back to its short name on the narrowest panels
+		-- it falls back to its short name on the narrowest panels
 		local right = L.CASH_W + 8 + TOUCH + PAD
 		local room = w - PAD - 12 - right
 		local text = MODE_TITLE[currentMode]
 		local size = fitSize(text, L.TITLE_SIZE, L.TITLE_MIN, room)
-		if currentMode == "Office" and titleWidth(text, size) > room then
-			text = OFFICE_SHORT
+		if titleWidth(text, size) > room and MODE_SHORT[currentMode] then
+			text = MODE_SHORT[currentMode]
 			size = fitSize(text, L.TITLE_SIZE, L.TITLE_MIN, room)
 		end
 		local titleW = math.min(math.max(40, room), titleWidth(text, size) + 8)
@@ -2672,10 +2802,17 @@ do
 		end
 		hd.title.TextSize = size
 		hd.title.Size = UDim2.fromOffset(titleW, L.HEADER_H)
+		hd.cashBlock.Position = UDim2.new(1, -(PAD + TOUCH + 8), 0, (L.HEADER_H - 52) // 2)
+		hd.tabs.Visible = n > 1
+		if n <= 1 then
+			for _, name in TABS do
+				hd.tabButtons[name].Visible = false
+			end
+			return L.HEADER_H + 3
+		end
 		local tabsX = PAD + titleW + 12
 		local fixed = tabsX + 12 + right
 		local single = w - fixed >= n * L.TAB_MIN
-		hd.cashBlock.Position = UDim2.new(1, -(PAD + TOUCH + 8), 0, (L.HEADER_H - 52) // 2)
 		local headerH
 		if single then
 			tabWidth = math.min(L.TAB_MAX, math.floor((w - fixed) / n))
@@ -2837,6 +2974,7 @@ local function refreshNow()
 		rebuildGarage()
 		gridSetData(gar.grid, garItems, garSections)
 		refreshSettings(false)
+		refreshStrip() -- a pass bought drops its tile
 	end
 	if dirtyHeader then
 		dirtyHeader = false
@@ -3028,6 +3166,7 @@ end
 -- Tabs, open and close
 
 local raceBlocked: () -> boolean
+local openOfficeAt: (Vector3?) -> ()
 do
 	local pageTween: Tween? = nil
 	local seatedStamp = 0 -- bumps on every open, so an older speed watch stops
@@ -3089,6 +3228,42 @@ do
 		return nil
 	end
 
+	-- The office opened at its kiosk (`spot`, where you stood) closes once you walk away from it.
+	-- Every open bumps the stamp, so an older watch stops; an office opened any other way (no
+	-- spot) is not watched, and switching it to the garage ends the watch.
+	local officeStamp = 0
+	local function watchOffice(spot: Vector3?)
+		officeStamp += 1
+		local stamp = officeStamp
+		if not spot then
+			return
+		end
+		task.spawn(function()
+			while isOpen and currentMode == "Office" and officeStamp == stamp do
+				local char = player.Character
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+				if root and root:IsA("BasePart") and (root.Position - spot).Magnitude > L.OFFICE_LEAVE then
+					closeTablet()
+					return
+				end
+				task.wait(L.OFFICE_POLL)
+			end
+		end)
+	end
+
+	-- What a gamepad selects first: the current tab, or with no tab strip (the garage) the first
+	-- car's button.
+	local function entrySelection(): GuiObject
+		if hd.tabs.Visible then
+			return hd.tabButtons[currentTab]
+		end
+		local first = gar.grid.cells[1]
+		if currentTab == "Garage" and first and first.root.Visible then
+			return first.primary
+		end
+		return hd.close
+	end
+
 	-- While the garage is open in a car: close it if the car drives off, so it never covers the
 	-- road at speed. Stops on close, on reopen and on getting out.
 	local function watchSeated()
@@ -3125,7 +3300,8 @@ do
 		end
 	end
 
-	local function openIn(mode: string, tab: string)
+	-- `spot`: where you stood when the kiosk opened the office, for the walk-away close.
+	local function openIn(mode: string, tab: string, spot: Vector3?)
 		if not built then
 			return
 		end
@@ -3139,8 +3315,10 @@ do
 			applyMode(mode)
 			selectTab(tab, true)
 			sawGarage()
+			refreshStrip()
+			watchOffice(spot)
 			if switched and UserInputService.GamepadEnabled then
-				GuiService.SelectedObject = hd.tabButtons[currentTab]
+				GuiService.SelectedObject = entrySelection()
 			end
 			return
 		end
@@ -3158,6 +3336,7 @@ do
 		bindPlot()
 		fit()
 		refreshNow()
+		refreshStrip() -- live prices (the shop reads them after the tablet was built)
 		stopOpenTweens()
 		sh.shade.Enabled = true
 		sh.gui.Enabled = true
@@ -3169,12 +3348,13 @@ do
 		table.insert(openTweens, Kit.tween(sh.popScale, TI.OPEN_INFO, { Scale = 1 }))
 		table.insert(openTweens, Kit.tween(sh.body, TI.OPEN_INFO, { Position = UDim2.fromScale(0.5, 0.5) }))
 		if UserInputService.GamepadEnabled then
-			GuiService.SelectedObject = hd.tabButtons[currentTab]
+			GuiService.SelectedObject = entrySelection()
 		end
 		topBarCall("setActive", true)
 		if DriveController.active() then
 			watchSeated()
 		end
+		watchOffice(if mode == "Office" then spot else nil)
 	end
 
 	closeTablet = function()
@@ -3224,6 +3404,11 @@ do
 	-- The kiosk inside the HQ (Build/Facility) opens this: TEAM unless "Season" is asked for.
 	function Tablet.openOffice(tab: string?)
 		openIn("Office", if tab == "Season" then "Season" else "Team")
+	end
+
+	-- The kiosk prompt, used standing at `spot`: the office, closing again once you walk away.
+	function openOfficeAt(spot: Vector3?)
+		openIn("Office", "Team", spot)
 	end
 
 	-- The HQ button and B: open the garage, close it, or turn an open office into it.
@@ -3413,7 +3598,11 @@ do
 		end
 		local plot = findPlot()
 		if plot and prompt:IsDescendantOf(plot) then
-			Tablet.openOffice(nil)
+			-- where you stand at the kiosk (its prompt reaches 8 studs): walking away from it closes
+			-- the office again
+			local char = player.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			openOfficeAt(if root and root:IsA("BasePart") then root.Position else nil)
 		else
 			notify("This is another team's office. Yours is in your own HQ.", "Info")
 		end
@@ -3487,12 +3676,14 @@ do
 		onVehicleChanged()
 		trackVehicles() -- takes the owned-car baseline when the first Sync came before init
 
+		-- Gamepad B backs out (the season dialog first), B on a keyboard toggles the garage. Escape is
+		-- not bound: it always opens the Roblox menu as well, and that menu then holds the keys.
 		UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 			local key = input.KeyCode
-			if key == Enum.KeyCode.Escape or (key == Enum.KeyCode.ButtonB and isOpen) then
+			if key == Enum.KeyCode.ButtonB and isOpen then
 				if dialogOpen then
 					closeDialog()
-				elseif isOpen then
+				else
 					closeTablet()
 				end
 				return
@@ -3501,8 +3692,6 @@ do
 				Tablet.toggle()
 			end
 		end)
-		-- Escape opens the Roblox menu, which can swallow the key: close with it either way.
-		GuiService.MenuOpened:Connect(closeTablet)
 
 		task.spawn(registerTopBar)
 	end

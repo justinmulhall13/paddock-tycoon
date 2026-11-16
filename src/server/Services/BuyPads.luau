@@ -5,7 +5,8 @@
 -- fence, HQ upgrades inside the building. Only what the owner can buy next shows
 -- (Progress.nextItems), so they walk round the plot to find it: the pads are the only way to buy
 -- an upgrade (the HQ tablet is the vehicle garage). Green disc and price = affordable now, red =
--- not yet.
+-- not yet. Items sharing a home take turns, cheapest first; should two ever be buyable at once,
+-- the pad that is up says "+N MORE HERE" so nothing buyable is hidden.
 --
 -- Robux pads (bright green, sparkling, with the Robux glyph) stand by the spawn and along the walk
 -- to the HQ: 2X CASH, VIP, FLYING CAR and 2X BOOST, with other offers in place of passes the owner
@@ -48,6 +49,11 @@ local POLL = 0.12
 local FAIL_NOTIFY_GAP = 1.5
 local PROMPT_GAP = 3 -- seconds between Robux prompts from the pads, per player
 local MAX_PADS = 40 -- sanity cap per plot
+local ITEM_LABEL_RANGE = 90 -- studs a label shows from
+-- Robux labels draw at a fixed pixel size, so from far off they were cards hanging round the
+-- screen edges (behind the side menu, say) for pads across the yard. They show from the spawn
+-- and the walk to the HQ, where their pads are, and no further.
+local ROBUX_LABEL_RANGE = 80
 
 -- Kit palette (client UI/Kit), repeated here because server code cannot require client modules
 local GO = Color3.fromRGB(58, 214, 88)
@@ -55,6 +61,7 @@ local STOP = Color3.fromRGB(240, 52, 52)
 local RIM = Color3.fromRGB(22, 22, 24)
 local OUTLINE = Color3.fromRGB(20, 20, 30)
 local INK = Color3.fromRGB(24, 26, 40)
+local NOTE_INK = Color3.fromRGB(84, 92, 124) -- the "+N MORE HERE" line on a white card
 local WHITE = Color3.new(1, 1, 1)
 local ROBUX = Color3.fromRGB(0, 176, 111)
 local ROBUX_BRIGHT = Color3.fromRGB(40, 230, 150)
@@ -86,6 +93,7 @@ type ItemPad = {
 	cost: number,
 	at: Land.Spot,
 	affordable: boolean?,
+	more: number, -- buyable items waiting behind this one on the same home ("+N MORE HERE")
 }
 type RobuxPad = { model: Model, offer: Offer, at: Land.Spot }
 type State = {
@@ -242,7 +250,7 @@ local function billboard(rim: BasePart, origin: CFrame, w: number, h: number, ma
 	return gui
 end
 
-local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: Land.Spot): ItemPad
+local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: Land.Spot, more: number): ItemPad
 	local origin = plot.origin * CFrame.new(at.x, at.y, at.z)
 	local m, rim, glow = disc("Pad_" .. it.id, origin, RIM, STOP)
 	m:SetAttribute("ItemId", it.id)
@@ -250,8 +258,9 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 	paint(glow, Format.cash(it.price), TITLE_FONT, false)
 
 	-- compact white card (160 x 72) with the solid dark outline: item name (two lines of 14..16 px),
-	-- then the price on a green / red pill
-	local gui = billboard(rim, origin, 160, 72, 90)
+	-- then the price on a green / red pill. With buyable items waiting behind it on the same home
+	-- it is 18 px taller, for a "+N MORE HERE" line under the name.
+	local gui = billboard(rim, origin, 160, if more > 0 then 90 else 72, ITEM_LABEL_RANGE)
 	CollectionService:AddTag(gui, "PadLabel") -- client PadFX shrinks it with distance
 	local card = Instance.new("Frame")
 	card.Name = "Card"
@@ -271,6 +280,12 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 	limit.MinTextSize = 14
 	limit.MaxTextSize = 16
 	limit.Parent = name
+	if more > 0 then
+		local note = text(card, "More", BODY_FONT, 14, NOTE_INK)
+		note.Position = UDim2.fromOffset(8, 38)
+		note.Size = UDim2.new(1, -16, 0, 16)
+		note.Text = ("+%d MORE HERE"):format(more)
+	end
 	local pill = Instance.new("Frame")
 	pill.Name = "PricePill"
 	pill.AnchorPoint = Vector2.new(0.5, 1)
@@ -286,7 +301,7 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 	outline(price, 1.5, Enum.ApplyStrokeMode.Contextual) -- 18 px white on green / red: a solid outline reads
 
 	m.Parent = st.folder
-	return { model = m, glow = glow, pill = pill, itemId = it.id, cost = it.price, at = at, affordable = nil }
+	return { model = m, glow = glow, pill = pill, itemId = it.id, cost = it.price, at = at, affordable = nil, more = more }
 end
 
 -- ─────────────────────────────── Robux ───────────────────────────────
@@ -370,7 +385,7 @@ local function makeRobuxPad(plot: Plots.Plot, st: State, o: Offer, at: Land.Spot
 
 	-- compact Robux-green card (154 x 84): big title, a short line under it, the price on a white
 	-- pill. Long titles and lines shrink to fit (title 14..21 px, line 13..14 px).
-	local gui = billboard(rim, origin, 154, 84, 130)
+	local gui = billboard(rim, origin, 154, 84, ROBUX_LABEL_RANGE)
 	CollectionService:AddTag(gui, "RobuxPadLabel")
 	gui:SetAttribute("BobAmplitude", 0.35)
 	gui:SetAttribute("BobPeriod", 1.6)
@@ -557,6 +572,7 @@ local function refresh(plot: Plots.Plot)
 			st.pads[id] = nil
 		end
 	end
+	local up: { [string]: Catalog.Item } = {} -- items getting a pad now
 	for _, it in list do -- cheapest first: on a shared home, the cheapest buyable item shows
 		local at = layout.items[it.id]
 		if at and not st.pads[it.id] and count < MAX_PADS then
@@ -564,9 +580,33 @@ local function refresh(plot: Plots.Plot)
 			if not taken[k] then
 				taken[k] = true
 				count += 1
-				st.pads[it.id] = makeItemPad(plot, st, it, at)
+				up[it.id] = it
 			end
 		end
+	end
+	-- Buyable items left waiting on a home another pad holds: that pad's label says "+N MORE
+	-- HERE", so every buyable item can be found. Homes are shared only by requirement chains
+	-- (tools/test_progress.luau), so this stays 0 unless a save owns a chain out of order.
+	local more: { [string]: number } = {}
+	for _, it in list do
+		local at = layout.items[it.id]
+		if at and not st.pads[it.id] and not up[it.id] then
+			local k = at.x .. "," .. at.z
+			if taken[k] then
+				more[k] = (more[k] or 0) + 1
+			end
+		end
+	end
+	for id, p in st.pads do
+		local n = more[p.at.x .. "," .. p.at.z] or 0
+		if n ~= p.more then -- the label gains or loses its "+N MORE HERE" line
+			p.model:Destroy()
+			st.pads[id] = makeItemPad(plot, st, Catalog.ById[id], p.at, n)
+		end
+	end
+	for id, it in up do
+		local at = layout.items[id]
+		st.pads[id] = makeItemPad(plot, st, it, at, more[at.x .. "," .. at.z] or 0)
 	end
 
 	-- Robux pads: each spot keeps its offer until that pass is owned

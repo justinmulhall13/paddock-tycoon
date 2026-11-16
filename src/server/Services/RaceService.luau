@@ -651,13 +651,17 @@ end
 -- and BOX BOX while traction is under the call, this isn't the final lap and nobody has taken
 -- the flag yet (from then on every car finishes at the line).
 local function syncTyres(r: Race, car: Car, model: Model)
+	if car.bike then
+		return -- bikes don't wear (Tyres.BIKE_WEAR): no gauge, no call
+	end
 	local wear = math.floor((Tyres.FULL - car.traction) * 10 + 0.5) / 10
 	if wear ~= car.sentWear then
 		car.sentWear = wear
 		model:SetAttribute("TyreWear", wear)
-		model:SetAttribute("TyreGrip", Tyres.grip(Tyres.FULL - wear, car.bike))
+		model:SetAttribute("TyreGrip", Tyres.grip(Tyres.FULL - wear, car.bike, car.vehicle))
 	end
 	local call = car.traction < Tyres.BOX_CALL
+		and r.laps >= Tyres.AI_STOP_LAPS -- a stop pays from the 3-lap Grand Prix up
 		and car.lap + 1 < r.laps
 		and r.state ~= States.Finishing
 		and car.pitState == nil
@@ -806,7 +810,7 @@ end
 
 -- Profile seconds an AI rival drives per real second on its current tyres.
 local function aiPace(car: Car): number
-	return 1 / Tyres.lapFactor(car.vehicle, Tyres.grip(car.traction, car.bike))
+	return 1 / Tyres.lapFactor(car.vehicle, Tyres.grip(car.traction, car.bike, car.vehicle))
 end
 
 -- The planned stop is due (the lane leaves the track ahead of the line that ends lap pitLap).

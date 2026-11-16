@@ -2043,7 +2043,9 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 			t.load = w.fz
 			t.slipRatio = w.kappa
 			t.slipAngle = slipA
-			local skid = (w.rho - 0.9) / 0.8
+			-- a nearly unloaded tyre scrubbing (a kart's jacked inside rear on its solid axle) makes
+			-- no squeal or marks: the skid fades out under 40 % of the tyre's static load
+			local skid = (w.rho - 0.9) / 0.8 * min(1, w.fz / (0.4 * w.fz0))
 			t.skid = if skid <= 0 then 0 elseif skid >= 1 then 1 else skid
 		else
 			t.contact = false

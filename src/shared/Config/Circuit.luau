@@ -108,8 +108,8 @@ Circuit.Pit = {
 	} :: { { number } },
 	wallFrom = -539, -- x where the straight part of the pit wall starts (the wall follows the lane before it)
 	wallTo = 440,
-	limitIn = -470, -- pit speed-limit lines (x)
-	limitOut = 410,
+	limitIn = -300, -- pit speed-limit lines (x): close round the garages, so a stop costs less
+	limitOut = 290,
 	-- garages: six bays in the pit building behind the working lane
 	garageX0 = -186, -- west end of the first bay
 	garageBay = 62, -- bay width (wall to wall)

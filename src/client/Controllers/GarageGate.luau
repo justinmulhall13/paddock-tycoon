@@ -6,11 +6,14 @@
 -- with the vehicle being driven. Everyone still sees the vehicles; the server checks the owner
 -- again on every use.
 --
--- A self-starting LocalScript under the Client folder (no entry in Main.client's start lists).
 -- The server never changes these two properties after building a display, so the local values
--- stick.
+-- stick; a display streamed back in (or rebuilt) is a new instance and is gated as it arrives.
+--
+-- API: GarageGate.init()
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+
+local GarageGate = {}
 
 local PROMPT_TAG = "GarageDisplayPrompt"
 local CLICK_TAG = "GarageDisplayClick"
@@ -53,7 +56,11 @@ local function gateAll()
 	end
 end
 
-CollectionService:GetInstanceAddedSignal(PROMPT_TAG):Connect(gatePrompt)
-CollectionService:GetInstanceAddedSignal(CLICK_TAG):Connect(gateClick)
-player:GetAttributeChangedSignal("Vehicle"):Connect(gateAll)
-gateAll()
+function GarageGate.init()
+	CollectionService:GetInstanceAddedSignal(PROMPT_TAG):Connect(gatePrompt)
+	CollectionService:GetInstanceAddedSignal(CLICK_TAG):Connect(gateClick)
+	player:GetAttributeChangedSignal("Vehicle"):Connect(gateAll)
+	gateAll()
+end
+
+return GarageGate

@@ -550,12 +550,15 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
 
 ### Tyres and pit stops (`Config/Tyres`, `Track/PitLane`, `Services/PitService`)
 - **Wear.** Every race car's traction (100 % down to `Tyres.FLOOR` 50) wears at the 10 Hz tick:
-  `Tyres.wear(distance, speed, curvature, bike)` = distance / 1000 × (`BASE_WEAR` 1.4 +
-  `LOAD_WEAR` 10.5 × lateral g, capped at `LOAD_CAP` 5 g), × `BIKE_WEAR` 0.75 on a bike.
-  `Tyres.grip(traction, bike)` is 1 at 100, `GRIP_AT_KNEE` 0.9 at `KNEE` 75 and `GRIP_FLOOR` 0.6
-  at 50 (bikes 0.95 and 0.85). `syncTyres` writes `TyreWear` / `TyreGrip` (to 0.1 %) and
-  `PitCall` = traction under `BOX_CALL` 75, not on the final lap, not in Finishing and not while
-  on the lane. Standings gain `tyre` (traction %), `pits`, `pit` (nil | "Lane" | "Wait" |
+  `Tyres.wear(distance, speed, curvature, bike)` = distance / 1000 × (`BASE_WEAR` 1.8 +
+  `LOAD_WEAR` 13.7 × lateral g, capped at `LOAD_CAP` 5 g), × `BIKE_WEAR` 0 on a bike (bikes
+  carry no tyre attributes, so PitHud shows them no gauge and they never pit).
+  `Tyres.grip(traction, bike, vehicleId)` is 1 at 100, `GRIP_AT_KNEE` 0.9 at `KNEE` 75 and the
+  floor at 50: `GRIP_FLOOR` 0.5, or `GRIP_FLOOR_BY_VEHICLE` (RacingKart 0.45, RentalKart 0.4)
+  (bikes 0.95 and 0.85). `syncTyres` writes `TyreWear` / `TyreGrip` (to 0.1 %) and `PitCall` =
+  traction under `BOX_CALL` 75 in races of `AI_STOP_LAPS` 3+ laps, not on the final lap, not in
+  Finishing and not while on the lane. The pit limit is `PIT_LIMIT` 62.5 studs/s (100 km/h)
+  between `Circuit.Pit.limitIn` -300 and `limitOut` 290. Standings gain `tyre` (traction %), `pits`, `pit` (nil | "Lane" | "Wait" |
   "Service" | "Out") and `v` (studs/s).
 - **Player stop.** On the lane (`CircuitPath.onPitLane`) PitState goes "Lane" and the team's crew
   come out (`PitService.ready`). In the box (`PitLane.inBox`, `BOX_SLACK` 2) under `STOP_SPEED`

@@ -16,10 +16,17 @@
 -- the track. A slot that fails is skipped, so a changed HQ moves a vehicle on to its next slot
 -- rather than into a wall.
 --
--- Only the owner can use the displays: the client GarageGate hides the prompt and the click for
--- everyone else (and for the owner while seated), and the server checks again. Everyone sees them.
--- A display is taken away while its vehicle is out (the owner's model in workspace.Vehicles, a
--- parked bike included) and built again when that model goes.
+-- Only the owner can use the displays: the client Controllers/GarageGate hides the prompt and the
+-- click for everyone else (and for the owner while seated), and the server checks again. Everyone
+-- sees them. The prompt keeps line of sight on, so it never shows through the HQ's walls.
+--
+-- One copy of a vehicle on the plot at a time: a display is taken away while its vehicle is out
+-- (VehicleService.active: the owner's model in workspace.Vehicles, a race car or a parked bike
+-- included) and built again when that model goes. An empty car goes at once (VehicleService
+-- removes it). A bike stays standing where its rider got off, with its Ride prompt, until the
+-- owner takes another vehicle out (VehicleService removes it) or has been more than PARK_REACH
+-- studs from it for PARK_RETURN seconds: then Garage sends it back (VehicleService.despawn) and
+-- it is on its slot again.
 --
 -- Layout runs when the plot finishes a rebuild (PlotBuild stamps the model's BuiltAt after every
 -- claim, purchase, HQ stage, land and rebirth), when passes change (Gold Livery, Robux cars), and
@@ -29,7 +36,8 @@
 -- label are only rebuilt when a vehicle moves. A layout that a vehicle pushed off a slot is done
 -- again from scratch once that vehicle is removed. Without the Flying Car pass a locked
 -- Aero-Formula takes the first free car slot after the owner's own vehicles that leaves every
--- doorway open, with a Robux card, and opens the pass purchase instead. Nothing runs per frame.
+-- doorway open, with a Robux card, and opens the pass purchase instead. Nothing runs per frame (a
+-- parked bike is looked at once a second).
 --
 -- API: Garage.init()
 local CollectionService = game:GetService("CollectionService")
@@ -70,6 +78,10 @@ local CLICK_DISTANCE = 32 -- client GarageGate restores this for the owner
 local PROMPT_REACH = 10 -- prompt distance; long cars add half their length past 10 studs
 local LABEL_MAX_DISTANCE = 60
 local LABEL_UP = 1.6 -- label centre above the vehicle's roof
+local PROMPT_UP = 0.3 -- prompt anchor this far over the box's top face (a sight line from above clears the box)
+local PARK_REACH = 40 -- a parked bike whose owner is farther away than this...
+local PARK_RETURN = 20 -- ...for this many seconds goes back to its slot
+local PARK_POLL = 1
 
 -- placement checks against the built plot
 local RAY_UP = 2 -- floor rays start this far above the slot's nominal floor
@@ -322,7 +334,9 @@ end
 
 -- ─────────────────────────────── slots ───────────────────────────────
 
--- Builder's structure spots as plot-local rects, the input Land.padLayout takes (as BuyPads).
+-- Builder's structure spots as plot-local rects, the input Land.padLayout takes. This and
+-- layoutFor are line for line BuyPads' own (spotRects, layoutFor), so the footprints keep clear of
+-- the very spots the pads stand on; keep the two in step until BuyPads exports its layout.
 local function spotRects(plot: Plots.Plot, tier: number): { [string]: Land.SpotRect }
 	local out: { [string]: Land.SpotRect } = {}
 	for key, s in Builder.spots(plot, tier) do
@@ -844,8 +858,11 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	box.Parent = model
 	model.PrimaryPart = box
 
+	-- line of sight stays on (the default), so the prompt never shows through the HQ's walls to
+	-- someone outside; the anchor hangs just over the box, and the copy's own parts take no queries
 	local promptAt = Instance.new("Attachment")
 	promptAt.Name = "PromptAnchor"
+	promptAt.Position = Vector3.new(0, p.h / 2 + PROMPT_UP, 0)
 	promptAt.Parent = box
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "TakeToTrack"
@@ -854,7 +871,6 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = math.max(PROMPT_REACH, p.l / 2 + 4)
-	prompt.RequiresLineOfSight = false
 	prompt.Parent = promptAt
 	CollectionService:AddTag(prompt, PROMPT_TAG)
 	local click = Instance.new("ClickDetector")
@@ -872,7 +888,9 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 
 	local labelAt = Instance.new("Attachment")
 	labelAt.Name = "LabelAnchor"
-	labelAt.Position = Vector3.new(0, p.h / 2 + LABEL_UP, 0)
+	-- measured from the prompt anchor so the prompt never sits on the card (the showcase card is
+	-- taller and bobs)
+	labelAt.Position = Vector3.new(0, p.h / 2 + PROMPT_UP + (if d.locked then LABEL_UP + 1.6 else LABEL_UP + 0.8), 0)
 	labelAt.Parent = box
 	if d.locked then
 		showcaseLabel(labelAt)
@@ -1155,6 +1173,81 @@ local function watchVehicles(folder: Instance)
 	folder.ChildRemoved:Connect(onVehicleRemoved)
 end
 
+-- ─────────────────────────────── parked bikes ───────────────────────────────
+
+local parkWatch: { [Player]: Model } = {}
+
+-- The owner's plot bike while it stands empty (VehicleService parks it with a Ride prompt).
+local function parkedBike(player: Player): Model?
+	local car = VehicleService.active(player)
+	if not car or VehicleService.occupied(player) or car:GetAttribute("Mode") ~= "Plot" then
+		return nil
+	end
+	local id = car:GetAttribute("VehicleId")
+	local v = if type(id) == "string" then Vehicles.ById[id] else nil
+	return if v and v.seat == "Bike" then car else nil
+end
+
+-- Away from the bike: no character, or the root more than PARK_REACH studs from it.
+local function awayFrom(player: Player, bike: Model): boolean
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return (root.Position - bike:GetPivot().Position).Magnitude > PARK_REACH
+	end
+	return true
+end
+
+-- Send the bike back to its slot: the model goes, so its display is built again there.
+local function returnBike(player: Player, bike: Model)
+	local id = bike:GetAttribute("VehicleId")
+	VehicleService.despawn(player)
+	local plot = Plots.of(player)
+	local ps = if plot and plot.owner == player then states[plot.index] else nil
+	local d = if ps and type(id) == "string" then ps.displays[id] else nil
+	if d and player.Parent then
+		notify(player, ("%s is back in your garage"):format(d.vehicle.name), "Info")
+	end
+end
+
+-- Started whenever the owner leaves a vehicle; ends once the bike is ridden again, gone or sent
+-- back. One watch per bike.
+local function watchParked(player: Player)
+	local bike = parkedBike(player)
+	if not bike or parkWatch[player] == bike then
+		return
+	end
+	parkWatch[player] = bike
+	task.spawn(function()
+		local awaySince: number? = nil
+		while parkWatch[player] == bike and parkedBike(player) == bike do
+			if awayFrom(player, bike) then
+				local now = os.clock()
+				local since = awaySince or now
+				awaySince = since
+				if now - since >= PARK_RETURN then
+					returnBike(player, bike)
+					break
+				end
+			else
+				awaySince = nil
+			end
+			task.wait(PARK_POLL)
+		end
+		if parkWatch[player] == bike then
+			parkWatch[player] = nil
+		end
+	end)
+end
+
+local function watchPlayer(player: Player)
+	player:GetAttributeChangedSignal("Vehicle"):Connect(function()
+		if player:GetAttribute("Vehicle") == nil then
+			task.defer(watchParked, player)
+		end
+	end)
+end
+
 function Garage.init()
 	-- a claim lays out from the BuiltAt of the rebuild PlotBuild always starts for it, never
 	-- while that rebuild is still swapping layers
@@ -1191,9 +1284,14 @@ function Garage.init()
 			queueLater(ps)
 		end
 	end)
+	Players.PlayerAdded:Connect(watchPlayer)
+	for _, player in Players:GetPlayers() do
+		watchPlayer(player)
+	end
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastUse[player] = nil
 		lastPrompt[player] = nil
+		parkWatch[player] = nil
 	end)
 	local folder = workspace:FindFirstChild("Vehicles")
 	if folder then

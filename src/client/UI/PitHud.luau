@@ -576,6 +576,9 @@ local function step()
 	end
 	local t = os.clock()
 	local car = if racing() then myCar() else nil
+	if car and car:GetAttribute("TyreWear") == nil then
+		car = nil -- a car without tyre attributes (a bike) has no gauge and never pits
+	end
 	if not car then
 		u.gauge.Visible = false
 		u.call.Visible = false

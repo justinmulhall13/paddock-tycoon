@@ -1649,9 +1649,22 @@ end
 -- whitewashed on every other stack. Solid, unlike the rest of the dressing.
 local function tyreMarkers(ctx: Builder.Ctx, m: Model, a: Analysis)
 	local rng = ctx.rng
-	local rubber: Geometry.PartProps = { Color = Palette.Tyre, Material = Enum.Material.Rubber, CanQuery = false, CanTouch = false, Name = "MarkerTyre" }
-	local white: Geometry.PartProps = { Color = Palette.Paint:Lerp(Palette.LineOld, 0.5), Material = Enum.Material.Rubber, CanQuery = false, CanTouch = false, Name = "MarkerTyre" }
+	-- The round tyres stop characters only (FootBarrier): a vehicle hitting a curved rubber stack
+	-- was thrown up and flipped. Vehicles hit one flat-sided invisible box per stack instead
+	-- (CarBarrier, like the barrier colliders), which stops or deflects them along the ground.
+	local rubber: Geometry.PartProps = { Color = Palette.Tyre, Material = Enum.Material.Rubber, CanQuery = false, CanTouch = false, CollisionGroup = "FootBarrier", Name = "MarkerTyre" }
+	local white: Geometry.PartProps = { Color = Palette.Paint:Lerp(Palette.LineOld, 0.5), Material = Enum.Material.Rubber, CanQuery = false, CanTouch = false, CollisionGroup = "FootBarrier", Name = "MarkerTyre" }
+	local stackH = 0.55 + (MARKER_TYRES - 1) * 1.08 + 1.05 / 2 -- top of the top tyre
+	local collider: Geometry.PartProps = {
+		Transparency = 1,
+		CastShadow = false,
+		CanQuery = false,
+		CanTouch = false,
+		CollisionGroup = "CarBarrier",
+		Name = "MarkerCollider",
+	}
 	for k, mk in markerSpots(ctx, a) do
+		Geometry.part(m, Vector3.new(MARKER_D, stackH, MARKER_D), CFrame.new(mk.p + Vector3.new(0, stackH / 2, 0)), collider)
 		-- two random offsets per stack (the tyres above the second lean back the other way), so
 		-- the rest of the dressing draws the same random numbers whatever the stack height
 		local jx, jz = 0, 0
