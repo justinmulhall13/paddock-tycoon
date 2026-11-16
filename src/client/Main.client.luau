@@ -50,6 +50,7 @@ local LATER: { Entry } = {
 	{ name = "Sprint", path = { "Controllers", "Sprint" } },
 	{ name = "PitCrew", path = { "Controllers", "PitCrew" } }, -- Grand Prix pit crews (PitStops)
 	{ name = "PitHud", path = { "UI", "PitHud" } }, -- traction gauge, BOX BOX, your bay (reads RaceHud's TopStack)
+	{ name = "AdminPanel", path = { "UI", "AdminPanel" } }, -- the owner's test tools (Config/Admins); nothing for anyone else
 }
 -- ============================================================================================
 
@@ -116,6 +117,17 @@ applyAccent()
 player:GetAttributeChangedSignal("TeamId"):Connect(applyAccent)
 
 -- The HUD sizes its pills and tags from measured text, so the fonts load first (a few frames).
+-- Roblox's chat window opens in the top-left corner by default, under the cash panel and the side
+-- menu (TopBar) and, in a race, the timing tower. Keep it on the right, clear of the HUD.
+do
+	local TextChatService = game:GetService("TextChatService")
+	local chatWindow = TextChatService:FindFirstChildOfClass("ChatWindowConfiguration")
+	if chatWindow then
+		chatWindow.HorizontalAlignment = Enum.HorizontalAlignment.Right
+		chatWindow.VerticalAlignment = Enum.VerticalAlignment.Center
+	end
+end
+
 Kit.preloadFonts(5)
 
 for _, entry in CORE do

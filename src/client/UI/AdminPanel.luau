@@ -1,0 +1,325 @@
+--!strict
+-- Admin tools for the game's owner (Config/Admins). Built only for an admin: everyone else gets
+-- nothing, and the server (Services/AdminService) checks the UserId on every call anyway.
+--
+--   * An ADMIN button in the side menu (TopBar) opens a panel of one-click test buttons: cash,
+--     unlocks, races, tyre wear, Robux passes, time of day and a save reset (press it twice).
+--   * Chat commands (local TextChatCommands, never sent to the chat):
+--       /cash <amount>   /setcash <amount>   /next   /grant   /reset
+--       /pass <key> [on|off]   /passes [on|off]   /race [event] [seconds]   /wear <percent>
+--       /time <hour | day | night | dusk | dawn>
+--       /admin           opens or closes the panel
+--     Amounts take k, m and b suffixes (/cash 5m). Each reply shows as a toast.
+--
+-- API: AdminPanel.init()
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextChatService = game:GetService("TextChatService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Admins = require(Shared.Config.Admins)
+local Net = require(Shared.Net.Net)
+
+local UI = script.Parent
+local Kit = require(UI.Kit)
+local Notify = require(UI.Notify)
+local TopBar = require(UI.TopBar)
+
+local AdminPanel = {}
+
+local player = Players.LocalPlayer
+local C = Kit.Colors
+
+local PANEL_W, PANEL_H = 600, 480
+local BTN_H = 40
+local LABEL_W = 92
+local GAP = 8
+
+local gui: ScreenGui = nil :: any
+local root: Frame = nil :: any
+local status: TextLabel = nil :: any
+local scale: UIScale = nil :: any
+local resetArmed = 0 -- os.clock() until which a second press of RESET confirms
+local passOn: { [string]: boolean } = {} -- what the PASSES buttons last turned on this session
+
+-- "5m" -> 5000000; plain numbers pass through
+local function parseAmount(s: string?): number?
+	if not s then
+		return nil
+	end
+	local num, suffix = string.match(string.lower(s), "^%$?([%d%.]+)([kmb]?)$")
+	local n = tonumber(num)
+	if not n then
+		return nil
+	end
+	local mult = if suffix == "k" then 1e3 elseif suffix == "m" then 1e6 elseif suffix == "b" then 1e9 else 1
+	return n * mult
+end
+
+local function show(ok: boolean, msg: string)
+	if status then
+		status.Text = msg
+		status.TextColor3 = if ok then C.Cash else C.Red
+	end
+	Notify.show(msg, if ok then "Good" else "Bad")
+end
+
+local function call(cmd: string, a: any?, b: any?)
+	task.spawn(function()
+		local okCall, ok, msg = pcall(function()
+			return Net.func("Admin"):InvokeServer(cmd, a, b)
+		end)
+		if not okCall then
+			show(false, "Admin call failed")
+		else
+			show(ok == true, tostring(msg or ""))
+		end
+	end)
+end
+
+local function setOpen(on: boolean)
+	if not root then
+		return
+	end
+	root.Visible = on
+	TopBar.setActive("ADMIN", on)
+end
+
+local function toggle()
+	setOpen(not root.Visible)
+end
+
+-- one row: a caption on the left, then buttons
+local function row(parent: Instance, order: number, caption: string): Frame
+	local r = Instance.new("Frame")
+	r.Name = caption
+	r.BackgroundTransparency = 1
+	r.Size = UDim2.new(1, 0, 0, BTN_H + 6)
+	r.LayoutOrder = order
+	r.Parent = parent
+	Kit.text({
+		Name = "Caption",
+		Text = caption,
+		Font = Kit.Fonts.Title,
+		TextSize = 18,
+		Size = UDim2.fromOffset(LABEL_W, BTN_H),
+		Outline = true,
+		Parent = r,
+	})
+	local buttons = Instance.new("Frame")
+	buttons.Name = "Buttons"
+	buttons.BackgroundTransparency = 1
+	buttons.Position = UDim2.fromOffset(LABEL_W, 0)
+	buttons.Size = UDim2.new(1, -LABEL_W, 1, 0)
+	buttons.Parent = r
+	Kit.list(buttons, GAP, true)
+	return buttons
+end
+
+local function btn(parent: Instance, order: number, text: string, color: Color3, w: number, onClick: () -> ())
+	Kit.button({
+		Name = text,
+		Text = text,
+		Color = color,
+		TextSize = 17,
+		Size = UDim2.fromOffset(w, BTN_H),
+		LayoutOrder = order,
+		OnClick = onClick,
+		Parent = parent,
+	})
+end
+
+local function build()
+	gui = Instance.new("ScreenGui")
+	gui.Name = "AdminPanel"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 13 -- above the HQ tablet (12), below celebrations (14)
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = player:WaitForChild("PlayerGui")
+
+	local w = Kit.window({
+		Name = "Panel",
+		Title = "ADMIN",
+		Accent = C.Yellow,
+		Size = UDim2.fromOffset(PANEL_W, PANEL_H),
+		Position = UDim2.fromScale(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		OnClose = function()
+			setOpen(false)
+		end,
+		Parent = gui,
+	})
+	root = w.root
+	root.Visible = false
+	scale = Instance.new("UIScale")
+	scale.Parent = root
+
+	local body = w.body
+	Kit.list(body, 4)
+
+	local cash = row(body, 1, "CASH")
+	for i, spec in { { "+$10K", 1e4 }, { "+$1M", 1e6 }, { "+$100M", 1e8 }, { "+$10B", 1e10 } } do
+		local amount = spec[2] :: number
+		btn(cash, i, spec[1] :: string, C.Green, 86, function()
+			call("cash", amount)
+		end)
+	end
+	btn(cash, 5, "SET $0", C.Disabled, 84, function()
+		call("setcash", 0)
+	end)
+
+	local unlock = row(body, 2, "UNLOCK")
+	btn(unlock, 1, "NEXT UPGRADE", C.Blue, 170, function()
+		call("next")
+	end)
+	btn(unlock, 2, "EVERYTHING", C.Purple, 150, function()
+		call("grant")
+	end)
+
+	local races = row(body, 3, "RACE")
+	for i, spec in { { "SPRINT", "Sprint" }, { "GRAND PRIX", "GrandPrix" }, { "FEATURE", "Feature" }, { "ONE LAP", "Shootout" } } do
+		local key = spec[2]
+		btn(races, i, spec[1], C.Orange, if i == 2 then 124 else 100, function()
+			call("race", key, 0)
+		end)
+	end
+
+	local tyres = row(body, 4, "TYRES")
+	for i, pct in { 30, 45, 60 } do
+		btn(tyres, i, ("WEAR %d%%"):format(pct), C.Pink, 120, function()
+			call("wear", pct)
+		end)
+	end
+
+	local passes = row(body, 5, "PASSES")
+	for i, spec in { { "2X CASH", "CashX2" }, { "VIP", "VIP" }, { "FLYING CAR", "FlyingCar" } } do
+		local key = spec[2]
+		btn(passes, i, spec[1], C.Robux, if i == 3 then 136 else 104, function()
+			local on = not passOn[key]
+			passOn[key] = on
+			call("pass", key, if on then "on" else "off")
+		end)
+	end
+	btn(passes, 4, "ALL ON", C.Robux, 96, function()
+		for _, spec in { "CashX2", "VIP", "FlyingCar" } do
+			passOn[spec] = true
+		end
+		call("passes", "on")
+	end)
+
+	local clock = row(body, 6, "TIME")
+	for i, spec in { { "DAY", "day" }, { "DUSK", "dusk" }, { "NIGHT", "night" }, { "DAWN", "dawn" } } do
+		local word = spec[2]
+		btn(clock, i, spec[1], if word == "night" then C.Carbon else C.Yellow, 96, function()
+			call("time", word)
+		end)
+	end
+
+	local save = row(body, 7, "SAVE")
+	btn(save, 1, "RESET MY SAVE", C.Red, 190, function()
+		local now = os.clock()
+		if now < resetArmed then
+			resetArmed = 0
+			call("reset")
+		else
+			resetArmed = now + 3
+			show(false, "Press RESET MY SAVE again to wipe your progress")
+		end
+	end)
+
+	status = Kit.text({
+		Name = "Status",
+		Text = "Chat: /cash 5m  /next  /race GrandPrix  /admin",
+		Font = Kit.Fonts.BodyHeavy,
+		TextSize = 16,
+		Color = C.SubText,
+		Size = UDim2.new(1, 0, 0, 26),
+		LayoutOrder = 8,
+		Outline = true,
+		Parent = body,
+	})
+
+	local function fit()
+		local cam = workspace.CurrentCamera
+		local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
+		local k = math.min(Kit.hudScale(vp), (vp.X - 24) / PANEL_W, (vp.Y - 24) / PANEL_H)
+		scale.Scale = math.max(0.5, k)
+	end
+	fit()
+	local cam = workspace.CurrentCamera
+	if cam then
+		cam:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+	end
+	Kit.crisp(root, true)
+end
+
+-- /cmd arg1 arg2 -> the server command, as a local TextChatCommand (never sent to the chat)
+local function chatCommands()
+	local folder = TextChatService:FindFirstChild("TextChatCommands")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "TextChatCommands"
+		folder.Parent = TextChatService
+	end
+	local function add(alias: string, handler: (string?, string?) -> ())
+		local c = Instance.new("TextChatCommand")
+		c.Name = "Admin_" .. alias
+		c.PrimaryAlias = "/" .. alias
+		c.Triggered:Connect(function(_source: TextSource, text: string)
+			local parts = string.split(text, " ")
+			local args = {}
+			for i = 2, #parts do
+				if parts[i] ~= "" then
+					table.insert(args, parts[i])
+				end
+			end
+			handler(args[1], args[2])
+		end)
+		c.Parent = folder
+	end
+	add("cash", function(a)
+		call("cash", parseAmount(a))
+	end)
+	add("setcash", function(a)
+		call("setcash", parseAmount(a))
+	end)
+	add("next", function()
+		call("next")
+	end)
+	add("grant", function()
+		call("grant")
+	end)
+	add("reset", function()
+		call("reset")
+	end)
+	add("pass", function(a, b)
+		call("pass", a, b)
+	end)
+	add("passes", function(a)
+		call("passes", a)
+	end)
+	add("race", function(a, b)
+		call("race", a, tonumber(b) or 0)
+	end)
+	add("wear", function(a)
+		call("wear", tonumber(a) or 0)
+	end)
+	add("time", function(a)
+		call("time", a)
+	end)
+	add("admin", function()
+		toggle()
+	end)
+end
+
+function AdminPanel.init()
+	if not Admins.is(player) then
+		return
+	end
+	build()
+	TopBar.registerButton("ADMIN", "Settings", toggle)
+	chatCommands()
+end
+
+return AdminPanel

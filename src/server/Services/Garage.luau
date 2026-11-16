@@ -18,7 +18,8 @@
 --
 -- Only the owner can use the displays: the client Controllers/GarageGate hides the prompt and the
 -- click for everyone else (and for the owner while seated), and the server checks again. Everyone
--- sees them. The prompt keeps line of sight on, so it never shows through the HQ's walls.
+-- sees them. The prompt keeps line of sight on, so it never shows through the HQ's walls; a slot
+-- with something in the way of its approach (the bike rack's sign) raises the prompt over it.
 --
 -- One copy of a vehicle on the plot at a time: a display is taken away while its vehicle is out
 -- (VehicleService.active: the owner's model in workspace.Vehicles, a race car or a parked bike
@@ -859,10 +860,17 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	model.PrimaryPart = box
 
 	-- line of sight stays on (the default), so the prompt never shows through the HQ's walls to
-	-- someone outside; the anchor hangs just over the box, and the copy's own parts take no queries
+	-- someone outside; the anchor hangs just over the box, or at the slot's promptY above the floor
+	-- when that is higher (the bike rack's sign stands between its bikes and the track side), and
+	-- the copy's own parts take no queries. The box centre is SEAT_LIFT + p.h / 2 over the floor.
+	local promptUp = p.h / 2 + PROMPT_UP
+	local promptY = pl.slot.promptY
+	if promptY then
+		promptUp = math.max(promptUp, promptY - SEAT_LIFT - p.h / 2)
+	end
 	local promptAt = Instance.new("Attachment")
 	promptAt.Name = "PromptAnchor"
-	promptAt.Position = Vector3.new(0, p.h / 2 + PROMPT_UP, 0)
+	promptAt.Position = Vector3.new(0, promptUp, 0)
 	promptAt.Parent = box
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "TakeToTrack"
@@ -890,7 +898,7 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	labelAt.Name = "LabelAnchor"
 	-- measured from the prompt anchor so the prompt never sits on the card (the showcase card is
 	-- taller and bobs)
-	labelAt.Position = Vector3.new(0, p.h / 2 + PROMPT_UP + (if d.locked then LABEL_UP + 1.6 else LABEL_UP + 0.8), 0)
+	labelAt.Position = Vector3.new(0, promptUp + (if d.locked then LABEL_UP + 1.6 else LABEL_UP + 0.8), 0)
 	labelAt.Parent = box
 	if d.locked then
 		showcaseLabel(labelAt)

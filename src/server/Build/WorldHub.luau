@@ -798,6 +798,7 @@ function WorldHub.lighting()
 	Lighting.ExposureCompensation = -0.1
 	Lighting.EnvironmentDiffuseScale = 1
 	Lighting.EnvironmentSpecularScale = 1
+	Lighting.ColorShift_Top = Color3.fromRGB(0, 0, 0) -- Services/DayNight adds a cool moonlight tint at night
 	Lighting.GlobalShadows = true
 	Lighting.ShadowSoftness = 0.2
 	Lighting.GeographicLatitude = 28
@@ -829,6 +830,12 @@ function WorldHub.lighting()
 	local rays = get("SunRaysEffect", "SunRays", Lighting) :: SunRaysEffect
 	rays.Intensity = 0.05
 	rays.Spread = 0.6
+	-- the default sky with a fuller star field and a larger moon, so the night reads as a clear,
+	-- moonlit one (Services/DayNight blends everything else between day, dusk and night)
+	local sky = (Lighting:FindFirstChildOfClass("Sky") or get("Sky", "Sky", Lighting)) :: Sky
+	sky.CelestialBodiesShown = true
+	sky.StarCount = 4000
+	sky.MoonAngularSize = 18
 	local clouds = get("Clouds", "Clouds", workspace.Terrain) :: Clouds
 	clouds.Cover = 0.55
 	clouds.Density = 0.55

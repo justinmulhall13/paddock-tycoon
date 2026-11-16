@@ -488,7 +488,7 @@ Builder.register({
 	{
 		name = "SpawnMark",
 		signature = function(ctx)
-			return ("t%d p%s"):format(ctx.tier, tostring(pitLaneUnder(ctx)))
+			return ("t%d p%s"):format(ctx.tier, tostring(pitLaneUnder(ctx))) .. (if ctx.tier == 0 then " v2" else "")
 		end,
 		build = spawnMark,
 	},

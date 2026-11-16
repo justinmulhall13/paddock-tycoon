@@ -148,9 +148,11 @@ end
 
 -- ─────────────────────────────── spawn ───────────────────────────────
 -- Beside the start line on the paddock side of the main straight, a few studs off the track,
--- facing along it (+X). From the National Circuit on the paddock side is the pit lane, so the
--- spawn moves onto its working lane, clear of the pit boxes (Trackside). Returns x, z and the
--- height of the ground there (the pit lane surface sits 0.6 up).
+-- facing along it (+X). On the Dirt Track it stands 9 off the edge, so the spawn mat (radius 4.5,
+-- Build/Base) clears the 4-stud verge that slopes off the dirt (Build/TrackLayers). From the
+-- National Circuit on the paddock side is the pit lane, so the spawn moves onto its working lane,
+-- clear of the pit boxes (Trackside). Returns x, z and the height of the ground there (the pit
+-- lane surface sits 0.6 up).
 Land.PIT_SURFACE_Y = 0.6
 function Land.spawn(tier: number, pitLane: boolean?): (number, number, number)
 	local hw = Tracks.byTier(tier).width / 2
@@ -158,7 +160,7 @@ function Land.spawn(tier: number, pitLane: boolean?): (number, number, number)
 	if tier >= 3 then
 		return -4, edge - 9, if pitLane then Land.PIT_SURFACE_Y else 0
 	end
-	return -8, edge - 6, 0
+	return -8, edge - (if tier == 0 then 9 else 6), 0
 end
 
 -- Bare apron between the start line and the HQ, kept free of trackside structures (Builder spot
@@ -335,6 +337,8 @@ local TIER_HOMES: { [string]: { [number]: { number } } } = {
 	t_pitlane = { [3] = { 66, pitStripZ(3) } },
 	t_podium = { [4] = { -130, -165 } },
 	t_bridge = { [4] = { 130, -166 } },
+	-- Yard Lights: by the east paddock pole they put up (the Dirt Track's is in DIRT_HOMES)
+	t_yardlights = { [1] = { 26, -161 }, [2] = { 26, -161 }, [3] = { 76, -170 }, [4] = { 76, -167 } },
 }
 
 local function spawnPads(tier: number): { [string]: Spot }
@@ -538,6 +542,40 @@ Land.DirtJunk = {
 	{ x = -60, z = -22, r = 3, yaw = -30, kind = "bags" },
 } :: { DirtJunk }
 
+-- Yard Lights (t_yardlights, Build/YardLights) on the Dirt Track: where its poles and generator
+-- stand. A pole is {x, z, facing x, facing z}: its two lamp heads face that point and away from
+-- it. The lap poles stand on the junk's old spots (the lights need the junk cleared) and on the
+-- lawn strips between the legs, 15 studs from both centrelines (8 past the dirt edge, 4 past the
+-- verge and clear of the tape, tyre markers, hay and berms); the paddock poles either side of the
+-- plaza, the generator by the east one. Land.yardLights checks them again, and they count as
+-- yard props (Land.DirtLights) so the dressing, the spots and the pads keep off them.
+local DIRT_POLES: { { number } } = {
+	{ -74, -100, -74, -84 }, -- in the west hairpin, where the drums were
+	{ 52, -110, 52, -96 }, -- the lawn strips inside the switchback
+	{ 34, -79, 34, -66 },
+	{ 42, -49, 42, -36 },
+	{ -6, -52, -6, -38 }, -- inside the back straight
+	{ 105, -80, 92, -80 }, -- outside the east bend, where the bags were
+	{ -60, -22, -62, -42 }, -- the back lawn by the tabletop, where the other bags were
+}
+-- Paddock poles up to the Club Circuit: west and east of the plaza, then by the Team Vault and out
+-- by the East Lot's pad. From the National Circuit: on the strip between the pit lane and the HQ,
+-- clear of the pads on it.
+local PADDOCK_LOW: { { number } } = { { -36, -157, -36, -140 }, { 26, -158, 26, -140 }, { -102, -162, -102, -145 }, { 84, -160, 84, -140 } }
+local PADDOCK_HIGH: { { number } } = { { -102, -166, -102, -150 }, { 44.5, -164.5, 44.5, -150 }, { 88, -165.5, 88, -150 } }
+local GEN_LOW, GEN_HIGH = { 26, -162.5 }, { 92.5, -166 } -- the generator: by the east paddock pole
+local CAMP_POLE = { -12, -194, -40, -194 } -- between the trailer and the gazebo, while the camp stands
+local POLE_R, GEN_R = 1.2, 2.2 -- footprint radius: the post and its sandbags; the generator on its pallet
+
+Land.DirtLights = {} :: { DirtProp }
+for _, p in DIRT_POLES do
+	table.insert(Land.DirtLights, { x = p[1], z = p[2], r = POLE_R })
+end
+for _, p in PADDOCK_LOW do
+	table.insert(Land.DirtLights, { x = p[1], z = p[2], r = POLE_R })
+end
+table.insert(Land.DirtLights, { x = GEN_LOW[1], z = GEN_LOW[2], r = GEN_R })
+
 -- Dirt Track pad homes, spread round the yard so the next upgrade takes a walk to find. Items
 -- that share one are a requirement chain: Clear the Junk among the junk in the infield, the
 -- start line (then the Kart Circuit) by the spawn, the cones (then the hay) out past the hairpins.
@@ -551,10 +589,11 @@ local DIRT_HOMES: { [string]: { number } } = {
 	t_hay = { 104, -62 },
 	t_chairs = { -100, -59 },
 	t_sign1 = { -76, -20 },
+	t_yardlights = { 24, -150 },
 }
 
--- True when plot-local (x, z) is within `pad` studs of a Dirt Track prop, junk pile or pad (the
--- homes above and the land pads up to the East Lot). Build/TrackLayers keeps its dressing off
+-- True when plot-local (x, z) is within `pad` studs of a Dirt Track prop, Yard Lights pole, junk
+-- pile or pad (the homes above and the land pads up to the East Lot). Build/TrackLayers keeps its dressing off
 -- them. Build/Builder keeps the structure spots off them too, all but the junk and the Clear the
 -- Junk pad (`spots`): both are gone before the chairs or the sponsor sign can be bought.
 function Land.nearDirtProp(x: number, z: number, pad: number, spots: boolean?): boolean
@@ -562,6 +601,11 @@ function Land.nearDirtProp(x: number, z: number, pad: number, spots: boolean?): 
 		return (x - px) ^ 2 + (z - pz) ^ 2 < (r + pad) ^ 2
 	end
 	for _, p in Land.DirtProps do
+		if near(p.x, p.z, p.r) then
+			return true
+		end
+	end
+	for _, p in Land.DirtLights do
 		if near(p.x, p.z, p.r) then
 			return true
 		end
@@ -773,6 +817,166 @@ function Land.padLayout(input: LayoutInput): Layout
 		end
 	end
 	return { items = items, robux = robux }
+end
+
+-- ─────────────────────────────── Yard Lights ───────────────────────────────
+-- Where Yard Lights (t_yardlights, Build/YardLights) put their poles for a (tier, stage): the
+-- paddock poles (PADDOCK_LOW / PADDOCK_HIGH) with a string of bulbs between two of them and the
+-- generator, the camp pole while the camp stands, and the poles round the lap: DIRT_POLES on the
+-- Dirt Track, then LAP_POLES spread round the lap LAP_CLEAR studs or more past the half width (the
+-- barriers, boards and banners end by hw + 19.5). `flood`: the Floodlight Pylons are up, so the lap
+-- poles come down (the pylons stand where they would and light the lap properly).
+--
+-- Every pole is checked against the land, the track, the HQ keep-outs, the Builder spots, every pad
+-- that can show (bar the Yard Lights' own, gone once they are bought), the spawn mat and the other
+-- poles, and is left out if it fails, so a changed layout drops a pole instead of clipping one.
+export type YardPole = { x: number, z: number, fx: number, fz: number, range: number } -- base, the point its heads face
+-- strings: {first pole, second pole, lights on it}
+export type YardLights = { poles: { YardPole }, strings: { { number } }, generator: { number }? }
+
+local LAP_POLES: { [number]: number } = { [1] = 9, [2] = 10, [3] = 10, [4] = 10 }
+local MAX_LIGHTS = 16 -- per plot: a light per pole, one per 50 studs of string (rounded up)
+local STRING_SPAN = 50
+local LAP_CLEAR = 23
+local PADDOCK_CLEAR = 15 -- paddock poles: studs past the half width (the main straight's banners end at 12.5)
+local DIRT_CLEAR = 6.5 -- Dirt Track poles: the 4-stud verge, then the tape and the tyre markers
+local SPAWN_R = 4.5 -- spawn mat (Build/Base)
+local POLE_GAP = 6 -- studs between two pole footprints at least
+local LAP_GAP = 36 -- lap poles: centre to centre, at least
+local PADDOCK_Z = -157 -- lap poles stand on the track side of this line
+local LAP_STEP = 8 -- studs between the lap points the lap poles are spread over
+local LAP_LIT = 32 -- a lap point this close to a pole counts as lit
+
+function Land.yardLights(input: LayoutInput, flood: boolean?): YardLights
+	local tier, stage = input.tier, input.stage
+	local land = Land.forTrack(tier)
+	local keep = Land.keepOuts(tier, stage)
+	local hw = trackOf(tier).hw
+	local sx, sz = Land.spawn(tier)
+	local layout = Land.padLayout(input)
+	local pads: { Spot } = {}
+	for id, p in layout.items do
+		if id ~= "t_yardlights" then
+			table.insert(pads, p)
+		end
+	end
+	for _, p in layout.robux do
+		table.insert(pads, p)
+	end
+	local poles: { YardPole } = {}
+
+	local function fits(x: number, z: number, r: number, trackClear: number, gap: number): boolean
+		if not Land.inside(land, x, z, r + 4) or Land.distToTrack(tier, x, z) < hw + trackClear + r then
+			return false
+		end
+		for _, k in keep do
+			if inRect(k, x, z, r + 1.5) then
+				return false
+			end
+		end
+		for _, sp in input.spots do
+			if inSpot(sp, x, z, r + 2.5) then
+				return false
+			end
+		end
+		for _, p in pads do
+			if (p.x - x) ^ 2 + (p.z - z) ^ 2 < (PAD_R + r + 2) ^ 2 then
+				return false
+			end
+		end
+		if (sx - x) ^ 2 + (sz - z) ^ 2 < (SPAWN_R + r + 3) ^ 2 then
+			return false
+		end
+		for _, q in poles do
+			if (q.x - x) ^ 2 + (q.z - z) ^ 2 < gap * gap then
+				return false
+			end
+		end
+		return true
+	end
+	local function add(p: { number }, range: number, trackClear: number, gap: number?): number?
+		if fits(p[1], p[2], POLE_R, trackClear, gap or 2 * POLE_R + POLE_GAP) then
+			table.insert(poles, { x = p[1], z = p[2], fx = p[3], fz = p[4], range = range })
+			return #poles
+		end
+		return nil
+	end
+
+	-- paddock, string and generator
+	local strings: { { number } } = {}
+	local high = tier >= 3
+	local paddock = if high then PADDOCK_HIGH else PADDOCK_LOW
+	local ids: { number? } = {}
+	for i, p in paddock do
+		ids[i] = add(p, 50, PADDOCK_CLEAR)
+	end
+	local a, b = if high then ids[2] else ids[1], if high then ids[3] else ids[2]
+	local stringLights = 0
+	if a and b then
+		local pa, pb = poles[a], poles[b]
+		stringLights = math.ceil(math.sqrt((pa.x - pb.x) ^ 2 + (pa.z - pb.z) ^ 2) / STRING_SPAN)
+		table.insert(strings, { a, b, stringLights })
+	end
+	local gen = if high then GEN_HIGH else GEN_LOW
+	local generator: { number }? = if fits(gen[1], gen[2], GEN_R, PADDOCK_CLEAR, GEN_R + POLE_R + 1) then gen else nil
+	if stageGroup(stage) == 1 then
+		add(CAMP_POLE, 40, PADDOCK_CLEAR)
+	end
+
+	-- round the lap
+	if tier == 0 then
+		for _, p in DIRT_POLES do
+			add(p, 60, DIRT_CLEAR)
+		end
+	elseif not flood then
+		-- one at a time by the darkest bit of the lap (farthest from every pole so far), infield
+		-- first (left of travel), then the outside; a bit with no room is passed over
+		local tr = trackOf(tier)
+		type Sample = { x: number, z: number, dx: number, dz: number }
+		local samples: { Sample } = {}
+		for d = 0, tr.length - 1, LAP_STEP do
+			local cx, cz, dx, dz = lapPoint(tier, d / tr.length)
+			table.insert(samples, { x = cx, z = cz, dx = dx, dz = dz })
+		end
+		local tried: { [number]: boolean } = {}
+		local left = math.min(LAP_POLES[tier] or 8, MAX_LIGHTS - #poles - stringLights)
+		while left > 0 do
+			local worst, wi = LAP_LIT * LAP_LIT, nil
+			for i, c in samples do
+				if not tried[i] then
+					local d = math.huge
+					for _, q in poles do
+						d = math.min(d, (q.x - c.x) ^ 2 + (q.z - c.z) ^ 2)
+					end
+					if d > worst then
+						worst, wi = d, i
+					end
+				end
+			end
+			if not wi then
+				break
+			end
+			tried[wi] = true
+			local c = samples[wi]
+			for _, side in { 1, -1 } do
+				local placed = false
+				for _, off in { LAP_CLEAR + 2, LAP_CLEAR + 8 } do
+					local lat = side * (hw + off)
+					local px, pz = math.floor(c.x - c.dz * lat + 0.5), math.floor(c.z + c.dx * lat + 0.5)
+					-- (the paddock below PADDOCK_Z has its own poles)
+					if pz > PADDOCK_Z and add({ px, pz, c.x, c.z }, 60, LAP_CLEAR, LAP_GAP) then
+						placed = true
+						break
+					end
+				end
+				if placed then
+					left -= 1
+					break
+				end
+			end
+		end
+	end
+	return { poles = poles, strings = strings, generator = generator }
 end
 
 return Land

@@ -4,7 +4,10 @@
 -- barriers (concrete walls with catch fences along the perimeter, armco inside, tyre walls at the
 -- big stops) with invisible CarBarrier colliders, the pit lane, pit wall and pit building with the
 -- six team garages, the start gantry and its race lights, grandstands, two footbridges, the LAP
--- RECORD board, marshal posts, sector and braking boards and floodlights.
+-- RECORD board, marshal posts, sector and braking boards and the night-race lighting (floodlight
+-- masts round the lap, floodlight banks on the grandstand and pit building roofs and along the pit
+-- wall, masts on the pit lane bends, seat lights under the grandstand roofs, one ceiling light
+-- across the garages). Every light is a NightLight (on only at night, see Controllers/DayNight).
 --
 -- Surfaces follow the exact fillet geometry of Config/Circuit (straights and true arcs), so every
 -- strip tiles edge-to-edge; raised paint and kerbs sit at least 0.1 above what they cover. The
@@ -16,6 +19,7 @@ local Geometry = require(Shared.Util.Geometry)
 local Circuit = require(Shared.Config.Circuit)
 local CircuitPath = require(Shared.Track.CircuitPath)
 local Teams = require(Shared.Config.Teams)
+local World = require(Shared.Config.World)
 local Palette = require(script.Parent.Palette)
 local Decor = require(script.Parent.Decor)
 
@@ -79,6 +83,88 @@ end
 
 local function neon(part: BasePart)
 	CollectionService:AddTag(part, "NightNeon")
+end
+
+-- ─────────────────────────────── floodlight banks ───────────────────────────────
+-- Night-race floodlights. Each bank is a steel frame with a visor and one long lens; a single
+-- SurfaceLight on the lens lights the whole bank's width. Lights are NightLights (on only at night,
+-- Controllers/DayNight fades them with the workspace attribute Night), Shadows off, Range at the
+-- Roblox cap of 60; lenses are NightNeon (frosted plastic by day).
+local FLOOD = Color3.fromRGB(255, 244, 226)
+local LENS = Color3.fromRGB(255, 250, 238)
+local LAMP_RANGE = 60
+local STAND_FLOOD_GLOW = 6 -- grandstand roof banks (the start/finish straight, the chicane)
+local STAND_SEAT_GLOW = 1.5 -- seat strip under each grandstand roof
+local PIT_ROOF_GLOW = 4 -- pit building roof banks (pit lane and the pit-side half of the straight)
+local MAST_ANGLE = 170 -- beam spread of the track banks (SurfaceLight Angle)
+
+-- Every bank built so far (its lens as a segment and the way it faces), for the coverage pass.
+type Bank = { a: Vector3, b: Vector3, face: Vector3 }
+local banks: { Bank } = {}
+
+-- Bank centred at `cf`, beam along cf's LookVector (tilt the CFrame to aim it). Frame 3.2 x 1.2;
+-- the visor sits 0.1 into the frame top and 0.2 past its ends, the lens (local y -1.0 .. 0.8) 0.1
+-- proud of the frame front and 0.4 inside its ends, so no two faces share a plane.
+local function lampBank(parent: Instance, cf: CFrame, width: number, brightness: number, angle: number): Part
+	local steel = { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "LampFrame" }
+	P(parent, Vector3.new(width, 3.2, 1.2), cf, steel)
+	P(parent, Vector3.new(width + 0.4, 0.2, 1.8), cf * CFrame.new(0, 1.6, -0.4), { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "LampVisor" })
+	local lens = P(parent, Vector3.new(width - 0.8, 1.8, 0.2), cf * CFrame.new(0, -0.1, -0.6), {
+		Color = LENS,
+		Material = Enum.Material.Neon,
+		CastShadow = false,
+		CanQuery = false,
+		Name = "LampLens",
+	})
+	neon(lens)
+	nightLight("SurfaceLight", lens, { Face = Enum.NormalId.Front, Angle = angle, Range = LAMP_RANGE, Brightness = brightness, Color = FLOOD })
+	local half = lens.CFrame.RightVector * ((width - 0.8) / 2)
+	table.insert(banks, { a = lens.Position - half, b = lens.Position + half, face = lens.CFrame.LookVector })
+	return lens
+end
+
+-- True when `p` is within `reach` of some bank's lens and in front of it.
+local function bankLit(p: Vector3, reach: number): boolean
+	for _, k in banks do
+		local ab = k.b - k.a
+		local t = math.clamp((p - k.a):Dot(ab) / math.max(ab:Dot(ab), 1e-6), 0, 1)
+		local v = p - (k.a + ab * t)
+		if v.Magnitude < reach and v:Dot(k.face) > 0 then
+			return true
+		end
+	end
+	return false
+end
+
+-- Where a vertical post under bank `cf` (tilted 0-90 degrees) meets it, `along` studs from the
+-- bank's centre: the post's top face sits inside the frame's lower back, below the lens's bottom
+-- edge (a 0.4 post clears it at any tilt), so the post never crosses the lens.
+local function bankPostTop(cf: CFrame, along: number): Vector3
+	return (cf * CFrame.new(along, -1.3, 0)).Position
+end
+
+-- A 0.4 steel post from `footY` (0.1 into what it stands on) up into bank `cf`.
+local function bankPost(parent: Instance, cf: CFrame, along: number, footY: number)
+	local topP = bankPostTop(cf, along)
+	P(parent, Vector3.new(0.4, topP.Y - footY, 0.4), CFrame.new(topP.X, (topP.Y + footY) / 2, topP.Z), { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "LampPost" })
+end
+
+-- Floodlight mast standing at `base` (a point on the ground, -Z toward what it lights): concrete
+-- footing, steel mast to `top`, a boom reaching `reach` forward with a crossarm across its tip and
+-- the bank hung from the crossarm, tilted to aim `aim` studs (horizontally) beyond the bank at the
+-- racing surface. Boom top 0.1 under the mast cap; crossarm top and bottom 0.2 / 0.1 off the
+-- boom's; the bank's tilted top back edge runs along the crossarm's axis.
+local function floodMast(parent: Instance, base: CFrame, top: number, reach: number, width: number, brightness: number, aim: number)
+	local steel = { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "MastBoom" }
+	P(parent, Vector3.new(3.6, 1.2, 3.6), base * CFrame.new(0, 0.2, 0), { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "MastFoot" })
+	vcyl(parent, top - 0.7, 1.2, (base * CFrame.new(0, (top + 0.7) / 2, 0)).Position, { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "FloodMast" })
+	P(parent, Vector3.new(0.8, 0.8, reach + 0.9), base * CFrame.new(0, top - 0.5, (0.9 - reach) / 2), steel)
+	local armY = top - 0.65
+	P(parent, Vector3.new(width - 2, 0.7, 0.7), base * CFrame.new(0, armY, -reach), { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "MastArm" })
+	local t = math.rad(math.clamp(math.deg(math.atan((armY - 2 - SY) / math.max(aim, 1))), 20, 60))
+	local yc = armY - (1.6 * math.cos(t) + 0.6 * math.sin(t))
+	local zc = -reach + (1.6 * math.sin(t) - 0.6 * math.cos(t))
+	lampBank(parent, base * CFrame.new(0, yc, zc) * CFrame.Angles(-t, 0, 0), width, brightness, MAST_ANGLE)
 end
 
 local function model(name: string): Model
@@ -564,6 +650,8 @@ end
 -- ends the barrier exactly there and pitLane() starts / ends the lane wall there, so the two
 -- lines (and their colliders) join without a gap.
 local laneJunctions: { Vector3 } = {}
+-- x range of the pit wall's straight part along the start/finish straight (set by pitLane()).
+local pitWallX0, pitWallX1 = -521.4, LANE.wallTo
 type Run = { kind: string, fence: boolean, p1: Vector3, p2: Vector3, right: Vector3 }
 
 -- Fence posts from neighbouring runs can land on (almost) the same spot; keep one.
@@ -1039,6 +1127,7 @@ local function pitLane(parent: Model, colliders: Model)
 	-- the wall to 12.6 from the lane centre, inside even the thinnest piece's 12.4 face)
 	laneWall(parent, frames, curveKeep, -PIT_WALL, 1.2, 3.3, wallProps, colliders)
 	local x0, x1 = frames[straightI].position.X, frames[wallEnd].position.X
+	pitWallX0, pitWallX1 = x0, x1
 	local wz = z - PIT_WALL
 	signBand(parent, CFrame.new((x0 + x1) / 2, (PIT_WALL_H - 0.6) / 2, wz), x1 - x0, PIT_WALL_H + 0.6, 1.8, wallProps, Enum.NormalId.Front, { TITLE }, Palette.KerbRed, { pps = 10 }, 48)
 	collider(colliders, Vector3.new(x0, 0, wz), Vector3.new(x1, 0, wz), Vector3.new(0, 0, 1), 0.8)
@@ -1225,11 +1314,12 @@ local function pitBuilding(parent: Model)
 		P(parent, Vector3.new(6, 3.4, 2.2), CFrame.new(bx, SY + 1.7, zb - 3.8), { Color = Color3.fromHex(team.secondary), Material = Enum.Material.Metal, Name = "ToolChest" })
 		local lamp = P(parent, Vector3.new(bay - 8, 0.3, 1.2), CFrame.new(bx, H1 - 0.15, cz + 4), { Color = Color3.fromRGB(255, 248, 230), Material = Enum.Material.Neon, CastShadow = false, Name = "GarageLight" })
 		neon(lamp)
-		nightLight("PointLight", lamp, { Range = 26, Brightness = 1.4, Color = Color3.fromRGB(255, 244, 226) })
 	end
-	-- first floor: hospitality behind a glass front, a terrace on the slab lip
+	-- first floor: hospitality behind a glass front, a terrace on the slab lip. The slab's underside
+	-- (the garages' ceiling) carries one light for every bay and the lane edge in front of them.
 	local slabFront = zf - 2
-	P(parent, Vector3.new(W + 2, 1, zb - slabFront), CFrame.new(cx, H1 + 0.5, (slabFront + zb) / 2), white)
+	local slab = P(parent, Vector3.new(W + 2, 1, zb - slabFront), CFrame.new(cx, H1 + 0.5, (slabFront + zb) / 2), white)
+	nightLight("SurfaceLight", slab, { Face = Enum.NormalId.Bottom, Angle = 120, Range = 26, Brightness = 1.4, Color = FLOOD })
 	local F = H1 + 1
 	local H2 = F + 10.4 -- roof underside
 	local gz = zf + 3 -- glass line
@@ -1271,6 +1361,22 @@ local function pitBuilding(parent: Model)
 	end
 	local glow = P(parent, Vector3.new(W + 4.4, 0.3, 0.3), CFrame.new(cx, H2 - 1.15, roofFront - 0.3), { Color = Color3.fromRGB(255, 214, 140), Material = Enum.Material.Neon, CastShadow = false, Name = "RoofGlow" })
 	neon(glow)
+	-- floodlight banks on posts along the roof's front edge, behind and above the fascia, aimed
+	-- over the pit lane at the pit-side half of the straight. Posts about every 31.
+	local roofTop = H2 + 1.2
+	local bankY = roofTop + 2.6
+	local bankZ = roofFront + 1.6
+	local tilt = math.deg(math.atan((bankY - SY) / (bankZ - Circuit.STRAIGHT_Z)))
+	for _, sx in { -1, 1 } do
+		local bx = cx + sx * W / 4
+		local width = W / 2 - 8
+		local bank = CFrame.lookAt(Vector3.new(bx, bankY, bankZ), Vector3.new(bx, bankY, bankZ - 1)) * CFrame.Angles(math.rad(-tilt), 0, 0)
+		lampBank(parent, bank, width, PIT_ROOF_GLOW, MAST_ANGLE)
+		local posts = math.floor(width / 31)
+		for k = 0, posts do
+			bankPost(parent, bank, -width / 2 + 1 + k * (width - 2) / posts, roofTop - 0.1)
+		end
+	end
 	-- firework launch spots above the roof (race celebrations)
 	for k = -1, 1 do
 		local spot = P(parent, Vector3.new(1, 1, 1), CFrame.new(cx + k * 140, H2 + 50, cz), {
@@ -1408,12 +1514,26 @@ local function stand(parent: Model, s: Circuit.Stand, rng: Random)
 	for _, sx in { -1, 1 } do
 		P(parent, Vector3.new(0.6, backH, D + 0.6), at(sx * (L / 2 + 0.3), backH / 2, D / 2), { Color = WHITE, Material = Enum.Material.Concrete, Name = "EndWall" })
 	end
-	-- under-roof lights
-	for k = 1, math.max(1, math.floor(L / 60)) do
-		local x = -L / 2 + (k - 0.5) * L / math.max(1, math.floor(L / 60))
-		local holder = P(parent, Vector3.new(2, 0.4, 2), at(x, ry - 0.2, D * 0.4), { Color = Color3.fromRGB(255, 248, 230), Material = Enum.Material.Neon, CastShadow = false, Name = "StandLight" })
-		neon(holder)
-		nightLight("SpotLight", holder, { Face = Enum.NormalId.Bottom, Angle = 110, Range = 36, Brightness = 1.2, Color = Color3.fromRGB(255, 240, 220) })
+	-- seat lights: one strip the length of the stand under the roof (0.1 up into it), lighting
+	-- every row
+	local seatStrip = P(parent, Vector3.new(L - 4, 0.5, 1.2), at(0, ry - 0.15, D * 0.45), { Color = Color3.fromRGB(255, 248, 230), Material = Enum.Material.Neon, CastShadow = false, CanQuery = false, Name = "SeatLight" })
+	neon(seatStrip)
+	nightLight("SurfaceLight", seatStrip, { Face = Enum.NormalId.Bottom, Angle = 140, Range = 40, Brightness = STAND_SEAT_GLOW, Color = FLOOD })
+	-- track floodlights: long banks on posts along the roof's front edge, above the fascia, aimed
+	-- at the racing surface in front of the stand. Posts stand between the roof ribs.
+	local front3 = at(0, 0, 0).Position
+	local reachTrack = trackDist(front3, 200)
+	local bankY = ry + 3.4
+	local tilt = math.clamp(math.deg(math.atan((bankY - SY) / math.max(reachTrack - 1.6, 10))), 25, 60)
+	local width = L - 8
+	local bank = at(0, bankY, -1.6) * CFrame.Angles(math.rad(-tilt), 0, 0)
+	lampBank(parent, bank, width, STAND_FLOOD_GLOW, MAST_ANGLE)
+	for k = 0, nc - 2 do
+		-- midway between two roof ribs, from 0.1 into the roof
+		local px = -L / 2 + 0.8 + (k + 0.5) * colStep
+		if math.abs(px) < width / 2 - 1 then
+			bankPost(parent, bank, px, ry + 0.7)
+		end
 	end
 end
 
@@ -1489,11 +1609,15 @@ local function bridge(parent: Model, b: Circuit.Bridge)
 	end
 	stairs(b.deckOut, b.footOut)
 	stairs(b.deckIn, b.footIn)
-	-- deck lights
-	for _, z in { zc - span / 4, zc + span / 4 } do
+	-- deck lamps under the walkway; the one nearer the racing line lights the track under the deck
+	local lampZ = { zc - span / 4, zc + span / 4 }
+	local lit = if trackDist(Vector3.new(x, SY, lampZ[1]), 200) <= trackDist(Vector3.new(x, SY, lampZ[2]), 200) then 1 else 2
+	for i, z in lampZ do
 		local lamp = P(parent, Vector3.new(1.2, 0.3, 1.2), CFrame.new(x, top - 1.75, z), { Color = Color3.fromRGB(255, 240, 210), Material = Enum.Material.Neon, CastShadow = false, Name = "BridgeLamp" })
 		neon(lamp)
-		nightLight("PointLight", lamp, { Range = 22, Brightness = 1.2, Color = Color3.fromRGB(255, 236, 200) })
+		if i == lit then
+			nightLight("PointLight", lamp, { Range = 30, Brightness = 1.4, Color = Color3.fromRGB(255, 236, 200) })
+		end
 	end
 end
 
@@ -1610,10 +1734,23 @@ local function behindBarrier(f: number, side: number, extra: number): CFrame?
 	return nil
 end
 
+-- Ground spots already used behind the barriers (marshal posts, sector boards, floodlight masts):
+-- the masts keep clear of them.
+local taken: { Vector3 } = {}
+local function spotFree(p: Vector3, gap: number): boolean
+	for _, q in taken do
+		if (flat(q) - flat(p)).Magnitude < gap then
+			return false
+		end
+	end
+	return true
+end
+
 local function marshals(parent: Model)
 	for _, m in Circuit.Marshals do
 		local cf = behindBarrier(m[1], m[2], 8)
 		if cf then
+			table.insert(taken, cf.Position)
 			P(parent, Vector3.new(4, 0.8, 4), cf * CFrame.new(0, 0.3, 0), { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "MarshalPad" })
 			P(parent, Vector3.new(3, 3.2, 3), cf * CFrame.new(0, 2.2, 0), { Color = Palette.Orange, Material = SMOOTH, Name = "MarshalHut" })
 			P(parent, Vector3.new(3.6, 0.4, 3.6), cf * CFrame.new(0, 4.0, 0), { Color = WHITE, Material = SMOOTH, Name = "MarshalRoof" })
@@ -1626,18 +1763,309 @@ local function marshals(parent: Model)
 	end
 end
 
-local function floodlights(parent: Model)
-	for _, fl in Circuit.Floodlights do
-		local cf = behindBarrier(fl[1], fl[2], 14)
-		if cf then
-			local H = 34
-			P(parent, Vector3.new(4, 1.0, 4), cf * CFrame.new(0, 0.3, 0), { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "PylonBase" })
-			vcyl(parent, H, 1.3, (cf * CFrame.new(0, 0.8 + H / 2, 0)).Position, { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "PylonMast" })
-			local head = cf * CFrame.new(0, H + 2.6, -1.0) * CFrame.Angles(math.rad(-30), 0, 0)
-			P(parent, Vector3.new(10, 5, 1.2), head, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "LampFrame" })
-			local face = P(parent, Vector3.new(9.2, 4.2, 0.2), head * CFrame.new(0, 0, -0.7), { Color = Color3.fromRGB(255, 248, 228), Material = Enum.Material.Neon, CastShadow = false, Name = "LampFace" })
-			neon(face)
-			nightLight("SpotLight", face, { Face = Enum.NormalId.Front, Angle = 75, Range = 90, Brightness = 2.4, Color = Color3.fromRGB(255, 244, 222) })
+-- ─────────────────────────────── night lighting ───────────────────────────────
+-- Floodlight masts round the lap, about every MAST_STEP studs: on the inside of tight corners,
+-- alternating sides everywhere else (the side whose bank hangs nearer the track edge wins). Each
+-- stands MAST_EXTRA behind the barrier line (clear of catch fences and tyre walls) and outside
+-- every other part of the lap's barriers, clear of the pit lane, stands, bridges, buildings, the
+-- lobby terrace, the gantry and the marshal posts and boards; its boom and crossarm keep the bank
+-- over the grass beyond the track edge, never over the racing surface. A coverage pass then adds a
+-- mast wherever a track edge is still out of every bank's reach. The start/finish straight along
+-- the pit wall has no lap masts: the pit wall banks, the grandstand and pit building roofs light
+-- it from both sides, so it is the brightest part of the lap.
+-- Light budget (Range 60, Shadows off everywhere): 63 lights on the circuit at the current layout
+-- (44 lap masts, 2 lane masts, 4 pit wall banks, 4 stand banks, 4 seat strips, 2 pit roof banks,
+-- 1 garage ceiling, 2 footbridge lamps).
+local MAST_STEP = 92
+local MAST_EXTRA = 6
+local MAST_TOP = 24
+local MAST_REACH = 12
+local MAST_BANK = 30
+local MAST_GLOW = 6
+local LANE_MAST_GLOW = 5
+local PIT_WALL_GLOW = 4
+local TIGHT_CORNER = 50 -- corners this tight get their masts on the inside; wider ones alternate
+
+type LapSample = { pos: Vector3, right: Vector3, d: number }
+local sampleCache: { LapSample }? = nil
+-- The exact centreline every ~4 studs round the lap (flat).
+local function lapSamples(): { LapSample }
+	local s = sampleCache
+	if s then
+		return s
+	end
+	layout()
+	local made: { LapSample } = {}
+	local n = math.floor(lapLength / 4)
+	for k = 0, n - 1 do
+		local d = k * lapLength / n
+		local pos, right = at(d)
+		table.insert(made, { pos = flat(pos), right = flat(right).Unit, d = d })
+	end
+	sampleCache = made
+	return made
+end
+
+-- True when `p` lies at least `pad` beyond the barrier line of every part of the lap whose
+-- centreline passes within 100 studs (so never on the racing surface, a kerb, gravel or run-off).
+local function outsideBarriers(p: Vector3, pad: number): boolean
+	local q = flat(p)
+	local step = lapLength / #lapSamples()
+	for _, s in lapSamples() do
+		local rel = q - s.pos
+		if math.abs(rel.X) < 100 and math.abs(rel.Z) < 100 then
+			local fwd = UP_AXIS:Cross(s.right)
+			if math.abs(rel:Dot(fwd)) <= step / 2 + 0.01 then
+				local lateral = rel:Dot(s.right)
+				local side = if lateral >= 0 then 1 else -1
+				local bp = barrierAt(s.d, side)
+				if math.abs(lateral) < (bp - s.pos).Magnitude + pad then
+					return false
+				end
+			end
+		end
+	end
+	return true
+end
+
+local function inZone(p: Vector3, pad: number): boolean
+	return math.abs(p.X) <= World.CIRCUIT_HALF_X - pad and math.abs(p.Z) <= World.CIRCUIT_HALF_Z - pad
+end
+
+-- Clear of the lobby terrace (spectators look over the grid from there) and the start gantry.
+local function openGround(p: Vector3, pad: number): boolean
+	local lb = World.Lobby
+	if p.X > lb.gapX0 - pad and p.X < lb.gapX1 + pad and p.Z > lb.terraceZ0 - pad and p.Z < lb.terraceZ1 + pad then
+		return false
+	end
+	local g = Circuit.Gantry
+	return not (math.abs(p.X - g.x) < 4 + pad and p.Z > g.southZ - 3 - pad and p.Z < g.northZ + 3 + pad)
+end
+
+-- A mast spot behind the barrier near lap distance d on `side`: the ground point facing the track
+-- (or nil), its distance from the centreline and the boom reach.
+local function mastSite(d: number, side: number): (CFrame?, number, number)
+	for o = 0, 24, 6 do
+		for _, sg in { 1, -1 } do
+			local dd = d + sg * o
+			local bp, out = barrierAt(dd, side)
+			local p = bp + out * MAST_EXTRA
+			local c = flat((at(dd)))
+			local lat = (p - c).Magnitude
+			local reach = math.clamp(lat - HW - 4, 2, MAST_REACH)
+			local cf = CFrame.lookAt(p, p - out)
+			local head = p - out * reach
+			local along = cf.RightVector * (MAST_BANK / 2)
+			if
+				inZone(p, 3)
+				and trackDist(p, lat + 4) >= lat - 3
+				and outsideBarriers(p, 3)
+				and trackDist(head, HW + 3) >= HW + 3
+				and trackDist(head + along, HW + 2) >= HW + 2
+				and trackDist(head - along, HW + 2) >= HW + 2
+				and laneDist(p) > LANE_HALF + 9
+				and siteClear(p, 5)
+				and siteClear(head + along, 3)
+				and siteClear(head - along, 3)
+				and openGround(p, 4)
+				and spotFree(p, 16)
+			then
+				return cf, lat, reach
+			end
+			if o == 0 then
+				break
+			end
+		end
+	end
+	return nil, 0, 0
+end
+
+-- The start/finish straight between the pit wall's ends (lit by the straight's own banks).
+local function onPitStraight(d: number): boolean
+	local pos = at(d)
+	return math.abs(pos.Z - Circuit.STRAIGHT_Z) < 1 and pos.X > pitWallX0 - 10 and pos.X < pitWallX1 + 10
+end
+
+local function lapLights(parent: Model)
+	local _, spans = layout()
+	-- the inside of the tight corner lap distance d is in (or within 30 studs of), else nil
+	local function inside(d: number): number?
+		for _, s in spans do
+			if s.radius <= TIGHT_CORNER and d >= s.d0 - 30 and d <= s.d1 + 30 then
+				return s.turn
+			end
+		end
+		return nil
+	end
+	local n = math.max(1, math.floor(lapLength / MAST_STEP + 0.5))
+	local step = lapLength / n
+	local prefer = -1
+	for k = 0, n - 1 do
+		local d = (k + 0.5) * step
+		if not onPitStraight(d) then
+			local turn = inside(d)
+			local order = if turn then { turn, -turn } else { prefer, -prefer }
+			-- the first side in order whose bank hangs near the track edge, else the nearer bank
+			local pick: CFrame?, pickLat, pickReach, pickSide = nil, 0, 0, 0
+			for _, side in order do
+				local cf, lat, reach = mastSite(d, side)
+				if cf and (not pick or lat - reach < pickLat - pickReach) then
+					pick, pickLat, pickReach, pickSide = cf, lat, reach, side
+					if lat - reach <= HW + 6 then
+						break
+					end
+				end
+			end
+			if pick then
+				table.insert(taken, pick.Position)
+				-- aim a little past the centreline, so the far edge gets the beam's middle
+				floodMast(parent, pick, MAST_TOP, pickReach, MAST_BANK, MAST_GLOW, pickLat - pickReach + 6)
+				prefer = -pickSide
+			end
+		end
+	end
+end
+
+-- Masts behind the garage-side lane wall (20 from the lane centre) on the lane's entry and exit
+-- bends, where it leaves the pit wall, facing the track: each lights the bend below it and the
+-- pit-side edge of the track beside it. One per bend, the clear spot nearest the bend's middle.
+local function laneLights(parent: Model)
+	local frames = laneFrames()
+	local function site(f: CircuitPath.LaneFrame): CFrame?
+		local right = flat(f.right).Unit
+		local p = flat(f.position) + right * (LANE_HALF + 9)
+		local cf = CFrame.lookAt(p, p - right)
+		local along = cf.RightVector * (MAST_BANK / 2)
+		local head = p - right * 6
+		if
+			laneDist(p) > LANE_HALF + 8
+			and outsideBarriers(p, 3)
+			and siteClear(p, 5)
+			and siteClear(head + along, 3)
+			and siteClear(head - along, 3)
+			and spotFree(p, 30)
+		then
+			return cf
+		end
+		return nil
+	end
+	local first, last = frames[1].position.X, frames[#frames].position.X
+	for _, bend in { { first, pitWallX0 }, { pitWallX1, last } } do
+		local lo, hi = math.min(bend[1], bend[2]), math.max(bend[1], bend[2])
+		local mid = (lo + hi) / 2
+		local best: CFrame?, bestD = nil, math.huge
+		for _, f in frames do
+			local x = f.position.X
+			if x >= lo and x <= hi and math.abs(x - mid) < bestD then
+				local cf = site(f)
+				if cf then
+					best, bestD = cf, math.abs(x - mid)
+				end
+			end
+		end
+		if best then
+			table.insert(taken, best.Position)
+			floodMast(parent, best, MAST_TOP, 6, MAST_BANK, LANE_MAST_GLOW, 34)
+		end
+	end
+end
+
+-- Coverage pass, after every other bank is up: each stretch of track edge farther than GAP_REACH
+-- from every lens (beyond the reach where a bank still lights it usefully) gets one more lap mast
+-- at its middle, on either side, if that mast's bank would reach the stretch. Twice, for what the
+-- first round's masts leave.
+local GAP_REACH = 60
+local function fillGaps(parent: Model)
+	local samples = lapSamples()
+	local function edge(s: LapSample, side: number): Vector3
+		return s.pos + s.right * (side * HW) + Vector3.new(0, SY, 0)
+	end
+	for _ = 1, 2 do
+		-- runs of samples with an unlit edge: { first index, last index }
+		local runs: { { number } } = {}
+		local open: { number }? = nil
+		for i, s in samples do
+			if not (bankLit(edge(s, 1), GAP_REACH) and bankLit(edge(s, -1), GAP_REACH)) then
+				if open then
+					open[2] = i
+				else
+					open = { i, i }
+					table.insert(runs, open)
+				end
+			else
+				open = nil
+			end
+		end
+		for _, r in runs do
+			local s = samples[(r[1] + r[2]) // 2]
+			local dark = if bankLit(edge(s, 1), GAP_REACH) then -1 else 1
+			local e = edge(s, dark)
+			for _, sd in { dark, -dark } do
+				local cf, lat, reach = mastSite(s.d, sd)
+				if cf then
+					local half = cf.RightVector * (MAST_BANK / 2)
+					local a = (cf * CFrame.new(0, MAST_TOP - 3, -reach)).Position - half
+					local t = math.clamp((e - a):Dot(half * 2) / (half * 2):Dot(half * 2), 0, 1)
+					if (e - (a + half * 2 * t)).Magnitude < GAP_REACH then
+						table.insert(taken, cf.Position)
+						floodMast(parent, cf, MAST_TOP, reach, MAST_BANK, MAST_GLOW, lat - reach + 6)
+						break
+					end
+				end
+			end
+		end
+	end
+end
+
+-- Banks on posts on top of the pit wall along the straight, over its catch fence, steeply tilted
+-- toward the track with the widest beam: each lights both the pit lane behind the wall and the
+-- straight in front of it. The posts stand on the lane side of the fence. Split round the gantry
+-- leg and the south footbridge's piers, which stand in the wall.
+local PIT_WALL_TILT = 75
+local function pitWallLights(parent: Model)
+	local wz = LANE.laneZ - PIT_WALL
+	local cuts = { { pitWallX0 + 2, pitWallX1 - 2 } }
+	local function cut(x0: number, x1: number)
+		local out = {}
+		for _, r in cuts do
+			if x1 <= r[1] or x0 >= r[2] then
+				table.insert(out, r)
+			else
+				if x0 > r[1] then
+					table.insert(out, { r[1], x0 })
+				end
+				if x1 < r[2] then
+					table.insert(out, { x1, r[2] })
+				end
+			end
+		end
+		cuts = out
+	end
+	cut(Circuit.Gantry.x - 4, Circuit.Gantry.x + 4)
+	for _, b in Circuit.Bridges do
+		if b.footOut < 0 then
+			cut(b.x - Circuit.BRIDGE_WIDTH / 2 - 2, b.x + Circuit.BRIDGE_WIDTH / 2 + 2)
+		end
+	end
+	-- bank centre placed so its posts land 0.55 behind the fence line (0.15 inside the wall's lane face)
+	local bankY = PIT_WALL_H + 9
+	local tilted = CFrame.lookAt(Vector3.zero, -Vector3.zAxis) * CFrame.Angles(math.rad(-PIT_WALL_TILT), 0, 0)
+	local bankZ = wz + 0.55 - bankPostTop(tilted, 0).Z
+	for _, r in cuts do
+		local len = r[2] - r[1]
+		local n = math.max(1, math.floor(len / 260 + 0.5))
+		for k = 0, n - 1 do
+			local a = r[1] + k * len / n + (if k > 0 then 2 else 0)
+			local b = r[1] + (k + 1) * len / n - (if k < n - 1 then 2 else 0)
+			local w = b - a
+			if w > 12 then
+				local bank = CFrame.new((a + b) / 2, bankY, bankZ) * tilted
+				lampBank(parent, bank, w, PIT_WALL_GLOW, 180)
+				local posts = math.max(1, math.floor(w / 24))
+				for j = 0, posts do
+					bankPost(parent, bank, -w / 2 + 1 + j * (w - 2) / posts, PIT_WALL_H - 0.1)
+				end
+			end
 		end
 	end
 end
@@ -1653,6 +2081,7 @@ local function boards(parent: Model)
 		local frac = (f.distance / path.length)
 		local cf = behindBarrier(frac, -1, 9)
 		if cf then
+			table.insert(taken, cf.Position)
 			local face = CFrame.lookAt(cf.Position, cf.Position - flat(f.forward))
 			for _, sx in { -3, 3 } do
 				P(parent, Vector3.new(0.4, 12.5, 0.4), face * CFrame.new(sx, 6.25, 0.3), { Color = Palette.SteelDark, Material = Enum.Material.Metal, CanQuery = false, Name = "SignPost" })
@@ -1684,6 +2113,7 @@ function CircuitBuild.build(parent: Instance): Model
 	local root = model("Circuit")
 	root.Parent = parent
 	local rng = Random.new(2026)
+	table.clear(banks)
 	local function section(name: string, fn: (Model) -> ())
 		local m = model(name)
 		fn(m)
@@ -1721,9 +2151,15 @@ function CircuitBuild.build(parent: Instance): Model
 		end
 	end)
 	section("RecordBoard", recordBoard)
+	table.clear(taken)
 	section("Marshals", marshals)
-	section("Floodlights", floodlights)
 	section("Signs", boards)
+	section("Floodlights", function(m)
+		lapLights(m)
+		laneLights(m)
+		pitWallLights(m)
+		fillGaps(m)
+	end)
 	return root
 end
 

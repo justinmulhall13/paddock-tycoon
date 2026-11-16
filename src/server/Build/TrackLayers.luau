@@ -160,54 +160,84 @@ end
 -- its own radius high in a few hundredths of a second, and the bike flies a couple of studs and
 -- lands sideways. So a bank slopes from the dirt edge down into the lawn over VERGE_W studs
 -- (about 8.5 degrees): trampled dirt next to the track, then dead grass. It ends VERGE_SINK under
--- the lawn, so it meets the lawn on a line, never on a face. Next to the spawn mat it narrows (to
--- VERGE_MIN at the closest) so it never covers the mat.
+-- the lawn, so it meets the lawn on a line, never on a face. The spawn mat (Config/Land.spawn)
+-- sits clear of its full width.
 local VERGE_W = 4
 local VERGE_DIRT = 0.4 -- share of the verge that is trampled dirt
-local VERGE_MIN = 1
 local VERGE_SINK = 0.04
-local SPAWN_CLEAR = 4.9 -- the spawn mat's radius (Build/Base) and a gap
 local VERGE_GRASS = Palette.DeadGrassDark:Lerp(Color3.fromRGB(100, 124, 62), 0.5) -- towards the scrub lawn
 
--- Width of the verge on `side` of frame f: VERGE_W, or less where it would reach the spawn mat.
-local function vergeWidth(ctx: Builder.Ctx, f: any, side: number): number
-	local hw = ctx.path.track.width / 2
-	local sx, sz = Land.spawn(ctx.tier)
-	local c = ctx.W(sx, 0, sz)
-	local e = f.position + f.right * (side * hw)
-	local d = flat(f.right * side)
-	-- first point on the ray from the edge, straight out, within SPAWN_CLEAR of the mat's centre
-	local ox, oz = e.X - c.X, e.Z - c.Z
-	local b = ox * d.X + oz * d.Z
-	local cc = ox * ox + oz * oz - SPAWN_CLEAR * SPAWN_CLEAR
-	if cc <= 0 then
-		return VERGE_MIN
-	end
-	local disc = b * b - cc
-	if disc <= 0 then
-		return VERGE_W
-	end
-	local t = -b - math.sqrt(disc)
-	if t < 0 then
-		return VERGE_W
-	end
-	return math.clamp(t, VERGE_MIN, VERGE_W)
+-- Height of the verge's top above the lawn `d` studs past the dirt edge at frame f (0 beyond the
+-- verge).
+local function vergeHeight(ctx: Builder.Ctx, f: any, d: number): number
+	local drop = f.position.Y - ctx.origin.Position.Y + VERGE_SINK
+	return math.max(0, drop * (1 - math.max(d, 0) / VERGE_W) - VERGE_SINK)
 end
 
--- Height of the verge's top above the lawn `d` studs past the dirt edge on `side` of frame f (0
--- beyond the verge).
-local function vergeHeight(ctx: Builder.Ctx, f: any, side: number, d: number): number
-	local w = vergeWidth(ctx, f, side)
-	local drop = f.position.Y - ctx.origin.Position.Y + VERGE_SINK
-	return math.max(0, drop * (1 - math.max(d, 0) / w) - VERGE_SINK)
+-- Loose dirt banked up round the outside of the hairpins (bends tighter than r 17), built in place
+-- of the verge there. BERM is its cross-section out from the dirt edge: {studs past the edge,
+-- height above the lawn} (the dirt is 0.6 up). It rises 0.04 to a broad crest a stud out, is loose
+-- dirt to 3.8 out and runs down a grassed back to meet the lawn 9.4 out (its last point is
+-- VERGE_SINK under the lawn, like the verge's). A bike leaves the ground where a fold turns it
+-- faster than its weight can follow (fold angle times speed too large), so every convex fold is
+-- under 0.07 rad and the back is under 7 degrees: a bike running wide over the crest at 22-30
+-- studs/s, or riding back over it from the lawn, keeps its wheels down. Point k morphs from the
+-- verge's point VERGE_AT[k] studs out (share 0) to BERM[k] (share 1), so a berm grows out of the
+-- verge and tapers back into it, with no end face.
+local BERM = { { 1.0, 0.64 }, { 3.8, 0.565 }, { 6.6, 0.341 }, { 9.73, -VERGE_SINK } }
+local VERGE_AT = { 0.8, VERGE_W * VERGE_DIRT, 2.8, VERGE_W }
+local BERM_DIRT = 2 -- strips 1..BERM_DIRT (up to the verge's own dirt / grass seam) are dirt
+local BERM_FOOT = BERM[#BERM][1]
+local BERM_COLOR = Palette.DirtDark:Lerp(Palette.DirtDry, 0.3)
+
+-- The crest's share of the full berm per frame (0 = no berm there), fading in and out over four
+-- frames.
+local bermCache: { [any]: { number } } = {}
+local function bermShares(ctx: Builder.Ctx, a: Analysis): { number }
+	local path = ctx.path
+	local hit = bermCache[path]
+	if hit then
+		return hit
+	end
+	local frames = path.frames
+	local n = #frames
+	local hw = path.track.width / 2
+	local tight = table.create(n, false)
+	for i = 1, n do
+		local s = 0
+		for o = -2, 2 do
+			s += frames[((i - 1 + o) % n) + 1].curvature
+		end
+		tight[i] = math.abs(s / 5) > 1 / 17
+	end
+	local out = table.create(n, 0)
+	for i = 1, n do
+		local w = 0
+		for o = -4, 4 do
+			if tight[((i - 1 + o) % n) + 1] then
+				w = math.max(w, 1 - math.abs(o) / 5)
+			end
+		end
+		-- clear of the rest of the lap out to where this frame's bank reaches
+		if w > 0 and clear(ctx, a, i, a.outside[i] * (hw + VERGE_W + (BERM_FOOT - VERGE_W) * w)) then
+			out[i] = w
+		end
+	end
+	bermCache[path] = out
+	return out
 end
 
 -- The verge on `side` between frames fa and fb. `shade` (0..1) matches the dirt edge it runs along.
-local function verge(ctx: Builder.Ctx, parent: Instance, fa: any, fb: any, side: number, shade: number)
+-- Given the frames' indices ia < ib, it becomes a berm wherever bermShares puts one on this side:
+-- the segment is cut at every frame in between (each on the segment's chord) and each cut gets
+-- the cross-section for that frame's share.
+local function verge(ctx: Builder.Ctx, parent: Instance, fa: any, fb: any, side: number, shade: number, ia: number?, ib: number?)
 	local hw = ctx.path.track.width / 2
-	local drop = fa.position.Y - ctx.origin.Position.Y + VERGE_SINK
+	local gy = ctx.origin.Position.Y
+	local drop = fa.position.Y - gy + VERGE_SINK
+	local dirtColor = Palette.DirtDark:Lerp(Palette.DeadGrassDark, 0.3 + 0.4 * shade)
 	local dirt: Geometry.PartProps = {
-		Color = Palette.DirtDark:Lerp(Palette.DeadGrassDark, 0.3 + 0.4 * shade),
+		Color = dirtColor,
 		Material = Enum.Material.Ground,
 		CastShadow = false,
 		Name = "Verge",
@@ -218,34 +248,82 @@ local function verge(ctx: Builder.Ctx, parent: Instance, fa: any, fb: any, side:
 		CastShadow = false,
 		Name = "Verge",
 	}
-	-- the point `d` studs past the edge on a verge `w` wide
-	local function at(f: any, d: number, w: number): Vector3
-		return f.position + f.right * (side * (hw + d)) - Vector3.new(0, drop * d / w, 0)
+	-- the point `d` studs past the edge and `z` above the dirt, `u` of the way from fa to fb (the
+	-- right vectors are lerped and not renormalised, so the points stay on the chord's quads)
+	local function at(u: number, d: number, z: number): Vector3
+		return fa.position:Lerp(fb.position, u) + fa.right:Lerp(fb.right, u) * (side * (hw + d)) + Vector3.new(0, z, 0)
 	end
-	-- a long straight segment beside the spawn mat is cut into 2-stud pieces so the verge can
-	-- narrow smoothly round it
-	local pieces = 1
-	local sx, sz = Land.spawn(ctx.tier)
-	local c = ctx.W(sx, 0, sz)
-	local len = (fb.position - fa.position).Magnitude
-	local mid = (fa.position + fb.position) / 2
-	if Vector3.new(mid.X - c.X, 0, mid.Z - c.Z).Magnitude < len / 2 + hw + VERGE_W + SPAWN_CLEAR + 2 then
-		pieces = math.max(1, math.ceil(len / 2))
+	local function plain(u0: number, u1: number)
+		local dd, zd = VERGE_W * VERGE_DIRT, -drop * VERGE_DIRT
+		Geometry.quad(parent, at(u0, 0, 0), at(u0, dd, zd), at(u1, dd, zd), at(u1, 0, 0), THICK, dirt)
+		Geometry.quad(parent, at(u0, dd, zd), at(u0, VERGE_W, -drop), at(u1, VERGE_W, -drop), at(u1, dd, zd), THICK, grass)
 	end
-	local f0, w0 = fa, vergeWidth(ctx, fa, side)
-	for k = 1, pieces do
-		local f1 = if k == pieces then fb else lerpFrame(fa, fb, k / pieces)
-		local w1 = vergeWidth(ctx, f1, side)
-		local d0, d1 = w0 * VERGE_DIRT, w1 * VERGE_DIRT
-		Geometry.quad(parent, at(f0, 0, w0), at(f0, d0, w0), at(f1, d1, w1), at(f1, 0, w1), THICK, dirt)
-		Geometry.quad(parent, at(f0, d0, w0), at(f0, w0, w0), at(f1, w1, w1), at(f1, d1, w1), THICK, grass)
-		f0, w0 = f1, w1
+	local rise: { number } = {}
+	local hasBerm = false
+	if ia and ib then
+		local a = analyze(ctx)
+		local share = bermShares(ctx, a)
+		for i = ia, ib do
+			local s = if a.outside[i] == side then share[i] else 0
+			rise[i - ia + 1] = s
+			hasBerm = hasBerm or s > 0
+		end
+	end
+	if not hasBerm then
+		plain(0, 1)
+		return
+	end
+	-- cross-section point k (0 = the dirt edge) at u with share s
+	local function point(u: number, s: number, k: number): Vector3
+		if k == 0 then
+			return at(u, 0, 0)
+		end
+		local y = fa.position.Y + (fb.position.Y - fa.position.Y) * u
+		local vd = VERGE_AT[k]
+		local vz = -drop * vd / VERGE_W
+		local bd, bz = BERM[k][1], gy + BERM[k][2] - y
+		return at(u, vd + (bd - vd) * s, vz + (bz - vz) * s)
+	end
+	local bermGrass: Geometry.PartProps = {
+		Color = VERGE_GRASS,
+		Material = Enum.Material.Grass,
+		CanTouch = false,
+		CastShadow = false,
+		Name = "Berm",
+	}
+	local m = #rise - 1
+	local from: number? = nil -- start of a run of plain verge
+	for k = 1, m do
+		local u0, u1, s0, s1 = (k - 1) / m, k / m, rise[k], rise[k + 1]
+		if s0 == 0 and s1 == 0 then
+			from = from or u0
+		else
+			if from then
+				plain(from, u0)
+				from = nil
+			end
+			local bermDirt: Geometry.PartProps = {
+				Color = dirtColor:Lerp(BERM_COLOR, (s0 + s1) / 2),
+				Material = Enum.Material.Ground,
+				CanTouch = false,
+				CastShadow = false,
+				Name = "Berm",
+			}
+			for t = 1, #BERM do
+				local props = if t <= BERM_DIRT then bermDirt else bermGrass
+				Geometry.quad(parent, point(u0, s0, t - 1), point(u0, s0, t), point(u1, s1, t), point(u1, s1, t - 1), THICK, props)
+			end
+		end
+	end
+	if from then
+		plain(from, 1)
 	end
 end
 
 -- Cross-section of the racing surface between two frames. `shade` (Dirt Track only) tints the
--- middle {dry/damp -1..1} and each edge {0..1 towards trampled dead grass}, and adds the verge.
-local function section(ctx: Builder.Ctx, parent: Instance, fa: any, fb: any, shade: { number }?)
+-- middle {dry/damp -1..1} and each edge {0..1 towards trampled dead grass}, and adds the verge
+-- (and the berms on it, given the frames' indices ia..ib: see verge).
+local function section(ctx: Builder.Ctx, parent: Instance, fa: any, fb: any, shade: { number }?, ia: number?, ib: number?)
 	local hw = ctx.path.track.width / 2
 	local main, edge = surfaceProps(ctx)
 	local ew = if ctx.path.track.surface == "Dirt" then 1.5 else LINE_W
@@ -262,8 +340,8 @@ local function section(ctx: Builder.Ctx, parent: Instance, fa: any, fb: any, sha
 	strip(parent, fa, fb, -hw, -hw + ew, 0, THICK, leftEdge)
 	strip(parent, fa, fb, hw - ew, hw, 0, THICK, rightEdge)
 	if shade then
-		verge(ctx, parent, fa, fb, -1, shade[2])
-		verge(ctx, parent, fa, fb, 1, shade[3])
+		verge(ctx, parent, fa, fb, -1, shade[2], ia, ib)
+		verge(ctx, parent, fa, fb, 1, shade[3], ia, ib)
 	end
 end
 
@@ -301,7 +379,7 @@ local function surface(ctx: Builder.Ctx, m: Model)
 			s3 = math.clamp(s3 + ctx.rng:NextNumber(-0.25, 0.25), 0, 0.65)
 			shade = { s1, s2, s3 }
 		end
-		section(ctx, m, frames[idx[j]], frames[idx[j + 1]], shade)
+		section(ctx, m, frames[idx[j]], frames[idx[j + 1]], shade, idx[j], idx[j + 1])
 		if j % 40 == 0 then
 			task.wait()
 		end
@@ -313,6 +391,12 @@ local function surface(ctx: Builder.Ctx, m: Model)
 	end
 	if ctx.path.track.surface == "Dirt" then
 		gripDirt(m)
+	end
+	-- a berm grips like the dirt all over, its grassed back too
+	for _, p in m:GetDescendants() do
+		if p:IsA("BasePart") and p.Name == "Berm" then
+			p:SetAttribute("Grip", DIRT_GRIP)
+		end
 	end
 end
 
@@ -532,48 +616,6 @@ local function markerSpots(ctx: Builder.Ctx, a: Analysis): { Marker }
 		end
 	end
 	markerCache[path] = out
-	return out
-end
-
--- Loose dirt banked up round the outside of the hairpins (bends tighter than r 17): a gentle bank
--- from the dirt edge, level with the dirt, up BERM_RISE to a crest BERM_CREST studs out, and down
--- to the lawn at BERM_FOOT. A bike or runner going wide rides up it like the dirt itself (it is
--- solid, with the dirt's grip), so it never sinks into it. Both faces stay under about 11 degrees:
--- a bike that crosses the infield and meets the back of a berm at speed rolls over the crest
--- instead of being thrown off it. Returns the crest's share of its full height per frame (0 = no
--- berm there), fading in and out over four frames.
-local BERM_CREST, BERM_FOOT, BERM_RISE = 3, 8, 0.4
-local bermCache: { [any]: { number } } = {}
-local function bermShares(ctx: Builder.Ctx, a: Analysis): { number }
-	local path = ctx.path
-	local hit = bermCache[path]
-	if hit then
-		return hit
-	end
-	local frames = path.frames
-	local n = #frames
-	local hw = path.track.width / 2
-	local tight = table.create(n, false)
-	for i = 1, n do
-		local s = 0
-		for o = -2, 2 do
-			s += frames[((i - 1 + o) % n) + 1].curvature
-		end
-		tight[i] = math.abs(s / 5) > 1 / 17
-	end
-	local out = table.create(n, 0)
-	for i = 1, n do
-		local w = 0
-		for o = -4, 4 do
-			if tight[((i - 1 + o) % n) + 1] then
-				w = math.max(w, 1 - math.abs(o) / 5)
-			end
-		end
-		if w > 0 and clear(ctx, a, i, a.outside[i] * (hw + BERM_FOOT)) then
-			out[i] = w
-		end
-	end
-	bermCache[path] = out
 	return out
 end
 
@@ -1121,13 +1163,25 @@ local function taken(ctx: Builder.Ctx, a: Analysis, p: Vector3, r: number): bool
 	local i, lat = locate(ctx.path.frames, p)
 	local hw = ctx.path.track.width / 2
 	local side = if lat >= 0 then 1 else -1
-	if side == a.outside[i] then
-		if bermShares(ctx, a)[i] > 0 and math.abs(lat) < hw + BERM_FOOT + 0.3 + r then
-			return true
+	local n = a.n
+	-- a berm anywhere on the lap (a prop between two bits of the lap can be nearer the other one):
+	-- the bank between two frames rises out of the verge if either has one, so each berm frame
+	-- covers a frame gap either way along it, outside its centreline, out to the foot
+	local share = bermShares(ctx, a)
+	local spacing = ctx.path.spacing
+	for k, s in share do
+		if s > 0 then
+			local f = ctx.path.frames[k]
+			local d = p - f.position
+			local out = d:Dot(f.right) * a.outside[k]
+			if math.abs(d:Dot(f.forward)) < spacing + r and out > 0 and out < hw + BERM_FOOT + 0.3 + r then
+				return true
+			end
 		end
+	end
+	if side == a.outside[i] then
 		-- Hay Bale Barriers: a run reaches two frames past its last corner frame and its end bales
 		-- stick out further, so look a couple of frames either way
-		local n = a.n
 		for o = -2, 2 do
 			local k = ((i - 1 + o) % n) + 1
 			if a.weight[k] > 0.3 and math.abs(math.abs(lat) - barrierOffset(a, hw, k, side)) < 1.6 + r then
@@ -1400,7 +1454,7 @@ local function alongEdges(ctx: Builder.Ctx, m: Model, a: Analysis)
 	local function edgeCF(s: number, side: number, lat: number): CFrame
 		local f = sampleAt(ctx, s)
 		local p = f.position + f.right * side * lat
-		local y = gy + math.max(0, vergeHeight(ctx, f, side, lat - hw) - 0.06)
+		local y = gy + math.max(0, vergeHeight(ctx, f, lat - hw) - 0.06)
 		return CFrame.fromMatrix(Vector3.new(p.X, y, p.Z), flat(f.forward), Vector3.yAxis)
 	end
 	for _, side in { -1, 1 } do
@@ -1683,77 +1737,6 @@ local function tyreMarkers(ctx: Builder.Ctx, m: Model, a: Analysis)
 	end
 end
 
--- The berms round the outside of the hairpins (bermShares): between each pair of frames a bank
--- from the dirt edge up to the crest and one down to the lawn, as exact quads. Solid ground for
--- characters and vehicles (wheels cast against what collides), gripping like the dirt.
-local function berms(ctx: Builder.Ctx, m: Model, a: Analysis)
-	local frames = ctx.path.frames
-	local n = #frames
-	local hw = ctx.path.track.width / 2
-	local gy = ctx.origin.Position.Y
-	local share = bermShares(ctx, a)
-	local folder = Instance.new("Folder")
-	folder.Name = "Berms"
-	folder.Parent = m
-	local props: Geometry.PartProps = {
-		Color = Palette.DirtDark:Lerp(Palette.DirtDry, 0.3),
-		Material = Enum.Material.Ground,
-		CanTouch = false,
-		CastShadow = false,
-		Name = "Berm",
-	}
-	-- the back of the bank is grown over like the verge, so the dirt reads as the crest only
-	local back: Geometry.PartProps = table.clone(props)
-	back.Color = VERGE_GRASS
-	back.Material = Enum.Material.Grass
-	local function at(f: any, side: number, lat: number, y: number): Vector3
-		local p = f.position + f.right * side * lat
-		return Vector3.new(p.X, y, p.Z)
-	end
-	-- An end of a berm (its last frame f, and g the next frame past it): four triangles fanned
-	-- from the end crest slope down onto the next frame's verge and lawn, so the bank ends in a
-	-- ramp instead of a cut face standing over the verge. Their far edges run along the verge
-	-- (dirt edge to where the verge meets the lawn) and the lawn, so nothing shows beneath them,
-	-- and every triangle holds the crest, so none lies flat in the verge's plane.
-	local function cap(f: any, g: any, side: number, s: number)
-		local w = vergeWidth(ctx, g, side)
-		local drop = g.position.Y - gy + VERGE_SINK
-		local e, e2 = at(f, side, hw, f.position.Y), at(g, side, hw, g.position.Y)
-		local k = at(f, side, hw + BERM_CREST, f.position.Y + BERM_RISE * s)
-		local t, t2 = at(f, side, hw + BERM_FOOT, gy), at(g, side, hw + BERM_FOOT, gy)
-		local v2 = at(g, side, hw + w * (1 - VERGE_SINK / drop), gy)
-		Geometry.triangle(folder, e, k, e2, 1.2, props)
-		Geometry.triangle(folder, k, v2, e2, 1.2, props)
-		Geometry.triangle(folder, k, t, t2, 1.2, back)
-		Geometry.triangle(folder, k, t2, v2, 1.2, back)
-	end
-	for i = 1, n do
-		local j = i % n + 1
-		local side = a.outside[i]
-		local joined = share[i] > 0 and share[j] > 0 and a.outside[j] == side
-		if joined then
-			local fa, fb = frames[i], frames[j]
-			local ea, eb = at(fa, side, hw, fa.position.Y), at(fb, side, hw, fb.position.Y)
-			local ka = at(fa, side, hw + BERM_CREST, fa.position.Y + BERM_RISE * share[i])
-			local kb = at(fb, side, hw + BERM_CREST, fb.position.Y + BERM_RISE * share[j])
-			local ta, tb = at(fa, side, hw + BERM_FOOT, gy), at(fb, side, hw + BERM_FOOT, gy)
-			Geometry.quad(folder, ea, ka, kb, eb, 1.2, props)
-			Geometry.quad(folder, ka, ta, tb, kb, 1.2, back)
-		else
-			if share[i] > 0 then
-				cap(frames[i], frames[j], side, share[i])
-			end
-			if share[j] > 0 then
-				cap(frames[j], frames[i], a.outside[j], share[j])
-			end
-		end
-	end
-	for _, p in folder:GetChildren() do
-		p:SetAttribute("Grip", DIRT_GRIP)
-		p:SetAttribute("Surface", ctx.path.track.surface)
-	end
-end
-
 -- A homemade start gate just behind the line: a row of plywood flaps lying where they dropped,
 -- hinged on a flat steel bar across the dirt, and the box with the release lever off the infield
 -- edge. Flat and visual only, so a lap drives the same over it.
@@ -1883,7 +1866,6 @@ local function dirtDressing(ctx: Builder.Ctx, m: Model)
 	onDirt(ctx, m, a)
 	alongEdges(ctx, m, a)
 	tyreMarkers(ctx, m, a)
-	berms(ctx, m, a)
 	startGate(ctx, m)
 	tapeLines(ctx, m, a)
 	infieldPuddle(ctx, m)
@@ -1905,14 +1887,14 @@ Builder.register({
 	{
 		name = "Surface",
 		signature = function(ctx)
-			return tierSig(ctx) .. (if ctx.tier == 0 then "v5" else "v2")
+			return tierSig(ctx) .. (if ctx.tier == 0 then "v6" else "v2")
 		end,
 		build = surface,
 	},
 	{
 		name = "StartLine",
 		signature = function(ctx)
-			return tierSig(ctx) .. Builder.flags(ctx.owned, { "t_startline", "t_lights" }) .. (if ctx.tier == 0 then "v2" else "")
+			return tierSig(ctx) .. Builder.flags(ctx.owned, { "t_startline", "t_lights" }) .. (if ctx.tier == 0 then "v3" else "")
 		end,
 		build = startLine,
 	},
@@ -1940,7 +1922,7 @@ Builder.register({
 	{
 		name = "DirtDressing",
 		signature = function(ctx)
-			return if ctx.tier == 0 then "v6" else nil
+			return if ctx.tier == 0 then "v7" else nil
 		end,
 		build = dirtDressing,
 	},

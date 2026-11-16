@@ -15,8 +15,11 @@
 --           no shifting and no gearbox toggle (the rider's box shifts itself), so E is free.
 --           Cars keep E/Q for shifting and climbing, so X stays their exit.
 -- Gamepad:  RT/LT throttle/brake, left stick steer, X handbrake, RB/LB shift (climb/dive while
---           flying), right stick look (pitch while flying), Y camera (on a bike: get off), right
---           stick click camera, hold B exit, D-pad up flight, D-pad down reset.
+--           flying), right stick look around (its up/down pitches the car while flying), Y camera
+--           (on a bike: get off), right stick click camera, hold B exit, D-pad up flight, D-pad
+--           down reset.
+-- Mouse:    hold the right button and drag to look around (round and up or down); it eases back
+--           when let go.
 -- Touch:    steer buttons (or tilt), analog pedals, handbrake, gear +/-, camera, reset, exit, fly.
 --           Bikes: PEDAL / BRAKE only (no handbrake, no gear buttons) and GET OFF for exit.
 -- Getting on a parked bike is VehicleService's "Ride" prompt (E / gamepad Y / tap).
@@ -57,6 +60,8 @@ local PAD_DEADZONE = 0.12
 local TRIGGER_DEADZONE = 0.03
 local EXIT_HOLD = 0.6 -- seconds B must be held on a gamepad
 local TILT_RANGE = math.rad(32) -- device roll for full lock
+local LOOK_UP = math.rad(20) -- free look: the most the view tips up (chase lens swings down)
+local LOOK_DOWN = math.rad(45) -- and down (chase lens swings up over the car)
 
 -- Pedal ramps for digital inputs (units per second).
 local THROTTLE_UP, THROTTLE_DOWN = 5.5, 9
@@ -91,7 +96,9 @@ local padLiftUp, padLiftDown = false, false
 local padExitAt: number? = nil
 local shiftUpQueued, shiftDownQueued = false, false
 local mouseLook = 0
+local mouseLookPitch = 0
 local mouseLookHeld = false
+local lookFlying = false -- the right stick's up/down is the flight pitch while flying
 
 -- touch state
 local touchSteerLeft, touchSteerRight = false, false
@@ -677,7 +684,8 @@ local function clearDevices()
 	releaseHeld()
 	shiftUpQueued, shiftDownQueued = false, false
 	digitalThrottle, digitalBrake = 0, 0
-	mouseLook = 0
+	mouseLook, mouseLookPitch = 0, 0
+	lookFlying = false
 	input.throttle, input.brake, input.steer = 0, 0, 0
 	input.handbrake, input.hold, input.shiftUp, input.shiftDown = false, false, false, false
 	input.pitch, input.lift = 0, 0
@@ -710,6 +718,7 @@ function DriveInput.init()
 		end
 		if io.UserInputType == Enum.UserInputType.MouseMovement and mouseLookHeld then
 			mouseLook = math.clamp(mouseLook + io.Delta.X * 0.006, -math.pi, math.pi)
+			mouseLookPitch = math.clamp(mouseLookPitch + io.Delta.Y * 0.006, -LOOK_UP, LOOK_DOWN)
 			return
 		end
 		local id = pressedTouches[io]
@@ -841,6 +850,16 @@ function DriveInput.look(): number
 	return mouseLook
 end
 
+-- Look-around pitch offset (radians) from the right stick or a right-mouse drag: > 0 tips the
+-- view down (the chase lens swings up over the car), < 0 up; 0 = the rest view. While flying the
+-- stick's up/down pitches the car instead, so only the mouse moves the view then.
+function DriveInput.lookPitch(): number
+	if padLookY ~= 0 and not lookFlying then
+		return if padLookY > 0 then -padLookY * LOOK_UP else -padLookY * LOOK_DOWN
+	end
+	return mouseLookPitch
+end
+
 local function approach(cur: number, target: number, rate: number, dt: number): number
 	local d = target - cur
 	local step = rate * dt
@@ -862,11 +881,17 @@ function DriveInput.read(dt: number, speed: number, assists: string, flying: boo
 		return input
 	end
 	local frac = math.clamp(math.abs(speed) / math.max(options.vmax, 1), 0, 1)
-	if not mouseLookHeld and mouseLook ~= 0 then
+	lookFlying = flying
+	if not mouseLookHeld and (mouseLook ~= 0 or mouseLookPitch ~= 0) then
 		-- released: swing back to straight ahead
-		mouseLook *= math.exp(-5 * dt)
+		local ease = math.exp(-5 * dt)
+		mouseLook *= ease
+		mouseLookPitch *= ease
 		if math.abs(mouseLook) < 0.002 then
 			mouseLook = 0
+		end
+		if math.abs(mouseLookPitch) < 0.002 then
+			mouseLookPitch = 0
 		end
 	end
 

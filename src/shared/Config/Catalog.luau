@@ -64,6 +64,7 @@ Catalog.Items = {
 	item("shoes2", "Trail Runners", "Team", 80, { "shoes1" }, { walkSpeed = 22 }, "Grippy, light, quick."),
 	item("t_hay", "Hay Bale Barriers", "Track", 85, { "t_cones" }, { prestige = 6 }, "Straw bales soften the corners."),
 	item("v_RustyBike", "Rusty Roadster", "Team", 90, {}, { vehicle = "RustyBike" }, "A squeaky old bicycle. Faster than running!"),
+	item("t_yardlights", "Yard Lights", "Track", 120, { "t_junk" }, { prestige = 4 }, "Work lights on wooden poles and a string of bulbs, run off an old generator. Lap the yard after dark."),
 	item("l_back", "Back Field", "Track", 150, {}, { land = 1, prestige = 3 }, "The weedy field behind the loop. Room to grow."),
 	item("t_startline", "Painted Start Line", "Track", 330, { "t_junk" }, { prestige = 6 }, "A wobbly spray-painted chequered line."),
 	item("f_lamp", "Work Lamp", "Facility", 380, { "f_chair" }, { prestige = 5 }, "A single flickering floodlamp for night laps."),

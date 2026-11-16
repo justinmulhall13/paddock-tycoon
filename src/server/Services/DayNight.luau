@@ -5,10 +5,14 @@
 -- steady rate through the day, eases up to a faster rate through dusk, runs the night quickly and
 -- eases back down through dawn, so the sun never jumps and the golden hours stay on screen.
 --
--- RATE times a second the server writes Lighting.ClockTime and blends Lighting, Atmosphere,
+-- RATE times a second the server writes Lighting.ClockTime and blends Lighting (ambients,
+-- Brightness, ExposureCompensation, EnvironmentDiffuseScale, ColorShift_Top), Atmosphere,
 -- ColorCorrection ("Grade"), Bloom and SunRays between a day look (the values WorldHub.lighting()
--- set), a warm dusk look and a moody but readable night look. Lighting replicates, so every
--- client sees the same sky. Clients also get these workspace attributes:
+-- set), a warm dusk look and a clear moonlit night look. The night stays playable without any
+-- lights: a bright blue-grey ambient and moonlight keep the ground, tracks, buildings and players
+-- readable (about 40% of their daytime on-screen brightness), while the dark blue sky, the stars
+-- and the moon (WorldHub's Sky), glowing lamps and neon still say night. Lighting replicates, so
+-- every client sees the same sky. Clients also get these workspace attributes:
 --   Night      boolean  true from dusk to dawn: night lights, neon and LED effects are on
 --   DayPhase   0..1     position in the cycle; 0 = dawn (Night clears), DAY_FRACTION = dusk
 --   Daylight   0..1     1 in full day, 0 in full night, smooth through dusk and dawn
@@ -120,6 +124,8 @@ type Look = {
 	outdoor: Color3,
 	brightness: number,
 	exposure: number,
+	envDiffuse: number,
+	colorShift: Color3,
 	atmDensity: number,
 	atmOffset: number,
 	atmColor: Color3,
@@ -143,6 +149,8 @@ local DAY_LOOK: Look = {
 	outdoor = rgb(116, 118, 128),
 	brightness = 2.8,
 	exposure = -0.1,
+	envDiffuse = 1,
+	colorShift = rgb(0, 0, 0),
 	atmDensity = 0.3,
 	atmOffset = 0.2,
 	atmColor = rgb(196, 214, 232),
@@ -164,6 +172,8 @@ local DUSK_LOOK: Look = {
 	outdoor = rgb(150, 120, 112),
 	brightness = 2.1,
 	exposure = 0,
+	envDiffuse = 1,
+	colorShift = rgb(0, 0, 0),
 	atmDensity = 0.36,
 	atmOffset = 0.14,
 	atmColor = rgb(255, 180, 132),
@@ -179,24 +189,30 @@ local DUSK_LOOK: Look = {
 	rays = 0.12,
 }
 
--- Moonlit blue: dark enough for floodlights and neon to matter, bright enough to drive by.
+-- Clear moonlit night: blue-grey ambient bright enough to ride and drive by with no lights at all
+-- (dirt and grass about 40% of their daytime on-screen brightness, the bare track about 28%), a
+-- stronger moon with a cool top light, and a thin, light blue atmosphere so the far side of the map
+-- stays in view. Environment diffuse drops at night (the dark sky would add nothing but could stand
+-- in for the outdoor ambient). Floodlights, lamps and neon still read brighter than anything else.
 local NIGHT_LOOK: Look = {
-	ambient = rgb(44, 48, 70),
-	outdoor = rgb(70, 78, 112),
-	brightness = 1.4,
-	exposure = 0.2,
-	atmDensity = 0.34,
-	atmOffset = 0.08,
-	atmColor = rgb(66, 80, 118),
-	atmDecay = rgb(34, 40, 66),
+	ambient = rgb(72, 80, 108),
+	outdoor = rgb(96, 108, 146),
+	brightness = 2,
+	exposure = 0.5,
+	envDiffuse = 0.3,
+	colorShift = rgb(22, 28, 46),
+	atmDensity = 0.26,
+	atmOffset = 0.1,
+	atmColor = rgb(92, 108, 152),
+	atmDecay = rgb(50, 60, 96),
 	atmGlare = 0,
-	atmHaze = 1.6,
-	ccSaturation = -0.12,
-	ccContrast = 0.1,
-	ccBrightness = 0.02,
-	ccTint = rgb(212, 222, 255),
+	atmHaze = 0.8,
+	ccSaturation = -0.06,
+	ccContrast = 0.02,
+	ccBrightness = 0.03,
+	ccTint = rgb(222, 230, 255),
 	bloomIntensity = 0.9,
-	bloomThreshold = 1.15,
+	bloomThreshold = 1.2,
 	rays = 0,
 }
 
@@ -216,6 +232,8 @@ local function blend(a: Look, b: Look, t: number, out: Look)
 	out.outdoor = a.outdoor:Lerp(b.outdoor, t)
 	out.brightness = lerp(a.brightness, b.brightness, t)
 	out.exposure = lerp(a.exposure, b.exposure, t)
+	out.envDiffuse = lerp(a.envDiffuse, b.envDiffuse, t)
+	out.colorShift = a.colorShift:Lerp(b.colorShift, t)
 	out.atmDensity = lerp(a.atmDensity, b.atmDensity, t)
 	out.atmOffset = lerp(a.atmOffset, b.atmOffset, t)
 	out.atmColor = a.atmColor:Lerp(b.atmColor, t)
@@ -278,6 +296,8 @@ local function snapshotDay()
 	DAY_LOOK.outdoor = Lighting.OutdoorAmbient
 	DAY_LOOK.brightness = Lighting.Brightness
 	DAY_LOOK.exposure = Lighting.ExposureCompensation
+	DAY_LOOK.envDiffuse = Lighting.EnvironmentDiffuseScale
+	DAY_LOOK.colorShift = Lighting.ColorShift_Top
 	DAY_LOOK.atmDensity = atm.Density
 	DAY_LOOK.atmOffset = atm.Offset
 	DAY_LOOK.atmColor = atm.Color
@@ -322,6 +342,8 @@ local function apply(look: Look)
 	setColor(Lighting, "OutdoorAmbient", look.outdoor)
 	setNumber(Lighting, "Brightness", look.brightness)
 	setNumber(Lighting, "ExposureCompensation", look.exposure)
+	setNumber(Lighting, "EnvironmentDiffuseScale", look.envDiffuse)
+	setColor(Lighting, "ColorShift_Top", look.colorShift)
 	local atm = atmosphere
 	if atm then
 		setNumber(atm, "Density", look.atmDensity)

@@ -216,10 +216,25 @@ local function ring(z: number, cx: number, hwB: number, hwM: number, hwT: number
 	}
 end
 
--- The cap sits CAP_LIFT proud of the ring plane so the loft's slab ends (which lie in that plane)
--- are hidden behind it instead of sharing its plane.
-local CAP_LIFT = 0.02
-local function cap(parent: Instance, r: Ring, inside: Vector3, style: Style)
+-- The cap closes a loft's end ring. Its front face sits CAP_LIFT proud of the ring plane, so the
+-- loft's slab ends (which lie in that plane) are hidden behind it instead of sharing its plane, and
+-- its slab reaches CAP_DEPTH behind the ring, so whatever ends at the ring plane inside the body is
+-- buried in it. Along an edge whose loft face runs square to the ring, the cap's edge is pulled
+-- CAP_INSET in from that face, inside the loft's slab: flush, the cap's edge face and the loft face
+-- would share a plane over the cap's depth and flicker. Both gaps are more than 1/40 stud, the
+-- plane step of tools/dev/zscan2.luau. No cap reaches the edge of any body's bounding box, so these
+-- numbers do not move the footprint VehicleService sizes the chassis from.
+local CAP_LIFT = 0.03
+local CAP_DEPTH = 0.06
+local CAP_INSET = 0.03
+-- A loft face counts as square to the ring when the sine of its tilt from square is below this.
+local CAP_SQUARE = 0.17 -- about 10 degrees
+
+-- `toward` is the loft's ring next to `r`. Each loft quad A[i], A[j], B[j], B[i] is split along
+-- A[i]-B[j], so the loft triangle on a first-ring edge ends at toward[j] and on a last-ring edge
+-- at toward[i]; `last` says which.
+local function cap(parent: Instance, r: Ring, toward: Ring, last: boolean, style: Style)
+	local inside = centroid(toward)
 	local c = centroid(r)
 	local n = #r
 	local normal = (r[2] - r[1]):Cross(r[3] - r[1])
@@ -230,9 +245,48 @@ local function cap(parent: Instance, r: Ring, inside: Vector3, style: Style)
 	if normal:Dot(c - inside) < 0 then
 		normal = -normal
 	end
-	local lift = normal * CAP_LIFT
+	-- per edge: the unit direction in the ring plane pointing into the cap, and how far it moves in
+	local into: { Vector3 } = table.create(n)
+	local inset: { number } = table.create(n)
 	for i = 1, n do
-		tri(parent, c + lift, r[i] + lift, r[(i % n) + 1] + lift, inside, SHELL, style)
+		local j = (i % n) + 1
+		local edge = r[j] - r[i]
+		local m = normal:Cross(edge)
+		if edge.Magnitude < 1e-4 or m.Magnitude < 1e-6 then
+			into[i], inset[i] = Vector3.zero, 0
+		else
+			m = m.Unit
+			into[i] = if m:Dot(c - r[i]) < 0 then -m else m
+			local face = edge:Cross((if last then toward[i] else toward[j]) - r[i])
+			inset[i] = if face.Magnitude > 1e-6 and math.abs(face.Unit:Dot(normal)) < CAP_SQUARE then CAP_INSET else 0
+		end
+	end
+	-- each point moves so that it lies `inset` in from both of its edges
+	local lift = normal * CAP_LIFT
+	local pts: Ring = table.create(n)
+	for i = 1, n do
+		local h = ((i - 2) % n) + 1 -- the edge that ends at r[i]
+		local a, b, ea, eb = into[h], into[i], inset[h], inset[i]
+		local k = a:Dot(b)
+		local shift = Vector3.zero
+		if ea + eb > 0 then
+			if a.Magnitude < 0.5 then
+				shift = b * eb
+			elseif b.Magnitude < 0.5 then
+				shift = a * ea
+			elseif 1 - k * k < 1e-3 then
+				shift = a * math.max(ea, eb)
+			else
+				shift = a * ((ea - k * eb) / (1 - k * k)) + b * ((eb - k * ea) / (1 - k * k))
+			end
+			if shift.Magnitude > 3 * CAP_INSET then
+				shift = shift.Unit * (3 * CAP_INSET)
+			end
+		end
+		pts[i] = r[i] + shift + lift
+	end
+	for i = 1, n do
+		tri(parent, c + lift, pts[i], pts[(i % n) + 1], inside, CAP_LIFT + CAP_DEPTH, style)
 	end
 end
 
@@ -249,10 +303,10 @@ local function loft(parent: Instance, rings: { Ring }, style: Style, capFirst: S
 		end
 	end
 	if capFirst then
-		cap(parent, rings[1], centroid(rings[2]), capFirst)
+		cap(parent, rings[1], rings[2], false, capFirst)
 	end
 	if capLast then
-		cap(parent, rings[#rings], centroid(rings[#rings - 1]), capLast)
+		cap(parent, rings[#rings], rings[#rings - 1], true, capLast)
 	end
 end
 

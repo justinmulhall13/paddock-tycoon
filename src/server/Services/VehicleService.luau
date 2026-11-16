@@ -46,6 +46,7 @@ local EXIT_GRACE = 0.3 -- Plot: an empty car is removed after this
 local GUARD_PERIOD = 0.25
 local SPEED_STRIKES = 4
 local REENTER_SECONDS = Races.REENTER_SECONDS
+local REENTER_HANDOFF = 0.25 -- seconds a parked car stays anchored after its driver gets back in
 local OWNER_RETURN_DELAY = 0.2
 local SIT_CHECK = 1.5 -- seconds after a spawn by which the driver must be seated
 local SIT_RETRY = 0.2 -- seconds between Sit attempts inside that window
@@ -960,7 +961,8 @@ local function onVacant(car: Car)
 	end
 	-- RaceService stamps RaceDone once the driver has taken the flag (or the race is classified)
 	if car.player.Parent and car.model:GetAttribute("RaceDone") ~= true then
-		notify(car.player, ("Get back in your car within %d seconds or you retire from the race"):format(REENTER_SECONDS), "Bad")
+		local back = if bike then "Get back on your bike" else "Get back in your car"
+		notify(car.player, ("%s within %d seconds or you retire from the race"):format(back, REENTER_SECONDS), "Bad")
 	end
 	task.delay(REENTER_SECONDS, function()
 		if car.vacantSince == stamp and car.seat.Occupant == nil then
@@ -1011,6 +1013,17 @@ local function seatDriver(car: Car, hum: Humanoid): boolean
 	car.lastPos = nil
 	car.strikes = 0
 	car.strikePos = nil
+	-- A parked car is anchored where it stopped. Let go at once, it falls onto its belly (the
+	-- chassis is its only collider) in the frames before the driver's client starts driving it,
+	-- and the client's settle pivots it back up to its ride height: a 0.5-0.8 stud hop. Held for
+	-- REENTER_HANDOFF, the release reaches the client that long after the seat weld, so its drive
+	-- session is already running and holds the car up from the first free step.
+	if car.chassis.Anchored then
+		task.wait(REENTER_HANDOFF)
+		if car.destroyed or car.seat.Occupant ~= hum then
+			return false -- got out again, or never sat: it stays parked
+		end
+	end
 	car.chassis.Anchored = false
 	giveOwnership(car)
 	return true

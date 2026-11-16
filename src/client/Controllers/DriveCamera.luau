@@ -4,11 +4,17 @@
 -- Chase views follow a critically damped spring (yaw, position and look target are smoothed
 -- separately, so suspension bumps don't shake the view), widen the FOV with speed, lean the look
 -- target into corners and pull in when a wall or building gets between the car and the lens.
--- Cockpit and bumper views ride the car with lightly smoothed pitch/roll. The default camera is
--- restored on stop().
+-- The lens hangs on a boom that swings round a pivot over the car (about the driver's head):
+-- a right-mouse drag or the right stick swings it round and up or down at any time (free look),
+-- and once let go it eases back to the rest view behind the car. Every vehicle shares this; the
+-- rigs differ only in size (buildRig below). Cockpit and bumper views ride the car with lightly
+-- smoothed pitch/roll and look around the same way. The default camera is restored on stop().
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local VehicleSpecs = require(Shared.Vehicle.VehicleSpecs)
 local DriveInput = require(script.Parent.DriveInput)
 
 local DriveCamera = {}
@@ -29,6 +35,40 @@ local vmax = 100
 local carLength = 10
 local carHeight = 2
 local isBike = false
+local kind: VehicleSpecs.Kind = "Car"
+
+-- Chase boom at rest, in studs from the chassis centre (which sits at the car's centre of mass,
+-- about 1 stud up on karts and cars and 2.3 on a bike). Built once per car by buildRig.
+type Rig = {
+	back: number, -- horizontal distance behind the chassis centre
+	up: number, -- lens height over the chassis centre
+	pivot: number, -- height of the point the boom swings round
+	ahead: number, -- look target lead along the camera heading
+	aim: number, -- look target height
+	dip: number, -- fraction of the boom height dropped at top speed
+	yawTime: number, -- heading smoothing, seconds
+}
+local function newRig(): Rig
+	return { back = 10, up = 4, pivot = 2, ahead = 5, aim = 1, dip = 0, yawTime = 0.16 }
+end
+local chaseRig: Rig = newRig()
+local farRig: Rig = newRig()
+
+-- Rest look-down for karts and cars: 13 degrees puts the horizon a third of the way down the
+-- screen at the resting 70 degree FOV (0.5 - 0.5 tan 13 / tan 35 = 0.335); Far looks down 15.5
+-- (horizon at 0.30).
+local CHASE_PITCH = math.rad(13)
+local FAR_PITCH = math.rad(15.5)
+-- free-look limits on the boom's elevation above the pivot, and how close the lens may get to
+-- the ground under it
+local ELEV_MIN = math.rad(2)
+local ELEV_MAX = math.rad(65)
+local GROUND_CLEARANCE = 0.6
+-- cockpit / bumper look up and down limits
+local VIEW_PITCH_UP = math.rad(20)
+local VIEW_PITCH_DOWN = math.rad(45)
+-- a lens pulled in this close to the driver's head (a wall right behind) fades the driver
+local NEAR_FADE = 3
 
 -- spring state
 local yaw = 0
@@ -42,6 +82,8 @@ local lookAhead = Vector3.zero
 local upVec = Vector3.yAxis
 local upVel = Vector3.zero
 local cornerOffset = 0
+local elev = 0 -- boom elevation over the pivot, radians (rest + free look)
+local elevVel = 0
 local pull = 1 -- fraction of the desired boom length currently free of obstacles
 local fov = 70
 local lastVy = 0
@@ -105,19 +147,46 @@ local function setCharacterHidden(hidden: boolean)
 	end
 end
 
-local function chaseRig(): (number, number, number)
-	-- boom length, height, yaw smoothing time
-	local far = mode == "Far"
-	-- bikes: a closer boom than the cars' (about 7.7 studs back instead of 9.6) so the rider fills
-	-- the frame and the speed reads. It sits about a stud over the rider's head and looks down
-	-- ~18 degrees at the bike: any lower and the rider's head covers the road ahead.
-	local dist = if isBike then carLength * 0.55 + 4.8 else carLength * 0.7 + 7.5
-	local height = carHeight + (if isBike then 4.0 else 1.6) + carLength * 0.06
-	if far then
-		dist *= 1.75
-		height *= 1.7
+local function buildRig(rig: Rig, far: boolean)
+	if kind == "Bike" then
+		-- bikes (unchanged, the reference view): a close boom, about 7.7 studs back, so the rider
+		-- fills the frame and the speed reads. It sits about a stud over the rider's head and looks
+		-- down ~18 degrees at the bike: any lower and the rider's head covers the road ahead.
+		local h = carHeight + 4.0 + carLength * 0.06
+		local dist = carLength * 0.55 + 4.8
+		if far then
+			dist *= 1.75
+			h *= 1.7
+		end
+		rig.back, rig.up, rig.pivot = dist, h, h * 0.45
+		rig.ahead, rig.aim, rig.dip = carLength * 0.8, h * 0.24, 0
+	else
+		-- karts and cars: a high chase, the lens about 7.8 studs off the ground (8.3 on a GP car),
+		-- well over the seated driver's head (about 4.1 in a kart). A kart's height is set by the
+		-- avatar, not the kart, so it is a constant; a long car rises with its length so the road
+		-- shows over the bodywork. The boom swings round the driver's head height.
+		local kart = kind == "Kart"
+		local back = if kart then carLength + 6.5 else carLength * 0.75 + 8.5
+		local up = if kart then 6.8 else 4 + carLength * 0.2
+		local pitch = CHASE_PITCH
+		if far then
+			back *= 1.7
+			up *= 1.6
+			pitch = FAR_PITCH
+		end
+		rig.back, rig.up, rig.pivot = back, up, if kart then 3.0 else 2.6
+		rig.ahead = carLength * 0.55
+		-- the look target height that gives the rest look-down
+		rig.aim = up - (back + rig.ahead) * math.tan(pitch)
+		-- cars lower the lens a little at speed; a kart barely does (the driver's head)
+		rig.dip = if kart then 0.06 else 0.12
 	end
-	return dist, height, if far then 0.24 else 0.16
+	rig.yawTime = if far then 0.24 else 0.16
+end
+
+-- boom elevation over the pivot at rest
+local function restElev(rig: Rig): number
+	return math.atan2(rig.up - rig.pivot, rig.back)
 end
 
 local function update(dt: number)
@@ -154,11 +223,11 @@ local function update(dt: number)
 	impact *= math.exp(-7 * dt)
 
 	local lookYaw = DriveInput.look()
+	local lookPitch = DriveInput.lookPitch() -- > 0 = swing the lens up / look down
 	local fovTarget: number
 
 	if mode == "Chase" or mode == "Far" then
-		setCharacterHidden(false)
-		local dist, height, yawTime = chaseRig()
+		local rig = if mode == "Far" then farRig else chaseRig
 		-- heading: the car's nose, eased toward the direction of travel at speed so slides show
 		local heading = headingOf(flat)
 		local flatVel = Vector3.new(vel.X, 0, vel.Z)
@@ -168,7 +237,7 @@ local function update(dt: number)
 		end
 		local target = heading - lookYaw -- look() > 0 = look right; heading grows to the left
 		local delta = wrapAngle(target - yaw)
-		yaw, yawVel = smoothDamp(yaw, yaw + delta, yawVel, yawTime, dt)
+		yaw, yawVel = smoothDamp(yaw, yaw + delta, yawVel, rig.yawTime, dt)
 		yaw = wrapAngle(yaw)
 		local dir = Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
 		local right = Vector3.new(-dir.Z, 0, dir.X)
@@ -180,32 +249,69 @@ local function update(dt: number)
 		followPos = Vector3.new(fx, fy, fz)
 		followVel = Vector3.new(fvx, fvy, fvz)
 
-		local boom = dist * (1 + 0.18 * math.min(frac, 1))
-		-- cars dip the lens at speed; a bike keeps it over the rider's head
-		local lift = height * (1 - (if isBike then 0 else 0.12) * math.min(frac, 1))
-		local focus = followPos + Vector3.new(0, lift * 0.45, 0)
-		local desired = focus - dir * boom + Vector3.new(0, lift * 0.55, 0)
+		-- the boom stretches with speed and (cars) dips; free look tips it up or down round the
+		-- pivot and eases back as the look input does
+		local f = math.min(frac, 1)
+		local k = 1 - rig.dip * f
+		local back = rig.back * (1 + 0.18 * f)
+		local rise = (rig.up - rig.pivot) * k
+		local boom = math.sqrt(back * back + rise * rise)
+		local elevTarget = math.clamp(math.atan2(rise, back) + lookPitch, ELEV_MIN, ELEV_MAX)
+		elev, elevVel = smoothDamp(elev, elevTarget, elevVel, 0.08, dt)
+		local focus = followPos + Vector3.new(0, rig.pivot * k, 0)
+		-- a roof, bridge or gantry low over the car keeps the pivot under it
+		local roof = workspace:Raycast(followPos, focus - followPos + Vector3.new(0, 0.5, 0), castParams)
+		if roof then
+			focus = followPos + Vector3.new(0, math.max(roof.Distance - 0.5, 0), 0)
+		end
+		local desired = focus + (Vector3.new(0, math.sin(elev), 0) - dir * math.cos(elev)) * boom
 
 		-- collision-aware pull-in: snap in fast, ease back out
 		local offset = desired - focus
 		local hit = workspace:Raycast(focus, offset, castParams)
-		local free = 1
+		local free, limit = 1, 1
 		if hit then
-			free = math.clamp((hit.Distance - 0.8) / math.max(offset.Magnitude, 0.1), 0.15, 1)
+			local len = math.max(offset.Magnitude, 0.1)
+			-- stand off the surface by about 0.3 studs square to it (further along a grazing boom)
+			local standOff = 0.3 / math.max(math.abs((offset / len):Dot(hit.Normal)), 0.2)
+			-- the 0.15 floor keeps the lens off the driver with a wall right behind, but it never
+			-- pushes the lens through what the boom hit (a ceiling just over the driver's head)
+			limit = math.max(hit.Distance - standOff, 0) / len
+			free = math.min(math.clamp((hit.Distance - math.max(standOff, 0.8)) / len, 0.15, 1), limit)
 		end
 		if free < pull then
 			pull += (free - pull) * (1 - math.exp(-25 * dt))
 		else
 			pull += (free - pull) * (1 - math.exp(-2.5 * dt))
 		end
+		pull = math.min(pull, limit)
 		local camPos = focus + offset * pull
+		-- the pull-in stops short of what the boom hits, but along a grazing boom (a crest behind
+		-- the car, or the lens swung down low) that can leave it a hair over the ground: keep it
+		-- clear. The probe starts at the lens, so a bridge or gantry overhead never lifts it.
+		local below = workspace:Raycast(camPos, Vector3.new(0, -GROUND_CLEARANCE, 0), castParams)
+		if below then
+			camPos = Vector3.new(camPos.X, below.Position.Y + GROUND_CLEARANCE, camPos.Z)
+		end
 
-		-- look target: ahead of the car, leaning into the corner (yawRate > 0 = turning left)
+		-- the lens only comes near the driver's head when a wall pulls it right in: fade them
+		local h = head
+		local gap = if h and h.Parent then (camPos - h.Position).Magnitude else math.huge
+		if gap < NEAR_FADE or (charHidden and gap < NEAR_FADE + 0.3) then
+			setCharacterHidden(true)
+			local m = math.clamp((NEAR_FADE - gap) / 1.5, 0, 1)
+			for _, p in hiddenParts do
+				p.LocalTransparencyModifier = m
+			end
+		else
+			setCharacterHidden(false)
+		end
+
+		-- look target: ahead of the car, leaning into the corner (yawRate > 0 = turning left).
+		-- Bikes aim a little ahead of the front wheel at hip height (the ~18 degree look-down).
 		local cornerTarget = math.clamp(-yawRate * carLength * 0.22 * math.min(frac * 2, 1), -carLength * 0.45, carLength * 0.45)
 		cornerOffset += (cornerTarget - cornerOffset) * (1 - math.exp(-3 * dt))
-		-- bikes aim a little ahead of the front wheel at hip height (the ~18 degree look-down)
-		local ahead = carLength * (if isBike then 0.8 else 0.55)
-		local aim = followPos + dir * ahead + right * cornerOffset + Vector3.new(0, height * (if isBike then 0.24 else 0.42), 0)
+		local aim = followPos + dir * rig.ahead + right * cornerOffset + Vector3.new(0, rig.aim, 0)
 		lookPos, lookVel = smoothDampV(lookPos, aim, lookVel, 0.035, dt)
 
 		-- speed shake (very light) + impacts
@@ -235,7 +341,11 @@ local function update(dt: number)
 		else
 			eye = cf:PointToWorldSpace(Vector3.new(0, part.Size.Y * 0.5 + 0.55, -carLength * 0.47))
 		end
-		local wantLook = (CFrame.fromAxisAngle(cf.UpVector, -lookYaw)):VectorToWorldSpace(look)
+		-- free look: yaw round the car's up axis, then pitch round the view's side axis
+		local yawed = CFrame.fromAxisAngle(cf.UpVector, -lookYaw):VectorToWorldSpace(look)
+		local side = yawed:Cross(cf.UpVector)
+		local tilt = math.clamp(lookPitch, -VIEW_PITCH_UP, VIEW_PITCH_DOWN)
+		local wantLook = if side.Magnitude > 1e-3 then CFrame.fromAxisAngle(side.Unit, -tilt):VectorToWorldSpace(yawed) else yawed
 		lookAhead, lookAheadVel = smoothDampV(lookAhead, wantLook, lookAheadVel, 0.03, dt)
 		local wantUp = cf.UpVector:Lerp(Vector3.yAxis, if mode == "Cockpit" then 0.55 else 0.35)
 		upVec, upVel = smoothDampV(upVec, wantUp, upVel, 0.12, dt)
@@ -249,6 +359,7 @@ local function update(dt: number)
 		yawVel = 0
 		followPos, followVel = pos, Vector3.zero
 		lookPos, lookVel = pos + flat * carLength * 0.55, Vector3.zero
+		elev, elevVel = restElev(chaseRig), 0
 		fovTarget = (if mode == "Cockpit" then 76 else 74) + 16 * math.min(frac, 1) ^ 1.2 + impact * 6
 	end
 
@@ -270,6 +381,11 @@ function DriveCamera.start(model: Model, chassisPart: BasePart, driverSeat: Base
 	isBike = bike
 	carLength = math.max(chassisPart.Size.Z / 0.9, 3)
 	carHeight = math.max(chassisPart.Size.Y, 0.6)
+	local id = model:GetAttribute("VehicleId")
+	local spec = if type(id) == "string" then VehicleSpecs.find(id) else nil
+	kind = if bike then "Bike" elseif spec then spec.kind else "Car"
+	buildRig(chaseRig, false)
+	buildRig(farRig, true)
 	local player = Players.LocalPlayer
 	character = player.Character
 	head = if character then character:FindFirstChild("Head") :: BasePart? else nil
@@ -297,6 +413,8 @@ function DriveCamera.start(model: Model, chassisPart: BasePart, driverSeat: Base
 	upVec = cf.UpVector
 	upVel = Vector3.zero
 	cornerOffset = 0
+	elev = restElev(if mode == "Far" then farRig else chaseRig)
+	elevVel = 0
 	pull = 1
 	fov = cam.FieldOfView
 	lastVy = chassisPart.AssemblyLinearVelocity.Y

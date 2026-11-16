@@ -28,6 +28,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Races = require(Shared.Config.Races)
+local Circuit = require(Shared.Config.Circuit)
 local Vehicles = require(Shared.Config.Vehicles)
 local Catalog = require(Shared.Config.Catalog)
 local Teams = require(Shared.Config.Teams)
@@ -480,7 +481,7 @@ end
 local function endPlayerStop(car: Car)
 	PitService.done(car.team, car.id)
 	local p = car.player
-	local model = if p and p.Parent then VehicleService.active(p) else nil
+	local model = if p and p.Parent and not car.bike then VehicleService.active(p) else nil
 	if p and model and model:GetAttribute("Mode") == "Race" then
 		PitService.cancelJack(model, p)
 		if car.pitState == "Service" then
@@ -674,10 +675,11 @@ end
 -- A player's pit stop. On the pit lane the crew come out to the box; stopping in the box (under
 -- Tyres.STOP_SPEED) starts the stop: the car is held and jacked up, the wheels are changed and
 -- STOP_TIME later it is released on full traction. Getting out or leaving the box cancels it
--- without new tyres. One stop per visit to the lane.
+-- without new tyres. One stop per visit to the lane. A bike never stops (its tyres don't wear):
+-- it rides the lane like any car, with no crew, no PitState and no stop.
 local function playerPit(car: Car, p: Player, model: Model, chassis: BasePart, at: number)
 	local bay = PitLane.bay(car.team)
-	if not bay then
+	if not bay or car.bike then
 		return
 	end
 	local pos = chassis.Position
@@ -728,7 +730,7 @@ local function playerPit(car: Car, p: Player, model: Model, chassis: BasePart, a
 			model:SetAttribute("Hold", true)
 			model:SetAttribute("PitAt", at)
 			setPit(car, model, "Service")
-			PitService.jack(model, p, at, if car.bike then Tyres.BIKE_LIFT else Tyres.JACK_LIFT)
+			PitService.jack(model, p, at, Tyres.JACK_LIFT)
 		elseif state ~= "Wait" then
 			setPit(car, model, "Wait")
 		end
@@ -1303,14 +1305,18 @@ local function spawnRacer(car: Car): boolean
 	local ok, model = pcall(VehicleService.spawnAt, p, car.vehicle, CircuitPath.gridSlot(car.slot), "Race")
 	if ok and model then
 		car.spawned = true
-		-- fresh tyres, and the pit details the drive controller and PitHud read
-		model:SetAttribute("TyreGrip", 1)
-		model:SetAttribute("TyreWear", 0)
+		-- the pit-lane limit (bikes too), and for cars fresh tyres and the pit details the drive
+		-- controller and PitHud read. A bike gets no tyre attributes: PitHud shows it no gauge, no
+		-- BOX BOX and no box (it never pits).
 		model:SetAttribute("PitLimit", Tyres.PIT_LIMIT)
-		model:SetAttribute("PitCall", false)
-		model:SetAttribute("PitTeam", car.team)
-		model:SetAttribute("PitState", nil)
-		model:SetAttribute("PitServed", nil)
+		if not car.bike then
+			model:SetAttribute("TyreGrip", 1)
+			model:SetAttribute("TyreWear", 0)
+			model:SetAttribute("PitCall", false)
+			model:SetAttribute("PitTeam", car.team)
+			model:SetAttribute("PitState", nil)
+			model:SetAttribute("PitServed", nil)
+		end
 		car.sentWear = 0
 		car.sentCall = false
 		local chassis = model.PrimaryPart
@@ -1616,15 +1622,37 @@ local function results(r: Race)
 	Net.event("RaceResult"):FireAllClients(result)
 end
 
--- On foot (not seated anywhere) inside the circuit zone.
+-- The pit building and the paddock apron behind it (Build/Circuit lays the apron PADDOCK_DEPTH
+-- deep), from the pit wall back. The circuit zone stops part-way into the garages, so a driver who
+-- got out on the pit lane and walked into a garage or out the back is still at the circuit.
+local PADDOCK_DEPTH = 30
+local function inPitComplex(pos: Vector3): boolean
+	local P = Circuit.Pit
+	local x0 = P.garageX0 - 4
+	local x1 = P.garageX0 + #Teams.List * P.garageBay + 4
+	return pos.X >= x0
+		and pos.X <= x1
+		and pos.Z >= P.wallZ
+		and pos.Z <= P.garageFront + P.garageDepth + PADDOCK_DEPTH
+		and math.abs(pos.Y - Circuit.SURFACE_Y) < 40
+end
+
+-- On foot (not seated anywhere) at the circuit: on the track or its runoff, on the pit lane, or
+-- in the pit building and its paddock.
 local function onFootAtCircuit(player: Player): boolean
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	return hum ~= nil and root ~= nil and hum.SeatPart == nil and CircuitPath.contains(root.Position, 8)
+	if not hum or not root or hum.SeatPart ~= nil then
+		return false
+	end
+	local pos = root.Position
+	return CircuitPath.contains(pos, 8) or inPitComplex(pos)
 end
 
--- Race over (or aborted): clear the race cars and send the entrants still at the circuit home.
+-- Race over (or aborted): clear the race cars and send the entrants still at the circuit home:
+-- everyone in their race car, out of it with the car still parked (the get-back-in countdown),
+-- and on foot at the circuit after the car was removed (retired, or out after the flag).
 -- Retired drivers who already went back to their plot (maybe driving there) are left alone.
 local function cleanup(r: Race?)
 	if r then
@@ -1859,8 +1887,9 @@ end
 
 -- Studio only (DevHook "race"): the next race is `eventKey` (nil: the usual draw) with its lights
 -- `seconds` from now (at least ENTRY_LEAD + 2, so registration still opens). Only while Idle.
-function RaceService.devRace(eventKey: string?, seconds: number?): (boolean, string)
-	if not RunService:IsStudio() then
+-- Studio, or an admin anywhere (force, from Services/AdminService).
+function RaceService.devRace(eventKey: string?, seconds: number?, force: boolean?): (boolean, string)
+	if not RunService:IsStudio() and not force then
 		return false, "Studio only"
 	end
 	if workspace:GetAttribute("RaceState") ~= States.Idle or race ~= nil then
@@ -1884,9 +1913,9 @@ function RaceService.devRace(eventKey: string?, seconds: number?): (boolean, str
 	return true, ("%s: lights in %d s"):format(if event then event.name else "Next race", math.floor(wait + 0.5))
 end
 
--- Studio only (DevHook "wear"): sets the tyre wear (%) of `player`'s race car.
-function RaceService.devWear(player: Player, pct: number): (boolean, string)
-	if not RunService:IsStudio() then
+-- Studio, or an admin anywhere (DevHook / AdminService "wear"): sets the tyre wear (%) of `player`'s race car.
+function RaceService.devWear(player: Player, pct: number, force: boolean?): (boolean, string)
+	if not RunService:IsStudio() and not force then
 		return false, "Studio only"
 	end
 	local r = race

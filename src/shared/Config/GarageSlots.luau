@@ -21,6 +21,7 @@
 --              3 studs from X 29.5): each bike between two hoops with its front tyre at the rail, on
 --              the container side first (the bike buy pad stands on the track side). Garage reads
 --              the hoops off the built rack (GarageSlots.rack) and falls back to the layout here.
+--              Their prompts stand over the rack's sign, which is between them and the track side.
 --     cars     inside the container (X 24..52, Z -208..-196, open at +X), nose to the open end,
 --              between the workbench (Z -207.7..-205.2) and the toolbox and tyres (Z -199.1..-196.5);
 --              the second one stops short of the tools pad (X 45, Z -202)
@@ -58,6 +59,9 @@ export type Slot = {
 	maxWidth: number?,
 	home: { number }?, -- {x, z} inside the building it belongs to: Land keep-outs holding it are skipped
 	door: boolean?, -- across a doorway: an owned vehicle may park there, the locked showcase never
+	-- the prompt's anchor stands at least this high above the floor (it is normally just over the
+	-- vehicle), to see it over something between the slot and the side its owner walks up from
+	promptY: number?,
 }
 
 export type Rect = { x0: number, x1: number, z0: number, z1: number }
@@ -94,12 +98,14 @@ local function slot(key: string, kind: string, x: number, z: number, y: number, 
 		maxWidth = nil,
 		home = nil,
 		door = nil,
+		promptY = nil,
 	}
 	if extra then
 		s.maxLength = extra.maxLength
 		s.maxWidth = extra.maxWidth
 		s.home = extra.home
 		s.door = extra.door
+		s.promptY = extra.promptY
 	end
 	return s
 end
@@ -109,6 +115,11 @@ GarageSlots.RACK_Z = -189 -- bike rack rail line (Facility bikeRack)
 GarageSlots.RACK_HOOPS = { 29.5, 32.5, 35.5, 38.5 } -- hoop X positions when the built rack can't be read
 local RAIL_HALF = 0.2 -- the rail is 0.4 deep
 local TYRE_GAP = 0.15 -- front tyre to the rail
+-- The rack's sign (X 32..36) and its posts stand on the rail line up to Y 3.8, between the bikes
+-- and the track side their owner walks up from. Just over a bike (Y 3.2..3.5) the prompt is lower
+-- than their top, so a level camera at head height loses it behind them from most of the track
+-- side; half a stud over their top, every camera from head height up sees it over them.
+local RACK_PROMPT_Y = 3.8 + 0.5
 
 -- Rack slots from the hoop positions along the rail (sorted X): the gaps between neighbouring hoops
 -- (middle first, under the sign), then one past each end hoop; each on the far side of the rail
@@ -135,11 +146,11 @@ function GarageSlots.rack(hoops: { number }, z: number): { Slot }
 	local home = { mid, z }
 	-- container side: nose to the track (+Z), front tyre at the rail
 	for i, x in gaps do
-		table.insert(out, slot("rackBack" .. i, "Bike", x, z - RAIL_HALF - TYRE_GAP, 0, 180, "nose", { 0, -0.3, -0.6 }, { home = home, maxWidth = 2.6 }))
+		table.insert(out, slot("rackBack" .. i, "Bike", x, z - RAIL_HALF - TYRE_GAP, 0, 180, "nose", { 0, -0.3, -0.6 }, { home = home, maxWidth = 2.6, promptY = RACK_PROMPT_Y }))
 	end
 	-- track side: nose to the promenade (-Z)
 	for i, x in gaps do
-		table.insert(out, slot("rackFront" .. i, "Bike", x, z + RAIL_HALF + TYRE_GAP, 0, 0, "nose", { 0, -0.3, -0.6 }, { home = home, maxWidth = 2.6 }))
+		table.insert(out, slot("rackFront" .. i, "Bike", x, z + RAIL_HALF + TYRE_GAP, 0, 0, "nose", { 0, -0.3, -0.6 }, { home = home, maxWidth = 2.6, promptY = RACK_PROMPT_Y }))
 	end
 	return out
 end
