@@ -6,15 +6,18 @@
 --     CHANGE CAR.
 --   * Car picker (centre): your ground cars, fastest first. A tap enters the race in that car (or
 --     switches to it), WITHDRAW leaves. GO TO RACE / CHANGE CAR open it; it closes with entries.
---   * Next-race chip (top right, Idle): countdown to the next race. Non-entrants see a LIVE chip
---     while a race runs.
---   * Start lights: five big red light pairs for entrants, and the world's RaceLight parts
---     (tag RaceLight, attribute Index) for everyone.
---   * Timing tower (left) during Racing / Finishing: position, team bar, name, gap.
---   * Lap panel (top centre): race laps and the owner's plot laps (Lap / Sector events), with
---     sector boxes and a purple flash on a race-fastest lap.
+--   * Next-race pill (top-right corner, Idle): one line, NEXT RACE and the countdown. Non-entrants
+--     see a LIVE pill while a race runs.
+--   * Start lights: five red light pairs for entrants, and the world's RaceLight parts (tag
+--     RaceLight, attribute Index) for everyone.
+--   * Timing tower (left edge) during Racing / Finishing: position, team bar, name, gap.
+--   * Lap panel (a compact strip, top centre): race laps and the owner's plot laps (Lap / Sector
+--     events), with sector boxes and a purple flash on a race-fastest lap. In a race the sector
+--     slot under it is left free for PitHud's traction gauge.
 --   * Results card for entrants (count-up prize, fastest-lap and record badges) and a compact
 --     podium toast for everyone else.
+--   The play panels are small and sit against the screen edges so the track stays in view; the
+--   picker and the results card are the full-size windows.
 --
 -- Lap timers run on the client from local start-line crossings (instant feedback); the server's
 -- Lap / RaceUpdate payloads are authoritative for every recorded time.
@@ -91,17 +94,20 @@ local SAME_CROSSING = 2 -- seconds: a second report of a crossing this soon is t
 local SECTOR_HOLD = 3 -- seconds the last lap's sectors stay up after the line
 local LIGHTS_OUT_SHOW = 1.6
 local RESULT_SHOW = Races.RESULTS_SECONDS + 4
--- Timing tower placement. On touch screens it moves up and shrinks so it ends above the
--- drive controls (DriveInput's steering cluster starts about 68 % down a phone screen).
-local TOWER_W = 284
-local TOWER_ROW = 30
-local TOWER_H = 42 + Races.MAX_GRID * TOWER_ROW
-local TOWER_TOP = 150
+-- Timing tower placement: top left, level with the lap panel (the TopBar side menu hides while
+-- the tower shows, so that corner is free). On touch screens it also shrinks so it ends above
+-- the drive controls (DriveInput's steering cluster starts about 68 % down a phone screen).
+local TOWER_W = 246
+local TOWER_HEAD = 28
+local TOWER_ROW = 24 -- row pitch (22 px rows)
+local TOWER_H = TOWER_HEAD + 4 + Races.MAX_GRID * TOWER_ROW
+local TOWER_TOP = 64
 local TOWER_TOP_TOUCH = 64
 local TOUCH_CONTROLS_TOP = 0.66
 local TOAST_SHOW = 10
-local TOAST_TOP = 160
+local TOAST_TOP = 108 -- under the next-race pill (64 + 34 + 10)
 local TOAST_TOP_TOUCH = 64 -- the chip's slot
+local TOAST_H = 84
 -- Touch floor (TopBar and Tablet keep one too): on touch screens the top panels stay at
 -- TOUCH_SCALE unless the lap panel and the chip would meet, and the buttons and result rows grow
 -- in design px so they still reach a 44 px target and 14 px text where their panel has room.
@@ -112,18 +118,24 @@ local TOUCH_TEXT = 14
 -- whole pixels) unless the window is too small to hold it.
 local SMALLEST_TEXT = 14
 local DESKTOP_MIN_W, DESKTOP_MIN_H = 1120, 620
-local LAP_W, CHIP_W, TOAST_W = 480, 260, 300 -- design widths sharing the top of the screen
-local STACK_W = 620
+local LAP_W, CHIP_W, TOAST_W = 360, 200, 236 -- design widths sharing the top of the screen
+local STACK_W = 480
 local MAX_ROWS = Races.MAX_GRID
 local BUTTON_COOLDOWN = 0.75
--- Lap panel (design px): a team-colour strip over the timer, the sector boxes under it.
-local LAP_PANEL_H = 100
-local LAP_HEAD_H = 30
-local SECTOR_Y = LAP_PANEL_H + 6
-local SECTOR_H = 28
+-- Lap panel (design px): a team-colour strip over the timer, the sector boxes under it. In a
+-- race the sector strip is hidden and the panel's root shrinks to LAP_PANEL_H, so PitHud's
+-- traction gauge (placed under the TopStack's visible children) sits right under the timer.
+local LAP_PANEL_H = 72
+local LAP_HEAD_H = 22
+local SECTOR_Y = LAP_PANEL_H + 4
+local SECTOR_H = 20
+-- Next-race pill (top right): caption and value on one line, as wide as its text
+local CHIP_H = 34
+local CHIP_MAX_W = 300
+local CHIP_CAPTION, CHIP_VALUE = 14, 20 -- text px
 -- Registration banner
-local BANNER_W, BANNER_H = 600, 104
-local BANNER_TEXT_W = 288
+local BANNER_W, BANNER_H = 480, 80
+local BANNER_TEXT_W = 206
 -- Results card
 local RES_W = 660
 local RES_HEAD_H = 52
@@ -465,7 +477,7 @@ type BannerUi = {
 	count: TextLabel,
 	button: TextButton,
 }
-type ChipUi = { root: Frame, scale: UIScale, caption: TextLabel, value: TextLabel }
+type ChipUi = { holder: Frame, root: Frame, scale: UIScale, caption: TextLabel, value: TextLabel }
 type TowerRow = {
 	root: Frame,
 	pos: TextLabel,
@@ -569,6 +581,11 @@ local ui: Ui? = nil
 local function even(n: number): number
 	local r = math.ceil(n)
 	return if r % 2 == 0 then r else r + 1
+end
+
+-- Width (px) of `text` in FredokaOne at `size`.
+local function textW(text: string, size: number): number
+	return math.ceil(TextService:GetTextSize(text, size, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X)
 end
 
 -- The largest whole FredokaOne size from maxSize down to minSize at which `text` fits `width`.
@@ -685,35 +702,35 @@ do
 		root.Visible = false
 		root.Parent = stack
 
-		local p = hudPanel({ Name = "Panel", Color = C.Carbon, Size = UDim2.fromOffset(LAP_W, LAP_PANEL_H), Parent = root })
-		local flash = box(p, "Flash", 0, 0, LAP_W, LAP_PANEL_H, C.Purple, 14)
+		local p = hudPanel({ Name = "Panel", Color = C.Carbon, Radius = 12, Size = UDim2.fromOffset(LAP_W, LAP_PANEL_H), Parent = root })
+		local flash = box(p, "Flash", 0, 0, LAP_W, LAP_PANEL_H, C.Purple, 12)
 		flash.BackgroundTransparency = 1
 		flash.ZIndex = 1
 		flash.Size = UDim2.fromScale(1, 1)
 
 		-- the strip: track or event on the left, the tag (position, streak, lap cash) in a dark well
-		local head = headStrip(p, stripes, LAP_HEAD_H, 14)
-		local title = label(head, "Title", "", 14, 0, 280, LAP_HEAD_H, Kit.Fonts.Title, 18)
+		local head = headStrip(p, stripes, LAP_HEAD_H, 12)
+		local title = label(head, "Title", "", 10, 0, 200, LAP_HEAD_H, Kit.Fonts.Title, 16)
 		title.TextTruncate = Enum.TextTruncate.AtEnd
 		inkFollows(head, title)
 		local tagWell = Kit.frame({
 			Name = "TagWell",
 			Color = C.Carbon,
-			Radius = 8,
+			Radius = 6,
 			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -6, 0, 4),
-			Size = UDim2.fromOffset(0, LAP_HEAD_H - 8),
+			Position = UDim2.new(1, -4, 0, 3),
+			Size = UDim2.fromOffset(0, LAP_HEAD_H - 6),
 			ZIndex = 3,
 			Parent = head,
 		})
 		tagWell.AutomaticSize = Enum.AutomaticSize.X
-		Kit.padding(tagWell, 10, 0)
+		Kit.padding(tagWell, 8, 0)
 		tagWell.Visible = false
 		local tag = Kit.text({
 			Name = "Tag",
 			Text = "",
 			Font = Kit.Fonts.Title,
-			TextSize = 16,
+			TextSize = 14,
 			Color = C.Text,
 			XAlign = Enum.TextXAlignment.Center,
 			Size = UDim2.fromScale(0, 1),
@@ -722,17 +739,18 @@ do
 			Parent = tagWell,
 		})
 
+		-- lap | timer | last, delta and best, in the 47 px under the strip
 		local y0 = LAP_HEAD_H + 3
-		label(p, "LapCaption", "LAP", 14, y0 + 4, 80, 18, Kit.Fonts.Body, 14, C.SubText)
-		local lapValue = label(p, "LapValue", "1", 14, y0 + 20, 92, 44, Kit.Fonts.Number, 32)
-		box(p, "Div1", 110, y0 + 8, 2, 52, C.PanelDark).ZIndex = 3
-		local timer = label(p, "Timer", "0:00.0", 124, y0 + 2, 196, 62, Kit.Fonts.Number, 42)
-		box(p, "Div2", 328, y0 + 8, 2, 52, C.PanelDark).ZIndex = 3
-		label(p, "LastCaption", "LAST", 342, y0 + 3, 40, 20, Kit.Fonts.Body, 14, C.SubText)
-		local lastValue = label(p, "LastValue", "--:--.---", 376, y0 + 2, 90, 22, Kit.Fonts.Number, 18, C.Text, Enum.TextXAlignment.Right)
-		local delta = label(p, "Delta", "", 376, y0 + 24, 90, 18, Kit.Fonts.Number, 15, C.SubText, Enum.TextXAlignment.Right)
-		label(p, "BestCaption", "BEST", 342, y0 + 43, 40, 20, Kit.Fonts.Body, 14, C.SubText)
-		local bestValue = label(p, "BestValue", "--:--.---", 376, y0 + 42, 90, 22, Kit.Fonts.Number, 18, C.Purple, Enum.TextXAlignment.Right)
+		label(p, "LapCaption", "LAP", 10, y0 + 3, 60, 16, Kit.Fonts.Body, 14, C.SubText)
+		local lapValue = label(p, "LapValue", "1", 10, y0 + 17, 62, 26, Kit.Fonts.Number, 22)
+		box(p, "Div1", 76, y0 + 6, 2, 36, C.PanelDark).ZIndex = 3
+		local timer = label(p, "Timer", "0:00.0", 86, y0 + 1, 144, 44, Kit.Fonts.Number, 30)
+		box(p, "Div2", 234, y0 + 6, 2, 36, C.PanelDark).ZIndex = 3
+		label(p, "LastCaption", "LAST", 244, y0 + 2, 34, 15, Kit.Fonts.Body, 14, C.SubText)
+		local lastValue = label(p, "LastValue", "--:--.---", 278, y0 + 2, 74, 15, Kit.Fonts.Number, 15, C.Text, Enum.TextXAlignment.Right)
+		local delta = label(p, "Delta", "", 278, y0 + 16, 74, 14, Kit.Fonts.Number, 14, C.SubText, Enum.TextXAlignment.Right)
+		label(p, "BestCaption", "BEST", 244, y0 + 30, 34, 15, Kit.Fonts.Body, 14, C.SubText)
+		local bestValue = label(p, "BestValue", "--:--.---", 278, y0 + 30, 74, 15, Kit.Fonts.Number, 15, C.Purple, Enum.TextXAlignment.Right)
 
 		local strip = Instance.new("Frame")
 		strip.Name = "Sectors"
@@ -743,13 +761,13 @@ do
 		local sectors: { Frame } = {}
 		local sectorText: { TextLabel } = {}
 		for k = 1, 3 do
-			local b = box(strip, "S" .. k, (k - 1) * 162, 0, 156, SECTOR_H, Paint.BOX_IDLE, 8)
+			local b = box(strip, "S" .. k, (k - 1) * 122, 0, 116, SECTOR_H, Paint.BOX_IDLE, 6)
 			edge(b, 2)
 			local t = Kit.text({
 				Name = "Text",
 				Text = "S" .. k,
 				Font = Kit.Fonts.Number,
-				TextSize = 16,
+				TextSize = 14,
 				Color = C.SubText,
 				XAlign = Enum.TextXAlignment.Center,
 				Size = UDim2.fromScale(1, 1),
@@ -778,29 +796,31 @@ do
 	end
 
 	function Build.lights(stack: Frame): LightsUi
-		local root = hudPanel({ Name = "StartLights", Color = C.Carbon, Radius = 16, Size = UDim2.fromOffset(470, 180), LayoutOrder = 2, Parent = stack })
+		-- 352 x 128: caption, then five pods of two lamps (48 px pods, 14 px apart)
+		local w, h = 352, 128
+		local root = hudPanel({ Name = "StartLights", Color = C.Carbon, Radius = 14, Size = UDim2.fromOffset(w, h), LayoutOrder = 2, Parent = stack })
 		root.Visible = false
-		local caption = label(root, "Caption", "", 0, 4, 470, 30, Kit.Fonts.Title, 22, C.Text, Enum.TextXAlignment.Center)
+		local caption = label(root, "Caption", "", 0, 4, w, 24, Kit.Fonts.Title, 18, C.Text, Enum.TextXAlignment.Center)
 		local lamps: { Frame } = {}
 		local glows: { UIStroke } = {}
-		local x0 = (470 - (5 * 64 + 4 * 18)) // 2
+		local x0 = (w - (5 * 48 + 4 * 14)) // 2
 		for col = 1, 5 do
-			local housing = box(root, "Pod" .. col, x0 + (col - 1) * 82, 38, 64, 132, Color3.fromRGB(10, 10, 14), 12)
+			local housing = box(root, "Pod" .. col, x0 + (col - 1) * 62, 30, 48, 90, Color3.fromRGB(10, 10, 14), 10)
 			edge(housing, 3)
 			for row = 1, 2 do
 				local lamp = Instance.new("Frame")
 				lamp.Name = "Lamp" .. row
 				lamp.BackgroundColor3 = Paint.LAMP_OFF
 				lamp.BorderSizePixel = 0
-				lamp.Position = UDim2.fromOffset(8, 10 + (row - 1) * 62)
-				lamp.Size = UDim2.fromOffset(48, 48)
+				lamp.Position = UDim2.fromOffset(6, 7 + (row - 1) * 42)
+				lamp.Size = UDim2.fromOffset(36, 36)
 				lamp.ZIndex = 3
 				local c = Instance.new("UICorner")
 				c.CornerRadius = UDim.new(0.5, 0)
 				c.Parent = lamp
 				local glow = Instance.new("UIStroke")
 				glow.Color = Color3.fromRGB(255, 70, 60)
-				glow.Thickness = 5
+				glow.Thickness = 4
 				glow.Transparency = 1
 				glow.Parent = lamp
 				lamp.Parent = housing
@@ -814,26 +834,26 @@ do
 	-- Registration: event and countdown on the left, the big green GO TO RACE on the right (it
 	-- bounces until you're entered; then it is CHANGE CAR).
 	function Build.banner(stack: Frame, onButton: () -> ()): BannerUi
-		local root = hudPanel({ Name = "Registration", Radius = 16, Size = UDim2.fromOffset(BANNER_W, BANNER_H), LayoutOrder = 4, Parent = stack })
+		local root = hudPanel({ Name = "Registration", Radius = 14, Size = UDim2.fromOffset(BANNER_W, BANNER_H), LayoutOrder = 4, Parent = stack })
 		root.Visible = false
 		-- the left column ends before the divider (refreshBanner fits the event line to it)
-		local caption = label(root, "Caption", "RACE OPEN", 18, 10, BANNER_TEXT_W, 22, Kit.Fonts.Title, 18, C.Yellow)
-		local title = label(root, "Title", "", 18, 34, BANNER_TEXT_W, 32, Kit.Fonts.Title, 26)
+		local caption = label(root, "Caption", "RACE OPEN", 14, 6, BANNER_TEXT_W, 20, Kit.Fonts.Title, 18, C.Yellow)
+		local title = label(root, "Title", "", 14, 26, BANNER_TEXT_W, 28, Kit.Fonts.Title, 22)
 		title.TextTruncate = Enum.TextTruncate.AtEnd
-		local sub = label(root, "Sub", "", 18, 70, BANNER_TEXT_W, 22, Kit.Fonts.Body, 16, C.SubText)
+		local sub = label(root, "Sub", "", 14, 54, BANNER_TEXT_W, 18, Kit.Fonts.Body, 14, C.SubText)
 		sub.TextTruncate = Enum.TextTruncate.AtEnd
-		box(root, "Div", 318, 16, 2, 72, C.PanelDark).ZIndex = 3
-		local countCaption = label(root, "CountCaption", "STARTS IN", 332, 18, 96, 18, Kit.Fonts.Body, 14, C.SubText)
-		local count = label(root, "Count", "0:00", 332, 36, 96, 48, Kit.Fonts.Number, 40)
+		box(root, "Div", 228, 12, 2, 56, C.PanelDark).ZIndex = 3
+		local countCaption = label(root, "CountCaption", "STARTS IN", 238, 12, 80, 16, Kit.Fonts.Body, 14, C.SubText)
+		local count = label(root, "Count", "0:00", 238, 28, 80, 40, Kit.Fonts.Number, 32)
 		local button = Kit.button({
 			Name = "Action",
 			Text = "GO TO RACE",
-			Size = UDim2.fromOffset(152, 64),
+			Size = UDim2.fromOffset(144, 48),
 			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -16, 0.5, 0),
+			Position = UDim2.new(1, -12, 0.5, 0),
 			Color = C.Green,
-			TextSize = 24,
-			Radius = 14,
+			TextSize = 20,
+			Radius = 12,
 			ZIndex = 3,
 			OnClick = onButton,
 			Parent = root,
@@ -841,24 +861,25 @@ do
 		return { root = root, caption = caption, title = title, sub = sub, countCaption = countCaption, count = count, button = button }
 	end
 
-	-- Text only, so the holder is just the chip (Notify reserves the holder's area for it).
+	-- A one-line pill pinned to the top-right corner: caption, then the value, as wide as the two
+	-- (fitChip). Text only, so the holder is just the pill (Notify reserves the holder's area).
 	function Build.chip(gui: ScreenGui, scales: { UIScale }): ChipUi
 		local holder = Instance.new("Frame")
 		holder.Name = "ChipHolder"
 		holder.BackgroundTransparency = 1
 		holder.AnchorPoint = Vector2.new(1, 0)
-		holder.Position = UDim2.new(1, -16, 0, 64)
-		holder.Size = UDim2.fromOffset(CHIP_W, 64)
+		holder.Position = UDim2.new(1, -12, 0, 64)
+		holder.Size = UDim2.fromOffset(CHIP_W, CHIP_H)
 		holder.Parent = gui
 		local scale = Instance.new("UIScale")
 		scale.Parent = holder
 		table.insert(scales, scale)
-		local root = hudPanel({ Name = "NextRace", Color = C.Carbon, Size = UDim2.fromOffset(CHIP_W, 64), Parent = holder })
+		local root = hudPanel({ Name = "NextRace", Color = C.Carbon, Radius = CHIP_H // 2, Size = UDim2.fromScale(1, 1), Parent = holder })
 		root.Visible = false
-		local caption = label(root, "Caption", "NEXT RACE", 14, 6, CHIP_W - 28, 20, Kit.Fonts.Title, 16, C.SubText)
+		local caption = label(root, "Caption", "NEXT RACE", 14, 0, CHIP_W, CHIP_H, Kit.Fonts.Title, CHIP_CAPTION, C.SubText)
 		caption.TextTruncate = Enum.TextTruncate.AtEnd
-		local value = label(root, "Value", "", 14, 26, CHIP_W - 28, 34, Kit.Fonts.Number, 30)
-		return { root = root, scale = scale, caption = caption, value = value }
+		local value = label(root, "Value", "", 14, 0, 60, CHIP_H, Kit.Fonts.Number, CHIP_VALUE)
+		return { holder = holder, root = root, scale = scale, caption = caption, value = value }
 	end
 
 	local function chequer(parent: Instance, x: number, y: number): Frame
@@ -891,43 +912,44 @@ do
 		local root = Instance.new("Frame")
 		root.Name = "TimingTower"
 		root.BackgroundTransparency = 1
-		root.Position = UDim2.fromOffset(16, TOWER_TOP)
+		root.Position = UDim2.fromOffset(12, TOWER_TOP)
 		root.Size = UDim2.fromOffset(TOWER_W, TOWER_H)
 		root.Visible = false
 		root.Parent = gui
 		local scale = Instance.new("UIScale")
 		scale.Parent = root
-		local header = hudPanel({ Name = "Header", Color = myTeamColor(), Radius = 10, Size = UDim2.fromOffset(TOWER_W, 38), Parent = root })
+		local header = hudPanel({ Name = "Header", Color = myTeamColor(), Radius = 8, Size = UDim2.fromOffset(TOWER_W, TOWER_HEAD), Parent = root })
 		table.insert(stripes, header)
-		local title = label(header, "Title", "", 14, 0, TOWER_W - 28, 38, Kit.Fonts.Title, 20)
+		local title = label(header, "Title", "", 10, 0, TOWER_W - 20, TOWER_HEAD, Kit.Fonts.Title, 16)
 		title.TextTruncate = Enum.TextTruncate.AtEnd
 		inkFollows(header, title)
+		-- row (22 px): position | team bar | name | tag or chequer | gap (66 px holds "LAP 12/15")
 		local rows: { TowerRow } = {}
 		for i = 1, MAX_ROWS do
-			local r = box(root, "Row" .. i, 0, 42 + (i - 1) * TOWER_ROW, TOWER_W, 28, Paint.ROW_BG, 6)
+			local r = box(root, "Row" .. i, 0, TOWER_HEAD + 4 + (i - 1) * TOWER_ROW, TOWER_W, 22, Paint.ROW_BG, 6)
 			edge(r, 2)
 			r.Visible = false
-			local posBox = box(r, "PosBox", 0, 0, 28, 28, C.White, 6)
+			local posBox = box(r, "PosBox", 0, 0, 22, 22, C.White, 6)
 			posBox.ZIndex = 3
 			local pos = Kit.text({
 				Name = "Pos",
 				Text = tostring(i),
 				Font = Kit.Fonts.Number,
-				TextSize = 16,
+				TextSize = 14,
 				Color = C.Ink,
 				XAlign = Enum.TextXAlignment.Center,
 				Size = UDim2.fromScale(1, 1),
 				ZIndex = 4,
 				Parent = posBox,
 			})
-			local bar = box(r, "TeamBar", 34, 4, 4, 20, C.Line, 2)
+			local bar = box(r, "TeamBar", 27, 3, 4, 16, C.Line, 2)
 			bar.ZIndex = 3
-			local name = label(r, "Name", "", 44, 0, 126, 28, Kit.Fonts.BodyHeavy, 16)
+			local name = label(r, "Name", "", 36, 0, 100, 22, Kit.Fonts.BodyHeavy, 14)
 			name.TextTruncate = Enum.TextTruncate.AtEnd
-			local tag, tagText = pill(r, "Tag", 172, 4, 30, 20, "", C.Purple)
+			local tag, tagText = pill(r, "Tag", 138, 3, 32, 16, "", C.Purple)
 			tag.Visible = false
-			local cq = chequer(r, 180, 7)
-			local gap = label(r, "Gap", "", 204, 0, 72, 28, Kit.Fonts.Number, 15, C.Text, Enum.TextXAlignment.Right)
+			local cq = chequer(r, 147, 4)
+			local gap = label(r, "Gap", "", 174, 0, 66, 22, Kit.Fonts.Number, 14, C.Text, Enum.TextXAlignment.Right)
 			rows[i] = { root = r, pos = pos, bar = bar, name = name, gap = gap, tag = tag, tagText = tagText, chequer = cq, id = nil, flash = nil }
 		end
 		return { root = root, scale = scale, title = title, rows = rows }
@@ -1064,24 +1086,24 @@ do
 		holder.Name = "ResultToastHolder"
 		holder.BackgroundTransparency = 1
 		holder.AnchorPoint = Vector2.new(1, 0)
-		holder.Position = UDim2.new(1, -16, 0, TOAST_TOP)
-		holder.Size = UDim2.fromOffset(TOAST_W, 108)
+		holder.Position = UDim2.new(1, -12, 0, TOAST_TOP)
+		holder.Size = UDim2.fromOffset(TOAST_W, TOAST_H)
 		holder.Parent = gui
 		local scale = Instance.new("UIScale")
 		scale.Parent = holder
 		table.insert(scales, scale)
-		local root = hudPanel({ Name = "ResultToast", Color = C.Carbon, Size = UDim2.fromOffset(TOAST_W, 108), Parent = holder })
+		local root = hudPanel({ Name = "ResultToast", Color = C.Carbon, Radius = 12, Size = UDim2.fromOffset(TOAST_W, TOAST_H), Parent = holder })
 		root.Visible = false
-		local title = label(root, "Title", "", 14, 6, TOAST_W - 28, 22, Kit.Fonts.Title, 16, C.Yellow)
+		local title = label(root, "Title", "", 12, 4, TOAST_W - 24, 20, Kit.Fonts.Title, 14, C.Yellow)
 		title.TextTruncate = Enum.TextTruncate.AtEnd
 		local names: { TextLabel } = {}
 		local times: { TextLabel } = {}
 		for i = 1, 3 do
-			local y = 30 + (i - 1) * 24
-			local n = label(root, "Name" .. i, "", 14, y, 186, 24, Kit.Fonts.BodyHeavy, 16)
+			local y = 24 + (i - 1) * 18
+			local n = label(root, "Name" .. i, "", 12, y, 144, 18, Kit.Fonts.BodyHeavy, 14)
 			n.TextTruncate = Enum.TextTruncate.AtEnd
 			names[i] = n
-			times[i] = label(root, "Time" .. i, "", 200, y, 86, 24, Kit.Fonts.Number, 15, C.SubText, Enum.TextXAlignment.Right)
+			times[i] = label(root, "Time" .. i, "", 158, y, 66, 18, Kit.Fonts.Number, 14, C.SubText, Enum.TextXAlignment.Right)
 		end
 		return { holder = holder, scale = scale, root = root, title = title, names = names, times = times }
 	end
@@ -1141,7 +1163,7 @@ do
 		list.Parent = root
 		Kit.padding(list, PICK_INSET)
 		Kit.list(list, PICK_CARD_GAP)
-		local empty = label(root, "Empty", "No car yet. Buy one at your HQ.", PICK_SIDE, PICK_LIST_Y, PICK_W - 2 * PICK_SIDE, PICK_EMPTY_H, Kit.Fonts.Body, 18, C.SubText, Enum.TextXAlignment.Center)
+		local empty = label(root, "Empty", "No car yet. Buy one on its pad in your paddock.", PICK_SIDE, PICK_LIST_Y, PICK_W - 2 * PICK_SIDE, PICK_EMPTY_H, Kit.Fonts.Body, 18, C.SubText, Enum.TextXAlignment.Center)
 		empty.TextWrapped = true
 		empty.Visible = false
 
@@ -1401,6 +1423,7 @@ local function renderLapPanel()
 			setTag(lap, if pos then "P" .. pos else "", C.Text)
 		end
 		lap.strip.Visible = false
+		lap.root.Size = UDim2.fromOffset(LAP_W, LAP_PANEL_H)
 	else
 		local path = clock.path
 		setText(lap.title, if path then string.upper(path.track.name) else "")
@@ -1414,6 +1437,7 @@ local function renderLapPanel()
 			setTag(lap, if streak > 0 then "CLEAN STREAK " .. streak else "", C.SubText)
 		end
 		lap.strip.Visible = true
+		lap.root.Size = UDim2.fromOffset(LAP_W, SECTOR_Y + SECTOR_H)
 	end
 end
 
@@ -2602,7 +2626,7 @@ local function renderPicker(u: Ui, s: string, now: number)
 		-- once entered, a waiting Race Day boost is the news
 		local boosted = chosen ~= nil and Robux.boosts() > 0
 		local idle = if count == 0
-			then (if p.empty.Visible then "" else "No car yet? Buy one at your HQ.")
+			then (if p.empty.Visible then "" else "No car yet? Buy one on a pad.")
 			elseif boosted then "Race Day ready: prize x3"
 			elseif chosen then "Tap another car to switch"
 			else "Tap a car to enter"
@@ -2742,7 +2766,7 @@ local function refreshBanner(u: Ui, s: string, now: number)
 	local line = eventLine()
 	if b.title.Text ~= line then
 		b.title.Text = line
-		b.title.TextSize = fitSize(line, 26, 16, BANNER_TEXT_W)
+		b.title.TextSize = fitSize(line, 22, 14, BANNER_TEXT_W)
 	end
 	-- Once entered, the car is the server's (RaceVehicle); before that, the picker's suggestion.
 	local chosen = pickerChoice()
@@ -2765,10 +2789,14 @@ local function refreshBanner(u: Ui, s: string, now: number)
 		elseif car then
 			sub = "Your fastest: " .. car.name
 		else
-			sub = "Buy a bike or a car at your HQ to race"
+			sub = "Buy a bike or a car on its pad to race"
 		end
+		-- the entrant count only when the whole line fits (a long car name keeps its full name)
 		if entrants and entrants > 0 then
-			sub ..= string.format("  ·  %d entered", entrants)
+			local more = sub .. string.format("  ·  %d entered", entrants)
+			if TextService:GetTextSize(more, 14, Enum.Font.BuilderSansBold, Vector2.new(4096, 4096)).X <= BANNER_TEXT_W then
+				sub = more
+			end
 		end
 	end
 	setText(b.sub, sub)
@@ -2797,6 +2825,26 @@ local function refreshBanner(u: Ui, s: string, now: number)
 		b.count.Text = clockText(left)
 		b.count.TextColor3 = if left <= 10 then C.Yellow else C.Text
 	end
+end
+
+-- The pill's width: caption, a gap, then the value, capped at CHIP_MAX_W (the caption gives way).
+-- The value is measured with its digits as zeros, so a ticking countdown never nudges the pill.
+local chipShape = ""
+local function fitChip(chip: ChipUi)
+	local cap = chip.caption.Text
+	local shape = string.gsub(chip.value.Text, "%d", "0")
+	local sig = cap .. "|" .. shape
+	if sig == chipShape then
+		return
+	end
+	chipShape = sig
+	local pad, gap = 14, 8
+	local vw = textW(shape, CHIP_VALUE) + 2
+	local cw = math.max(0, math.min(textW(cap, CHIP_CAPTION) + 2, CHIP_MAX_W - 2 * pad - gap - vw))
+	chip.caption.Size = UDim2.fromOffset(cw, CHIP_H)
+	chip.value.Position = UDim2.fromOffset(pad + cw + gap, 0)
+	chip.value.Size = UDim2.fromOffset(vw, CHIP_H)
+	chip.holder.Size = UDim2.fromOffset(even(2 * pad + cw + gap + vw), CHIP_H)
 end
 
 local function refreshChip(u: Ui, s: string, now: number, mine: boolean)
@@ -2833,6 +2881,7 @@ local function refreshChip(u: Ui, s: string, now: number, mine: boolean)
 			setText(chip.value, "ON THE GRID")
 		end
 	end
+	fitChip(chip)
 end
 
 local function refreshLights(u: Ui, s: string, mine: boolean)
@@ -2971,7 +3020,7 @@ local function fitScales()
 	local function topFit(w: number): number
 		return math.max(s, math.min(TOUCH_SCALE, (area.X / 2 - 24) / (LAP_W / 2 + w)))
 	end
-	local panelScale = if touch then topFit(CHIP_W) else s
+	local panelScale = if touch then topFit(u.chip.holder.Size.X.Offset) else s -- the pill's fitted width
 	u.stackScale.Scale = panelScale
 	u.stack.Position = UDim2.fromOffset(math.floor((area.X - STACK_W * panelScale) / 2), 64)
 	-- the chip and the podium toast share the top right with DriveInput's pedals while seated
@@ -2979,7 +3028,7 @@ local function fitScales()
 	local chipScale = if touch and onFoot then panelScale else s
 	u.chip.scale.Scale = chipScale
 	u.toast.scale.Scale = if touch and onFoot then topFit(TOAST_W) else s
-	floorButton(u.banner.button, panelScale, touch, 84)
+	floorButton(u.banner.button, panelScale, touch, BANNER_H - 8)
 	fitResults(u, s, area, touch)
 	fitPicker(u, s, area, touch)
 	-- the tower: on touch screens higher up and small enough to end above the drive controls
@@ -2988,12 +3037,12 @@ local function fitScales()
 		top = TOWER_TOP_TOUCH
 		towerScale = math.clamp((vp.Y * TOUCH_CONTROLS_TOP - top - 8) / TOWER_H, 0.3, s)
 	end
-	u.tower.root.Position = UDim2.fromOffset(16, top)
+	u.tower.root.Position = UDim2.fromOffset(12, top)
 	u.tower.scale.Scale = towerScale
 	-- the podium toast: on touch screens it would sit under DriveInput's pedal cluster (top
 	-- right, ending 62 % down, drawn above this gui), so it moves up into the chip's slot (the
 	-- chip is hidden in Results, which outlasts the toast)
-	u.toast.holder.Position = UDim2.new(1, -16, 0, if touch then TOAST_TOP_TOUCH else TOAST_TOP)
+	u.toast.holder.Position = UDim2.new(1, -12, 0, if touch then TOAST_TOP_TOUCH else TOAST_TOP)
 end
 
 local function refreshTeamColours()
@@ -3081,6 +3130,13 @@ function RaceHud.init()
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
 	bindCamera()
 	built.gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitScales) -- the safe area can settle late
+	built.chip.holder:GetPropertyChangedSignal("Size"):Connect(fitScales) -- fitChip resized the pill
+	-- a font that finished loading after the pill was sized changes the caption's bounds: refit
+	local chipUi = built.chip
+	chipUi.caption:GetPropertyChangedSignal("TextBounds"):Connect(function()
+		chipShape = ""
+		fitChip(chipUi)
+	end)
 	player:GetAttributeChangedSignal("TeamId"):Connect(refreshTeamColours)
 	refreshTeamColours()
 

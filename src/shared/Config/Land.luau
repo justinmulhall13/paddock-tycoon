@@ -2,15 +2,15 @@
 -- Plot land and where things stand on it. Pure Luau (no Roblox types) so tools/sim.luau and the
 -- tests can run it.
 --
--- A team starts on the Starter Yard (the Dirt Loop, the camp and the owner door) and buys the rest
+-- A team starts on the Starter Yard (the Dirt Track, the camp and the owner door) and buys the rest
 -- of the plot one lot at a time: Land items in Config/Catalog (effects.land = the level here).
 -- Everything outside the owned rect is wasteland behind the team fence. Plot-local space is the
 -- same as Config/Tracks: X across (-320..320), Z away from the promenade (-250..250). Every land
 -- rect starts at the promenade fence (Z -250) and each level contains the one before it.
 --
 -- A track tier needs the smallest level whose rect holds the whole layout with MARGIN studs of
--- run-off round it (Land.trackLevel); the track item requires that land item in the catalog and
--- tools/test_progress.luau checks the two agree. Annexes outside the yard (wind tunnel, museum)
+-- run-off round it (DIRT_MARGIN on the Dirt Track) (Land.trackLevel); the track item requires that
+-- land item in the catalog and tools/test_progress.luau checks the two agree. Annexes outside the yard (wind tunnel, museum)
 -- require their land the same way.
 --
 -- Also here, because they depend on the land, the track tier and the HQ stage: the spawn spot by
@@ -40,16 +40,22 @@ Land.FRONT_Z = -250
 Land.HALF_X = 320
 Land.HALF_Z = 250
 Land.MARGIN = 30 -- track edge -> land edge, at least (barriers, boards and floodlights fit inside)
+-- The Dirt Track has no boards or floodlights: its hay bales reach 13.1 studs past the dirt edge
+-- at most (Build/TrackLayers), so 16 is enough there.
+Land.DIRT_MARGIN = 16
 
 local function R(x0: number, x1: number, z1: number): Rect
 	return { x0 = x0, x1 = x1, z0 = Land.FRONT_Z, z1 = z1 }
 end
 
 Land.Tiers = {
-	{ level = 0, id = nil, name = "Starter Yard", rect = R(-120, 120, -30) },
-	{ level = 1, id = "l_back", name = "Back Field", rect = R(-120, 120, 75), pad = { 0, -37 }, sign = { 0, -18 } },
-	{ level = 2, id = "l_west", name = "West Lot", rect = R(-190, 120, 75), pad = { -113, -100 }, sign = { -132, -100 } },
-	{ level = 3, id = "l_east", name = "East Lot", rect = R(-190, 165, 75), pad = { 113, -100 }, sign = { 132, -100 } },
+	-- the Dirt Track's land pads stand in the yard's lawns, clear of its hay and props: the Back
+	-- Field's behind the S bends, the West and East Lots' in the corners either side of the start
+	-- straight
+	{ level = 0, id = nil, name = "Starter Yard", rect = R(-120, 120, -10) },
+	{ level = 1, id = "l_back", name = "Back Field", rect = R(-120, 120, 75), pad = { -40, -17 }, sign = { -40, 8 } },
+	{ level = 2, id = "l_west", name = "West Lot", rect = R(-190, 120, 75), pad = { -110, -150 }, sign = { -132, -140 } },
+	{ level = 3, id = "l_east", name = "East Lot", rect = R(-190, 165, 75), pad = { 108, -156 }, sign = { 132, -140 } },
 	{ level = 4, id = "l_farm", name = "Old Farm", rect = R(-280, 280, 170), pad = { 0, 68 }, sign = { 0, 88 } },
 	{ level = 5, id = "l_hill", name = "Hillside", rect = R(-300, 300, 205), pad = { 0, 163 }, sign = { 0, 186 } },
 	{ level = 6, id = "l_estate", name = "The Whole Estate", rect = R(-320, 320, 250), pad = { 0, 198 }, sign = { 0, 228 } },
@@ -113,9 +119,10 @@ for _, t in Tracks.Tiers do
 		x0, x1, z1 = math.min(x0, p[1]), math.max(x1, p[1]), math.max(z1, p[2])
 	end
 	local level = Land.MAX_LEVEL
+	local margin = if t.tier == 0 then Land.DIRT_MARGIN else Land.MARGIN
 	for _, lt in Land.Tiers do
 		local r = lt.rect
-		if r.x0 <= x0 - hw - Land.MARGIN and r.x1 >= x1 + hw + Land.MARGIN and r.z1 >= z1 + hw + Land.MARGIN then
+		if r.x0 <= x0 - hw - margin and r.x1 >= x1 + hw + margin and r.z1 >= z1 + hw + margin then
 			level = lt.level
 			break
 		end
@@ -333,15 +340,11 @@ local TIER_HOMES: { [string]: { [number]: { number } } } = {
 local function spawnPads(tier: number): { [string]: Spot }
 	local _, sz = Land.spawn(tier)
 	local out: { [string]: Spot } = {}
-	if tier == 0 then
-		-- on the bare apron south of the Dirt Loop's start line: its dirt ends at Z -132, the start
-		-- posts at Z -135.5, and the hay round the bends stops more than 30 studs either side
-		out.apron1 = { x = 8, z = sz - 7, y = 0 }
-		out.apron2 = { x = 8, z = sz - 18, y = 0 }
-	elseif tier <= 2 then
+	-- (none on the Dirt Track: its pads have homes round the yard, DIRT_HOMES)
+	if tier >= 1 and tier <= 2 then
 		-- x 18: clear of the Club Circuit's sponsor banner, which stands in the plaza (Build/Trackside)
 		out.trackUp = { x = 18, z = sz - 2, y = 0 }
-	else
+	elseif tier >= 3 then
 		out.trackUp = { x = -30, z = pitStripZ(tier), y = 0 }
 	end
 	return out
@@ -502,16 +505,91 @@ local function inSpot(s: SpotRect, x: number, z: number, pad: number): boolean
 	return math.abs(along) < s.hl + pad and math.abs(across) < s.hd + pad
 end
 
--- Tier-0 Dirt Loop dressing (Build/TrackLayers) fills plot-local |X| < 100, Z -160..-50 except the
--- bare apron |X| < 16 south of the track; free-placed pads stay out of it.
+-- ─────────────────────────────── Dirt Track yard ───────────────────────────────
+-- Fixed props round the Dirt Track (Build/TrackLayers builds them here): plot-local centre and
+-- the radius they fill. Every one is clear of the track's dressing (hay, tyre markers, berms,
+-- tape) and of the land the next lots add.
+export type DirtProp = { x: number, z: number, r: number }
+Land.DirtProps = {
+	sign = { x = -50, z = -104, r = 6 }, -- the yard's hand-painted sign, facing the spawn
+	announcer = { x = -62, z = -42, r = 4.5 }, -- scaffold announcer stand over the S bends
+	tabletop = { x = -90, z = -36, r = 12 }, -- dirt tabletop jump in the back lawn
+	puddle = { x = -64, z = -104, r = 3 },
+	fenceW = { x = -85.5, z = -155.5, r = 5.5 }, -- broken picket fence, in two halves
+	fenceE = { x = -74.5, z = -155.5, r = 5.5 },
+	marshalNE = { x = 104, z = -141, r = 2.5 }, -- marshal posts outside the hairpins and the last bend
+	marshalSE = { x = 104, z = -30, r = 2.5 },
+	marshalNW = { x = -98, z = -142, r = 2.5 },
+} :: { [string]: DirtProp }
+
+-- The junk on the yard until Clear the Junk: centre, radius, heading and what is dumped there.
+-- Two infield piles stand where the Folding Chairs go later, clear of their pad.
+export type DirtJunk = { x: number, z: number, r: number, yaw: number, kind: string }
+Land.DirtJunk = {
+	{ x = -6, z = -104, r = 4.5, yaw = 20, kind = "tyres" },
+	{ x = -25, z = -109, r = 3.5, yaw = 35, kind = "trolley" },
+	{ x = -74, z = -100, r = 4, yaw = 0, kind = "drums" },
+	{ x = -100, z = -20, r = 3.5, yaw = 15, kind = "door" },
+	{ x = 105, z = -80, r = 3, yaw = 90, kind = "bags" },
+	{ x = -74, z = -51, r = 3, yaw = 60, kind = "loose" },
+	{ x = 40, z = -150, r = 4, yaw = 10, kind = "drum" },
+	{ x = -46, z = -152, r = 5.5, yaw = -25, kind = "pallet" },
+	{ x = 80, z = -151, r = 3.5, yaw = 40, kind = "door" },
+	{ x = -60, z = -22, r = 3, yaw = -30, kind = "bags" },
+} :: { DirtJunk }
+
+-- Dirt Track pad homes, spread round the yard so the next upgrade takes a walk to find. Items
+-- that share one are a requirement chain: Clear the Junk among the junk in the infield, the
+-- start line (then the Kart Circuit) by the spawn, the cones (then the hay) out past the hairpins.
+-- The chairs and the sponsor sign stand on their Builder spots; their homes here are only for a
+-- plot whose spots could not be found.
+local DIRT_HOMES: { [string]: { number } } = {
+	t_junk = { -34, -106 },
+	t_startline = { 8, -145 },
+	t_kart = { 8, -145 },
+	t_cones = { 104, -62 },
+	t_hay = { 104, -62 },
+	t_chairs = { -100, -59 },
+	t_sign1 = { -76, -20 },
+}
+
+-- True when plot-local (x, z) is within `pad` studs of a Dirt Track prop, junk pile or pad (the
+-- homes above and the land pads up to the East Lot). Build/TrackLayers keeps its dressing off
+-- them. Build/Builder keeps the structure spots off them too, all but the junk and the Clear the
+-- Junk pad (`spots`): both are gone before the chairs or the sponsor sign can be bought.
+function Land.nearDirtProp(x: number, z: number, pad: number, spots: boolean?): boolean
+	local function near(px: number, pz: number, r: number): boolean
+		return (x - px) ^ 2 + (z - pz) ^ 2 < (r + pad) ^ 2
+	end
+	for _, p in Land.DirtProps do
+		if near(p.x, p.z, p.r) then
+			return true
+		end
+	end
+	if not spots then
+		for _, j in Land.DirtJunk do
+			if near(j.x, j.z, j.r) then
+				return true
+			end
+		end
+	end
+	for id, h in DIRT_HOMES do
+		if not (spots and id == "t_junk") and near(h[1], h[2], PAD_R) then
+			return true
+		end
+	end
+	for _, t in Land.Tiers do
+		local p = t.pad
+		if p and t.level <= 3 and near(p[1], p[2], PAD_R) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Free-placed pads on the Dirt Track's yard keep off its props, junk and pad homes.
 local function inDressing(tier: number, x: number, z: number): boolean
-	if tier ~= 0 then
-		return false
-	end
-	if math.abs(x) < 16 - PAD_R and z < -131 - PAD_R then
-		return false
-	end
-	return math.abs(x) < 100 + PAD_R and z > -160 - PAD_R and z < -50 + PAD_R
+	return tier == 0 and Land.nearDirtProp(x, z, PAD_R)
 end
 
 export type LayoutInput = {
@@ -595,25 +673,26 @@ function Land.padLayout(input: LayoutInput): Layout
 			local p = lt.pad :: { number }
 			return { x = p[1], z = p[2], y = 0 }, true
 		end
-		if e.trackTier or TRACK_UP_LEAD[tier] == it.id then
-			return fixed.trackUp or fixed.apron1, true
+		local dirt = if tier == 0 then DIRT_HOMES[it.id] else nil
+		if dirt and not SPOT_OF[it.id] then
+			return { x = dirt[1], z = dirt[2], y = 0 }, true
+		end
+		if fixed.trackUp and (e.trackTier or TRACK_UP_LEAD[tier] == it.id) then
+			return fixed.trackUp, true
 		end
 		local th = TIER_HOMES[it.id]
 		local tp = th and th[tier]
 		if tp then
 			return { x = tp[1], z = tp[2], y = 0 }, true
 		end
-		if tier == 0 and (it.id == "t_junk" or it.id == "t_startline") then
-			return fixed.apron1, true
-		end
-		if tier == 0 and (it.id == "t_cones" or it.id == "t_hay") then
-			return fixed.apron2, true
-		end
 		local spotKey = SPOT_OF[it.id]
 		if spotKey then
 			local s = input.spots[spotKey]
 			if s then
 				return { x = s.x, z = s.z, y = 0 }, true
+			end
+			if dirt then
+				return { x = dirt[1], z = dirt[2], y = 0 }, true
 			end
 		end
 		local role = ROLE[it.id] or (if e.vehicle then "vehicle" else it.id)

@@ -23,7 +23,7 @@ local DOOR_W = World.DOOR_WIDTH
 local FENCE_H = 7
 
 local YARD = Color3.fromRGB(128, 104, 76) -- packed dirt under the camp
-local SCRUB = Color3.fromRGB(104, 128, 64) -- unmowed lawn round the Dirt Loop
+local SCRUB = Color3.fromRGB(104, 128, 64) -- unmowed lawn round the Dirt Track
 local SCRUB_DARK = Color3.fromRGB(96, 120, 60)
 local WASTE = Color3.fromRGB(140, 128, 82) -- dead grass on the land for sale
 local WASTE_DIRT = Color3.fromRGB(128, 110, 76)
@@ -59,7 +59,7 @@ local function ground(ctx: Builder.Ctx, m: Model)
 	slab(ctx, m, own.x0, own.x1, -HALF_Z, pz, if stage == 0
 		then { Color = YARD, Material = Enum.Material.Ground, Name = "Yard" }
 		else { Color = Palette.Concrete, Material = Enum.Material.Concrete, Name = "Paddock" })
-	-- lawn: rough and unmowed round the Dirt Loop, mowing stripes once there is a real circuit
+	-- lawn: rough and unmowed round the Dirt Track, mowing stripes once there is a real circuit
 	local depth = own.z1 - pz
 	local stripes = math.max(1, math.floor(depth / 20 + 0.5))
 	local sd = depth / stripes

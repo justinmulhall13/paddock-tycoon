@@ -56,7 +56,7 @@ end
 check(P.available({}, 0, "l_back") == true, "Back Field must be buyable from the start")
 
 -- 2. every track tier requires the land that holds it (with Land.MARGIN of run-off)
-check(Land.trackLevel(0) == 0, "the Dirt Loop must fit the Starter Yard")
+check(Land.trackLevel(0) == 0, "the Dirt Track must fit the Starter Yard")
 for _, it in Catalog.Items do
 	local tier = it.effects.trackTier
 	if tier then

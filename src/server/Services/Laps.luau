@@ -2,7 +2,8 @@
 -- Lap timing for owners on their own track, on foot or in a vehicle (Mode "Plot" only; GP circuit
 -- laps are timed by RaceService). Progress is tracked as
 -- in-order advancement along the track spline (10 Hz), so cutting the infield voids the lap.
--- Also owns character setup: run speed from shoes/passes and the "Character" collision group.
+-- Also owns character setup: run speed from shoes/passes and the "Character" collision group, and
+-- on the Dirt Track the cornering cap on foot (Track/FootPace).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -12,6 +13,7 @@ local LapTimes = require(Shared.Config.LapTimes)
 local Progress = require(Shared.Config.Progress)
 local Vehicles = require(Shared.Config.Vehicles)
 local TrackPath = require(Shared.Track.TrackPath)
+local FootPace = require(Shared.Track.FootPace)
 local Net = require(Shared.Net.Net)
 local PlayerData = require(script.Parent.PlayerData)
 local Plots = require(script.Parent.Plots)
@@ -24,7 +26,17 @@ local TICK = 0.1
 local WRAP_WINDOW = 18 -- frames either side of the line that count as "at the line"
 local MIN_PROGRESS = 0.9 -- fraction of the lap that must be covered in order
 local CLEAN_MARGIN = 3 -- studs past the track edge before a lap stops being clean
+-- On foot round the Dirt Track, FootPace's limits replace CLEAN_MARGIN. They start once the
+-- runner has been on the dirt since the line (the spawn and the pads sit off it, so crossing the
+-- line from the spawn or walking past it is not a lap off the track). A runner who never gets on
+-- the dirt before the first bend has left the track all the same.
 local LOST_MARGIN = 2.5 -- times the track width before tracking pauses
+-- FootPace's cornering cap: a runner going this much faster than the server walk speed of the
+-- last few ticks is sprinting; under PACE_MIN_SPEED (studs/s), or moving across the track rather
+-- than along it (under PACE_ALONG of the speed), the runner is left alone.
+local SPRINT_SEEN = 1.15
+local PACE_MIN_SPEED = 4
+local PACE_ALONG = 0.6
 local LAP_FLOOR = 0.75 -- fastest countable lap, as a fraction of the ideal (skill 1) lap
 
 type State = {
@@ -36,9 +48,13 @@ type State = {
 	progress: number,
 	valid: boolean,
 	clean: boolean,
+	onDirt: boolean, -- on foot round the Dirt Track: been on the dirt since the line
 	streak: number,
 	splits: { number },
 	sectorBest: { [string]: { number } },
+	pace: number?, -- the cornering cap's run speed while it holds a runner back, else nil
+	walkSeen: { number }, -- the server walk speed over the last three ticks
+	sprinting: boolean,
 }
 
 local states: { [Player]: State } = {}
@@ -53,15 +69,20 @@ local function newState(): State
 		progress = 0,
 		valid = true,
 		clean = true,
+		onDirt = false,
 		streak = 0,
 		splits = {},
 		sectorBest = {},
+		pace = nil,
+		walkSeen = {},
+		sprinting = false,
 	}
 end
 
 -- The thing being timed: the player's own vehicle if seated in it, else the character root.
 -- On foot the top speed is the sprint speed once it is unlocked: the client sets the sprinting
 -- WalkSpeed locally (it never replicates), so sprinted laps must not read as cuts or exploits.
+-- It comes from the shoes, not the walk speed the cornering cap may have lowered for a bend.
 local function subject(player: Player, derived: Progress.Derived): (BasePart?, string, number)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -88,7 +109,7 @@ local function subject(player: Player, derived: Progress.Derived): (BasePart?, s
 		end
 		return nil, "Foot", 0
 	end
-	return root, "Foot", Progress.runSpeed(hum.WalkSpeed, derived.canSprint, true)
+	return root, "Foot", Progress.runSpeed(math.max(hum.WalkSpeed, Laps.walkSpeed(player)), derived.canSprint, true)
 end
 
 function Laps.walkSpeed(player: Player): number
@@ -112,7 +133,79 @@ local function resetLap(st: State)
 	st.progress = 0
 	st.valid = true
 	st.clean = true
+	st.onDirt = false
 	st.splits = {}
+end
+
+-- Frame index of the first bend after the start line (FootPace.BEND), per path.
+local firstBends: { [TrackPath.Path]: number } = setmetatable({}, { __mode = "k" }) :: any
+local function firstBend(path: TrackPath.Path): number
+	local hit = firstBends[path]
+	if hit then
+		return hit
+	end
+	local at = #path.frames
+	for i, f in path.frames do
+		if math.abs(f.curvature) > FootPace.BEND then
+			at = i
+			break
+		end
+	end
+	firstBends[path] = at
+	return at
+end
+
+-- Gives a runner held back by the cornering cap the full walk speed again.
+local function releasePace(player: Player, st: State)
+	if st.pace then
+		st.pace = nil
+		applyWalkSpeed(player)
+	end
+	table.clear(st.walkSeen)
+	st.sprinting = false
+end
+
+-- The cornering cap on foot round the Dirt Track (Track/FootPace), applied by lowering the server
+-- walk speed: the client's sprint goes on top of whatever walk speed the server sets
+-- (Controllers/Sprint), so a sprinting runner gets the walk speed times SPRINT_MULT. Only while
+-- on the dirt or just off it and running along the track. The cap can drop at once (it already
+-- brakes ahead of each bend) but rises again at FootPace.ACCEL.
+local function footPace(player: Player, st: State, hum: Humanoid, root: BasePart, path: TrackPath.Path, idx: number, lat: number, over: number, canSprint: boolean)
+	local walk = Laps.walkSpeed(player)
+	local top = Progress.runSpeed(walk, canSprint, true)
+	local v = root.AssemblyLinearVelocity
+	local flat = Vector3.new(v.X, 0, v.Z)
+	local speed = flat.Magnitude
+	-- sprinting: faster than any walk speed the server set over the last three ticks allows (the
+	-- client is still running on one of those), with some slack
+	local seen = st.walkSeen
+	table.insert(seen, hum.WalkSpeed)
+	if #seen > 3 then
+		table.remove(seen, 1)
+	end
+	local ref = 0
+	for _, w in seen do
+		ref = math.max(ref, w)
+	end
+	if speed > PACE_MIN_SPEED then
+		st.sprinting = canSprint and speed > ref * SPRINT_SEEN
+	end
+	local f = path.frames[idx]
+	local along = flat:Dot(f.forward)
+	local limit = math.huge
+	if over <= FootPace.VOID and speed > PACE_MIN_SPEED and math.abs(along) >= PACE_ALONG * speed then
+		limit = FootPace.ahead(path.frames, idx, if along >= 0 then 1 else -1, lat, speed, path.spacing)
+	end
+	local pace = math.min(top, limit, (st.pace or top) + FootPace.ACCEL * TICK)
+	if pace >= top - 0.05 then
+		releasePace(player, st)
+		return
+	end
+	st.pace = pace
+	local want = math.min(walk, if st.sprinting then pace / Progress.SPRINT_MULT else pace)
+	if math.abs(hum.WalkSpeed - want) > 0.05 then
+		hum.WalkSpeed = want
+	end
 end
 
 local function trackKey(path: TrackPath.Path, mode: string): string
@@ -185,12 +278,14 @@ local function step(player: Player, st: State, now: number)
 	end
 	local part, mode, vmax = subject(player, s.derived)
 	if not part then
+		releasePace(player, st)
 		st.idx = nil
 		resetLap(st)
 		return
 	end
 	local pos = part.Position
 	if not Plots.contains(plot, pos) then
+		releasePace(player, st)
 		st.idx = nil
 		resetLap(st)
 		return
@@ -205,14 +300,44 @@ local function step(player: Player, st: State, now: number)
 	local n = #path.frames
 	local idx, dist = TrackPath.nearest(path, pos, st.idx)
 	local width = path.track.width
+	local footDirt = mode == "Foot" and path.tier == 0
 	if dist > width * LOST_MARGIN then
 		-- wandered off into the infield or paddock: the lap in progress is void
+		releasePace(player, st)
 		st.idx = nil
 		st.valid = false
 		return
 	end
-	if dist > width / 2 + CLEAN_MARGIN then
+	if not footDirt and dist > width / 2 + CLEAN_MARGIN then
 		st.clean = false
+	end
+	local footOver: number? = nil
+	if footDirt then
+		local f = path.frames[idx]
+		local lat = (pos - f.position):Dot(f.right)
+		local over = math.abs(lat) - width / 2
+		footOver = over
+		local hum = part.Parent and part.Parent:FindFirstChildOfClass("Humanoid")
+		if hum then
+			footPace(player, st, hum, part, path, idx, lat, over, s.derived.canSprint)
+		end
+		-- +curvature turns right, towards +right: the inside of the bend
+		local inside = math.abs(f.curvature) > FootPace.BEND and lat * f.curvature > 0
+		if over <= FootPace.CLEAN then
+			st.onDirt = true
+		end
+		if st.onDirt and over > FootPace.CLEAN then
+			st.clean = false
+		end
+		-- void: cut the inside of a bend, left the dirt, or never got on it after the line
+		local cut = inside and over > FootPace.INSIDE
+		local left = st.onDirt and over > FootPace.VOID
+		local never = not st.onDirt and st.timing and st.progress > firstBend(path)
+		if cut or left or never then
+			st.valid = false
+		end
+	else
+		releasePace(player, st)
 	end
 	local last = st.idx
 	st.idx = idx
@@ -239,7 +364,8 @@ local function step(player: Player, st: State, now: number)
 	if crossed then
 		if st.timing and st.valid and st.progress >= n * MIN_PROGRESS then
 			completeLap(player, st, path, now, vmax)
-		elseif st.timing and not st.valid then
+		elseif st.timing and not st.valid and st.progress >= n * MIN_PROGRESS then
+			-- only a lap that really went round; walking back and forth over the line is not one
 			Net.event("Notify"):FireClient(player, "Lap not counted: stay on the track!", "Bad")
 			st.streak = 0
 		end
@@ -248,6 +374,7 @@ local function step(player: Player, st: State, now: number)
 		st.progress = idx - 1
 		st.valid = true
 		st.clean = true
+		st.onDirt = footOver ~= nil and footOver <= FootPace.CLEAN
 		st.splits = {}
 		return
 	end
@@ -295,6 +422,10 @@ local function setupCharacter(player: Player, char: Model)
 	end
 	local st = states[player]
 	if st then
+		-- the new humanoid starts at the full walk speed
+		st.pace = nil
+		table.clear(st.walkSeen)
+		st.sprinting = false
 		st.idx = nil
 		resetLap(st)
 	end

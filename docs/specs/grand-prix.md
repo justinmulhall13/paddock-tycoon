@@ -14,6 +14,9 @@ deviate, keep the public names and shapes listed here, and record the deviation 
   race. Grid order is reversed by top speed, so slow cars start at the front. AI rivals fill small
   grids. Prizes are paid by finishing position; race cash replaces drop cash.
 - **The circuit is only driven in races.** There is no practice; the flying car is kept off it.
+- **Tyre traction wears as you race (round 3).** Low traction brings a BOX BOX call; stopping in
+  your team's bay on the pit lane (an arrow points to it) brings out a crew of little mechanics
+  who jack the car up and change the wheels in a 5-second stop, so pitting pays. See §10.
 - **Driving is realistic and physics-based:**
   - raycast/spherecast suspension
   - a tyre slip model (Pacejka-style) with load sensitivity and a friction circle
@@ -186,7 +189,21 @@ Model "Vehicle_<UserId>"   attributes: IsVehicle=true, VehicleId, OwnerUserId, T
   doesn't move the centre of mass.
 - **Spawn order:** build anchored → PivotTo → parent → Sit → unanchor → SetNetworkOwner(driver).
 - `Hold = true` means the physics holds the car (brakes on, drive cut, engine can rev). It is used
-  on the race grid until lights out.
+  on the race grid until lights out and during a pit stop.
+- **Race cars also carry the tyre and pit attributes** (RaceService writes them, `Config/Tyres`
+  documents them): `TyreGrip` (tyre friction multiplier, `Tyres.grip(traction)`), `TyreWear`
+  (100 − traction, %), `PitLimit` (pit-lane limit, studs/s), `PitTeam`, `PitCall` (BOX BOX),
+  `PitState` (nil | "Lane" | "Wait" | "Service" | "Out"), `PitAt` (server time the stop started)
+  and `PitServed` (set before PitState turns "Out": true with new tyres, false when abandoned).
+- **Getting out.** The exit waits up to `EXIT_SEAT_WAIT` (0.5 s) for the seat to clear, then puts
+  the driver upright beside the vehicle (otherwise the driver's own client puts them back inside
+  it). An empty plot car is removed after 0.3 s. A **bike** (any mode) and a race car are parked
+  instead: velocity zeroed and anchored where they stopped, a bike also stood upright on the
+  ground under it (a down raycast up to 14 studs, ground with normal Y above 0.7), and the seat's
+  `ProximityPrompt` "Reenter" is enabled: ActionText "Ride" on a bike ("Get in" on a race car),
+  KeyboardKeyCode E, GamepadKeyCode ButtonY (bikes), HoldDuration 0, MaxActivationDistance 12.
+  The client hides other players' Reenter prompts. A parked plot bike stays until its owner
+  spawns something else or leaves; a race car waits `REENTER_SECONDS`.
 - **The server guard** runs at 4 Hz per car:
   - Mode Plot: inside the own plot (`Plots.contains(plot, pos, -4)`).
   - Mode Race: inside `CircuitPath.contains(pos, 8)`.
@@ -297,6 +314,8 @@ Sim:step(dt: number, input: Input, body: Body, cast: Cast): (Vector3, Vector3)
 	-- clamp dt to 1/20.
 Sim.telemetry: Telemetry
 Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:reset()
+Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales the tyres' peak
+	-- friction and the Full-assist steering and yaw caps; 1 = fresh
 ```
 - **Assists:**
   - Full: TC + ABS + stability (yaw damping) + steering help + auto gearbox forced.
@@ -306,7 +325,16 @@ Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:res
   Reverse engages when the car is stopped and brake is held for 0.3 s; throttle goes back to 1st.
 - **Bikes:** two wheels on the centreline. The roll stabiliser keeps the chassis upright, and
   `telemetry.lean` returns the visual lean (atan of lateral accel / g, clamped). The "engine" is the
-  rider: constant power, cadence 0..130 rpm, `unit = "CADENCE"`.
+  rider: constant power, cadence 0..130 rpm, `unit = "CADENCE"`. The rider keeps the bike on its
+  line at every assist level (Pro included): a steering lock capped at the kinematic angle that
+  uses `BIKE_LOCK_USE_FAST` 0.95 of the grip in fast bends and `BIKE_LOCK_USE_SLOW` 0.7 in slow
+  hairpins (blended from 6 to 14 degrees, plus `BIKE_LOCK_SLIP` 0.1 of the peak slip angle; shared
+  from VehicleSpecs so SpeedProfile uses the same cap), eased when the rear slip passes 0.5 or
+  the front slip 0.8 of the peak; a yaw-rate controller towards the kinematic rate (gain 12, at
+  most 40 rad/s², capped at 1.05·μ·g/v); traction control and ABS always on (combined slip 0.9);
+  and a feed-forward brake cap (each tyre at 0.85 of what its cornering force leaves, the total
+  limited by the braking pitch, `RIDER_BRAKE_PITCH` 0.8) so the rear never locks. Bike cornering
+  tyres use Pacejka B 22 (peak slip about 5 degrees).
 - **Flight (AeroFormula with Flying):** suspension and tyres are off. Thrust along the look vector;
   lift holds altitude; pitch, roll and yaw come from the inputs. Speed is capped by `flight.maxSpeed`
   and altitude by `World.FLIGHT_CEILING` (pass it in opts or use a constant 420).
@@ -319,6 +347,10 @@ Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:res
   - 100–0 braking distance is implausible
   - skidpad lateral g (radius 60 studs) is implausible
   - a 30 fps run diverges (NaN, flip, bounce > 0.5 studs at rest)
+  - a bike skids (skid over 0.4) or spins on dirt: bends at r12-r29, and at Standard, Pro and
+    Full assists full lock at 10-40 studs/s and brake stops from 20, 30 and 38 studs/s
+    (straight, full lean, turn-in)
+  - a 6-DOF tier-0 lap is outside 0.97-1.08 of `Config/LapTimes` (the table is stale)
 
   It also checks that `VehicleSpecs.envelope` agrees with the simulation.
 
@@ -340,19 +372,25 @@ Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:res
   not unseat the driver.
   - Keyboard:
     - W/↑ throttle, S/↓ brake/reverse, A/D/←/→ steer (smoothed, speed-sensitive in Full/Standard)
-    - Space handbrake, E shift up, Q shift down
+    - Space handbrake, E shift up, Q shift down (on a bike: E gets off, Q does nothing)
     - C camera (chase/far/cockpit/bumper), R reset to track (3 s cooldown)
     - T cycle assists (Full → Standard → Pro) and call SetAssists
     - G toggle gearbox (Auto/Manual; Full forces Auto)
     - F flight (Aero-Formula only, fire Flight)
-    - X exit (fire ExitVehicle)
+    - X exit (fire ExitVehicle; on a bike E does the same)
+    - getting back on a parked bike is its "Ride" prompt (E)
   - Gamepad:
     - RT/LT analog throttle/brake, left stick steer
-    - X handbrake, RB/LB shift, Y camera
+    - X handbrake, RB/LB shift, Y camera (on a bike: Y gets off, and the Ride prompt's Y gets
+      back on), right stick click (R3) camera on every vehicle
     - B (hold 0.6 s) exit, D-pad up flight, D-pad down reset
   - Touch: on-screen steer left/right (or tilt toggle), analog throttle/brake pedals,
-    handbrake, shift ± in Manual, exit, camera.
+    handbrake, shift ± in Manual, exit, camera. Bikes: PEDAL / BRAKE only and GET OFF for exit;
+    tap the Ride prompt to get back on.
 - **Hold.** When the model attribute `Hold` is true, pass `hold = true`; the engine can still rev.
+- **Tyres.** Each frame pass the model attribute `TyreGrip` (1 when unset) to `Sim:setGripScale`.
+  Between the PIT LIMIT and END LIMIT lines the limiter holds `PitLimit`. Reset is off on the grid
+  and during a stop (`PitState == "Service"`: "Reset is off during a pit stop").
 - **Camera (`DriveCamera`):** a spring chase cam (TweenService:SmoothDamp or a hand-rolled spring),
   FOV widening with speed, slight look-into-corner, a cockpit cam at the seat, and collision-aware
   pull-in. Restore the default camera on exit.
@@ -364,7 +402,13 @@ Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:res
     freewheel/wind.
   - Tyre squeal by skid, skid marks (Trails at the contact patches), tyre smoke (ParticleEmitter
     `smoke_main.dds`, Emit by slip), sparks on hard landings, and backfire pops on upshifts for GP
-    cars (subtle).
+    cars (subtle). On loose ground a bike's speed-based dust term is capped below the skid-rig
+    threshold, so only a real slide marks the dirt.
+  - The bike rider (`Shared/Vehicle/RiderRig`): every seated rider, local or remote, is posed in
+    PreSimulation after the Animator (Motor6D or AnimationConstraint joints) in the bike body's
+    lean frame, so the rider leans with the bike and pedals with the crank. R15 gets pelvis, torso,
+    head and two-bone leg and arm IK; R6 a simpler pose. Remote riders are estimated from the
+    chassis velocity.
 - **Public API for B2:**
   ```lua
   DriveController.init()
@@ -388,8 +432,10 @@ Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:res
   - Speed in km/h (`kmh`) below, an F1-style 15-LED rev-light strip above (green → red → blue,
     filled by `shiftLight`, flashing at the limiter), and throttle/brake bars.
   - TC/ABS/assist and A/M indicators.
-  - Bikes show CADENCE with a 0..140 scale. Hide it when on foot.
-  - Use `Kit` fonts and colours; scale for phone (UIScale by viewport).
+  - Bikes show CADENCE with a 0..140 scale, plus an "E  GET OFF" key hint (Y after gamepad input,
+    hidden on touch). Hide it when on foot.
+  - Use `Kit` fonts and colours; scale by `Kit.hudScale` (whole numbers: 1, or 2 from 2000 px
+    tall), shrinking only for short windows and phones.
   - Tween in/out; no per-frame allocations.
 - **`RaceHud`:**
   - **Registration banner** when RaceState = "Open": event name, countdown to `RaceAt` and a
@@ -399,10 +445,11 @@ Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:res
   - **Next-race chip** (top-right) when Idle: "Next race 12:31".
   - **Start lights overlay:** 5 big red light pairs at top centre on RaceLights; also light the
     world's `RaceLight` parts (Neon, red) for Index ≤ lit, and turn all off at −1.
-  - **Timing tower** (left) during Racing/Finishing: position, team colour bar, name, and gap
-    (leader shows lap).
-  - **Lap panel** (top centre): LAP x/y, current lap time, last lap delta and best lap, plus a
-    purple flash on a race-fastest lap.
+  - **Timing tower** (top left, level with the lap panel, 246 px wide) during Racing/Finishing:
+    position, team colour bar, name, and gap (leader shows lap).
+  - **Lap panel** (top centre, 360 × 72): LAP x/y, current lap time, last lap delta and best lap,
+    plus a purple flash on a race-fastest lap. Its sector strip is dropped in a race, so PitHud's
+    TRACTION gauge sits right under the timer.
   - **Results card** on RaceResult: position, time/gap, best lap, prize cash (count-up), fastest
     lap and record badges.
   - **Plot laps:** it also shows the plot-lap timing (Lap/Sector events) in the same lap panel
@@ -414,9 +461,18 @@ Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:res
   - Also renders the plot AI drivers (plot attributes AIDrivers/AIVehicle/AILapTime/AIEpoch/AITier)
     as ghost cars on their plot track using `SpeedProfile.build(TrackPath.get(origin, tier), vehicle)`
     scaled so the lap takes AILapTime. Only build these within 900 studs of the camera.
+- **`PitHud`** (in a race, from the car's attributes): a TRACTION gauge under RaceHud's top stack
+  (it measures the visible panels every frame), BOX BOX while `PitCall`, the bay arrow and the
+  YOUR BAY edge pointer near the pit entry on the lap you are called in and on the lane, and
+  PIT LANE / CREW BUSY / PIT STOP (progress) / GO GO GO (only when `PitServed`).
+- **`PitCrew`:** draws and animates every team's six mechanics on every client from
+  `ReplicatedStorage.PitStops` (see §10), and hides the car's own wheels locally while they are
+  off (an AI rival's ghost is found by its `GhostId`). **`GhostCars`** drives AI rivals down the
+  pit lane (`PitLane.pose`) from the standings' `pit` and `v` fields, holds them in their box and
+  lifts them on the jack.
 - **`Main.client.luau`:** requires State, DriveController, DriveHud, RaceHud and GhostCars, calls
   `init()` on each in order, then fires `Ready`. Leave a clear hook for the later UI modules
-  (shop, tablet, notifications).
+  (shop, tablet, notifications; PitCrew and PitHud start last).
 
 ## 9. Leaderboards (D2)
 
@@ -469,7 +525,8 @@ Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:res
   lights out) earns `JUMP_START_PENALTY`.
 - **Tracking:**
   - 10 Hz on `CircuitPath.get()`. In-order progress means a cut invalidates the lap for timing
-    (no fastest lap or record) but does not change position.
+    (no fastest lap or record) but does not change position. The pit lane is part of the lap: a
+    lap driven through it counts, its stop included.
   - Standings sort by distance. The gap is the time behind the leader at the same distance (record
     each car's time at every 50-stud checkpoint).
   - AI distance comes from `SpeedProfile.distanceAt(profile, t)` with a per-AI skill.
@@ -491,10 +548,49 @@ Sim:setAssists(level), Sim:setGearbox(mode), Sim:setFlight(on: boolean), Sim:res
   `data.race.gpBest/gpBestVehicle`.
 - **Disconnects:** an entrant who leaves is removed; their standing shows "DNF" until results.
 
+### Tyres and pit stops (`Config/Tyres`, `Track/PitLane`, `Services/PitService`)
+- **Wear.** Every race car's traction (100 % down to `Tyres.FLOOR` 50) wears at the 10 Hz tick:
+  `Tyres.wear(distance, speed, curvature, bike)` = distance / 1000 × (`BASE_WEAR` 1.4 +
+  `LOAD_WEAR` 10.5 × lateral g, capped at `LOAD_CAP` 5 g), × `BIKE_WEAR` 0.75 on a bike.
+  `Tyres.grip(traction, bike)` is 1 at 100, `GRIP_AT_KNEE` 0.9 at `KNEE` 75 and `GRIP_FLOOR` 0.6
+  at 50 (bikes 0.95 and 0.85). `syncTyres` writes `TyreWear` / `TyreGrip` (to 0.1 %) and
+  `PitCall` = traction under `BOX_CALL` 75, not on the final lap, not in Finishing and not while
+  on the lane. Standings gain `tyre` (traction %), `pits`, `pit` (nil | "Lane" | "Wait" |
+  "Service" | "Out") and `v` (studs/s).
+- **Player stop.** On the lane (`CircuitPath.onPitLane`) PitState goes "Lane" and the team's crew
+  come out (`PitService.ready`). In the box (`PitLane.inBox`, `BOX_SLACK` 2) under `STOP_SPEED`
+  2 studs/s and seated, `PitService.begin` claims the crew ("Wait" if a team-mate holds it), then
+  `Hold = true`, `PitAt`, PitState "Service" and `PitService.jack` (the server owns and anchors
+  the car only while it is lifted, `JACK_LIFT` 0.45 / `BIKE_LIFT` 0.3, then hands it back).
+  `STOP_TIME` 5 s later: traction 100, `PitServed = true`, "Out". Moving `LEAVE_DISTANCE` 3 or
+  getting out: `PitServed = false`, "Out", "Pit stop abandoned: no new tyres". Leaving the lane
+  clears PitState; one stop per visit. The timeline (`JACK_UP` 0.45-0.75, `WHEEL_OFF` 1.35,
+  `WHEEL_ON` 2.55, `JACK_DOWN` 4.15-4.45, `SIGNAL` 4.55) drives the server jack and every
+  client's crew.
+- **AI rivals** (`planStops`): in races of `AI_STOP_LAPS` 3+ laps, every AI car except bikes
+  stops once, at the end of the lap its traction falls under the call or at half distance,
+  whichever is first (`AI_EARLY` 0.3 chance of a lap earlier), never on the last lap, team-mates
+  on different laps. Its pit run brakes at `AI_BRAKE` 0.55 of its limit for the limit line and
+  its box, waits up to 8 s for a busy crew (then leaves without tyres), and rejoins its profile.
+  Its pace is `1 / Tyres.lapFactor(vehicle, grip)` (`Config/TyrePace`, generated by
+  `tools/gen_tyres.luau`). No AI stop starts in Finishing.
+- **PitService** publishes one Configuration per team under `ReplicatedStorage.PitStops`
+  (`Bay`, `State` "Idle" | "Ready" | "Service", `Seq`, `At`, `Time`, `Car`, `Vehicle`, `Owner`,
+  `Ghost`); a bay serves one car at a time. API: `ready`, `unready`, `begin`, `done`, `busy`,
+  `holder`, `jack`, `cancelJack`, `reset` (race end). `PitLane` gives each team's `Bay` (box
+  CFrame, edges, lap distance, garage), the lane `window()` (entry, limit lines, exit), `inBox`,
+  `inLimit` and lane poses by lap distance.
+- **Studio:** `ServerStorage.DevHook:Invoke("race", eventKey, seconds)` brings the next race
+  forward (lights at least `ENTRY_LEAD` + 2 = 62 s out, Idle only); `Invoke("wear", pct)` sets
+  the first player's tyre wear.
+
 ### SpeedProfile (`src/shared/Track/SpeedProfile.luau`)
 ```lua
 SpeedProfile.build(path: TrackPath.Path, vehicleId: string, skill: number?): Profile
-	-- forward/backward pass over curvature using VehicleSpecs.envelope; cached per path+vehicle+skill
+	-- forward/backward pass over curvature using VehicleSpecs.envelope; cached per path+vehicle+skill.
+	-- A bend's speed is the lowest of the tyres' limit, the bike rider's steering-lock reach and the
+	-- speed the drive can hold against the bend's tyre drag (VehicleSpecs.bendDrag); the forward
+	-- pass runs twice round the lap; a dirt (Ground) track adds its rolling drag
 export type Profile = { speeds: { number }, times: { number }, lapTime: number, length: number }
 SpeedProfile.distanceAt(profile: Profile, t: number): number -- studs since the line, wraps laps
 SpeedProfile.speedAt(profile: Profile, distance: number): number

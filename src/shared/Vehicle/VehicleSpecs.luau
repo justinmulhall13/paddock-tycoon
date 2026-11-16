@@ -29,9 +29,8 @@
 -- 5.2 kW (vmax 47, 75 km/h). Only RIDER_DRIVE_PITCH of the drive force's pitch moment reaches
 -- the tyres, so the front still steers while the rider stamps on the pedals.
 --
--- Bike grip is a game value too. A sprinting runner never slows for a bend, and the Dirt Loop's
--- r 29 ends (the most the Starter Yard fits) cap every lap, so the bikes corner far harder than a
--- real bicycle: about 1.74 g lateral on asphalt for RustyBike's fat balloon tyres and 1.69 g for
+-- Bike grip is a game value too. The Dirt Track's tight bends cap every lap (runners are capped
+-- in them too, Track/FootPace), so the bikes corner far harder than a real bicycle: about 1.74 g lateral on asphalt for RustyBike's fat balloon tyres and 1.69 g for
 -- RoadBike's skinny slicks, under the Rental Kart's 1.77 g, so a bike never out-laps the kart.
 -- Only the lateral peak went up: tyre.longGrip keeps the longitudinal peak at the old 1.45 /
 -- 1.52, so braking stays endo-limited and launches wheelie-limited as before, and the 20 fps
@@ -121,13 +120,32 @@ VehicleSpecs.OFFROAD_RESISTANCE = 0.12
 VehicleSpecs.TRACTION_USE = 0.96 -- TC holds the driven tyres just past peak slip
 VehicleSpecs.BRAKE_USE = 0.93 -- ABS cycles around peak slip
 VehicleSpecs.LATERAL_USE = 0.94 -- steady cornering never has both axles exactly at peak
+-- Share of the tyres' slip-angle drag a steady bend costs (VehicleSpecs.bendDrag). A leaned bike
+-- corners partly on camber, so its tyres drag less for the same cornering force; both shares
+-- were measured against the vehicle physics on a circle (full throttle at a held radius).
+VehicleSpecs.BEND_DRAG = 1.0
+VehicleSpecs.BEND_DRAG_BIKE = 0.6
 -- Bikes: the rider holds the drive acceleration under this share of the wheelie limit g·b/h
 -- (b = CoM to rear axle, h = CoM height), in the simulation and the envelope alike.
 VehicleSpecs.WHEELIE_USE = 0.8
 -- Bikes: under drive the rider shifts forward over the bars, so only this share of the drive
 -- force's pitch moment (rear load transfer) reaches the tyres. Keeps the front tyre loaded
--- enough to steer while pedalling hard through a corner. Braking pitch is unaffected.
+-- enough to steer while pedalling hard through a corner. The same share applies while coasting
+-- and to a steered front tyre's drag, so a full-lock turn never unloads the rear.
 VehicleSpecs.RIDER_DRIVE_PITCH = 0.35
+-- Bikes: while braking the rider braces back, so this share of the braking force's pitch moment
+-- reaches the tyres (keeps the rear loaded, and planted, under hard braking in a bend).
+VehicleSpecs.RIDER_BRAKE_PITCH = 0.8
+-- Bikes: the rider's grip-limited steering lock (VehiclePhysics), at every assist level. The lock
+-- lets the bike corner on BIKE_LOCK_USE_FAST of the tyre friction (kinematically) where that needs
+-- only a small angle (fast bends) and BIKE_LOCK_USE_SLOW where it needs a large one (slow hairpins,
+-- where the steered front tyre also drags the bike back), blended between the two angles, plus
+-- BIKE_LOCK_SLIP of the peak slip angle. The envelope's bends (VehicleSpecs.bend) use the same lock.
+VehicleSpecs.BIKE_LOCK_USE_FAST = 0.95
+VehicleSpecs.BIKE_LOCK_USE_SLOW = 0.7
+VehicleSpecs.BIKE_LOCK_BLEND_FROM = math.rad(6)
+VehicleSpecs.BIKE_LOCK_BLEND_TO = math.rad(14)
+VehicleSpecs.BIKE_LOCK_SLIP = 0.1
 
 local S = VehicleSpecs.METERS_PER_STUD
 local G = VehicleSpecs.G
@@ -490,7 +508,9 @@ local SLICK_LAT: Pacejka = { B = 11, C = 1.45, E = 0.2 }
 local SLICK_LONG: Pacejka = { B = 14, C = 1.6, E = 0.3 }
 local KART_LAT: Pacejka = { B = 11, C = 1.4, E = 0.1 }
 local KART_LONG: Pacejka = { B = 14, C = 1.6, E = 0.2 }
-local BIKE_LAT: Pacejka = { B = 8, C = 1.3, E = 0 }
+-- stiff in cornering (peak at about 5 degrees of slip): a planted bike corners on small slip
+-- angles, so a bend costs the rider little power in tyre drag and the tyres never look loose
+local BIKE_LAT: Pacejka = { B = 22, C = 1.3, E = 0 }
 local BIKE_LONG: Pacejka = { B = 12, C = 1.6, E = 0 }
 local CROSSPLY_LAT: Pacejka = { B = 9, C = 1.4, E = 0 }
 local CROSSPLY_LONG: Pacejka = { B = 12, C = 1.6, E = 0.1 }
@@ -1034,14 +1054,15 @@ local function engineForce(e: Env, vms: number, slip: number): (number, number, 
 	return VehicleSpecs.torqueAt(spec, rpm) * g * e.eff / r, engineMass, gear
 end
 
-local function accelMs(e: Env, vms: number): number
+-- `rc` is the rolling coefficient of the surface (VehicleSpecs.rollingCoefficient; asphalt if nil).
+local function accelMs(e: Env, vms: number, rc: number?): number
 	local spec = e.spec
 	local m = e.m
 	local q = 0.5 * RHO * vms * vms
 	local drag = q * spec.aero.cdA
 	local df = q * spec.aero.clA
 	local bal = spec.aero.balance
-	local roll = spec.tyre.rolling * (m * G + df)
+	local roll = (rc or spec.tyre.rolling) * (m * G + df)
 	-- rotating inertia: every wheel, plus the engine through the gearbox when it drives
 	local nWheels = e.nF + e.nR
 	local wheelMass = spec.wheelInertia / (e.rR * e.rR)
@@ -1092,14 +1113,14 @@ local function accelMs(e: Env, vms: number): number
 	return a
 end
 
-local function decelMs(e: Env, vms: number): number
+local function decelMs(e: Env, vms: number, rc: number?): number
 	local spec = e.spec
 	local m = e.m
 	local q = 0.5 * RHO * vms * vms
 	local drag = q * spec.aero.cdA
 	local df = q * spec.aero.clA
 	local bal = spec.aero.balance
-	local roll = spec.tyre.rolling * (m * G + df)
+	local roll = (rc or spec.tyre.rolling) * (m * G + df)
 	local tb = spec.brakes.torque
 	local capF = tb * spec.brakes.bias / e.rF
 	local capR = tb * (1 - spec.brakes.bias) / e.rR
@@ -1154,11 +1175,88 @@ end
 
 -- (accel, decel, lateral) in studs/s² at `speed` studs/s on flat dry asphalt, Standard assists.
 -- accel is full-throttle acceleration (negative above top speed), decel the maximum braking
--- deceleration (positive), lateral the steady-state cornering limit.
-function VehicleSpecs.envelope(id: string, speed: number): (number, number, number)
+-- deceleration (positive), lateral the steady-state cornering limit. `drag` is the surface's
+-- rolling drag multiplier (VehicleSpecs.SURFACE_DRAG; 1 = asphalt): loose ground adds rolling
+-- resistance, which costs acceleration and adds a little braking.
+function VehicleSpecs.envelope(id: string, speed: number, drag: number?): (number, number, number)
 	local e = env(id)
 	local vms = math.max(0, speed) * S
-	return accelMs(e, vms) / S, decelMs(e, vms) / S, lateralMs(e, vms) / S
+	local rc = if drag and drag ~= 1 then VehicleSpecs.rollingCoefficient(e.spec, drag) else nil
+	return accelMs(e, vms, rc) / S, decelMs(e, vms, rc) / S, lateralMs(e, vms) / S
+end
+
+-- Steady bends. A bend of curvature k (1/studs) held at a speed costs more than the friction
+-- circle: the tyres run at a slip angle, so the cornering force drags the vehicle back
+-- (aLat × tan(slip angle) for a small angle), and a few vehicles meet a limit before the tyres do.
+-- `bend` gathers what VehicleSpecs.bendReach and VehicleSpecs.bendDrag need per vehicle.
+export type Bend = {
+	id: string,
+	bike: boolean,
+	wheelbase: number, -- studs
+	muG: number, -- studs/s², tyre mu × g: the bike lock's grip reference
+	lockSlip: number, -- rad: the bike lock's margin past the kinematic angle
+	lat: Pacejka, -- cornering curve
+	latPeak: number, -- rad
+}
+
+local bendCache: { [string]: Bend } = {}
+
+function VehicleSpecs.bend(id: string): Bend
+	local hit = bendCache[id]
+	if hit then
+		return hit
+	end
+	local spec = VehicleSpecs.get(id)
+	local ap = VehicleSpecs.peakSlip(spec.tyre.lat)
+	local b: Bend = {
+		id = id,
+		bike = spec.kind == "Bike",
+		wheelbase = spec.wheelbase / S,
+		muG = spec.tyre.mu * G / S,
+		lockSlip = VehicleSpecs.BIKE_LOCK_SLIP * ap,
+		lat = spec.tyre.lat,
+		latPeak = ap,
+	}
+	bendCache[id] = b
+	return b
+end
+
+-- Whether a bike's rider lock (VehiclePhysics: the grip-limited lock every assist level keeps)
+-- reaches a bend of curvature k (1/studs) at `speed` studs/s: the bend's kinematic angle
+-- atan(wheelbase × k) against the lock at that speed. Always true for cars and karts, whose
+-- tyres can turn them tighter than the kinematic angle.
+function VehicleSpecs.bendReach(b: Bend, speed: number, k: number): boolean
+	if not b.bike or speed <= 1 then
+		return true
+	end
+	local base = b.wheelbase * b.muG / (speed * speed)
+	local capFast = math.atan(base * VehicleSpecs.BIKE_LOCK_USE_FAST)
+	local capSlow = math.atan(base * VehicleSpecs.BIKE_LOCK_USE_SLOW)
+	local from, to = VehicleSpecs.BIKE_LOCK_BLEND_FROM, VehicleSpecs.BIKE_LOCK_BLEND_TO
+	local wSlow = math.clamp((capFast - from) / (to - from), 0, 1)
+	return math.atan(b.wheelbase * k) <= capFast + (capSlow - capFast) * wSlow + b.lockSlip
+end
+
+-- Tyre drag (studs/s²) of holding `aLat` studs/s² of cornering when the tyres' steady limit is
+-- `limit` studs/s² (the envelope lateral): each tyre runs at the slip angle where its normalised
+-- cornering force equals aLat / limit, scaled to the tyres' peak by LATERAL_USE (bikes take
+-- BEND_DRAG_BIKE of that drag, everything else BEND_DRAG).
+function VehicleSpecs.bendDrag(b: Bend, aLat: number, limit: number): number
+	if aLat <= 0 or limit <= 0 then
+		return 0
+	end
+	local u = math.min(1, aLat / limit * VehicleSpecs.LATERAL_USE)
+	-- the magic formula rises monotonically to its peak: bisect for the slip angle
+	local lo, hi = 0, b.latPeak
+	for _ = 1, 18 do
+		local mid = (lo + hi) * 0.5
+		if VehicleSpecs.magic(b.lat, mid) < u then
+			lo = mid
+		else
+			hi = mid
+		end
+	end
+	return aLat * math.tan((lo + hi) * 0.5) * (if b.bike then VehicleSpecs.BEND_DRAG_BIKE else VehicleSpecs.BEND_DRAG)
 end
 
 -- Flat-ground top speed (studs/s) from the power, drag and gearing model.

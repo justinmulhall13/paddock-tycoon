@@ -1,5 +1,7 @@
 --!strict
--- Cash purchases from the HQ tablet and the New Season (rebirth) flow.
+-- Cash purchases from the walk-over pads (BuyPads) and the New Season (rebirth) flow, started at
+-- the Team Office in the HQ. Upgrades are only bought by walking onto their pad: the client's
+-- "Buy" remote is refused, so no client can buy from wherever it stands.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -55,11 +57,11 @@ local function buy(player: Player, itemId: any): (boolean, string?)
 	task.spawn(PlotBuild.rebuild, plot, true)
 	RewardService.check(player)
 	if Progress.isComplete(s.data.owned, s.data.rebirths) then
-		Net.event("Notify"):FireClient(player, "Plot complete! A New Season is ready at the HQ tablet.", "Gold")
+		Net.event("Notify"):FireClient(player, "Plot complete! Start the New Season at the Team Office in your HQ.", "Gold")
 	end
 	return true, nil
 end
-Purchases.buy = buy -- the walk-over pads (BuyPads) buy through the same checks as the tablet
+Purchases.buy = buy -- the walk-over pads (BuyPads) buy through these checks
 
 -- New Season: needs a complete plot plus the season fee (or a prepaid fee).
 function Purchases.newSeason(player: Player, prepaid: boolean?): (boolean, string?)
@@ -106,7 +108,7 @@ end
 
 -- Saves from before land existed own track tiers and annexes without the land under them
 -- (Progress already counts that land as owned): write the implied Land items into the save once,
--- so the tablet and the pads agree.
+-- so the Team Office and the pads agree.
 local function grantImpliedLand(player: Player, s: PlayerData.Session)
 	local owned = s.data.owned
 	local level = Land.level(owned)
@@ -126,7 +128,11 @@ end
 
 function Purchases.init()
 	PlayerData.Loaded:Connect(grantImpliedLand)
-	Net.func("Buy").OnServerInvoke = buy
+	-- nothing in the client buys through this any more (the HQ tablet's Upgrades page is gone):
+	-- refuse it, so upgrades are only bought on their pads
+	Net.func("Buy").OnServerInvoke = function(): (boolean, string?)
+		return false, "Walk onto its pad in your paddock to buy it"
+	end
 	Net.func("NewSeason").OnServerInvoke = function(player: Player)
 		return Purchases.newSeason(player, false)
 	end

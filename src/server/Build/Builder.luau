@@ -63,8 +63,42 @@ local spotCache: { [string]: { [string]: Placement.Spot } } = {}
 
 Builder.PADDOCK_Z = -162 -- plot-local: everything below this Z is HQ/yard/pit, not trackside
 
+-- Dirt Track (tier 0) bend bands: every frame within a few frames of a bend, with the distance
+-- from the centreline that its dressing can reach there (Build/TrackLayers: hay bales out to
+-- hw + 5 + 7 * weight plus a bale, berms on the outside, tyres on the inside), plus 2.5 studs.
+-- Weights use TrackLayers' corner analysis (5-frame smoothed curvature over 1/95, faded over
+-- 6 frames either side).
+type Band = { p: Vector3, reach: number }
+local function bendBands(path: TrackPath.Path): { Band }
+	local frames = path.frames
+	local n = #frames
+	local hw = path.track.width / 2
+	local raw = table.create(n, false)
+	for i = 1, n do
+		local s = 0
+		for o = -2, 2 do
+			s += frames[((i - 1 + o) % n) + 1].curvature
+		end
+		raw[i] = math.abs(s / 5) > 1 / 95
+	end
+	local out: { Band } = {}
+	for i = 1, n do
+		local w = 0
+		for o = -6, 6 do
+			if raw[((i - 1 + o) % n) + 1] then
+				w = math.max(w, 1 - math.abs(o) / 7)
+			end
+		end
+		if w > 0.3 then
+			table.insert(out, { p = frames[i].position, reach = hw + 5 + 7 * w + 1.1 + 2.5 })
+		end
+	end
+	return out
+end
+
 -- Spots stay inside the land this tier's track needs (Config/Land; it is always owned by then),
--- out of the paddock and off the spawn apron by the start line.
+-- out of the paddock and off the spawn apron by the start line. On the Dirt Track they also keep
+-- off the bend bands and the yard's props and pads (Land.nearDirtProp).
 local function spotsFor(plotIndex: number, origin: CFrame, path: TrackPath.Path): { [string]: Placement.Spot }
 	local k = plotIndex .. ":" .. path.tier
 	local hit = spotCache[k]
@@ -73,14 +107,36 @@ local function spotsFor(plotIndex: number, origin: CFrame, path: TrackPath.Path)
 	end
 	local land = Land.forTrack(path.tier)
 	local plaza = Land.plaza(path.tier)
+	local bands = if path.tier == 0 then bendBands(path) else {}
 	local function isFree(p: Vector3): boolean
 		local l = origin:PointToObjectSpace(p)
 		if Land.inside(plaza, l.X, l.Z, -2) then
 			return false
 		end
+		if path.tier == 0 then
+			for _, b in bands do
+				local dx, dz = b.p.X - p.X, b.p.Z - p.Z
+				if dx * dx + dz * dz < b.reach * b.reach then
+					return false
+				end
+			end
+			if Land.nearDirtProp(l.X, l.Z, 2, true) then
+				return false
+			end
+		end
 		return Land.inside(land, l.X, l.Z, 10) and l.Z > Builder.PADDOCK_Z + 4
 	end
-	local spots = Placement.allocate(path.frames, path.track.width, Builder.SpotRequests, isFree)
+	-- the Dirt Track only ever has the Folding Chairs and the sponsor sign: the other structures
+	-- come with later tracks, so they don't take its room
+	local requests = table.clone(Builder.SpotRequests)
+	if path.tier == 0 then
+		for k = #requests, 1, -1 do
+			if requests[k].key ~= "chairs" and requests[k].key ~= "sign1" then
+				table.remove(requests, k)
+			end
+		end
+	end
+	local spots = Placement.allocate(path.frames, path.track.width, requests, isFree)
 	spotCache[k] = spots
 	return spots
 end

@@ -24,12 +24,13 @@ export type Derived = {
 }
 
 Progress.BASE_WALK = 16
--- Sprinting multiplies the walk speed once Running Shoes are owned. 1.35 keeps the bikes worth
--- buying: on the 398-stud Dirt Loop even a Carbon Spikes sprint (33.8 studs/s, a 12.2 s lap at
--- FOOT_CORNER_FACTOR, 11.8 s with no slowdown at all) loses to the Rusty Roadster's 11.3 s ideal
--- lap and earns ~15 % less per second (x1.1 laps); a Trail Runners sprint (29.7) laps in 13.8 s
--- and earns ~25 % less. Every sprint stays well under the bikes' top speeds (41 / 47). It still
--- feels big: a Running Shoes sprint (25.7) beats walking in Carbon Spikes (25).
+-- Sprinting multiplies the walk speed once Running Shoes are owned. Round the Dirt Track's bends
+-- the server caps a runner's speed (Track/FootPace), so even a Carbon Spikes sprint (33.8 studs/s)
+-- laps in about 25 s on the centreline and 22.2 s on the quickest clean line, against the Rusty
+-- Roadster's 21.2 s ideal lap; with its x1.25 laps the bike earns ~30 % more per second than that
+-- best sprint (tools/check_tracks.luau checks the pace). Every sprint stays well under the bikes'
+-- top speeds (41 / 47). It still feels big: a Running Shoes sprint (25.7) beats walking in
+-- Carbon Spikes (25).
 Progress.SPRINT_MULT = 1.35
 Progress.SPRINT_UNLOCK = "shoes1" -- Running Shoes
 
@@ -173,13 +174,33 @@ function Progress.lapTime(vehicleId: string, tier: number): number
 	return Economy.lapTime(Tracks.byTier(tier).approxLength, v.vmax, v.cornerFactor)
 end
 
+-- Clean lap time on foot at run speed `speed` (studs/s) on the plot track at `tier`: the generated
+-- centreline lap where the server caps runners in the bends (Config/LapTimes.Foot, the Dirt
+-- Track), else the length at FOOT_CORNER_FACTOR of the speed.
+function Progress.footLapTime(speed: number, tier: number): number
+	local rows = LapTimes.Foot[tier]
+	if rows and #rows > 0 then
+		if speed <= rows[1][1] then
+			return rows[1][2] * rows[1][1] / math.max(1, speed)
+		end
+		for i = 2, #rows do
+			local b = rows[i]
+			if speed <= b[1] then
+				local a = rows[i - 1]
+				return a[2] + (b[2] - a[2]) * (speed - a[1]) / (b[1] - a[1])
+			end
+		end
+		return rows[#rows][2]
+	end
+	return Economy.lapTime(Tracks.byTier(tier).approxLength, speed, Vehicles.FOOT_CORNER_FACTOR)
+end
+
 -- Estimated income per second for race prize / product scaling: best of foot and best vehicle, plus AI.
 -- Foot laps assume sprinting once it is unlocked (holding a key costs nothing, so players do).
 function Progress.incomeRate(derived: Derived, globalMult: number): number
 	local track = Tracks.byTier(derived.trackTier)
-	local length = track.approxLength
 	local footSpeed = Progress.runSpeed(derived.walkSpeed, derived.canSprint, true)
-	local footT = Economy.lapTime(length, footSpeed, Vehicles.FOOT_CORNER_FACTOR)
+	local footT = Progress.footLapTime(footSpeed, derived.trackTier)
 	local best = Economy.lapCash(track.lapBase, 1, derived.bonusPct, globalMult, 1) / footT
 	local lapT = footT
 	local mult = 1

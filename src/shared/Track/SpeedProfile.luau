@@ -4,9 +4,12 @@
 -- can accelerate out of corners and how late it can brake into them. Used by the server for AI
 -- rival lap times and race positions, and by clients to animate ghost cars between updates.
 --
--- Method: corner speeds from frame curvature, then a forward pass (acceleration, friction circle)
--- and a backward pass (braking), both started at the slowest corner so the closed loop is
--- consistent, then integrate time. All numbers in studs and seconds. Pure Luau (Vector3 only).
+-- Method: corner speeds from frame curvature (the tyres' limit, the steering's reach and the
+-- speed the vehicle can hold against the bend's tyre drag), then a forward pass (acceleration,
+-- friction circle, tyre drag in bends) twice round from the slowest corner and a backward pass
+-- (braking), so the closed loop is consistent, then integrate time. The track's surface counts:
+-- a dirt track (Ground) adds rolling resistance, as the vehicle physics does. All numbers in studs
+-- and seconds. Pure Luau (Vector3 only).
 local VehicleSpecs = require("../Vehicle/VehicleSpecs")
 local Vehicles = require("../Config/Vehicles")
 local TrackPath = require("./TrackPath")
@@ -33,6 +36,13 @@ type Envelope = {
 	accel: { number },
 	decel: { number },
 	lateral: { number },
+	bend: VehicleSpecs.Bend,
+}
+
+-- rolling drag multiplier of each track surface (TrackLayers builds dirt from Ground with a Grip
+-- attribute of 1.0, so only the drag differs from asphalt)
+local SURFACE_DRAG: { [string]: number } = {
+	Dirt = VehicleSpecs.SURFACE_DRAG.Ground,
 }
 
 local envelopes: { [string]: Envelope } = {}
@@ -47,9 +57,10 @@ local function topSpeed(vehicleId: string): number
 	return top
 end
 
--- Envelope sampled once per vehicle so a profile build only does table lookups.
-local function envelopeFor(vehicleId: string): Envelope
-	local hit = envelopes[vehicleId]
+-- Envelope sampled once per vehicle and surface drag so a profile build only does table lookups.
+local function envelopeFor(vehicleId: string, drag: number): Envelope
+	local key = string.format("%s|%.3f", vehicleId, drag)
+	local hit = envelopes[key]
 	if hit then
 		return hit
 	end
@@ -59,13 +70,13 @@ local function envelopeFor(vehicleId: string): Envelope
 	local decel: { number } = table.create(count, 0)
 	local lateral: { number } = table.create(count, 0)
 	for k = 1, count do
-		local a, d, l = VehicleSpecs.envelope(vehicleId, (k - 1) * ENVELOPE_STEP)
-		accel[k] = math.max(0, a)
+		local a, d, l = VehicleSpecs.envelope(vehicleId, (k - 1) * ENVELOPE_STEP, drag)
+		accel[k] = a
 		decel[k] = math.max(1, d)
 		lateral[k] = math.max(1, l)
 	end
-	local env: Envelope = { top = top, accel = accel, decel = decel, lateral = lateral }
-	envelopes[vehicleId] = env
+	local env: Envelope = { top = top, accel = accel, decel = decel, lateral = lateral, bend = VehicleSpecs.bend(vehicleId) }
+	envelopes[key] = env
 	return env
 end
 
@@ -115,6 +126,20 @@ local function longFactor(env: Envelope, speed: number, k: number): number
 	return math.max(MIN_LONG_FACTOR, math.sqrt(1 - used * used))
 end
 
+-- Full-throttle acceleration at `speed` in a bend of curvature k: the envelope's acceleration
+-- through the friction circle, less the tyre drag of holding the bend (negative when the vehicle
+-- cannot hold that speed in that bend).
+local function bendAccel(env: Envelope, speed: number, k: number): number
+	local a = lookup(env.accel, speed)
+	if k <= 0 then
+		return a
+	end
+	if a > 0 then
+		a *= longFactor(env, speed, k)
+	end
+	return a - VehicleSpecs.bendDrag(env.bend, speed * speed * k, lookup(env.lateral, speed))
+end
+
 local function cornerSpeed(env: Envelope, k: number): number
 	if k <= 0 then
 		return env.top
@@ -129,11 +154,25 @@ local function cornerSpeed(env: Envelope, k: number): number
 		end
 		v = nv
 	end
+	-- the steering has to reach the bend at that speed (a bike's rider lock tightens with speed),
+	-- and the vehicle has to be able to hold the speed against the bend's tyre drag
+	local step = 0.25
+	while v > SpeedProfile.MIN_SPEED and not VehicleSpecs.bendReach(env.bend, v, k) do
+		v -= step
+	end
+	if bendAccel(env, v, k) < 0 then
+		while v > SpeedProfile.MIN_SPEED and bendAccel(env, v - step, k) < 0 do
+			v -= step
+		end
+		-- between v - step (holds) and v (does not): interpolate the zero crossing
+		local a0, a1 = bendAccel(env, v - step, k), bendAccel(env, v, k)
+		v -= step * (if a0 - a1 > 1e-6 then math.clamp(-a1 / (a0 - a1), 0, 1) else 1)
+	end
 	return math.max(SpeedProfile.MIN_SPEED, v)
 end
 
 local function compute(path: TrackPath.Path, vehicleId: string, skill: number): Profile
-	local env = envelopeFor(vehicleId)
+	local env = envelopeFor(vehicleId, SURFACE_DRAG[path.track.surface] or 1)
 	local n = #path.frames
 	local ds = path.spacing
 	local k = curvatures(path)
@@ -146,15 +185,18 @@ local function compute(path: TrackPath.Path, vehicleId: string, skill: number): 
 			slowest, slowestV = i, v
 		end
 	end
-	-- forward pass: how fast the car can be after accelerating from the previous frame
+	-- forward pass: how fast the car can be after accelerating from the previous frame (or
+	-- slowing, where a bend's tyre drag outweighs the drive). Twice round, so a bend the vehicle
+	-- leaves slower than the slowest corner's limit carries round to the start.
 	local speeds = table.create(n, 0)
 	speeds[slowest] = limit[slowest]
 	local prev = slowest
-	for step = 1, n - 1 do
+	local minSq = SpeedProfile.MIN_SPEED * SpeedProfile.MIN_SPEED
+	for step = 1, 2 * n - 1 do
 		local i = ((slowest - 1 + step) % n) + 1
 		local vp = speeds[prev]
-		local a = lookup(env.accel, vp) * longFactor(env, vp, k[prev])
-		speeds[i] = math.min(limit[i], math.sqrt(vp * vp + 2 * a * ds))
+		local a = bendAccel(env, vp, k[prev])
+		speeds[i] = math.min(limit[i], math.sqrt(math.max(minSq, vp * vp + 2 * a * ds)))
 		prev = i
 	end
 	-- backward pass: how fast the car can be and still brake for the next frame

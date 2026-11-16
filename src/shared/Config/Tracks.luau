@@ -26,17 +26,22 @@ Tracks.PIT_LANE_Z = -152
 
 Tracks.Tiers = {
 	{
-		id = "DirtLoop",
+		-- a new id for the motocross layout, so best laps set on the old 398-stud oval don't carry over
+		id = "DirtTrack",
 		tier = 0,
-		name = "Dirt Loop",
+		name = "Dirt Track",
 		width = 14,
 		surface = "Dirt",
-		lapBase = 82, -- 50 on the old 229-stud loop; scaled so a foot lap still pays what it did per second
-		approxLength = 398,
-		-- a stadium oval as big as the Starter Yard holds (Land.MARGIN of run-off all round): two
-		-- 108-stud straights joined by r 29 semicircles, the widest bends a 58-stud-deep yard fits
+		lapBase = 135, -- with the bikes' lapMults this keeps their $/s near the old 398-stud oval's (lapBase 82 there)
+		approxLength = 583,
+		-- a backyard motocross track filling the Starter Yard (Land.DIRT_MARGIN of run-off): the start
+		-- straight, a 180-degree first-turn berm, a switchback (left then right hairpin, legs 30.5
+		-- apart), the back straight, a rhythm-section S climbing back towards the start, and an r 24
+		-- sweeper onto the start straight. Hairpins r 15, nothing tighter. Runners slow for its bends
+		-- (Track/FootPace), so the bikes still out-lap every sprint (tools/check_tracks.luau).
 		points = {
-			{ -83, -125, 29 }, { 83, -125, 29 }, { 83, -67, 29 }, { -83, -67, 29 },
+			{ -94, -125, 24 }, { 92, -125, 15 }, { 92, -94.5, 15 }, { 14, -94.5, 15 }, { 14, -64, 15 },
+			{ 70, -64, 15 }, { 70, -33.5, 15 }, { -14.5, -33.5, 20 }, { -50, -76, 20 }, { -94, -76, 24 },
 		},
 		sectors = { 0.33, 0.66 },
 	},
@@ -115,6 +120,17 @@ function Tracks.expand(track: TrackTier): { { number } }
 	local n = #V
 	local out = {}
 	local STRAIGHT_STEP, ARC_STEP = 10, math.rad(6)
+	-- tangent length of every fillet first: two neighbouring arcs may share an edge unevenly, as
+	-- long as they don't overlap on it
+	local tlen = table.create(n, 0)
+	for i = 1, n do
+		local p, v, q = V[((i - 2) % n) + 1], V[i], V[(i % n) + 1]
+		local ax, az = p[1] - v[1], p[2] - v[2]
+		local bx, bz = q[1] - v[1], q[2] - v[2]
+		local la, lb = math.sqrt(ax * ax + az * az), math.sqrt(bx * bx + bz * bz)
+		local half = math.acos(math.clamp((ax * bx + az * bz) / (la * lb), -1, 1)) / 2
+		tlen[i] = if half > 1e-3 then (v[3] or 0) / math.tan(half) else 0
+	end
 	local tangents = table.create(n)
 	for i = 1, n do
 		local p, v, q = V[((i - 2) % n) + 1], V[i], V[(i % n) + 1]
@@ -125,8 +141,9 @@ function Tracks.expand(track: TrackTier): { { number } }
 		local cosA = math.clamp(ax * bx + az * bz, -1, 1)
 		local half = math.acos(cosA) / 2 -- half the interior angle
 		local r = v[3] or 0
-		local t = if half > 1e-3 then r / math.tan(half) else 0
-		assert(t <= la / 2 + 1e-6 and t <= lb / 2 + 1e-6, ("%s vertex %d: radius %d too big for its edges"):format(track.id, i, r))
+		local t = tlen[i]
+		local tPrev, tNext = tlen[((i - 2) % n) + 1], tlen[(i % n) + 1]
+		assert(t + tPrev <= la + 1e-6 and t + tNext <= lb + 1e-6, ("%s vertex %d: radius %d too big for its edges"):format(track.id, i, r))
 		local t1 = { v[1] + ax * t, v[2] + az * t }
 		local t2 = { v[1] + bx * t, v[2] + bz * t }
 		local arc = {}

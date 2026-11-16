@@ -1,17 +1,25 @@
 --!strict
--- Short full-screen moments for Net.event("Celebrate") (kind, id):
+-- Short moments for Net.event("Celebrate") (kind, id):
 --   Purchase (Catalog / Shop id), Trophy (Rewards id), Season (season number), Record (track id),
 --   Daily (streak day), Vault (cash amount), RaceWin, Podium (race moments read RaceResult).
 --
--- Each moment is a broadcast-style banner sweep (a bright blue band opens across the upper third,
--- an accent sweep runs through it, eyebrow + title + subtitle slide in), confetti from a pool of
--- Frames, Sfx, and a light camera shake for Season and RaceWin. Every moment lasts at most 3 s,
--- they play one at a time from a short queue (rapid purchases / vault collects / trophies merge
--- into one moment), and nothing here ever takes input.
+-- The big moments (Season, RaceWin, Podium, Record) are a banner sweep: a bright blue band opens
+-- across the upper third, an accent sweep runs through it, eyebrow + title + subtitle slide in,
+-- with confetti from a pool of Frames, Sfx, and a light camera shake for Season and RaceWin.
 --
--- While driving or while a race is on, the band narrows to a column clear of the timing tower
--- on the left and (touch screens) the drive pedals on the right, confetti stays in that column
--- and fades out before the drive HUD (bottom right), and there is no screen flash. A race
+-- The everyday moments (Purchase, Trophy, Daily, Vault) stay out of the way: a slim outlined strip
+-- at the top centre (eyebrow + title, no subtitle; merged moments show "+2 MORE" in the eyebrow),
+-- as wide as its text and at most 40% of the screen, kept clear of the side menu, the next-race
+-- chip and the toast column, and under whatever RaceHud / PitHud show at the top centre. It is
+-- drawn at the HUD's whole-number scale (Kit.hudScale), lasts at most 2.4 s, and its few confetti
+-- pieces pop off its top edge and fade just under it.
+--
+-- Every moment lasts at most 3 s, they play one at a time from a short queue (rapid purchases /
+-- vault collects / trophies merge into one moment), and nothing here ever takes input.
+--
+-- While driving or while a race is on, a big moment's band narrows to a column clear of the
+-- timing tower on the left and (touch screens) the drive pedals on the right, confetti stays in
+-- that column and fades out before the drive HUD (bottom right), and there is no screen flash. A race
 -- entrant gets no new moment during the grid, the lights and the first seconds after lights out.
 --
 -- Text is crisp: FredokaOne titles with the Kit's solid stroke (it fades with the text), whole
@@ -62,6 +70,30 @@ local BAND_H = 132 -- design px
 local RULE_H = 6 -- accent rules along the band's top and bottom edges
 local BAND_Y = 0.3 -- band centre, fraction of screen height
 local EXIT_TIME = 0.42
+
+-- The everyday moments play as a strip at the top edge instead of the band (design px, times
+-- Kit.hudScale).
+local STRIP: { [string]: boolean } = { Purchase = true, Trophy = true, Daily = true, Vault = true }
+local STRIP_H = 64
+local STRIP_RULE = 4
+local STRIP_RADIUS = 12
+local STRIP_OUTLINE = 3
+local STRIP_TOP = 64 -- level with RaceHud's top stack and chip, under the Roblox top bar
+local STRIP_GAP = 8 -- clear of the HUD beside and above it
+local STRIP_MAX_FRAC = 0.4 -- of the screen width
+local STRIP_MIN_W = 220
+local STRIP_PAD = 20 -- text inset from the strip's ends
+local STRIP_EYEBROW = 18 -- the smallest size that gets the Kit's solid stroke
+local STRIP_TITLE = 28
+local STRIP_TITLE_MIN = 18
+local STRIP_MAX_DURATION = 2.4
+local STRIP_CONFETTI = 0.45 -- share of the moment's confetti
+local STRIP_KICK = 0.5 -- launch speed, so the pieces stay near the strip
+local STRIP_FALL = 44 -- px under the strip over which the pieces fade out
+local SIDE_REACH = 184 -- TopBar's side menu right edge, when it cannot be measured
+local CORNER_REACH = 248 -- the Notify column (12 + 236) in from the right, when it cannot be measured
+-- the top-centre HUD the strip sits under: { ScreenGui, holder whose visible children count }
+local TOP_CENTRE: { { string } } = { { "RaceHud", "TopStack" }, { "PitHud", "Column" } }
 
 local GRAVITY = 980 -- px/s^2 at scale 1
 local DRAG = 1.8
@@ -141,6 +173,8 @@ type Ui = {
 	flash: Frame,
 	layer: Frame,
 	band: Frame,
+	corner: UICorner, -- rounded and outlined only as a strip
+	edge: UIStroke,
 	sweep: Frame,
 	sweepGradient: UIGradient,
 	ruleTop: Frame,
@@ -149,6 +183,37 @@ type Ui = {
 	eyebrow: TextLabel,
 	title: TextLabel,
 	subtitle: TextLabel,
+}
+
+-- One moment's geometry in whole screen px (root px): the band or the strip, and its text.
+type Layout = {
+	left: number, -- band edges, also the confetti's column
+	right: number,
+	width: number, -- even, so the centre-anchored band lands on pixels
+	height: number,
+	x: number, -- band centre
+	y: number,
+	rule: number, -- accent rule height
+	ruleInset: number, -- the rules stop this far from each end (clear of the strip's corners)
+	radius: number,
+	outline: number, -- 0: none
+	margin: number, -- title / subtitle inset from the band's ends
+	eyebrowX: number,
+	eyebrowY: number,
+	eyebrowH: number,
+	eyebrowSize: number,
+	titleY: number,
+	titleH: number,
+	titleMax: number,
+	titleMin: number,
+	subY: number,
+	subH: number,
+	subSize: number,
+	eyebrowIn: number, -- how far the eyebrow and the title slide in, and the title out
+	titleIn: number,
+	titleOut: number,
+	sweepW: number,
+	sweepInset: number, -- the sweep stays this far from the top and bottom (the strip's corners)
 }
 
 local ui: Ui? = nil
@@ -211,6 +276,9 @@ local function build(): Ui
 	band.ZIndex = 5
 	band.Parent = root
 	Kit.gradient(band, C.PanelLight, C.PanelDark, 90)
+	local corner = Kit.corner(band, 0)
+	local edge = Kit.stroke(band, C.Outline, STRIP_OUTLINE)
+	edge.Enabled = false
 
 	local sweep = Instance.new("Frame")
 	sweep.Name = "Sweep"
@@ -306,6 +374,8 @@ local function build(): Ui
 		flash = flash,
 		layer = layer,
 		band = band,
+		corner = corner,
+		edge = edge,
 		sweep = sweep,
 		sweepGradient = sweepGradient,
 		ruleTop = ruleTop,
@@ -424,8 +494,9 @@ local function stepConfetti(dt: number)
 	end
 end
 
--- Burst `n` pieces from a horizontal strip centred at (cx, cy), `spread` px wide.
-local function burst(n: number, palette: { Color3 }, cx: number, cy: number, spread: number, sf: number)
+-- Burst `n` pieces from a horizontal strip centred at (cx, cy), `spread` px wide; `kick` scales
+-- the launch speed (1 for the band).
+local function burst(n: number, palette: { Color3 }, cx: number, cy: number, spread: number, sf: number, kick: number)
 	local made = 0
 	for i = 1, POOL do
 		if made >= n then
@@ -439,8 +510,8 @@ local function burst(n: number, palette: { Color3 }, cx: number, cy: number, spr
 			px[i] = cx + side * spread * 0.5
 			py[i] = cy + rng:NextNumber(-12, 12) * sf
 			-- pieces fan outwards from the middle of the band and up
-			vx[i] = (side * 260 + rng:NextNumber(-160, 160)) * sf
-			vy[i] = -rng:NextNumber(300, 720) * sf
+			vx[i] = (side * 260 + rng:NextNumber(-160, 160)) * sf * kick
+			vy[i] = -rng:NextNumber(300, 720) * sf * kick
 			rot[i] = rng:NextNumber(0, 360)
 			spin[i] = rng:NextNumber(-420, 420)
 			age[i] = 0
@@ -592,6 +663,71 @@ local function pedalsLeft(): number?
 		return nil
 	end
 	return r.AbsolutePosition.X
+end
+
+-- A named child of one of the HUD's ScreenGuis while it is on screen. found is false when the gui
+-- or the child does not exist (the caller then falls back to the design numbers).
+local function hudChild(pg: Instance, guiName: string, childName: string): (GuiObject?, boolean)
+	local gui = pg:FindFirstChild(guiName)
+	if not (gui and gui:IsA("ScreenGui")) then
+		return nil, false
+	end
+	local child = gui:FindFirstChild(childName)
+	if not (child and child:IsA("GuiObject")) then
+		return nil, false
+	end
+	if not gui.Enabled or not child.Visible then
+		return nil, true
+	end
+	return child, true
+end
+
+-- How far the HUD reaches in across the top of the screen, in px from each edge: TopBar's side
+-- menu on the left; the Notify column and RaceHud's next-race chip on the right.
+local function edgeReach(originX: number, w: number): (number, number)
+	local pg = player:FindFirstChildOfClass("PlayerGui")
+	if not pg then
+		return SIDE_REACH, CORNER_REACH
+	end
+	local left = SIDE_REACH
+	local side, hasSide = hudChild(pg, "TopBar", "Side")
+	if hasSide then
+		-- hidden, or slid off the left edge while driving: nothing to keep clear
+		left = if side then math.max(0, side.AbsolutePosition.X + side.AbsoluteSize.X - originX) else 0
+	end
+	local right = CORNER_REACH
+	local stack, hasStack = hudChild(pg, "Notify", "Stack")
+	if hasStack then
+		right = if stack then math.max(0, originX + w - stack.AbsolutePosition.X) else 0
+	end
+	local holder = hudChild(pg, "RaceHud", "ChipHolder")
+	local chip = holder and holder:FindFirstChild("NextRace")
+	if holder and chip and chip:IsA("GuiObject") and chip.Visible then
+		right = math.max(right, originX + w - holder.AbsolutePosition.X)
+	end
+	return left, right
+end
+
+-- Bottom edge (root px) of whatever RaceHud and PitHud show at the top centre (lap panel, start
+-- lights, registration banner, tyre gauge), or nil when nothing is up there.
+local function topCentreBottom(originY: number): number?
+	local pg = player:FindFirstChildOfClass("PlayerGui")
+	if not pg then
+		return nil
+	end
+	local bottom: number? = nil
+	for _, path in TOP_CENTRE do
+		local holder = hudChild(pg, path[1], path[2])
+		if holder then
+			for _, child in holder:GetChildren() do
+				if child:IsA("GuiObject") and child.Visible then
+					local b = child.AbsolutePosition.Y + child.AbsoluteSize.Y - originY
+					bottom = if bottom then math.max(bottom, b) else b
+				end
+			end
+		end
+	end
+	return bottom
 end
 
 local function entered(): boolean
@@ -877,10 +1013,14 @@ local function viewportScale(w: number, h: number): number
 	return math.clamp(math.min(w / 1400, h / 820), 0.55, 1.15)
 end
 
+local function textWidth(text: string, size: number): number
+	return TextService:GetTextSize(text, size, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X
+end
+
 -- The largest whole FredokaOne size from maxSize down to minSize at which `text` fits `width`.
 local function fitSize(text: string, maxSize: number, minSize: number, width: number): number
 	local size = maxSize
-	while size > minSize and TextService:GetTextSize(text, size, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X > width do
+	while size > minSize and textWidth(text, size) > width do
 		size -= 1
 	end
 	return size
@@ -890,29 +1030,10 @@ local function whole(v: number): number
 	return math.floor(v + 0.5)
 end
 
-local function show(m: Moment)
-	local u = ui
-	if not u then
-		return
-	end
-	local look = describe(m)
-	token += 1
-	local myToken = token
-
-	local size = u.root.AbsoluteSize
-	local cam = workspace.CurrentCamera
-	if (size.X < 10 or size.Y < 10) and cam then
-		size = cam.ViewportSize
-	end
-	local w, h = size.X, size.Y
-	if w < 10 or h < 10 then
-		return
-	end
+-- A big moment: the band across the upper third, full width, or while narrow a column between
+-- the timing tower (left) and, on touch screens, the drive pedals (right).
+local function bandLayout(u: Ui, w: number, h: number, narrow: boolean): Layout
 	local s = viewportScale(w, h)
-	local narrow = constrained()
-
-	-- band geometry: full width, or while narrow a column between the timing tower (left) and,
-	-- on touch screens, the drive pedals (right)
 	local bandL, bandR = 0, w
 	if narrow then
 		local rootX = u.root.AbsolutePosition.X
@@ -935,29 +1056,148 @@ local function show(m: Moment)
 	bandL, bandR = math.floor(bandL), math.floor(bandR)
 	local bandW = bandR - bandL
 	bandW -= bandW % 2
-	local bandX = bandL + bandW // 2
 	local bandH = whole(BAND_H * s)
 	bandH += bandH % 2
-	local bandY = math.floor(h * BAND_Y)
-
-	-- paint: text sizes and positions in screen px (whole sizes, never under the Kit's 14)
 	local margin = whole(40 * s)
 	local textW = bandW - 2 * margin
-	local eyebrowY, titleY, subY = whole(12 * s), whole(36 * s), whole(98 * s)
-	u.content.Size = UDim2.fromOffset(bandW, bandH)
-	u.eyebrow.TextSize = math.max(14, whole(22 * s))
-	u.eyebrow.Size = UDim2.new(1, 0, 0, whole(26 * s))
-	u.title.Size = UDim2.new(1, -2 * margin, 0, whole(62 * s))
-	u.subtitle.Size = UDim2.new(1, -2 * margin, 0, whole(24 * s))
-	u.subtitle.Position = UDim2.fromOffset(margin, subY)
-	u.subtitle.TextSize = math.max(14, whole((if textW >= 520 * s then 20 else 17) * s))
-	u.eyebrow.Text = look.eyebrow
-	u.eyebrow.TextColor3 = look.color
-	u.title.Text = look.title
+	return {
+		left = bandL,
+		right = bandR,
+		width = bandW,
+		height = bandH,
+		x = bandL + bandW // 2,
+		y = math.floor(h * BAND_Y),
+		rule = RULE_H,
+		ruleInset = 0,
+		radius = 0,
+		outline = 0,
+		margin = margin,
+		eyebrowX = 0,
+		eyebrowY = whole(12 * s),
+		eyebrowH = whole(26 * s),
+		eyebrowSize = math.max(14, whole(22 * s)),
+		titleY = whole(36 * s),
+		titleH = whole(62 * s),
+		titleMax = math.max(18, whole(58 * s)),
+		titleMin = math.max(18, whole(28 * s)),
+		subY = whole(98 * s),
+		subH = whole(24 * s),
+		subSize = math.max(14, whole((if textW >= 520 * s then 20 else 17) * s)),
+		eyebrowIn = whole(30 * s),
+		titleIn = whole(70 * s),
+		titleOut = whole(40 * s),
+		sweepW = math.floor(260 * s),
+		sweepInset = 0,
+	}
+end
+
+-- An everyday moment: a strip at the top centre, as wide as its eyebrow and title need (at most
+-- STRIP_MAX_FRAC of the screen, and clear of the HUD reaching in from both edges), under the
+-- top-centre HUD when that is up.
+local function stripLayout(u: Ui, eyebrow: string, titleFit: string, viewport: Vector2): Layout
+	local w = viewport.X
+	local k = Kit.hudScale(viewport)
+	local origin = u.root.AbsolutePosition
+	local leftReach, rightReach = edgeReach(origin.X, w)
+	local side = math.max(leftReach, rightReach) + STRIP_GAP * k
+	local minW = STRIP_MIN_W * k
+	local maxW = math.min(math.max(minW, math.min(w * STRIP_MAX_FRAC, w - 2 * side)), w - 16)
+	local pad = STRIP_PAD * k
+	local eyebrowSize = STRIP_EYEBROW * k
+	local titleMax = STRIP_TITLE * k
+	local need = math.max(textWidth(eyebrow, eyebrowSize), textWidth(titleFit, titleMax)) + 2 * pad + 4
+	local width = math.max(2, math.floor(math.min(math.max(need, minW), maxW)))
+	width -= width % 2
+	local height = STRIP_H * k
+	local top = STRIP_TOP
+	local below = topCentreBottom(origin.Y)
+	if below then
+		top = math.max(top, below + STRIP_GAP * k)
+	end
+	top = math.floor(top)
+	local x = math.floor(w / 2)
+	local radius = STRIP_RADIUS * k
+	return {
+		left = x - width // 2,
+		right = x + width // 2,
+		width = width,
+		height = height,
+		x = x,
+		y = top + height // 2,
+		rule = STRIP_RULE * k,
+		ruleInset = radius,
+		radius = radius,
+		outline = STRIP_OUTLINE * k,
+		margin = pad,
+		eyebrowX = pad,
+		eyebrowY = 6 * k,
+		eyebrowH = 20 * k,
+		eyebrowSize = eyebrowSize,
+		titleY = 26 * k,
+		titleH = 30 * k,
+		titleMax = titleMax,
+		titleMin = STRIP_TITLE_MIN * k,
+		subY = 0,
+		subH = 0,
+		subSize = 14,
+		eyebrowIn = 16 * k,
+		titleIn = 32 * k,
+		titleOut = 20 * k,
+		sweepW = 160 * k,
+		sweepInset = radius,
+	}
+end
+
+local function show(m: Moment)
+	local u = ui
+	if not u then
+		return
+	end
+	local look = describe(m)
+	token += 1
+	local myToken = token
+
+	local size = u.root.AbsoluteSize
+	local cam = workspace.CurrentCamera
+	if (size.X < 10 or size.Y < 10) and cam then
+		size = cam.ViewportSize
+	end
+	local w, h = size.X, size.Y
+	if w < 10 or h < 10 then
+		return
+	end
+	local narrow = constrained()
+	local strip = STRIP[m.kind] == true
+	local eyebrowText = look.eyebrow
+	if strip and m.count > 1 then
+		-- a strip has no subtitle to say how many moments merged into this one
+		eyebrowText ..= ("  +%d MORE"):format(m.count - 1)
+	end
 	-- the Vault title counts up: fit the final amount
 	local fitText = if look.countTo and look.countTo > 0 then Format.cash(look.countTo) else look.title
-	u.title.TextSize = fitSize(fitText, math.max(18, whole(58 * s)), math.max(18, whole(28 * s)), textW)
-	u.subtitle.Text = look.subtitle
+	local L = if strip then stripLayout(u, eyebrowText, fitText, size) else bandLayout(u, w, h, narrow)
+	if strip then
+		look.duration = math.min(look.duration, STRIP_MAX_DURATION)
+	end
+	local bandW, bandH, margin = L.width, L.height, L.margin
+
+	-- paint: text sizes and positions in screen px (whole sizes, never under the Kit's 14)
+	u.corner.CornerRadius = UDim.new(0, L.radius)
+	u.edge.Enabled = L.outline > 0
+	u.edge.Thickness = math.max(1, L.outline)
+	u.content.Size = UDim2.fromOffset(bandW, bandH)
+	u.eyebrow.TextSize = L.eyebrowSize
+	u.eyebrow.Size = UDim2.new(1, -2 * L.eyebrowX, 0, L.eyebrowH)
+	u.title.Size = UDim2.new(1, -2 * margin, 0, L.titleH)
+	u.subtitle.Visible = not strip
+	u.subtitle.Size = UDim2.new(1, -2 * margin, 0, L.subH)
+	u.subtitle.Position = UDim2.fromOffset(margin, L.subY)
+	u.subtitle.TextSize = L.subSize
+	u.eyebrow.Text = eyebrowText
+	u.eyebrow.TextColor3 = look.color
+	u.title.Text = look.title
+	u.title.TextSize = fitSize(fitText, L.titleMax, L.titleMin, bandW - 2 * margin)
+	u.subtitle.Text = if strip then "" else look.subtitle
 	u.sweep.BackgroundColor3 = look.color
 	u.ruleTop.BackgroundColor3 = look.color
 	u.ruleBottom.BackgroundColor3 = look.color
@@ -965,23 +1205,25 @@ local function show(m: Moment)
 	for _, lbl in { u.eyebrow, u.title, u.subtitle } do
 		lbl.TextTransparency = 1
 	end
-	u.eyebrow.Position = UDim2.fromOffset(-whole(30 * s), eyebrowY)
-	u.title.Position = UDim2.fromOffset(margin + whole(70 * s), titleY)
-	u.ruleTop.Size = UDim2.fromOffset(0, RULE_H)
-	u.ruleBottom.Size = UDim2.fromOffset(0, RULE_H)
-	u.sweep.Size = UDim2.new(0, math.floor(260 * s), 1, 0)
-	u.sweep.Position = UDim2.fromOffset(-math.floor(260 * s), 0)
-	u.band.Position = UDim2.fromOffset(bandX, bandY)
+	u.eyebrow.Position = UDim2.fromOffset(L.eyebrowX - L.eyebrowIn, L.eyebrowY)
+	u.title.Position = UDim2.fromOffset(margin + L.titleIn, L.titleY)
+	local ruleShut = UDim2.fromOffset(0, L.rule)
+	local ruleOpen = UDim2.new(1, -2 * L.ruleInset, 0, L.rule)
+	u.ruleTop.Size = ruleShut
+	u.ruleBottom.Size = ruleShut
+	u.sweep.Size = UDim2.new(0, L.sweepW, 1, -2 * L.sweepInset)
+	u.sweep.Position = UDim2.fromOffset(-L.sweepW, L.sweepInset)
+	u.band.Position = UDim2.fromOffset(L.x, L.y)
 	u.band.Size = UDim2.fromOffset(bandW, 0)
 	u.band.Visible = true
 
 	-- in
 	TweenService:Create(u.band, BAND_OPEN, { Size = UDim2.fromOffset(bandW, bandH) }):Play()
-	TweenService:Create(u.ruleTop, RULE_OPEN, { Size = UDim2.new(1, 0, 0, RULE_H) }):Play()
-	TweenService:Create(u.ruleBottom, RULE_OPEN, { Size = UDim2.new(1, 0, 0, RULE_H) }):Play()
-	TweenService:Create(u.sweep, SWEEP, { Position = UDim2.fromOffset(bandW, 0) }):Play()
-	TweenService:Create(u.eyebrow, EYEBROW_IN, { TextTransparency = 0, Position = UDim2.fromOffset(0, eyebrowY) }):Play()
-	TweenService:Create(u.title, TITLE_IN, { TextTransparency = 0, Position = UDim2.fromOffset(margin, titleY) }):Play()
+	TweenService:Create(u.ruleTop, RULE_OPEN, { Size = ruleOpen }):Play()
+	TweenService:Create(u.ruleBottom, RULE_OPEN, { Size = ruleOpen }):Play()
+	TweenService:Create(u.sweep, SWEEP, { Position = UDim2.fromOffset(bandW, L.sweepInset) }):Play()
+	TweenService:Create(u.eyebrow, EYEBROW_IN, { TextTransparency = 0, Position = UDim2.fromOffset(L.eyebrowX, L.eyebrowY) }):Play()
+	TweenService:Create(u.title, TITLE_IN, { TextTransparency = 0, Position = UDim2.fromOffset(margin, L.titleY) }):Play()
 	TweenService:Create(u.subtitle, SUB_IN, { TextTransparency = 0 }):Play()
 
 	if look.countTo and look.countTo > 0 then
@@ -996,36 +1238,45 @@ local function show(m: Moment)
 		end)
 	end
 
-	if look.flash and not narrow then
+	if look.flash and not narrow and not strip then
 		u.flash.BackgroundTransparency = 0.8
 		TweenService:Create(u.flash, FLASH_OUT, { BackgroundTransparency = 1 }):Play()
 	end
-	if look.shake > 0 then
+	if look.shake > 0 and not strip then
 		startShake(look.shake)
 	end
 
-	-- confetti: out of the band, fading early near the drive HUD when narrow
+	-- confetti: out of the band, fading early near the drive HUD when narrow; a strip's few
+	-- pieces pop off its top edge and fade just under it, inside its width
 	local sf = math.clamp(h / 900, 0.5, 1.4)
 	gravity = GRAVITY * sf
 	floorY = h + 40
-	if narrow then
+	local count, kick, cy = look.confetti, 1, L.y
+	if strip then
+		local bottom = L.y + bandH // 2
+		fadeStartY, fadeEndY = bottom, bottom + STRIP_FALL * bandH / STRIP_H
+		clipL, clipR = L.left, L.right
+		count = math.floor(look.confetti * STRIP_CONFETTI)
+		kick = STRIP_KICK
+		cy = L.y - bandH // 2
+	elseif narrow then
 		fadeStartY, fadeEndY = h * 0.46, h * 0.6
-		clipL, clipR = bandL, bandR -- keep the confetti off the timing tower and the pedals
+		clipL, clipR = L.left, L.right -- keep the confetti off the timing tower and the pedals
+		count = math.floor(look.confetti * 0.6)
 	else
 		fadeStartY, fadeEndY = math.huge, math.huge
 		clipL, clipR = -math.huge, math.huge
 	end
-	local count = if narrow then math.floor(look.confetti * 0.6) else look.confetti
-	local cx = bandX
+	local cx = L.x
 	task.delay(0.12, function()
 		if token == myToken then
-			burst(count, look.palette, cx, bandY, bandW * 0.85, sf)
+			burst(count, look.palette, cx, cy, bandW * 0.85, sf, kick)
 		end
 	end)
 	if look.encore then
 		task.delay(0.6, function()
 			if token == myToken then
-				burst(math.floor(count * 0.5), look.palette, cx, bandY, bandW * 0.6, sf)
+				burst(math.floor(count * 0.5), look.palette, cx, cy, bandW * 0.6, sf, kick)
 			end
 		end)
 	end
@@ -1048,9 +1299,9 @@ local function show(m: Moment)
 		for _, lbl in { u.eyebrow, u.subtitle } do
 			TweenService:Create(lbl, TEXT_OUT, { TextTransparency = 1 }):Play()
 		end
-		TweenService:Create(u.title, TEXT_OUT, { TextTransparency = 1, Position = UDim2.fromOffset(margin - whole(40 * s), titleY) }):Play()
-		TweenService:Create(u.ruleTop, TEXT_OUT, { Size = UDim2.fromOffset(0, RULE_H) }):Play()
-		TweenService:Create(u.ruleBottom, TEXT_OUT, { Size = UDim2.fromOffset(0, RULE_H) }):Play()
+		TweenService:Create(u.title, TEXT_OUT, { TextTransparency = 1, Position = UDim2.fromOffset(margin - L.titleOut, L.titleY) }):Play()
+		TweenService:Create(u.ruleTop, TEXT_OUT, { Size = ruleShut }):Play()
+		TweenService:Create(u.ruleBottom, TEXT_OUT, { Size = ruleShut }):Play()
 		local close = TweenService:Create(u.band, BAND_CLOSE, { Size = UDim2.fromOffset(bandW, 0) })
 		close.Completed:Once(function()
 			if token == myToken then

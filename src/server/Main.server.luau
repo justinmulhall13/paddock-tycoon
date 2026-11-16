@@ -80,6 +80,7 @@ call(Services, "RaceService", "init")
 call(Services, "Lobby", "init") -- race lobby teleports (GoToPlot); GoToRace lives in RaceService
 call(Services, "Monetization", "init")
 call(Services, "Trails", "init") -- Neon Trails pass visuals
+call(Services, "Garage", "init") -- parked vehicles on each plot: "Take to track" prompt and click
 call(Services, "DevHook", "init") -- Studio only: ServerStorage.DevHook test commands
 
 -- 5. Player data last: every Loaded listener above is connected before the first profile loads

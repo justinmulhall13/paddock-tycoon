@@ -27,6 +27,10 @@ local Shim = require("./lib/rbxshim")
 local VehicleSpecs = require("../src/shared/Vehicle/VehicleSpecs")
 local VehiclePhysics = require("../src/shared/Vehicle/VehiclePhysics")
 local Vehicles = require("../src/shared/Config/Vehicles")
+local Tracks = require("../src/shared/Config/Tracks")
+local Catalog = require("../src/shared/Config/Catalog")
+local Progress = require("../src/shared/Config/Progress")
+local LapTimes = require("../src/shared/Config/LapTimes")
 
 Shim.install(VehiclePhysics.new)
 
@@ -434,8 +438,11 @@ end
 -- Skidpad: pure-pursuit steering on a right-hand circle of radius R, speed ramped slowly until
 -- the car can no longer hold the line. Returns the best 1 s average of v²/r (studs/s²) while on
 -- the line, the speed at which it was reached and whether the car ran out of speed first.
-local function skidpad(id: string, R: number, assists: VehiclePhysics.Assist?, fps: number?): (number, number, boolean, string?, number)
-	local rig = makeRig(id, assists)
+-- Returns the best 1 s average lateral acceleration on the line, its speed, whether the vehicle
+-- ran out of power before grip, the failure (if any), the estimated limit speed, and the highest
+-- tyre skid telemetry (VehicleFX's input) seen in that best window.
+local function skidpad(id: string, R: number, assists: VehiclePhysics.Assist?, fps: number?, cast: VehiclePhysics.Cast?): (number, number, boolean, string?, number, number)
+	local rig = makeRig(id, assists, nil, cast)
 	local spec = rig.spec
 	local frameRate = fps or 60
 	local dt = 1 / frameRate
@@ -455,8 +462,9 @@ local function skidpad(id: string, R: number, assists: VehiclePhysics.Assist?, f
 	local lockRad = math.rad(spec.steering.lockDeg)
 	local window = frameRate -- 1 s
 	local buf = table.create(window, 0)
+	local skidBuf = table.create(window, 0)
 	local bi, bn, bsum = 0, 0, 0
-	local best, bestV = 0, 0
+	local best, bestV, bestSkid = 0, 0, 0
 	local offLine = 0
 	local limited = false
 	local pinned, pinnedV = 0, 0
@@ -514,10 +522,19 @@ local function skidpad(id: string, R: number, assists: VehiclePhysics.Assist?, f
 				bi = bi % window + 1
 				bsum += ac - buf[bi]
 				buf[bi] = ac
+				local sk = 0
+				for _, w in rig.sim.telemetry.wheels do
+					sk = math.max(sk, w.skid)
+				end
+				skidBuf[bi] = sk
 				bn = math.min(bn + 1, window)
 				if bn == window and bsum / window > best then
 					best = bsum / window
 					bestV = v
+					bestSkid = 0
+					for k = 1, window do
+						bestSkid = math.max(bestSkid, skidBuf[k])
+					end
 				end
 				offLine = 0
 			else
@@ -526,6 +543,7 @@ local function skidpad(id: string, R: number, assists: VehiclePhysics.Assist?, f
 				table.clear(buf)
 				for k = 1, window do
 					buf[k] = 0
+					skidBuf[k] = 0
 				end
 				if offLine > 1.5 then
 					break
@@ -551,7 +569,241 @@ local function skidpad(id: string, R: number, assists: VehiclePhysics.Assist?, f
 			end
 		end
 	end
-	return best, bestV, limited, rig.bad, vLim
+	return best, bestV, limited, rig.bad, vLim, bestSkid
+end
+
+-- One flying lap of a plot track's centre line (Config/Tracks) on a surface. Pure-pursuit
+-- steering and a speed target from the curvature ahead (grip use x the vehicle's envelope lateral
+-- limit, braking at 0.8 of its envelope deceleration). Returns the lap time (s), the worst distance
+-- off the centre line, the highest tyre skid telemetry over the lap (braking included), the lap
+-- length and the failure (if any).
+local function trackLap(id: string, tier: number, cast: VehiclePhysics.Cast, gripUse: number): (number, number, number, number, string?)
+	local pts = Tracks.expand(Tracks.byTier(tier))
+	local n = #pts
+	local cum = table.create(n + 1, 0)
+	for i = 2, n + 1 do
+		local a, b = pts[i - 1], pts[(i - 1) % n + 1]
+		cum[i] = cum[i - 1] + math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+	end
+	local total = cum[n + 1]
+	-- speed profile: curvature from three points, then a backward braking pass (twice round)
+	local spec = VehicleSpecs.get(id)
+	local vmax = spec.vmax
+	local prof = table.create(n, vmax)
+	for i = 1, n do
+		local p0, p1, p2 = pts[(i - 2) % n + 1], pts[i], pts[i % n + 1]
+		local ax, az, bx, bz = p1[1] - p0[1], p1[2] - p0[2], p2[1] - p1[1], p2[2] - p1[2]
+		local cross = ax * bz - az * bx
+		local la, lb, lc = math.sqrt(ax * ax + az * az), math.sqrt(bx * bx + bz * bz), math.sqrt((p2[1] - p0[1]) ^ 2 + (p2[2] - p0[2]) ^ 2)
+		local k = if la * lb * lc > 0 then 2 * math.abs(cross) / (la * lb * lc) else 0
+		if k > 1e-4 then
+			local v = vmax
+			for _ = 1, 4 do
+				local _, _, lat = VehicleSpecs.envelope(id, v)
+				v = math.min(vmax, math.sqrt(gripUse * lat / k))
+			end
+			prof[i] = v
+		end
+	end
+	for _ = 1, 2 do
+		for j = n, 1, -1 do
+			local nxt = j % n + 1
+			local ds = (if nxt == 1 then total else cum[nxt]) - cum[j]
+			local _, dec = VehicleSpecs.envelope(id, prof[nxt])
+			prof[j] = math.min(prof[j], math.sqrt(prof[nxt] ^ 2 + 2 * 0.8 * dec * ds))
+		end
+	end
+	local rig = makeRig(id, nil, nil, cast)
+	local dt = 1 / 60
+	-- start 60 studs before the line, at the profile speed
+	local i0 = n
+	while i0 > 1 and total - cum[i0] < 60 do
+		i0 -= 1
+	end
+	local s0, s1 = pts[i0], pts[i0 % n + 1]
+	place(rig, s0[1], rig.cog, s0[2], math.atan2(-(s1[1] - s0[1]), -(s1[2] - s0[2])), prof[i0])
+	local L = spec.wheelbase / S
+	local lockRad = math.rad(spec.steering.lockDeg)
+	local near = i0
+	local lapStart: number? = nil
+	local lastS = cum[i0]
+	local worstOff, maxSkid = 0, 0
+	while rig.time < 4 * total / math.max(vmax * 0.3, 5) do
+		local b = rig.body
+		-- nearest segment, searched forward from the last one
+		local bestD, bestI, bestT = math.huge, near, 0
+		for k = 0, 12 do
+			local j = (near + k - 1) % n + 1
+			local a, c = pts[j], pts[j % n + 1]
+			local ex, ez = c[1] - a[1], c[2] - a[2]
+			local l2 = ex * ex + ez * ez
+			local t = if l2 > 0 then math.clamp(((b.px - a[1]) * ex + (b.pz - a[2]) * ez) / l2, 0, 1) else 0
+			local d = math.sqrt((a[1] + ex * t - b.px) ^ 2 + (a[2] + ez * t - b.pz) ^ 2)
+			if d < bestD then
+				bestD, bestI, bestT = d, j, t
+			end
+		end
+		near = bestI
+		local segLen = (if bestI == n then total else cum[bestI + 1]) - cum[bestI]
+		local sNow = cum[bestI] + bestT * segLen
+		if rig.time > 0.5 then
+			worstOff = math.max(worstOff, bestD)
+		end
+		if bestD > 12 then
+			return 0, worstOff, maxSkid, total, "lost the track"
+		end
+		if sNow < lastS - total * 0.5 then
+			-- crossed the line
+			if lapStart then
+				return rig.time - lapStart, worstOff, maxSkid, total, rig.bad
+			end
+			lapStart = rig.time
+			worstOff, maxSkid = bestD, 0
+		end
+		lastS = sNow
+		local v = horizontalSpeed(rig)
+		-- pursuit target ld ahead along the line
+		local ld = math.max(6, 0.4 * v)
+		local sT = (sNow + ld) % total
+		local j = near
+		while not (cum[j] <= sT and sT < (if j == n then total else cum[j + 1])) do
+			j = j % n + 1
+		end
+		local a, c = pts[j], pts[j % n + 1]
+		local f = (sT - cum[j]) / math.max((if j == n then total else cum[j + 1]) - cum[j], 1e-6)
+		local tx, tz = a[1] + (c[1] - a[1]) * f, a[2] + (c[2] - a[2]) * f
+		local qx, qz = tx - b.px, tz - b.pz
+		local eta = math.atan2(qx * b.r[1] + qz * b.r[7], qx * -b.r[3] + qz * -b.r[9])
+		local delta = math.atan(2 * L * math.sin(eta) / ld)
+		local lock = lockRad * (1 - spec.steering.speedReduction * math.clamp(math.abs(forwardSpeed(rig)) / vmax, 0, 1))
+		local steer = math.clamp(delta / lock, -1, 1)
+		-- speed target a short way ahead
+		local vt = math.min(prof[near % n + 1], prof[(near + 1) % n + 1])
+		local e = vt - v
+		local thr = math.clamp(0.5 + e * 0.5, 0, 1)
+		local brk = if e < -0.5 then math.clamp(-e * 0.25, 0, 1) else 0
+		setInput(rig, thr, brk, steer)
+		frame(rig, dt)
+		if rig.bad then
+			break
+		end
+		for _, w in rig.sim.telemetry.wheels do
+			maxSkid = math.max(maxSkid, w.skid)
+		end
+	end
+	return 0, worstOff, maxSkid, total, rig.bad or "no lap"
+end
+
+-- DriveInput's input ramps (units per second): the brake key; the steer keys, whose build rate
+-- falls from STEER_BUILD_LOW at rest to STEER_BUILD_HIGH at vmax (Pro: always the low rate); and
+-- the smoothing of an analog stick, so a stick flicked to full lock gets there at STEER_ANALOG
+local KEY_BRAKE_UP = 7
+local STEER_BUILD_LOW, STEER_BUILD_HIGH = 5.5, 2.2
+local STEER_ANALOG = 14
+
+local function approach(cur: number, target: number, rate: number, dt: number): number
+	if cur < target then
+		return math.min(target, cur + rate * dt)
+	end
+	return math.max(target, cur - rate * dt)
+end
+
+-- the rate the steering builds at on this rig: the keys' (by speed and assist level) or a stick's
+local function steerRate(rig: Rig, assists: VehiclePhysics.Assist, stick: boolean): number
+	if stick then
+		return STEER_ANALOG
+	end
+	local frac = if assists == "Pro" then 0 else math.clamp(math.abs(forwardSpeed(rig)) / rig.spec.vmax, 0, 1)
+	return STEER_BUILD_LOW + (STEER_BUILD_HIGH - STEER_BUILD_LOW) * frac
+end
+
+-- Bikes: the rider holds full steering from a rolling start at v0 (built at the keys' rate, or a
+-- stick flicked to full lock), pedalling, coasting or braking hard (the brake fully on at once,
+-- like a slammed trigger), for up to 3 s. Returns the largest rear-tyre slip angle (degrees), the
+-- largest tyre skid telemetry and whether the bike turned round (forward speed below zero while
+-- still moving). Braking stops at 3 studs/s, before the brake key would reverse.
+local function bikeFullLock(id: string, cast: VehiclePhysics.Cast, v0: number, pedal: "pedal" | "coast" | "brake", assists: VehiclePhysics.Assist, stick: boolean): (number, number, boolean, string?)
+	local rig = makeRig(id, assists, nil, cast)
+	local dt = 1 / 60
+	place(rig, 0, rig.cog, 0, 0, v0)
+	while rig.time < 0.6 do
+		setInput(rig, if forwardSpeed(rig) < v0 then 1 else 0, 0, 0)
+		frame(rig, dt)
+	end
+	local t, steer = 0, 0
+	local maxSlip, maxSkid, spun = 0, 0, false
+	while t < 3 do
+		steer = approach(steer, 1, steerRate(rig, assists, stick), dt)
+		setInput(rig, if pedal == "pedal" then 1 else 0, if pedal == "brake" then 1 else 0, steer)
+		frame(rig, dt)
+		t += dt
+		if rig.bad then
+			break
+		end
+		local fwd = forwardSpeed(rig)
+		if pedal == "brake" and fwd < 3 then
+			break
+		end
+		if fwd < 0 and horizontalSpeed(rig) > 1 then
+			spun = true
+		end
+		local tel = rig.sim.telemetry
+		maxSlip = math.max(maxSlip, math.abs(tel.wheels.R.slipAngle))
+		for _, w in tel.wheels do
+			maxSkid = math.max(maxSkid, w.skid)
+		end
+	end
+	return math.deg(maxSlip), maxSkid, spun, rig.bad
+end
+
+-- Bikes: a stop from v0 on `cast`, the brake building at brakeRate units/s (KEY_BRAKE_UP for the
+-- keyboard, math.huge for a slammed trigger) while the steer keys build towards `steer`. With
+-- settle > 0 the bike first rides the bend at v0 for that long, so the brake comes on at full
+-- lean; with settle = 0 brake and steer go on together from a straight line (a late turn-in).
+-- Stops at 3 studs/s. Returns the largest tyre skid telemetry, the largest rear-tyre slip angle
+-- (degrees), whether the bike turned round, the stopping distance (studs) and the failure.
+local function bikeBrakeStop(id: string, cast: VehiclePhysics.Cast, assists: VehiclePhysics.Assist, v0: number, steer: number, settle: number, brakeRate: number): (number, number, boolean, number, string?)
+	local rig = makeRig(id, assists, nil, cast)
+	local dt = 1 / 60
+	place(rig, 0, rig.cog, 0, 0, v0)
+	while rig.time < 0.6 do
+		setInput(rig, if forwardSpeed(rig) < v0 then 1 else 0, 0, 0)
+		frame(rig, dt)
+	end
+	local s, t = 0, 0
+	while t < settle do
+		s = approach(s, steer, steerRate(rig, assists, false), dt)
+		setInput(rig, if forwardSpeed(rig) < v0 then 1 else 0, 0, s)
+		frame(rig, dt)
+		t += dt
+	end
+	local brake, dist = 0, 0
+	local maxSkid, maxSlip, spun = 0, 0, false
+	local b = rig.body
+	local px, pz = b.px, b.pz
+	t = 0
+	while t < 5 and not rig.bad do
+		s = approach(s, steer, steerRate(rig, assists, false), dt)
+		brake = approach(brake, 1, brakeRate, dt)
+		setInput(rig, 0, brake, s)
+		frame(rig, dt)
+		t += dt
+		dist += math.sqrt((b.px - px) ^ 2 + (b.pz - pz) ^ 2)
+		px, pz = b.px, b.pz
+		local fwd = forwardSpeed(rig)
+		if fwd < 3 then
+			break
+		end
+		if fwd < 0 and horizontalSpeed(rig) > 1 then
+			spun = true
+		end
+		local tel = rig.sim.telemetry
+		maxSlip = math.max(maxSlip, math.abs(tel.wheels.R.slipAngle))
+		for _, w in tel.wheels do
+			maxSkid = math.max(maxSkid, w.skid)
+		end
+	end
+	return maxSkid, math.deg(maxSlip), spun, dist, rig.bad
 end
 
 -- Hold, reverse, manual gearbox, Full assists and 30/144 fps behaviour on one car.
@@ -723,8 +975,13 @@ local function behaviour(id: string): { string }
 			return rig.sim.telemetry.steer
 		end
 		local std, pro = lockAt("Standard"), lockAt("Pro")
-		check(id, std < 0.97 * pro, string.format("lock: Standard %.2f should be under Pro %.2f at speed", std, pro))
-		check(id, pro > 0.9, string.format("lock: Pro should reach the full lock at speed (%.2f)", pro))
+		if spec.kind == "Bike" then
+			-- the rider's grip-limited lock applies at every assist level
+			check(id, math.abs(std - pro) < 0.02 and pro < 0.9, string.format("lock: a bike's Standard %.2f and Pro %.2f should both be grip-limited at speed", std, pro))
+		else
+			check(id, std < 0.97 * pro, string.format("lock: Standard %.2f should be under Pro %.2f at speed", std, pro))
+			check(id, pro > 0.9, string.format("lock: Pro should reach the full lock at speed (%.2f)", pro))
+		end
 	end
 	-- Surfaces: a gravel trap (Pebble, Grip 0.45, Drag 2.5, as the circuit builds them) slows a
 	-- coasting vehicle harder than asphalt, and it can still drive out
@@ -969,6 +1226,25 @@ if mode == "specs" then
 end
 
 local results: { Result } = {}
+-- tier-0 Dirt Track lap times by vehicle id (bikes and the Rental Kart), for the ladder
+local dirtLaps: { [string]: number } = {}
+local dirtLen = 0 -- its length, studs
+-- the tier-0 Dirt Track's surface: Ground with a Grip attribute of 1.0 (TrackLayers)
+local DIRT = Shim.flatGround({ { x0 = -1e6, x1 = 1e6, z0 = -1e6, z1 = 1e6, material = "Ground", grip = 1.0 } })
+local PLAIN_GROUND = Shim.flatGround({ { x0 = -1e6, x1 = 1e6, z0 = -1e6, z1 = 1e6, material = "Ground" } })
+-- the runs on foot (reported beside the tier-0 lap): every shoe's walk speed x Progress.SPRINT_MULT,
+-- in shop order, timed on the centreline at the server's cornering cap (Progress.footLapTime, from
+-- Config/LapTimes.Foot; tools/check_tracks.luau checks the quickest clean line).
+local SPRINTS: { { name: string, speed: number } } = {}
+for _, it in Catalog.Items do
+	local walk = it.effects.walkSpeed
+	if walk then
+		table.insert(SPRINTS, { name = it.name, speed = walk * Progress.SPRINT_MULT })
+	end
+end
+local BEND_RADII = { 12, 15, 20, 25, 29 }
+-- VehicleFX starts skid marks at 0.4 skid telemetry
+local SKID_MARK = 0.4
 local totalStep, totalSteps, worstStep = 0, 0, 0
 local behaviourNotes: { string } = {}
 
@@ -1073,6 +1349,74 @@ for _, v in Vehicles.List do
 		check(id, math.abs(res.lat60 / res.lat60Env - 1) <= 0.12, string.format("envelope lateral %.2f g vs sim %.2f g at %.0f studs/s", res.lat60Env, res.lat60, bestV))
 	end
 
+	-- 4b. the tier-0 Dirt Track (corner radii 15-24) and tight bends on its surface (radii 12-29):
+	-- bikes hold the line without a skid, and the Rental Kart sets the ladder above them
+	if mode ~= "quick" and (spec.kind == "Bike" or id == "RentalKart") then
+		local speeds: { [number]: number } = {}
+		local parts: { string } = {}
+		local lapT, lapOff, lapSkid, lapLen, lapBad = trackLap(id, 0, DIRT, 0.95)
+		dirtLaps[id] = lapT
+		check(id, lapBad == nil and lapT > 0, "tier-0 lap: " .. tostring(lapBad))
+		dirtLen = lapLen
+		if spec.kind == "Bike" then
+			check(id, lapOff <= 5, string.format("tier-0 lap: %.1f studs off the centre line (bikes hold within 5)", lapOff))
+			check(id, lapSkid <= SKID_MARK, string.format("tier-0 lap: skid %.2f, braking included (planted bikes stay under %.1f)", lapSkid, SKID_MARK))
+		end
+		table.insert(parts, string.format("tier-0 lap %.2f s (%.0f studs, off %.1f, skid %.2f)", lapT, lapLen, lapOff, lapSkid))
+		for _, R in BEND_RADII do
+			local bb, bv, blim, bbad, _, bskid = skidpad(id, R, nil, nil, DIRT)
+			speeds[R] = bv
+			check(id, bbad == nil, string.format("dirt bend R %d: %s", R, tostring(bbad)))
+			if spec.kind == "Bike" then
+				check(id, bskid <= SKID_MARK, string.format("dirt bend R %d: skid %.2f at %.1f studs/s (planted bikes stay under %.1f)", R, bskid, bv, SKID_MARK))
+				check(id, blim or bb / G_STUDS >= 1.0, string.format("dirt bend R %d: %.2f g at %.1f studs/s (bikes hold 1.0 g or run out of power)", R, bb / G_STUDS, bv))
+			end
+			table.insert(parts, string.format("R%d %.1f%s %.2fg skid %.2f", R, bv, if blim then "*" else "", bb / G_STUDS, bskid))
+		end
+		if spec.kind == "Bike" then
+			check(id, speeds[29] >= 33, string.format("dirt bend R 29: %.1f studs/s (bikes hold 33)", speeds[29]))
+			local _, gv = skidpad(id, 29, nil, nil, PLAIN_GROUND)
+			table.insert(parts, string.format("plain Ground R29 %.1f", gv))
+			-- at every assist level the rider keeps both tyres planted: full steering from speed
+			-- with the keys or a flicked stick (pedalling, coasting or braking hard), and keyboard or
+			-- slammed-trigger stops in a straight line, at full lean in a settled bend, and turning
+			-- in while braking
+			for _, level in { "Standard", "Pro", "Full" } :: { VehiclePhysics.Assist } do
+				for _, stick in { false, true } do
+					local how = if stick then "stick" else "keys"
+					for _, v0 in { 10, 20, 30, 40 } do
+						for _, pedal in { "pedal", "coast" } :: { "pedal" | "coast" } do
+							local slip, skid, spun, lbad = bikeFullLock(id, DIRT, v0, pedal, level, stick)
+							check(id, lbad == nil and not spun and slip <= 8 and skid <= SKID_MARK, string.format("%s: full lock (%s) from %d studs/s (%s): rear slip %.1f deg, skid %.2f%s%s", level, how, v0, pedal, slip, skid, if spun then ", turned round" else "", if lbad then ", " .. lbad else ""))
+						end
+					end
+					for _, v0 in { 20, 35 } do
+						local slip, skid, spun, lbad = bikeFullLock(id, DIRT, v0, "brake", level, stick)
+						check(id, lbad == nil and not spun and slip <= 8 and skid <= SKID_MARK, string.format("%s: full lock (%s) braking from %d studs/s: rear slip %.1f deg, skid %.2f%s%s", level, how, v0, slip, skid, if spun then ", turned round" else "", if lbad then ", " .. lbad else ""))
+					end
+				end
+				local stops: { string } = {}
+				for _, v0 in { 20, 30, 38 } do
+					for _, rate in { KEY_BRAKE_UP, math.huge } do
+						for _, case in { "straight", "full lean", "turn-in" } do
+							local steer, leanFirst = if case == "straight" then 0 else 1, if case == "full lean" then 1 else 0
+							local skid, slip, spun, stopDist, stopBad = bikeBrakeStop(id, DIRT, level, v0, steer, leanFirst, rate)
+							local how = if rate == KEY_BRAKE_UP then "key" else "trigger"
+							check(id, stopBad == nil and not spun and slip <= 8 and skid <= SKID_MARK, string.format("%s: %s stop from %d studs/s (%s): skid %.2f, rear slip %.1f deg%s%s", level, case, v0, how, skid, slip, if spun then ", turned round" else "", if stopBad then ", " .. stopBad else ""))
+							if level == "Standard" and v0 == 38 and rate == KEY_BRAKE_UP then
+								table.insert(stops, string.format("%s %.0f", case, stopDist))
+							end
+						end
+					end
+				end
+				if #stops > 0 then
+					table.insert(parts, "key stops from 38 (studs): " .. table.concat(stops, ", "))
+				end
+			end
+		end
+		table.insert(behaviourNotes, id .. ": on dirt (bend speeds in studs/s, * = out of power): " .. table.concat(parts, " | "))
+	end
+
 	-- 5. fast skidpad for cars: the radius where the limit sits near 70 % of vmax
 	if spec.kind == "Car" then
 		local vT = 0.7 * spec.vmax
@@ -1155,8 +1499,53 @@ for _, r in results do
 	)
 end
 print("(* = speed-limited on the 60-stud pad; settle bounce 30/60/144 fps in the log)")
+-- the ladder on the tier-0 Dirt Track: the Rental Kart laps faster than either bike
+local kartLap = dirtLaps.RentalKart
+if kartLap and kartLap > 0 then
+	for bikeId, t in dirtLaps do
+		if bikeId ~= "RentalKart" then
+			check(bikeId, kartLap < t, string.format("tier-0 lap: the Rental Kart %.2f s should beat this bike's %.2f s", kartLap, t))
+		end
+	end
+end
+-- the lap table the economy pays by (Config/LapTimes, tools/gen_laptimes.luau) stays near these
+-- 6-DOF laps (3-4 % slower today, at 0.95 of the grip): a physics or track change that moves them
+-- further needs the table regenerated
+for id, t in dirtLaps do
+	local ref = LapTimes.Plot[0][id]
+	if ref and t > 0 then
+		check(id, t >= ref * 0.97 and t <= ref * 1.08, string.format("tier-0 lap %.2f s is %+.1f %% off Config/LapTimes (%.2f s): regenerate it", t, (t / ref - 1) * 100, ref))
+	end
+end
 for _, n in behaviourNotes do
 	print(n)
+end
+-- the runs on foot beside it, reported but not checked (a sprint's speed comes from the shoes,
+-- Progress.SPRINT_MULT and the FootPace cap, outside the vehicle model): a NOTE names every sprint
+-- that out-laps a bike
+if dirtLen > 0 then
+	local rows: { string } = {}
+	for _, sp in SPRINTS do
+		table.insert(rows, string.format("%s sprint %.2f", sp.name, Progress.footLapTime(sp.speed, 0)))
+	end
+	for _, v in Vehicles.List do
+		local t = dirtLaps[v.id]
+		if t and t > 0 then
+			table.insert(rows, string.format("%s %.2f", v.id, t))
+		end
+	end
+	print(string.format("tier-0 ladder (%.0f studs, lap s): %s", dirtLen, table.concat(rows, ", ")))
+	for _, v in Vehicles.List do
+		local t = dirtLaps[v.id]
+		if t and t > 0 and VehicleSpecs.get(v.id).kind == "Bike" then
+			for _, sp in SPRINTS do
+				local ft = Progress.footLapTime(sp.speed, 0)
+				if ft < t then
+					print(string.format("NOTE (not checked): a %s sprint (%.2f s) out-laps %s (%.2f s) on the tier-0 track", sp.name, ft, v.id, t))
+				end
+			end
+		end
+	end
 end
 if totalSteps > 0 then
 	print(string.format("Sim:step cost under the luau CLI + shim: mean %.1f us, worst %.1f us over %d steps", totalStep / totalSteps * 1e6, worstStep * 1e6, totalSteps))

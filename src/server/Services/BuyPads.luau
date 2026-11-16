@@ -3,8 +3,9 @@
 -- has a fixed home on the plot (Config/Land.padLayout): track kit beside the lap, running shoes on
 -- the trailer's shoe shelf, the driver desk, bikes at the bike rack, the next lot of land at the
 -- fence, HQ upgrades inside the building. Only what the owner can buy next shows
--- (Progress.nextItems), so they walk round the plot to find it; the HQ tablet still lists
--- everything. Green disc and price = affordable now, red = not yet.
+-- (Progress.nextItems), so they walk round the plot to find it: the pads are the only way to buy
+-- an upgrade (the HQ tablet is the vehicle garage). Green disc and price = affordable now, red =
+-- not yet.
 --
 -- Robux pads (bright green, sparkling, with the Robux glyph) stand by the spawn and along the walk
 -- to the HQ: 2X CASH, VIP, FLYING CAR and 2X BOOST, with other offers in place of passes the owner
@@ -248,8 +249,9 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 	m:SetAttribute("Price", it.price)
 	paint(glow, Format.cash(it.price), TITLE_FONT, false)
 
-	-- white card with the solid dark outline: item name, then the price on a green / red pill
-	local gui = billboard(rim, origin, 214, 84, 90)
+	-- compact white card (160 x 72) with the solid dark outline: item name (two lines of 14..16 px),
+	-- then the price on a green / red pill
+	local gui = billboard(rim, origin, 160, 72, 90)
 	CollectionService:AddTag(gui, "PadLabel") -- client PadFX shrinks it with distance
 	local card = Instance.new("Frame")
 	card.Name = "Card"
@@ -257,31 +259,31 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 	card.Size = UDim2.new(1, -6, 1, -6)
 	card.Position = UDim2.fromOffset(3, 3)
 	card.Parent = gui
-	corner(card, 14)
+	corner(card, 12)
 	outline(card, 3, Enum.ApplyStrokeMode.Border)
-	local name = text(card, "ItemName", TITLE_FONT, 20, INK)
-	name.Position = UDim2.fromOffset(8, 5)
-	name.Size = UDim2.new(1, -16, 0, 42)
+	local name = text(card, "ItemName", TITLE_FONT, 16, INK)
+	name.Position = UDim2.fromOffset(8, 3)
+	name.Size = UDim2.new(1, -16, 0, 34)
 	name.Text = string.upper(it.name)
 	name.TextWrapped = true
 	name.TextScaled = true
 	local limit = Instance.new("UITextSizeConstraint")
 	limit.MinTextSize = 14
-	limit.MaxTextSize = 20
+	limit.MaxTextSize = 16
 	limit.Parent = name
 	local pill = Instance.new("Frame")
 	pill.Name = "PricePill"
 	pill.AnchorPoint = Vector2.new(0.5, 1)
-	pill.Position = UDim2.new(0.5, 0, 1, -6)
-	pill.Size = UDim2.fromOffset(132, 28)
+	pill.Position = UDim2.new(0.5, 0, 1, -5)
+	pill.Size = UDim2.fromOffset(104, 24)
 	pill.BackgroundColor3 = STOP
 	pill.Parent = card
-	corner(pill, 14)
+	corner(pill, 12)
 	outline(pill, 2, Enum.ApplyStrokeMode.Border)
-	local price = text(pill, "Price", TITLE_FONT, 20, WHITE)
+	local price = text(pill, "Price", TITLE_FONT, 18, WHITE)
 	price.Size = UDim2.fromScale(1, 1)
 	price.Text = Format.cash(it.price)
-	outline(price, 1.5, Enum.ApplyStrokeMode.Contextual) -- 20 px text: a solid outline reads
+	outline(price, 1.5, Enum.ApplyStrokeMode.Contextual) -- 18 px white on green / red: a solid outline reads
 
 	m.Parent = st.folder
 	return { model = m, glow = glow, pill = pill, itemId = it.id, cost = it.price, at = at, affordable = nil }
@@ -366,8 +368,9 @@ local function makeRobuxPad(plot: Plots.Plot, st: State, o: Offer, at: Land.Spot
 	pe.EmissionDirection = Enum.NormalId.Top -- the attachment is upright
 	pe.Parent = att
 
-	-- Robux-green card: big title, a short line under it, the price on a white pill
-	local gui = billboard(rim, origin, 206, 112, 130)
+	-- compact Robux-green card (154 x 84): big title, a short line under it, the price on a white
+	-- pill. Long titles and lines shrink to fit (title 14..21 px, line 13..14 px).
+	local gui = billboard(rim, origin, 154, 84, 130)
 	CollectionService:AddTag(gui, "RobuxPadLabel")
 	gui:SetAttribute("BobAmplitude", 0.35)
 	gui:SetAttribute("BobPeriod", 1.6)
@@ -377,27 +380,37 @@ local function makeRobuxPad(plot: Plots.Plot, st: State, o: Offer, at: Land.Spot
 	card.Size = UDim2.new(1, -6, 1, -6)
 	card.Position = UDim2.fromOffset(3, 3)
 	card.Parent = gui
-	corner(card, 16)
+	corner(card, 13)
 	outline(card, 3, Enum.ApplyStrokeMode.Border)
-	local title = text(card, "Title", TITLE_FONT, 28, WHITE)
-	title.Position = UDim2.fromOffset(6, 4)
-	title.Size = UDim2.new(1, -12, 0, 34)
+	local title = text(card, "Title", TITLE_FONT, 21, WHITE)
+	title.Position = UDim2.fromOffset(6, 2)
+	title.Size = UDim2.new(1, -12, 0, 26)
 	title.Text = o.title
-	outline(title, 2, Enum.ApplyStrokeMode.Contextual) -- 28 px text
-	local sub = text(card, "Sub", BODY_FONT, 15, WHITE)
-	sub.Position = UDim2.fromOffset(6, 38)
-	sub.Size = UDim2.new(1, -12, 0, 20)
+	title.TextScaled = true -- "AUTO-COLLECT" needs 170 px at 21: it drops to about 18
+	local titleLimit = Instance.new("UITextSizeConstraint")
+	titleLimit.MinTextSize = 14
+	titleLimit.MaxTextSize = 21
+	titleLimit.Parent = title
+	outline(title, 2, Enum.ApplyStrokeMode.Contextual) -- 18..21 px text
+	local sub = text(card, "Sub", BODY_FONT, 14, WHITE)
+	sub.Position = UDim2.fromOffset(6, 27)
+	sub.Size = UDim2.new(1, -12, 0, 18)
 	sub.Text = o.sub
+	sub.TextScaled = true -- "+20% CASH FOREVER" is 144 px at 14: 13 px fits the 136 px line
+	local subLimit = Instance.new("UITextSizeConstraint")
+	subLimit.MinTextSize = 13
+	subLimit.MaxTextSize = 14
+	subLimit.Parent = sub
 	local pill = Instance.new("Frame")
 	pill.Name = "PricePill"
 	pill.AnchorPoint = Vector2.new(0.5, 1)
-	pill.Position = UDim2.new(0.5, 0, 1, -8)
-	pill.Size = UDim2.fromOffset(120, 34)
+	pill.Position = UDim2.new(0.5, 0, 1, -6)
+	pill.Size = UDim2.fromOffset(92, 26)
 	pill.BackgroundColor3 = WHITE
 	pill.Parent = card
-	corner(pill, 17)
+	corner(pill, 13)
 	outline(pill, 2, Enum.ApplyStrokeMode.Border)
-	local price = text(pill, "Price", TITLE_FONT, 24, ROBUX)
+	local price = text(pill, "Price", TITLE_FONT, 18, ROBUX)
 	price.Size = UDim2.fromScale(1, 1)
 	price.RichText = true
 	price.Text = robuxRich(cfgPrice)

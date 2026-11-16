@@ -9,7 +9,7 @@
 --     STARTER button with the time left sits in the TopBar side menu and reopens it, and the shop
 --     shows the offer as a banner. When the clock runs out or the pack is bought, all of that goes.
 --   * NOT ENOUGH CASH card: when a buy fails for cash (Notify's "Need $x more ..." toast fires
---     Notify.Shortfall), a small white card beside the cash display offers the smallest
+--     Notify.Shortfall), a small white card (232 x 94) beside the cash display offers the smallest
 --     instant-cash pack that covers the gap, at most once every few minutes, and hides itself
 --     after a few seconds. Other modules can call Offers.notEnoughCash(shortfall) directly.
 --
@@ -60,7 +60,7 @@ local HEADER_H = 60
 local BODY_PAD = 14 -- Kit.window's body padding
 local TILE_H = 96
 local BUY_H = 68
-local POP_MIN_TEXT = 18 -- the smallest text in the popup and the suggestion card
+local POP_MIN_TEXT = 18 -- the smallest text in the popup
 local MIN_SCALE = math.ceil(Kit.safeScale(0, POP_MIN_TEXT) * 100) / 100
 local TOUCH_MIN_SCALE = 0.85
 local MAX_SCALE = 1.2
@@ -68,7 +68,9 @@ local MARGIN = 16
 local BLEED = 240 -- the backdrop reaches past the safe area (notches) by this much
 local BACKDROP_ALPHA = 0.45
 
-local CARD_W, CARD_H = 300, 128
+local CARD_W, CARD_H = 232, 94 -- drawn at the TopBar's whole-number scale; the buy button's
+-- 3 px outline starts at y 47, clear of the 14 px line above it (y 29..45)
+local CARD_BUY_H = 34
 local CARD_GAP = 12
 local BOTTOM_GAP = 120 -- px from the bottom when the card drops to bottom centre (clears the jump button)
 
@@ -330,7 +332,7 @@ local function buildCard(gui: ScreenGui): Card
 	local root = Kit.frame({
 		Name = "CashOffer",
 		Color = C.White,
-		Radius = 14,
+		Radius = 12,
 		Stroke = true,
 		Size = UDim2.fromOffset(CARD_W, CARD_H),
 		ZIndex = 20,
@@ -344,10 +346,10 @@ local function buildCard(gui: ScreenGui): Card
 	local title = Kit.text({
 		Name = "Title",
 		Font = Kit.Fonts.Title,
-		TextSize = 22,
+		TextSize = 18,
 		Color = C.Ink, -- dark ink on white: no stroke
-		Position = UDim2.fromOffset(14, 10),
-		Size = UDim2.new(1, -58, 0, 28),
+		Position = UDim2.fromOffset(12, 8),
+		Size = UDim2.new(1, -48, 0, 22),
 		ZIndex = 21,
 		Parent = root,
 	})
@@ -355,10 +357,10 @@ local function buildCard(gui: ScreenGui): Card
 	local line = Kit.text({
 		Name = "Line",
 		Font = Kit.Fonts.Body,
-		TextSize = 18,
+		TextSize = 14,
 		Color = SUGGEST_GREEN,
-		Position = UDim2.fromOffset(14, 38),
-		Size = UDim2.new(1, -28, 0, 22),
+		Position = UDim2.fromOffset(12, 29),
+		Size = UDim2.new(1, -24, 0, 16),
 		ZIndex = 21,
 		Parent = root,
 	})
@@ -367,11 +369,11 @@ local function buildCard(gui: ScreenGui): Card
 		Name = "Close",
 		Text = "X",
 		Color = C.Red,
-		TextSize = 18,
-		Size = UDim2.fromOffset(32, 32),
+		TextSize = 14,
+		Size = UDim2.fromOffset(24, 24),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -10, 0, 10),
-		Radius = 8,
+		Position = UDim2.new(1, -8, 0, 8),
+		Radius = 6,
 		ZIndex = 22,
 		OnClick = function()
 			Offers.hideSuggestion()
@@ -380,9 +382,9 @@ local function buildCard(gui: ScreenGui): Card
 	})
 	local buy = Kit.robuxButton({
 		Name = "Buy",
-		Size = UDim2.new(1, -28, 0, 48),
-		Position = UDim2.new(0, 14, 1, -(48 + 14)),
-		TextSize = 24,
+		Size = UDim2.new(1, -24, 0, CARD_BUY_H),
+		Position = UDim2.new(0, 12, 1, -(CARD_BUY_H + 10)),
+		TextSize = 18,
 		ZIndex = 22,
 		OnClick = function()
 			local key = cardKey
@@ -623,31 +625,35 @@ local function pickPack(shortfall: number?): (ShopConfig.Product?, number)
 	return last, Shop.cashValue(last.key) or 0
 end
 
--- True when a card at (x, y, w, h), gui-local, would cover a visible RaceHud panel at the top
--- of the screen (the lap panel or the race chip in TopStack).
-local function coversRaceHud(origin: Vector2, x: number, y: number, w: number, h: number): boolean
+-- When a card at (x, y, w, h), gui-local, would cover a visible RaceHud panel at the top of the
+-- screen (the lap panel, the registration banner or the race chip in TopStack): the lowest
+-- bottom edge (gui-local) of the panels it covers. nil when it covers none.
+local function coversRaceHud(origin: Vector2, x: number, y: number, w: number, h: number): number?
 	local hud = player:FindFirstChildOfClass("PlayerGui")
 	local race = hud and hud:FindFirstChild("RaceHud")
 	if not race or not race:IsA("ScreenGui") or not race.Enabled then
-		return false
+		return nil
 	end
 	local stack = race:FindFirstChild("TopStack")
 	if not stack or (stack:IsA("GuiObject") and not stack.Visible) then
-		return false
+		return nil
 	end
+	local bottom: number? = nil
 	for _, g in stack:GetChildren() do
 		if g:IsA("GuiObject") and g.Visible and g.AbsoluteSize.X > 40 then
 			local p = g.AbsolutePosition - origin
 			local q = g.AbsoluteSize
 			if x < p.X + q.X and p.X < x + w and y < p.Y + q.Y and p.Y < y + h then
-				return true
+				bottom = math.max(bottom or 0, p.Y + q.Y)
 			end
 		end
 	end
-	return false
+	return bottom
 end
 
--- Beside the cash display (scaled like the side menu); bottom centre when that has no room.
+-- Beside the cash display (scaled like the side menu). When a race panel at the top centre
+-- (the registration banner, say) reaches over there, the card drops under that panel, still at
+-- the left edge; bottom centre only when neither spot has room.
 local function placeCard(u: Ui, anchor: GuiObject): boolean
 	local c = u.card
 	local origin = u.gui.AbsolutePosition
@@ -656,15 +662,27 @@ local function placeCard(u: Ui, anchor: GuiObject): boolean
 	if dim.X < 10 or dim.Y < 10 then
 		return false
 	end
+	-- the cash panel's own scale, as a whole number (the TopBar uses Kit.hudScale): crisp 14 px
 	local logicalH = anchor.Size.Y.Offset
-	local k = if logicalH > 0 then dim.Y / logicalH else 1
-	local floor = if UserInputService.TouchEnabled then math.max(MIN_SCALE, TOUCH_MIN_SCALE) else MIN_SCALE
-	k = math.clamp(math.floor(k * 100) / 100, floor, MAX_SCALE)
+	local k = if logicalH > 0 then math.max(1, math.floor(dim.Y / logicalH + 0.5)) else 1
 	c.scale.Scale = k
 	local w, h = CARD_W * k, CARD_H * k
 	local x, y = pos.X + dim.X + CARD_GAP, pos.Y
-	if x + w > size.X - MARGIN or coversRaceHud(origin, x, y, w, h) then
-		-- no room beside the cash (or the lap panel is there): bottom centre, over the jump zone
+	local under = coversRaceHud(origin, x, y, w, h)
+	if under then
+		y = under + CARD_GAP
+		-- down there the side menu's buttons are beside it (three columns reach past the cash)
+		local grid = anchor.Parent and anchor.Parent:FindFirstChild("Grid")
+		if grid and grid:IsA("GuiObject") and grid.Visible then
+			for _, b in grid:GetChildren() do
+				if b:IsA("GuiObject") and b.Visible then
+					x = math.max(x, b.AbsolutePosition.X - origin.X + b.AbsoluteSize.X + CARD_GAP)
+				end
+			end
+		end
+	end
+	if x + w > size.X - MARGIN or y + h > size.Y - BOTTOM_GAP or coversRaceHud(origin, x, y, w, h) then
+		-- no room beside the cash or under the race panel: bottom centre, over the jump zone
 		x, y = (size.X - w) / 2, size.Y - h - BOTTOM_GAP
 	end
 	c.root.Position = UDim2.fromOffset(math.floor(x), math.floor(y))

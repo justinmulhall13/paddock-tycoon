@@ -8,7 +8,9 @@
 --
 -- Modes:
 --   Plot      ground cars on the owner's own track; the Aero-Formula anywhere in the world
---             except the GP circuit, which is only driven in races (it is lifted off in flight)
+--             except the GP circuit, which is only driven in races (it is lifted off in flight).
+--             An empty plot car is removed; an empty bike parks where it stopped with a "Ride"
+--             prompt (E), until its owner spawns something else or leaves.
 --   Race      a Grand Prix car (spawned by RaceService, held on the grid until lights out).
 --             Leaving it starts a REENTER_SECONDS window (a "Get in" prompt); after that the car
 --             is removed and RaceService retires the driver.
@@ -47,6 +49,8 @@ local REENTER_SECONDS = Races.REENTER_SECONDS
 local OWNER_RETURN_DELAY = 0.2
 local SIT_CHECK = 1.5 -- seconds after a spawn by which the driver must be seated
 local SIT_RETRY = 0.2 -- seconds between Sit attempts inside that window
+local EXIT_SEAT_WAIT = 0.5 -- seconds an exit waits for the driver's seat to clear before moving them
+local PARK_PROBE = 14 -- studs under a bike left mid-air or mid-lean searched for ground to stand it on
 local STREAM_RADIUS = 150 -- spawns farther than this from the character stream the target area first
 local STREAM_TIMEOUT = 6 -- seconds RequestStreamAroundAsync may wait
 local CIRCUIT_KEEP_OUT = 6 -- studs past the circuit zone the flying car may not come down to
@@ -803,12 +807,18 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, B
 	seat.Parent = model
 	weld(chassis, seat, "SeatMount")
 
+	-- the get-back-in prompt: a parked race car, and any bike (E gets off, so E gets back on)
 	local prompt: ProximityPrompt? = nil
-	if mode == "Race" then
+	local bike = v.seat == "Bike"
+	if mode == "Race" or bike then
 		local pp = Instance.new("ProximityPrompt")
 		pp.Name = "Reenter"
-		pp.ActionText = "Get in"
+		pp.ActionText = if bike then "Ride" else "Get in"
 		pp.ObjectText = v.name
+		pp.KeyboardKeyCode = Enum.KeyCode.E
+		if bike then
+			pp.GamepadKeyCode = Enum.KeyCode.ButtonY
+		end
 		pp.HoldDuration = 0
 		pp.MaxActivationDistance = 12
 		pp.RequiresLineOfSight = false
@@ -896,11 +906,37 @@ local function giveOwnership(car: Car)
 	end)
 end
 
+-- A bike left at speed, leaned over or in the air stands upright on the ground under it, facing
+-- the way it went (the model's pivot is the ground under its centre), instead of freezing in
+-- whatever pose it had. No ground within PARK_PROBE: it stays where it is.
+local function standBike(car: Car)
+	local cf = car.model:GetPivot()
+	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+	if look.Magnitude < 0.1 then
+		return
+	end
+	local ignore: { Instance } = { car.model }
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(ignore, p.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignore
+	params.RespectCanCollide = true
+	local hit = workspace:Raycast(cf.Position + Vector3.new(0, 3, 0), Vector3.new(0, -(PARK_PROBE + 3), 0), params)
+	if hit and hit.Normal.Y > 0.7 then
+		car.model:PivotTo(CFrame.lookAt(hit.Position, hit.Position + look.Unit))
+	end
+end
+
 local function onVacant(car: Car)
 	car.player:SetAttribute("Vehicle", nil)
 	local stamp = os.clock()
 	car.vacantSince = stamp
-	if car.mode ~= "Race" then
+	local bike = car.vehicle.seat == "Bike"
+	if car.mode ~= "Race" and not bike then
 		task.delay(EXIT_GRACE, function()
 			if car.vacantSince == stamp and car.seat.Occupant == nil then
 				destroyCar(car)
@@ -908,13 +944,19 @@ local function onVacant(car: Car)
 		end)
 		return
 	end
-	-- race car: park it where it stopped and give the driver a window to get back in
+	-- race car or bike: park it where it stopped and give the driver a way back in
 	car.chassis.AssemblyLinearVelocity = Vector3.zero
 	car.chassis.AssemblyAngularVelocity = Vector3.zero
 	car.chassis.Anchored = true
+	if bike then
+		standBike(car)
+	end
 	local prompt = car.prompt
 	if prompt then
 		prompt.Enabled = true
+	end
+	if car.mode ~= "Race" then
+		return -- a plot bike stays parked (Ride prompt) until its owner spawns something else
 	end
 	-- RaceService stamps RaceDone once the driver has taken the flag (or the race is classified)
 	if car.player.Parent and car.model:GetAttribute("RaceDone") ~= true then
@@ -1177,8 +1219,8 @@ local function resetCar(car: Car, cf: CFrame, reason: string)
 	car.model:SetAttribute("ResetAt", workspace:GetServerTimeNow())
 	notify(car.player, reason, "Bad")
 	task.delay(OWNER_RETURN_DELAY, function()
-		-- a parked race car (driver out) stays anchored, as onVacant left it
-		if car.destroyed or wasAnchored or (car.mode == "Race" and car.vacantSince ~= nil) then
+		-- a parked race car or bike (driver out) stays anchored, as onVacant left it
+		if car.destroyed or wasAnchored or ((car.mode == "Race" or car.vehicle.seat == "Bike") and car.vacantSince ~= nil) then
 			return
 		end
 		chassis.Anchored = false
@@ -1425,13 +1467,22 @@ local function exitRemote(player: Player)
 	end
 	look = if look.Magnitude > 1e-3 then look.Unit else Vector3.new(0, 0, -1)
 	local side = cf.Position - look:Cross(Vector3.yAxis) * (car.chassis.Size.X / 2 + 3) + Vector3.new(0, 2.5, 0)
-	if car.mode == "Race" then
-		unseat(car.seat) -- the car waits REENTER_SECONDS for its driver
+	if car.mode == "Race" or car.vehicle.seat == "Bike" then
+		-- a race car waits REENTER_SECONDS for its driver; a bike stays parked (Ride prompt)
+		unseat(car.seat)
 	else
 		destroyCar(car)
 	end
 	if char and char.Parent then
-		task.defer(function()
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		task.spawn(function()
+			-- the client owns its character: a pivot sent while it still sits is overwritten by
+			-- its next physics update (it lands back on a parked car or bike), so wait for the
+			-- seat to clear first
+			local t0 = os.clock()
+			while hum and hum.SeatPart ~= nil and os.clock() - t0 < EXIT_SEAT_WAIT do
+				task.wait()
+			end
 			if char.Parent then
 				char:PivotTo(CFrame.lookAt(side, side + look))
 			end

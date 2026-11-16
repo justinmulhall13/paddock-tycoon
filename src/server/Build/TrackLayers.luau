@@ -7,6 +7,7 @@ local CollectionService = game:GetService("CollectionService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Geometry = require(Shared.Util.Geometry)
 local World = require(Shared.Config.World)
+local Land = require(Shared.Config.Land)
 local Palette = require(script.Parent.Palette)
 local Placement = require(script.Parent.Placement)
 local Builder = require(script.Parent.Builder)
@@ -24,6 +25,7 @@ type Analysis = {
 	corner: { boolean }, -- kerb-worthy corner at frame i
 	weight: { number }, -- 0..1 smoothed "cornerness"
 	outside: { number }, -- +1/-1 side that is the outside of the bend
+	smooth: { number }, -- curvature averaged over five frames
 	grid: any,
 }
 
@@ -74,7 +76,7 @@ local function analyze(ctx: Builder.Ctx): Analysis
 		end
 		outside[i] = if sgn > 0 then -1 else 1
 	end
-	local a: Analysis = { n = n, corner = corner, weight = weight, outside = outside, grid = Placement.buildGrid(frames) }
+	local a: Analysis = { n = n, corner = corner, weight = weight, outside = outside, smooth = smooth, grid = Placement.buildGrid(frames) }
 	analysisCache[path] = a
 	return a
 end
@@ -135,7 +137,7 @@ local function flat(v: Vector3): Vector3
 	return Vector3.new(v.X, 0, v.Z).Unit
 end
 
--- Dirt Loop shading: + towards dry dirt, - towards damp dirt (-1..1).
+-- Dirt Track shading: + towards dry dirt, - towards damp dirt (-1..1).
 local function dirtShade(s: number): Color3
 	return if s >= 0 then Palette.Dirt:Lerp(Palette.DirtDry, s) else Palette.Dirt:Lerp(Palette.DirtDamp, -s)
 end
@@ -153,8 +155,96 @@ local function surfaceProps(ctx: Builder.Ctx): (Geometry.PartProps, Geometry.Par
 		{ Color = Palette.Line, Material = Enum.Material.SmoothPlastic, Name = "Line" }
 end
 
--- Cross-section of the racing surface between two frames. `shade` (Dirt Loop only) tints the
--- middle {dry/damp -1..1} and each edge {0..1 towards trampled dead grass}.
+-- Dirt Track verge. The dirt sits TrackPath.SURFACE_Y (0.6) above the lawn, and a square edge that
+-- high launches a bike or kart riding back onto the track: the wheel has to climb a step most of
+-- its own radius high in a few hundredths of a second, and the bike flies a couple of studs and
+-- lands sideways. So a bank slopes from the dirt edge down into the lawn over VERGE_W studs
+-- (about 8.5 degrees): trampled dirt next to the track, then dead grass. It ends VERGE_SINK under
+-- the lawn, so it meets the lawn on a line, never on a face. Next to the spawn mat it narrows (to
+-- VERGE_MIN at the closest) so it never covers the mat.
+local VERGE_W = 4
+local VERGE_DIRT = 0.4 -- share of the verge that is trampled dirt
+local VERGE_MIN = 1
+local VERGE_SINK = 0.04
+local SPAWN_CLEAR = 4.9 -- the spawn mat's radius (Build/Base) and a gap
+local VERGE_GRASS = Palette.DeadGrassDark:Lerp(Color3.fromRGB(100, 124, 62), 0.5) -- towards the scrub lawn
+
+-- Width of the verge on `side` of frame f: VERGE_W, or less where it would reach the spawn mat.
+local function vergeWidth(ctx: Builder.Ctx, f: any, side: number): number
+	local hw = ctx.path.track.width / 2
+	local sx, sz = Land.spawn(ctx.tier)
+	local c = ctx.W(sx, 0, sz)
+	local e = f.position + f.right * (side * hw)
+	local d = flat(f.right * side)
+	-- first point on the ray from the edge, straight out, within SPAWN_CLEAR of the mat's centre
+	local ox, oz = e.X - c.X, e.Z - c.Z
+	local b = ox * d.X + oz * d.Z
+	local cc = ox * ox + oz * oz - SPAWN_CLEAR * SPAWN_CLEAR
+	if cc <= 0 then
+		return VERGE_MIN
+	end
+	local disc = b * b - cc
+	if disc <= 0 then
+		return VERGE_W
+	end
+	local t = -b - math.sqrt(disc)
+	if t < 0 then
+		return VERGE_W
+	end
+	return math.clamp(t, VERGE_MIN, VERGE_W)
+end
+
+-- Height of the verge's top above the lawn `d` studs past the dirt edge on `side` of frame f (0
+-- beyond the verge).
+local function vergeHeight(ctx: Builder.Ctx, f: any, side: number, d: number): number
+	local w = vergeWidth(ctx, f, side)
+	local drop = f.position.Y - ctx.origin.Position.Y + VERGE_SINK
+	return math.max(0, drop * (1 - math.max(d, 0) / w) - VERGE_SINK)
+end
+
+-- The verge on `side` between frames fa and fb. `shade` (0..1) matches the dirt edge it runs along.
+local function verge(ctx: Builder.Ctx, parent: Instance, fa: any, fb: any, side: number, shade: number)
+	local hw = ctx.path.track.width / 2
+	local drop = fa.position.Y - ctx.origin.Position.Y + VERGE_SINK
+	local dirt: Geometry.PartProps = {
+		Color = Palette.DirtDark:Lerp(Palette.DeadGrassDark, 0.3 + 0.4 * shade),
+		Material = Enum.Material.Ground,
+		CastShadow = false,
+		Name = "Verge",
+	}
+	local grass: Geometry.PartProps = {
+		Color = VERGE_GRASS,
+		Material = Enum.Material.Grass,
+		CastShadow = false,
+		Name = "Verge",
+	}
+	-- the point `d` studs past the edge on a verge `w` wide
+	local function at(f: any, d: number, w: number): Vector3
+		return f.position + f.right * (side * (hw + d)) - Vector3.new(0, drop * d / w, 0)
+	end
+	-- a long straight segment beside the spawn mat is cut into 2-stud pieces so the verge can
+	-- narrow smoothly round it
+	local pieces = 1
+	local sx, sz = Land.spawn(ctx.tier)
+	local c = ctx.W(sx, 0, sz)
+	local len = (fb.position - fa.position).Magnitude
+	local mid = (fa.position + fb.position) / 2
+	if Vector3.new(mid.X - c.X, 0, mid.Z - c.Z).Magnitude < len / 2 + hw + VERGE_W + SPAWN_CLEAR + 2 then
+		pieces = math.max(1, math.ceil(len / 2))
+	end
+	local f0, w0 = fa, vergeWidth(ctx, fa, side)
+	for k = 1, pieces do
+		local f1 = if k == pieces then fb else lerpFrame(fa, fb, k / pieces)
+		local w1 = vergeWidth(ctx, f1, side)
+		local d0, d1 = w0 * VERGE_DIRT, w1 * VERGE_DIRT
+		Geometry.quad(parent, at(f0, 0, w0), at(f0, d0, w0), at(f1, d1, w1), at(f1, 0, w1), THICK, dirt)
+		Geometry.quad(parent, at(f0, d0, w0), at(f0, w0, w0), at(f1, w1, w1), at(f1, d1, w1), THICK, grass)
+		f0, w0 = f1, w1
+	end
+end
+
+-- Cross-section of the racing surface between two frames. `shade` (Dirt Track only) tints the
+-- middle {dry/damp -1..1} and each edge {0..1 towards trampled dead grass}, and adds the verge.
 local function section(ctx: Builder.Ctx, parent: Instance, fa: any, fb: any, shade: { number }?)
 	local hw = ctx.path.track.width / 2
 	local main, edge = surfaceProps(ctx)
@@ -171,9 +261,13 @@ local function section(ctx: Builder.Ctx, parent: Instance, fa: any, fb: any, sha
 	strip(parent, fa, fb, -hw + ew, hw - ew, 0, THICK, main)
 	strip(parent, fa, fb, -hw, -hw + ew, 0, THICK, leftEdge)
 	strip(parent, fa, fb, hw - ew, hw, 0, THICK, rightEdge)
+	if shade then
+		verge(ctx, parent, fa, fb, -1, shade[2])
+		verge(ctx, parent, fa, fb, 1, shade[3])
+	end
 end
 
--- The Dirt Loop's packed dirt grips like tarmac: Ground on its own is 0.9 (Vehicle/VehicleSpecs),
+-- The Dirt Track's packed dirt grips like tarmac: Ground on its own is 0.9 (Vehicle/VehicleSpecs),
 -- which would cost a bike ~4 % a lap and let a Carbon Spikes sprint keep up with the Rusty
 -- Roadster. Config/LapTimes assume full grip; Ground's rolling drag still applies (~1 % a lap).
 local DIRT_GRIP = 1.0
@@ -195,7 +289,7 @@ local function surface(ctx: Builder.Ctx, m: Model)
 	if idx[#idx] ~= n then
 		table.insert(idx, n)
 	end
-	-- Dirt Loop: the dirt wanders between dry and damp stretches and the edges between bare and
+	-- Dirt Track: the dirt wanders between dry and damp stretches and the edges between bare and
 	-- trampled grass (small random-walk steps, so it never reads as stripes)
 	local patchy = ctx.tier == 0 and ctx.path.track.surface == "Dirt"
 	local s1, s2, s3 = 0, 0.3, 0.3
@@ -222,7 +316,7 @@ local function surface(ctx: Builder.Ctx, m: Model)
 	end
 end
 
--- Dirt Loop start line: plain dirt with a crooked hand-painted line across it, or (Painted Start
+-- Dirt Track start line: plain dirt with a crooked hand-painted line across it, or (Painted Start
 -- Line) wobbly spray-painted chequers with dirt showing between them. Paint sits 0.06 above the
 -- dirt (CanCollide off) and no two dabs overlap. Leaning sticks with tape, or white-painted posts
 -- with a rag flag, mark the line.
@@ -390,6 +484,99 @@ local function kerbs(ctx: Builder.Ctx, m: Model)
 	end
 end
 
+-- ── Dirt Track tyre markers and berms (tier 0) ──
+-- Stacks of three old tyres along the inside of every bend, just off the dirt and close enough
+-- together that nobody fits between them: they keep runners off the infield, which would
+-- otherwise be the short way round the hairpins. They collide with everything. Three high, not
+-- two: a character's legs don't collide, so a runner steps up onto anything lower than about
+-- two studs and walks over it, and a bike's wheel casts (which start about 2.2 studs above the
+-- lawn) read the top of a two-high stack as ground and throw the bike off it. A three-high
+-- stack stops a runner, and a bike that hits one stops against it. Cone Markers sit on top of
+-- them (cones below).
+local MARKER_LAT = 1.9 -- stack centre, studs past the dirt edge
+local MARKER_D = 2.5
+local MARKER_GAP = 2.9 -- centre to centre along the inside, at most (a character is 2 wide)
+local MARKER_TYRES = 3
+local MARKER_TOP = 0.025 + MARKER_TYRES * 1.05 + (MARKER_TYRES - 1) * 0.03 -- top of a stack above the lawn (tyreMarkers)
+type Marker = { p: Vector3, i: number } -- ground point under the stack, nearest frame
+
+local markerCache: { [any]: { Marker } } = {}
+local function markerSpots(ctx: Builder.Ctx, a: Analysis): { Marker }
+	local path = ctx.path
+	local hit = markerCache[path]
+	if hit then
+		return hit
+	end
+	local frames = path.frames
+	local n = #frames
+	local hw = path.track.width / 2
+	local gy = ctx.origin.Position.Y
+	local out: { Marker } = {}
+	local last: Vector3? = nil
+	for k = 0, math.floor(path.length / 0.5) - 1 do
+		local fi = k * 0.5 / path.spacing
+		local i0 = math.floor(fi)
+		local u = fi - i0
+		local i = (if u < 0.5 then i0 else i0 + 1) % n + 1
+		if a.corner[i] then
+			local f = lerpFrame(frames[i0 % n + 1], frames[(i0 + 1) % n + 1], u)
+			local off = -a.outside[i] * (hw + MARKER_LAT)
+			local q = f.position + f.right * off
+			local p = Vector3.new(q.X, gy, q.Z)
+			if (last == nil or (p - last).Magnitude >= MARKER_GAP) and clear(ctx, a, i, off) then
+				table.insert(out, { p = p, i = i })
+				last = p
+			end
+		else
+			last = nil
+		end
+	end
+	markerCache[path] = out
+	return out
+end
+
+-- Loose dirt banked up round the outside of the hairpins (bends tighter than r 17): a gentle bank
+-- from the dirt edge, level with the dirt, up BERM_RISE to a crest BERM_CREST studs out, and down
+-- to the lawn at BERM_FOOT. A bike or runner going wide rides up it like the dirt itself (it is
+-- solid, with the dirt's grip), so it never sinks into it. Both faces stay under about 11 degrees:
+-- a bike that crosses the infield and meets the back of a berm at speed rolls over the crest
+-- instead of being thrown off it. Returns the crest's share of its full height per frame (0 = no
+-- berm there), fading in and out over four frames.
+local BERM_CREST, BERM_FOOT, BERM_RISE = 3, 8, 0.4
+local bermCache: { [any]: { number } } = {}
+local function bermShares(ctx: Builder.Ctx, a: Analysis): { number }
+	local path = ctx.path
+	local hit = bermCache[path]
+	if hit then
+		return hit
+	end
+	local frames = path.frames
+	local n = #frames
+	local hw = path.track.width / 2
+	local tight = table.create(n, false)
+	for i = 1, n do
+		local s = 0
+		for o = -2, 2 do
+			s += frames[((i - 1 + o) % n) + 1].curvature
+		end
+		tight[i] = math.abs(s / 5) > 1 / 17
+	end
+	local out = table.create(n, 0)
+	for i = 1, n do
+		local w = 0
+		for o = -4, 4 do
+			if tight[((i - 1 + o) % n) + 1] then
+				w = math.max(w, 1 - math.abs(o) / 5)
+			end
+		end
+		if w > 0 and clear(ctx, a, i, a.outside[i] * (hw + BERM_FOOT)) then
+			out[i] = w
+		end
+	end
+	bermCache[path] = out
+	return out
+end
+
 local function cone(parent: Instance, base: Vector3)
 	local up = CFrame.Angles(0, 0, math.rad(90))
 	Geometry.part(parent, Vector3.new(1.4, 0.2, 1.4), CFrame.new(base + Vector3.new(0, 0.1, 0)), {
@@ -414,7 +601,7 @@ local function cone(parent: Instance, base: Vector3)
 	})
 end
 
--- Dirt Loop cones: sun-faded and mismatched. kind 1 stands, kind 2 has been knocked flat (on the
+-- Dirt Track cones: sun-faded and mismatched. kind 1 stands, kind 2 has been knocked flat (on the
 -- rim of its base and its tip), kind 3 is a paint tin standing in for a cone.
 local function oldCone(parent: Instance, base: Vector3, rng: Random, kind: number)
 	local up = CFrame.Angles(0, 0, math.rad(90))
@@ -452,27 +639,55 @@ local function cones(ctx: Builder.Ctx, m: Model)
 	local hw = ctx.path.track.width / 2
 	local n = #frames
 	local old = ctx.tier == 0
+	-- Dirt Track: on top of the tyre markers nearest each spot
+	local marks = if old then markerSpots(ctx, a) else {}
+	local used: { [Marker]: boolean } = {}
 	local apexes = 0
 	local i = 1
 	while i <= n do
 		if a.corner[i] then
+			-- one bend per run of corner frames turning the same way: opposite bends close
+			-- together (the Dirt Track's switchback and S) share one run of corner frames
 			local j = i
-			while j < n and a.corner[j + 1] do
+			while j < n and a.corner[j + 1] and a.outside[j + 1] == a.outside[i] do
 				j += 1
 			end
-			local apex = (i + j) // 2
+			-- apex: the middle of the bend's tightest stretch
+			local peak = 0
+			for k = i, j do
+				peak = math.max(peak, math.abs(a.smooth[k]))
+			end
+			local first, last = j, i
+			for k = i, j do
+				if math.abs(a.smooth[k]) >= peak * 0.9 then
+					first, last = math.min(first, k), math.max(last, k)
+				end
+			end
+			local apex = (first + last) // 2
 			local inside = -a.outside[apex]
 			apexes += 1
 			for ci, o in { -3, 0, 3 } do
 				local k = ((apex - 1 + o) % n) + 1
 				local f = frames[k]
-				local p = f.position + f.right * inside * (hw + 1.2)
-				if clear(ctx, a, k, inside * (hw + 1.2)) then
-					if old then
+				if old then
+					local want = f.position + f.right * inside * (hw + MARKER_LAT)
+					local best: Marker? = nil
+					local bestD = 3
+					for _, mk in marks do
+						local d = Vector3.new(mk.p.X - want.X, 0, mk.p.Z - want.Z).Magnitude
+						if d < bestD and not used[mk] then
+							best, bestD = mk, d
+						end
+					end
+					if best then
+						used[best] = true
 						-- one odd one out per bend, rotating through the set
 						local kind = if ci == (apexes % 3) + 1 then (if apexes % 2 == 0 then 3 else 2) else 1
-						oldCone(m, Vector3.new(p.X, 0, p.Z), ctx.rng, kind)
-					else
+						oldCone(m, best.p + Vector3.new(0, MARKER_TOP + 0.005, 0), ctx.rng, kind)
+					end
+				else
+					local p = f.position + f.right * inside * (hw + 1.2)
+					if clear(ctx, a, k, inside * (hw + 1.2)) then
 						cone(m, Vector3.new(p.X, 0, p.Z))
 					end
 				end
@@ -680,7 +895,7 @@ local function barriers(ctx: Builder.Ctx, m: Model)
 					for k = 0, bales - 1 do
 						local c = r.p1:Lerp(r.p2, (k + 0.5) / bales)
 						if ctx.tier == 0 then
-							-- Dirt Loop: old bales from a farm sale, slumped, skewed and greyed by the
+							-- Dirt Track: old bales from a farm sale, slumped, skewed and greyed by the
 							-- weather; now and then a spare one dumped on top
 							local bh = ctx.rng:NextNumber(1.5, 1.9)
 							local bl = len / bales - 0.6
@@ -810,22 +1025,26 @@ local function barriers(ctx: Builder.Ctx, m: Model)
 	colliders.Parent = m
 end
 
--- ───────────────────────────── Dirt Loop dressing (tier 0) ─────────────────────────────
--- A backyard track nobody paid for. On the dirt: tyre ruts, damp patches, muddy puddles and
--- clods. Along the edges: half-buried tyres, bricks, planks, loose-dirt berms and taped stakes.
--- Around it: weeds, dead grass, a sagging rope, a broken fence, a hand-painted sign and (until
--- Clear the Junk) the junk. Nothing on or beside the dirt collides, so laps run and drive as
--- before. It all stays inside plot-local X -100..100, Z -160..-50, off the bare apron between
--- the start line and the facility, and clear of where the later tier-0 items go (Cone Markers,
--- Hay Bale Barriers, Folding Chairs, the sponsor sign). Flat pieces stack with real steps: paint
--- and damp patches 0.06-0.13 above the dirt, ruts 0.05/0.10, dead grass 0.06/0.11/0.16 above
--- the lawn, never two at one height where they overlap.
+-- ───────────────────────────── Dirt Track dressing (tier 0) ─────────────────────────────
+-- A backyard motocross track nobody paid for. On the dirt: tyre ruts, damp patches, muddy
+-- puddles and clods, and a homemade start gate behind the line. Along the edges: half-buried
+-- tyres, bricks, planks and taped stakes, loose-dirt berms round the outside of the hairpins,
+-- tyre markers round the inside of every bend, and post-and-tape along the straights. Around it
+-- (at the spots in Config/Land): a hand-painted sign, a scaffold announcer stand, a dirt
+-- tabletop, marshal posts, a broken fence, a puddle, dead grass and (until Clear the Junk) the
+-- junk. Only the tyre markers, the berms (ridden like the dirt), the tabletop and the bigger
+-- structures collide; nothing on the dirt does, so laps drive as before. It all stays inside the Starter Yard, off the bare apron
+-- between the start line and the facility, and clear of the pads and of where the later tier-0
+-- items go (Cone Markers, Hay Bale Barriers, Folding Chairs, the sponsor sign). Flat pieces
+-- stack with real steps: paint and damp patches 0.06-0.13 above the dirt, gate flaps 0.02-0.14,
+-- ruts 0.05/0.10, dead grass 0.06/0.11/0.16 above the lawn, never two at one height where they
+-- overlap.
 
-local DRESS_X, DRESS_Z0, DRESS_Z1 = 100, -160, -50
 local WALK_HALF, WALK_Z = 16, -131 -- bare apron: plot-local |X| < 16, main straight's edge -> facility
 local PATCH_TOPS = { 0.06, 0.11, 0.16 }
 
 type Circle = { p: Vector3, r: number } -- world position (Y ignored) + radius
+local TAPE_LAT = 4 -- post-and-tape: studs past the dirt edge
 
 -- Nearest centreline frame to p and p's signed offset across it (+ = right of travel).
 local function locate(frames: { any }, p: Vector3): (number, number)
@@ -852,16 +1071,6 @@ local function sampleAt(ctx: Builder.Ctx, dist: number): (any, number)
 	return lerpFrame(frames[i % n + 1], frames[(i + 1) % n + 1], u), near
 end
 
-local function circleHit(list: { Circle }, p: Vector3, r: number): boolean
-	for _, c in list do
-		local dx, dz = c.p.X - p.X, c.p.Z - p.Z
-		if dx * dx + dz * dz < (c.r + r) * (c.r + r) then
-			return true
-		end
-	end
-	return false
-end
-
 -- Horizontal distance from c to the segment p-q.
 local function segDist(p: Vector3, q: Vector3, c: Vector3): number
 	local dx, dz = q.X - p.X, q.Z - p.Z
@@ -872,29 +1081,50 @@ local function segDist(p: Vector3, q: Vector3, c: Vector3): number
 	return math.sqrt(ex * ex + ez * ez)
 end
 
--- True when a prop of radius r at world point p would leave the dressing box, sit on the apron,
--- or land on a structure spot, the hay line round the outside of a bend or the cones inside one.
+-- Inside the Starter Yard and out of the paddock, `margin` studs in.
+local function inYard(l: Vector3, margin: number): boolean
+	return Land.inside(Land.forTrack(0), l.X, l.Z, margin) and l.Z > Builder.PADDOCK_Z + margin
+end
+
+-- Inside a reserved structure spot (Folding Chairs, sponsor sign) grown by `pad`, or within
+-- `pad` of the buy pad on it (radius 4, at its centre).
+local function onSpot(ctx: Builder.Ctx, p: Vector3, pad: number): boolean
+	for _, key in { "chairs", "sign1" } do
+		local s = ctx.spots[key]
+		if s then
+			local q = s.cframe:PointToObjectSpace(p)
+			if math.abs(q.X) < s.length / 2 + pad and math.abs(q.Z) < s.depth / 2 + pad then
+				return true
+			end
+			if Vector3.new(q.X, 0, q.Z).Magnitude < 4 + pad then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- True when a prop of radius r at world point p would leave the yard, sit on the apron, a
+-- structure spot, a yard prop, junk pile or pad (Config/Land), the hay line round the outside of
+-- a bend, a berm, or the tyre markers inside a bend.
 local function taken(ctx: Builder.Ctx, a: Analysis, p: Vector3, r: number): boolean
 	local l = ctx.origin:PointToObjectSpace(p)
-	if math.abs(l.X) > DRESS_X - r or l.Z < DRESS_Z0 + r or l.Z > DRESS_Z1 - r then
+	if not inYard(l, r + 0.5) then
 		return true
 	end
 	if math.abs(l.X) < WALK_HALF + r and l.Z < WALK_Z + r then
 		return true
 	end
-	for _, key in { "chairs", "sign1" } do
-		local s = ctx.spots[key]
-		if s then
-			local q = s.cframe:PointToObjectSpace(p)
-			if math.abs(q.X) < s.length / 2 + 1.5 + r and math.abs(q.Z) < s.depth / 2 + 1.5 + r then
-				return true
-			end
-		end
+	if onSpot(ctx, p, 1.5 + r) or Land.nearDirtProp(l.X, l.Z, r + 0.3) then
+		return true
 	end
 	local i, lat = locate(ctx.path.frames, p)
 	local hw = ctx.path.track.width / 2
 	local side = if lat >= 0 then 1 else -1
 	if side == a.outside[i] then
+		if bermShares(ctx, a)[i] > 0 and math.abs(lat) < hw + BERM_FOOT + 0.3 + r then
+			return true
+		end
 		-- Hay Bale Barriers: a run reaches two frames past its last corner frame and its end bales
 		-- stick out further, so look a couple of frames either way
 		local n = a.n
@@ -904,8 +1134,8 @@ local function taken(ctx: Builder.Ctx, a: Analysis, p: Vector3, r: number): bool
 				return true
 			end
 		end
-	elseif a.corner[i] and math.abs(lat) < hw + 2.4 + r then
-		return true -- Cone Markers
+	elseif a.corner[i] and math.abs(lat) < hw + MARKER_LAT + MARKER_D / 2 + 0.3 + r then
+		return true -- tyre markers (Cone Markers on top)
 	end
 	return false
 end
@@ -1043,29 +1273,11 @@ local function pallet(parent: Instance, cf: CFrame)
 	end
 end
 
--- ── junk (until Clear the Junk): mostly on the infield, a few piles round the outside ──
--- Clear of the Folding Chairs and sponsor-sign spots and the hay line, so nothing has to move
--- when those arrive.
-type JunkSpot = { x: number, z: number, yaw: number, kind: string, r: number }
-local JUNK: { JunkSpot } = {
-	{ x = -12, z = -94, yaw = 20, kind = "tyres", r = 4.5 },
-	{ x = 4, z = -90, yaw = 35, kind = "trolley", r = 3.5 },
-	{ x = 30, z = -104, yaw = 0, kind = "drums", r = 4 },
-	{ x = -34, z = -88, yaw = 15, kind = "door", r = 3.5 },
-	{ x = 18, z = -84, yaw = 0, kind = "bags", r = 3 },
-	{ x = -40, z = -104, yaw = 60, kind = "loose", r = 3 },
-	{ x = -64, z = -92, yaw = -30, kind = "drums", r = 4 },
-	{ x = 62, z = -102, yaw = 0, kind = "loose", r = 3 },
-	{ x = 28, z = -150, yaw = 10, kind = "drum", r = 4 },
-	{ x = -40, z = -151, yaw = -25, kind = "pallet", r = 5.5 },
-	{ x = 78, z = -150, yaw = 40, kind = "door", r = 3.5 },
-	{ x = 92, z = -140, yaw = 0, kind = "bags", r = 3 },
-}
-
+-- ── junk (until Clear the Junk): piles round the yard at Land.DirtJunk ──
 local function junk(ctx: Builder.Ctx, m: Model)
 	local rng = ctx.rng
 	local hw = ctx.path.track.width / 2
-	for _, j in JUNK do
+	for _, j in Land.DirtJunk do
 		local cf = ctx.CF(j.x, 0, j.z, j.yaw + rng:NextNumber(-12, 12))
 		local _, lat = locate(ctx.path.frames, cf.Position)
 		if math.abs(lat) < hw + 2 + j.r then
@@ -1183,11 +1395,13 @@ local function alongEdges(ctx: Builder.Ctx, m: Model, a: Analysis)
 	local gy = ctx.origin.Position.Y
 	local sy = ctx.path.frames[1].position.Y
 	local L = ctx.path.length
-	-- ground-level CFrame on the lap `s` studs in, `lat` out to `side`; X along the edge
+	-- ground-level CFrame on the lap `s` studs in, `lat` out to `side`; X along the edge. The
+	-- ground there is the verge, 0.06 lower so a prop never floats on its downhill side.
 	local function edgeCF(s: number, side: number, lat: number): CFrame
 		local f = sampleAt(ctx, s)
 		local p = f.position + f.right * side * lat
-		return CFrame.fromMatrix(Vector3.new(p.X, gy, p.Z), flat(f.forward), Vector3.yAxis)
+		local y = gy + math.max(0, vergeHeight(ctx, f, side, lat - hw) - 0.06)
+		return CFrame.fromMatrix(Vector3.new(p.X, y, p.Z), flat(f.forward), Vector3.yAxis)
 	end
 	for _, side in { -1, 1 } do
 		local s = rng:NextNumber(6, 10)
@@ -1197,8 +1411,8 @@ local function alongEdges(ctx: Builder.Ctx, m: Model, a: Analysis)
 			local bend = a.corner[i]
 			local roll = rng:NextNumber()
 			local kind, len = "stake", 1
-			if bend and not outer then
-				kind, len = "none", 4 -- inside of a bend: the Cone Markers go here
+			if (bend and not outer) or (outer and bermShares(ctx, a)[i] > 0) then
+				kind, len = "none", 4 -- inside of a bend the tyre markers, outside a hairpin the berm
 			elseif bend and roll < 0.4 then
 				kind, len = "berm", rng:NextNumber(3.5, 5.5)
 			elseif roll < 0.6 then
@@ -1251,65 +1465,70 @@ end
 
 -- ── around it ──
 
--- Sagging rope on crooked stakes along the outside of the back straight. One stake is down and
--- the rope drags in the grass over it.
-local function ropeLine(ctx: Builder.Ctx, m: Model, avoid: { Circle })
+-- Post-and-tape TAPE_LAT studs off the dirt along the straights wherever open lawn lies beyond
+-- (not between two legs of the lap): crooked stakes every 6 studs with sagging tape between
+-- them, now and then a stake knocked flat or the tape snapped. Not round the bends (the hay goes
+-- there), on the apron, by the start gate, or across a pad, prop or structure spot.
+local function tapeLines(ctx: Builder.Ctx, m: Model, a: Analysis)
 	local rng = ctx.rng
+	local hw = ctx.path.track.width / 2
 	local gy = ctx.origin.Position.Y
-	local wood = deco(Palette.WoodDark, Enum.Material.Wood, "RopeStake", true)
-	local ropeP = deco(Palette.Rope, Enum.Material.Fabric, "Rope", true)
-	local tops: { Vector3 | false } = {}
-	for k, x in { 22, 13.5, 5, -4, -12.5, -22 } do
-		local base = ctx.CF(x + rng:NextNumber(-1, 1), 0, -54.5 + rng:NextNumber(-0.4, 0.4), rng:NextNumber(0, 360))
-		table.insert(avoid, { p = base.Position, r = 2 })
-		if k == 4 then
-			Geometry.part(m, Vector3.new(0.3, 0.3, 3.0), base * CFrame.new(0, 0.14, 0) * CFrame.Angles(0, 0, math.rad(5)), wood)
-			table.insert(tops, false)
-		else
-			local h = rng:NextNumber(2.5, 3.1)
-			local post = base * CFrame.Angles(math.rad(rng:NextNumber(-7, 7)), 0, math.rad(rng:NextNumber(-7, 7)))
-			Geometry.part(m, Vector3.new(0.3, h + 0.5, 0.3), post * CFrame.new(0, (h - 0.5) / 2, 0), wood)
-			table.insert(tops, (post * CFrame.new(0, h - 0.25, 0)).Position)
-			if rng:NextNumber() < 0.5 then
-				weeds(m, (base * CFrame.new(0.5, 0, 0.3)).Position, rng)
-			end
-		end
-	end
-	local function rope(p: Vector3, q: Vector3)
+	local L = ctx.path.length
+	local plaza = Land.plaza(0)
+	local wood = deco(Palette.WoodDark, Enum.Material.Wood, "TapeStake", true)
+	local tapeP = deco(Palette.Tape, Enum.Material.Fabric, "Tape")
+	local function tape(p: Vector3, q: Vector3)
+		local d = q - p
 		local mid = (p + q) / 2
-		Geometry.cylinder(m, (q - p).Magnitude + 0.1, 0.13, CFrame.lookAt(mid, q) * CFrame.Angles(0, math.rad(90), 0), ropeP)
+		Geometry.part(m, Vector3.new(0.05, 0.3, d.Magnitude + 0.1), CFrame.lookAt(mid, q), tapeP)
 	end
-	local prev: Vector3? = nil
-	local overFallen = false
-	for _, t in tops do
-		if not t then
-			overFallen = true
-		elseif prev then
-			local mid = (prev + t) / 2
-			local sag = if overFallen then mid.Y - gy - 0.15 else rng:NextNumber(0.35, 0.8)
-			local low = mid - Vector3.new(0, sag, 0)
-			rope(prev, low)
-			rope(low, t)
-			if not overFallen and rng:NextNumber() < 0.6 then
-				local along = Vector3.new(t.X - prev.X, 0, t.Z - prev.Z)
-				local tag = CFrame.lookAt(low, low + along) * CFrame.Angles(0, 0, math.rad(rng:NextNumber(-12, 12)))
-				Geometry.part(m, Vector3.new(0.04, 0.9, 0.25), tag * CFrame.new(0, -0.47, 0), deco(Palette.Tape, Enum.Material.Fabric, "Tape"))
+	for _, side in { -1, 1 } do
+		local prev: Vector3? = nil
+		local s = 8
+		while s < L - 12 do
+			local f, i = sampleAt(ctx, s + rng:NextNumber(-0.6, 0.6))
+			local off = side * (hw + TAPE_LAT + rng:NextNumber(-0.3, 0.3))
+			local q = f.position + f.right * off
+			local base = Vector3.new(q.X, gy, q.Z)
+			local l = ctx.origin:PointToObjectSpace(base)
+			local ok = a.weight[i] < 0.3
+				and inYard(l, 1.5)
+				and not Land.inside(plaza, l.X, l.Z, -2)
+				and not Land.nearDirtProp(l.X, l.Z, 1)
+				and not onSpot(ctx, base, 0.5)
+				and clear(ctx, a, i, side * 2 * (hw + TAPE_LAT))
+			local top: Vector3? = nil
+			if ok then
+				local h = rng:NextNumber(2.3, 2.8)
+				if rng:NextNumber() < 0.08 then
+					-- knocked flat: the tape ends here
+					Geometry.part(m, Vector3.new(0.22, 0.22, h + 0.4), CFrame.lookAt(base + Vector3.new(0, 0.11, 0), base + Vector3.new(0, 0.11, 0) + flat(f.forward)) * CFrame.new(0, 0, -(h + 0.4) / 2 + 0.3), wood)
+				else
+					local post = CFrame.new(base) * CFrame.Angles(math.rad(rng:NextNumber(-8, 8)), math.rad(rng:NextNumber(0, 360)), math.rad(rng:NextNumber(-8, 8)))
+					Geometry.part(m, Vector3.new(0.22, h + 0.4, 0.22), post * CFrame.new(0, (h - 0.4) / 2, 0), wood)
+					top = (post * CFrame.new(0, h - 0.3, 0)).Position
+				end
 			end
-			prev = t
-			overFallen = false
-		else
-			prev = t
+			if prev and top and rng:NextNumber() > 0.1 then
+				local mid = (prev + top) / 2 - Vector3.new(0, rng:NextNumber(0.3, 0.6), 0)
+				tape(prev, mid)
+				tape(mid, top)
+			end
+			prev = top
+			s += 6
 		end
+		task.wait()
 	end
 end
 
--- A run of old picket fence in the corner of the yard behind the last bend, facing the loop: one
--- panel still up (a picket gone), one leaning back with its top rail snapped, one flat in the
--- grass.
-local function brokenFence(ctx: Builder.Ctx, m: Model, avoid: { Circle })
+-- A run of old picket fence in the corner of the yard behind the last bend, facing the track:
+-- one panel still up (a picket gone), one leaning back with its top rail snapped, one flat in
+-- the grass. It fills Land.DirtProps.fenceW and fenceE.
+local function brokenFence(ctx: Builder.Ctx, m: Model)
 	local rng = ctx.rng
-	-- local X runs along the fence, local -Z faces the loop; a tilt or lean about X falls away from it
-	local base = ctx.CF(-86, 0, -154.5, 180)
+	local w, e = Land.DirtProps.fenceW, Land.DirtProps.fenceE
+	-- local X runs along the fence, local -Z faces the track; a tilt or lean about X falls away from it
+	local base = ctx.CF((w.x + e.x) / 2, 0, (w.z + e.z) / 2 + 1, 180)
 	local postP = deco(Palette.WoodDark, Enum.Material.Wood, "FencePost", true)
 	for k, a in { -9, -3, 3 } do
 		local lean = if k == 3 then 13 else rng:NextNumber(-3, 3)
@@ -1332,42 +1551,41 @@ local function brokenFence(ctx: Builder.Ctx, m: Model, avoid: { Circle })
 	for _, a in { -10.5, -1.6, 10 } do
 		weeds(m, (base * CFrame.new(a, 0, -rng:NextNumber(0.4, 1.2))).Position, rng)
 	end
-	table.insert(avoid, { p = (base * CFrame.new(0, 0, 1)).Position, r = 11 })
 end
 
--- Hand-painted plywood sign in the infield, turned to face the start line, on mismatched posts.
-local function loopSign(ctx: Builder.Ctx, m: Model, avoid: { Circle })
+-- Hand-painted plywood sign in the infield, turned to face the spawn, on mismatched posts.
+local function yardSign(ctx: Builder.Ctx, m: Model)
 	local rng = ctx.rng
-	local cf = ctx.CF(-21, 0, -110, -15)
+	local at = Land.DirtProps.sign
+	local cf = ctx.CF(at.x, 0, at.z, -51)
 	local postP: Geometry.PartProps = { Color = Palette.WoodDark, Material = Enum.Material.Wood, Name = "SignPost" }
 	Geometry.part(m, Vector3.new(0.45, 5.4, 0.45), cf * CFrame.new(-4, 2.1, 0.4) * CFrame.Angles(0, 0, math.rad(3)), postP)
 	Geometry.part(m, Vector3.new(0.55, 4.8, 0.5), cf * CFrame.new(3.9, 1.8, 0.43) * CFrame.Angles(0, 0, math.rad(-2)), postP)
 	local board = Geometry.part(m, Vector3.new(10, 3.2, 0.25), cf * CFrame.new(0, 3.55, 0) * CFrame.Angles(0, 0, math.rad(2.5)), deco(Palette.Plywood, Enum.Material.WoodPlanks, "Plywood", true))
 	local ink = Color3.fromRGB(30, 28, 26)
-	Decor.label(board, Enum.NormalId.Front, "PADDOCK\nDIRT LOOP", ink, { font = Decor.MARKER, pps = 24 })
-	Decor.label(board, Enum.NormalId.Back, "PADDOCK\nDIRT LOOP", ink, { font = Decor.MARKER, pps = 24 })
+	Decor.label(board, Enum.NormalId.Front, "PADDOCK\nDIRT TRACK", ink, { font = Decor.MARKER, pps = 24 })
+	Decor.label(board, Enum.NormalId.Back, "PADDOCK\nDIRT TRACK", ink, { font = Decor.MARKER, pps = 24 })
 	local plank = Geometry.part(m, Vector3.new(5.8, 1.1, 0.2), cf * CFrame.new(-1.3, 1.35, -0.22) * CFrame.Angles(0, 0, math.rad(-5)), deco(Palette.Wood, Enum.Material.WoodPlanks, "Plank", true))
 	Decor.label(plank, Enum.NormalId.Front, "LAPS = CASH", Color3.fromRGB(176, 30, 28), { font = Decor.MARKER, pps = 24 })
 	for _, px in { -4.4, 4.3 } do
 		weeds(m, (cf * CFrame.new(px, 0, 0.9)).Position, rng)
 	end
-	table.insert(avoid, { p = cf.Position, r = 6.5 })
 end
 
 -- A puddle in the infield that never dries out.
-local function infieldPuddle(ctx: Builder.Ctx, m: Model, avoid: { Circle })
-	local p = ctx.W(26, 0, -92)
+local function infieldPuddle(ctx: Builder.Ctx, m: Model)
+	local at = Land.DirtProps.puddle
+	local p = ctx.W(at.x, 0, at.z)
 	local gy = ctx.origin.Position.Y
 	disc(m, p.X, p.Z, 4.8, gy + 0.07, 0.3, deco(Palette.Mud, Enum.Material.Mud, "PuddleMud"))
 	local water = deco(Palette.Puddle, Enum.Material.SmoothPlastic, "Puddle")
 	water.Reflectance = 0.25
 	disc(m, p.X, p.Z, 3.4, gy + 0.13, 0.3, water)
-	table.insert(avoid, { p = p, r = 2.6 })
 end
 
 -- Patchy dead grass and bare earth on the lawn: clusters of discs, each disc taking the lowest
 -- height no disc it overlaps already uses. A few weeds stand at the edge of some clusters.
-local function deadGrass(ctx: Builder.Ctx, m: Model, a: Analysis, avoid: { Circle })
+local function deadGrass(ctx: Builder.Ctx, m: Model, a: Analysis)
 	local rng = ctx.rng
 	local gy = ctx.origin.Position.Y
 	local hw = ctx.path.track.width / 2
@@ -1377,11 +1595,11 @@ local function deadGrass(ctx: Builder.Ctx, m: Model, a: Analysis, avoid: { Circl
 	while clusters < 12 and tries < 300 do
 		tries += 1
 		local infield = clusters < 4
-		local lx = if infield then rng:NextNumber(-50, 50) else rng:NextNumber(-94, 94)
-		local lz = if infield then rng:NextNumber(-112, -80) else rng:NextNumber(-156, -54)
+		local lx = if infield then rng:NextNumber(-72, -20) else rng:NextNumber(-112, 112)
+		local lz = if infield then rng:NextNumber(-110, -90) else rng:NextNumber(-158, -16)
 		local cp = ctx.W(lx, 0, lz)
 		local _, clat = locate(ctx.path.frames, cp)
-		if math.abs(clat) > hw + 2 and not taken(ctx, a, cp, 2) and not circleHit(avoid, cp, 3) then
+		if math.abs(clat) > hw + 2 and not taken(ctx, a, cp, 3) then
 			clusters += 1
 			local rMain = rng:NextNumber(2.5, 5.5)
 			for k = 1, rng:NextInteger(2, 3) do
@@ -1390,7 +1608,7 @@ local function deadGrass(ctx: Builder.Ctx, m: Model, a: Analysis, avoid: { Circl
 				local off = if k == 1 then 0 else rMain * rng:NextNumber(0.4, 0.9)
 				local x, z = lx + math.cos(ang) * off, lz + math.sin(ang) * off
 				local p = ctx.W(x, 0, z)
-				if not taken(ctx, a, p, r) and not circleHit(avoid, p, r) then
+				if not taken(ctx, a, p, r) then
 					local top: number? = nil
 					for _, t in PATCH_TOPS do
 						local free = true
@@ -1417,7 +1635,7 @@ local function deadGrass(ctx: Builder.Ctx, m: Model, a: Analysis, avoid: { Circl
 			if rng:NextNumber() < 0.6 then
 				local ang = rng:NextNumber(0, 2 * math.pi)
 				local wp = ctx.W(lx + math.cos(ang) * rMain, 0, lz + math.sin(ang) * rMain)
-				if not taken(ctx, a, wp, 0.8) and not circleHit(avoid, wp, 0.8) then
+				if not taken(ctx, a, wp, 0.8) then
 					weeds(m, wp, rng)
 				end
 			end
@@ -1425,19 +1643,245 @@ local function deadGrass(ctx: Builder.Ctx, m: Model, a: Analysis, avoid: { Circl
 	end
 end
 
+-- ── motocross furniture ──
+
+-- The tyre markers inside the bends (markerSpots): MARKER_TYRES old tyres per stack, the top one
+-- whitewashed on every other stack. Solid, unlike the rest of the dressing.
+local function tyreMarkers(ctx: Builder.Ctx, m: Model, a: Analysis)
+	local rng = ctx.rng
+	local rubber: Geometry.PartProps = { Color = Palette.Tyre, Material = Enum.Material.Rubber, CanQuery = false, CanTouch = false, Name = "MarkerTyre" }
+	local white: Geometry.PartProps = { Color = Palette.Paint:Lerp(Palette.LineOld, 0.5), Material = Enum.Material.Rubber, CanQuery = false, CanTouch = false, Name = "MarkerTyre" }
+	for k, mk in markerSpots(ctx, a) do
+		-- two random offsets per stack (the tyres above the second lean back the other way), so
+		-- the rest of the dressing draws the same random numbers whatever the stack height
+		local jx, jz = 0, 0
+		for h = 0, MARKER_TYRES - 1 do
+			if h < 2 then
+				jx, jz = rng:NextNumber(-0.12, 0.12), rng:NextNumber(-0.12, 0.12)
+			else
+				jx, jz = -jx, -jz
+			end
+			local jitter = Vector3.new(jx, 0.55 + h * 1.08, jz)
+			Geometry.cylinder(m, 1.05, MARKER_D, CFrame.new(mk.p + jitter) * CFrame.Angles(0, 0, math.rad(90)), if h == MARKER_TYRES - 1 and k % 2 == 0 then white else rubber)
+		end
+		if k % 40 == 0 then
+			task.wait()
+		end
+	end
+end
+
+-- The berms round the outside of the hairpins (bermShares): between each pair of frames a bank
+-- from the dirt edge up to the crest and one down to the lawn, as exact quads. Solid ground for
+-- characters and vehicles (wheels cast against what collides), gripping like the dirt.
+local function berms(ctx: Builder.Ctx, m: Model, a: Analysis)
+	local frames = ctx.path.frames
+	local n = #frames
+	local hw = ctx.path.track.width / 2
+	local gy = ctx.origin.Position.Y
+	local share = bermShares(ctx, a)
+	local folder = Instance.new("Folder")
+	folder.Name = "Berms"
+	folder.Parent = m
+	local props: Geometry.PartProps = {
+		Color = Palette.DirtDark:Lerp(Palette.DirtDry, 0.3),
+		Material = Enum.Material.Ground,
+		CanTouch = false,
+		CastShadow = false,
+		Name = "Berm",
+	}
+	-- the back of the bank is grown over like the verge, so the dirt reads as the crest only
+	local back: Geometry.PartProps = table.clone(props)
+	back.Color = VERGE_GRASS
+	back.Material = Enum.Material.Grass
+	local function at(f: any, side: number, lat: number, y: number): Vector3
+		local p = f.position + f.right * side * lat
+		return Vector3.new(p.X, y, p.Z)
+	end
+	-- An end of a berm (its last frame f, and g the next frame past it): four triangles fanned
+	-- from the end crest slope down onto the next frame's verge and lawn, so the bank ends in a
+	-- ramp instead of a cut face standing over the verge. Their far edges run along the verge
+	-- (dirt edge to where the verge meets the lawn) and the lawn, so nothing shows beneath them,
+	-- and every triangle holds the crest, so none lies flat in the verge's plane.
+	local function cap(f: any, g: any, side: number, s: number)
+		local w = vergeWidth(ctx, g, side)
+		local drop = g.position.Y - gy + VERGE_SINK
+		local e, e2 = at(f, side, hw, f.position.Y), at(g, side, hw, g.position.Y)
+		local k = at(f, side, hw + BERM_CREST, f.position.Y + BERM_RISE * s)
+		local t, t2 = at(f, side, hw + BERM_FOOT, gy), at(g, side, hw + BERM_FOOT, gy)
+		local v2 = at(g, side, hw + w * (1 - VERGE_SINK / drop), gy)
+		Geometry.triangle(folder, e, k, e2, 1.2, props)
+		Geometry.triangle(folder, k, v2, e2, 1.2, props)
+		Geometry.triangle(folder, k, t, t2, 1.2, back)
+		Geometry.triangle(folder, k, t2, v2, 1.2, back)
+	end
+	for i = 1, n do
+		local j = i % n + 1
+		local side = a.outside[i]
+		local joined = share[i] > 0 and share[j] > 0 and a.outside[j] == side
+		if joined then
+			local fa, fb = frames[i], frames[j]
+			local ea, eb = at(fa, side, hw, fa.position.Y), at(fb, side, hw, fb.position.Y)
+			local ka = at(fa, side, hw + BERM_CREST, fa.position.Y + BERM_RISE * share[i])
+			local kb = at(fb, side, hw + BERM_CREST, fb.position.Y + BERM_RISE * share[j])
+			local ta, tb = at(fa, side, hw + BERM_FOOT, gy), at(fb, side, hw + BERM_FOOT, gy)
+			Geometry.quad(folder, ea, ka, kb, eb, 1.2, props)
+			Geometry.quad(folder, ka, ta, tb, kb, 1.2, back)
+		else
+			if share[i] > 0 then
+				cap(frames[i], frames[j], side, share[i])
+			end
+			if share[j] > 0 then
+				cap(frames[j], frames[i], a.outside[j], share[j])
+			end
+		end
+	end
+	for _, p in folder:GetChildren() do
+		p:SetAttribute("Grip", DIRT_GRIP)
+		p:SetAttribute("Surface", ctx.path.track.surface)
+	end
+end
+
+-- A homemade start gate just behind the line: a row of plywood flaps lying where they dropped,
+-- hinged on a flat steel bar across the dirt, and the box with the release lever off the infield
+-- edge. Flat and visual only, so a lap drives the same over it.
+local function startGate(ctx: Builder.Ctx, m: Model)
+	local frames = ctx.path.frames
+	local n = #frames
+	local hw = ctx.path.track.width / 2
+	local rng = ctx.rng
+	local gy = ctx.origin.Position.Y
+	local line = lerpFrame(frames[n], frames[1], 0.5)
+	local fwd, right = flat(line.forward), flat(line.right)
+	local sy = frames[1].position.Y
+	-- along: studs past the line; lat: studs across (+ = infield); y: world height of the centre
+	local function at(along: number, lat: number, y: number): CFrame
+		local p = line.position + fwd * along + right * lat
+		return CFrame.fromMatrix(Vector3.new(p.X, y, p.Z), right, Vector3.yAxis)
+	end
+	local flaps = 7
+	local fw = (2 * hw - 0.6) / flaps
+	for k = 0, flaps - 1 do
+		local lat = -hw + 0.3 + (k + 0.5) * fw
+		local wood = deco(Palette.Plywood:Lerp(Palette.WoodDark, rng:NextNumber(0.25, 0.6)), Enum.Material.WoodPlanks, "GateFlap")
+		Geometry.part(m, Vector3.new(fw - 0.3, 0.12, 2.2), at(-3.2 + rng:NextNumber(-0.08, 0.08), lat, sy + 0.08) * CFrame.Angles(0, math.rad(rng:NextNumber(-3, 3)), 0), wood)
+	end
+	-- the bar sits 0.02 higher than the flaps, so where a flap's end overlaps it no faces coincide
+	Geometry.part(m, Vector3.new(2 * hw - 0.4, 0.12, 0.35), at(-4.5, 0, sy + 0.1), deco(Palette.SteelDark:Lerp(Palette.Rust, 0.4), Enum.Material.CorrodedMetal, "GateHinge"))
+	-- release box on the infield lawn, its lever pulled back
+	local box = at(-3.2, hw + 2, gy + 0.65) * CFrame.Angles(0, math.rad(rng:NextNumber(-4, 4)), 0)
+	Geometry.part(m, Vector3.new(1.4, 1.3, 2.2), box, { Color = Palette.Plywood:Lerp(Palette.WoodDark, 0.45), Material = Enum.Material.WoodPlanks, CanQuery = false, Name = "GateBox" })
+	Geometry.part(m, Vector3.new(0.16, 2.2, 0.16), box * CFrame.new(0, 1.5, 0.3) * CFrame.Angles(math.rad(-28), 0, 0), deco(Palette.SteelDark, Enum.Material.Metal, "GateLever"))
+	Geometry.ball(m, 0.4, box * CFrame.new(0, 2.45, 0.82), deco(Palette.Black, Enum.Material.Plastic, "GateLever"))
+end
+
+-- Dirt tabletop jump on the back lawn (Land.DirtProps.tabletop): a flat top 2.4 up, a ramp at
+-- either end and banked sides, every face an exact slope. Solid ground: run or ride over it.
+local function tabletop(ctx: Builder.Ctx, m: Model)
+	local t = Land.DirtProps.tabletop
+	local H, TL, TW, RL, SW = 2.4, 7, 7, 6.5, 3 -- height, top length (X) and width (Z), ramp length, side width
+	local props: Geometry.PartProps = { Color = Palette.DirtDark:Lerp(Palette.DirtDry, 0.35), Material = Enum.Material.Ground, CanQuery = false, Name = "Tabletop" }
+	local function P(x: number, y: number, z: number): Vector3
+		return ctx.W(t.x + x, y, t.z + z)
+	end
+	Geometry.part(m, Vector3.new(TL, H, TW), ctx.CF(t.x, H / 2, t.z), props)
+	local x0, z0, x1, z1 = TL / 2, TW / 2, TL / 2 + RL, TW / 2 + SW
+	for _, sx in { -1, 1 } do
+		-- ramp down the end, then the two corners beside it
+		Geometry.quad(m, P(sx * x0, H, -z0), P(sx * x1, 0, -z0), P(sx * x1, 0, z0), P(sx * x0, H, z0), H, props)
+		for _, sz in { -1, 1 } do
+			Geometry.triangle(m, P(sx * x0, H, sz * z0), P(sx * x1, 0, sz * z0), P(sx * x0, 0, sz * z1), H, props)
+		end
+	end
+	for _, sz in { -1, 1 } do
+		Geometry.quad(m, P(-x0, H, sz * z0), P(-x0, 0, sz * z1), P(x0, 0, sz * z1), P(x0, H, sz * z0), H, props)
+	end
+	-- tyre tracks over the top
+	for _, dz in { -1.3, 1.1 } do
+		Geometry.part(m, Vector3.new(TL + 0.2, 0.1, 0.7), ctx.CF(t.x, H + 0.03, t.z + dz), deco(Palette.Rut, Enum.Material.Mud, "Rut"))
+	end
+	for _, a in { -2.3, 2.1 } do
+		weeds(m, ctx.W(t.x + a * 4, 0, t.z + z1 + 0.8), ctx.rng)
+	end
+end
+
+-- Scaffold announcer stand (Land.DirtProps.announcer) facing the S bends: four rusty poles, a
+-- plywood floor with a hand-painted front, a sheet of tin for a roof, an old loudspeaker horn and
+-- a ladder up the back.
+local function announcer(ctx: Builder.Ctx, m: Model)
+	local t = Land.DirtProps.announcer
+	local rng = ctx.rng
+	local base = ctx.CF(t.x, 0, t.z, -60) -- local -Z faces the track
+	local H, F = 8.6, 5.6 -- roof and floor heights
+	local pole: Geometry.PartProps = { Color = Palette.Steel:Lerp(Palette.Rust, 0.4), Material = Enum.Material.CorrodedMetal, CanQuery = false, Name = "Scaffold" }
+	local brace = deco(Palette.Steel:Lerp(Palette.Rust, 0.55), Enum.Material.CorrodedMetal, "Brace", true)
+	local function bar(p: Vector3, q: Vector3, d: number, props: Geometry.PartProps)
+		local wp, wq = base:PointToWorldSpace(p), base:PointToWorldSpace(q)
+		Geometry.part(m, Vector3.new(d, d, (wq - wp).Magnitude), CFrame.lookAt((wp + wq) / 2, wq), props)
+	end
+	for _, c in { { -1.8, -1.8 }, { 1.8, -1.8 }, { -1.8, 1.8 }, { 1.8, 1.8 } } do
+		local lean = CFrame.Angles(math.rad(rng:NextNumber(-1.2, 1.2)), 0, math.rad(rng:NextNumber(-1.2, 1.2)))
+		Geometry.part(m, Vector3.new(0.3, H, 0.3), base * CFrame.new(c[1], H / 2, c[2]) * lean, pole)
+	end
+	bar(Vector3.new(-1.8, 0.5, 1.95), Vector3.new(1.8, F - 0.4, 1.95), 0.18, brace)
+	bar(Vector3.new(-1.95, 0.5, -1.8), Vector3.new(-1.95, F - 0.4, 1.8), 0.18, brace)
+	bar(Vector3.new(1.95, F - 0.4, -1.8), Vector3.new(1.95, 0.5, 1.8), 0.18, brace)
+	local ply = Palette.Plywood:Lerp(Palette.HayOld, 0.35)
+	Geometry.part(m, Vector3.new(4.2, 0.25, 4.2), base * CFrame.new(0, F, 0), { Color = ply, Material = Enum.Material.WoodPlanks, CanQuery = false, Name = "Floor" })
+	local front = Geometry.part(m, Vector3.new(4.2, 1.4, 0.15), base * CFrame.new(0, F + 0.83, -2.03) * CFrame.Angles(0, 0, math.rad(1.5)), { Color = ply, Material = Enum.Material.WoodPlanks, CanQuery = false, Name = "Front" })
+	Decor.label(front, Enum.NormalId.Front, "COMMENTARY", Color3.fromRGB(30, 28, 26), { font = Decor.MARKER, pps = 24 })
+	for _, sx in { -1, 1 } do
+		Geometry.part(m, Vector3.new(0.15, 0.25, 4.0), base * CFrame.new(sx * 2.03, F + 1.1, 0), deco(Palette.WoodDark, Enum.Material.Wood, "Rail", true))
+	end
+	Geometry.part(m, Vector3.new(4.8, 0.12, 5.0), base * CFrame.new(0, H + 0.12, 0) * CFrame.Angles(math.rad(-6), 0, math.rad(2)), deco(Palette.Rust:Lerp(Palette.Steel, 0.35), Enum.Material.CorrodedMetal, "Roof", true))
+	-- loudspeaker on a short pole off the front corner, pointing down at the track
+	Geometry.part(m, Vector3.new(0.16, 1.3, 0.16), base * CFrame.new(-1.8, H + 0.65, -1.8), brace)
+	local hornAt = base:PointToWorldSpace(Vector3.new(-1.8, H + 1.2, -2.3))
+	local dir = base:VectorToWorldSpace(Vector3.new(0, -0.3, -1)).Unit
+	local horn = CFrame.lookAt(hornAt, hornAt + dir) * CFrame.Angles(0, math.rad(90), 0)
+	Geometry.cylinder(m, 1.1, 1.0, horn, deco(Palette.Steel, Enum.Material.Metal, "Horn", true))
+	Geometry.cylinder(m, 0.6, 0.45, horn * CFrame.new(-0.85, 0, 0), deco(Palette.SteelDark, Enum.Material.Metal, "Horn", true))
+	-- ladder up the back
+	for _, sx in { -0.6, 0.6 } do
+		bar(Vector3.new(sx, 0, 2.9), Vector3.new(sx, F + 0.9, 2.1), 0.18, deco(Palette.WoodDark, Enum.Material.Wood, "Ladder", true))
+	end
+	for k = 1, 6 do
+		local u = k / 7
+		local y, z = u * (F + 0.9), 2.9 - u * 0.8
+		Geometry.part(m, Vector3.new(1.2, 0.14, 0.18), base * CFrame.new(0, y, z), deco(Palette.Wood, Enum.Material.Wood, "Rung", true))
+	end
+end
+
+-- Marshal post: an upturned crate to stand on, a pole with a faded flag and a bucket of sand.
+local function marshalPost(ctx: Builder.Ctx, m: Model, at: Land.DirtProp)
+	local rng = ctx.rng
+	local base = ctx.CF(at.x, 0, at.z, rng:NextNumber(0, 360))
+	Geometry.part(m, Vector3.new(1.6, 1.2, 1.6), base * CFrame.new(0, 0.6, 0), { Color = Palette.Wood:Lerp(Palette.HayOld, rng:NextNumber(0, 0.4)), Material = Enum.Material.WoodPlanks, CanQuery = false, Name = "Crate" })
+	local pole = base * CFrame.new(1.2, 0, 0) * CFrame.Angles(math.rad(rng:NextNumber(-4, 4)), 0, math.rad(rng:NextNumber(-4, 4)))
+	Geometry.part(m, Vector3.new(0.22, 5.2, 0.22), pole * CFrame.new(0, 2.6, 0), deco(Palette.WoodDark, Enum.Material.Wood, "FlagPole", true))
+	local flag = Color3.fromRGB(226, 196, 64):Lerp(Palette.HayOld, rng:NextNumber(0.1, 0.4))
+	Geometry.part(m, Vector3.new(0.06, 1.3, 1.8), pole * CFrame.new(0, 4.5, -0.95) * CFrame.Angles(math.rad(rng:NextNumber(-6, 6)), 0, 0), deco(flag, Enum.Material.Fabric, "Flag"))
+	Geometry.cylinder(m, 1.0, 0.9, base * CFrame.new(-0.4, 0.5, 1.3) * CFrame.Angles(0, 0, math.rad(90)), deco(Palette.SteelDark, Enum.Material.Metal, "Bucket", true))
+	-- the sand heaped 0.08 over the bucket's rim (y 1.0), so it shows
+	Geometry.cylinder(m, 0.1, 0.8, base * CFrame.new(-0.4, 1.03, 1.3) * CFrame.Angles(0, 0, math.rad(90)), deco(Palette.Gravel, Enum.Material.Sand, "Sand"))
+end
+
 local function dirtDressing(ctx: Builder.Ctx, m: Model)
 	local a = analyze(ctx)
-	local avoid: { Circle } = {}
-	for _, j in JUNK do
-		table.insert(avoid, { p = ctx.W(j.x, 0, j.z), r = j.r })
-	end
 	onDirt(ctx, m, a)
 	alongEdges(ctx, m, a)
-	infieldPuddle(ctx, m, avoid)
-	ropeLine(ctx, m, avoid)
-	brokenFence(ctx, m, avoid)
-	loopSign(ctx, m, avoid)
-	deadGrass(ctx, m, a, avoid)
+	tyreMarkers(ctx, m, a)
+	berms(ctx, m, a)
+	startGate(ctx, m)
+	tapeLines(ctx, m, a)
+	infieldPuddle(ctx, m)
+	brokenFence(ctx, m)
+	yardSign(ctx, m)
+	tabletop(ctx, m)
+	announcer(ctx, m)
+	for _, key in { "marshalNE", "marshalSE", "marshalNW" } do
+		marshalPost(ctx, m, Land.DirtProps[key])
+	end
+	deadGrass(ctx, m, a)
 end
 
 local function tierSig(ctx: Builder.Ctx): string
@@ -1448,14 +1892,14 @@ Builder.register({
 	{
 		name = "Surface",
 		signature = function(ctx)
-			return tierSig(ctx) .. (if ctx.tier == 0 then "v3" else "v2")
+			return tierSig(ctx) .. (if ctx.tier == 0 then "v5" else "v2")
 		end,
 		build = surface,
 	},
 	{
 		name = "StartLine",
 		signature = function(ctx)
-			return tierSig(ctx) .. Builder.flags(ctx.owned, { "t_startline", "t_lights" })
+			return tierSig(ctx) .. Builder.flags(ctx.owned, { "t_startline", "t_lights" }) .. (if ctx.tier == 0 then "v2" else "")
 		end,
 		build = startLine,
 	},
@@ -1469,21 +1913,21 @@ Builder.register({
 	{
 		name = "Cones",
 		signature = function(ctx)
-			return if ctx.owned.t_cones and not ctx.owned.t_kerbs then tierSig(ctx) else nil
+			return if ctx.owned.t_cones and not ctx.owned.t_kerbs then tierSig(ctx) .. (if ctx.tier == 0 then "v4" else "") else nil
 		end,
 		build = cones,
 	},
 	{
 		name = "Junk",
 		signature = function(ctx)
-			return if not ctx.owned.t_junk and ctx.tier == 0 then "v2" else nil
+			return if not ctx.owned.t_junk and ctx.tier == 0 then "v3" else nil
 		end,
 		build = junk,
 	},
 	{
 		name = "DirtDressing",
 		signature = function(ctx)
-			return if ctx.tier == 0 then "v1" else nil
+			return if ctx.tier == 0 then "v6" else nil
 		end,
 		build = dirtDressing,
 	},

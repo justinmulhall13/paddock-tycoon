@@ -14,18 +14,27 @@ claim your paddock, then TELEPORT TO MY PADDOCK or STAY HERE (the PADDOCK button
 takes you home any time you're not in a race). The circuit is only driven in the server-wide race; GO TO RACE opens one minute before
 the start and brings you back to the lobby to pick which of your cars to race.
 
-Your paddock starts small and scruffy: a fenced starter yard with a backyard dirt loop, a site
-trailer, a shipping container and a gazebo, surrounded by wasteland with LAND FOR SALE boards.
-You spawn right at the Dirt Loop's start line, so you can start running laps straight away.
-Buying works like a classic tycoon: glowing pads stand where each upgrade belongs (running shoes
-on the shelf inside the trailer, bikes by the bike rack, tools inside the container, track pieces
-beside the loop, the next plot of land at the fence), each with the price painted on the disc and
-the name and price floating above it. Walk onto a pad to buy it (green = you can afford it, red =
-not yet). Buying land moves the fence out and makes room for bigger circuits. Green Robux pads
-by the spawn sell the passes, and the HQ tablet still lists everything.
+Your paddock starts small and scruffy: a fenced starter yard with a homemade backyard motocross
+track (the 583-stud Dirt Track: a start gate, hairpins, berms, a tabletop jump, tyre-stack
+markers), a site trailer, a shipping container and a gazebo, surrounded by wasteland with LAND
+FOR SALE boards. You spawn right at the Dirt Track's start line, so you can start running laps
+straight away. Buying works like a classic tycoon: glowing pads stand where each upgrade belongs
+(running shoes on the shelf inside the trailer, bikes by the bike rack, tools inside the
+container, track pieces spread round the yard, the next plot of land at the fence), each with the
+price painted on the disc and the name and price floating above it. Walk onto a pad to buy it
+(green = you can afford it, red = not yet); upgrades are only bought on their pads, so you walk
+round and find them. Buying land moves the fence out and makes room for bigger circuits. Green
+Robux pads by the spawn sell the passes. The HQ button opens the garage, where you pick which of
+your vehicles to drive; Team and Season are at the Team Office kiosk inside your HQ.
 
-The UI follows the usual Roblox simulator look: a big cash counter, a left-hand menu of chunky
-buttons with Robux offers on it, a timed Starter Pack, and crisp outlined FredokaOne text.
+On a bike, E gets off and E (the bike's Ride prompt) gets back on; the rider leans with the bike
+and pedals. In the Grand Prix your tyres lose traction as you race: the team calls BOX BOX, and
+stopping in your team's bay on the pit lane brings out the crew, who change the wheels in 5
+seconds.
+
+The UI follows the usual Roblox simulator look, kept compact and tight to the screen edges: a
+cash counter, a left-hand column of chunky buttons with Robux offers on it, a timed Starter Pack,
+and crisp outlined FredokaOne text drawn at a whole-number scale.
 
 Design: [`DESIGN.md`](DESIGN.md). Module contracts for the Grand Prix update:
 [`docs/specs/grand-prix.md`](docs/specs/grand-prix.md).
@@ -56,7 +65,10 @@ In Studio:
   anything under 70 s (the one-minute GO TO RACE lead plus a margin) is raised to 70 s, and `DevRaceEvent` (`Sprint`, `GrandPrix`, `Feature` or `Shootout`) to force the event.
 - `ServerStorage.DevHook` (Studio only) runs test commands from the command bar or the Studio
   MCP: `grant`, `pass`, `cash`, `setcash` (set cash exactly, e.g. to check pad colours), `spawn`,
-  `grid <vehicle> <slot>`, `state`.
+  `grid <vehicle> <slot>`, `state`, `race <event> <seconds>` (bring the next race forward: that
+  event, or the usual draw with `nil`, with its lights at least 62 s out; refused unless the
+  race state is Idle) and `wear <pct>` (set the tyre wear of the first player's race car, e.g.
+  `wear 35` to get BOX BOX).
 - Studio autopilot: set the local player's attribute `DevAutopilot = true` (optionally
   `DevAutopilotPace`, default 0.85 of the ideal speed) while in a car on the circuit, and the
   real driving physics follows the pit lane and the circuit by itself (steering rate-limited
@@ -73,8 +85,19 @@ Vehicles are built in code by `src/shared/Vehicle/BodyKit.luau` and published to
 luau tools/sim.luau              # economy pacing: milestone times for a typical player
 luau tools/calibrate.luau | python3 tools/apply_prices.py   # regenerate catalog prices (land prices are hand-tuned: check the diff)
 luau tools/test_progress.luau    # progression, land and buy-pad placement checks
-luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability)
+luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability, bike skid, tier-0 lap drift)
+luau tools/check_tracks.luau     # plot layouts (self-overlap, radii) and the Dirt Track pace (bikes beat every sprint)
 selene src                       # lint (selene.toml, roblox std)
+```
+
+The lap-time tables are generated (re-run after changing VehicleSpecs, Tracks, Circuit or
+FootPace, then re-run the sim):
+
+```bash
+python3 tools/lib/clibundle.py . tools/gen_laptimes.luau build/gen_laptimes.luau
+luau build/gen_laptimes.luau > src/shared/Config/LapTimes.luau   # ideal laps, plus Dirt Track foot laps
+python3 tools/lib/clibundle.py . tools/gen_tyres.luau build/gen_tyres.luau
+luau build/gen_tyres.luau > src/shared/Config/TyrePace.luau      # Grand Prix laps on worn tyres
 ```
 
 In Studio, `tools/dev/zscan2.luau` scans a model (`_G.zsRoot`) for z-fighting faces. It skips

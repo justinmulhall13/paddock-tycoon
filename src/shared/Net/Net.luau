@@ -8,7 +8,7 @@ local Net = {}
 
 -- Client -> server, RemoteFunction (returns ok: boolean, message: string?)
 Net.Functions = {
-	"Buy", -- (itemId: string)
+	"Buy", -- (itemId: string) refused: upgrades are bought on their walk-over pads (BuyPads)
 	"SpawnVehicle", -- (vehicleId: string)
 	"NewSeason", -- ()
 	"ClaimDaily", -- ()

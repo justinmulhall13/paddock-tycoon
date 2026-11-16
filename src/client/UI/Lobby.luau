@@ -1318,7 +1318,7 @@ function goHome()
 end
 
 -- After a teleport home, swing the camera in behind the character so the first thing on screen is
--- the way the spawn faces (along the Dirt Loop's main straight), not wherever the camera pointed.
+-- the way the spawn faces (along the Dirt Track's main straight), not wherever the camera pointed.
 function faceForward()
 	task.delay(0.15, function()
 		local char = player.Character

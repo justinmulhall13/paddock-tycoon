@@ -25,11 +25,13 @@
 --  robuxPill(parent, price, RobuxPillProps?) -> RobuxPill {root, glyph, price, setPrice}
 --  ribbon(parent, text, color?, RibbonProps?) -> Frame ("BEST VALUE" corner badge)
 --  iconButton(IconButtonProps) -> IconButton {button, holder, icon, label, badge, setBadge}
+--    LabelTag puts the caption in a small dark tag across the bottom edge (compact HUD buttons)
 --  attention(gui, "bounce"|"wiggle"|"shine"|"pulse", opts?) -> stop(); stopAttention(gui, kind?)
 --    One shared Heartbeat driver; frozen while hidden, released when the gui is destroyed.
 --  panel(PanelProps) -> Frame (Title set: header strip + title + close X + "Body" frame)
 --  window(PanelProps) -> Window {root, header, title, close, body}
 --  crisp(gui, deep?) -> gui; safeScale(scale, smallestText) -> number (UIScale floor)
+--  hudScale(viewport) -> 1 | 2 | ... whole-number UIScale for the play HUD (2 from 2000 px tall)
 --  popIn(gui) popOut(gui) countTo(label, from, to, seconds, formatter)
 
 local TweenService = game:GetService("TweenService")
@@ -1183,6 +1185,9 @@ export type IconButtonProps = {
 	IconFont: Font?,
 	Draw: ((holder: Frame) -> ())?, -- draw a frame-built icon into the icon box instead
 	Label: string?,
+	LabelSize: number?, -- caption px (default 18; a tag caption defaults to 14)
+	LabelTag: boolean?, -- caption in a dark tag across the bottom edge (readable under 18 px)
+	BadgeSize: number?, -- count badge px (default 26)
 	Color: Color3?, -- fill (default Colors.Blue)
 	Size: number?, -- square px (default 68)
 	Position: UDim2?,
@@ -1219,12 +1224,18 @@ function Kit.iconButton(props: IconButtonProps): IconButton
 		OnClick = props.OnClick,
 		Attention = props.Attention,
 	})
-	local face = size - lipFor(size) -- child coordinates sit inside the Lip padding
+	local lip = lipFor(size)
+	local face = size - lip -- child coordinates sit inside the Lip padding
 	local z = b.ZIndex + 1
 	local labelText = props.Label
 	local hasLabel = labelText ~= nil and labelText ~= ""
-	local iconSize = even(face * (if hasLabel then 0.62 else 0.7))
-	local top = if hasLabel then math.floor((face - 12 - iconSize) / 2) else math.floor((face - iconSize) / 2)
+	local tagged = hasLabel and props.LabelTag == true
+	local labelSize = textSize(props.LabelSize or (if tagged then 14 else 18))
+	local tagH = even(labelSize + 4)
+	-- face px the caption covers: a tag is centred on the bottom edge, below the lip
+	local covered = if not hasLabel then 0 elseif tagged then math.max(0, tagH / 2 - lip) else 12
+	local iconSize = even(face * (if tagged then 0.66 elseif hasLabel then 0.62 else 0.7))
+	local top = math.floor((face - covered - iconSize) / 2)
 
 	local holder = Instance.new("Frame")
 	holder.Name = "Icon"
@@ -1266,12 +1277,44 @@ function Kit.iconButton(props: IconButtonProps): IconButton
 	end
 
 	local label: TextLabel? = nil
-	if hasLabel then
+	if tagged then
+		-- white on the dark tag reads at 14 px without a stroke; the tag follows the text's width
+		local tag = Kit.frame({
+			Name = "LabelTag",
+			Color = C.Carbon,
+			Size = UDim2.fromOffset(size, tagH),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, 0, 1, lip), -- centred on the button's bottom edge
+			Radius = 6,
+			ZIndex = z + 1,
+			Parent = b,
+		})
+		Kit.stroke(tag, C.Outline, 2, 0)
+		local caption = Kit.text({
+			Name = "Label",
+			Text = labelText,
+			Font = Kit.Fonts.Title,
+			TextSize = labelSize,
+			Color = C.Text,
+			XAlign = Enum.TextXAlignment.Center,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = z + 2,
+			Parent = tag,
+		})
+		local function fitTag()
+			-- digits measured as 0s, so a ticking number doesn't make the tag jitter in width
+			local shape = string.gsub(caption.Text, "%d", "0")
+			tag.Size = UDim2.fromOffset(even(textWidth(shape, labelSize) + 10), tagH)
+		end
+		fitTag()
+		caption:GetPropertyChangedSignal("Text"):Connect(fitTag)
+		label = caption
+	elseif hasLabel then
 		label = Kit.text({
 			Name = "Label",
 			Text = labelText,
 			Font = Kit.Fonts.Title,
-			TextSize = 18,
+			TextSize = labelSize,
 			Color = C.Text,
 			XAlign = Enum.TextXAlignment.Center,
 			Size = UDim2.new(1, 24, 0, 24),
@@ -1282,12 +1325,15 @@ function Kit.iconButton(props: IconButtonProps): IconButton
 		})
 	end
 
+	local badgeH = even(props.BadgeSize or 26)
+	local badgeOut = math.floor(badgeH * 0.4) -- px the badge reaches past the top-right corner
+	local badgeTs = if badgeH >= 26 then 16 else MIN_TEXT
 	local badge = Kit.frame({
 		Name = "Badge",
 		Color = C.Red,
-		Size = UDim2.fromOffset(26, 26),
-		Position = UDim2.new(1, -16, 0, -10),
-		Radius = 13,
+		Size = UDim2.fromOffset(badgeH, badgeH),
+		Position = UDim2.new(1, -(badgeH - badgeOut), 0, -badgeOut),
+		Radius = math.floor(badgeH / 2),
 		ZIndex = z + 2,
 		Parent = b,
 	})
@@ -1296,7 +1342,7 @@ function Kit.iconButton(props: IconButtonProps): IconButton
 	local badgeText = Kit.text({
 		Name = "Count",
 		Font = Kit.Fonts.Title,
-		TextSize = 16,
+		TextSize = badgeTs,
 		XAlign = Enum.TextXAlignment.Center,
 		Size = UDim2.fromScale(1, 1),
 		ZIndex = z + 3,
@@ -1315,9 +1361,9 @@ function Kit.iconButton(props: IconButtonProps): IconButton
 			badge.Visible = false
 			return
 		end
-		local bw = math.max(26, even(textWidth(s, 16) + 12))
-		badge.Size = UDim2.fromOffset(bw, 26)
-		badge.Position = UDim2.new(1, -(bw - 10), 0, -10)
+		local bw = math.max(badgeH, even(textWidth(s, badgeTs) + 12))
+		badge.Size = UDim2.fromOffset(bw, badgeH)
+		badge.Position = UDim2.new(1, -(bw - badgeOut), 0, -badgeOut)
 		badgeText.Text = s
 		badge.Visible = true
 	end
@@ -1541,6 +1587,43 @@ function Kit.safeScale(scale: number, smallestText: number): number
 		return scale
 	end
 	return math.max(scale, MIN_TEXT / smallestText)
+end
+
+-- The play HUD's UIScale: whole numbers only, so every design pixel lands on screen pixels and
+-- text renders at its exact size. 1 up to 2000 px tall viewports, 2 on 4K-class ones.
+function Kit.hudScale(viewport: Vector2): number
+	return math.max(1, math.floor(viewport.Y / 1000))
+end
+
+-- Yields (at most `timeout` seconds, default 5) until FredokaOne and the BuilderSans weights have
+-- loaded. Until then TextService:GetTextSize measures with a narrower fallback font, so a label
+-- sized from it on join clips its text (a NEXT RACE chip read "NEXT...") or runs into the pill
+-- beside it (2X BOOST). The client entry calls this once before it builds any UI.
+local fontsLoaded = false
+function Kit.preloadFonts(timeout: number?)
+	if fontsLoaded then
+		return
+	end
+	local pending = 0
+	for _, font in { FREDOKA, BODY, BODY_HEAVY, BODY_MEDIUM } do
+		pending += 1
+		task.spawn(function()
+			local params = Instance.new("GetTextBoundsParams")
+			params.Text = "0Ag"
+			params.Font = font
+			params.Size = MIN_TEXT
+			params.Width = 1000
+			pcall(function()
+				TextService:GetTextBoundsAsync(params)
+			end)
+			pending -= 1
+		end)
+	end
+	local limit = os.clock() + (timeout or 5)
+	while pending > 0 and os.clock() < limit do
+		task.wait()
+	end
+	fontsLoaded = pending == 0
 end
 
 ------------------------------------------------------------------------------------------------

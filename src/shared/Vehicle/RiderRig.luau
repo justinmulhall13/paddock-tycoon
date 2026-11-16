@@ -1,9 +1,15 @@
 --!strict
 -- Procedural bicycle riding pose for a seated avatar: hips on the saddle, hands on the grips, feet
 -- on the pedals, the legs turning with the cranks. No animation assets: every frame the client
--- writes Motor6D.Transform on the rider's joints (after the Animator, in RunService.PreRender, so
--- the pose wins for rendering; Transform is never replicated, so every client poses every nearby
--- rider itself). VehicleFX owns the timing; this module is the pose maths.
+-- writes Transform on the rider's joints after the Animator has stepped (RunService.PreSimulation;
+-- Transform is never replicated, so every client poses every nearby rider itself). VehicleFX owns
+-- the timing; this module is the pose maths.
+--
+-- Joints: classic rigs join their parts with Motor6Ds; places with the upgraded avatar joints use
+-- kinematic AnimationConstraints (Attachment0/1 instead of C0/C1) under the same names. Both are
+-- read here. An AnimationConstraint only takes a Transform written between the Animator step and
+-- the physics step (a write in PreRender is overwritten before the solver places the parts), so
+-- the pose must be written in PreSimulation; that works for Motor6Ds too.
 --
 -- Space: everything is solved in BodyRoot space (the bike body's root part: X right, Y up, Z back,
 -- the lean already applied), so the rider leans with the bike. The rider's HumanoidRootPart stays
@@ -13,11 +19,12 @@
 -- Rigs: R15 gets the full pose (pelvis and chest pitch, two-bone IK legs with ankling, two-bone IK
 -- arms to the grips, head up to look ahead, a little sway when pedalling hard). R6 gets a minimal
 -- one (torso pitch, straight legs aimed at the pedals, straight arms to the grips). Joint offsets
--- and limb lengths are measured from the avatar's own Motor6Ds at bind time, so scaled avatars and
+-- and limb lengths are measured from the avatar's own joints at bind time, so scaled avatars and
 -- Rthro proportions work too.
 --
--- A Motor6D joins Part1 = Part0 * C0 * Transform * C1:Inverse(), so the Transform that puts Part1
--- at a wanted frame P1 under a parent at P0 is C0:Inverse() * P0:Inverse() * P1 * C1.
+-- A joint places Part1 = Part0 * C0 * Transform * C1:Inverse() (an AnimationConstraint's C0 and C1
+-- are its attachments' frames), so the Transform that puts Part1 at a wanted frame P1 under a
+-- parent at P0 is C0:Inverse() * P0:Inverse() * P1 * C1.
 
 local RiderRig = {}
 
@@ -32,8 +39,12 @@ export type Geometry = {
 	pedalTop: number, -- pedal top above its centre
 }
 
-type Joint = {
-	motor: Motor6D,
+export type Joint = {
+	inst: Instance, -- the Motor6D or AnimationConstraint
+	m6: Motor6D?, -- set for a Motor6D
+	ac: AnimationConstraint?, -- set for an AnimationConstraint
+	part0: BasePart,
+	part1: BasePart,
 	c0: CFrame,
 	c1: CFrame,
 }
@@ -64,7 +75,7 @@ export type Rig = {
 	arms: { Limb },
 	hipLift: number, -- hip centre above the saddle top (after the reach solve)
 	alpha: number, -- torso pitch, radians forward
-	motors: { Motor6D }, -- every joint this rig writes
+	motors: { Joint }, -- every joint this rig writes
 }
 
 local EPS = 1e-4
@@ -75,16 +86,64 @@ local SWAY = 0.045 -- radians of roll at full effort
 local MAX_ALPHA = 1.25
 
 local function joint(m: Instance?): Joint?
-	if m and m:IsA("Motor6D") and m.Part0 and m.Part1 then
-		return { motor = m, c0 = m.C0, c1 = m.C1 }
+	if not m then
+		return nil
+	end
+	if m:IsA("Motor6D") then
+		local p0, p1 = m.Part0, m.Part1
+		if p0 and p1 then
+			return { inst = m, m6 = m, ac = nil, part0 = p0, part1 = p1, c0 = m.C0, c1 = m.C1 }
+		end
+	elseif m:IsA("AnimationConstraint") then
+		local a0, a1 = m.Attachment0, m.Attachment1
+		local p0 = if a0 then a0.Parent else nil
+		local p1 = if a1 then a1.Parent else nil
+		if a0 and a1 and p0 and p1 and p0:IsA("BasePart") and p1:IsA("BasePart") then
+			return { inst = m, m6 = nil, ac = m, part0 = p0, part1 = p1, c0 = a0.CFrame, c1 = a1.CFrame }
+		end
 	end
 	return nil
 end
 
--- The Motor6D `name` inside the character part `part` (where Roblox rigs keep them).
+-- The joint `name` inside the character part `part` (where Roblox rigs keep them).
 local function find(char: Model, part: string, name: string): Joint?
 	local p = char:FindFirstChild(part)
 	return joint(if p then p:FindFirstChild(name) else nil)
+end
+
+local function setT(j: Joint, cf: CFrame)
+	local m6 = j.m6
+	if m6 then
+		m6.Transform = cf
+	else
+		local ac = j.ac
+		if ac then
+			ac.Transform = cf
+		end
+	end
+end
+
+local function getT(j: Joint): CFrame
+	local m6 = j.m6
+	if m6 then
+		return m6.Transform
+	end
+	local ac = j.ac
+	return if ac then ac.Transform else CFrame.identity
+end
+
+RiderRig.setTransform = setT
+RiderRig.getTransform = getT
+
+-- The rider's root joint (R15 LowerTorso.Root, R6 HumanoidRootPart.RootJoint), Motor6D or
+-- AnimationConstraint; VehicleFX leans it with the bike when the full rig cannot bind.
+function RiderRig.rootJoint(character: Model): Joint?
+	return find(character, "LowerTorso", "Root") or find(character, "HumanoidRootPart", "RootJoint")
+end
+
+-- True while the joint is still in the character with both of its parts.
+function RiderRig.jointAlive(j: Joint): boolean
+	return j.inst.Parent ~= nil and j.part0.Parent ~= nil and j.part1.Parent ~= nil
 end
 
 -- Rotation taking a part's local bone direction onto world direction u, with the part's local X
@@ -367,23 +426,23 @@ function RiderRig.bind(character: Model, geom: Geometry): Rig?
 	solveHips(rig)
 	solveAlpha(rig)
 	local motors = rig.motors
-	table.insert(motors, rig.root.motor)
+	table.insert(motors, rig.root)
 	local w, n = rig.waist, rig.neck
 	if w then
-		table.insert(motors, w.motor)
+		table.insert(motors, w)
 	end
 	if n then
-		table.insert(motors, n.motor)
+		table.insert(motors, n)
 	end
 	for _, list in { rig.legs, rig.arms } do
 		for _, l in list do
-			table.insert(motors, l.a.motor)
+			table.insert(motors, l.a)
 			local b, c = l.b, l.c
 			if b then
-				table.insert(motors, b.motor)
+				table.insert(motors, b)
 			end
 			if c then
-				table.insert(motors, c.motor)
+				table.insert(motors, c)
 			end
 		end
 	end
@@ -395,8 +454,8 @@ function RiderRig.alive(rig: Rig): boolean
 	if not rig.hrp.Parent or rig.character.Parent == nil then
 		return false
 	end
-	for _, m in rig.motors do
-		if not m.Parent or m.Part0 == nil or m.Part1 == nil then
+	for _, j in rig.motors do
+		if not RiderRig.jointAlive(j) then
 			return false
 		end
 	end
@@ -416,8 +475,8 @@ local function poseLimb2(limb: Limb, parent: CFrame, base: Vector3, target: Vect
 	local b = limb.b :: Joint
 	local upper = place(r1, limb.a.c1.Position, base)
 	local lower = place(r2, b.c1.Position, mid)
-	limb.a.motor.Transform = transformFor(limb.a, parent, upper)
-	b.motor.Transform = transformFor(b, upper, lower)
+	setT(limb.a, transformFor(limb.a, parent, upper))
+	setT(b, transformFor(b, upper, lower))
 	return upper, lower, u2
 end
 
@@ -428,11 +487,11 @@ function RiderRig.apply(rig: Rig, bodyRoot: CFrame, theta: number, effort: numbe
 	local bob = 0.03 * effort * math.abs(math.cos(theta))
 	local pelvis = pelvisFrame(rig, roll, bob)
 	local hrpB = bodyRoot:Inverse() * rig.hrp.CFrame
-	rig.root.motor.Transform = transformFor(rig.root, hrpB, pelvis)
+	setT(rig.root, transformFor(rig.root, hrpB, pelvis))
 	local chest = chestFrame(rig, pelvis, roll)
 	local w = rig.waist
 	if w then
-		w.motor.Transform = transformFor(w, pelvis, chest)
+		setT(w, transformFor(w, pelvis, chest))
 	end
 	local n = rig.neck
 	if n then
@@ -440,7 +499,7 @@ function RiderRig.apply(rig: Rig, bodyRoot: CFrame, theta: number, effort: numbe
 		local rest = chest * n.c0 * n.c1:Inverse()
 		local pivot = (chest * n.c0).Position
 		local head = about(rest, pivot, chest.XVector, rig.alpha * 0.7)
-		n.motor.Transform = transformFor(n, chest, head)
+		setT(n, transformFor(n, chest, head))
 	end
 
 	for _, leg in rig.legs do
@@ -454,11 +513,11 @@ function RiderRig.apply(rig: Rig, bodyRoot: CFrame, theta: number, effort: numbe
 			local _, lower = poseLimb2(leg, pelvis, hip, ankle, hint, true)
 			local c = leg.c :: Joint
 			local footPart = place(footRot, c.c1.Position, (lower * c.c0).Position)
-			c.motor.Transform = transformFor(c, lower, footPart)
+			setT(c, transformFor(c, lower, footPart))
 		else
 			local u = (ball - hip).Unit
 			local rot = aim(leg.bone1, u, X_AXIS)
-			leg.a.motor.Transform = transformFor(leg.a, pelvis, place(rot, leg.a.c1.Position, hip))
+			setT(leg.a, transformFor(leg.a, pelvis, place(rot, leg.a.c1.Position, hip)))
 		end
 	end
 
@@ -472,20 +531,20 @@ function RiderRig.apply(rig: Rig, bodyRoot: CFrame, theta: number, effort: numbe
 			local elbow, reach = solve2(shoulder, grip, arm.l1, arm.l2, hint)
 			poseLimb2(arm, chest, shoulder, grip - (reach - elbow).Unit * arm.tip.Magnitude, hint, false)
 			local c = arm.c :: Joint
-			c.motor.Transform = CFrame.identity
+			setT(c, CFrame.identity)
 		else
 			local u = (grip - shoulder).Unit
 			local rot = aim(arm.bone1, u, X_AXIS)
-			arm.a.motor.Transform = transformFor(arm.a, chest, place(rot, arm.a.c1.Position, shoulder))
+			setT(arm.a, transformFor(arm.a, chest, place(rot, arm.a.c1.Position, shoulder)))
 		end
 	end
 end
 
 -- Hands every joint back to the Animator.
 function RiderRig.release(rig: Rig)
-	for _, m in rig.motors do
-		if m.Parent then
-			m.Transform = CFrame.identity
+	for _, j in rig.motors do
+		if j.inst.Parent then
+			setT(j, CFrame.identity)
 		end
 	end
 end

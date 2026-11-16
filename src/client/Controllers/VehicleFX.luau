@@ -11,6 +11,10 @@
 --         the grips, feet on the turning pedals) for every nearby bike, local or remote. A remote
 --         rider's pedalling is inferred from the bike's acceleration against its coasting drag;
 --         the local one comes from telemetry (cadence, pedal effort). Legs stop when coasting.
+--         Every bike joint (wheels, body, crank, pedals and the rider) is written in PreSimulation,
+--         after the Animator: upgraded avatar joints (AnimationConstraint) ignore a Transform
+--         written in PreRender, and one pass keeps the rider, the body and the pedals on the same
+--         lean and crank angle.
 -- Local car: driven by VehiclePhysics telemetry. Remote cars: spin from forward speed, steer from
 --         yaw rate, suspension from one cheap ray per wheel (nearby cars only).
 -- Audio:  a small pool of engine "voices" (EngineLow + EngineHigh cross-faded by rpm, limiter
@@ -198,7 +202,7 @@ export type Car = {
 	exhaust: Vector3,
 	groundY: number, -- chassis-local height of the ground under the car at rest
 	seat: BasePart?,
-	riderJoint: Motor6D?, -- the seated rider's root joint (bikes lean the rider too)
+	riderJoint: RiderRig.Joint?, -- the seated rider's root joint (bikes lean the rider too)
 	riderWritten: CFrame?, -- Transform we last wrote, to tell it apart from the Animator's
 	riderBase: CFrame,
 	-- bikes
@@ -215,6 +219,7 @@ export type Car = {
 	rider: RiderRig.Rig?, -- the procedural pose (nil: not bound, the old root lean is used)
 	riderChar: Model?,
 	bindRetry: number,
+	posed: boolean, -- bikes: in range this frame, so PreSimulation writes the bike joints and rider
 	conns: { RBXScriptConnection },
 }
 
@@ -481,8 +486,8 @@ restoreRider = function(car: Car)
 		pcall(RiderRig.release, rig)
 	end
 	local j = car.riderJoint
-	if j and car.riderWritten and j.Transform == car.riderWritten then
-		j.Transform = car.riderBase
+	if j and car.riderWritten and RiderRig.getTransform(j) == car.riderWritten then
+		RiderRig.setTransform(j, car.riderBase)
 	end
 	car.riderJoint = nil
 	car.riderWritten = nil
@@ -506,12 +511,7 @@ local function bindRiderRig(car: Car)
 		end
 	end
 	if not car.riderJoint then
-		local lower = char:FindFirstChild("LowerTorso")
-		local root = char:FindFirstChild("HumanoidRootPart")
-		local j = (lower and lower:FindFirstChild("Root")) or (root and root:FindFirstChild("RootJoint"))
-		if j and j:IsA("Motor6D") then
-			car.riderJoint = j
-		end
+		car.riderJoint = RiderRig.rootJoint(char)
 	end
 end
 
@@ -776,6 +776,7 @@ local function setupCar(model: Model)
 		rider = nil,
 		riderChar = nil,
 		bindRetry = 0,
+		posed = false,
 		conns = {},
 	}
 	local seat = model:FindFirstChild("DriverSeat")
@@ -1006,18 +1007,18 @@ local function applyJoints(car: Car)
 		bj.Transform = CFrame.new(p) * CFrame.fromAxisAngle(car.leanAxis, -lean) * CFrame.new(-p)
 	end
 	local rj = car.riderJoint
-	local part0 = rj and rj.Part0
-	if rj and part0 and car.bike and not car.rider then
+	if rj and car.bike and not car.rider and RiderRig.jointAlive(rj) then
 		-- the Animator rewrites Transform each frame; if it didn't, reuse the last pose so the
 		-- lean never compounds
-		local base = if car.riderWritten ~= nil and rj.Transform == car.riderWritten then car.riderBase else rj.Transform
+		local now = RiderRig.getTransform(rj)
+		local base = if car.riderWritten ~= nil and now == car.riderWritten then car.riderBase else now
 		car.riderBase = base
 		local cf = car.chassis.CFrame
-		local c0 = part0.CFrame * rj.C0 -- joint frame in world space
+		local c0 = rj.part0.CFrame * rj.c0 -- joint frame in world space
 		local p = c0:PointToObjectSpace(cf:PointToWorldSpace(Vector3.new(0, car.groundY, 0)))
 		local axis = c0:VectorToObjectSpace(cf.ZVector)
 		local written = CFrame.new(p) * CFrame.fromAxisAngle(axis, -lean) * CFrame.new(-p) * base
-		rj.Transform = written
+		RiderRig.setTransform(rj, written)
 		car.riderWritten = written
 	end
 end
@@ -1133,7 +1134,10 @@ local function wheelFX(car: Car, dt: number)
 		local loose = class ~= "Tyre"
 		local eff = if w.contact then w.skid else 0
 		if loose and w.contact and speed > 18 then
-			eff = math.max(eff, 0.55 * math.min(speed / 60, 1))
+			-- dust from speed alone (a car; smoke from 0.5). On a bike it stays under the rig
+			-- threshold (0.3), so a planted bike holds no pooled rig and draws marks and dust only
+			-- from a real skid
+			eff = math.max(eff, math.min(0.55 * math.min(speed / 60, 1), if car.bike then 0.28 else 1))
 		end
 		local rig = w.rig
 		if not rig and eff > 0.3 then
@@ -1420,6 +1424,14 @@ local function step(dt: number)
 			car.full = false
 			releaseRigs(car)
 			releaseThruster(car)
+			if car.posed then
+				-- out of range: hand the rider back to the Animator until it comes back
+				car.posed = false
+				local rig = car.rider
+				if rig then
+					pcall(RiderRig.release, rig)
+				end
+			end
 			-- keep the frame-to-frame baselines fresh, so a car coming back into range doesn't
 			-- read a stale speed / vertical velocity as a landing (sparks) or an upshift (pop)
 			local v = chassis.AssemblyLinearVelocity
@@ -1433,10 +1445,10 @@ local function step(dt: number)
 		else
 			stepRemote(car, dt)
 		end
-		applyJoints(car)
 		if car.bike then
-			stepCrank(car, dt, if isLocal then tel else nil)
-			poseRider(car, dt)
+			car.posed = true -- the joints follow in PreSimulation (poseBikes)
+		else
+			applyJoints(car)
 		end
 		if car.full then
 			wheelFX(car, dt)
@@ -1455,6 +1467,21 @@ local function step(dt: number)
 	for _, v in voices do
 		if v.car then
 			updateVoice(v, dt)
+		end
+	end
+end
+
+-- Bikes: wheels, body lean, crank, pedals and the rider, written after the Animator has stepped
+-- (see the header) from the state step() worked out in PreRender.
+local function poseBikes(dt: number)
+	dt = math.min(dt, 0.1)
+	local getter = localTelemetry
+	local tel = if getter then getter() else nil
+	for _, car in cars do
+		if car.bike and car.posed and car.chassis.Parent then
+			applyJoints(car)
+			stepCrank(car, dt, if car.model == localModel then tel else nil)
+			poseRider(car, dt)
 		end
 	end
 end
@@ -1486,6 +1513,7 @@ function VehicleFX.init()
 		end
 	end)
 	RunService.PreRender:Connect(step)
+	RunService.PreSimulation:Connect(poseBikes)
 	Players.LocalPlayer.CharacterRemoving:Connect(function()
 		localModel = nil
 		localTelemetry = nil

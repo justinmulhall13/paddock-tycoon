@@ -44,11 +44,17 @@ REST POSE AND WHEEL GEOMETRY (contract with VehicleService and DriveController)
 	* Physics uses spec.wheelRadiusFront/Rear as the rolling radius (gearing, slip). Mount.radius
 	  is only used for the cast and the visual spin.
 	* Bikes: two mounts (F, R) on the centreline. A roll stabiliser holds the chassis upright and
-	  telemetry.lean is the VISUAL lean, + = leaning to the right (into a right turn):
+	  the rider keeps the bike planted at every assist level: a grip-limited lock (BIKE_LOCK_*),
+	  a yaw-rate balance toward the kinematic rate (BIKE_YAW_*), TC/ABS on the combined slip with a
+	  friction-ellipse drive cap, and brakes the rider holds under what the tyres can take
+	  (BIKE_BRAKE_RHO: per-tyre friction ellipse, and never so much braking that the pitch leaves
+	  the rear too little load for the bend). Braking, pedalling or coasting, the tyres stay
+	  planted. The telemetry.lean is the VISUAL lean, + = leaning to the right (into a right turn):
 		BodyJoint.Transform = CFrame.Angles(0, 0, -lean)
 	Steering: VehiclePhysics applies the speed-sensitive lock itself in Full and Standard
-	(lock = lockDeg * (1 - speedReduction * |v| / vmax); Pro steers the full lock at any speed),
-	so DriveInput should only smooth the keyboard steer, not scale it by speed again.
+	(lock = lockDeg * (1 - speedReduction * |v| / vmax); Pro steers the full lock at any speed,
+	except a bike, whose rider keeps that lock and the grip-limited one at every level), so
+	DriveInput should only smooth the keyboard steer, not scale it by speed again.
 
 MODEL (per step; wheel spin, tyre and drivetrain states are substepped at ~480 Hz, 4..16 per frame)
 	* Suspension: spring + damper per corner (corner frequency and damping ratio from the spec),
@@ -205,6 +211,33 @@ local SURFACE_DRAG = VehicleSpecs.SURFACE_DRAG
 local DEFAULT_GRIP = VehicleSpecs.DEFAULT_GRIP
 local OFFROAD = VehicleSpecs.OFFROAD_RESISTANCE
 local RIDER_DRIVE_PITCH = VehicleSpecs.RIDER_DRIVE_PITCH
+local RIDER_BRAKE_PITCH = VehicleSpecs.RIDER_BRAKE_PITCH
+-- Bikes: the rider's grip-limited steering lock, at every assist level (VehicleSpecs holds the
+-- numbers, so the envelope's bends match). The lock lets the bike corner on BIKE_LOCK_USE_FAST of
+-- the tyre friction (kinematically) where that needs only a small angle (fast bends) and
+-- BIKE_LOCK_USE_SLOW where it needs a large one (slow hairpins, where the steered front tyre also
+-- drags the bike back), blended between the two angles below.
+local BIKE_LOCK_USE_FAST, BIKE_LOCK_USE_SLOW = VehicleSpecs.BIKE_LOCK_USE_FAST, VehicleSpecs.BIKE_LOCK_USE_SLOW
+local BIKE_LOCK_BLEND_FROM, BIKE_LOCK_BLEND_TO = VehicleSpecs.BIKE_LOCK_BLEND_FROM, VehicleSpecs.BIKE_LOCK_BLEND_TO
+local BIKE_LOCK_SLIP = VehicleSpecs.BIKE_LOCK_SLIP -- lock beyond the kinematic angle, as a share of the peak slip angle
+local BIKE_LOCK_BRAKE = 0.7 -- full brake takes this share off the grip the lock may use
+local BIKE_REAR_SLIP = 0.5 -- rear slip angle (share of the peak) where the rider eases the lock
+local BIKE_REAR_SLIP_GAIN = 2 -- lock eased per radian of rear slip beyond that
+-- front slip angle (share of the peak) where the rider stops turning the bars in: a quick
+-- turn-in at low speed outruns the bike's yaw and would scrub the front tyre
+local BIKE_FRONT_SLIP = 0.8
+local BIKE_FRONT_SLIP_GAIN = 2 -- bars eased back per radian of front slip beyond that
+-- Bikes: the rider's balance holds the yaw rate to the steering's kinematic rate: gain (1/s),
+-- largest correction (rad/s²), and the yaw-rate ceiling as a share of the tyre friction.
+local BIKE_YAW_GAIN, BIKE_YAW_ACCEL, BIKE_YAW_GRIP = 12, 40, 1.05
+-- Bikes: traction control and ABS act on the combined (cornering + drive/brake) slip from this
+-- share of the peak.
+local BIKE_TC_RHO, BIKE_ABS_RHO = 0.9, 0.9
+-- Bikes: the rider's brakes, at every assist level (feed-forward, so the rear never locks at the
+-- start of a stop). Each tyre brakes on at most this share of what its cornering force leaves
+-- (friction ellipse), and the total braking never moves so much load off the rear (the braking
+-- pitch) that the rear tyre would need more than this share of its friction to hold the bend.
+local BIKE_BRAKE_RHO = 0.85
 
 local sqrt, atan, abs, min, max, floor = math.sqrt, math.atan, math.abs, math.min, math.max, math.floor
 local sin, cos = math.sin, math.cos
@@ -314,6 +347,7 @@ type SimData = {
 	rearAxleY: number,
 	rearAxleZ: number,
 	wheelieAccel: number, -- bikes: drive acceleration (m/s²) the rider holds the front wheel down at
+	bikeBrakeK: number, -- bikes: braking force (N) per m/s² of grip the bend leaves the rear tyre
 	kp: number,
 	ap: number,
 	invKp: number,
@@ -330,6 +364,7 @@ type SimData = {
 	lutY: { number },
 	lutS: { number }, -- d(lutX)/d(slip ratio) per unit peak, for the implicit wheel solve
 	mu: number,
+	gripScale: number, -- tyre wear: multiplies mu (Grand Prix traction, Config/Tyres; 1 = fresh)
 	ls: number,
 	longGrip: number,
 	driveRadius: number,
@@ -372,6 +407,8 @@ type SimData = {
 	tcMod: number,
 	sliding: boolean,
 	rearSlip: number,
+	frontSlip: number, -- last frame's mean front slip angle (radians)
+	bikeMu: number, -- bikes: last frame's tyre friction coefficient (surface, wear and load included)
 	gLat: number,
 	gVert: number,
 	gLong: number,
@@ -465,6 +502,7 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 	local wheelbaseM = wbStuds * S
 	-- a rider eases off before the front wheel lifts: drive accel <= WHEELIE_USE * g * b / h
 	local wheelieAccel = math.huge
+	local bikeBrakeK = 0
 	if bike then
 		local rr, n = 0, 0
 		for _, m in mounts do
@@ -475,6 +513,9 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		end
 		local hCog = max(rr / n - yR, 0.2) -- CoM height above the ground, studs (yR is the axle mean)
 		wheelieAccel = VehicleSpecs.WHEELIE_USE * G * max(zR, 0.1) / hCog
+		-- a braking force F moves F·h·RIDER_BRAKE_PITCH/L of load off the rear, whose static load
+		-- is m·g·(1 - frontFrac) and whose share of the cornering force is m·aLat·(1 - frontFrac)
+		bikeBrakeK = mass * (1 - frontFrac) * wbStuds / (hCog * RIDER_BRAKE_PITCH)
 	end
 
 	-- inertia estimate of the chassis box (width = track + tyre, length = 1.5 wheelbase, 0.6 studs)
@@ -733,6 +774,7 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		rearAxleY = yR,
 		rearAxleZ = zR,
 		wheelieAccel = wheelieAccel,
+		bikeBrakeK = bikeBrakeK,
 		kp = kp,
 		ap = ap,
 		invKp = 1 / kp,
@@ -749,6 +791,7 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		lutY = lutY,
 		lutS = lutS,
 		mu = tyre.mu,
+		gripScale = 1,
 		ls = tyre.loadSensitivity,
 		longGrip = tyre.longGrip or 1,
 		driveRadius = if spec.drive == "AWD"
@@ -792,6 +835,8 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		tcMod = 1,
 		sliding = false,
 		rearSlip = 0,
+		frontSlip = 0,
+		bikeMu = tyre.mu,
 		gLat = 0,
 		gVert = 1,
 		gLong = 0,
@@ -815,6 +860,11 @@ function Sim.setAssists(self: Sim, level: Assist)
 		l = "Pro"
 	end
 	self.assists = l
+end
+
+-- Tyre wear: the share of the tyres' fresh grip left (Grand Prix traction, Config/Tyres).
+function Sim.setGripScale(self: Sim, k: number)
+	self.gripScale = math.clamp(k, 0.2, 1.5)
 end
 
 function Sim.setGearbox(self: Sim, mode: GearboxMode)
@@ -851,6 +901,7 @@ function Sim.reset(self: Sim)
 	self.tcMod = 1
 	self.sliding = false
 	self.rearSlip = 0
+	self.frontSlip = 0
 	self.gLat, self.gVert, self.gLong, self.lean = 0, 1, 0, 0
 	self.flightInit = false
 end
@@ -1083,17 +1134,19 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 	-- a bicycle has no handbrake and no gear lever: the rider's box always shifts itself
 	local handbrake = input.handbrake == true and not self.bike
 	local assists = self.assists
-	local tcOn = assists ~= "Pro"
+	-- a rider never spins the rear wheel out of a bend or locks it under braking: bikes keep
+	-- traction control and ABS at every assist level
+	local tcOn = assists ~= "Pro" or self.bike
 	local absOn = tcOn and not hold
 	local auto = self.bike or assists == "Full" or self.gearboxPref == "Auto"
 
-	-- steering: speed-sensitive lock in Full/Standard (spec §7; Pro steers the raw lock), grip
-	-- cap and counter-steer in Full, rate limited
-	local speedFrac = if assists == "Pro" then 0 else math.clamp(abs(fwd) / self.vmax, 0, 1)
+	-- steering: speed-sensitive lock in Full/Standard (spec §7; Pro steers the raw lock, except on
+	-- a bike), grip cap (worn tyres included) and counter-steer in Full, rate limited
+	local speedFrac = if assists == "Pro" and not self.bike then 0 else math.clamp(abs(fwd) / self.vmax, 0, 1)
 	local lock = self.lockRad * (1 - self.speedReduction * speedFrac)
 	local target = steerIn * lock
 	if assists == "Full" and vF > 3 then
-		local cap = atan(self.wheelbaseM * self.mu * G / (vF * vF)) + self.ap * 1.2
+		local cap = atan(self.wheelbaseM * self.mu * self.gripScale * G / (vF * vF)) + self.ap * 1.2
 		if cap < lock then
 			target = steerIn * max(cap, math.rad(2))
 		end
@@ -1104,6 +1157,26 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 		end
 		-- counter-steer never turns the wheels past the mechanical lock
 		target = math.clamp(target, -self.lockRad, self.lockRad)
+	end
+	if self.bike and vF > 1 then
+		-- the rider's grip-limited lock (every assist level): the kinematic angle that uses the
+		-- chosen share of the tyre friction at this speed, less under braking, eased off while the
+		-- rear tyre runs past BIKE_REAR_SLIP of its peak slip, and held (eased back) while the front
+		-- tyre runs past BIKE_FRONT_SLIP of its peak during a quick turn-in
+		local k = self.wheelbaseM * (1 - BIKE_LOCK_BRAKE * brakeIn) * self.bikeMu * G / (vF * vF)
+		local capFast = atan(k * BIKE_LOCK_USE_FAST)
+		local capSlow = atan(k * BIKE_LOCK_USE_SLOW)
+		local wSlow = math.clamp((capFast - BIKE_LOCK_BLEND_FROM) / (BIKE_LOCK_BLEND_TO - BIKE_LOCK_BLEND_FROM), 0, 1)
+		local cap = capFast + (capSlow - capFast) * wSlow + BIKE_LOCK_SLIP * self.ap
+		local excess = abs(self.rearSlip) - BIKE_REAR_SLIP * self.ap
+		if excess > 0 then
+			cap = max(cap - excess * BIKE_REAR_SLIP_GAIN, math.rad(1))
+		end
+		local frontExcess = abs(self.frontSlip) - BIKE_FRONT_SLIP * self.ap
+		if frontExcess > 0 then
+			cap = min(cap, max(abs(self.steerAngle) - frontExcess * BIKE_FRONT_SLIP_GAIN, math.rad(1)))
+		end
+		target = math.clamp(target, -cap, cap)
 	end
 	local maxStep = self.lockRad * 5 * dt
 	local steerAngle = self.steerAngle + math.clamp(target - self.steerAngle, -maxStep, maxStep)
@@ -1397,7 +1470,7 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 			local f = w.fz
 			-- tyre peak force with load sensitivity and surface grip
 			local ratio = math.clamp(f / w.fz0, 0.1, 6)
-			w.d = self.mu * w.d * ratio ^ -self.ls * f
+			w.d = self.mu * self.gripScale * w.d * ratio ^ -self.ls * f
 			w.dx = w.d * self.longGrip
 			-- the tyre's normal load acts along the contact normal, at the wheel centre (so a
 			-- pitched or rolled chassis does not push itself sideways on flat ground)
@@ -1423,9 +1496,34 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 			sfz += nz * f
 		end
 	end
+	if self.bike then
+		-- friction coefficient the tyres offer this frame, for the rider's lock and balance
+		local dSum, fSum = 0, 0
+		for i = 1, nW do
+			local w = wheels[i]
+			if w.contact then
+				dSum += w.d
+				fSum += w.fz
+			end
+		end
+		if fSum > 0 then
+			self.bikeMu = dSum / fSum
+		end
+	end
 
 	-- brake torques this frame
 	local tbTotal = brakePedal * self.brakeTorque
+	local bikeBrake = self.bike and absOn
+	if bikeBrake and tbTotal > 0 then
+		-- the rider's brakes: no more braking force than leaves the rear tyre the load it needs to
+		-- hold the bend at this yaw rate (in a straight line that is the full brake torque, within
+		-- 1 % for both bikes)
+		local room = G - abs(yawRate * vF) / (BIKE_BRAKE_RHO * self.bikeMu)
+		local cap = if room > 0 then self.bikeBrakeK * room * self.driveRadius else 0
+		if tbTotal > cap then
+			tbTotal = cap
+		end
+	end
 	for i = 1, nW do
 		local w = wheels[i]
 		local tb = tbTotal * w.brakeShare
@@ -1433,6 +1531,17 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 			tb = self.brakeTorque * 0.5
 		elseif handbrake and w.hbShare > 0 then
 			tb = max(tb, self.handbrakeTorque * w.hbShare)
+		elseif bikeBrake then
+			-- and each tyre brakes only on what its cornering force leaves (friction ellipse); an
+			-- unloaded or airborne wheel is not braked, so it never lands locked
+			local cap = 0
+			if w.contact and w.d > 0 then
+				local u = abs(w.fy) / w.d
+				cap = BIKE_BRAKE_RHO * w.dx * w.radius * sqrt(max(0, 1 - u * u))
+			end
+			if tb > cap then
+				tb = cap
+			end
 		end
 		w.tb = tb
 		w.fxAcc = 0
@@ -1466,6 +1575,8 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 	-- feedback loop trims to hold the driven tyres just under peak slip
 	local tcMod = self.tcMod
 	local tcSlip = self.kp * (if assists == "Full" then 0.95 else 1.05)
+	-- bikes: the drive slip is read as the combined slip, scaled so TC acts from BIKE_TC_RHO
+	local bikeTc: number? = if self.bike then tcSlip / BIKE_TC_RHO else nil
 	local tcCap = math.huge
 	if tcOn then
 		local capLocked, capOpen = 0, math.huge
@@ -1473,6 +1584,11 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 			local w = wheels[i]
 			if w.driven and w.contact then
 				local c = w.dx * w.radius
+				if self.bike and w.d > 0 then
+					-- friction ellipse: only what the cornering force leaves is there for drive
+					local u = abs(w.fy) / w.d
+					c *= sqrt(max(0.1, 1 - u * u))
+				end
 				capLocked += c
 				local cs = c / w.driveShare
 				if cs < capOpen then
@@ -1677,6 +1793,10 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 				w.rho = rho
 				if w.driven then
 					local s = kappa * dir
+					if bikeTc and s > 0 then
+						-- bikes: the combined slip (cornering included) is what the rider feels
+						s = rho * bikeTc
+					end
 					if s > maxDriveSlip then
 						maxDriveSlip = s
 					end
@@ -1684,6 +1804,10 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 				-- ABS
 				if absOn and w.tb > 0 then
 					local s = if vxp >= 0 then -kappa else kappa
+					if self.bike then
+						-- bikes: braking never takes the grip a lean needs (combined slip)
+						s = max(s, rho * absSlip / BIKE_ABS_RHO)
+					end
 					local want = 1
 					if s > absSlip then
 						want = max(0.05, 1 - (s - absSlip) * absGain)
@@ -1857,6 +1981,7 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 	local invN = 1 / nSub
 	local bike = self.bike
 	local maxSlipDriven, rearSlipSum, rearN = 0, 0, 0
+	local frontSlipSum, frontN = 0, 0
 	for i = 1, nW do
 		local w = wheels[i]
 		local t = w.tele
@@ -1879,13 +2004,18 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 				-- patch (braking/drive pitch); everything sideways, including the side component
 				-- of a steered front tyre's braking force, acts at CoM height, so the tyres never
 				-- roll the chassis (the roll stabiliser alone holds it upright)
-				-- (under drive the rider's forward weight shift cancels most of that pitch)
-				local fl = (lonx + latx) * lx + (lony + laty) * ly + (lonz + latz) * lz
+				-- (the rider's weight shift cancels part of that pitch: RIDER_BRAKE_PITCH of the
+				-- braking tyre force reaches the tyres while braking, RIDER_DRIVE_PITCH otherwise, and
+				-- RIDER_DRIVE_PITCH of a steered front tyre's drag, so the drag of a full-lock turn
+				-- never unloads the rear)
+				local flo = lonx * lx + lony * ly + lonz * lz
+				local fla = latx * lx + laty * ly + latz * lz
+				local fl = flo + fla
 				local alx, aly, alz = lx * fl, ly * fl, lz * fl
-				local pk = if fl > 0 then RIDER_DRIVE_PITCH else 1
-				Tx += (dpy * alz - dpz * aly) * pk
-				Ty += (dpz * alx - dpx * alz) * pk
-				Tz += (dpx * aly - dpy * alx) * pk
+				local fp = flo * (if brakeIn > 0.05 then RIDER_BRAKE_PITCH else RIDER_DRIVE_PITCH) + fla * RIDER_DRIVE_PITCH
+				Tx += (dpy * lz - dpz * ly) * fp
+				Ty += (dpz * lx - dpx * lz) * fp
+				Tz += (dpx * ly - dpy * lx) * fp
 				latx, laty, latz = lonx + latx - alx, lony + laty - aly, lonz + latz - alz
 				local du = dpx * ux + dpy * uy + dpz * uz
 				dpx, dpy, dpz = dpx - ux * du, dpy - uy * du, dpz - uz * du
@@ -1902,6 +2032,9 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 			if not w.front then
 				rearSlipSum += slipA
 				rearN += 1
+			else
+				frontSlipSum += slipA
+				frontN += 1
 			end
 			if w.driven then
 				maxSlipDriven = max(maxSlipDriven, abs(w.kappa))
@@ -1929,6 +2062,7 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 		t.steer = if w.steers then -steerAngle else 0
 	end
 	self.rearSlip = if rearN > 0 then rearSlipSum / rearN else 0
+	self.frontSlip = if frontN > 0 then frontSlipSum / frontN else 0
 	self.sliding = speedMs > 4 and (maxSlipDriven > 0.3 or abs(self.rearSlip) > 0.25)
 
 	-- 4. aero: drag at the CoM, downforce split front/rear at the axles
@@ -1968,10 +2102,20 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 		end
 	end
 
-	-- 5. stability assist (Full): yaw-rate damping toward the kinematic yaw rate
-	if assists == "Full" and grounded >= 2 and vF > 4 then
+	-- 5. stability assist: yaw-rate damping toward the kinematic yaw rate. Bikes have it at every
+	-- level as the rider's balance (firmer, up to the tyres' friction); cars only in Full.
+	if bike and grounded >= 2 and vF > 1 then
 		local rk = -vF * math.tan(steerAngle) / self.wheelbaseM
-		local rmax = 0.85 * self.mu * G / vF
+		local rmax = BIKE_YAW_GRIP * self.bikeMu * G / vF
+		rk = math.clamp(rk, -rmax, rmax)
+		local alphaCmd = math.clamp((rk - yawRate) * BIKE_YAW_GAIN, -BIKE_YAW_ACCEL, BIKE_YAW_ACCEL)
+		local tq = alphaCmd * M * self.iYawPM
+		Tx += ux * tq
+		Ty += uy * tq
+		Tz += uz * tq
+	elseif assists == "Full" and grounded >= 2 and vF > 4 and not bike then
+		local rk = -vF * math.tan(steerAngle) / self.wheelbaseM
+		local rmax = 0.85 * self.mu * self.gripScale * G / vF
 		rk = math.clamp(rk, -rmax, rmax)
 		local alphaCmd = math.clamp((rk - yawRate) * 3, -4, 4)
 		local tq = alphaCmd * M * self.iYawPM

@@ -11,13 +11,15 @@
 -- Keyboard: W/Up throttle, S/Down brake, A/D/Left/Right steer, Space handbrake, E/Q shift,
 --           C camera, R reset, T assists, G gearbox, F flight, X exit.
 --           While flying: E/Q climb/dive, Up/Down pitch.
---           On a bike (Options.bike): W pedal, S brake, A/D steer; no handbrake, no shifting and
---           no gearbox toggle (the rider's box shifts itself).
+--           On a bike (Options.bike): W pedal, S brake, A/D steer, E (or X) get off; no handbrake,
+--           no shifting and no gearbox toggle (the rider's box shifts itself), so E is free.
+--           Cars keep E/Q for shifting and climbing, so X stays their exit.
 -- Gamepad:  RT/LT throttle/brake, left stick steer, X handbrake, RB/LB shift (climb/dive while
---           flying), right stick look (pitch while flying), Y camera, hold B exit,
---           D-pad up flight, D-pad down reset.
+--           flying), right stick look (pitch while flying), Y camera (on a bike: get off), right
+--           stick click camera, hold B exit, D-pad up flight, D-pad down reset.
 -- Touch:    steer buttons (or tilt), analog pedals, handbrake, gear +/-, camera, reset, exit, fly.
---           Bikes: PEDAL / BRAKE only (no handbrake, no gear buttons).
+--           Bikes: PEDAL / BRAKE only (no handbrake, no gear buttons) and GET OFF for exit.
+-- Getting on a parked bike is VehicleService's "Ride" prompt (E / gamepad Y / tap).
 local ContextActionService = game:GetService("ContextActionService")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
@@ -554,6 +556,7 @@ local PAD_KEYS = {
 	Enum.KeyCode.ButtonY,
 	Enum.KeyCode.ButtonB,
 	Enum.KeyCode.ButtonA, -- sunk: A is jump, which would unseat the driver
+	Enum.KeyCode.ButtonR3,
 	Enum.KeyCode.DPadUp,
 	Enum.KeyCode.DPadDown,
 }
@@ -571,7 +574,12 @@ local function onKey(_: string, state: Enum.UserInputState, io: InputObject): En
 	keys[code] = down
 	if down then
 		if code == Enum.KeyCode.E then
-			shiftUpQueued = not options.bike
+			-- a bike has no gears to shift: E gets off (VehicleService parks the bike)
+			if options.bike then
+				fire("exit")
+			else
+				shiftUpQueued = true
+			end
 		elseif code == Enum.KeyCode.Q then
 			shiftDownQueued = not options.bike
 		else
@@ -619,6 +627,11 @@ local function onPad(_: string, state: Enum.UserInputState, io: InputObject): En
 			shiftDownQueued = not options.bike
 		end
 	elseif code == Enum.KeyCode.ButtonY then
+		-- Y toggles a bike (the "Ride" prompt gets back on with Y too); in a car it is the camera
+		if began then
+			fire(if options.bike then "exit" else "camera")
+		end
+	elseif code == Enum.KeyCode.ButtonR3 then
 		if began then
 			fire("camera")
 		end
@@ -759,6 +772,10 @@ function DriveInput.enable(h: Handlers, opts: Options)
 		if bike then
 			ui.gearUp.Visible = false
 			ui.gearDown.Visible = false
+		end
+		local exitButton = ui.toolbar:FindFirstChild("Exit")
+		if exitButton and exitButton:IsA("TextButton") then
+			exitButton.Text = if bike then "GET OFF" else "EXIT"
 		end
 		if defaultTouchControls == nil then
 			defaultTouchControls = GuiService.TouchControlsEnabled

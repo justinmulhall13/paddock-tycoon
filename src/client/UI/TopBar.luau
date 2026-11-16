@@ -1,18 +1,21 @@
 --!strict
--- HUD: cash and the side menu, the Roblox simulator way (a big, bright column on the left).
+-- HUD: cash and the side menu, the Roblox simulator way, kept small and tight in the top-left
+-- corner so the middle of the screen stays clear.
 --
---   * Cash panel at the top of the column: cash in big FredokaOne cash green (counts up, a "+$x"
---     floats out beside it on gains, a red flash on spends), "+$x/s" under it, the team chip
---     (once claimed) and the season chip (Season 2 on) straddling its top edge.
---   * 2X chip under it: sells the 15-minute 2x boost (Robux pill); while a boost runs it turns
---     green and counts down. Clicking it always offers the boost (it stacks).
---   * Side menu: big square Kit.iconButtons. SHOP (the Robux store, always pulsing), the headline
---     Robux offers (2X CASH, VIP, FLY CAR: a Robux price pill on top, hidden once owned), the
---     buttons other modules register (PADDOCK, HQ, REWARDS) and Offers' timed STARTER button.
---   * The column fits the screen: it scales (captions never under 14 px), goes from 3 to 4
---     columns on short screens and scrolls when even that does not fit. It sits below the Roblox
---     top bar (CoreUISafeInsets), above the touch steering while driving, and slides out while
---     the race timing tower (also on the left) is up.
+--   * Cash panel in the corner: cash in FredokaOne cash green (counts up, a "+$x" floats out
+--     beside it on gains, a red flash on spends), "+$x/s" under it, the team chip (once claimed)
+--     and the season chip (Season 2 on) straddling its top edge.
+--   * 2X BOOST pill under it: sells the 15-minute 2x boost (Robux pill); while a boost runs it
+--     turns green and counts down. Clicking it always offers the boost (it stacks).
+--   * Side menu: two narrow columns of 56 px Kit.iconButtons with their captions in small dark
+--     tags. SHOP (the Robux store, always pulsing), the headline Robux offers (2X CASH, VIP, FLY
+--     CAR: a Robux price pill on top, hidden once owned), the buttons other modules register
+--     (PADDOCK, HQ, REWARDS) and Offers' timed STARTER button.
+--   * Drawn at whole-number scale (Kit.hudScale: crisp text, 14 px captions). The columns sit
+--     wide enough apart that neighbouring captions and pills never touch. Short screens get a
+--     third column, then the menu scrolls. It sits below the Roblox top bar (CoreUISafeInsets),
+--     above the touch steering while driving, and slides out while the race timing tower (also
+--     on the left) is up.
 --   * Sets Kit.accent to the claimed team's primary colour and fires TopBar.AccentChanged.
 --
 --   TopBar.init()
@@ -54,34 +57,38 @@ local accentEvent = Instance.new("BindableEvent")
 TopBar.AccentChanged = accentEvent.Event
 
 ------------------------------------------------------------------------------------------------
--- Layout (design px; one UIScale fits the column to the screen)
+-- Layout (design px, drawn at Kit.hudScale: 1, or 2 on 4K-class screens)
 
 local L = {
-	EDGE_X = 12, -- from the safe area's left edge
-	TOP_GAP = 10, -- below the Roblox top bar
+	EDGE_X = 8, -- from the safe area's left edge
+	TOP_GAP = 8, -- below the Roblox top bar
 	BOTTOM_GAP = 12,
-	COL_W = 244, -- cash panel and 2X chip: three buttons wide
-	CHIP_TOP = 14, -- the team chip straddles the cash panel's top edge
-	CASH_H = 80, -- the team chip covers its top 14 px, so the amount sits below that
-	GAP = 12,
-	BOOST_H = 46,
-	GRID_GAP = 6,
-	BTN = 72,
-	COL_GAP = 14,
-	ROW_PITCH = 104, -- price pill above + button + caption below + gap
-	PAD_L = 8, -- grid margins for halos, badges and pills (the grid scrolls, so it clips)
+	COL_W = 176, -- cash panel; it widens when the team and season chips both need the room
+	CHIP_TOP = 10, -- the team and season chips straddle the cash panel's top edge
+	CHIP_H = 20,
+	CHIP_PAD = 8, -- chip text inset, each side
+	CHIP_INSET = 8, -- chips from the cash panel's left and right ends
+	CASH_H = 52,
+	GAP = 6,
+	BOOST_H = 30,
+	BTN = 56,
+	BTN_X = 8, -- the first column sits this far in, so a wide caption tag stays on screen
+	MIN_PITCH = 70, -- column pitch floor (button plus 14)
+	PAIR_GAP = 4, -- clearance between neighbouring caption tags and price pills
+	PILL_H = 22,
+	TAG_H = 18, -- Kit.iconButton's caption tag at 14 px
+	ROW_GAP = 8, -- a row's price pill, bouncing up 7 px (Kit BOB_PX), stays clear of the tag above
+	PAD_L = 14, -- grid margins for halos, captions, badges and pills (the grid scrolls, so it clips)
 	PAD_R = 14,
-	PAD_T = 18,
-	REF_W = 1280,
-	REF_H = 720,
-	MAX_SCALE = 1.25,
-	TOUCH_SCALE = 0.85, -- 72 px buttons stay over 60 px on touch screens
+	PAD_T = 18, -- a price pill's overhang plus a bounce above the first row
+	PAD_B = 4,
+	MAX_COLS = 3,
 	STEER_GAP = 10,
 	THUMB_RESERVE = 0.4, -- share of the screen height kept clear for the on-foot thumbstick
-	TOP_BIAS = 0.3, -- spare height above the column, as a share of all the spare height
 }
-local HEAD_H = L.CHIP_TOP + L.CASH_H + L.GAP + L.BOOST_H + L.GRID_GAP
-local MIN_SCALE = math.ceil(Kit.safeScale(0, 18) * 100) / 100 -- 18 px captions stay >= 14 px
+local HEAD_H = L.CHIP_TOP + L.CASH_H + L.GAP + L.BOOST_H
+local PILL_HANG = L.PILL_H // 2 -- a price pill straddles its button's top edge
+local TAG_HANG = L.TAG_H // 2 -- a caption tag straddles its button's bottom edge
 local DISPLAY_ORDER = 6 -- above DriveHud (4) and RaceHud (3), under every panel
 local TICK = 0.25
 
@@ -184,6 +191,8 @@ local boostEnds = 0
 local boostOn = false
 local lastBoostText = ""
 local season = 1
+local cashW = L.COL_W -- the cash panel's current width (fitHead)
+local boostTextW = 0 -- the 2X pill's text area: its widest text, so the pill never resizes per second
 
 ------------------------------------------------------------------------------------------------
 -- Helpers
@@ -465,24 +474,25 @@ end
 ------------------------------------------------------------------------------------------------
 -- Build
 
+local CHIP_TEXT = 14
+
 local function chip(parent: Instance, name: string, color: Color3): (Frame, TextLabel)
 	local f = Kit.frame({
 		Name = name,
-		Size = UDim2.fromOffset(80, 28),
+		Size = UDim2.fromOffset(80, L.CHIP_H),
 		Color = color,
-		Radius = 10,
-		Stroke = true,
+		Radius = 8,
 		ZIndex = 5,
 		Parent = parent,
 	})
+	Kit.stroke(f, C.Outline, 2, 0)
 	local t = Kit.text({
 		Name = "Text",
 		Font = Kit.Fonts.Title,
-		TextSize = 18,
-		Color = Kit.inkOn(color, 18),
+		TextSize = CHIP_TEXT,
+		Color = Kit.inkOn(color, CHIP_TEXT),
 		XAlign = Enum.TextXAlignment.Center,
 		Size = UDim2.fromScale(1, 1),
-		Outline = true,
 		ZIndex = 6,
 		Parent = f,
 	})
@@ -492,7 +502,32 @@ end
 
 local function setChipText(f: Frame, t: TextLabel, text: string)
 	t.Text = text
-	f.Size = UDim2.fromOffset(even(fredokaWidth(text, 18) + 24), 28)
+	f.Size = UDim2.fromOffset(even(fredokaWidth(text, CHIP_TEXT) + 2 * L.CHIP_PAD), L.CHIP_H)
+end
+
+-- The cash panel's width: COL_W, or wider when the team chip (left) and the season chip (right)
+-- would meet across its top edge. Everything inside follows it.
+local function fitHead(u: Ui)
+	local teamW = if u.teamChip.Visible then u.teamChip.Size.X.Offset else 0
+	local seasonW = if u.seasonChip.Visible then u.seasonChip.Size.X.Offset else 0
+	local gap = if teamW > 0 and seasonW > 0 then 6 else 0
+	local w = math.max(L.COL_W, even(2 * L.CHIP_INSET + teamW + gap + seasonW))
+	cashW = w
+	u.cash.Size = UDim2.fromOffset(w, L.CASH_H)
+	u.amount.Size = UDim2.fromOffset(w - 54, 26)
+	u.rate.Size = UDim2.fromOffset(w - 56, 16)
+	u.seasonChip.Position = UDim2.fromOffset(w - L.CHIP_INSET, 0)
+end
+
+-- The 2X pill's text area: wide enough for its widest text, so the countdown never moves the pill.
+local function boostWidth(): number
+	return math.max(fredokaWidth("2X BOOST", 18), fredokaWidth("2X  00:00", 18), fredokaWidth("2X  0h00m", 18)) + 2
+end
+
+-- The 2X pill: its text area (sized once for its widest text), then the Robux price pill.
+local function fitBoost(u: Ui)
+	local pillW = u.boostPill.root.Size.X.Offset
+	u.boost.Size = UDim2.fromOffset(even(10 + boostTextW + 8 + pillW + 5), L.BOOST_H)
 end
 
 local function build(): Ui
@@ -515,12 +550,13 @@ local function build(): Ui
 	scale.Parent = root
 
 	-- Cash panel ------------------------------------------------------------------------------
+	-- The chips cover its top 10 px, so the coin and the amount sit just below that.
 	local cash = Kit.frame({
 		Name = "Cash",
 		Size = UDim2.fromOffset(L.COL_W, L.CASH_H),
 		Position = UDim2.fromOffset(0, L.CHIP_TOP),
 		Color = C.Carbon,
-		Radius = 14,
+		Radius = 12,
 		Stroke = true,
 		ZIndex = 2,
 		Parent = root,
@@ -528,10 +564,10 @@ local function build(): Ui
 	Kit.bevel(cash, 4)
 	local coin = Kit.frame({
 		Name = "Coin",
-		Size = UDim2.fromOffset(46, 46),
-		Position = UDim2.fromOffset(12, 20),
+		Size = UDim2.fromOffset(30, 30),
+		Position = UDim2.fromOffset(8, 12),
 		Color = C.Cash,
-		Radius = 23,
+		Radius = 15,
 		Stroke = true,
 		ZIndex = 3,
 		Parent = cash,
@@ -541,7 +577,7 @@ local function build(): Ui
 		Name = "Glyph",
 		Text = "$",
 		Font = Kit.Fonts.Title,
-		TextSize = 32,
+		TextSize = 20,
 		Color = C.Text,
 		XAlign = Enum.TextXAlignment.Center,
 		Size = UDim2.fromScale(1, 1),
@@ -553,10 +589,10 @@ local function build(): Ui
 		Name = "Amount",
 		Text = "0",
 		Font = Kit.Fonts.Number,
-		TextSize = 34,
+		TextSize = 24,
 		Color = C.Cash,
-		Position = UDim2.fromOffset(68, 16),
-		Size = UDim2.fromOffset(L.COL_W - 78, 38),
+		Position = UDim2.fromOffset(46, 10),
+		Size = UDim2.fromOffset(L.COL_W - 54, 26),
 		Outline = true,
 		ZIndex = 3,
 		Parent = cash,
@@ -566,44 +602,44 @@ local function build(): Ui
 		Name = "Rate",
 		Text = "+$0/s",
 		Font = Kit.Fonts.Number,
-		TextSize = 18,
+		TextSize = 14,
 		Color = C.Text,
-		Position = UDim2.fromOffset(70, 52),
-		Size = UDim2.fromOffset(L.COL_W - 80, 22),
-		Outline = true,
+		Position = UDim2.fromOffset(47, 33),
+		Size = UDim2.fromOffset(L.COL_W - 56, 16),
 		ZIndex = 3,
 		Parent = cash,
 	})
 	rate.TextTruncate = Enum.TextTruncate.AtEnd
 
 	local teamChip, teamText = chip(root, "Team", C.Blue)
-	teamChip.Position = UDim2.fromOffset(12, 0)
+	teamChip.Position = UDim2.fromOffset(L.CHIP_INSET, 0)
 	local seasonChip, seasonText = chip(root, "Season", C.Gold)
 	seasonChip.AnchorPoint = Vector2.new(1, 0)
-	seasonChip.Position = UDim2.fromOffset(L.COL_W - 12, 0)
+	seasonChip.Position = UDim2.fromOffset(L.COL_W - L.CHIP_INSET, 0)
 
 	local gain = Kit.text({
 		Name = "Gain",
 		Text = "",
 		Font = Kit.Fonts.Number,
-		TextSize = 26,
+		TextSize = 20,
 		Color = C.Cash,
-		Position = UDim2.fromOffset(L.COL_W + 10, L.CHIP_TOP + 8),
-		Size = UDim2.fromOffset(200, 32),
+		Position = UDim2.fromOffset(L.COL_W + 8, L.CHIP_TOP + 12),
+		Size = UDim2.fromOffset(160, 24),
 		Outline = true,
 		ZIndex = 6,
 		Parent = root,
 	})
 	gain.TextTransparency = 1
 
-	-- 2X chip ---------------------------------------------------------------------------------
+	-- 2X BOOST pill ---------------------------------------------------------------------------
 	local boost = Kit.button({
 		Name = "Boost",
 		Text = "",
 		Color = C.Yellow,
 		Size = UDim2.fromOffset(L.COL_W, L.BOOST_H),
 		Position = UDim2.fromOffset(0, L.CHIP_TOP + L.CASH_H + L.GAP),
-		Radius = 12,
+		Radius = L.BOOST_H // 2,
+		Border = 3,
 		ZIndex = 2,
 		OnClick = function()
 			promptItem(BOOST_ITEM)
@@ -611,24 +647,25 @@ local function build(): Ui
 		Parent = root,
 	})
 	boost.Selectable = true
+	boostTextW = boostWidth()
 	local boostText = Kit.text({
 		Name = "Label",
 		Text = "2X BOOST",
 		Font = Kit.Fonts.Title,
-		TextSize = 22,
+		TextSize = 18,
 		Color = C.Text,
-		Position = UDim2.fromOffset(14, 0),
-		Size = UDim2.new(1, -110, 1, 0),
+		Position = UDim2.fromOffset(10, 0),
+		Size = UDim2.new(0, boostTextW, 1, 0),
 		Outline = true,
 		ZIndex = 3,
 		Parent = boost,
 	})
 	local boostPill = Kit.robuxPill(boost, priceOf(BOOST_ITEM), {
 		Name = "Price",
-		Height = 32,
-		TextSize = 18,
+		Height = L.PILL_H,
+		TextSize = 14,
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -6, 0.5, 0),
+		Position = UDim2.new(1, -5, 0.5, 0),
 		ZIndex = 3,
 		Attention = "none",
 	})
@@ -678,6 +715,17 @@ local function ensureUi(): Ui
 	end
 	local nu = build()
 	ui = nu
+	fitHead(nu)
+	fitBoost(nu)
+	-- a font that finishes loading after the build changes the label's bounds: measure again
+	nu.boostText:GetPropertyChangedSignal("TextBounds"):Connect(function()
+		local w = boostWidth()
+		if w ~= boostTextW then
+			boostTextW = w
+			nu.boostText.Size = UDim2.new(0, w, 1, 0)
+			fitBoost(nu)
+		end
+	end)
 	return nu
 end
 
@@ -743,15 +791,55 @@ local function visibleEntries(): { Entry }
 	return list
 end
 
-local function gridHeight(n: number, cols: number): number
-	if n <= 0 then
-		return 0
+-- Row tops (grid px) for `list` laid out in `cols` columns, and the grid's content height. A
+-- row with a Robux offer in it starts lower, so its price pills clear the captions above.
+local function rowTops(list: { Entry }, cols: number): ({ number }, number)
+	local tops: { number } = {}
+	local n = #list
+	if n == 0 then
+		return tops, 0
 	end
-	return L.ROW_PITCH * math.ceil(n / cols)
+	local y = L.PAD_T
+	for r = 0, math.ceil(n / cols) - 1 do
+		if r > 0 then
+			local pill = false
+			for c = 1, cols do
+				local e = list[r * cols + c]
+				if e and e.pill then
+					pill = true
+				end
+			end
+			y += L.BTN + TAG_HANG + L.ROW_GAP + (if pill then PILL_HANG else 0)
+		end
+		tops[r + 1] = y
+	end
+	return tops, y + L.BTN + TAG_HANG + L.PAD_B
 end
 
-local function gridWidth(cols: number): number
-	return L.PAD_L + cols * L.BTN + (cols - 1) * L.COL_GAP + L.PAD_R
+-- Widest thing a button carries: itself, its caption tag or its price pill.
+local function footprint(e: Entry): number
+	local w = L.BTN
+	local lbl = e.ib.label
+	local tag = lbl and lbl.Parent
+	if tag and tag:IsA("GuiObject") and tag ~= e.ib.button then
+		w = math.max(w, tag.Size.X.Offset)
+	end
+	local pill = e.pill
+	if pill then
+		w = math.max(w, pill.root.Size.X.Offset)
+	end
+	return w
+end
+
+-- Column pitch: wide enough that neighbouring caption tags and price pills never touch.
+local function columnPitch(list: { Entry }, cols: number): number
+	local pitch = L.MIN_PITCH
+	for i = 1, #list - 1 do
+		if i % cols ~= 0 then -- entries i and i + 1 share a row
+			pitch = math.max(pitch, math.ceil((footprint(list[i]) + footprint(list[i + 1])) / 2) + L.PAIR_GAP)
+		end
+	end
+	return pitch
 end
 
 local function moveRoot(u: Ui, target: UDim2, animated: boolean)
@@ -789,33 +877,32 @@ local function layout(animated: boolean)
 		-- on foot the bottom-left is the move thumbstick: the menu scrolls rather than cover it
 		bottom = math.min(bottom, math.floor(size.Y * (1 - L.THUMB_RESERVE)))
 	end
-	local avail = math.max(HEAD_H * MIN_SCALE, bottom - top)
 	local cam = workspace.CurrentCamera
-	local vp = if cam then cam.ViewportSize else size
-	local s = math.clamp(math.min(vp.X / L.REF_W, vp.Y / L.REF_H), MIN_SCALE, L.MAX_SCALE)
-	if UserInputService.TouchEnabled then
-		s = math.max(s, L.TOUCH_SCALE)
+	local s = Kit.hudScale(if cam then cam.ViewportSize else size)
+	local avail = math.max(HEAD_H * s, bottom - top)
+	-- two columns; three where the screen is too short; then the grid scrolls
+	local cols = 2
+	local tops: { number } = {}
+	local gridH = 0
+	for c = 2, L.MAX_COLS do
+		cols = c
+		tops, gridH = rowTops(list, c)
+		if (HEAD_H + gridH) * s <= avail then
+			break
+		end
 	end
-	-- three columns; four on short screens; then smaller; then the grid scrolls
-	local cols = 3
-	if (HEAD_H + gridHeight(n, 3)) * s > avail then
-		cols = 4
-	end
-	local gridH = gridHeight(n, cols)
-	if (HEAD_H + gridH) * s > avail then
-		s = math.max(MIN_SCALE, avail / (HEAD_H + gridH))
-	end
-	s = math.floor(s * 100) / 100
+	local pitch = columnPitch(list, cols)
 	local viewH = gridH
 	if (HEAD_H + gridH) * s > avail then
-		viewH = math.max(math.min(gridH, L.ROW_PITCH), math.floor(avail / s) - HEAD_H)
+		local firstRow = L.PAD_T + L.BTN + TAG_HANG + L.PAD_B
+		viewH = math.max(math.min(gridH, firstRow), math.floor(avail / s) - HEAD_H)
 	end
 	local scrolls = viewH < gridH
 
 	for i, e in list do
 		local c = (i - 1) % cols
 		local r = (i - 1) // cols
-		e.ib.button.Position = UDim2.fromOffset(L.PAD_L + c * (L.BTN + L.COL_GAP), L.PAD_T + r * L.ROW_PITCH)
+		e.ib.button.Position = UDim2.fromOffset(L.PAD_L + L.BTN_X + c * pitch, tops[r + 1])
 		e.ib.button.Visible = true
 	end
 	for _, e in entries do
@@ -823,20 +910,20 @@ local function layout(animated: boolean)
 			e.ib.button.Visible = false
 		end
 	end
-	local gw = gridWidth(cols)
+	local gw = L.PAD_L + L.BTN_X + L.BTN + (cols - 1) * pitch + L.PAD_R
 	u.grid.Visible = n > 0
 	u.grid.Size = UDim2.fromOffset(gw, viewH)
 	u.grid.CanvasSize = UDim2.fromOffset(0, gridH)
 	u.grid.ScrollingEnabled = scrolls
-	u.grid.ScrollBarThickness = if scrolls then 6 else 0
+	u.grid.ScrollBarThickness = if scrolls then 4 else 0
 
-	local w = math.max(L.COL_W, gw - L.PAD_L)
+	local w = math.max(cashW, gw - L.PAD_L)
 	local h = HEAD_H + viewH
 	u.root.Size = UDim2.fromOffset(w, h)
 	u.scale.Scale = s
-	local y = top + math.floor(math.max(0, avail - h * s) * L.TOP_BIAS)
+	-- hugs the corner: straight under the Roblox top bar
 	local x = if hidden or not shown then -math.ceil(w * s) - 24 else L.EDGE_X
-	moveRoot(u, UDim2.fromOffset(x, y), animated and shown)
+	moveRoot(u, UDim2.fromOffset(x, top), animated and shown)
 end
 
 -- Cheap check from the tick loop: relayout when something the layout reads has changed.
@@ -899,15 +986,15 @@ local function flashGain(amount: number)
 	table.clear(gainTweens)
 	local g = u.gain
 	g.Text = "+" .. Format.cash(gainSum)
-	local y0 = L.CHIP_TOP + 8
-	g.Position = UDim2.fromOffset(L.COL_W + 10, y0)
+	local y0 = L.CHIP_TOP + 12
+	g.Position = UDim2.fromOffset(cashW + 8, y0)
 	g.TextTransparency = 0
 	local function run(inst: Instance, info: TweenInfo, props: { [string]: any })
 		local t = TweenService:Create(inst, info, props)
 		table.insert(gainTweens, t)
 		t:Play()
 	end
-	run(g, GAIN_RISE, { Position = UDim2.fromOffset(L.COL_W + 10, y0 - 18) })
+	run(g, GAIN_RISE, { Position = UDim2.fromOffset(cashW + 8, y0 - 14) })
 	run(g, GAIN_FADE, { TextTransparency = 1 })
 end
 
@@ -991,6 +1078,8 @@ local function onRebirths()
 		if season > 1 then
 			setChipText(u.seasonChip, u.seasonText, "SEASON " .. tostring(season))
 		end
+		fitHead(u)
+		layout(false)
 	end
 end
 
@@ -1011,9 +1100,11 @@ local function applyTeam(id: string?)
 	if u then
 		local fill = vivid(primary)
 		u.teamChip.BackgroundColor3 = fill
-		u.teamText.TextColor3 = Kit.inkOn(fill, 18)
+		u.teamText.TextColor3 = Kit.inkOn(fill, CHIP_TEXT)
 		setChipText(u.teamChip, u.teamText, "TEAM " .. string.upper(team.name))
 		u.teamChip.Visible = true
+		fitHead(u)
+		layout(false)
 	end
 	accentEvent:Fire(primary, team.id)
 end
@@ -1076,6 +1167,9 @@ local function newEntry(key: string, label: string, color: Color3, icon: string?
 	local ib = Kit.iconButton({
 		Name = "Btn_" .. key,
 		Label = label,
+		LabelTag = true,
+		LabelSize = 14,
+		BadgeSize = 20,
 		Color = color,
 		Size = L.BTN,
 		ZIndex = 3,
@@ -1095,10 +1189,10 @@ local function newEntry(key: string, label: string, color: Color3, icon: string?
 	if price ~= nil then
 		pill = Kit.robuxPill(ib.button, price, {
 			Name = "Price",
-			Height = 32,
-			TextSize = 18,
+			Height = L.PILL_H,
+			TextSize = 14,
 			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, -16),
+			Position = UDim2.new(0.5, 0, 0, -PILL_HANG),
 			ZIndex = ib.button.ZIndex + 4,
 			Attention = "none",
 		})
@@ -1261,6 +1355,7 @@ refreshOffers = function()
 		end
 	end
 	u.boostPill.setPrice(priceOf(BOOST_ITEM))
+	fitBoost(u)
 	if changed then
 		relayout(true)
 	end

@@ -26,7 +26,7 @@ Palette.White = Color3.fromRGB(242, 242, 240)
 Palette.Black = Color3.fromRGB(22, 22, 24)
 Palette.Orange = Color3.fromRGB(255, 120, 20)
 Palette.RunoffBlue = Color3.fromRGB(40, 90, 190)
--- Dirt Loop (tier 0): a backyard track nobody paid for
+-- Dirt Track (tier 0): a backyard track nobody paid for
 Palette.DirtDry = Color3.fromRGB(150, 118, 80)
 Palette.DirtDamp = Color3.fromRGB(100, 75, 52)
 Palette.Rut = Color3.fromRGB(86, 64, 45)

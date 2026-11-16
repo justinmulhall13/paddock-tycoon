@@ -90,7 +90,8 @@ local HUD_GAP = 12 -- clearance kept around the drive HUD and the timing tower
 local TOUCH_MIN_SCALE = 0.92 -- 48 px logical buttons stay at least 44 px on touch screens
 local MIN_SCALE = 0.88 -- 16 px body text never renders under 14 px (Kit.safeScale)
 local TOUCH_DRIVE_TOP = 0.6 -- the touch steering and toolbar sit below this fraction of the screen
-local TACH_W, TACH_H = 432, 330 -- DriveHud's tachometer frame before its UIScale
+local TACH_W, TACH_H = 286, 188 -- DriveHud's tachometer frame before its UIScale (ROOT_W, ROOT_H)
+local TACH_SMALL_H = 600 -- DriveHud's SMALL_H: shorter viewports shrink the tacho
 -- DriveInput's touch pedal cluster (DriveTouch.Root.Right): right edge, bottom at 62 % of the
 -- screen height, so it reaches well above the bottom 40 %. Used when it cannot be measured.
 local PEDALS_W, PEDALS_H, PEDALS_RIGHT, PEDALS_BOTTOM = 350, 230, 24, 0.62
@@ -1365,9 +1366,12 @@ end
 
 -- Tachometer footprint when its frame is not measurable yet (mirrors DriveHud's fit rule).
 local function tachFallback(size: Vector2): (number, number)
-	local s = math.clamp(math.min(size.X / 1600, size.Y / 920), 0.42, 1)
+	local s = Kit.hudScale(size)
+	if size.Y < TACH_SMALL_H then
+		s = math.clamp(size.Y / TACH_SMALL_H, 0.42, 1)
+	end
 	if touchDevice() then
-		s = math.max(0.3, math.min(s, (size.Y * 0.36 - MARGIN) / TACH_H))
+		s = math.max(0.3, math.min(s, (size.Y * 0.36 - 10) / TACH_H))
 	end
 	return TACH_W * s, TACH_H * s
 end
@@ -1398,7 +1402,7 @@ local function computeFit(u: Ui): Fit?
 	if towerShown() then
 		clear = false
 		local tower = hudFrame("RaceHud", "TimingTower")
-		local towerRight = if tower then tower.AbsolutePosition.X - origin.X + tower.AbsoluteSize.X else 16 + 284 * 0.75
+		local towerRight = if tower then tower.AbsolutePosition.X - origin.X + tower.AbsoluteSize.X else 12 + 246 * 0.75
 		left = math.max(left, towerRight + HUD_GAP)
 	end
 	if DriveController.active() then

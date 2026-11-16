@@ -47,6 +47,8 @@ local LATER: { Entry } = {
 	{ name = "WorldFX", path = { "Controllers", "WorldFX" } },
 	{ name = "Ambience", path = { "Controllers", "Ambience" } },
 	{ name = "Sprint", path = { "Controllers", "Sprint" } },
+	{ name = "PitCrew", path = { "Controllers", "PitCrew" } }, -- Grand Prix pit crews (PitStops)
+	{ name = "PitHud", path = { "UI", "PitHud" } }, -- traction gauge, BOX BOX, your bay (reads RaceHud's TopStack)
 }
 -- ============================================================================================
 
@@ -111,6 +113,9 @@ local function applyAccent()
 end
 applyAccent()
 player:GetAttributeChangedSignal("TeamId"):Connect(applyAccent)
+
+-- The HUD sizes its pills and tags from measured text, so the fonts load first (a few frames).
+Kit.preloadFonts(5)
 
 for _, entry in CORE do
 	start(entry)

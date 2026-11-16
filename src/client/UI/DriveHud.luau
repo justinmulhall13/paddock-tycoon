@@ -2,15 +2,19 @@
 -- Driving HUD: a broadcast-style tachometer in the bottom-right corner while the local player
 -- drives (DriveController.active()).
 --
---   * 270 degree dial: a tick per 1000 rpm (labels x1000), half ticks, a red zone from
---     redlineRpm, a dotted outer arc that lights up to the needle, a smoothed needle and a big
---     gear numeral (R / N / 1..8) in the centre. Bicycles show CADENCE on a 0..140 scale.
+--   * 270 degree dial: a tick per 1000 rpm (labels x1000; every 2000 when more than MAX_LABELS
+--     numbers would crowd the 164 px dial), half ticks, a red zone from redlineRpm, a dotted outer
+--     arc that lights up to the needle, a smoothed needle and a big gear numeral (R / N / 1..8)
+--     over "x1000" in the centre. Bicycles show CADENCE on a 0..140 scale.
 --   * Speed in km/h under the gear, an F1-style 15-LED rev strip above (5 green, 5 red, 5 blue,
 --     filled by telemetry.shiftLight, flashing at the limiter).
 --   * A side panel with throttle / brake bars, TC and ABS lamps, the assist level and A / M.
 --   * Bicycles (telemetry.unit "CADENCE") get their own small panel instead: no tacho, no gears,
---     no rev lights. A drawn bike icon, a big speed number, one PEDAL / COAST / BRAKE effort bar
---     and the cadence in RPM (0 while coasting).
+--     no rev lights. A drawn bike icon, a big speed number, one PEDAL / COAST / BRAKE effort bar,
+--     the cadence in RPM (0 while coasting) and an "E  GET OFF" key hint over its corner (Y on a
+--     gamepad, hidden on touch, where DriveInput shows its own button).
+--   * Both are compact and sit tight in the corner, drawn at whole-number scale (Kit.hudScale)
+--     so the 14 px text is crisp; only small windows and touch screens shrink the tacho.
 --
 -- Everything is built once in init(). The dial is re-laid (no new instances) when the vehicle
 -- changes. The PreRender update never allocates: label refs are cached and a property is only
@@ -47,25 +51,32 @@ type Telemetry = {
 }
 
 ------------------------------------------------------------------------------------------------
--- Layout (design pixels; a UIScale fits it to the screen)
+-- Layout (design pixels at Kit.hudScale; small windows and touch screens shrink the tacho)
 
-local ROOT_W, ROOT_H = 432, 330
-local DIAL = 280
-local DIAL_X, DIAL_Y = ROOT_W - DIAL, 46
-local SIDE_W, SIDE_H = 140, 132
-local MARGIN = 16
+local ROOT_W, ROOT_H = 286, 188
+local DIAL = 164
+local BEZEL = 68 -- gear bezel diameter
+local DIAL_X, DIAL_Y = ROOT_W - DIAL, 24
+local SIDE_W, SIDE_H = 116, 100
+local MARGIN = 10
+local SMALL_H = 600 -- viewports shorter than this shrink the tacho to fit
 
 local ARC_START = -135 -- degrees, clockwise from 12 o'clock
 local ARC_SWEEP = 270
 local SEGMENTS = 90 -- outer dotted arc, one dot per 3 degrees
 local MAJOR_POOL = 21
 local MINOR_POOL = 21
+local MAX_LABELS = 11 -- more than this and the numbers go every 2000 rpm (they'd crowd the dial)
+local LABEL_R = 47 -- dial number radius, px
 local LED_COUNT = 15
-local LED_SIZE = 13
+local LED_SIZE = 8
+local LED_GAP, LED_GROUP_GAP, LED_PAD = 2, 3, 5
 
 -- bike panel (design pixels)
-local BIKE_W, BIKE_H = 304, 140
-local BIKE_MIN_TEXT = 16 -- smallest text on the bike panel: its UIScale never shrinks it under 14
+local BIKE_W, BIKE_H = 216, 80
+local BIKE_MIN_TEXT = 14 -- smallest text on the bike panel: its UIScale never shrinks it
+local ICON_K = 0.6 -- the bike icon is drawn on a 92 x 60 grid at this scale
+local HINT_KEYS = { keyboard = "E", gamepad = "Y" } -- get on / off (DriveInput's binding)
 
 local NEEDLE_RATE = 22 -- 1/s, needle smoothing
 local SETTINGS_POLL = 0.25
@@ -111,6 +122,8 @@ type BikeUi = {
 	caption: TextLabel,
 	fill: Frame,
 	cadence: TextLabel,
+	hint: Frame,
+	hintKey: TextLabel,
 }
 
 type Ui = {
@@ -172,9 +185,19 @@ local lastBikeSpeed = -1
 local lastEffort = -1
 local lastEffortState = -1
 local lastCadence = -1
+-- The rider's drive drops to 0 for a frame or two while the bike changes gear, so the effort
+-- holds its last pedal stroke this long before it shows COAST (no PEDAL / COAST flicker).
+local PEDAL_HOLD = 0.3
+local pushAt = -math.huge
+local pushQ = 0
 
 local SHOWN_POS = UDim2.new(1, -MARGIN, 1, -MARGIN)
 local HIDDEN_POS = UDim2.new(1, ROOT_W + 160, 1, -MARGIN)
+
+-- Off the right edge for a panel `w` design px wide at its current UIScale (2 on 4K screens).
+local function hiddenPos(w: number, scale: UIScale): UDim2
+	return UDim2.new(1, math.ceil(w * scale.Scale) + 160, 1, -MARGIN)
+end
 local SLIDE_IN = TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 local SLIDE_OUT = TweenInfo.new(0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 
@@ -190,6 +213,12 @@ end
 local function polar(r: number, deg: number): UDim2
 	local a = math.rad(deg)
 	return UDim2.fromScale(0.5 + r * math.sin(a), 0.5 - r * math.cos(a))
+end
+
+-- Whole-pixel point on the dial (for text, which blurs on half pixels).
+local function polarPx(r: number, deg: number): UDim2
+	local a = math.rad(deg)
+	return UDim2.fromOffset(math.round(DIAL / 2 + r * math.sin(a)), math.round(DIAL / 2 - r * math.cos(a)))
 end
 
 local function angleFor(frac: number): number
@@ -244,16 +273,16 @@ local function pedalBar(parent: Instance, label: string, y: number, color: Color
 		Font = Kit.Fonts.Bold,
 		TextSize = 14,
 		Color = C.SubText,
-		Size = UDim2.fromOffset(34, 16),
-		Position = UDim2.fromOffset(16, y - 8),
+		Size = UDim2.fromOffset(30, 16),
+		Position = UDim2.fromOffset(14, y - 8),
 		Parent = parent,
 	})
 	local track = Instance.new("Frame")
 	track.Name = label .. "Track"
 	track.BackgroundColor3 = LAMP_IDLE_BG
 	track.BorderSizePixel = 0
-	track.Size = UDim2.fromOffset(SIDE_W - 66, 8)
-	track.Position = UDim2.fromOffset(52, y - 4)
+	track.Size = UDim2.fromOffset(SIDE_W - 58, 6)
+	track.Position = UDim2.fromOffset(46, y - 3)
 	track.ZIndex = 2
 	Kit.corner(track, 3)
 	track.Parent = parent
@@ -273,8 +302,8 @@ local function lamp(parent: Instance, name: string, text: string, x: number, wid
 	f.Name = name
 	f.BackgroundColor3 = LAMP_IDLE_BG
 	f.BorderSizePixel = 0
-	f.Size = UDim2.fromOffset(width, 22)
-	f.Position = UDim2.fromOffset(x, 60)
+	f.Size = UDim2.fromOffset(width, 18)
+	f.Position = UDim2.fromOffset(x, 40)
 	f.ZIndex = 2
 	Kit.corner(f, 4)
 	f.Parent = parent
@@ -292,36 +321,89 @@ local function lamp(parent: Instance, name: string, text: string, x: number, wid
 	return f, t
 end
 
--- Bike icon pieces: a white tube between two design points, a white ring (wheel), a hub dot.
+-- Bike icon pieces, given on the 92 x 60 design grid and drawn at ICON_K: a white tube between
+-- two points, a white ring (wheel), a hub dot. Even sizes under the centre anchors.
 local function tube(parent: Instance, x0: number, y0: number, x1: number, y1: number)
+	x0, y0, x1, y1 = x0 * ICON_K, y0 * ICON_K, x1 * ICON_K, y1 * ICON_K
 	local dx, dy = x1 - x0, y1 - y0
-	local len = math.sqrt(dx * dx + dy * dy) + 4 -- + thickness: the rounded ends overlap at joints
+	local len = math.sqrt(dx * dx + dy * dy) + 2 -- + thickness: the rounded ends overlap at joints
 	local f = Instance.new("Frame")
 	f.Name = "Tube"
 	f.AnchorPoint = Vector2.new(0.5, 0.5)
 	f.Position = UDim2.fromOffset(math.round((x0 + x1) / 2), math.round((y0 + y1) / 2))
-	f.Size = UDim2.fromOffset(2 * math.round(len / 2), 4)
+	f.Size = UDim2.fromOffset(2 * math.round(len / 2), 2)
 	f.Rotation = math.deg(math.atan2(dy, dx))
 	f.BackgroundColor3 = C.White
 	f.BorderSizePixel = 0
 	f.ZIndex = 4
-	Kit.corner(f, 2)
+	Kit.corner(f, 1)
 	f.Parent = parent
 end
 
 local function wheel(parent: Instance, cx: number, cy: number)
-	local ring = circle(parent, "Wheel", UDim2.fromOffset(30, 30), C.White, 1, 4)
-	ring.Position = UDim2.fromOffset(cx, cy)
+	local x, y = math.round(cx * ICON_K), math.round(cy * ICON_K)
+	local ring = circle(parent, "Wheel", UDim2.fromOffset(18, 18), C.White, 1, 4)
+	ring.Position = UDim2.fromOffset(x, y)
 	local st = Instance.new("UIStroke")
 	st.Color = C.White
-	st.Thickness = 4
+	st.Thickness = 3
 	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	st.Parent = ring
-	local hub = circle(parent, "Hub", UDim2.fromOffset(8, 8), C.White, 0, 5)
-	hub.Position = UDim2.fromOffset(cx, cy)
+	local hub = circle(parent, "Hub", UDim2.fromOffset(4, 4), C.White, 0, 5)
+	hub.Position = UDim2.fromOffset(x, y)
 end
 
--- The bicycle panel: no tacho, no gears. Speed, one effort bar, cadence.
+-- "E  GET OFF" over the bike panel's top-right corner: a white key cap and the action, on a dark
+-- tag (refreshHint picks the key and hides it on touch).
+local function buildHint(parent: Instance): (Frame, TextLabel)
+	local hint = Kit.frame({
+		Name = "KeyHint",
+		Color = C.Carbon,
+		Size = UDim2.fromOffset(98, 26),
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, 0, 0, -8),
+		Radius = 8,
+		ZIndex = 4,
+		Parent = parent,
+	})
+	Kit.stroke(hint, C.Outline, 2, 0)
+	local cap = Kit.frame({
+		Name = "Key",
+		Color = C.White,
+		Size = UDim2.fromOffset(18, 18),
+		Position = UDim2.fromOffset(4, 4),
+		Radius = 4,
+		ZIndex = 5,
+		Parent = hint,
+	})
+	Kit.stroke(cap, C.Outline, 2, 0)
+	local key = Kit.text({
+		Name = "Letter",
+		Text = HINT_KEYS.keyboard,
+		Font = Kit.Fonts.Title,
+		TextSize = 14,
+		Color = C.Ink,
+		XAlign = Enum.TextXAlignment.Center,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 6,
+		Parent = cap,
+	})
+	Kit.text({
+		Name = "Action",
+		Text = "GET OFF",
+		Font = Kit.Fonts.Title,
+		TextSize = 14,
+		Color = C.Text,
+		Position = UDim2.fromOffset(28, 0),
+		Size = UDim2.fromOffset(64, 26),
+		ZIndex = 5,
+		Parent = hint,
+	})
+	return hint, key
+end
+
+-- The bicycle panel: no tacho, no gears. Icon, speed and cadence on top, the effort bar under
+-- them, the get-off key hint over the top-right corner.
 local function buildBike(gui: ScreenGui): BikeUi
 	local root = Kit.frame({
 		Name = "Bike",
@@ -329,7 +411,7 @@ local function buildBike(gui: ScreenGui): BikeUi
 		AnchorPoint = Vector2.new(1, 1),
 		Position = HIDDEN_POS,
 		Color = C.Panel,
-		Radius = 16,
+		Radius = 14,
 		Stroke = true,
 		Parent = gui,
 	})
@@ -341,10 +423,10 @@ local function buildBike(gui: ScreenGui): BikeUi
 	-- icon well with a side-on bicycle drawn from frames
 	local well = Kit.frame({
 		Name = "Icon",
-		Size = UDim2.fromOffset(92, 60),
-		Position = UDim2.fromOffset(14, 12),
+		Size = UDim2.fromOffset(56, 36),
+		Position = UDim2.fromOffset(10, 7),
 		Color = C.PanelDark,
-		Radius = 12,
+		Radius = 8,
 		ZIndex = 2,
 		Parent = root,
 	})
@@ -360,15 +442,16 @@ local function buildBike(gui: ScreenGui): BikeUi
 	tube(well, 63, 17, 61, 10) -- stem
 	tube(well, 57, 10, 66, 10) -- bars
 
+	-- speed, right-aligned so "km/h" stays put; its baseline matches the 36 px number
 	local speed = Kit.text({
 		Name = "Speed",
 		Text = "0",
 		Font = Kit.Fonts.Number,
-		TextSize = 60,
+		TextSize = 36,
 		Color = C.Text,
 		XAlign = Enum.TextXAlignment.Right,
-		Position = UDim2.fromOffset(110, 6),
-		Size = UDim2.fromOffset(120, 66),
+		Position = UDim2.fromOffset(70, 2),
+		Size = UDim2.fromOffset(62, 42),
 		Outline = true,
 		ZIndex = 3,
 		Parent = root,
@@ -377,56 +460,23 @@ local function buildBike(gui: ScreenGui): BikeUi
 		Name = "SpeedUnit",
 		Text = "km/h",
 		Font = Kit.Fonts.Title,
-		TextSize = 20,
+		TextSize = BIKE_MIN_TEXT,
 		Color = C.SubText,
-		Position = UDim2.fromOffset(236, 34),
-		Size = UDim2.fromOffset(56, 24),
-		Outline = true,
+		Position = UDim2.fromOffset(135, 23),
+		Size = UDim2.fromOffset(36, 16),
 		ZIndex = 3,
 		Parent = root,
 	})
-
-	local caption = Kit.text({
-		Name = "EffortCaption",
-		Text = "COAST",
-		Font = Kit.Fonts.Title,
-		TextSize = 18,
-		Color = C.Text,
-		Position = UDim2.fromOffset(16, 80),
-		Size = UDim2.fromOffset(120, 22),
-		Outline = true,
-		ZIndex = 3,
-		Parent = root,
-	})
-	local track = Kit.frame({
-		Name = "EffortTrack",
-		Size = UDim2.fromOffset(196, 22),
-		Position = UDim2.fromOffset(16, 104),
-		Color = C.Carbon,
-		Radius = 11,
-		Stroke = true,
-		ZIndex = 2,
-		Parent = root,
-	})
-	local fill = Kit.frame({
-		Name = "Fill",
-		Size = UDim2.fromScale(0, 1),
-		Color = C.Green,
-		Radius = 11,
-		ZIndex = 3,
-		Parent = track,
-	})
-	Kit.bevel(fill, 4)
 
 	local cadence = Kit.text({
 		Name = "Cadence",
 		Text = "0",
 		Font = Kit.Fonts.Number,
-		TextSize = 30,
+		TextSize = 22,
 		Color = C.Text,
 		XAlign = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(220, 78),
-		Size = UDim2.fromOffset(72, 32),
+		Position = UDim2.fromOffset(172, 4),
+		Size = UDim2.fromOffset(38, 24),
 		Outline = true,
 		ZIndex = 3,
 		Parent = root,
@@ -438,15 +488,60 @@ local function buildBike(gui: ScreenGui): BikeUi
 		TextSize = BIKE_MIN_TEXT,
 		Color = C.SubText,
 		XAlign = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(220, 110),
-		Size = UDim2.fromOffset(72, 18),
+		Position = UDim2.fromOffset(172, 27),
+		Size = UDim2.fromOffset(38, 14),
 		ZIndex = 3,
 		Parent = root,
 	})
+
+	-- effort: PEDAL / COAST / BRAKE caption beside one bar
+	local caption = Kit.text({
+		Name = "EffortCaption",
+		Text = "COAST",
+		Font = Kit.Fonts.Title,
+		TextSize = BIKE_MIN_TEXT,
+		Color = C.Text,
+		Position = UDim2.fromOffset(12, 50),
+		Size = UDim2.fromOffset(52, 18),
+		ZIndex = 3,
+		Parent = root,
+	})
+	local track = Kit.frame({
+		Name = "EffortTrack",
+		Size = UDim2.fromOffset(138, 16),
+		Position = UDim2.fromOffset(66, 51),
+		Color = C.Carbon,
+		Radius = 8,
+		ZIndex = 2,
+		Parent = root,
+	})
+	Kit.stroke(track, C.Outline, 2, 0)
+	local fill = Kit.frame({
+		Name = "Fill",
+		Size = UDim2.fromScale(0, 1),
+		Color = C.Green,
+		Radius = 8,
+		ZIndex = 3,
+		Parent = track,
+	})
+	Kit.bevel(fill, 3)
+
+	local hint, hintKey = buildHint(root)
+
 	Kit.crisp(speed)
 	Kit.crisp(caption)
 	Kit.crisp(cadence)
-	return { root = root, scale = scale, speed = speed, caption = caption, fill = fill, cadence = cadence }
+	Kit.crisp(hint, true)
+	return {
+		root = root,
+		scale = scale,
+		speed = speed,
+		caption = caption,
+		fill = fill,
+		cadence = cadence,
+		hint = hint,
+		hintKey = hintKey,
+	}
 end
 
 local function build(): Ui
@@ -476,25 +571,25 @@ local function build(): Ui
 	strip.BackgroundColor3 = C.Carbon
 	strip.BackgroundTransparency = 0.12
 	strip.BorderSizePixel = 0
-	local stripW = LED_COUNT * LED_SIZE + 12 * 3 + 2 * 9 + 24
-	strip.AnchorPoint = Vector2.new(0.5, 0)
-	strip.Position = UDim2.fromOffset(DIAL_X + DIAL / 2, 4)
-	strip.Size = UDim2.fromOffset(stripW, 30)
-	Kit.corner(strip, 15)
-	Kit.stroke(strip) -- solid dark 3 px outline
+	-- 164 x 16, as wide as the dial and centred over it (placed by its left edge: whole pixels)
+	local stripW = 2 * LED_PAD + LED_COUNT * LED_SIZE + (LED_COUNT - 1) * LED_GAP + 2 * LED_GROUP_GAP
+	local stripH = LED_SIZE + 8
+	strip.Position = UDim2.fromOffset(DIAL_X + DIAL // 2 - stripW // 2, 2)
+	strip.Size = UDim2.fromOffset(stripW, stripH)
+	Kit.corner(strip, 8)
+	Kit.stroke(strip, C.Outline, 2, 0)
 	Kit.gradient(strip, Color3.new(1, 1, 1), Color3.fromRGB(180, 180, 192), 90)
 	strip.Parent = root
 	local leds: { Frame } = table.create(LED_COUNT)
 	local ledColor: { Color3 } = table.create(LED_COUNT)
 	for i = 1, LED_COUNT do
 		local group = (i - 1) // 5
-		local x = 12 + (i - 1) * (LED_SIZE + 3) + group * 6
+		local x = LED_PAD + (i - 1) * (LED_SIZE + LED_GAP) + group * LED_GROUP_GAP
 		local led = Instance.new("Frame")
 		led.Name = "Led" .. i
 		led.BackgroundColor3 = LED_OFF
 		led.BorderSizePixel = 0
-		led.AnchorPoint = Vector2.new(0, 0.5)
-		led.Position = UDim2.new(0, x, 0.5, 0)
+		led.Position = UDim2.fromOffset(x, (stripH - LED_SIZE) // 2)
 		led.Size = UDim2.fromOffset(LED_SIZE, LED_SIZE)
 		led.ZIndex = 3
 		local c = Instance.new("UICorner")
@@ -502,7 +597,7 @@ local function build(): Ui
 		c.Parent = led
 		local ring = Instance.new("UIStroke")
 		ring.Color = C.Outline
-		ring.Thickness = 2
+		ring.Thickness = 1
 		ring.Parent = led
 		led.Parent = strip
 		leds[i] = led
@@ -525,7 +620,7 @@ local function build(): Ui
 	local segments: { Frame } = table.create(SEGMENTS)
 	for j = 1, SEGMENTS do
 		local deg = ARC_START + (j - 0.5) * (ARC_SWEEP / SEGMENTS)
-		local s = bar(dial, "Seg" .. j, UDim2.fromOffset(5, 11), ARC_IDLE, 2)
+		local s = bar(dial, "Seg" .. j, UDim2.fromOffset(4, 8), ARC_IDLE, 2)
 		s.Position = polar(0.462, deg)
 		s.Rotation = deg
 		segments[j] = s
@@ -534,13 +629,13 @@ local function build(): Ui
 	-- tick and label pools (laid out per vehicle in configure)
 	local majors: { Frame } = table.create(MAJOR_POOL)
 	for i = 1, MAJOR_POOL do
-		local t = bar(dial, "Major" .. i, UDim2.fromOffset(3, 15), TICK_MAJOR, 3)
+		local t = bar(dial, "Major" .. i, UDim2.fromOffset(2, 10), TICK_MAJOR, 3)
 		t.Visible = false
 		majors[i] = t
 	end
 	local minors: { Frame } = table.create(MINOR_POOL)
 	for i = 1, MINOR_POOL do
-		local t = bar(dial, "Minor" .. i, UDim2.fromOffset(2, 8), TICK_MINOR, 3)
+		local t = bar(dial, "Minor" .. i, UDim2.fromOffset(2, 6), TICK_MINOR, 3)
 		t.Visible = false
 		minors[i] = t
 	end
@@ -549,11 +644,11 @@ local function build(): Ui
 		local l = Kit.text({
 			Name = "Num" .. i,
 			Font = Kit.Fonts.Bold,
-			TextSize = 15,
+			TextSize = 14,
 			Color = C.SubText,
 			XAlign = Enum.TextXAlignment.Center,
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Size = UDim2.fromOffset(30, 18),
+			Size = UDim2.fromOffset(26, 16),
 			ZIndex = 3,
 			Parent = dial,
 		})
@@ -573,12 +668,12 @@ local function build(): Ui
 	glow.Name = "Glow"
 	glow.AnchorPoint = Vector2.new(0.5, 1)
 	glow.Position = UDim2.fromScale(0.5, 0.25)
-	glow.Size = UDim2.new(0, 10, 0.225, 0)
+	glow.Size = UDim2.new(0, 8, 0.225, 0)
 	glow.BackgroundColor3 = NEEDLE
 	glow.BackgroundTransparency = 0.78
 	glow.BorderSizePixel = 0
 	glow.ZIndex = 4
-	Kit.corner(glow, 5)
+	Kit.corner(glow, 4)
 	glow.Parent = spoke
 	local needleBar = Instance.new("Frame")
 	needleBar.Name = "Needle"
@@ -591,8 +686,8 @@ local function build(): Ui
 	Kit.corner(needleBar, 2)
 	needleBar.Parent = spoke
 
-	-- gear bezel and numeral
-	local bezel = circle(dial, "Bezel", UDim2.fromScale(0.46, 0.46), C.PanelLight, 0.25, 6)
+	-- gear bezel and numeral (offset sizes: whole pixels inside the 164 px dial)
+	local bezel = circle(dial, "Bezel", UDim2.fromOffset(BEZEL, BEZEL), C.PanelLight, 0.25, 6)
 	Kit.gradient(bezel, Color3.fromRGB(255, 255, 255), Color3.fromRGB(165, 165, 180), 90)
 	local bezelStroke = Instance.new("UIStroke")
 	bezelStroke.Color = teamAccent()
@@ -602,25 +697,25 @@ local function build(): Ui
 		Name = "Gear",
 		Text = "N",
 		Font = Kit.Fonts.Black,
-		TextSize = 86,
+		TextSize = 44,
 		Color = C.Text,
 		XAlign = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.45),
-		Size = UDim2.fromScale(1, 0.8),
+		Position = UDim2.fromOffset(BEZEL // 2, 29),
+		Size = UDim2.fromOffset(BEZEL, 56),
 		ZIndex = 7,
 		Parent = bezel,
 	})
 	local unitLabel = Kit.text({
 		Name = "Unit",
-		Text = "RPM x1000",
+		Text = "x1000",
 		Font = Kit.Fonts.SemiBold,
 		TextSize = 14,
 		Color = C.SubText,
 		XAlign = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.86),
-		Size = UDim2.fromScale(1, 0.16),
+		Position = UDim2.fromOffset(BEZEL // 2, 55),
+		Size = UDim2.fromOffset(BEZEL, 16),
 		ZIndex = 7,
 		Parent = bezel,
 	})
@@ -630,12 +725,12 @@ local function build(): Ui
 		Name = "Speed",
 		Text = "0",
 		Font = Kit.Fonts.Number,
-		TextSize = 40,
+		TextSize = 28,
 		Color = C.Text,
 		XAlign = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0.745),
-		Size = UDim2.fromOffset(96, 40),
+		Position = UDim2.new(0.5, 0, 0, 120),
+		Size = UDim2.fromOffset(72, 30),
 		ZIndex = 6,
 		Parent = dial,
 	})
@@ -647,8 +742,8 @@ local function build(): Ui
 		Color = C.SubText,
 		XAlign = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0.745, 40),
-		Size = UDim2.fromOffset(96, 16),
+		Position = UDim2.new(0.5, 0, 0, 150),
+		Size = UDim2.fromOffset(72, 14),
 		ZIndex = 6,
 		Parent = dial,
 	})
@@ -657,15 +752,15 @@ local function build(): Ui
 	local side = Kit.panel({
 		Name = "Side",
 		Size = UDim2.fromOffset(SIDE_W, SIDE_H),
-		Position = UDim2.fromOffset(0, ROOT_H - SIDE_H - 8),
+		Position = UDim2.fromOffset(0, ROOT_H - SIDE_H - 4),
 		Radius = 6,
 		Accent = teamPrimary(),
 		Parent = root,
 	})
-	local throttleFill = pedalBar(side, "THR", 20, THROTTLE)
-	local brakeFill = pedalBar(side, "BRK", 42, BRAKE)
-	local tcLamp, tcText = lamp(side, "TC", "TC", 16, 48)
-	local absLamp, absText = lamp(side, "ABS", "ABS", 70, 56)
+	local throttleFill = pedalBar(side, "THR", 14, THROTTLE)
+	local brakeFill = pedalBar(side, "BRK", 30, BRAKE)
+	local tcLamp, tcText = lamp(side, "TC", "TC", 14, 30)
+	local absLamp, absText = lamp(side, "ABS", "ABS", 48, 38)
 	Kit.text({
 		Name = "AssistCaption",
 		Text = "ASSISTS",
@@ -673,25 +768,25 @@ local function build(): Ui
 		TextSize = 14,
 		Color = C.SubText,
 		Size = UDim2.fromOffset(80, 16),
-		Position = UDim2.fromOffset(16, 89),
+		Position = UDim2.fromOffset(14, 62),
 		Parent = side,
 	})
 	local assistValue = Kit.text({
 		Name = "AssistValue",
 		Text = "STANDARD",
 		Font = Kit.Fonts.Black,
-		TextSize = 15,
+		TextSize = 14,
 		Color = C.Text,
-		Size = UDim2.fromOffset(84, 18),
-		Position = UDim2.fromOffset(16, 106),
+		Size = UDim2.fromOffset(90, 16),
+		Position = UDim2.fromOffset(14, 78),
 		Parent = side,
 	})
 	local box = Instance.new("Frame")
 	box.Name = "Gearbox"
 	box.BackgroundColor3 = C.Text
 	box.BorderSizePixel = 0
-	box.Size = UDim2.fromOffset(28, 28)
-	box.Position = UDim2.fromOffset(SIDE_W - 42, 93)
+	box.Size = UDim2.fromOffset(18, 18)
+	box.Position = UDim2.fromOffset(SIDE_W - 24, 40)
 	box.ZIndex = 2
 	Kit.corner(box, 4)
 	box.Parent = side
@@ -699,7 +794,7 @@ local function build(): Ui
 		Name = "Letter",
 		Text = "A",
 		Font = Kit.Fonts.Black,
-		TextSize = 20,
+		TextSize = 14,
 		Color = C.Carbon,
 		XAlign = Enum.TextXAlignment.Center,
 		Size = UDim2.fromScale(1, 1),
@@ -755,7 +850,7 @@ local function configure(u: Ui, tel: Telemetry)
 		local top = math.max(2000, cfgMaxRpm, cfgRedline * 1.05)
 		dialMax = math.ceil(top / 1000) * 1000
 		majorStep, minorStep, labelDiv = 1000, 500, 1000
-		if dialMax / majorStep + 1 > MAJOR_POOL then
+		if dialMax / majorStep + 1 > MAX_LABELS then
 			majorStep, minorStep = 2000, 1000
 			-- the scale must end on a major tick, or the last tick and label fall past the arc
 			dialMax = math.ceil(top / majorStep) * majorStep
@@ -774,11 +869,11 @@ local function configure(u: Ui, tel: Telemetry)
 			local value = (i - 1) * majorStep
 			local deg = angleFor(value / dialMax)
 			local red = value >= redline
-			tick.Position = polar(0.393, deg)
+			tick.Position = polar(0.385, deg)
 			tick.Rotation = deg
 			tick.BackgroundColor3 = if red then ARC_RED_LIT else TICK_MAJOR
 			tick.Visible = true
-			label.Position = polar(0.305, deg)
+			label.Position = polarPx(LABEL_R, deg)
 			label.Text = tostring(math.floor(value / labelDiv + 0.5))
 			label.TextColor3 = if red then ARC_RED_LIT else C.SubText
 			label.Visible = true
@@ -794,7 +889,7 @@ local function configure(u: Ui, tel: Telemetry)
 			minorIndex += 1
 			local tick = u.minors[minorIndex]
 			local deg = angleFor(v / dialMax)
-			tick.Position = polar(0.405, deg)
+			tick.Position = polar(0.398, deg)
 			tick.Rotation = deg
 			tick.BackgroundColor3 = if v >= redline then ARC_RED_IDLE else TICK_MINOR
 			tick.Visible = true
@@ -810,7 +905,7 @@ local function configure(u: Ui, tel: Telemetry)
 		u.segments[j].BackgroundColor3 = if red then ARC_RED_IDLE else ARC_IDLE
 	end
 	litSegments = 0
-	u.unitLabel.Text = if cadence then "CADENCE" else "RPM x1000"
+	u.unitLabel.Text = if cadence then "CADENCE" else "x1000"
 	lastFlying = nil
 end
 
@@ -860,6 +955,16 @@ local function updateBike(b: BikeUi, tel: Telemetry)
 	local pedal = math.clamp(finite(tel.pedal), 0, 1)
 	local braking = brake > 0.05
 	local q = math.floor((if braking then brake else pedal) * 40 + 0.5)
+	if not braking then
+		local now = os.clock()
+		if q > 0 then
+			pushAt, pushQ = now, q
+		elseif now - pushAt < PEDAL_HOLD then
+			q = pushQ -- a gear change, not the rider stopping: keep the stroke
+		end
+	else
+		pushAt = -math.huge
+	end
 	local state = if braking then 2 elseif q > 0 then 1 else 0
 	if state ~= lastEffortState then
 		lastEffortState = state
@@ -889,10 +994,10 @@ local function switchMode(u: Ui, bike: boolean)
 	u.bike.root.Visible = bike
 	if bike then
 		u.bike.root.Position = SHOWN_POS
-		u.root.Position = HIDDEN_POS
+		u.root.Position = hiddenPos(ROOT_W, u.scale)
 	else
 		u.root.Position = SHOWN_POS
-		u.bike.root.Position = HIDDEN_POS
+		u.bike.root.Position = hiddenPos(BIKE_W, u.bike.scale)
 	end
 end
 
@@ -959,7 +1064,7 @@ local function update(dt: number)
 	end
 	if flying ~= lastFlying then
 		lastFlying = flying
-		u.unitLabel.Text = if flying then "FLIGHT" elseif cfgUnit == "CADENCE" then "CADENCE" else "RPM x1000"
+		u.unitLabel.Text = if flying then "FLIGHT" elseif cfgUnit == "CADENCE" then "CADENCE" else "x1000"
 	end
 
 	-- speed
@@ -1013,19 +1118,41 @@ local function fitScale()
 		return
 	end
 	local vp = camera.ViewportSize
-	local s = math.clamp(math.min(vp.X / 1600, vp.Y / 920), 0.42, 1)
+	-- whole-number scale (crisp text); only windows shorter than SMALL_H shrink the tacho
+	local s = Kit.hudScale(vp)
+	if vp.Y < SMALL_H then
+		s = math.clamp(vp.Y / SMALL_H, 0.42, 1)
+	end
 	if UserInputService.TouchEnabled then
 		-- the touch pedals sit above the bottom 38 % of the screen: stay below them
 		s = math.min(s, (vp.Y * 0.36 - MARGIN) / ROOT_H)
 		s = math.max(s, 0.3)
 	end
 	u.scale.Scale = s
-	-- the bike panel: same fit, but its 16 px captions never render under 14 px
-	local sb = math.clamp(math.min(vp.X / 1600, vp.Y / 920), 0.42, 1)
-	if UserInputService.TouchEnabled then
-		sb = math.min(sb, (vp.Y * 0.36 - MARGIN) / BIKE_H)
+	-- the bike panel (80 px tall) fits under the touch pedals at scale 1, so it never shrinks
+	u.bike.scale.Scale = Kit.safeScale(Kit.hudScale(vp), BIKE_MIN_TEXT)
+end
+
+-- The get-off hint: the key for the last input device; hidden on touch (DriveInput's button).
+local function refreshHint()
+	local u = ui
+	if not u then
+		return
 	end
-	u.bike.scale.Scale = Kit.safeScale(sb, BIKE_MIN_TEXT)
+	local last = UserInputService:GetLastInputType()
+	local touchOnly = UserInputService.TouchEnabled
+		and not UserInputService.KeyboardEnabled
+		and not UserInputService.GamepadEnabled
+	local touch = last == Enum.UserInputType.Touch or touchOnly
+	local pad = string.find(last.Name, "Gamepad", 1, true) ~= nil
+	local key = if pad then HINT_KEYS.gamepad else HINT_KEYS.keyboard
+	local b = u.bike
+	if b.hint.Visible == touch then
+		b.hint.Visible = not touch
+	end
+	if b.hintKey.Text ~= key then
+		b.hintKey.Text = key
+	end
 end
 
 local function resetReadouts()
@@ -1047,6 +1174,7 @@ local function resetReadouts()
 	lastEffort = -1
 	lastEffortState = -1
 	lastCadence = -1
+	pushAt = -math.huge
 end
 
 local function specIsBike(): boolean
@@ -1069,15 +1197,17 @@ local function setShown(on: boolean)
 		bikeMode = specIsBike()
 		u.root.Visible = not bikeMode
 		u.bike.root.Visible = bikeMode
-		u.root.Position = HIDDEN_POS
-		u.bike.root.Position = HIDDEN_POS
 		fitScale()
+		u.root.Position = hiddenPos(ROOT_W, u.scale)
+		u.bike.root.Position = hiddenPos(BIKE_W, u.bike.scale)
 		u.gui.Enabled = true
 		local t = TweenService:Create(if bikeMode then u.bike.root else u.root, SLIDE_IN, { Position = SHOWN_POS })
 		slideTween = t
 		t:Play()
 	else
-		local t = TweenService:Create(if bikeMode then u.bike.root else u.root, SLIDE_OUT, { Position = HIDDEN_POS })
+		local t = TweenService:Create(if bikeMode then u.bike.root else u.root, SLIDE_OUT, {
+			Position = if bikeMode then hiddenPos(BIKE_W, u.bike.scale) else hiddenPos(ROOT_W, u.scale),
+		})
 		slideTween = t
 		t.Completed:Once(function(state)
 			if state == Enum.PlaybackState.Completed and not wanted then
@@ -1105,6 +1235,8 @@ function DriveHud.init()
 	end
 	ui = build()
 	fitScale()
+	refreshHint()
+	UserInputService.LastInputTypeChanged:Connect(refreshHint)
 
 	local function bindCamera()
 		local camera = workspace.CurrentCamera

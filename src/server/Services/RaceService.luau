@@ -8,9 +8,17 @@
 --
 -- The server owns all timing and classification. Every car is tracked at 10 Hz along
 -- CircuitPath.get() with in-order progress (the Laps approach): a jump along the lap is a cut,
--- which voids the lap for timing and is not credited as distance. AI rivals run their
--- SpeedProfile from a standing start. Standings go to everyone at 4 Hz; the gap is the time
--- behind the leader at the same distance (every car's time is kept at each 50-stud checkpoint).
+-- which voids the lap for timing and is not credited as distance. The pit lane is part of the
+-- lap (it runs beside the main straight). AI rivals run their SpeedProfile from a standing
+-- start. Standings go to everyone at 4 Hz; the gap is the time behind the leader at the same
+-- distance (every car's time is kept at each 50-stud checkpoint).
+--
+-- Tyres (Config/Tyres): every car's traction wears with distance and cornering load at the race
+-- tick. Players' cars carry it as attributes (TyreGrip, TyreWear, PitCall, PitState; the drive
+-- controller applies the grip). Stopping in your team's box on the pit lane starts a stop: the
+-- crew come out (PitService), the car is held and jacked up, and STOP_TIME later it goes on full
+-- traction. AI rivals pace by their traction (TyrePace) and stop once in races of 3+ laps, driving
+-- the pit lane at the limit and stopping at their own box, so the stop is a fair choice.
 --
 -- Entry: while Open, a player presses GO TO RACE (teleported to the race lobby outside the
 -- circuit), picks one of their own ground cars and is placed on the grid in that car.
@@ -25,10 +33,12 @@ local Catalog = require(Shared.Config.Catalog)
 local Teams = require(Shared.Config.Teams)
 local Shop = require(Shared.Config.Shop)
 local LapTimes = require(Shared.Config.LapTimes)
+local Tyres = require(Shared.Config.Tyres)
 local VehicleSpecs = require(Shared.Vehicle.VehicleSpecs)
 local Format = require(Shared.Util.Format)
 local TrackPath = require(Shared.Track.TrackPath)
 local CircuitPath = require(Shared.Track.CircuitPath)
+local PitLane = require(Shared.Track.PitLane)
 local SpeedProfile = require(Shared.Track.SpeedProfile)
 local Net = require(Shared.Net.Net)
 local PlayerData = require(script.Parent.PlayerData)
@@ -37,6 +47,7 @@ local RewardService = require(script.Parent.RewardService)
 local VehicleService = require(script.Parent.VehicleService)
 local Leaderboards = require(script.Parent.Leaderboards)
 local Lobby = require(script.Parent.Lobby)
+local PitService = require(script.Parent.PitService)
 
 local RaceService = {}
 
@@ -55,6 +66,24 @@ local LAUNCH_SUBSTEP = 0.01
 local LAUNCH_MAX = 25
 local RESPAWN_REENTER_DELAY = 0.6
 local RACE_DAY_MULT = (Shop.ProductByKey.RaceDay and Shop.ProductByKey.RaceDay.amount) or 3
+local PIT_SUBSTEP = 0.05 -- seconds per step of an AI rival's pit run
+local AI_BOX_WAIT = 8 -- seconds an AI rival waits at its box for a busy crew before going without
+local ENV_STEP = 2 -- studs/s between samples of an AI rival's acceleration and braking envelope
+
+-- An AI rival's run through the pit lane, by race distance. Phases use the players' PitState
+-- names: "Lane" (in, braking for the limit and then its box), "Wait" (at the box, crew busy),
+-- "Service", "Out" (accelerating away until it is back on its profile past the lane exit).
+type PitRun = {
+	phase: string,
+	d: number,
+	v: number, -- studs/s
+	at: number, -- server time the phase started
+	box: number, -- race distance of its box
+	limitIn: number,
+	limitOut: number,
+	exit: number,
+	bay: PitLane.Bay,
+}
 
 type Tracker = {
 	idx: number?, -- last nearest frame
@@ -96,6 +125,15 @@ type Car = {
 	jumped: boolean,
 	newRecord: boolean,
 	disqualified: boolean,
+	-- tyres and pit stops
+	traction: number, -- % of a fresh tyre's grip left (Config/Tyres)
+	bike: boolean,
+	pits: number, -- stops made
+	pitState: string?, -- players: the PitState attribute (nil | "Lane" | "Wait" | "Service" | "Out")
+	pitAt: number, -- players: server time the current stop started
+	pitPos: Vector3?, -- players: where the car stopped
+	sentWear: number, -- players: TyreWear last written to the car
+	sentCall: boolean, -- players: PitCall last written to the car
 	-- AI only
 	profile: SpeedProfile.Profile?,
 	skill: number,
@@ -104,6 +142,11 @@ type Car = {
 	joinTime: number, -- profile time where the launch meets the profile
 	react: number,
 	d0: number, -- grid distance (negative behind the line)
+	clock: number?, -- profile seconds driven, once the standing start has met the profile
+	clockAt: number, -- server time of the last clock step
+	wearPerLap: number, -- traction % a lap at its profile
+	pitLap: number?, -- the lap at whose end it stops (nil: no stop planned)
+	run: PitRun?, -- on its pit run
 	standing: Races.Standing,
 }
 
@@ -127,8 +170,11 @@ local frameCount = 0
 local spacing = 4
 local lapLength = 1
 local trackWidth = 44
+local pitWindow: PitLane.Window = { entry = 0, limitIn = 0, limitOut = 0, exit = 0 }
 
 local race: Race? = nil
+local devNext: { event: Races.Event?, at: number }? = nil -- Studio: the next race brought forward
+local devToken = 0 -- bumped by a Studio start, so the slot being waited for gives way
 local entered: { [Player]: string } = {} -- entrant -> the car they picked
 local enteredCount = 0
 local raceId = 0
@@ -277,8 +323,8 @@ local function advance(t: Tracker, pos: Vector3, at: number): (boolean, number, 
 	end
 	local f = frames[idx]
 	local rel = pos - f.position
-	if math.abs(rel:Dot(f.right)) > trackWidth / 2 + TRACK_LIMIT or CircuitPath.onPitLane(pos) then
-		t.valid = false
+	if math.abs(rel:Dot(f.right)) > trackWidth / 2 + TRACK_LIMIT and not CircuitPath.onPitLane(pos) then
+		t.valid = false -- past the track limits (the pit lane is part of the lap)
 	end
 	local last = t.idx
 	t.idx = idx
@@ -406,6 +452,14 @@ local function newCar(id: string, player: Player?, name: string, team: string, v
 		jumped = false,
 		newRecord = false,
 		disqualified = false,
+		traction = Tyres.FULL,
+		bike = Vehicles.ById[vehicle].seat == "Bike",
+		pits = 0,
+		pitState = nil,
+		pitAt = 0,
+		pitPos = nil,
+		sentWear = -1,
+		sentCall = false,
 		profile = nil,
 		skill = 1,
 		launch = {},
@@ -413,8 +467,38 @@ local function newCar(id: string, player: Player?, name: string, team: string, v
 		joinTime = 0,
 		react = 0,
 		d0 = 0,
+		clock = nil,
+		clockAt = 0,
+		wearPerLap = 0,
+		pitLap = nil,
+		run = nil,
 		standing = (standing :: any) :: Races.Standing,
 	}
+end
+
+-- A player's pit stop that can't go on (retired, finished, race over): crew back in, car let go.
+local function endPlayerStop(car: Car)
+	PitService.done(car.team, car.id)
+	local p = car.player
+	local model = if p and p.Parent then VehicleService.active(p) else nil
+	if p and model and model:GetAttribute("Mode") == "Race" then
+		PitService.cancelJack(model, p)
+		if car.pitState == "Service" then
+			model:SetAttribute("Hold", false)
+		end
+		model:SetAttribute("PitState", nil)
+		model:SetAttribute("PitCall", false)
+	end
+	car.pitState = nil
+end
+
+-- An AI rival's pit run that ends with its race (the flag on the pit lane, or the race closing).
+local function endAIStop(car: Car)
+	if car.run then
+		car.run = nil
+		PitService.done(car.team, car.id)
+	end
+	car.pitLap = nil
 end
 
 local function retire(car: Car, why: string?)
@@ -423,6 +507,11 @@ local function retire(car: Car, why: string?)
 	end
 	car.dnf = true
 	local p = car.player
+	if p then
+		endPlayerStop(car)
+	else
+		endAIStop(car)
+	end
 	if p and p.Parent then
 		p:SetAttribute("LapStart", nil)
 		notify(p, why or "You retired from the race", "Bad")
@@ -445,6 +534,11 @@ local function finish(r: Race, car: Car, tc: number)
 	r.finishers += 1
 	car.finishOrder = r.finishers
 	local p = car.player
+	if p then
+		endPlayerStop(car) -- took the flag on the pit lane: the crew go back in
+	else
+		endAIStop(car)
+	end
 	if p and p.Parent then
 		p:SetAttribute("LapStart", nil)
 		markDone(car)
@@ -533,6 +627,112 @@ local function raceProgress(r: Race, car: Car, d0: number, t0: number, at: numbe
 	end
 end
 
+-- ─────────────────────────────── tyres and pit stops ───────────────────────────────
+
+local function wearTyres(car: Car, dd: number, speed: number, idx: number?)
+	if dd <= 0 then
+		return
+	end
+	local f = if idx then frames[idx] else nil
+	local k = if f then f.curvature or 0 else 0
+	car.traction = math.max(Tyres.FLOOR, car.traction - Tyres.wear(dd, speed, k, car.bike))
+end
+
+local function setPit(car: Car, model: Model, state: string?)
+	car.pitState = state
+	model:SetAttribute("PitState", state)
+end
+
+local function stopInfo(car: Car, cf: CFrame): PitService.Stop
+	return { vehicle = car.vehicle, car = cf, owner = car.userId or 0, ghost = if car.player then "" else car.id }
+end
+
+-- The tyre attributes on a player's car: wear (to 0.1 %), the grip the drive controller applies,
+-- and BOX BOX while traction is under the call, this isn't the final lap and nobody has taken
+-- the flag yet (from then on every car finishes at the line).
+local function syncTyres(r: Race, car: Car, model: Model)
+	local wear = math.floor((Tyres.FULL - car.traction) * 10 + 0.5) / 10
+	if wear ~= car.sentWear then
+		car.sentWear = wear
+		model:SetAttribute("TyreWear", wear)
+		model:SetAttribute("TyreGrip", Tyres.grip(Tyres.FULL - wear, car.bike))
+	end
+	local call = car.traction < Tyres.BOX_CALL
+		and car.lap + 1 < r.laps
+		and r.state ~= States.Finishing
+		and car.pitState == nil
+	if call ~= car.sentCall then
+		car.sentCall = call
+		model:SetAttribute("PitCall", call)
+	end
+end
+
+-- A player's pit stop. On the pit lane the crew come out to the box; stopping in the box (under
+-- Tyres.STOP_SPEED) starts the stop: the car is held and jacked up, the wheels are changed and
+-- STOP_TIME later it is released on full traction. Getting out or leaving the box cancels it
+-- without new tyres. One stop per visit to the lane.
+local function playerPit(car: Car, p: Player, model: Model, chassis: BasePart, at: number)
+	local bay = PitLane.bay(car.team)
+	if not bay then
+		return
+	end
+	local pos = chassis.Position
+	local state = car.pitState
+	if state == "Service" then
+		local base = car.pitPos or pos
+		local moved = Vector3.new(pos.X - base.X, 0, pos.Z - base.Z).Magnitude
+		if not VehicleService.occupied(p) or moved > Tyres.LEAVE_DISTANCE then
+			PitService.cancelJack(model, p)
+			PitService.done(car.team, car.id)
+			model:SetAttribute("Hold", false)
+			model:SetAttribute("PitServed", false) -- before PitState: PitHud reads it on the change
+			setPit(car, model, "Out")
+			notify(p, "Pit stop abandoned: no new tyres", "Bad")
+		elseif at - car.pitAt >= Tyres.STOP_TIME then
+			car.traction = Tyres.FULL
+			car.pits += 1
+			PitService.done(car.team, car.id)
+			model:SetAttribute("Hold", false)
+			model:SetAttribute("PitServed", true)
+			setPit(car, model, "Out")
+		end
+		return
+	end
+	local inBox = PitLane.inBox(bay, pos, Tyres.BOX_SLACK)
+	if not inBox and not CircuitPath.onPitLane(pos) then
+		if state == "Lane" or state == "Wait" then
+			PitService.unready(car.team, car.id)
+		end
+		if state ~= nil then
+			setPit(car, model, nil)
+		end
+		return
+	end
+	if state == "Out" then
+		return -- served on this visit already
+	end
+	if state == nil then
+		state = "Lane"
+		setPit(car, model, "Lane")
+	end
+	-- the crew wait at the box while their car is on the lane (unless busy with a team-mate)
+	PitService.ready(car.team, car.id, stopInfo(car, bay.box))
+	if inBox and chassis.AssemblyLinearVelocity.Magnitude < Tyres.STOP_SPEED and VehicleService.occupied(p) then
+		if PitService.begin(car.team, car.id, stopInfo(car, model:GetPivot())) then
+			car.pitAt = at
+			car.pitPos = pos
+			model:SetAttribute("Hold", true)
+			model:SetAttribute("PitAt", at)
+			setPit(car, model, "Service")
+			PitService.jack(model, p, at, if car.bike then Tyres.BIKE_LIFT else Tyres.JACK_LIFT)
+		elseif state ~= "Wait" then
+			setPit(car, model, "Wait")
+		end
+	elseif state == "Wait" then
+		setPit(car, model, "Lane")
+	end
+end
+
 local function trackPlayer(r: Race, car: Car, at: number)
 	local p = car.player
 	if not p or car.dnf or car.finished then
@@ -551,6 +751,9 @@ local function trackPlayer(r: Race, car: Car, at: number)
 	local chassis = model.PrimaryPart
 	if not chassis or not VehicleService.occupied(p) then
 		car.t.valid = false -- out of the car: the lap can't count
+		if chassis and car.pitState == "Service" then
+			playerPit(car, p, model, chassis, at) -- got out mid-stop: abandoned
+		end
 		return
 	end
 	local t = car.t
@@ -561,33 +764,203 @@ local function trackPlayer(r: Race, car: Car, at: number)
 	end
 	local moved, d0, t0 = advance(t, chassis.Position, at)
 	if moved then
+		wearTyres(car, t.distance - d0, t.speed, t.idx)
 		raceProgress(r, car, d0, t0, at)
 	end
+	if not car.finished and not car.dnf then
+		playerPit(car, p, model, chassis, at)
+		syncTyres(r, car, model)
+	end
 end
 
--- AI distance: a standing start (accelerating with the envelope) that merges into the profile.
+-- Acceleration and braking (studs/s^2) by speed, sampled once per vehicle for the AI pit runs.
+type Envelope = { accel: { number }, decel: { number } }
+local envelopes: { [string]: Envelope } = {}
+
+local function envelopeFor(vehicle: string): Envelope
+	local hit = envelopes[vehicle]
+	if hit then
+		return hit
+	end
+	local top = Vehicles.ById[vehicle].vmax
+	local count = math.ceil(top * 1.3 / ENV_STEP) + 2
+	local accel, decel = table.create(count, 1), table.create(count, 1)
+	for k = 1, count do
+		local a, d = VehicleSpecs.envelope(vehicle, (k - 1) * ENV_STEP)
+		accel[k] = math.max(0.5, a)
+		decel[k] = math.max(1, d)
+	end
+	local env = { accel = accel, decel = decel }
+	envelopes[vehicle] = env
+	return env
+end
+
+local function envelopeAt(list: { number }, v: number): number
+	local f = math.max(0, v) / ENV_STEP
+	local i = math.floor(f)
+	if i >= #list - 1 then
+		return list[#list]
+	end
+	return list[i + 1] + (list[i + 2] - list[i + 1]) * (f - i)
+end
+
+-- Profile seconds an AI rival drives per real second on its current tyres.
+local function aiPace(car: Car): number
+	return 1 / Tyres.lapFactor(car.vehicle, Tyres.grip(car.traction, car.bike))
+end
+
+-- The planned stop is due (the lane leaves the track ahead of the line that ends lap pitLap).
+local function startPit(r: Race, car: Car, d: number, at: number)
+	local lap = car.pitLap :: number
+	local profile = car.profile :: SpeedProfile.Profile
+	car.pitLap = nil
+	if r.state == States.Finishing then
+		return -- the flag is out: this car finishes at the line instead
+	end
+	local bay = PitLane.bay(car.team)
+	-- the crew are out for a team-mate: try again next lap if there is one before the last
+	if not bay or PitService.busy(car.team, car.id) then
+		if lap + 1 < r.laps then
+			car.pitLap = lap + 1
+		end
+		return
+	end
+	local base = lap * lapLength
+	car.run = {
+		phase = "Lane",
+		d = d,
+		v = SpeedProfile.speedAt(profile, d) * aiPace(car),
+		at = at,
+		box = base + bay.lap,
+		limitIn = base + pitWindow.limitIn,
+		limitOut = base + pitWindow.limitOut,
+		exit = base + pitWindow.exit,
+		bay = bay,
+	}
+	PitService.ready(car.team, car.id, stopInfo(car, bay.box))
+end
+
+-- One AI pit run step of `dt` seconds from server time `t0`: in at the profile until it has to
+-- brake for the limit line, the limit to its box, the stop, then the limit to END LIMIT and the
+-- envelope back up to its profile. Returns the race distance and, when it got back on its profile
+-- part-way through the step, the seconds of the step left over (0 otherwise).
+local function pitStep(car: Car, run: PitRun, t0: number, dt: number): (number, number)
+	local profile = car.profile :: SpeedProfile.Profile
+	local env = envelopeFor(car.vehicle)
+	local n = math.max(1, math.ceil(dt / PIT_SUBSTEP - 1e-6))
+	local h = dt / n
+	local limit = Tyres.PIT_LIMIT
+	for k = 1, n do
+		local tk = t0 + k * h
+		local phase = run.phase
+		if phase == "Lane" or phase == "Out" then
+			local d, v = run.d, run.v
+			local vp = SpeedProfile.speedAt(profile, d) * aiPace(car)
+			local brake = envelopeAt(env.decel, v) * Tyres.AI_BRAKE
+			local target = vp
+			if phase == "Lane" then
+				local toLine = if d < run.limitIn then math.sqrt(limit * limit + 2 * brake * (run.limitIn - d)) else limit
+				local toBox = math.sqrt(2 * brake * math.max(0, run.box - d))
+				target = math.min(vp, toLine, math.max(toBox, 1.5))
+			elseif d < run.limitOut then
+				target = math.min(vp, limit)
+			end
+			if v < target then
+				v = math.min(target, v + envelopeAt(env.accel, v) * car.skill * h)
+			else
+				v = math.max(target, v - brake / Tyres.AI_BRAKE * h)
+			end
+			d += v * h
+			if phase == "Lane" and d >= run.box - 0.2 then
+				d, v = run.box, 0
+				run.phase, run.at = "Wait", tk
+			elseif phase == "Out" and d >= run.exit and v >= vp * 0.98 then
+				-- back on its profile: it carries on from the profile time of this distance
+				car.clock = SpeedProfile.timeAt(profile, d)
+				car.run = nil
+				return d, (n - k) * h
+			end
+			run.d, run.v = d, v
+		elseif phase == "Wait" then
+			if PitService.begin(car.team, car.id, stopInfo(car, run.bay.box)) then
+				run.phase, run.at = "Service", tk
+			elseif tk - run.at > AI_BOX_WAIT then
+				run.phase, run.at = "Out", tk -- the crew are stuck with another car: go without
+			end
+		elseif phase == "Service" and tk - run.at >= Tyres.STOP_TIME then
+			car.traction = Tyres.FULL
+			car.pits += 1
+			PitService.done(car.team, car.id)
+			run.phase, run.at = "Out", tk
+		end
+	end
+	return run.d, 0
+end
+
+-- AI distance at `at`: a standing start (accelerating with the envelope) until it meets the
+-- profile, then the profile clock, which runs slower as the tyres wear (Tyres.lapFactor), and its
+-- pit run when it stops. Steps on from the last call (the race tick, or the projection at the end).
 local function aiDistance(r: Race, car: Car, at: number): number
-	local profile = car.profile
-	local el = at - (r.lightsOut or at) - car.react
-	if not profile or el <= 0 then
-		return car.d0
-	end
-	if el < car.launchTime then
-		local f = el / LAUNCH_STEP
-		local i = math.floor(f)
-		local a = car.launch[i + 1] or 0
-		local b = car.launch[i + 2] or a
-		return car.d0 + a + (b - a) * (f - i)
-	end
-	return SpeedProfile.distanceAt(profile, car.joinTime + (el - car.launchTime))
-end
-
--- The inverse of aiDistance: when an AI car reaches total distance `d` (nil without a profile).
-local function aiTimeAt(r: Race, car: Car, d: number): number?
 	local profile = car.profile
 	local lo = r.lightsOut
 	if not profile or not lo then
+		return car.t.distance
+	end
+	local el = at - lo - car.react
+	if el <= 0 then
+		return car.d0
+	end
+	local clock = car.clock
+	if clock == nil then
+		if el < car.launchTime then
+			local f = el / LAUNCH_STEP
+			local i = math.floor(f)
+			local a = car.launch[i + 1] or 0
+			local b = car.launch[i + 2] or a
+			return car.d0 + a + (b - a) * (f - i)
+		end
+		local start = car.joinTime + (el - car.launchTime)
+		car.clock = start
+		car.clockAt = at
+		return SpeedProfile.distanceAt(profile, start)
+	end
+	local dt = at - car.clockAt
+	if dt <= 0 then
+		return car.t.distance
+	end
+	car.clockAt = at
+	local run = car.run
+	if run then
+		local d, rest = pitStep(car, run, at - dt, dt)
+		if car.run or rest <= 0 then
+			return d
+		end
+		-- back on its profile part-way through the step: the rest of it on the clock
+		clock = car.clock :: number
+		dt = rest
+	end
+	clock += dt * aiPace(car)
+	car.clock = clock
+	local d = SpeedProfile.distanceAt(profile, clock)
+	local lap = car.pitLap
+	if lap and d >= lap * lapLength + pitWindow.entry then
+		startPit(r, car, d, at)
+	end
+	return d
+end
+
+-- When an AI car reaches total distance `d` at its current pace (nil without a profile, or while
+-- it is on its pit run).
+local function aiTimeAt(r: Race, car: Car, d: number): number?
+	local profile = car.profile
+	local lo = r.lightsOut
+	if not profile or not lo or car.run then
 		return nil
+	end
+	local clock = car.clock
+	if clock ~= nil then
+		local need = SpeedProfile.timeAt(profile, d) - clock
+		return car.clockAt + math.max(0, need) / aiPace(car)
 	end
 	local rel = d - car.d0
 	local launch = car.launch
@@ -619,6 +992,9 @@ local function trackAI(r: Race, car: Car, at: number)
 	t.distance = d1
 	t.lastT = at
 	t.speed = (d1 - d0) / math.max(1e-3, at - t0)
+	if d1 > d0 then
+		wearTyres(car, d1 - d0, t.speed, (math.floor((d1 % lapLength) / spacing) % frameCount) + 1)
+	end
 	raceProgress(r, car, d0, t0, at)
 end
 
@@ -644,6 +1020,49 @@ local function prepareAI(car: Car)
 	car.launch = samples
 	car.launchTime = el
 	car.joinTime = SpeedProfile.timeAt(profile, car.d0 + d)
+	-- traction it loses a lap at its profile (plans its stop)
+	local wear = 0
+	for i, f in frames do
+		wear += Tyres.wear(spacing, profile.speeds[i] or 0, f.curvature or 0, car.bike)
+	end
+	car.wearPerLap = wear
+end
+
+-- AI rivals stop once in races of Tyres.AI_STOP_LAPS laps or more: at the end of the lap on which
+-- their traction falls through the BOX call or at half distance, whichever is first (sometimes a
+-- lap early), never on the last lap, and team-mates on different laps where the race allows it.
+-- AI bikes run without a stop (one costs a bike 7-9 s, Config/Tyres).
+local function planStops(r: Race)
+	if r.laps < Tyres.AI_STOP_LAPS then
+		return
+	end
+	local taken: { [string]: { [number]: boolean } } = {}
+	for _, car in r.cars do
+		if not car.player and car.profile and not car.bike then
+			-- never later than half distance (a late stop on old tyres loses more than it saves)
+			local lap = math.ceil((Tyres.FULL - Tyres.BOX_CALL) / math.max(1, car.wearPerLap))
+			lap = math.min(lap, math.ceil(r.laps / 2))
+			if lap > 1 and rng:NextNumber() < Tyres.AI_EARLY then
+				lap -= 1
+			end
+			lap = math.clamp(lap, 1, r.laps - 1)
+			local used = taken[car.team]
+			if not used then
+				used = {}
+				taken[car.team] = used
+			end
+			if used[lap] then
+				for _, alt in { lap - 1, lap + 1, lap - 2, lap + 2 } do
+					if alt >= 1 and alt <= r.laps - 1 and not used[alt] then
+						lap = alt
+						break
+					end
+				end
+			end
+			used[lap] = true
+			car.pitLap = lap
+		end
+	end
 end
 
 -- ─────────────────────────────── standings ───────────────────────────────
@@ -693,6 +1112,11 @@ local function refreshStandings(r: Race)
 		st.penalty = car.penalty
 		local flags: any = st
 		flags.dnf = car.dnf
+		flags.tyre = math.floor(car.traction + 0.5) -- traction %
+		flags.pits = car.pits
+		local run = car.run
+		flags.pit = if run then run.phase else car.pitState -- nil | "Lane" | "Wait" | "Service" | "Out"
+		flags.v = if run then run.v else car.t.speed -- studs/s along the race (ghost cars on the pit lane)
 		local gap: number? = nil
 		if running and i > 1 and leader and not car.dnf then
 			if car.finished and leader.finished and car.lap == leader.lap and car.time and leader.time then
@@ -756,6 +1180,15 @@ local function projectAI(r: Race)
 	end
 	for _, car in r.cars do
 		if not car.player and not car.finished and not car.dnf and car.t.lapStart then
+			-- on its pit run there is no closed form: step it on until it is back on its profile
+			local at = car.t.lastT
+			while car.run and not car.finished and at < by do
+				at = math.min(by, at + TICK)
+				trackAI(r, car, at)
+			end
+			if car.finished then
+				continue
+			end
 			local tc = aiTimeAt(r, car, car.t.nextLine * lapLength)
 			if tc and tc <= by then
 				trackAI(r, car, tc + 1e-3)
@@ -866,6 +1299,16 @@ local function spawnRacer(car: Car): boolean
 	local ok, model = pcall(VehicleService.spawnAt, p, car.vehicle, CircuitPath.gridSlot(car.slot), "Race")
 	if ok and model then
 		car.spawned = true
+		-- fresh tyres, and the pit details the drive controller and PitHud read
+		model:SetAttribute("TyreGrip", 1)
+		model:SetAttribute("TyreWear", 0)
+		model:SetAttribute("PitLimit", Tyres.PIT_LIMIT)
+		model:SetAttribute("PitCall", false)
+		model:SetAttribute("PitTeam", car.team)
+		model:SetAttribute("PitState", nil)
+		model:SetAttribute("PitServed", nil)
+		car.sentWear = 0
+		car.sentCall = false
 		local chassis = model.PrimaryPart
 		car.gridPos = if chassis then chassis.Position else nil -- jump-start reference
 		return true
@@ -1007,6 +1450,7 @@ local function buildGrid(id: number, event: Races.Event): Race?
 			end
 		end
 	end
+	planStops(r)
 	return r
 end
 
@@ -1205,14 +1649,20 @@ local function cleanup(r: Race?)
 	setEntrants(0)
 	race = nil
 	setLit(0)
+	PitService.reset()
 end
 
 local function runCycle()
-	local event = pickEvent()
+	local dev = devNext
+	devNext = nil
+	local event = if dev and dev.event then dev.event else pickEvent()
 	raceId += 1
 	local id = raceId
 	local lightsSeq = 5 * Races.LIGHT_INTERVAL
 	local lead = lightsSeq + Races.GRID_SECONDS + Races.OPEN_SECONDS
+	if dev then
+		slotAt = dev.at -- Studio: this race at the time asked for; the rhythm carries on from it
+	end
 	while slotAt - lead < now() do
 		slotAt += Races.INTERVAL
 	end
@@ -1228,7 +1678,13 @@ local function runCycle()
 	workspace:SetAttribute("RaceLit", 0)
 	setEntrants(0)
 	setState(States.Idle)
-	waitUntil(openAt)
+	local token = devToken
+	while now() < openAt do
+		if devToken ~= token then
+			return -- a Studio start (RaceService.devRace): this slot gives way to it
+		end
+		task.wait(math.clamp(openAt - now(), 0.03, 0.25))
+	end
 
 	table.clear(entered)
 	setEntrants(0)
@@ -1395,6 +1851,53 @@ local function leaveRace(player: Player): (boolean, string?)
 	return true, "You've withdrawn from the race"
 end
 
+-- ─────────────────────────────── Studio test hooks ───────────────────────────────
+
+-- Studio only (DevHook "race"): the next race is `eventKey` (nil: the usual draw) with its lights
+-- `seconds` from now (at least ENTRY_LEAD + 2, so registration still opens). Only while Idle.
+function RaceService.devRace(eventKey: string?, seconds: number?): (boolean, string)
+	if not RunService:IsStudio() then
+		return false, "Studio only"
+	end
+	if workspace:GetAttribute("RaceState") ~= States.Idle or race ~= nil then
+		return false, "A race is already open or running"
+	end
+	local event: Races.Event? = nil
+	if eventKey ~= nil then
+		for _, e in Races.Events do
+			if e.key == eventKey then
+				event = e
+			end
+		end
+		if not event then
+			return false, "No such event: " .. tostring(eventKey)
+		end
+	end
+	local lead = Races.ENTRY_LEAD + 2
+	local wait = math.max(lead, if type(seconds) == "number" then seconds else lead)
+	devNext = { event = event, at = now() + wait }
+	devToken += 1
+	return true, ("%s: lights in %d s"):format(if event then event.name else "Next race", math.floor(wait + 0.5))
+end
+
+-- Studio only (DevHook "wear"): sets the tyre wear (%) of `player`'s race car.
+function RaceService.devWear(player: Player, pct: number): (boolean, string)
+	if not RunService:IsStudio() then
+		return false, "Studio only"
+	end
+	local r = race
+	local car = r and r.byPlayer[player]
+	if not r or not car or car.dnf or car.finished then
+		return false, "Not in a race"
+	end
+	car.traction = math.clamp(Tyres.FULL - pct, Tyres.FLOOR, Tyres.FULL)
+	local model = VehicleService.active(player)
+	if model and model:GetAttribute("Mode") == "Race" then
+		syncTyres(r, car, model)
+	end
+	return true, ("Traction %d%%"):format(math.floor(car.traction + 0.5))
+end
+
 -- ─────────────────────────────── init ───────────────────────────────
 
 function RaceService.inRace(player: Player): boolean
@@ -1410,6 +1913,9 @@ function RaceService.init()
 	spacing = path.spacing
 	lapLength = path.length
 	trackWidth = path.track.width
+
+	pitWindow = PitLane.window()
+	PitService.init()
 
 	workspace:SetAttribute("RaceState", States.Idle)
 	workspace:SetAttribute("RaceLit", 0)

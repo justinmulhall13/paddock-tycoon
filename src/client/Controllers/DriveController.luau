@@ -56,6 +56,7 @@ type Sim = {
 	setAssists: (self: Sim, level: string) -> (),
 	setGearbox: (self: Sim, mode: string) -> (),
 	setFlight: (self: Sim, on: boolean) -> (),
+	setGripScale: (self: Sim, k: number) -> (),
 	reset: (self: Sim) -> (),
 }
 
@@ -434,6 +435,12 @@ local function onStep(dt: number)
 		DevAutopilot.drive(input, cf, speed, s.vehicle.id, body.velocity)
 	end
 
+	-- Grand Prix tyres: the grip left on worn tyres and the pit-lane limit (RaceService sets both)
+	local tyreGrip = s.model:GetAttribute("TyreGrip")
+	s.sim:setGripScale(if type(tyreGrip) == "number" then tyreGrip else 1)
+	local limitAttr = s.model:GetAttribute("PitLimit")
+	local pitLimit = if type(limitAttr) == "number" and limitAttr > 0 then limitAttr else PIT_LIMIT
+
 	-- pit limiter: the lane between the limit lines is straight along x at PIT.laneZ
 	local p = cf.Position
 	local pit = not s.flying
@@ -443,12 +450,12 @@ local function onStep(dt: number)
 		and p.Y < PIT.surfaceY + 12
 	if pit ~= inPitLimit then
 		inPitLimit = pit
-		DriveInput.toast(if pit then "Pit limiter on: 80 km/h" else "Pit limiter off")
+		DriveInput.toast(if pit then ("Pit limiter on: %d km/h"):format(math.floor(pitLimit * 1.6 + 0.5)) else "Pit limiter off")
 	end
-	if pit and speed > PIT_LIMIT then
+	if pit and speed > pitLimit then
 		input.throttle = 0
-		if speed > PIT_LIMIT + 2 then
-			input.brake = math.max(input.brake, math.clamp((speed - PIT_LIMIT) / 12, 0.25, 1))
+		if speed > pitLimit + 2 then
+			input.brake = math.max(input.brake, math.clamp((speed - pitLimit) / 12, 0.25, 1))
 		end
 	end
 
@@ -961,8 +968,10 @@ function DriveController.reset()
 		return
 	end
 	if s.hold then
-		-- on the race grid a reset would move the car out of its box (a jump start)
-		DriveInput.toast("Reset is off on the grid")
+		-- held on the race grid (a reset would be a jump start) or in the pit box for a stop
+		DriveInput.toast(if s.model:GetAttribute("PitState") == "Service"
+			then "Reset is off during a pit stop"
+			else "Reset is off on the grid")
 		return
 	end
 	local now = os.clock()

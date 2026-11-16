@@ -287,7 +287,7 @@ local function stand(ctx: Ctx, m: Model, spot: Placement.Spot, opt: StandOpt)
 	end
 end
 
--- Dirt Loop: whatever seating the fans could find, in two ragged rows facing the dirt. Sun-faded
+-- Dirt Track: whatever seating the fans could find, in two ragged rows facing the dirt. Sun-faded
 -- folding chairs (one gone over), upturned crates, a tired sofa and a cool box.
 local function chairsDirt(ctx: Ctx, m: Model, spot: Placement.Spot)
 	local rng = ctx.rng
@@ -455,7 +455,7 @@ local function stand3(ctx: Ctx, m: Model)
 end
 
 -- ─────────────────────────────── signage ───────────────────────────────
--- Dirt Loop: the garage's plywood sign nailed crooked to two mismatched posts, an off-cut tacked
+-- Dirt Track: the garage's plywood sign nailed crooked to two mismatched posts, an off-cut tacked
 -- on under it.
 local function sponsorSignDirt(m: Model, spot: Placement.Spot)
 	local cf = spot.cframe

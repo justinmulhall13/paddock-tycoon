@@ -1,42 +1,48 @@
 --!strict
--- HQ tablet: the main tycoon window, in the Kit's Roblox simulator style (blue window, team-colour
--- header strip, chunky outlined cards with coloured header strips, big price buttons).
+-- HQ tablet, in the Kit's Roblox simulator style (blue window, team-colour header strip, chunky
+-- outlined cards with coloured header strips, big buttons). Nothing on it buys a cash upgrade:
+-- upgrades are bought on the walk-over pads round the paddock (Server/BuyPads), so players walk
+-- round and find them. It opens in one of two modes:
 --
---   UPGRADES  every upgrade that can be bought now (Progress.nextItems) as cards grouped by
---             category, each with its effect and a price button that shows affordability.
---             Next-tier items sit dimmed in the same groups with the reason they are locked
---             (Progress.available), next season's content is teased at the end, and a summary
---             shows plot completion, the lap-cash bonus and estimated income.
---   GARAGE    the whole vehicle ladder (Vehicles.List): owned / locked state, top speed, class,
---             lap-cash multiplier and DRIVE (SpawnVehicle), plus the driving settings: assists
---             (SetAssists) and gearbox (player attribute Gearbox).
---   TEAM      owner door (SetDoor), AI drivers (plot attributes), the Team Vault (CollectVault),
---             lap records on the plot track and Grand Prix stats.
---   SEASON    the New Season: requirements, fee, next multiplier and a confirm dialog that
+--   HQ (the TopBar "HQ" button or B): the GARAGE only. The vehicles you own with DRIVE
+--             (SpawnVehicle), the one you drive now or drove last marked, cars new since you
+--             joined marked NEW, the next car up the ladder as a locked card that says where to
+--             find it, the Robux cars with their Robux buy button, and the driving settings:
+--             assists (SetAssists) and gearbox (player attribute Gearbox).
+--   TEAM OFFICE (the "Team Office" prompt on the kiosk inside your own HQ, Build/Facility):
+--     TEAM    the 2x Cash / VIP strip, owner door (SetDoor), the Team Vault (it banks on its pad),
+--             AI drivers (plot attributes), Grand Prix stats and lap records on the plot track.
+--     SEASON  the New Season: requirements, fee, next multiplier and a confirm dialog that
 --             spells out what resets.
 --
 -- Robux is always one tap away (Config/Shop keys through the Shop module; no ids here): a green
--- "+" beside the header cash opens the shop's cash tab, a 2x Cash (then VIP) strip heads the
--- upgrades, every unaffordable cash price gets a Robux button for the smallest income pack that
--- covers the gap, Robux cars buy straight from their garage card, and the vault, Grand Prix and
--- season cards offer Auto-Collect, Race Day and the season fee (the fee goes through the confirm
--- dialog: bought with a complete plot, it starts the season). Robux prices show the U+E002 glyph.
+-- "+" beside the header cash opens the shop's cash tab, Robux cars buy straight from their garage
+-- card, the office leads with 2x Cash (then VIP), and the vault, Grand Prix and season cards
+-- offer Auto-Collect, Race Day and the season fee (the fee goes through the confirm dialog:
+-- bought with a complete plot, it starts the season). Robux prices show the U+E002 glyph.
 --
--- Open with the TopBar "HQ" button or B. Close with Escape, gamepad B, the close button or a tap
--- outside the panel. It never opens while driving or racing (a Notify toast says why), and closes
--- itself if either starts, so the tachometer (bottom right) and the timing tower (left) are never
--- covered. Like Shop and Rewards it takes the LocalPlayer attribute "OpenPanel" ("Tablet") while
--- open and closes when another panel takes it.
+-- Close with Escape, gamepad B, the close button or a tap outside the panel. The HQ button or B
+-- closes the garage, and turns an open office into the garage. It never opens in a race (a
+-- Notify toast says why) and closes itself if one starts, so the timing tower (left) is never
+-- covered. In a car the garage opens once the car is nearly stopped, so you can pick another car
+-- without getting out (DRIVE swaps it in place), and closes again if the car drives off; sitting
+-- down closes an open tablet, and the office is on foot only. Like Shop and Rewards it takes
+-- the LocalPlayer attribute "OpenPanel" ("Tablet") while open and closes when another panel takes
+-- it. Kiosk prompts on other teams' plots are switched off on this client.
 --
--- Public API: Tablet.init(), Tablet.open(tab: string?) ("Upgrades" | "Garage" | "Team" |
--- "Season"), Tablet.close(), Tablet.toggle(), Tablet.isOpen(): boolean
+-- Public API: Tablet.init(), Tablet.open(tab: string?) ("Garage", and "Upgrades" from before
+-- the pads, open the garage; "Team" | "Season" open the office), Tablet.openOffice(tab: string?),
+-- Tablet.close(), Tablet.toggle(), Tablet.isOpen(): boolean
 --
--- Performance: the shell is built once in init(). The two card lists are virtualised: only the
--- cards in view (plus one row either side) are bound, drawn from a pool that grows to the
--- largest visible count and is recycled on scroll. Nothing runs per frame. State changes are
--- coalesced into one deferred refresh, and a closed tablet only keeps the HQ button's badge
--- (upgrades you can afford, or a dot when a New Season is ready) current.
+-- Performance: the shell is built once in init(). The garage list is virtualised: only the cards
+-- in view (plus one row either side) are bound, drawn from a pool that grows to the largest
+-- visible count and is recycled on scroll. Nothing runs per frame. State changes are coalesced
+-- into one deferred refresh, and a closed tablet only keeps the HQ button's badge (cars bought
+-- since you last opened the garage and not yet driven) current.
+local CollectionService = game:GetService("CollectionService")
 local GuiService = game:GetService("GuiService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local UserInputService = game:GetService("UserInputService")
 local TextService = game:GetService("TextService")
 
@@ -81,7 +87,8 @@ local L = {
 	TOUCH_MIN = 44 / 56, -- hard touch floor: TOUCH (56) design px never drop under 44 screen px
 	GUTTER = 12, -- screen px kept clear around the panel
 	HEADER_H = 72,
-	TITLE_W = 96, -- "HQ"
+	TITLE_SIZE = 32,
+	TITLE_MIN = 20, -- the office title shrinks to this before it falls back to "OFFICE"
 	CASH_W = 168, -- the cash pill, its green Robux "+" included
 	PLUS_W = 40,
 	TAB_MIN = 104,
@@ -91,20 +98,17 @@ local L = {
 	SCROLL_ROOM = 14, -- a 4 px inset for the left outline, then room for the scroll bar (ribbons overhang into it)
 	SECTION_H = 52,
 	HEAD_H = 34, -- coloured header strip on a card (plus a 3 px dark rule under it)
-	UP_CARD_W = 236,
-	UP_CARD_H = 190,
 	CAR_CARD_W = 300,
 	CAR_CARD_H = 266,
-	ROBUX_W = 104, -- the Robux shortcut beside an unaffordable price
-	PROMO_H = 68, -- the 2x Cash / VIP strip on UPGRADES
-	CHIP_H = 48,
-	CHIPS_MIN_HEIGHT = 420, -- category jump chips only when the content area is this tall
+	ROBUX_W = 104, -- a Robux button's default width (callers resize it)
+	PROMO_H = 68, -- the 2x Cash / VIP strip at the top of TEAM
 	SMALLEST_TEXT = 15, -- smallest design text: the desktop scale never draws it under 14 px
-	INCOME_FLOOR = 500, -- mirrors Monetization: an income pack always pays at least this much
 	SHADE_ALPHA = 0.5,
+	SEATED_OPEN_SPEED = 5, -- studs/s (8 km/h): in a car the garage opens below this
+	SEATED_CLOSE_SPEED = 12, -- studs/s (19 km/h): an open garage closes once the car passes this
+	SEATED_POLL = 0.2, -- seconds between those speed checks while the garage is open in a car
 	REPLY_TIMEOUT = 10,
 	STATUS_HOLD = 2.8,
-	VAULT_REACH = 22, -- studs; the server accepts CollectVault within 24 of the pad
 	FINAL_REBIRTH = Catalog.MAX_GATED_REBIRTH + 6, -- Purchases.newSeason stops here
 }
 
@@ -114,7 +118,6 @@ local P = { -- palette on top of Kit.Colors
 	INNER = C.PanelDark, -- wells inside a card
 	DIM = Color3.fromRGB(160, 182, 230), -- muted text, still readable on the blue cards
 	BODY_TEXT = C.SubText,
-	BUY_COLOR = C.Green,
 	DRIVE_COLOR = C.Orange,
 	GHOST = C.Blue, -- neutral buttons
 	SEG_BG = C.PanelDark,
@@ -128,14 +131,18 @@ local TI = {
 	CLOSE_INFO = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
 	PAGE_INFO = TweenInfo.new(0.26, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
 	QUICK = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-	SCROLL_INFO = TweenInfo.new(0.4, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
 	PULSE_INFO = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 }
 
 local PANEL_NAME = "Tablet" -- shared LocalPlayer attribute "OpenPanel": one panel open at a time
 
-local TABS = { "Upgrades", "Garage", "Team", "Season" }
-local TAB_LABEL: { [string]: string } = { Upgrades = "UPGRADES", Garage = "GARAGE", Team = "TEAM", Season = "SEASON" }
+-- Two modes share the window: the HQ button's garage, and the office the kiosk opens.
+local TABS = { "Garage", "Team", "Season" }
+local TAB_LABEL: { [string]: string } = { Garage = "GARAGE", Team = "TEAM", Season = "SEASON" }
+local MODE_TABS: { [string]: { string } } = { Garage = { "Garage" }, Office = { "Team", "Season" } }
+local MODE_TITLE: { [string]: string } = { Garage = "HQ", Office = "TEAM OFFICE" }
+local OFFICE_SHORT = "OFFICE" -- the office title on panels too narrow for the full one
+local OFFICE_TAG = "TeamOffice" -- CollectionService tag on the kiosk's ProximityPrompt (Build/Facility)
 
 local ASSIST_TEXT: { [string]: string } = {
 	Full = "Traction control, ABS, stability and steering help. The gearbox is always automatic.",
@@ -150,16 +157,12 @@ local DOOR_TEXT: { [string]: string } = {
 
 -- Preallocated UDim2s for repainted cards (no UDim2 churn while repainting).
 local U = {
-	-- price / DRIVE button along a card's bottom edge: full width, or beside the Robux shortcut
+	-- DRIVE / Robux / locked button along a garage card's bottom edge
 	BTN_LEFT_POS = UDim2.new(0, 12, 1, -(TOUCH + 12)),
 	BTN_FULL = UDim2.new(1, -24, 0, TOUCH),
-	BTN_SPLIT = UDim2.new(1, -(24 + 8 + L.ROBUX_W), 0, TOUCH),
-	-- AI drivers hint: beside the HIRE button, or the full card width once both seats are filled
-	AI_HINT = UDim2.new(1, -(36 + 150 + 12), 0, 48),
-	AI_HINT_WIDE = UDim2.new(1, -36, 0, 48),
-	-- vault / Grand Prix hints: beside their Robux shortcut, or the full card width
-	HINT_NARROW = UDim2.new(1, -(36 + 150 + 12), 0, 48),
-	HINT_WIDE = UDim2.new(1, -36, 0, 48),
+	-- vault amount: beside the Auto-Collect button, or the full card width once it is owned
+	AMOUNT_NARROW = UDim2.new(1, -(36 + 150 + 12), 0, 50),
+	AMOUNT_WIDE = UDim2.new(1, -36, 0, 50),
 }
 
 ------------------------------------------------------------------------------------------------
@@ -278,32 +281,7 @@ local function escapeRich(s: string): string
 end
 
 ------------------------------------------------------------------------------------------------
--- Categories and effect lines
-
-type Category = { key: string, title: string, color: Color3 }
-
-local CAT: { [string]: Category } = {
-	Vehicles = { key = "Vehicles", title = "VEHICLES", color = C.Blue },
-	Circuits = { key = "Circuits", title = "CIRCUITS", color = C.Red },
-	Trackside = { key = "Trackside", title = "TRACKSIDE", color = C.Orange },
-	Fans = { key = "Fans", title = "FANS", color = C.Yellow },
-	Sponsors = { key = "Sponsors", title = "SPONSORS", color = C.Green },
-	Drivers = { key = "Drivers", title = "AI DRIVERS", color = C.Purple },
-	Facility = { key = "Facility", title = "FACILITY", color = Color3.fromRGB(30, 196, 184) },
-	Kit = { key = "Kit", title = "CREW & KIT", color = C.Pink },
-	NextSeason = { key = "NextSeason", title = "NEXT SEASON", color = C.Gold },
-}
-local CAT_ORDER: { Category } = {
-	CAT.Vehicles,
-	CAT.Circuits,
-	CAT.Trackside,
-	CAT.Fans,
-	CAT.Sponsors,
-	CAT.Drivers,
-	CAT.Facility,
-	CAT.Kit,
-	CAT.NextSeason,
-}
+-- Vehicle classes
 
 local CLASS_COLOR: { [string]: Color3 } = {
 	Bicycle = C.Green,
@@ -313,57 +291,6 @@ local CLASS_COLOR: { [string]: Color3 } = {
 	Hyper = P.EXCLUSIVE,
 	Aero = Color3.fromRGB(30, 196, 184),
 }
-
-local function categoryOf(it: Catalog.Item): Category
-	local e = it.effects
-	if e.vehicle then
-		return CAT.Vehicles
-	elseif e.aiDrivers then
-		return CAT.Drivers
-	elseif e.trackTier then
-		return CAT.Circuits
-	elseif e.fans then
-		return CAT.Fans
-	elseif e.sponsors then
-		return CAT.Sponsors
-	elseif it.branch == "Facility" then
-		return CAT.Facility
-	elseif it.branch == "Track" then
-		return CAT.Trackside
-	end
-	return CAT.Kit
-end
-
-local function effectLine(it: Catalog.Item): string
-	local e = it.effects
-	if e.vehicle then
-		local v = Vehicles.ById[e.vehicle]
-		if v then
-			return ("%d km/h · Lap cash %s"):format(kmh(v.vmax), Format.multiplier(v.lapMult))
-		end
-	end
-	if e.trackTier then
-		local t = Tracks.byTier(e.trackTier)
-		if t then
-			return ("New layout · %s base lap cash"):format(Format.cash(t.lapBase))
-		end
-	end
-	if e.aiDrivers then
-		return "Laps for the Team Vault"
-	end
-	if e.walkSpeed then
-		return ("+%d%% running speed"):format(math.floor((e.walkSpeed / Progress.BASE_WALK - 1) * 100 + 0.5))
-	end
-	local bonus = (e.fans or 0) + (e.sponsors or 0) + (e.prestige or 0)
-	if e.facilityStage and bonus > 0 then
-		return ("HQ expansion · +%d%% lap cash"):format(bonus)
-	elseif e.facilityStage then
-		return "HQ expansion"
-	elseif bonus > 0 then
-		return ("+%d%% lap cash"):format(bonus)
-	end
-	return ""
-end
 
 ------------------------------------------------------------------------------------------------
 -- UI primitives
@@ -480,20 +407,6 @@ local function robuxButton(parent: Instance, name: string, onClick: () -> ()): T
 		OnClick = onClick,
 		Parent = parent,
 	})
-end
-
--- Side padding on a Kit button (it already owns a UIPadding, the "Lip").
-local function padX(b: GuiObject, px: number)
-	local lip = b:FindFirstChild("Lip")
-	if lip and lip:IsA("UIPadding") then
-		lip.PaddingLeft = UDim.new(0, px)
-		lip.PaddingRight = UDim.new(0, px)
-	else
-		local pad = Instance.new("UIPadding")
-		pad.PaddingLeft = UDim.new(0, px)
-		pad.PaddingRight = UDim.new(0, px)
-		pad.Parent = b
-	end
 end
 
 local teamHeads: { Frame } = {} -- card header strips recoloured when the team changes
@@ -676,12 +589,15 @@ local sh: ShellUi = nil :: any
 local hd: HeaderUi = nil :: any
 local built = false
 local isOpen = false
-local currentTab = "Upgrades"
+local currentMode = "Garage" -- "Garage" (the HQ button) or "Office" (the kiosk)
+local currentTab = "Garage"
 local tabWidth = L.TAB_MIN
 local panelW, panelH = L.MAX_W, L.MAX_H
 local contentW, contentH = 600, 400
 local laidOut = false
 local closeTablet: () -> () -- forward: Tablet.close
+local repaintAfford: () -> () -- forward: repaints the garage buttons and the tab badges
+local selectTab: (string, boolean) -> () -- forward
 
 local flash: (string, string?) -> ()
 do
@@ -802,8 +718,6 @@ end
 local robuxPrice: (string) -> string
 local promptRobux: (string) -> ()
 local ownsPass: (string) -> boolean
-local cashPack: (number) -> string?
-local robuxForCash: (number) -> ()
 do
 	-- the digits of Shop.priceText ("R$ 1,299" or the glyph form), else the config price
 	function robuxPrice(key: string): string
@@ -837,30 +751,6 @@ do
 
 	function ownsPass(key: string): boolean
 		return tbl(State.data.passes)[key] == true
-	end
-
-	-- The cheapest income pack (Config/Shop IncomeMinutes) that covers `shortfall` at the current
-	-- income, as the shop previews it; nil when none does (the button then opens the cash tab).
-	function cashPack(shortfall: number): string?
-		local rate = num(State.data.incomeRate)
-		local best: string? = nil
-		local bestPrice = math.huge
-		for _, p in ShopConfig.Products do
-			if p.kind == "IncomeMinutes" and p.price < bestPrice and math.max(L.INCOME_FLOOR, p.amount * 60 * rate) >= shortfall then
-				best, bestPrice = p.key, p.price
-			end
-		end
-		return best
-	end
-
-	-- The Robux button beside an unaffordable cash price: prompt the pack that covers the gap.
-	function robuxForCash(price: number)
-		local pack = cashPack(math.max(1, price - cashNow()))
-		if pack then
-			promptRobux(pack)
-		elseif not openShop("Products") then
-			flash("The shop isn't ready yet. Try again in a moment.", "Info")
-		end
 	end
 end
 
@@ -898,13 +788,12 @@ type Grid = {
 	version: number,
 	make: (Grid) -> any,
 	bind: (any, any) -> (),
-	scrollTween: Tween?,
 }
 
 local gridSetData: (Grid, { any }, { Section }) -> ()
 local gridResize: (Grid, number, number, number) -> ()
 local gridEach: (Grid, (any) -> ()) -> ()
-local gridScrollToSection: (Grid, string) -> boolean
+local addSection: ({ any }, { Section }, string, string, Color3, { any }, string) -> ()
 local newScroller: (Instance, string) -> ScrollingFrame
 local newGrid: (Instance, number, number, (Grid) -> any, (any, any) -> ()) -> Grid
 do
@@ -1091,19 +980,14 @@ do
 		end
 	end
 
-	function gridScrollToSection(g: Grid, key: string): boolean
-		for s, sec in g.sections do
-			if sec.key == key then
-				local maxY = math.max(0, g.total - g.viewH)
-				local target = Vector2.new(0, math.clamp(g.headerY[s] - 4, 0, maxY))
-				if g.scrollTween then
-					g.scrollTween:Cancel()
-				end
-				g.scrollTween = Kit.tween(g.scroller, TI.SCROLL_INFO, { CanvasPosition = target })
-				return true
-			end
+	function addSection(items: { any }, sections: { Section }, key: string, title: string, color: Color3, list: { any }, sub: string)
+		if #list == 0 then
+			return
 		end
-		return false
+		table.insert(sections, { key = key, title = title, sub = sub, color = color, first = #items + 1, count = #list })
+		for _, e in list do
+			table.insert(items, e)
+		end
 	end
 
 	function newScroller(parent: Instance, name: string): ScrollingFrame
@@ -1159,632 +1043,11 @@ do
 			version = 0,
 			make = make,
 			bind = bind,
-			scrollTween = nil,
 		}
 		sc:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
 			gridUpdate(g)
 		end)
 		return g
-	end
-end
-
-------------------------------------------------------------------------------------------------
--- UPGRADES
-
-type UpgradeEntry = { it: Catalog.Item, cat: Category, effect: string, locked: boolean, nextSeason: boolean, reason: string }
-
-type UpgradeCard = {
-	root: Frame,
-	ver: number,
-	entry: UpgradeEntry?,
-	head: Frame,
-	cat: TextLabel,
-	tagBox: Frame,
-	tag: TextLabel,
-	name: TextLabel,
-	effect: TextLabel,
-	note: TextLabel,
-	meter: Frame,
-	fill: Frame,
-	button: TextButton,
-	robux: TextButton,
-	well: Frame,
-	reason: TextLabel,
-}
-
-type SummaryUi = {
-	root: Frame,
-	pct: TextLabel,
-	count: TextLabel,
-	bar: Frame,
-	fill: Frame,
-	stats: Frame,
-	bonus: TextLabel,
-	income: TextLabel,
-	season: TextLabel,
-	chips: ScrollingFrame,
-	chipButtons: { [string]: TextButton },
-}
-
--- The Robux pass strip under the summary: 2x Cash, then VIP once 2x Cash is owned.
-type PromoUi = {
-	root: TextButton,
-	icon: TextLabel,
-	title: TextLabel,
-	sub: TextLabel,
-	pill: Kit.RobuxPill,
-	ribbon: Frame,
-	key: string?,
-}
-
-type UpgradesUi = {
-	page: Frame,
-	grid: Grid,
-	summary: SummaryUi,
-	promo: PromoUi,
-	promoShown: boolean, -- the strip sits above the cards (layout depends on it)
-	empty: Frame,
-	emptyText: TextLabel,
-	goSeason: TextButton,
-	doneShown: boolean, -- the "plot complete" card sits above the cards (layout depends on it)
-}
-
-local up: UpgradesUi = nil :: any
-local upComplete = false -- every upgrade of the current season is owned
-local upW, upH = 0, 0 -- last layout size, for a relayout when the complete card appears
-local upItems: { UpgradeEntry } = {}
-local upSections: { Section } = {}
-local upAvailable: { UpgradeEntry } = {} -- buyable now (ignoring cash), for the tab badge
-local buying: { [string]: boolean } = {}
-local completion = { done = 0, total = 0, track = 0, trackTotal = 0, facility = 0, facilityTotal = 0, team = 0, teamTotal = 0 }
-local repaintAfford: () -> () -- forward: refreshes every affordability readout
-local selectTab: (string, boolean) -> () -- forward
-
-local paintUpgrade: (UpgradeCard) -> ()
-local buyItem: (string) -> ()
-local addSection: ({ any }, { Section }, string, string, Color3, { any }, string) -> ()
-local rebuildUpgrades: () -> ()
-local refreshSummary: () -> ()
-local promoKey: () -> string?
-local refreshPromo: () -> ()
-local buildUpgrades: (Frame) -> UpgradesUi
-local layoutUpgrades: (number, number) -> ()
-do
-	local DONE_H = 126
-	local TAG_W = 100
-
-	local ENTRIES: { [string]: UpgradeEntry } = {}
-	for _, it in Catalog.Items do
-		ENTRIES[it.id] = { it = it, cat = categoryOf(it), effect = effectLine(it), locked = false, nextSeason = false, reason = "" }
-	end
-
-	local bucketOpen: { [string]: { UpgradeEntry } } = {}
-	local bucketLocked: { [string]: { UpgradeEntry } } = {}
-	for _, cat in CAT_ORDER do
-		bucketOpen[cat.key] = {}
-		bucketLocked[cat.key] = {}
-	end
-
-	local function byPrice(a: UpgradeEntry, b: UpgradeEntry): boolean
-		if a.it.price == b.it.price then
-			return a.it.order < b.it.order
-		end
-		return a.it.price < b.it.price
-	end
-
-	function paintUpgrade(c: UpgradeCard)
-		local e = c.entry
-		if not e then
-			return
-		end
-		if e.locked then
-			c.button.Visible = false
-			c.robux.Visible = false
-			c.meter.Visible = false
-			c.well.Visible = true
-			if c.reason.Text ~= e.reason then
-				c.reason.Text = e.reason
-			end
-			c.reason.TextColor3 = if e.nextSeason then C.Gold else C.SubText
-			local priceText = Format.cash(e.it.price)
-			if c.note.Text ~= priceText then
-				c.note.Text = priceText
-			end
-			c.note.TextColor3 = P.DIM
-			return
-		end
-		local price = e.it.price
-		local money = cashNow()
-		local afford = money >= price
-		local busy = buying[e.it.id] == true
-		local short = not afford and not busy
-		c.well.Visible = false
-		c.button.Visible = true
-		if c.robux.Visible ~= short then
-			c.robux.Visible = short
-		end
-		local size = if short then U.BTN_SPLIT else U.BTN_FULL
-		if c.button.Size ~= size then
-			c.button.Size = size
-		end
-		setButton(c.button, afford and not busy, if busy then "..." else Format.cash(price), P.BUY_COLOR)
-		if short then
-			local pack = cashPack(price - money)
-			setRobux(c.robux, if pack then robuxPrice(pack) else "CASH")
-		end
-		local note = if afford then "Ready to buy!" else "Need " .. Format.cash(price - money)
-		if c.note.Text ~= note then
-			c.note.Text = note
-		end
-		c.note.TextColor3 = if afford then C.Cash else C.SubText
-		c.meter.Visible = not afford
-		if not afford then
-			setFill(c.fill, money / price)
-		end
-	end
-
-	local function bindUpgrade(c: UpgradeCard, e: UpgradeEntry)
-		c.entry = e
-		local it = e.it
-		local locked = e.locked
-		local w = c.root.Size.X.Offset
-		c.head.BackgroundColor3 = if e.nextSeason then C.Gold elseif locked then C.Disabled else e.cat.color
-		c.root.BackgroundColor3 = if locked then P.CARD_LOCKED else P.CARD
-		c.cat.Text = e.cat.title
-		fitTitle(c.cat, 20, 15, w - 28 - (if locked then TAG_W + 4 else 0))
-		c.tagBox.Visible = locked
-		c.tag.Text = if e.nextSeason then "SEASON " .. (it.rebirth + 1) else "LOCKED"
-		c.name.Text = it.name
-		fitTitle(c.name, 22, 16, w - 28)
-		c.name.TextColor3 = if locked then C.SubText else C.Text
-		c.effect.Text = e.effect
-		c.effect.TextColor3 = if locked then P.DIM else P.BODY_TEXT
-		paintUpgrade(c)
-	end
-
-	function buyItem(itemId: string)
-		local e = ENTRIES[itemId]
-		if not e or buying[itemId] then
-			return
-		end
-		local ok, why = Progress.available(ownedSet(), rebirthCount(), itemId)
-		if not ok then
-			flash(why or "You can't buy that yet", "Info")
-			return
-		end
-		local money = cashNow()
-		if money < e.it.price then
-			flash(("Need %s more for the %s"):format(Format.cash(e.it.price - money), e.it.name), "Bad")
-			return
-		end
-		buying[itemId] = true
-		repaintAfford()
-		request("Buy", function(bought: boolean, msg: string?)
-			buying[itemId] = nil
-			if bought then
-				flash("Bought: " .. e.it.name, "Good")
-			else
-				flash(msg or "That purchase didn't go through", "Bad")
-			end
-			repaintAfford()
-		end, itemId)
-	end
-
-	local function onUpgradePressed(c: UpgradeCard)
-		local e = c.entry
-		if e and not e.locked then
-			buyItem(e.it.id)
-		end
-	end
-
-	local function onUpgradeRobux(c: UpgradeCard)
-		local e = c.entry
-		if e and not e.locked then
-			robuxForCash(e.it.price)
-		end
-	end
-
-	local function makeUpgradeCard(g: Grid): UpgradeCard
-		local root, head, cat = card(g.scroller, "Upgrade", C.Disabled, "")
-		if not head or not cat then
-			error("upgrade cards have a header strip")
-		end
-		root.Size = UDim2.fromOffset(g.cellW, g.cellH)
-		root.Visible = false
-		local ref: { card: UpgradeCard? } = { card = nil }
-		local buy = button(root, "Buy", "", P.BUY_COLOR, function()
-			local c = ref.card
-			if c then
-				onUpgradePressed(c)
-			end
-		end)
-		buy.Position = U.BTN_LEFT_POS
-		buy.Size = U.BTN_FULL
-		local robux = robuxButton(root, "Robux", function()
-			local c = ref.card
-			if c then
-				onUpgradeRobux(c)
-			end
-		end)
-		robux.AnchorPoint = Vector2.new(1, 1)
-		robux.Position = UDim2.new(1, -12, 1, -12)
-		robux.Visible = false
-		local well = Kit.frame({ Name = "Well", Color = C.Carbon, Radius = 12, Position = U.BTN_LEFT_POS, Size = U.BTN_FULL, Parent = root })
-		Kit.stroke(well, C.Outline, 2, 0)
-		well.Visible = false
-		local reason = txt(well, "Reason", "", Kit.Fonts.Body, 15, C.SubText, UDim2.fromOffset(8, 2), UDim2.new(1, -16, 1, -4), Enum.TextXAlignment.Center)
-		reason.TextWrapped = true
-		local tagBox = Kit.frame({ Name = "Tag", Color = C.Carbon, Radius = 8, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 5), Size = UDim2.fromOffset(TAG_W, 24), ZIndex = 3, Parent = head })
-		Kit.stroke(tagBox, C.Outline, 2, 0)
-		local tag = txt(tagBox, "Text", "LOCKED", Kit.Fonts.Title, 15, C.Text, UDim2.new(), UDim2.fromScale(1, 1), Enum.TextXAlignment.Center)
-		tag.ZIndex = 4
-		tagBox.Visible = false
-		local track, fill = meter(root, "Meter", UDim2.new(0, 14, 1, -(TOUCH + 12 + 14)), UDim2.new(1, -28, 0, 8), C.Cash)
-		local c: UpgradeCard = {
-			root = root,
-			ver = -1,
-			entry = nil,
-			head = head,
-			cat = cat,
-			tagBox = tagBox,
-			tag = tag,
-			name = txt(root, "Name", "", Kit.Fonts.Title, 22, C.Text, UDim2.fromOffset(14, 43), UDim2.new(1, -28, 0, 26)),
-			effect = txt(root, "Effect", "", Kit.Fonts.Body, 16, P.BODY_TEXT, UDim2.fromOffset(14, 69), UDim2.new(1, -28, 0, 20)),
-			note = txt(root, "Note", "", Kit.Fonts.Body, 16, C.SubText, UDim2.fromOffset(14, 89), UDim2.new(1, -28, 0, 20)),
-			meter = track,
-			fill = fill,
-			button = buy,
-			robux = robux,
-			well = well,
-			reason = reason,
-		}
-		ref.card = c
-		return c
-	end
-
-	function addSection(items: { any }, sections: { Section }, key: string, title: string, color: Color3, list: { any }, sub: string)
-		if #list == 0 then
-			return
-		end
-		table.insert(sections, { key = key, title = title, sub = sub, color = color, first = #items + 1, count = #list })
-		for _, e in list do
-			table.insert(items, e)
-		end
-	end
-
-	function rebuildUpgrades()
-		local owned = ownedSet()
-		local rb = rebirthCount()
-		for _, cat in CAT_ORDER do
-			table.clear(bucketOpen[cat.key])
-			table.clear(bucketLocked[cat.key])
-		end
-		table.clear(upAvailable)
-		for _, it in Progress.nextItems(owned, rb) do
-			local e = ENTRIES[it.id]
-			if e then
-				e.locked = false
-				e.nextSeason = false
-				e.reason = ""
-				table.insert(bucketOpen[e.cat.key], e)
-				table.insert(upAvailable, e)
-			end
-		end
-		upComplete = Progress.isComplete(owned, rb)
-		local c = completion
-		c.done, c.total, c.track, c.trackTotal, c.facility, c.facilityTotal, c.team, c.teamTotal = 0, 0, 0, 0, 0, 0, 0, 0
-		for _, it in Catalog.Items do
-			local have = owned[it.id] ~= nil and owned[it.id] ~= false
-			if it.rebirth <= rb then
-				c.total += 1
-				c.done += if have then 1 else 0
-				if it.branch == "Track" then
-					c.trackTotal += 1
-					c.track += if have then 1 else 0
-				elseif it.branch == "Facility" then
-					c.facilityTotal += 1
-					c.facility += if have then 1 else 0
-				else
-					c.teamTotal += 1
-					c.team += if have then 1 else 0
-				end
-			end
-			if not have then
-				local ok, why = Progress.available(owned, rb, it.id)
-				if not ok then
-					local e = ENTRIES[it.id]
-					if it.rebirth > rb then
-						if it.rebirth == rb + 1 then
-							e.locked = true
-							e.nextSeason = true -- a teaser card: shown under NEXT SEASON with the gold tag
-							e.reason = why or ("Unlocks in Season %d"):format(it.rebirth + 1)
-							table.insert(bucketLocked.NextSeason, e)
-						end
-					else
-						-- next tier: every missing requirement can itself be bought right now
-						local near = true
-						for _, req in it.requires do
-							if not owned[req] and not Progress.available(owned, rb, req) then
-								near = false
-								break
-							end
-						end
-						if near then
-							e.locked = true
-							e.nextSeason = false
-							e.reason = why or "Locked"
-							table.insert(bucketLocked[e.cat.key], e)
-						end
-					end
-				end
-			end
-		end
-		table.clear(upItems)
-		table.clear(upSections)
-		for _, cat in CAT_ORDER do
-			local open, locked = bucketOpen[cat.key], bucketLocked[cat.key]
-			table.sort(locked, byPrice)
-			local n = #open + #locked
-			if n > 0 then
-				local sub: string
-				if cat.key == "NextSeason" then
-					sub = ("Season %d"):format(rb + 2)
-				elseif #open > 0 and #locked > 0 then
-					sub = ("%d to buy, %d locked"):format(#open, #locked)
-				elseif #open > 0 then
-					sub = ("%d to buy"):format(#open)
-				else
-					sub = ("%d locked"):format(#locked)
-				end
-				table.insert(upSections, { key = cat.key, title = cat.title, sub = sub, color = cat.color, first = #upItems + 1, count = n })
-				for _, e in open do
-					table.insert(upItems, e)
-				end
-				for _, e in locked do
-					table.insert(upItems, e)
-				end
-			end
-		end
-	end
-
-	function refreshSummary()
-		local s = up.summary
-		local c = completion
-		local frac = if c.total > 0 then c.done / c.total else 0
-		s.pct.Text = Format.percent(frac)
-		s.count.Text = ("%d / %d upgrades"):format(c.done, c.total)
-		setFill(s.fill, frac)
-		s.bonus.Text = "+" .. Format.short(num(derivedNow().bonusPct)) .. "%"
-		s.income.Text = Format.cash(num(State.data.incomeRate)) .. "/s"
-		local rb = rebirthCount()
-		s.season.Text = Format.multiplier(Economy.rebirthMult(rb, Catalog.REBIRTH_MULT_STEP))
-		for key, chip in s.chipButtons do
-			chip.Visible = #bucketOpen[key] + #bucketLocked[key] > 0
-		end
-		local final = rb >= L.FINAL_REBIRTH
-		if upComplete then
-			up.emptyText.Text = if final
-				then "Plot complete! Every upgrade is yours, and this is the final season."
-				else ("Plot complete! Start Season %d for %s lap cash."):format(rb + 2, Format.multiplier(Economy.rebirthMult(rb + 1, Catalog.REBIRTH_MULT_STEP)))
-		else
-			up.emptyText.Text = "Nothing to buy right now. Keep lapping to unlock more."
-		end
-		up.goSeason.Visible = upComplete and not final
-	end
-
-	-- 2x Cash until it is owned, then VIP, then nothing.
-	function promoKey(): string?
-		if ShopConfig.PassByKey.CashX2 and not ownsPass("CashX2") then
-			return "CashX2"
-		elseif ShopConfig.PassByKey.VIP and not ownsPass("VIP") then
-			return "VIP"
-		end
-		return nil
-	end
-
-	function refreshPromo()
-		local p = up.promo
-		local key = promoKey()
-		p.key = key
-		if not key then
-			return
-		end
-		local vip = key == "VIP"
-		local title = if vip then "VIP PASS" else "2x CASH"
-		if p.title.Text ~= title then
-			p.title.Text = title
-			p.sub.Text = if vip then "+20% cash, forever" else "Double cash, forever"
-			p.icon.Text = if vip then "VIP" else "2x"
-			p.icon.TextSize = if vip then 20 else 26
-		end
-		p.ribbon.Visible = not vip
-		p.pill.setPrice(robuxPrice(key))
-	end
-
-	local function buildSummary(top: Frame): SummaryUi
-		local root = card(top, "Summary")
-		root.Size = UDim2.new(1, 0, 0, 108)
-		local pct = txt(root, "Percent", "0%", Kit.Fonts.Number, 40, C.Text, UDim2.fromOffset(18, 10), UDim2.fromOffset(120, 48))
-		local count = caption(root, "Count", "", UDim2.fromOffset(140, 24), UDim2.new(1, -160, 0, 22))
-		count.TextSize = 16
-		local bar, fill = meter(root, "Bar", UDim2.fromOffset(18, 64), UDim2.new(1, -36, 0, 14), teamColor())
-		local stats = Instance.new("Frame")
-		stats.Name = "Stats"
-		stats.BackgroundTransparency = 1
-		stats.AnchorPoint = Vector2.new(1, 0)
-		stats.Position = UDim2.new(1, -18, 0, 12)
-		stats.Size = UDim2.fromOffset(390, 72)
-		stats.Parent = root
-		-- three equal columns of the stats strip (390 wide on big panels, narrower on phones)
-		local function stat(i: number, name: string, text: string, color: Color3): TextLabel
-			local x = UDim.new((i - 1) / 3, 0)
-			caption(stats, name, text, UDim2.new(x, UDim.new(0, 0)), UDim2.new(1 / 3, -8, 0, 20), nil, Enum.TextXAlignment.Right)
-			return txt(stats, name .. "Value", "", Kit.Fonts.Number, 28, color, UDim2.new(x, UDim.new(0, 22)), UDim2.new(1 / 3, -8, 0, 36), Enum.TextXAlignment.Right)
-		end
-		local bonus = stat(1, "Bonus", "Lap bonus", C.Text)
-		local income = stat(2, "Income", "Income", C.Cash)
-		local season = stat(3, "Season", "Season", C.Gold)
-
-		local chips = Instance.new("ScrollingFrame")
-		chips.Name = "Chips"
-		chips.BackgroundTransparency = 1
-		chips.BorderSizePixel = 0
-		chips.Position = UDim2.fromOffset(0, 124)
-		chips.Size = UDim2.new(1, 0, 0, L.CHIP_H + 8)
-		chips.ScrollingDirection = Enum.ScrollingDirection.X
-		chips.AutomaticCanvasSize = Enum.AutomaticSize.X
-		chips.CanvasSize = UDim2.new()
-		chips.ScrollBarThickness = 0
-		chips.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
-		chips.Selectable = false
-		chips.Parent = top
-		local chipPad = Instance.new("UIPadding")
-		chipPad.PaddingLeft = UDim.new(0, 4) -- the outlines draw outside each chip: keep them unclipped
-		chipPad.PaddingRight = UDim.new(0, 4)
-		chipPad.Parent = chips
-		Kit.list(chips, 8, true).VerticalAlignment = Enum.VerticalAlignment.Center
-		local chipButtons: { [string]: TextButton } = {}
-		for i, cat in CAT_ORDER do
-			local chip = Kit.button({
-				Name = cat.key,
-				Text = cat.title,
-				Color = cat.color,
-				TextSize = 18,
-				Size = UDim2.fromOffset(0, L.CHIP_H),
-				AutoX = true,
-				Radius = 12,
-				LayoutOrder = i,
-				OnClick = function()
-					gridScrollToSection(up.grid, cat.key)
-				end,
-				Parent = chips,
-			})
-			padX(chip, 16)
-			chipButtons[cat.key] = chip
-		end
-		return {
-			root = root,
-			pct = pct,
-			count = count,
-			bar = bar,
-			fill = fill,
-			stats = stats,
-			bonus = bonus,
-			income = income,
-			season = season,
-			chips = chips,
-			chipButtons = chipButtons,
-		}
-	end
-
-	-- A big green Robux strip: icon tile, pass name, one line, a white price pill and a ribbon.
-	local function buildPromo(top: Frame): PromoUi
-		local root = Kit.button({
-			Name = "Promo",
-			Text = "",
-			Color = C.Robux,
-			Size = UDim2.new(1, 0, 0, L.PROMO_H),
-			Radius = 14,
-			OnClick = function()
-				local key = up.promo.key -- the pass the strip shows now
-				if key then
-					promptRobux(key)
-				end
-			end,
-			Parent = top,
-		})
-		-- children sit on the face above the 6 px lip: 62 px tall
-		local iconBox = Kit.frame({ Name = "Icon", Color = C.Yellow, Radius = 12, Position = UDim2.fromOffset(12, 7), Size = UDim2.fromOffset(48, 48), ZIndex = 3, Parent = root })
-		Kit.stroke(iconBox, C.Outline, 2, 0)
-		Kit.bevel(iconBox, 4)
-		local icon = txt(iconBox, "Text", "2x", Kit.Fonts.Title, 26, C.Text, UDim2.new(), UDim2.new(1, 0, 1, -4), Enum.TextXAlignment.Center)
-		icon.ZIndex = 4
-		local title = txt(root, "Title", "2x CASH", Kit.Fonts.Title, 26, C.Text, UDim2.fromOffset(72, 4), UDim2.new(1, -(72 + 150), 0, 32))
-		title.ZIndex = 3
-		local sub = txt(root, "Sub", "Double cash, forever", Kit.Fonts.Body, 17, C.Text, UDim2.fromOffset(72, 36), UDim2.new(1, -(72 + 150), 0, 20))
-		sub.ZIndex = 3
-		local pill = Kit.robuxPill(root, "...", {
-			Name = "Price",
-			Height = 44,
-			TextSize = 24,
-			MinWidth = 112,
-			Color = C.White,
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -14, 0, 9),
-			ZIndex = 3,
-			Attention = "pulse",
-		})
-		local ribbon = Kit.ribbon(root, "BEST VALUE", C.Red, { Corner = "TopRight", TextSize = 16 })
-		Kit.attention(root, "shine", { Delay = 0.8 })
-		return { root = root, icon = icon, title = title, sub = sub, pill = pill, ribbon = ribbon, key = nil }
-	end
-
-	function buildUpgrades(content: Frame): UpgradesUi
-		local page = Instance.new("Frame")
-		page.Name = "Upgrades"
-		page.BackgroundTransparency = 1
-		page.Size = UDim2.fromScale(1, 1)
-		page.Parent = content
-		local grid = newGrid(page, L.UP_CARD_W, L.UP_CARD_H, makeUpgradeCard, bindUpgrade :: any)
-		local summary = buildSummary(grid.top)
-		local promo = buildPromo(grid.top)
-		local empty = card(grid.top, "AllDone")
-		empty.Size = UDim2.new(1, 0, 0, DONE_H)
-		local emptyText = txt(empty, "Text", "", Kit.Fonts.Body, 17, C.Text, UDim2.fromOffset(18, 10), UDim2.new(1, -36, 0, 44))
-		emptyText.TextWrapped = true -- two lines on phones
-		local go = button(empty, "GoSeason", "GO TO SEASON", C.Gold, function()
-			selectTab("Season", true)
-		end)
-		go.Position = UDim2.fromOffset(18, 58)
-		go.Size = UDim2.fromOffset(220, TOUCH)
-		empty.Visible = false
-		return {
-			page = page,
-			grid = grid,
-			summary = summary,
-			promo = promo,
-			promoShown = true,
-			empty = empty,
-			emptyText = emptyText,
-			goSeason = go,
-			doneShown = false,
-		}
-	end
-
-	function layoutUpgrades(w: number, h: number)
-		upW, upH = w, h
-		local s = up.summary
-		local short = h < L.SHORT_H
-		local showChips = h >= L.CHIPS_MIN_HEIGHT
-		local wideStats = w >= 760 and not short
-		-- short screens keep only the completion bar: the cash and income are in the header
-		local summaryH = if short then 86 elseif wideStats then 108 else 176
-		s.root.Size = UDim2.new(1, 0, 0, summaryH)
-		s.stats.Visible = not short
-		s.stats.AnchorPoint = if wideStats then Vector2.new(1, 0) else Vector2.new(0, 0)
-		s.stats.Position = if wideStats then UDim2.new(1, -18, 0, 12) else UDim2.fromOffset(18, 94)
-		s.stats.Size = UDim2.fromOffset(if wideStats then 390 else math.min(390, w - 36), 72)
-		s.count.Size = if wideStats then UDim2.new(1, -(140 + 430), 0, 22) else UDim2.new(1, -160, 0, 22)
-		s.bar.Position = UDim2.fromOffset(18, if short then 60 else 64)
-		s.bar.Size = UDim2.new(1, if wideStats then -448 else -36, 0, 14)
-		local topH = summaryH
-		up.promo.root.Visible = up.promoShown
-		if up.promoShown then
-			up.promo.root.Position = UDim2.fromOffset(0, topH + GAP + 6) -- room for the ribbon above it
-			topH += GAP + 6 + L.PROMO_H
-		end
-		s.chips.Visible = showChips
-		if showChips then
-			s.chips.Position = UDim2.fromOffset(0, topH + GAP - 4)
-			topH += GAP + L.CHIP_H + 4
-		end
-		up.empty.Visible = up.doneShown
-		if up.doneShown then
-			up.empty.Position = UDim2.fromOffset(0, topH + GAP)
-			topH += GAP + DONE_H
-		end
-		up.grid.minTotal = topH + GAP + 140
-		gridResize(up.grid, w, h, topH)
 	end
 end
 
@@ -1795,12 +1058,13 @@ type GarageEntry = {
 	v: Vehicles.Vehicle,
 	owned: boolean,
 	trackOk: boolean,
-	buyable: boolean,
+	findable: boolean, -- the locked next car's pad is up in the paddock now
 	itemId: string?,
-	price: number,
-	reason: string,
+	hint: string, -- what tapping a locked card says
 	status: string,
 	statusColor: Color3,
+	tag: string, -- "DRIVING" / "LAST DRIVEN" chip in the header strip, "" for none
+	isNew: boolean, -- bought this session and not driven yet
 	lap: string,
 }
 
@@ -1808,9 +1072,12 @@ type GarageCard = {
 	root: Frame,
 	ver: number,
 	entry: GarageEntry?,
+	edge: UIStroke,
 	head: Frame,
 	class: TextLabel,
 	order: TextLabel,
+	tagBox: Frame,
+	tag: TextLabel,
 	name: TextLabel,
 	blurb: TextLabel,
 	speed: TextLabel,
@@ -1819,8 +1086,8 @@ type GarageCard = {
 	speedFill: Frame,
 	status: TextLabel,
 	primary: TextButton,
-	robux: TextButton,
-	ribbon: Frame,
+	ribbon: Frame, -- EXCLUSIVE, on a Robux car not owned yet
+	newRibbon: Frame, -- NEW, on a car bought this session and not driven yet
 	shining: boolean, -- the primary button is a Robux buy button (idle shine on)
 }
 
@@ -1840,6 +1107,11 @@ local garItems: { GarageEntry } = {}
 local garSections: { Section } = {}
 local assistsPending = false
 local gearboxDirty = false
+-- Cars that were not in the first Sync (bought or unlocked this session) and are not driven
+-- yet: NEW on their card. The unseen ones (since the garage last opened) badge the HQ button.
+local newVehicles: { [string]: boolean } = {}
+local unseenVehicles: { [string]: boolean } = {}
+local lastDriven: string? = nil -- the car the player last sat in this session
 
 local paintGarage: (GarageCard) -> ()
 local rebuildGarage: () -> ()
@@ -1848,6 +1120,7 @@ local saveGearbox: (number) -> ()
 local buildGarage: (Frame) -> GarageUi
 local layoutGarage: (number, number) -> ()
 do
+	local TAG_W = 124
 	local MAX_VMAX = 1
 	for _, v in Vehicles.List do
 		MAX_VMAX = math.max(MAX_VMAX, v.vmax)
@@ -1864,12 +1137,13 @@ do
 				v = v,
 				owned = false,
 				trackOk = false,
-				buyable = false,
+				findable = false,
 				itemId = if v.pass then nil else Catalog.vehicleItemId(v.id),
-				price = 0,
-				reason = "",
+				hint = "",
 				status = "",
 				statusColor = C.SubText,
+				tag = "",
+				isNew = false,
 				lap = Format.multiplier(v.lapMult),
 			})
 		end
@@ -1879,38 +1153,25 @@ do
 	local assistsShown = "Standard"
 	local gearboxShown = "Auto"
 
+	-- Owned cars drive, Robux cars buy with Robux, and a cash car you don't own only says where
+	-- its pad is: the garage never sells an upgrade. The car you sit in (the garage opens in a
+	-- stopped car) reads KEEP DRIVING and just closes the tablet.
 	function paintGarage(c: GarageCard)
 		local e = c.entry
 		if not e then
 			return
 		end
 		local p = c.primary
-		local split = false
 		local robuxFace = false
-		if e.owned then
+		if e.owned and e.tag == "DRIVING" then
+			setButton(p, busyVehicle == nil, "KEEP DRIVING", P.DRIVE_COLOR)
+		elseif e.owned then
 			setButton(p, e.trackOk and busyVehicle == nil, if busyVehicle == e.v.id then "..." else "DRIVE", P.DRIVE_COLOR)
-		elseif e.buyable and e.itemId then
-			local busy = buying[e.itemId] == true
-			local money = cashNow()
-			local afford = money >= e.price
-			split = not afford and not busy
-			setButton(p, afford and not busy, if busy then "..." else Format.cash(e.price), P.BUY_COLOR)
-			if split then
-				local pack = cashPack(e.price - money)
-				setRobux(c.robux, if pack then robuxPrice(pack) else "CASH")
-			end
 		elseif e.v.pass then
 			robuxFace = true
 			setRobux(p, robuxPrice(e.v.pass), "BUY")
 		else
-			setButton(p, false, "LOCKED", P.GHOST)
-		end
-		if c.robux.Visible ~= split then
-			c.robux.Visible = split
-		end
-		local size = if split then U.BTN_SPLIT else U.BTN_FULL
-		if p.Size ~= size then
-			p.Size = size
+			setButton(p, false, if e.findable then "FIND ITS PAD" else "LOCKED", P.GHOST)
 		end
 		if robuxFace ~= c.shining then
 			c.shining = robuxFace
@@ -1927,12 +1188,17 @@ do
 		local v = e.v
 		local color = CLASS_COLOR[v.class] or C.SubText
 		-- Robux cars are never dimmed: they can always be bought
-		local dim = not e.owned and not e.buyable and v.pass == nil
+		local dim = not e.owned and v.pass == nil
 		local w = c.root.Size.X.Offset
 		local headColor = if dim then C.Disabled else color
+		local tagged = e.tag ~= ""
 		c.head.BackgroundColor3 = headColor
 		c.root.BackgroundColor3 = if dim then P.CARD_LOCKED else P.CARD
+		c.edge.Color = if tagged then C.Yellow else C.Outline
 		c.class.Text = string.upper(v.class)
+		c.tagBox.Visible = tagged
+		c.tag.Text = e.tag
+		c.order.Visible = not tagged and not e.isNew -- the NEW ribbon sits over that corner
 		c.order.Text = if v.pass then "" else string.format("%02d", v.order)
 		c.order.TextColor3 = Kit.inkOn(headColor, 20)
 		c.name.Text = v.name
@@ -1947,6 +1213,7 @@ do
 		c.status.Text = e.status
 		c.status.TextColor3 = e.statusColor
 		c.ribbon.Visible = v.pass ~= nil and not e.owned
+		c.newRibbon.Visible = e.isNew
 		paintGarage(c)
 	end
 
@@ -1976,24 +1243,17 @@ do
 			return
 		end
 		if e.owned then
-			if not e.trackOk then
+			if player:GetAttribute("Vehicle") == e.v.id then
+				closeTablet() -- already in it: a SpawnVehicle would only put it back on the grid
+			elseif not e.trackOk then
 				flash(("The %s needs the %s on your plot"):format(e.v.name, trackName(e.v.minTrackTier)), "Info")
 			elseif busyVehicle == nil then
 				driveVehicle(e)
 			end
-		elseif e.buyable and e.itemId then
-			buyItem(e.itemId)
 		elseif e.v.pass then
 			promptRobux(e.v.pass)
 		else
-			flash(e.reason, "Info")
-		end
-	end
-
-	local function onGarageRobux(c: GarageCard)
-		local e = c.entry
-		if e and not e.owned and e.buyable then
-			robuxForCash(e.price)
+			flash(e.hint, "Info")
 		end
 	end
 
@@ -2001,6 +1261,10 @@ do
 		local root, head, class = card(g.scroller, "Vehicle", C.Disabled, "")
 		if not head or not class then
 			error("garage cards have a header strip")
+		end
+		local edge = root:FindFirstChild("Edge")
+		if not edge or not edge:IsA("UIStroke") then
+			error("garage cards have an outline")
 		end
 		root.Size = UDim2.fromOffset(g.cellW, g.cellH)
 		root.Visible = false
@@ -2014,18 +1278,15 @@ do
 		primary.RichText = true -- Robux cars show the glyph price
 		primary.Position = U.BTN_LEFT_POS
 		primary.Size = U.BTN_FULL
-		local robux = robuxButton(root, "Robux", function()
-			local c = ref.card
-			if c then
-				onGarageRobux(c)
-			end
-		end)
-		robux.AnchorPoint = Vector2.new(1, 1)
-		robux.Position = UDim2.new(1, -12, 1, -12)
-		robux.Visible = false
 		local order = txt(head, "Order", "", Kit.Fonts.Number, 20, C.Text, UDim2.new(1, -14, 0, 0), UDim2.fromOffset(60, L.HEAD_H), Enum.TextXAlignment.Right)
 		order.AnchorPoint = Vector2.new(1, 0)
 		order.ZIndex = 3
+		-- "DRIVING" / "LAST DRIVEN" chip where the ladder number sits
+		local tagBox = Kit.frame({ Name = "Tag", Color = C.Carbon, Radius = 8, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 5), Size = UDim2.fromOffset(TAG_W, 24), ZIndex = 3, Parent = head })
+		Kit.stroke(tagBox, C.Outline, 2, 0)
+		local tag = txt(tagBox, "Text", "", Kit.Fonts.Title, 15, C.Yellow, UDim2.new(), UDim2.fromScale(1, 1), Enum.TextXAlignment.Center)
+		tag.ZIndex = 4
+		tagBox.Visible = false
 		local blurb = para(root, "Blurb", 15, C.SubText, UDim2.fromOffset(14, 74), UDim2.new(1, -28, 0, 38))
 		local stats = Instance.new("Frame")
 		stats.Name = "Stats"
@@ -2045,13 +1306,19 @@ do
 		local ribbon = Kit.ribbon(root, "EXCLUSIVE", C.Purple, { Corner = "TopRight", TextSize = 16 })
 		ribbon.Position = UDim2.new(1, 8, 0, -10) -- stays inside the 12 px gap above the card
 		ribbon.Visible = false
+		local newRibbon = Kit.ribbon(root, "NEW", C.Red, { Name = "NewRibbon", Corner = "TopRight", TextSize = 16 })
+		newRibbon.Position = UDim2.new(1, 8, 0, -10)
+		newRibbon.Visible = false
 		local c: GarageCard = {
 			root = root,
 			ver = -1,
 			entry = nil,
+			edge = edge,
 			head = head,
 			class = class,
 			order = order,
+			tagBox = tagBox,
+			tag = tag,
 			name = txt(root, "Name", "", Kit.Fonts.Title, 26, C.Text, UDim2.fromOffset(14, 42), UDim2.new(1, -28, 0, 30)),
 			blurb = blurb,
 			speed = speed,
@@ -2060,14 +1327,16 @@ do
 			speedFill = speedFill,
 			status = caption(root, "Status", "", UDim2.fromOffset(14, 176), UDim2.new(1, -28, 0, 20)),
 			primary = primary,
-			robux = robux,
 			ribbon = ribbon,
+			newRibbon = newRibbon,
 			shining = false,
 		}
 		ref.card = c
 		return c
 	end
 
+	-- YOUR GARAGE: the cars you own in ladder order, then the next cash car up the ladder as a
+	-- locked card (its pad sells it). ROBUX CARS: the pass cars, owned or not.
 	function rebuildGarage()
 		local owned = ownedSet()
 		local passes = tbl(State.data.passes)
@@ -2075,6 +1344,7 @@ do
 		local d = derivedNow()
 		local tier = trackTier()
 		local best = str(d.bestVehicle)
+		local driving = str(player:GetAttribute("Vehicle"))
 		-- the fastest owned ground vehicle: the race car picker suggests it
 		local raceCar: string? = nil
 		local raceVmax = -1
@@ -2088,21 +1358,27 @@ do
 		local earnedCount, earnedOwned, passCount, passOwned = 0, 0, 0, 0
 		table.clear(garItems)
 		table.clear(garSections)
-		local earned: { GarageEntry } = {}
+		local mine: { GarageEntry } = {}
 		local exclusive: { GarageEntry } = {}
+		local nextCar: GarageEntry? = nil
 		for _, e in GARAGE do
 			local v = e.v
 			e.trackOk = v.minTrackTier <= tier or v.flying == true
-			e.buyable = false
-			e.reason = ""
-			local item = if e.itemId then Catalog.ById[e.itemId] else nil
-			e.price = if item then item.price else 0
+			e.findable = false
+			e.hint = ""
+			e.tag = ""
+			e.isNew = e.owned and newVehicles[v.id] == true
 			if v.lapMult == 0 then
 				-- Robux cars earn like the owner's best earned car (the section header says so)
 				e.lap = Format.multiplier(Progress.lapMult(v.id, d :: any))
 			end
 			if e.owned then
-				local tags = "Owned"
+				if v.id == driving then
+					e.tag = "DRIVING"
+				elseif v.id == lastDriven then
+					e.tag = "LAST DRIVEN"
+				end
+				local tags = if e.isNew then "New" else "Owned"
 				if v.id == raceCar then
 					tags ..= " · Fastest"
 				end
@@ -2115,9 +1391,12 @@ do
 				e.status, e.statusColor = tags, C.Cash
 			elseif v.pass then
 				e.status, e.statusColor = "Robux exclusive", C.White
-			elseif e.itemId then
+			elseif nextCar == nil and e.itemId then
+				nextCar = e
+				local item = Catalog.ById[e.itemId]
 				local ok, why = Progress.available(owned, rb, e.itemId)
-				if not ok and item and item.rebirth <= rb then
+				local gated = item ~= nil and item.rebirth > rb
+				if not ok and item and not gated then
 					-- name a missing car the way its garage card does ("Carbon Sprint", not the shop item)
 					for _, req in item.requires do
 						local reqItem = Catalog.ById[req]
@@ -2130,12 +1409,16 @@ do
 						end
 					end
 				end
-				e.buyable = ok
-				e.reason = why or "Locked"
+				e.findable = ok
 				if ok then
-					e.status, e.statusColor = "For sale", C.Cash
+					e.status, e.statusColor = "Find its pad in your paddock", C.Yellow
+					e.hint = if item
+						then ("The %s is %s on its pad in your paddock. Walk round and find it."):format(v.name, Format.cash(item.price))
+						else ("The %s is sold on its pad in your paddock."):format(v.name)
 				else
-					e.status, e.statusColor = e.reason, C.SubText
+					e.status = why or "Locked"
+					e.statusColor = if gated then C.Gold else C.SubText
+					e.hint = e.status
 				end
 			end
 			if v.pass then
@@ -2144,11 +1427,17 @@ do
 				table.insert(exclusive, e)
 			else
 				earnedCount += 1
-				earnedOwned += if e.owned then 1 else 0
-				table.insert(earned, e)
+				if e.owned then
+					earnedOwned += 1
+					table.insert(mine, e)
+				end
 			end
 		end
-		addSection(garItems, garSections, "Ladder", "THE LADDER", teamColor(), earned, ("%d of %d owned"):format(earnedOwned, earnedCount))
+		if nextCar then
+			table.insert(mine, nextCar)
+		end
+		local mineSub = if earnedOwned > 0 then ("%d of %d owned"):format(earnedOwned, earnedCount) else "Nothing yet, you're on foot"
+		addSection(garItems, garSections, "Garage", "YOUR GARAGE", teamColor(), mine, mineSub)
 		addSection(garItems, garSections, "Exclusives", "ROBUX CARS", P.EXCLUSIVE, exclusive, ("%d of %d owned, earn like your best car"):format(passOwned, passCount))
 	end
 
@@ -2282,22 +1571,33 @@ end
 type AiRow = { root: Frame, label: TextLabel, car: TextLabel, time: TextLabel }
 type RecordRow = { root: Frame, pos: TextLabel, car: TextLabel, time: TextLabel, gap: TextLabel }
 
+-- The Robux pass strip at the top of TEAM: 2x Cash, then VIP once 2x Cash is owned.
+type PromoUi = {
+	root: TextButton,
+	icon: TextLabel,
+	title: TextLabel,
+	sub: TextLabel,
+	pill: Kit.RobuxPill,
+	ribbon: Frame,
+	key: string?,
+}
+
 type TeamUi = {
 	page: Frame,
 	scroller: ScrollingFrame,
+	promo: PromoUi,
+	promoShown: boolean, -- the strip sits above the cards (layout depends on it)
 	door: Frame,
 	doorSeg: Segmented,
 	doorDesc: TextLabel,
 	vault: Frame,
 	vaultAmount: TextLabel,
 	vaultHint: TextLabel,
-	vaultButton: TextButton,
 	vaultRobux: TextButton, -- Auto-Collect pass, hidden once owned
 	ai: Frame,
 	aiCount: TextLabel,
 	aiRows: { AiRow },
 	aiHint: TextLabel,
-	aiButton: TextButton,
 	race: Frame,
 	raceTiles: { TextLabel },
 	raceTileFrames: { Frame },
@@ -2313,11 +1613,9 @@ type TeamUi = {
 local team: TeamUi = nil :: any
 local plotModel: Model? = nil
 local plotConn: RBXScriptConnection? = nil
-local vaultPad: BasePart? = nil
-local scrollToDrivers: () -> () -- forward
+local teamW = 0 -- last layout width, for a relayout when the pass strip comes or goes
 
 local findPlot: () -> Model?
-local onVaultChanged: () -> ()
 local buildTeam: (Frame) -> TeamUi
 local layoutTeam: (number, number) -> ()
 local refreshTeam: () -> ()
@@ -2326,7 +1624,7 @@ do
 	local MAX_RECORDS = 8
 	local ROW_H = 36
 	local ROW_STEP = 42
-	local SIDE_W = 150 -- the buttons on the right of the vault, drivers and Grand Prix cards
+	local SIDE_W = 150 -- the Robux buttons on the right of the vault and Grand Prix cards
 	local recordsNarrow = false -- a narrow records card drops " · YOUR PLOT" so the track clears the title
 	local recordsTrackName = ""
 
@@ -2366,31 +1664,79 @@ do
 		return if m and m:IsA("Model") then m :: Model else nil
 	end
 
-	-- true / false = in reach of the vault pad or not; nil = the pad isn't known on this client
-	-- (not built or not streamed in yet), so the server has to decide.
-	local function nearVault(): boolean?
-		local m = plotModel
-		if not m then
-			return nil
+	-- 2x Cash until it is owned, then VIP, then nothing.
+	local function promoKey(): string?
+		if ShopConfig.PassByKey.CashX2 and not ownsPass("CashX2") then
+			return "CashX2"
+		elseif ShopConfig.PassByKey.VIP and not ownsPass("VIP") then
+			return "VIP"
 		end
-		local pad = vaultPad
-		if not pad or not pad:IsDescendantOf(m) then
-			local layers = m:FindFirstChild("Layers")
-			local vault = layers and layers:FindFirstChild("Vault")
-			local found = vault and vault:FindFirstChild("VaultPad", true)
-			pad = if found and found:IsA("BasePart") then found :: BasePart else nil
-			vaultPad = pad
+		return nil
+	end
+
+	local function refreshPromo()
+		local p = team.promo
+		local key = promoKey()
+		p.key = key
+		if not key then
+			return
 		end
-		if not pad then
-			return nil
+		local vip = key == "VIP"
+		local title = if vip then "VIP PASS" else "2x CASH"
+		if p.title.Text ~= title then
+			p.title.Text = title
+			p.sub.Text = if vip then "+20% cash, forever" else "Double cash, forever"
+			p.icon.Text = if vip then "VIP" else "2x"
+			p.icon.TextSize = if vip then 20 else 26
 		end
-		local char = player.Character
-		local root = (char and char:FindFirstChild("HumanoidRootPart")) :: BasePart?
-		if not root then
-			return false
-		end
-		local d = root.Position - pad.Position
-		return Vector2.new(d.X, d.Z).Magnitude <= L.VAULT_REACH
+		p.ribbon.Visible = not vip
+		p.pill.setPrice(robuxPrice(key))
+	end
+
+	-- A big green Robux strip: icon tile, pass name, one line, a white price pill and a ribbon.
+	local function buildPromo(parent: Instance): PromoUi
+		local ref: { promo: PromoUi? } = { promo = nil }
+		local root = Kit.button({
+			Name = "Promo",
+			Text = "",
+			Color = C.Robux,
+			Size = UDim2.new(1, 0, 0, L.PROMO_H),
+			Radius = 14,
+			OnClick = function()
+				local p = ref.promo
+				local key = p and p.key -- the pass the strip shows now
+				if key then
+					promptRobux(key)
+				end
+			end,
+			Parent = parent,
+		})
+		-- children sit on the face above the 6 px lip: 62 px tall
+		local iconBox = Kit.frame({ Name = "Icon", Color = C.Yellow, Radius = 12, Position = UDim2.fromOffset(12, 7), Size = UDim2.fromOffset(48, 48), ZIndex = 3, Parent = root })
+		Kit.stroke(iconBox, C.Outline, 2, 0)
+		Kit.bevel(iconBox, 4)
+		local icon = txt(iconBox, "Text", "2x", Kit.Fonts.Title, 26, C.Text, UDim2.new(), UDim2.new(1, 0, 1, -4), Enum.TextXAlignment.Center)
+		icon.ZIndex = 4
+		local title = txt(root, "Title", "2x CASH", Kit.Fonts.Title, 26, C.Text, UDim2.fromOffset(72, 4), UDim2.new(1, -(72 + 150), 0, 32))
+		title.ZIndex = 3
+		local sub = txt(root, "Sub", "Double cash, forever", Kit.Fonts.Body, 17, C.Text, UDim2.fromOffset(72, 36), UDim2.new(1, -(72 + 150), 0, 20))
+		sub.ZIndex = 3
+		local pill = Kit.robuxPill(root, "...", {
+			Name = "Price",
+			Height = 44,
+			TextSize = 24,
+			MinWidth = 112,
+			Color = C.White,
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -14, 0, 9),
+			ZIndex = 3,
+			Attention = "pulse",
+		})
+		local ribbon = Kit.ribbon(root, "BEST VALUE", C.Red, { Corner = "TopRight", TextSize = 16 })
+		Kit.attention(root, "shine", { Delay = 0.8 })
+		local p: PromoUi = { root = root, icon = icon, title = title, sub = sub, pill = pill, ribbon = ribbon, key = nil }
+		ref.promo = p
+		return p
 	end
 
 	local function pickDoor(mode: string)
@@ -2415,46 +1761,6 @@ do
 		end, mode)
 	end
 
-	-- CollectVault has no reply: success shows up as the vault patching to 0 (see onStateKey).
-	local collectToken = 0
-	local collectPending = false
-	local collectAmount = 0
-	local COLLECT_WAIT = 1.5
-	local PAD_HINT = "Stand on the vault pad by your HQ to collect"
-
-	local function collectVault()
-		local amount = num(State.data.vault)
-		if ownsPass("AutoCollect") then
-			flash("Auto-Collect is on: winnings already go to your wallet", "Info")
-			return
-		elseif amount <= 0 then
-			flash("The vault is empty. Your AI drivers fill it as they lap.", "Info")
-			return
-		elseif nearVault() == false then
-			flash(PAD_HINT, "Info")
-			return
-		end
-		collectToken += 1
-		local token = collectToken
-		collectPending, collectAmount = true, amount
-		Net.event("CollectVault"):FireServer()
-		flash("Collecting " .. Format.cash(amount), "Info")
-		task.delay(COLLECT_WAIT, function()
-			if collectToken == token and collectPending then
-				collectPending = false
-				flash(PAD_HINT, "Info") -- the server only pays out near the vault
-			end
-		end)
-	end
-
-	function onVaultChanged()
-		if collectPending and num(State.data.vault) <= 0 then
-			collectPending = false
-			collectToken += 1
-			flash("Collected " .. Format.cash(collectAmount), "Good")
-		end
-	end
-
 	-- A Robux shortcut on the right of a card: SIDE_W wide, "<prefix> <glyph> 199".
 	local function sideRobux(parent: Frame, name: string, key: string): TextButton
 		local b = robuxButton(parent, name, function()
@@ -2475,22 +1781,21 @@ do
 		page.Parent = content
 		local sc = newScroller(page, "Scroll")
 
+		-- 2x Cash / VIP
+		local promo = buildPromo(sc)
+
 		-- Door
 		local door = card(sc, "Door", nil, "DOOR")
 		local doorSeg = segmented(door, "Mode", { "Locked", "Friends", "Open" }, { "LOCKED", "FRIENDS", "OPEN" }, pickDoor)
 		doorSeg.root.Position = UDim2.fromOffset(18, 50)
 		local doorDesc = para(door, "Desc", 16, C.SubText, UDim2.fromOffset(18, 118), UDim2.new(1, -36, 0, 44))
 
-		-- Vault
+		-- Vault: it banks on its pad by the HQ, so this card only shows the amount
 		local vault = card(sc, "Vault", C.Green, "VAULT")
-		local vaultAmount = txt(vault, "Amount", "$0", Kit.Fonts.Number, 40, C.Cash, UDim2.fromOffset(18, 46), UDim2.new(1, -(36 + SIDE_W + 12), 0, 50))
-		local vaultButton = button(vault, "Collect", "COLLECT", P.BUY_COLOR, collectVault)
-		vaultButton.AnchorPoint = Vector2.new(1, 0)
-		vaultButton.Position = UDim2.new(1, -18, 0, 46)
-		vaultButton.Size = UDim2.fromOffset(SIDE_W, TOUCH)
+		local vaultAmount = txt(vault, "Amount", "$0", Kit.Fonts.Number, 40, C.Cash, UDim2.fromOffset(18, 46), U.AMOUNT_NARROW)
 		local vaultRobux = sideRobux(vault, "AutoCollect", "AutoCollect")
-		vaultRobux.Position = UDim2.new(1, -18, 0, 112)
-		local vaultHint = para(vault, "Hint", 16, C.SubText, UDim2.fromOffset(18, 112), U.HINT_NARROW)
+		vaultRobux.Position = UDim2.new(1, -18, 0, 46)
+		local vaultHint = para(vault, "Hint", 16, C.SubText, UDim2.fromOffset(18, 112), UDim2.new(1, -36, 0, 48))
 
 		-- AI drivers
 		local ai, aiHead = card(sc, "Drivers", C.Purple, "AI DRIVERS")
@@ -2509,13 +1814,7 @@ do
 			}
 			aiRows[i].time.AnchorPoint = Vector2.new(1, 0)
 		end
-		local aiHint = para(ai, "Hint", 16, C.SubText, UDim2.fromOffset(18, 158), U.AI_HINT)
-		local aiButton = button(ai, "Hire", "HIRE", P.GHOST, function()
-			scrollToDrivers()
-		end)
-		aiButton.AnchorPoint = Vector2.new(1, 0)
-		aiButton.Position = UDim2.new(1, -18, 0, 154)
-		aiButton.Size = UDim2.fromOffset(SIDE_W, TOUCH)
+		local aiHint = para(ai, "Hint", 16, C.SubText, UDim2.fromOffset(18, 158), UDim2.new(1, -36, 0, 48))
 
 		-- Grand Prix stats
 		local race = card(sc, "Race", C.Red, "GRAND PRIX")
@@ -2556,19 +1855,19 @@ do
 		return {
 			page = page,
 			scroller = sc,
+			promo = promo,
+			promoShown = true,
 			door = door,
 			doorSeg = doorSeg,
 			doorDesc = doorDesc,
 			vault = vault,
 			vaultAmount = vaultAmount,
 			vaultHint = vaultHint,
-			vaultButton = vaultButton,
 			vaultRobux = vaultRobux,
 			ai = ai,
 			aiCount = aiCount,
 			aiRows = aiRows,
 			aiHint = aiHint,
-			aiButton = aiButton,
 			race = race,
 			raceTiles = raceTiles,
 			raceTileFrames = raceTileFrames,
@@ -2583,6 +1882,15 @@ do
 	end
 
 	function layoutTeam(w: number, _h: number)
+		teamW = w
+		-- the pass strip on top (the ribbon above it needs 14 px of the scroller), then the cards
+		local y0 = 0
+		team.promo.root.Visible = team.promoShown
+		if team.promoShown then
+			team.promo.root.Position = UDim2.fromOffset(0, 14)
+			team.promo.root.Size = UDim2.fromOffset(w, L.PROMO_H)
+			y0 = 14 + L.PROMO_H + GAP
+		end
 		local two = w >= 700
 		local colW = if two then math.floor((w - GAP) / 2) else w
 		local x2 = if two then colW + GAP else 0
@@ -2610,11 +1918,11 @@ do
 			aiH = math.max(aiH, raceH)
 			raceH = aiH
 		end
-		team.door.Position = UDim2.fromOffset(0, 0)
+		team.door.Position = UDim2.fromOffset(0, y0)
 		team.door.Size = UDim2.fromOffset(colW, doorH)
-		team.vault.Position = UDim2.fromOffset(x2, if two then 0 else doorH + GAP)
+		team.vault.Position = UDim2.fromOffset(x2, if two then y0 else y0 + doorH + GAP)
 		team.vault.Size = UDim2.fromOffset(colW, vaultH)
-		local row2 = if two then doorH + GAP else doorH + vaultH + 2 * GAP
+		local row2 = y0 + (if two then doorH + GAP else doorH + vaultH + 2 * GAP)
 		team.ai.Position = UDim2.fromOffset(0, row2)
 		team.ai.Size = UDim2.fromOffset(colW, aiH)
 		team.race.Position = UDim2.fromOffset(x2, if two then row2 else row2 + aiH + GAP)
@@ -2654,20 +1962,29 @@ do
 			team.doorDesc.Text = DOOR_TEXT[door] or ""
 		end
 
-		-- vault
+		-- 2x Cash / VIP strip (gone once both are owned)
+		local showPromo = promoKey() ~= nil
+		if showPromo ~= team.promoShown then
+			team.promoShown = showPromo
+			if teamW > 0 then
+				layoutTeam(teamW, 0)
+			end
+		end
+		refreshPromo()
+
+		-- vault (it banks on its pad by the HQ; Auto-Collect skips the walk)
 		local vault = num(State.data.vault)
 		local auto = ownsPass("AutoCollect")
 		team.vaultAmount.Text = Format.cash(vault)
 		local aiCount = math.floor(num(derivedNow().aiDrivers))
 		team.vaultRobux.Visible = not auto
+		team.vaultAmount.Size = if auto then U.AMOUNT_WIDE else U.AMOUNT_NARROW
 		if auto then
 			team.vaultHint.Text = "Auto-Collect is on. Winnings go straight to your wallet."
-			team.vaultHint.Size = U.HINT_WIDE
-			setButton(team.vaultButton, false, "AUTO", P.BUY_COLOR)
 		else
-			team.vaultHint.Text = if aiCount > 0 then "AI winnings land here. Collect on the pad by your HQ." else "Hire an AI driver and their winnings land here."
-			team.vaultHint.Size = U.HINT_NARROW
-			setButton(team.vaultButton, vault > 0, "COLLECT", P.BUY_COLOR)
+			team.vaultHint.Text = if aiCount > 0
+				then "AI winnings land here. Step on the vault pad by your HQ to bank them."
+				else "Hire an AI driver and their winnings land here."
 			setRobux(team.vaultRobux, robuxPrice("AutoCollect"), "AUTO")
 		end
 
@@ -2691,15 +2008,11 @@ do
 				row.time.Text = ""
 			end
 		end
-		if aiCount >= 2 then
-			team.aiHint.Text = "Both seats filled. They race your best car."
-			team.aiHint.Size = U.AI_HINT_WIDE
-			team.aiButton.Visible = false
-		else
-			team.aiHint.Text = if aiCount == 0 then "Hire a driver to earn while you race." else "A second driver doubles your vault income."
-			team.aiHint.Size = U.AI_HINT
-			team.aiButton.Visible = true
-		end
+		-- drivers are hired on their pad in the HQ, never from here
+		team.aiHint.Text = if aiCount >= 2
+			then "Both seats filled. They race your best car."
+			elseif aiCount == 1 then "A second driver doubles your vault income. Their pad is in your HQ."
+			else "Hire a driver on their pad in your HQ and they earn while you race."
 
 		-- Grand Prix stats
 		local race = tbl(State.data.race)
@@ -2786,6 +2099,35 @@ type SeasonUi = {
 local season: SeasonUi = nil :: any
 local dialogOpen = false
 
+-- Upgrades owned out of this season's catalog (Season card, office badge), recounted only when
+-- the owned set or the season changes.
+type Completion = { done: number, total: number }
+local completionNow: () -> Completion
+do
+	local counted: Completion = { done = 0, total = 0 }
+	local countedFor: any = nil
+	local countedRb = -1
+
+	function completionNow(): Completion
+		local owned = ownedSet()
+		local rb = rebirthCount()
+		if owned ~= countedFor or rb ~= countedRb then
+			countedFor, countedRb = owned, rb
+			local done, total = 0, 0
+			for _, it in Catalog.Items do
+				if it.rebirth <= rb then
+					total += 1
+					if owned[it.id] ~= nil and owned[it.id] ~= false then
+						done += 1
+					end
+				end
+			end
+			counted.done, counted.total = done, total
+		end
+		return counted
+	end
+end
+
 local seasonStatus: () -> (boolean, string)
 local refreshSeason: () -> ()
 local closeDialog: () -> ()
@@ -2821,7 +2163,7 @@ do
 		if rb >= L.FINAL_REBIRTH then
 			return false, "This is the final season. Your team is a dynasty."
 		end
-		local c = completion
+		local c = completionNow()
 		if not Progress.isComplete(ownedSet(), rb) then
 			local left = math.max(1, c.total - c.done)
 			return false, ("Finish every upgrade first: %d to go"):format(left)
@@ -2868,7 +2210,7 @@ do
 		season.nextCaption.Text = ("Season %d lap cash"):format(rb + 2)
 		season.nextMult.Text = Format.multiplier(nextMult)
 
-		local c = completion
+		local c = completionNow()
 		local complete = Progress.isComplete(ownedSet(), rb)
 		local fee = num(State.data.seasonFee, Progress.seasonFee(rb))
 		local credit = num(State.data.seasonCredit)
@@ -3174,6 +2516,7 @@ local fit: () -> ()
 local recolorTeam: () -> ()
 local refreshHeader: () -> ()
 local refreshBadges: () -> ()
+local applyMode: (string) -> ()
 do
 	-- Red count badge on a tab's top-right corner (it overhangs the corner, clear of the label).
 	local function tabBadge(parent: Instance): TextLabel
@@ -3215,13 +2558,13 @@ do
 		local root = Kit.frame({ Name = "Header", Color = teamColor(), Radius = 16, Size = UDim2.new(1, 0, 0, L.HEADER_H), ZIndex = 2, Parent = panel })
 		local square = Kit.frame({ Name = "Square", Color = teamColor(), Radius = 0, Position = UDim2.new(0, 0, 1, -16), Size = UDim2.new(1, 0, 0, 16), ZIndex = 2, Parent = root })
 		Kit.frame({ Name = "HeaderEdge", Color = C.Outline, Radius = 0, Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 3), ZIndex = 2, Parent = root })
-		local title = txt(root, "Title", "HQ", Kit.Fonts.Title, 32, C.Text, UDim2.fromOffset(PAD, 0), UDim2.fromOffset(L.TITLE_W, L.HEADER_H))
+		local title = txt(root, "Title", MODE_TITLE.Garage, Kit.Fonts.Title, L.TITLE_SIZE, C.Text, UDim2.fromOffset(PAD, 0), UDim2.fromOffset(96, L.HEADER_H))
 		title.ZIndex = 3
 
 		local tabs = Instance.new("Frame")
 		tabs.Name = "Tabs"
 		tabs.BackgroundTransparency = 1
-		tabs.Size = UDim2.fromOffset(4 * L.TAB_MIN, TOUCH)
+		tabs.Size = UDim2.fromOffset(#TABS * L.TAB_MIN, TOUCH)
 		tabs.ZIndex = 3
 		tabs.Parent = root
 		local tabButtons: { [string]: TextButton } = {}
@@ -3243,7 +2586,6 @@ do
 				Parent = tabs,
 			})
 		end
-		tabBadges.Upgrades = tabBadge(tabButtons.Upgrades)
 		tabBadges.Season = tabBadge(tabButtons.Season)
 
 		-- cash pill with the green Robux "+" (the shop's cash packs)
@@ -3305,31 +2647,57 @@ do
 		}
 	end
 
-	-- Lays out the header for a panel `w` wide; returns the header height (strip, rule and, on
-	-- narrow panels, the tab row under the strip).
+	local function titleWidth(text: string, size: number): number
+		return math.ceil(TextService:GetTextSize(text, size, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X)
+	end
+
+	-- Lays out the header for a panel `w` wide in the current mode; returns the header height
+	-- (strip, rule and, on narrow panels, the tab row under the strip). Only the mode's tabs show.
 	local function layoutHeader(w: number): number
-		local tabsX = PAD + L.TITLE_W + 12
-		local fixed = tabsX + 12 + L.CASH_W + 8 + TOUCH + PAD
-		local single = w - fixed >= 4 * L.TAB_MIN
+		local names = MODE_TABS[currentMode]
+		local n = #names
+		-- the title takes the largest whole size that leaves the cash pill and close button room;
+		-- the office falls back to its short name on the narrowest panels
+		local right = L.CASH_W + 8 + TOUCH + PAD
+		local room = w - PAD - 12 - right
+		local text = MODE_TITLE[currentMode]
+		local size = fitSize(text, L.TITLE_SIZE, L.TITLE_MIN, room)
+		if currentMode == "Office" and titleWidth(text, size) > room then
+			text = OFFICE_SHORT
+			size = fitSize(text, L.TITLE_SIZE, L.TITLE_MIN, room)
+		end
+		local titleW = math.min(math.max(40, room), titleWidth(text, size) + 8)
+		if hd.title.Text ~= text then
+			hd.title.Text = text
+		end
+		hd.title.TextSize = size
+		hd.title.Size = UDim2.fromOffset(titleW, L.HEADER_H)
+		local tabsX = PAD + titleW + 12
+		local fixed = tabsX + 12 + right
+		local single = w - fixed >= n * L.TAB_MIN
 		hd.cashBlock.Position = UDim2.new(1, -(PAD + TOUCH + 8), 0, (L.HEADER_H - 52) // 2)
 		local headerH
 		if single then
-			tabWidth = math.min(L.TAB_MAX, math.floor((w - fixed) / 4))
+			tabWidth = math.min(L.TAB_MAX, math.floor((w - fixed) / n))
 			hd.tabs.Position = UDim2.fromOffset(tabsX, (L.HEADER_H - TOUCH) // 2)
 			headerH = L.HEADER_H + 3
 		else
-			tabWidth = math.floor((w - 2 * PAD + L.TAB_GAP) / 4)
+			tabWidth = math.floor((w - 2 * PAD + L.TAB_GAP) / n)
 			hd.tabs.Position = UDim2.fromOffset(PAD, L.HEADER_H + 3 + 8)
 			headerH = L.HEADER_H + 3 + 8 + TOUCH
 		end
-		hd.tabs.Size = UDim2.fromOffset(tabWidth * 4, TOUCH)
+		hd.tabs.Size = UDim2.fromOffset(tabWidth * n, TOUCH)
 		-- one whole text size for every tab: the largest at which the longest label fits
 		local tabText = 20
-		for _, name in TABS do
+		for _, name in names do
 			tabText = math.min(tabText, fitSize(TAB_LABEL[name], 20, 14, tabWidth - L.TAB_GAP - 12))
 		end
-		for i, name in TABS do
+		for _, name in TABS do
+			hd.tabButtons[name].Visible = false
+		end
+		for i, name in names do
 			local b = hd.tabButtons[name]
+			b.Visible = true
 			b.Size = UDim2.fromOffset(tabWidth - L.TAB_GAP, TOUCH)
 			b.Position = UDim2.fromOffset((i - 1) * tabWidth, 0)
 			b.TextSize = tabText
@@ -3348,10 +2716,20 @@ do
 		-- status pill: 16 + 16 padding, the 10 px dot and a 10 px gap stay inside the content width
 		sh.statusLimit.MaxSize = Vector2.new(math.max(120, contentW - 52), math.huge)
 		local w = contentW - L.SCROLL_ROOM
-		layoutUpgrades(w, contentH)
 		layoutGarage(w, contentH)
 		layoutTeam(w, contentH)
 		layoutSeason(w, contentH)
+	end
+
+	-- Switches the window between the garage and the office (title, tabs, header height).
+	function applyMode(mode: string)
+		if not MODE_TABS[mode] or mode == currentMode then
+			return
+		end
+		currentMode = mode
+		if built and laidOut then
+			relayout()
+		end
 	end
 
 	function fit()
@@ -3410,10 +2788,10 @@ do
 		end
 		hd.root.BackgroundColor3 = c
 		hd.square.BackgroundColor3 = c
-		up.summary.fill.BackgroundColor3 = c
 		season.reqRows[1].fill.BackgroundColor3 = c
-		if #garSections > 0 then
-			garSections[1].color = c
+		local first = garSections[1]
+		if first and first.key == "Garage" then
+			first.color = c
 		end
 	end
 
@@ -3434,17 +2812,8 @@ do
 		hd.income.Text = "+" .. Format.cash(num(State.data.incomeRate)) .. "/s"
 	end
 
+	-- The office's SEASON tab: "!" once a New Season can start.
 	function refreshBadges()
-		local money = cashNow()
-		local n = 0
-		for _, e in upAvailable do
-			if e.it.price <= money then
-				n += 1
-			end
-		end
-		local b = hd.tabBadges.Upgrades
-		b.Visible = n > 0
-		b.Text = if n > 9 then "9+" else tostring(n)
 		local ready = seasonStatus()
 		local sb = hd.tabBadges.Season
 		sb.Visible = ready
@@ -3455,30 +2824,13 @@ end
 ------------------------------------------------------------------------------------------------
 -- Refresh orchestration: State changes set dirty flags; one deferred pass applies them.
 
-local dirtyUpgrades, dirtyGarage, dirtyTeam, dirtySeason, dirtyHeader, dirtyAfford = true, true, true, true, true, true
+local dirtyGarage, dirtyTeam, dirtySeason, dirtyHeader, dirtyAfford = true, true, true, true, true
 local refreshQueued = false
 
 local function refreshNow()
 	refreshQueued = false
 	if not built or not isOpen then
 		return
-	end
-	if dirtyUpgrades then
-		dirtyUpgrades = false
-		rebuildUpgrades()
-		local showDone = upComplete or #upItems == 0
-		local showPromo = promoKey() ~= nil
-		if showDone ~= up.doneShown or showPromo ~= up.promoShown then
-			up.doneShown = showDone
-			up.promoShown = showPromo
-			if upW > 0 then
-				layoutUpgrades(upW, upH)
-			end
-		end
-		gridSetData(up.grid, upItems, upSections)
-		refreshSummary()
-		refreshPromo()
-		dirtyAfford = true
 	end
 	if dirtyGarage then
 		dirtyGarage = false
@@ -3489,13 +2841,10 @@ local function refreshNow()
 	if dirtyHeader then
 		dirtyHeader = false
 		refreshHeader()
-		refreshSummary()
 	end
 	if dirtyAfford then
 		dirtyAfford = false
-		gridEach(up.grid, paintUpgrade)
 		gridEach(gar.grid, paintGarage)
-		refreshBadges()
 	end
 	if dirtyTeam then
 		dirtyTeam = false
@@ -3504,6 +2853,7 @@ local function refreshNow()
 	if dirtySeason then
 		dirtySeason = false
 		refreshSeason()
+		refreshBadges()
 	end
 end
 
@@ -3519,19 +2869,22 @@ repaintAfford = function()
 	queueRefresh()
 end
 
--- TopBar "HQ" button: underline while open, badge = affordable upgrades (a dot when the next
--- season is ready instead). Kept current while the tablet is closed, from a cached price list
--- so a cash tick is one short loop and no allocation.
+-- TopBar "HQ" button: white outline while open. Its badge counts the cars bought since the garage
+-- last opened that are not driven yet, and nothing else (upgrades live on the pads). Kept current
+-- while the tablet is closed. Since the HQ button no longer leads to the New Season, a plot that
+-- is already complete when you join gets one toast that points at the Team Office (the purchase
+-- that completes a plot has the server's own toast, Purchases.buy).
 local topBarApi: any = nil
 
 local topBarCall: (string, any) -> ()
-local queueTopBadge: (boolean) -> ()
+local queueTopBadge: () -> ()
+local trackVehicles: () -> ()
+local notePassBought: (number) -> ()
 do
-	local badgePrices: { number } = {}
-	local badgeComplete = false
-	local badgePricesDirty = true
 	local badgeQueued = false
-	local lastBadge: any = nil
+	local lastBadge: number? = nil
+	local knownVehicles: { [string]: boolean }? = nil -- owned cars at the last check; nil before the first Sync
+	local passesBought: { [string]: boolean } = {} -- pass keys bought in this session
 
 	function topBarCall(fn: string, value: any)
 		local api = topBarApi
@@ -3542,46 +2895,88 @@ do
 
 	local function refreshTopBadge()
 		badgeQueued = false
-		if not topBarApi then
-			return
-		end
-		local rb = rebirthCount()
-		if badgePricesDirty then
-			badgePricesDirty = false
-			table.clear(badgePrices)
-			local owned = ownedSet()
-			for _, it in Progress.nextItems(owned, rb) do -- sorted by price, cheapest first
-				table.insert(badgePrices, it.price)
-			end
-			badgeComplete = rb < L.FINAL_REBIRTH and Progress.isComplete(owned, rb)
-		end
-		local money = cashNow()
 		local n = 0
-		for _, price in badgePrices do
-			if price > money then
-				break
-			end
+		for _ in unseenVehicles do
 			n += 1
 		end
-		local value: any = n
-		if n == 0 and badgeComplete then
-			local fee = num(State.data.seasonFee, Progress.seasonFee(rb))
-			value = num(State.data.seasonCredit) > 0 or money >= fee
-		end
-		if value ~= lastBadge then
-			lastBadge = value
-			topBarCall("setBadge", value)
+		if topBarApi and n ~= lastBadge then
+			lastBadge = n
+			topBarCall("setBadge", n)
 		end
 	end
 
-	function queueTopBadge(pricesChanged: boolean)
-		if pricesChanged then
-			badgePricesDirty = true
-		end
+	function queueTopBadge()
 		if topBarApi and not badgeQueued then
 			badgeQueued = true
 			task.defer(refreshTopBadge)
 		end
+	end
+
+	local function markNew(id: string)
+		newVehicles[id] = true
+		if not (isOpen and currentMode == "Garage") then
+			unseenVehicles[id] = true -- an open garage shows it already
+		end
+	end
+
+	-- On owned / passes / rebirths changes (and once at init): a car that was not owned at the
+	-- last check is new. The first check after the first Sync only takes the baseline. A Robux car
+	-- is new only when its pass was bought in this session: the Sync always carries passes = {}
+	-- and the server patches "passes" after it has asked MarketplaceService, so a pass owned from
+	-- before joining arrives looking like a fresh purchase.
+	function trackVehicles()
+		if not State.synced then
+			return
+		end
+		local owned = ownedSet()
+		local passes = tbl(State.data.passes)
+		local known = knownVehicles
+		local now: { [string]: boolean } = {}
+		for _, v in Vehicles.List do
+			local itemId = Catalog.vehicleItemId(v.id)
+			local have = if v.pass then passes[v.pass] == true else (owned[itemId] ~= nil and owned[itemId] ~= false)
+			if have then
+				now[v.id] = true
+				if known and not known[v.id] and (v.pass == nil or passesBought[v.pass]) then
+					markNew(v.id)
+				end
+			end
+		end
+		-- a new season takes the cash cars back: buying one again makes it new again
+		for id in newVehicles do
+			if not now[id] then
+				newVehicles[id] = nil
+				unseenVehicles[id] = nil
+			end
+		end
+		knownVehicles = now
+		queueTopBadge()
+		local rb = rebirthCount()
+		if known == nil and rb < L.FINAL_REBIRTH and Progress.isComplete(owned, rb) then
+			notify(("Plot complete! Start Season %d at the Team Office in your HQ."):format(rb + 2), "Gold")
+		end
+	end
+
+	-- PromptGamePassPurchaseFinished for this player with a purchase. The car turns new when the
+	-- "passes" patch lands (trackVehicles), or here when that patch came first.
+	function notePassBought(passId: number)
+		if passId == 0 then
+			return
+		end
+		local known = knownVehicles
+		for _, p in ShopConfig.Passes do
+			if p.id == passId then
+				passesBought[p.key] = true
+				for _, v in Vehicles.List do
+					if v.pass == p.key and known and known[v.id] and player:GetAttribute("Vehicle") ~= v.id then
+						markNew(v.id)
+					end
+				end
+			end
+		end
+		queueTopBadge()
+		dirtyGarage = true
+		queueRefresh()
 	end
 end
 
@@ -3595,7 +2990,6 @@ local function bindPlot()
 		plotConn = nil
 	end
 	plotModel = m
-	vaultPad = nil
 	if m then
 		plotConn = m.AttributeChanged:Connect(function(name: string)
 			if name == "AIDrivers" or name == "AIVehicle" or name == "AILapTime" or name == "DoorMode" then
@@ -3609,27 +3003,21 @@ local function bindPlot()
 end
 
 local function onStateKey(key: string)
-	if key == "cash" or key == "seasonFee" or key == "seasonCredit" then
-		queueTopBadge(false)
-	elseif key == "owned" or key == "rebirths" then
-		queueTopBadge(true)
-	elseif key == "vault" then
-		onVaultChanged()
+	if key == "owned" or key == "passes" or key == "rebirths" then
+		trackVehicles()
 	end
 	if key == "cash" then
-		dirtyHeader, dirtyAfford, dirtySeason = true, true, true
+		dirtyHeader, dirtySeason = true, true
 	elseif key == "owned" or key == "rebirths" or key == "derived" then
-		dirtyUpgrades, dirtyGarage, dirtyTeam, dirtySeason, dirtyHeader = true, true, true, true, true
+		dirtyGarage, dirtyTeam, dirtySeason, dirtyHeader = true, true, true, true
 	elseif key == "incomeRate" then
-		dirtyHeader, dirtyAfford = true, true -- the income pack that covers a shortfall changes
+		dirtyHeader = true
 	elseif key == "vault" or key == "bestLaps" or key == "race" or key == "raceBoosts" then
 		dirtyTeam = true
-	elseif key == "passes" then
-		dirtyUpgrades, dirtyGarage, dirtyTeam = true, true, true -- the 2x Cash / VIP strip, Robux cars, Auto-Collect
-	elseif key == "settings" then
-		dirtyGarage, dirtyTeam = true, true
+	elseif key == "passes" or key == "settings" then
+		dirtyGarage, dirtyTeam = true, true -- Robux cars, the 2x Cash / VIP strip, Auto-Collect, assists
 	elseif key == "seasonFee" or key == "seasonCredit" then
-		dirtySeason, dirtyAfford = true, true
+		dirtySeason = true
 	else
 		return
 	end
@@ -3639,12 +3027,14 @@ end
 ------------------------------------------------------------------------------------------------
 -- Tabs, open and close
 
-local blocked: () -> boolean
+local raceBlocked: () -> boolean
 do
 	local pageTween: Tween? = nil
+	local seatedStamp = 0 -- bumps on every open, so an older speed watch stops
 
+	-- Only a tab of the current mode: the HQ garage never shows TEAM or SEASON.
 	selectTab = function(name: string, animate: boolean)
-		if not TAB_LABEL[name] then
+		if not table.find(MODE_TABS[currentMode], name) then
 			return
 		end
 		local changed = name ~= currentTab
@@ -3666,17 +3056,53 @@ do
 		end
 	end
 
-	scrollToDrivers = function()
-		selectTab("Upgrades", true)
-		task.defer(function()
-			if not gridScrollToSection(up.grid, "Drivers") then
-				flash("No AI driver to hire yet. Keep upgrading your track.", "Info")
-			end
-		end)
+	-- A race you are in blocks both modes, so the timing tower stays clear. So does a race car on
+	-- the grid or after the flag (SpawnVehicle refuses to swap it).
+	function raceBlocked(): boolean
+		if raceLive() and enteredRace() then
+			return true
+		end
+		local car = DriveController.vehicle()
+		return car ~= nil and car:GetAttribute("Mode") == "Race"
 	end
 
-	function blocked(): boolean
-		return DriveController.active() or (raceLive() and enteredRace())
+	local function carSpeed(): number
+		local t = DriveController.telemetry()
+		return if t then math.abs(t.speed) else 0
+	end
+
+	-- Why the tablet can't open in `mode` now, or nil. In a car the garage opens once the car is
+	-- nearly stopped, so you can pick another car without getting out (DRIVE swaps it in place);
+	-- the office is on foot only (its kiosk prompt hides while seated).
+	local function blockReason(mode: string): string?
+		local what = if mode == "Office" then "Team Office" else "HQ"
+		if raceBlocked() then
+			return ("The %s opens again after the race."):format(what)
+		end
+		if DriveController.active() then
+			if mode == "Office" then
+				return "Step out to use the Team Office."
+			elseif carSpeed() >= L.SEATED_OPEN_SPEED then
+				return "Slow down to open the HQ."
+			end
+		end
+		return nil
+	end
+
+	-- While the garage is open in a car: close it if the car drives off, so it never covers the
+	-- road at speed. Stops on close, on reopen and on getting out.
+	local function watchSeated()
+		seatedStamp += 1
+		local stamp = seatedStamp
+		task.spawn(function()
+			while isOpen and seatedStamp == stamp and DriveController.active() do
+				if carSpeed() > L.SEATED_CLOSE_SPEED then
+					closeTablet()
+					return
+				end
+				task.wait(L.SEATED_POLL)
+			end
+		end)
 	end
 
 	local openTweens: { Tween } = {}
@@ -3691,20 +3117,41 @@ do
 		return isOpen
 	end
 
-	function Tablet.open(tab: string?)
+	-- Opening the garage counts as seeing its new cars (the HQ badge clears; NEW stays until driven).
+	local function sawGarage()
+		if currentMode == "Garage" and next(unseenVehicles) ~= nil then
+			table.clear(unseenVehicles)
+			queueTopBadge()
+		end
+	end
+
+	local function openIn(mode: string, tab: string)
 		if not built then
 			return
 		end
-		if tab then
-			selectTab(tab, isOpen)
-		end
 		if isOpen then
+			-- already open: switch mode and page in place
+			if mode == "Office" and DriveController.active() then
+				notify("Step out to use the Team Office.", "Info")
+				return
+			end
+			local switched = mode ~= currentMode
+			applyMode(mode)
+			selectTab(tab, true)
+			sawGarage()
+			if switched and UserInputService.GamepadEnabled then
+				GuiService.SelectedObject = hd.tabButtons[currentTab]
+			end
 			return
 		end
-		if blocked() then
-			notify(if DriveController.active() then "Park up to open the HQ." else "The HQ opens again after the race.", "Info")
+		local why = blockReason(mode)
+		if why then
+			notify(why, "Info")
 			return
 		end
+		applyMode(mode)
+		selectTab(tab, false)
+		sawGarage()
 		isOpen = true
 		player:SetAttribute("OpenPanel", PANEL_NAME) -- other panels close themselves
 		derivedFor = nil
@@ -3725,6 +3172,9 @@ do
 			GuiService.SelectedObject = hd.tabButtons[currentTab]
 		end
 		topBarCall("setActive", true)
+		if DriveController.active() then
+			watchSeated()
+		end
 	end
 
 	closeTablet = function()
@@ -3761,11 +3211,27 @@ do
 
 	Tablet.close = closeTablet
 
+	-- "Garage", nil, or "Upgrades" (the page the walk-over pads replaced): the HQ garage.
+	-- "Team" / "Season": the office.
+	function Tablet.open(tab: string?)
+		if tab == "Team" or tab == "Season" then
+			openIn("Office", tab)
+		else
+			openIn("Garage", "Garage")
+		end
+	end
+
+	-- The kiosk inside the HQ (Build/Facility) opens this: TEAM unless "Season" is asked for.
+	function Tablet.openOffice(tab: string?)
+		openIn("Office", if tab == "Season" then "Season" else "Team")
+	end
+
+	-- The HQ button and B: open the garage, close it, or turn an open office into it.
 	function Tablet.toggle()
-		if isOpen then
+		if isOpen and currentMode == "Garage" then
 			closeTablet()
 		else
-			Tablet.open(nil)
+			openIn("Garage", "Garage")
 		end
 	end
 end
@@ -3872,11 +3338,9 @@ local function buildShell()
 	hd = buildHeader(panel, function(name: string)
 		selectTab(name, true)
 	end)
-	up = buildUpgrades(content)
 	gar = buildGarage(content)
 	team = buildTeam(content)
 	season = buildSeason(content, panel)
-	sh.pages.Upgrades = up.page
 	sh.pages.Garage = gar.page
 	sh.pages.Team = team.page
 	sh.pages.Season = season.page
@@ -3895,7 +3359,7 @@ do
 	-- Nothing on the tablet depends on the race any more (the GP circuit is only driven in the
 	-- server-wide race), so a race change only matters when it should close the tablet.
 	local function onRaceChanged()
-		if isOpen and blocked() then
+		if isOpen and raceBlocked() then
 			closeTablet()
 		end
 	end
@@ -3915,10 +3379,60 @@ do
 			end
 			topBarApi = topBar
 			topBarCall("setActive", isOpen)
-			queueTopBadge(true)
+			queueTopBadge()
 		else
 			warn("[Tablet] TopBar has no registerButton(name, icon, callback)")
 		end
+	end
+
+	-- Team Office kiosk prompts (Build/Facility tags them) replicate from every plot. This client
+	-- only shows its own, and hides it while seated so E stays with the vehicle.
+	local function gatePrompt(prompt: Instance)
+		if not prompt:IsA("ProximityPrompt") then
+			return
+		end
+		local plot = findPlot()
+		local on = false
+		if plot and player:GetAttribute("Vehicle") == nil then
+			on = prompt:IsDescendantOf(plot)
+		end
+		if prompt.Enabled ~= on then
+			prompt.Enabled = on
+		end
+	end
+
+	local function gateAllPrompts()
+		for _, prompt in CollectionService:GetTagged(OFFICE_TAG) do
+			gatePrompt(prompt)
+		end
+	end
+
+	local function onPromptTriggered(prompt: ProximityPrompt, who: Player)
+		if who ~= player or not CollectionService:HasTag(prompt, OFFICE_TAG) then
+			return
+		end
+		local plot = findPlot()
+		if plot and prompt:IsDescendantOf(plot) then
+			Tablet.openOffice(nil)
+		else
+			notify("This is another team's office. Yours is in your own HQ.", "Info")
+		end
+	end
+
+	-- Sitting in a car marks it driven: it leaves NEW and the HQ badge, and takes the DRIVING tag.
+	local function onVehicleChanged()
+		local id = player:GetAttribute("Vehicle")
+		if type(id) == "string" then
+			lastDriven = id
+			newVehicles[id] = nil
+			if unseenVehicles[id] then
+				unseenVehicles[id] = nil
+				queueTopBadge()
+			end
+		end
+		gateAllPrompts()
+		dirtyGarage = true
+		queueRefresh()
 	end
 
 	function Tablet.init()
@@ -3944,7 +3458,19 @@ do
 				closeTablet() -- another panel (Shop, Rewards) opened
 			end
 		end)
-		player:GetAttributeChangedSignal("PlotIndex"):Connect(bindPlot)
+		player:GetAttributeChangedSignal("PlotIndex"):Connect(function()
+			bindPlot()
+			gateAllPrompts()
+		end)
+		player:GetAttributeChangedSignal("Vehicle"):Connect(onVehicleChanged)
+		CollectionService:GetInstanceAddedSignal(OFFICE_TAG):Connect(gatePrompt)
+		ProximityPromptService.PromptTriggered:Connect(onPromptTriggered)
+		-- a Robux car bought here is NEW (a pass owned from before joining is not)
+		MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(who: Player, passId: number, purchased: boolean)
+			if who == player and purchased then
+				notePassBought(passId)
+			end
+		end)
 		player:GetAttributeChangedSignal("TeamId"):Connect(function()
 			recolorTeam()
 			dirtyHeader, dirtyGarage, dirtySeason = true, true, true
@@ -3957,6 +3483,9 @@ do
 			end)
 		end
 		bindPlot()
+		gateAllPrompts()
+		onVehicleChanged()
+		trackVehicles() -- takes the owned-car baseline when the first Sync came before init
 
 		UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 			local key = input.KeyCode

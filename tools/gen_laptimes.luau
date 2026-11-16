@@ -1,7 +1,8 @@
 --!strict
 -- Generates src/shared/Config/LapTimes.luau: the ideal SpeedProfile lap time (seconds) of every
--- ground vehicle on every plot track tier and on the Grand Prix circuit. The economy model
--- (Progress.incomeRate, tools/econ_core) prices off these so cash matches the real physics.
+-- ground vehicle on every plot track tier and on the Grand Prix circuit, and the foot laps on the
+-- Dirt Track, where Services/Laps caps a runner's speed in the bends (Track/FootPace). The economy
+-- model (Progress.incomeRate, tools/econ_core) prices off these so cash matches the real physics.
 -- Run from the repo root:
 --   python3 tools/lib/clibundle.py . tools/gen_laptimes.luau build/gen_laptimes.luau
 --   luau build/gen_laptimes.luau > src/shared/Config/LapTimes.luau
@@ -11,6 +12,10 @@ local TrackPath = REQ("src/shared/Track/TrackPath")
 local CircuitPath = REQ("src/shared/Track/CircuitPath")
 local Vehicles = REQ("src/shared/Config/Vehicles")
 local Tracks = REQ("src/shared/Config/Tracks")
+local FootPace = REQ("src/shared/Track/FootPace")
+
+-- run speeds (studs/s) the foot table samples; Progress interpolates between them
+local FOOT_SPEEDS = { 8, 60, 2 }
 
 local function r2(x: number): string
 	return ("%.2f"):format(x)
@@ -53,6 +58,18 @@ for _, c in cells do
 	table.insert(out, c)
 end
 table.insert(out, "} :: Table")
+table.insert(out, "")
+table.insert(out, "-- Foot[tier]: { run speed (studs/s), seconds } pairs for one flying lap on foot along the")
+table.insert(out, "-- centreline, slowing for the bends at Track/FootPace's cap. Only the Dirt Track caps runners;")
+table.insert(out, "-- Progress.footLapTime interpolates and falls back to length / speed elsewhere.")
+table.insert(out, "LapTimes.Foot = {")
+local dirt = TrackPath.get(CFrame.new(), 0)
+local footCells = {}
+for speed = FOOT_SPEEDS[1], FOOT_SPEEDS[2], FOOT_SPEEDS[3] do
+	table.insert(footCells, ("{ %d, %s }"):format(speed, r2(FootPace.lapTime(dirt.frames, dirt.spacing, speed))))
+end
+table.insert(out, ("\t[0] = { %s },"):format(table.concat(footCells, ", ")))
+table.insert(out, "} :: { [number]: { { number } } }")
 table.insert(out, "")
 table.insert(out, "return LapTimes")
 print(table.concat(out, "\n"))

@@ -5,6 +5,9 @@
 --     updates the car runs along CircuitPath.get() at its SpeedProfile speed, scaled by a pace
 --     factor estimated from consecutive updates, with a soft correction toward the server.
 --     Before lights out the rivals sit in their grid boxes (CircuitPath.gridSlot).
+--     On a pit stop (standings field `pit`, Config/Tyres) a rival follows the server's speed down
+--     the pit lane (Track/PitLane), stops in its team's box and is jacked up for the crew
+--     (ReplicatedStorage.PitStops, drawn by PitCrew); its model carries GhostId = the race car id.
 --   * The plot AI drivers (plot attributes AIDrivers / AIVehicle / AILapTime / AIEpoch / AITier).
 --     Their position is a pure function of server time, so every client agrees: the
 --     SpeedProfile of the plot track, scaled so the lap takes exactly AILapTime. Built only
@@ -25,6 +28,8 @@ local Races = require(Shared.Config.Races)
 local Geometry = require(Shared.Util.Geometry)
 local TrackPath = require(Shared.Track.TrackPath)
 local CircuitPath = require(Shared.Track.CircuitPath)
+local PitLane = require(Shared.Track.PitLane)
+local Tyres = require(Shared.Config.Tyres)
 local SpeedProfile = require(Shared.Track.SpeedProfile)
 local VehicleSpecs = require(Shared.Vehicle.VehicleSpecs)
 local BodyKit = require(Shared.Vehicle.BodyKit)
@@ -52,6 +57,8 @@ local LABEL_DISTANCE = 240
 local ACCEL_STEP = 2 -- studs/s between samples of a rival's full-throttle acceleration
 local MIN_ACCEL = 2 -- studs/s^2 floor, so a rival with a broken spec still pulls away
 local EASE_DECEL = 30 -- studs/s^2 a rival eases off at after the flag
+local PIT_SPEED_RATE = 4 -- 1/s, a rival on its pit run follows the server's speed this fast
+local PIT_QUIET = 3 -- seconds after a pit run before pace estimates count again
 
 local CARBON = Color3.fromRGB(26, 27, 32)
 local TYRE = Color3.fromRGB(22, 22, 24)
@@ -632,10 +639,10 @@ local function due(r: Rig, camPos: Vector3): boolean
 	return (frameCount + r.phase) % interval == 0
 end
 
-local function pose(r: Rig, path: TrackPath.Path, distance: number, lateral: number, speed: number, now: number)
+local function pose(r: Rig, path: TrackPath.Path, distance: number, lateral: number, speed: number, now: number, at: CFrame?)
 	local dt = math.min(now - r.lastRender, 0.5)
 	r.lastRender = now
-	local cf = TrackPath.sample(path, distance, lateral)
+	local cf = at or TrackPath.sample(path, distance, lateral) -- `at`: on the pit lane
 	local frames = path.frames
 	local n = #frames
 	local i = (math.floor((distance % path.length) / path.spacing) % n) + 1
@@ -689,6 +696,11 @@ type RaceGhost = {
 	placed: boolean,
 	started: boolean,
 	stamp: number,
+	-- pit stops (RaceService standings fields pit / v / team)
+	pit: string?, -- nil | "Lane" | "Wait" | "Service" | "Out"
+	pitV: number, -- the server's speed on the pit run (studs/s)
+	pitQuiet: number, -- os.clock() until which pace estimates are skipped (just out of the pits)
+	team: string?,
 }
 
 local raceGhosts: { [string]: RaceGhost } = {}
@@ -826,6 +838,7 @@ local function newRaceGhost(car: { [string]: any }, path: TrackPath.Path): RaceG
 	end
 	local ok, profile = pcall(SpeedProfile.build, path, vehicle, nil)
 	local lane = laneFor(car.id)
+	r.model:SetAttribute("GhostId", car.id) -- PitCrew finds the car its crew works on by this
 	return {
 		id = car.id,
 		rig = r,
@@ -846,7 +859,27 @@ local function newRaceGhost(car: { [string]: any }, path: TrackPath.Path): RaceG
 		placed = false,
 		started = false,
 		stamp = 0,
+		pit = nil,
+		pitV = 0,
+		pitQuiet = 0,
+		team = str(car.team),
 	}
+end
+
+-- How far a rival's crew have it up on the jack (studs), from its team's PitStops entry.
+local function pitLift(id: string, bike: boolean): number
+	local stops = ReplicatedStorage:FindFirstChild("PitStops")
+	if not stops then
+		return 0
+	end
+	for _, c in stops:GetChildren() do
+		if c:GetAttribute("Ghost") == id and c:GetAttribute("State") == "Service" then
+			local at = num(c:GetAttribute("At")) or 0
+			local h = if bike then Tyres.BIKE_LIFT else Tyres.JACK_LIFT
+			return h * Tyres.jack(workspace:GetServerTimeNow() - at)
+		end
+	end
+	return 0
 end
 
 local function onRaceUpdate(raw: any)
@@ -888,7 +921,13 @@ local function onRaceUpdate(raw: any)
 		if dist then
 			local p = g.profile
 			local dtReal = now - g.serverAt
-			if g.hasServer and p and g.cruising and not g.finished and dtReal > 0.15 and dist > g.serverD then
+			local pit = str(car.pit)
+			if pit then
+				g.pitQuiet = now + PIT_QUIET -- its pit run says nothing about its pace on track
+			end
+			g.pit = pit
+			g.pitV = math.max(0, num(car.v) or 0)
+			if g.hasServer and p and g.cruising and not g.finished and not pit and now > g.pitQuiet and dtReal > 0.15 and dist > g.serverD then
 				local observed = (profileTime(p, dist) - profileTime(p, g.serverD)) / dtReal
 				if observed > 0.3 and observed < 1.6 then
 					g.pace += (observed - g.pace) * 0.35
@@ -965,6 +1004,38 @@ local function stepRace(dt: number, now: number, camPos: Vector3)
 			else
 				g.d = g.serverD -- first seen mid-race: already up to speed
 			end
+		end
+		if g.pit and not g.finished and not results then
+			-- on its pit run: the server's speed down the lane, then stopped in its box for the crew
+			local stopped = g.pit == "Wait" or g.pit == "Service"
+			local speed = math.max(0, g.v)
+			speed += (g.pitV - speed) * math.min(1, dt * PIT_SPEED_RATE)
+			if stopped then
+				speed = 0
+				g.d += (g.serverD - g.d) * math.min(1, dt * 3)
+			else
+				g.d += speed * dt
+				if g.hasServer then
+					local aim = g.serverD + g.pitV * math.min(now - g.serverAt, 1)
+					local err = aim - g.d
+					if math.abs(err) > SNAP then
+						g.d = aim
+					else
+						g.d += err * math.min(1, dt * CORRECT)
+					end
+				end
+			end
+			g.v = speed
+			g.lateral += (g.lane - g.lateral) * math.min(1, dt * LANE_RATE)
+			if due(r, camPos) then
+				local bay = PitLane.bay(g.team)
+				local cf = if stopped and bay
+					then bay.box
+					else PitLane.pose(g.d, g.lateral, PitLane.laneLateral(bay, g.d))
+				local lift = if stopped then pitLift(g.id, r.bike) else 0
+				pose(r, path, g.d, g.lateral, speed, now, if lift > 0 then cf + Vector3.new(0, lift, 0) else cf)
+			end
+			continue
 		end
 		local p = g.profile
 		local length = path.length

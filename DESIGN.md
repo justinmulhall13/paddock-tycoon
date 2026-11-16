@@ -9,7 +9,7 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
 | Topic | Decision |
 |---|---|
 | Teams | Six teams named plainly by colour: **Red, Orange, Silver, Blue, Green, Pink** (no made-up names or 3-letter codes; signs, flags and the HUD tag show the colour word). Internal ids (`Vesuvio`, `Kestrel`...) stay for saves and remotes |
-| Start | Tiny, rough dirt track. Player runs laps **on foot** to earn first cash |
+| Start | Tiny, rough dirt track, laid out like a backyard motocross track (not an oval). Player runs laps **on foot** to earn first cash |
 | Progression | Buy better cars, upgrade the track, upgrade the facility (floors, trophies, lighting...) |
 | Length | ~3–5 h to max a plot, then **rebirth** (New Season) for a permanent multiplier |
 | Driving | Realistic, physics-based handling. Cars are driven on the owner's **own track**, and on the shared **Grand Prix circuit** only in the server-wide race every 15 minutes |
@@ -17,6 +17,9 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
 | Flying F1 car | Robux game pass, can fly **anywhere** on the map (still blocked by owner doors) |
 | Shop | **Big shop**: game passes (flying car, 2x cash, VIP, auto-collect, exclusive car, Pit Wall, trails...) + dev products (cash packs, boosts, Race Day) |
 | Owner door | Classic laser door on the facility; non-owners are bounced back; owner can whitelist friends |
+| Buying | Upgrades are found by walking round the paddock and bought only on their pads. The HQ button only picks the vehicle to drive |
+| Pit stops | In the Grand Prix, tyre traction wears down as you race; stopping in your team's bay (an arrow points to it) brings out a crew who change the wheels in about 5 s |
+| HUD | Kept small and pushed to the screen edges: always visible, never in the way |
 | Passive income | Only after hiring **AI drivers (max 2)** who lap the track by themselves. Income per AI lap scales with the car, the track tier, **fans** and **sponsors**. Cash accrues into a **Team Vault** that the owner collects |
 | Time of day | Day–night cycle (18 min: ~13 day, ~5 night). Floodlights, neon and LED screens matter at night |
 
@@ -35,30 +38,56 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
    screen offers the six team colours (taken ones show their owner; QUICK PICK takes the first
    free one); walking into a free paddock claims it too. Once claimed, TELEPORT TO MY PADDOCK
    (or the PADDOCK button in the side menu, any time off a race) puts you on the spawn mat 6
-   studs off the Dirt Loop's start line, facing along the main straight with the camera behind
+   studs off the Dirt Track's start line, facing along the main straight with the camera behind
    you, so the first thing to do is run. Every respawn lands there (`Config/Land.spawn`; on the
    pit lane from the National Circuit on). 6 plots per server.
-2. Run laps of the Dirt Loop on foot. Every lap pays cash; sectors flash green/purple; clean laps
+2. Run laps of the Dirt Track on foot. Every lap pays cash; sectors flash green/purple; clean laps
    build a streak (+5% per lap, max +50%). The **Running Shoes** unlock sprinting: hold Shift
    (gamepad L3, or the RUN button above jump on touch) for ×1.35 (`Progress.SPRINT_MULT`) while on
-   foot, so 19 → 25.7 studs/s in Running Shoes and 25 → 33.75 in Carbon Spikes. The server's
-   foot-lap floor and the economy model assume sprinted laps; Shift Lock is off so Shift is free.
+   foot, so 19 → 25.7 studs/s in Running Shoes and 25 → 33.75 in Carbon Spikes. Round the Dirt
+   Track's bends the server caps a runner's speed (`Track/FootPace`, applied by `Services/Laps`
+   through Humanoid.WalkSpeed): v = √(16 r) studs/s, with r the radius of the runner's own line,
+   so the inside of a hairpin is the slow way round on foot; it slows a runner before a bend at
+   up to 40 studs/s² and lets the speed back at 20. The server's foot-lap floor and the economy
+   model assume sprinted laps; the economy pays them from the generated centreline foot laps
+   (`LapTimes.Foot`, through `Progress.footLapTime`). Shift Lock is off so Shift is free.
 3. Spend cash by **walking onto buy pads**, the classic tycoon button. Pads stand where each
    upgrade belongs, so buying means walking round the yard and into the buildings
    (`Config/Land.padLayout`): running shoes on the shelf inside the site trailer, the reserve
    driver at the trailer desk, bikes by the bike rack, tools inside the container, the kart
-   outside its doors, pit-side kit by the gazebo, track pieces on the apron and on their own
-   trackside spots, the next land at the edge of the land you own; later stages put them in the
-   workshop and the factory garages. A pad's spot depends only on the track tier and HQ stage,
-   never on what else is owned, so nothing shuffles under you. Only upgrades you can buy next
-   show. The price is painted on each disc and a white card with the name and a green / red
-   price pill floats above it (client `PadFX` shrinks far cards in a few fixed steps so a field
-   of pads doesn't cover the screen). Buying is edge-triggered from the owner's position, so a
-   pad that appears under you never buys until you step off and back on; a pad you can't
-   afford says how much more you need. The **HQ tablet** lists the same upgrades plus locked
-   and next-season ones, and buys through the same server checks. Every purchase builds in with
-   a staggered rise animation, sound and confetti.
-   **Land.** A fresh plot owns only the 240 × 220 Starter Yard round the Dirt Loop and the camp;
+   outside its doors, pit-side kit by the gazebo, track pieces on their own trackside spots, the
+   next land at the edge of the land you own; later stages put them in the workshop and the
+   factory garages. On the Dirt Track the track and land pads are spread round the yard so the
+   next one takes a walk to find (`Land.DIRT_HOMES`): Clear the Junk among the infield junk at
+   (-34, -106), the start line and then the Kart Circuit by the spawn at (8, -145), the cones and
+   then the hay out past the hairpins at (104, -62), the Back Field pad behind the S bends at
+   (-40, -17), the West and East Lots in the corners either side of the start straight at
+   (-110, -150) and (108, -156), and the chairs and sponsor board on their Builder spots. Every
+   pad is kept clear of the yard's dressing (`Land.nearDirtProp`). A pad's spot depends only on
+   the track tier and HQ stage, never on what else is owned, so nothing shuffles under you. Only
+   upgrades you can buy next show. The price is painted on each disc and a white card with the
+   name and a green / red price pill floats above it (client `PadFX` shrinks far cards in a few
+   fixed steps, down to 0.65 of full size, so a field of pads doesn't cover the screen). Buying is
+   edge-triggered from the owner's position, so a pad that appears under you never buys until
+   you step off and back on; a pad you can't afford says how much more you need. The pads are
+   the only way to buy a cash upgrade: the HQ tablet has no buy buttons, and the server refuses
+   the client's `Buy` remote ("Walk onto its pad in your paddock to buy it"). Every purchase
+   builds in with a staggered rise animation, sound and confetti.
+   **HQ and Team Office.** The HQ button (or B) opens the garage only: the vehicles you own with
+   DRIVE (spawns or swaps the car), a DRIVING / LAST DRIVEN tag, a NEW ribbon until a new car is
+   first driven, the next cash car up the ladder as one locked card that says where to find its
+   pad (FIND ITS PAD only shows a hint), the Robux cars with their Robux buy button, and the
+   assist and gearbox settings. The HQ badge counts only cars bought since the garage was last
+   opened and not driven yet. In a car the garage opens once the car is under 5 studs/s (8 km/h),
+   so you can swap cars without getting out (KEEP DRIVING closes it), and it closes again past 12
+   studs/s; it never opens in a race. TEAM (the 2x Cash / VIP strip, owner door, Team Vault, AI
+   drivers, Grand Prix stats) and SEASON (the New Season) moved to the **Team Office**, a walk-up
+   kiosk inside the HQ with a "Team Office / Open" prompt (E, 8 studs, line of sight, your own
+   plot only, hidden while seated): a filing cabinet and old monitor on the trailer's back wall
+   at stage 0, a steel pedestal with a wall screen between the workshop bays at stage 1, a white
+   podium under the team banner in the factory hall from stage 2. Nothing in the office sells an
+   item; the vault banks on its pad and AI drivers are hired on their pad in the HQ.
+   **Land.** A fresh plot owns only the 240 × 240 Starter Yard round the Dirt Track and the camp;
    the rest is wasteland (dead grass, weeds, rocks, an old wire fence, LAND FOR SALE boards with
    the name and price). Six land items in the Track branch move the team fence out:
    Back Field $150, West Lot $450, East Lot $1,200, Old Farm $30,000, Hillside $200,000, The Whole
@@ -69,7 +98,7 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
 4. Vehicle ladder: **on foot → Rusty Roadster → Carbon Sprint (bikes) → Rental Kart → Shifter Kart
    → Formula Junior → Formula 3 → Formula 2 → GP-1**, then GP-1 Evo (S2), GP-1 Champion (S3),
    Heritage '76 (S4). Robux: Apex Hypercar, Aero-Formula (flying). 13 vehicles in total.
-5. Track ladder: Dirt Loop → Kart Circuit → Club Circuit → National Circuit → Championship Circuit (the shared Grand Prix circuit is separate).
+5. Track ladder: Dirt Track → Kart Circuit → Club Circuit → National Circuit → Championship Circuit (the shared Grand Prix circuit is separate).
    Each new layout pays more per second than the last, even before you upgrade the car.
 6. Hire up to 2 AI drivers; they lap your track in your best car and pay into the Team Vault.
 7. Once you own any vehicle, **race the Grand Prix** every 15 minutes for prize cash. The circuit
@@ -104,11 +133,50 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   from the server's grid box, so a car that rolls or teleports off the grid early gains nothing
   (its first lap is void).
 - **Race.** Progress is tracked in order along the circuit; a cut voids that lap for timing but
-  does not change position. The pit lane has an 80 km/h limiter between the PIT LIMIT and END
-  LIMIT lines (the drive controller cuts the throttle and brakes above it). Car-to-car contact
+  does not change position. The pit lane is part of the lap, so a lap through it counts (the
+  stop's time included). It has an 80 km/h (50 studs/s) limiter between the PIT LIMIT and END
+  LIMIT lines (the drive controller cuts the throttle and brakes above it; the server publishes
+  the limit as the car's `PitLimit` attribute and has no speeding penalty). Car-to-car contact
   is off on purpose: each car is simulated by its own driver's client, so contact between two
   client-owned cars resolves late and would let one player wreck another's race. A timing tower shows positions and gaps. When the winner finishes,
   everyone else finishes on their next line crossing (50 s grace).
+- **Tyres and traction** (`Config/Tyres`). Every race car's traction starts at 100% and wears
+  at the 10 Hz race tick, from distance and cornering load: 1.4% per 1,000 studs plus 10.5% per
+  1,000 studs per g of lateral load (capped at 5 g); bikes wear 0.75 of that. On the Grand Prix
+  circuit at 0.85 of the ideal profile that is about 14% a lap on a bike, 19% on the Rental
+  Kart, 22% on the Racing Kart and 23-24% in a single-seater. Traction never falls below 50%.
+  Grip follows it on a curve (`Tyres.grip`): close to new down to 75% traction, where the car
+  keeps 90% of its grip, then falling to 60% at the 50% floor (bikes 95% and 85%: two tyres and
+  no downforce). The drive controller reads the car's `TyreGrip` attribute every frame and
+  passes it to `Sim:setGripScale`, which scales the tyres' peak friction and the Full-assist
+  steering and yaw caps. Under 75% traction the team calls **BOX BOX** (`PitCall`), never on the
+  final lap, so never in the One-Lap Shootout, and not once the leader has taken the flag.
+- **Pit stops.** Each team has one box in front of its garage on the pit lane and one crew of six
+  mechanics in team colours (`Services/PitService`, drawn by `Controllers/PitCrew` on every
+  client). Driving into the pit lane brings the crew out to your box; stopping in it (2 studs of
+  slack, under 2 studs/s, still in the car) starts a 5 s stop (`Tyres.STOP_TIME`): the car is
+  held, the server jacks it up 0.45 studs (a bike 0.3 on a stand) from 0.45-0.75 s, the old
+  wheels come off at 1.35 s and the new ones go on at 2.55 s (the car's own wheels are hidden
+  locally meanwhile), the car comes down at 4.15-4.45 s, the lollipop goes up at 4.55 s and the
+  car is released at 5 s on 100% traction (GO GO GO). Moving more than 3 studs or getting out
+  cancels it ("Pit stop abandoned: no new tyres"); reset is off during a stop. One stop per
+  visit to the lane, and one car per crew at a time (CREW BUSY while a team-mate is served).
+  The car pulls out forward and across to the fast lane, so the crew wait clear of that path
+  and walk back in once it has gone; crews are built within 480 studs of the camera, animated
+  within 360 and not redrawn once they stand settled in the garage. With the 9-20 s a stop
+  costs, one stop (for an AI rival at 0.85 skill) never pays in a Sprint, is about even in a
+  Grand Prix in a car, and gains about 14 s in an F2 or F1 and 7 s on the Racing Kart over a
+  Feature; it costs a bike 7-9 s. A player sliding about on worn tyres loses more than the ideal
+  profile does, so for them the stop pays more.
+- **AI rivals pit too.** In races of 3 or more laps each AI car (not AI bikes) plans one stop:
+  at the end of the lap its traction falls under 75% or at half distance, whichever is first
+  (30% of the time a lap early), never on the last lap, team-mates on different laps. It drives
+  the pit lane at the limit to its own box, waits for a busy crew (up to 8 s, then leaves
+  without tyres), sits lifted for 5 s with its crew working and rejoins its profile. Its pace
+  follows its traction (`Config/TyrePace`, generated by `tools/gen_tyres.luau`). No AI stop
+  starts after the leader takes the flag. RaceUpdate standings carry `tyre` (traction %),
+  `pits`, `pit` (the stop phase) and `v`, so GhostCars drives rivals down the lane and lifts
+  them on the jack.
 - **Lap floor.** No lap counts faster than 0.8 of the car's ideal lap (`LapTimes.GP`; the flying
   car's old lap-board entries take the GP-1's; it can no longer race). The best racing line is about 0.86 of
   the ideal, so only a client moving its car gets under it. In a race such a car is disqualified: no prize, no fastest lap (it passes to the next best), no record
@@ -132,8 +200,8 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   invisible chassis): spherecast suspension per wheel; a Pacejka-style tyre model with load
   sensitivity and a friction circle; engine torque curve, gearbox and RPM; aero drag and
   downforce; weight transfer that emerges from the suspension; surface grip (kerbs 0.9, grass
-  0.55, gravel 0.45 with extra drag; the Dirt Loop's dirt carries a `Grip` attribute of 1.0,
-  against 0.9 for plain Ground, and the 1.3 rolling drag still applies).
+  0.55, gravel 0.45 with extra drag; the Dirt Track's dirt and its berms carry a `Grip`
+  attribute of 1.0, against 0.9 for plain Ground, and the 1.3 rolling drag still applies).
 - **Wheel contact.** Spherecast ignores parts it starts inside, so each wheel also casts a ray
   (cast length + radius) and takes whichever hit is nearer; without it a wheel whose sphere
   starts inside the road falls through to the ground below. Every 0.5 s a car that is upright
@@ -145,18 +213,56 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   (TC + ABS) or Pro (none). Gearbox Auto or Manual.
 - **Bikes are not cars.** Two wheels on the centreline with a roll stabiliser and a visual lean;
   the "engine" is the rider at constant power (`VehicleSpecs.RIDER_DRIVE_PITCH` keeps the front
-  tyre steering under hard pedalling). Rusty Roadster tops out at 41 studs/s (66 km/h), Carbon
-  Sprint at 47 (75 km/h): faster than any sprint on foot, slower than the Rental Kart (50), which stays faster than both bikes on every track. On the
-  Dirt Loop both bikes out-lap every sprint: Carbon Spikes 12.2 s, Rusty 11.3 s, Carbon Sprint
-  11.1 s, Rental Kart 11.0 s. Bike tyres have high lateral grip (Rusty ~1.74 g, Carbon ~1.69 g)
-  but unchanged longitudinal peaks (1.45 / 1.52 g), so braking stays endo-limited. No
-  handbrake, no gears, no engine sound; W pedals, S brakes, A/D steer (touch: PEDAL and BRAKE
-  only). The rider sits on the saddle with feet on the pedals and hands on the grips, and pedals
-  with the crank: `RiderRig` poses R15 (leg and arm IK) and R6 avatars procedurally every frame
-  on each client, no animation assets. Sound is tyre roll and wind, a freewheel tick while
-  coasting and chain ticks while pedalling. The bike chase camera sits closer and just above
-  the rider's head. An authored bike must carry the rider points (`RiderSaddle`, `RiderBarL/R`,
-  `RiderCrank`, a `Crank` model with `PedalL/R`) or it falls back to the lean-only seat.
+  tyre steering under hard pedalling, and `RIDER_BRAKE_PITCH` 0.8 keeps the rear loaded under
+  hard braking). Rusty Roadster tops out at 41 studs/s (66 km/h), Carbon Sprint at 47
+  (75 km/h): faster than any sprint on foot, slower than the Rental Kart (50) in a straight
+  line. Ideal Dirt Track laps (`LapTimes.Plot[0]`): Rusty 21.19 s, Carbon Sprint 20.72 s,
+  Rental Kart 20.48 s, against 22.24 s for the quickest clean Carbon Spikes sprint (21.45 s
+  with Turbo Shoes). The Rental Kart also out-laps both bikes on the Kart Circuit; from the
+  Club Circuit on, the Carbon Sprint is the quicker of the two round a lap. Bike tyres have high
+  lateral grip (Rusty ~1.74 g, Carbon ~1.69 g) but unchanged longitudinal peaks (1.45 /
+  1.52 g), so braking stays endo-limited.
+- **Bike traction.** A bike holds its line: on the Dirt Track's dirt the Rusty corners at
+  1.4-1.7 g (21 studs/s at r12 to 34 at r29) with no tyre skid at all, and full lock, hard
+  braking and braking in a bend never slide or spin it. The rider does it, at every assist
+  level, Pro included:
+  - the steering lock is capped at the kinematic angle that uses 0.95 of the tyre grip in fast
+    bends and 0.7 in slow hairpins (blended between 6 and 14 degrees), plus 0.1 of the peak slip
+    angle; full brake takes 0.7 off the grip it may use, and the lock eases back when the rear
+    slip passes 0.5 or the front slip 0.8 of its peak;
+  - a yaw-rate controller holds the bike to the steering's kinematic yaw rate (capped at 1.05
+    of the tyre friction);
+  - traction control and ABS are always on, acting on the combined slip at 0.9 of the limit;
+  - the brakes are capped ahead of time (each tyre at 0.85 of what its cornering force leaves,
+    and the total so the braking pitch never unloads the rear past that), so the rear never
+    locks;
+  - the cornering tyres are stiff (Pacejka B 22, peak slip about 5 degrees).
+
+  The same lock constants feed SpeedProfile (`VehicleSpecs.BIKE_LOCK_*`), so the ideal laps
+  match the ride. A planted bike makes no squeal, marks or smoke on loose ground (VehicleFX
+  caps the bikes' speed-based dust term below the skid thresholds); a real slide still does.
+  `tools/test_physics.luau` checks bends for skid, and full lock and brake stops at Standard,
+  Pro and Full.
+- **Riding a bike.** No handbrake, no gears, no engine sound; W pedals, S brakes, A/D steer
+  (touch: PEDAL and BRAKE only). **E gets off** (gamepad Y, the touch GET OFF button; X still
+  works): the bike parks where it stopped, anchored and stood upright on the ground under it
+  (`VehicleService` standBike, so it never hangs mid-air off a jump), and its **Ride** prompt
+  (E, gamepad Y or a tap; 12 studs, no hold, shown only near your own parked bike) puts you
+  back on. A parked plot bike stays until you spawn something else or leave. The exit waits up
+  to 0.5 s for the seat to clear before it moves you beside the bike, so your own client
+  doesn't pull you back inside it. Cars keep E / Q for shifting (climb and dive in flight) and
+  X to get out; the gamepad camera is the right stick click on every vehicle (Y too in a car).
+- **The rider** sits on the saddle with feet on the pedals and hands on the grips, leans with
+  the bike and pedals with the crank: `RiderRig` poses R15 (pelvis, torso and head with the
+  lean, two-bone IK legs on the pedals and arms on the grips) and R6 (a simpler pose) avatars
+  procedurally every frame on each client, so other players' riders lean and pedal too (their
+  lean and cadence are estimated from the chassis velocity). The pose is solved in the bike
+  body's lean frame and written in PreSimulation after the Animator, for Motor6D and
+  AnimationConstraint joints alike; no animation assets. Sound is tyre roll and wind, a
+  freewheel tick while coasting and chain ticks while pedalling. The bike chase camera sits
+  closer and just above the rider's head. An authored bike must carry the rider points
+  (`RiderSaddle`, `RiderBarL/R`, `RiderCrank`, a `Crank` model with `PedalL/R`) or it falls back
+  to the lean-only seat.
 - **Upshift backfires** on GP cars: a flash, flame particles and a short exhaust crack (the
   built-in explosion sample sped up ~2x and faded out after 0.14 s).
 - **Server guard** at 4 Hz: plot cars stay on their plot, circuit cars stay on the circuit, and
@@ -176,23 +282,52 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   seat for 1.5 s, because a humanoid still leaving its old seat ignores the first Sit.
 
 ## HUD
-- **Tachometer** in the bottom-right corner while driving: a 270° dial with a red zone, a large
-  gear numeral, km/h, a 15-LED rev-light strip (green → red → blue, flashing at the limiter),
-  throttle/brake bars and TC/ABS/assist and Auto/Manual indicators. Bikes get their own panel
-  instead: a bike icon, a big km/h number, one PEDAL / COAST / BRAKE bar and cadence RPM.
-- **Side menu** (top left, `UI/TopBar`): a big cash counter with the team chip, +$/s and a +$x
-  float, a 2X BOOST chip (Robux), then a grid of chunky square buttons: SHOP (pulsing), the
-  STARTER countdown while the offer runs, 2X CASH / VIP / FLY CAR with green Robux price pills
-  (each hides once owned), then PADDOCK, HQ and REWARDS. On touch it keeps the bottom 40% of
-  the screen clear for the thumbstick and scrolls instead.
-- **Race HUD:** a next-race chip (countdown only), and from one minute out the registration
-  banner with GO TO RACE (CHANGE CAR once entered). The **car picker** lists your ground cars
+- **Compact, at the edges.** The play HUD is small and sits tight against the screen edges, so
+  the middle of the view stays clear while you drive or run. Every piece is drawn at a
+  whole-number scale, `Kit.hudScale` = max(1, floor(viewport height / 1000)) (1 up to 1999 px
+  tall, 2 on 4K-class screens), so text lands on whole pixels at 14 px or more. The fonts are
+  loaded before the HUD is built (`Kit.preloadFonts`), so labels sized from their text never
+  clip. Sizes below are at scale 1. Modal windows (Shop, Tablet, Rewards, the claim screen, the
+  Starter popup, the car picker, the results card) keep their sizes.
+- **Tachometer** in the bottom-right corner while driving, 286 × 188: a 164 px 270° dial with
+  a red zone (numbers every 2000 rpm when 1000 would need more than 11), a large gear numeral
+  with x1000 under it, km/h, a 15-LED rev-light strip (green → red → blue, flashing at the
+  limiter), throttle/brake bars and TC/ABS/assist and Auto/Manual indicators. Windows shorter
+  than 600 px shrink it to fit. Bikes get their own 216 × 80 panel instead: a bike icon, a big
+  km/h number, one PEDAL / COAST / BRAKE bar (held for 0.3 s through a gear change so it never
+  flickers) and cadence RPM, with an "E  GET OFF" key hint above its top-right corner (Y after
+  gamepad input, hidden on touch).
+- **Side menu** (top left, `UI/TopBar`, 8 px from the edge under the Roblox top bar): a 176 × 52
+  cash panel with the team and season chips on its top edge, +$/s and a +$x float, a 30 px 2X
+  BOOST pill (Robux), then up to 3 columns of 56 px square buttons with dark caption tags, count
+  badges and green Robux price pills: SHOP (pulsing), the STARTER countdown while the offer
+  runs, 2X CASH / VIP / FLY CAR (each hides once owned), then PADDOCK, HQ and REWARDS. It keeps
+  the bottom 40% of the screen clear for the on-foot thumbstick and scrolls instead.
+- **Race HUD:** a next-race pill top right (34 px tall, as wide as its text, at most 300 px),
+  and from one minute out the 480 × 80 registration banner with GO TO RACE (CHANGE CAR once
+  entered). The **car picker** lists your ground cars
   fastest first (name, class, top speed; SELECTED or SUGGESTED), a tap enters or switches car,
-  WITHDRAW leaves; it closes when entries close. Then start lights, timing tower, lap panel (lap,
-  current, last delta, best, purple flash on a race-fastest lap) and the results card. On touch
+  WITHDRAW leaves; it closes when entries close. Then start lights, the timing tower (top left,
+  level with the lap panel, 246 px wide with 24 px rows), the 360 × 72 lap panel at the top
+  centre (lap, current, last delta, best, purple flash on a race-fastest lap; its 20 px sector
+  strip shows on plot laps and is dropped in a race) and the results card. On touch
   screens the top panels stay at 0.75 scale where they fit, buttons keep a 44 px target and text
   12 px. While seated, the chip, podium toast and results card keep the normal scale so they stay
   clear of the touch pedals and toolbar.
+- **Pit HUD** (`UI/PitHud`, in a race): a TRACTION gauge (traction %, coloured as it falls)
+  right under the lap panel, and BOX BOX ("Pit this lap for new tyres") under it while the
+  team calls you in. From the last 320 studs before the pit entry on the lap you are called in,
+  and on the pit lane, a bobbing arrow in team colours stands over your box with a YOUR BAY
+  board (within 400 studs), and a YOUR BAY pointer at the screen edge shows where it is while it
+  is off screen. On the lane: PIT LANE ("Stop in your box"), CREW BUSY, PIT STOP with the crew's
+  progress, then GO GO GO ("Fresh tyres") only when the stop fitted new tyres (`PitServed`).
+- **Toasts and celebrations.** Toasts (`UI/Notify`) are 236 × 50 cards top right under the
+  next-race pill, two lines of 14 px text. Everyday moments (`UI/Celebrate`: Purchase, Trophy,
+  Daily, Vault) play as a 64 px outlined strip at the top centre, as wide as its text (220 px
+  to 40% of the screen), for at most 2.4 s with a little confetti; Season, RaceWin, Podium and
+  Record keep the full-width band. The not-enough-cash card (`UI/Offers`) is 232 × 94 beside
+  the cash panel; when that would cover the registration banner it sits under the banner, right
+  of the side menu. Pad labels are 160 × 72 (Robux pads 154 × 84).
 - **Settings keys.** T (assists), G (gearbox) and C (camera) apply at once. A pending choice
   ignores older server echoes until the server confirms it, and only the latest choice is sent.
   Full assists never overwrite the saved gearbox choice.
@@ -211,25 +346,30 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
 ## Pacing (tools/sim.luau, greedy cheapest-first player at 82% efficiency)
 
 Lap times come from the real physics: `Config/LapTimes.luau` holds the ideal SpeedProfile lap of
-every ground vehicle on every plot tier and on the Grand Prix circuit (generated by
-`tools/gen_laptimes.luau`; re-run it after changing VehicleSpecs, Tracks or Circuit, then
-recalibrate). `Progress.incomeRate`, `AIDrivers` and `tools/econ_core` all use the same numbers.
+every ground vehicle on every plot tier and on the Grand Prix circuit, and `LapTimes.Foot` the
+Dirt Track's centreline foot laps under the server's bend cap (generated by
+`tools/gen_laptimes.luau`; re-run it after changing VehicleSpecs, Tracks, Circuit or FootPace,
+then recalibrate). SpeedProfile's bend speed counts the drive a bend costs (the tyres'
+slip-angle drag, `VehicleSpecs.bendDrag`) and, for bikes, the rider's steering-lock reach, so
+the 6-DOF physics bot laps the Dirt Track within about 1% of the table; `tools/test_physics`
+fails if a tier-0 lap drifts outside 0.97-1.08 of it. `Progress.incomeRate`,
+`Progress.footLapTime`, `AIDrivers` and `tools/econ_core` all use the same numbers.
 
 | Milestone | Time |
 |---|---|
-| First purchase | 0:20 |
+| First purchase | 0:18 |
 | First bike | 2:14 |
-| Back Field / West Lot / East Lot | 2:28 / 4:59 / 6:29 |
-| First kart | 10:37 |
-| Kart Circuit | 11:58 |
-| First AI driver | 19:13 |
-| Club Circuit | 29:52 |
-| First single-seater | 33:53 |
-| The Whole Estate | 58:36 |
-| GP-1 | 68:12 |
-| Season 1 complete | 94:53 |
-| Seasons 2 / 3 / 4 | 63 / 53 / 51 min |
-| Plot maxed | ~4.45 h |
+| Back Field / West Lot / East Lot | 2:29 / 5:00 / 6:29 |
+| First kart | 10:36 |
+| Kart Circuit | 12:08 |
+| First AI driver | 19:40 |
+| Club Circuit | 30:36 |
+| First single-seater | 34:44 |
+| The Whole Estate | 59:41 |
+| GP-1 | 69:21 |
+| Season 1 complete | 96:16 |
+| Seasons 2 / 3 / 4 | 64 / 54 / 52 min |
+| Plot maxed | ~4.51 h |
 
 Cash comes mainly from racing. A win pays 40 minutes of the driver's own income (2nd 27 min,
 3rd 20 min, down to 7.5 min for any finisher), plus the fastest-lap and lap-record bonuses. The
@@ -240,9 +380,11 @@ the podium earns well over half their cash from races (`luau tools/race_share.lu
 Prices are generated by `tools/calibrate.luau` (anchor milestones → per-item prices, rounded to
 friendly numbers) and written back with `luau tools/calibrate.luau | python3 tools/apply_prices.py`.
 Land prices are hand-tuned, so check the diff after `apply_prices.py` (its pattern matches land
-items too). Bikes earn x1.1 (Rusty) and x1.4 (Carbon Sprint) lap cash. The Dirt Loop is a 398-stud
-oval (`lapBase` 82); per second the Rusty earns about 18% more than the best sprint and the
-Carbon about 54% more.
+items too). Bikes earn x1.25 (Rusty) and x1.6 (Carbon Sprint) lap cash. The Dirt Track is 583
+studs (`lapBase` 135); per second the Rusty earns $7.96 and the Carbon $10.42, against $5.41
+for a Carbon Spikes sprint on the centreline (the line the economy pays), and the Rusty still
+earns 27% more than a Turbo Shoes sprint on the quickest clean line (`tools/check_tracks.luau`
+checks both bikes against every sprint). The Rental Kart earns $26.37 a second there.
 Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Economy or Races.
 
 ## World
@@ -260,13 +402,43 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   promenades to the infield over the track.
 - Each plot: a team fence round the land you own, wasteland beyond it, team HQ at the promenade
   edge, pit lane, track, trackside props. The HQ is walk-in at every stage: stage 0 is a camp
-  (a site trailer with a sofa, shoe shelf and driver desk; an open shipping container with a
-  workbench; a bike rack; a gazebo), stage 1 a hollow workshop with open bays, stage 2+ a
-  factory with a walk-in ground-floor hall and four open garages. The Dirt Loop is a scrappy
-  backyard track, a 398-stud oval filling the Starter Yard: tyre ruts, puddles, clods, dumped junk, half-buried tyres, a sagging rope
-  line, a broken fence and a hand-painted PADDOCK / DIRT LOOP sign; its tier-0 upgrades
-  (start line, cones, hay, chairs, sponsor board) are makeshift versions until the Kart Circuit.
-  The **owner door** (laser curtain in team colour, plot-local X -95) is the only way in, and a visitor who isn't
+  (a site trailer with a sofa, shoe shelf, driver desk and the Team Office cabinet; an open
+  shipping container with a workbench; a bike rack; a gazebo), stage 1 a hollow workshop with
+  open bays, stage 2+ a factory with a walk-in ground-floor hall and four open garages.
+- **The Dirt Track** (tier 0, id `DirtTrack`, so best laps from the old oval don't carry over)
+  is a homemade backyard motocross track filling the 240 × 240 Starter Yard with 16 studs of
+  run-off (`Land.DIRT_MARGIN`): 583 studs at width 14, 10 fillet vertices (`Config/Tracks`).
+  In lap order: the start straight along z -125 past a plywood start gate, a 180-degree
+  first-turn berm, a switchback (a left then a right hairpin, legs 30.5 studs apart), the back
+  straight, an S section climbing back towards the start, and an r24 sweeper onto the start
+  straight; the hairpins are r15 and nothing is tighter. The spawn stays at (-8, -138), beside
+  the start line. The dirt meets the lawn on a 4-stud sloped verge (about 8.5 degrees, trampled
+  dirt then dead grass), not a step, so a bike riding back on is never launched; it narrows
+  beside the spawn mat. Dressing, all homemade with no brands:
+  - **Corner-cut blockers:** stacks of three old tyres along the inside of every bend, 1.9 studs
+    past the dirt edge and at most 2.9 studs apart (alternate tops whitewashed), collidable for
+    characters and vehicles, with the Cone Markers on top once bought. On foot the lap rules
+    back them up (`Track/FootPace`): more than 1 stud off the dirt and the lap is no longer
+    clean; more than 0.8 stud past it on the inside of a bend, or 3.5 studs anywhere else, voids
+    it. The checks start once a runner has been on the dirt since the line (the spawn and pads
+    sit off it), and "Lap not counted" shows only after 90% of a lap.
+  - **Berms** on the outside of the hairpins: solid, gentle banks with the dirt's grip, level
+    with the dirt at the edge, 0.4 stud up at a crest 3 studs out and down to the lawn at 8,
+    both faces under about 11 degrees, a grassy back and ramped end caps, so a bike rides over
+    them.
+  - a solid **tabletop jump** (2.4 high) in the back lawn off the racing line, a scaffold
+    **announcer stand** with a hand-painted COMMENTARY panel, tin roof, horn and ladder over the
+    S section, three **marshal posts** (crate, faded flag, sand bucket) outside the hairpins and
+    the last bend, sagging post-and-tape with knocked-over stakes along the straights,
+    half-buried tyres, bricks and planks along the edges, tyre ruts, damp patches and clods on
+    the dirt, a broken picket fence, a puddle, dead grass, ten junk piles
+    until Clear the Junk, and a hand-painted PADDOCK / DIRT TRACK sign (LAPS = CASH) facing the
+    spawn.
+
+  Every prop has a fixed home (`Land.DirtProps`, `Land.DirtJunk`) that the dressing, the
+  Builder's structure spots and the pads all keep clear of. Its tier-0 upgrades (start line,
+  cones, hay, chairs, sponsor board) are makeshift versions until the Kart Circuit.
+- The **owner door** (laser curtain in team colour, plot-local X -95) is the only way in, and a visitor who isn't
   allowed is put back on the boulevard facing away from the plot. Owner can set it
   Locked / Friends / Open. On Friends, a visitor is let in while the friend check is still
   running, and a failed check is retried after 10 s instead of being cached as "not a friend".
@@ -279,9 +451,9 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 | Data | Session-locked DataStore (`SaveStore`), autosave 90 s, idempotent receipts, versioned migrations. Another server's fresh lock is waited on (up to 30 s) before it is taken; a rejoin waits for this server's own release; BindToClose waits for every release in flight. Every saved snapshot stamps lastOnline and play time | `Sync`/`Patch` replicated state |
 | Plots | Assignment, ownership, door rules, teleport home | Door effects |
 | Builders | Builds track/facility/props and the world deterministically from owned items | Build-in animations |
-| Laps | In-order progress along the track spline (10 Hz), anti-cut, minimum lap time | Lap panel, sector colours |
-| Vehicles | Builds the chassis model, spawns on the plot grid or circuit, network owner = driver, 4 Hz bounds + speed guard | Physics sim, input, camera, audio, tyre/smoke FX, tachometer |
-| Races | Schedule, GO TO RACE entries with the picked car, grid, lights, standings (4 Hz), prizes | Race HUD, car picker, start lights, AI ghost cars |
+| Laps | In-order progress along the track spline (10 Hz), anti-cut, minimum lap time; on the Dirt Track the foot cornering cap (WalkSpeed) and the foot lap limits | Lap panel, sector colours |
+| Vehicles | Builds the chassis model, spawns on the plot grid or circuit, network owner = driver, 4 Hz bounds + speed guard, parks a vacated bike with its Ride prompt | Physics sim, input, camera, audio, tyre/smoke FX, rider pose, tachometer |
+| Races | Schedule, GO TO RACE entries with the picked car, grid, lights, standings (4 Hz), tyre wear and pit stops (with `PitService`: one crew and box per team, the jack), prizes | Race HUD, car picker, start lights, AI ghost cars, Pit HUD, pit crews |
 | AI drivers | Lap timer per driver from a speed profile, pays into the vault | Ghost car along the track |
 | Leaderboards | OrderedDataStores with budget checks, debounced writes, in-server fallback | World boards (SurfaceGuis) |
 | Shop | ProcessReceipt, pass cache, boosts, Race Day | Live prices, shop UI |
@@ -303,7 +475,8 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   least $2,500, plus 30 minutes of 2x cash) pops up about 90 s after a paddock is claimed with a
   real 15-minute countdown, and keeps a STARTER button in the side menu while it runs. When a
   buy fails for cash, a "NEED $X MORE?" card offers the smallest instant-cash pack that covers
-  it (at most every 3 minutes). The shop, HQ tablet, rewards and race screens carry Robux
+  it (at most every 3 minutes). The shop, the HQ garage (Robux cars, the header "+") and Team
+  Office (2x Cash then VIP on TEAM), rewards and race screens carry Robux
   shortcuts with BEST VALUE / POPULAR / LIMITED ribbons; those placements are guesses until
   there is sales data.
 - Prices are read live with `GetProductInfoAsync`; the config price is only a fallback label.
@@ -314,7 +487,9 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 - Clean, bright, readable; every team colour shows up on the HQ, kerbs, barriers and cars.
 - **UI looks like a normal Roblox simulator**, not a broadcast graphic (`UI/Kit`): FredokaOne for
   titles, numbers and buttons, BuilderSans for copy; solid fills with a 3 px dark outline and a
-  3D lip; no semi-transparent strokes. Text is at least 14 px at whole sizes (no TextScaled),
+  3D lip; no semi-transparent strokes. Text is at least 14 px at whole sizes (no TextScaled;
+  the world pad labels are the exception, TextScaled between 14 and 16-21 px with a 13 px floor
+  on the Robux pads' subtitle),
   light text of 18 px and up gets a solid dark outline, text on light fills is dark, and panels
   sit on whole pixels (even sizes under centre anchors, `Kit.crisp`, `Kit.safeScale`). Robux
   prices always show the U+E002 glyph on green. Attention effects (bounce, wiggle, shine, pulse)

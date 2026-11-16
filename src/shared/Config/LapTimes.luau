@@ -6,27 +6,34 @@ local LapTimes = {}
 
 -- Plot[tier][vehicleId]: one flying lap of the plot track at that tier.
 LapTimes.Plot = {
-	[0] = { RustyBike = 11.32, RoadBike = 11.08, RentalKart = 10.95, RacingKart = 10.52, F4 = 10.24, F3 = 10.20, F2 = 10.12, F1 = 9.90, F1Evo = 9.70, F1Champion = 9.45, Heritage76 = 10.33, Hypercar = 10.34 },
-	[1] = { RustyBike = 28.68, RoadBike = 28.11, RentalKart = 27.68, RacingKart = 26.57, F4 = 25.51, F3 = 25.47, F2 = 25.20, F1 = 24.67, F1Evo = 24.18, F1Champion = 23.60, Heritage76 = 25.87, Hypercar = 25.37 },
-	[2] = { RustyBike = 38.72, RoadBike = 37.32, RentalKart = 36.72, RacingKart = 34.69, F4 = 32.73, F3 = 32.12, F2 = 31.80, F1 = 31.13, F1Evo = 30.46, F1Champion = 29.68, Heritage76 = 32.77, Hypercar = 32.24 },
-	[3] = { RustyBike = 43.33, RoadBike = 41.93, RentalKart = 41.21, RacingKart = 39.07, F4 = 37.23, F3 = 36.71, F2 = 36.33, F1 = 35.55, F1Evo = 34.80, F1Champion = 33.92, Heritage76 = 37.35, Hypercar = 36.94 },
-	[4] = { RustyBike = 48.63, RoadBike = 46.96, RentalKart = 45.93, RacingKart = 43.28, F4 = 41.09, F3 = 40.46, F2 = 40.09, F1 = 39.19, F1Evo = 38.32, F1Champion = 37.33, Heritage76 = 41.15, Hypercar = 41.08 },
+	[0] = { RustyBike = 21.19, RoadBike = 20.72, RentalKart = 20.48, RacingKart = 19.38, F4 = 18.63, F3 = 18.69, F2 = 18.50, F1 = 18.10, F1Evo = 17.74, F1Champion = 17.31, Heritage76 = 18.97, Hypercar = 18.68 },
+	[1] = { RustyBike = 29.71, RoadBike = 28.88, RentalKart = 28.69, RacingKart = 27.19, F4 = 25.74, F3 = 25.69, F2 = 25.43, F1 = 24.89, F1Evo = 24.40, F1Champion = 23.81, Heritage76 = 26.19, Hypercar = 25.51 },
+	[2] = { RustyBike = 39.39, RoadBike = 37.60, RentalKart = 38.22, RacingKart = 35.61, F4 = 33.03, F3 = 32.39, F2 = 32.06, F1 = 31.39, F1Evo = 30.72, F1Champion = 29.93, Heritage76 = 33.16, Hypercar = 32.41 },
+	[3] = { RustyBike = 44.08, RoadBike = 42.26, RentalKart = 42.92, RacingKart = 40.16, F4 = 37.58, F3 = 37.02, F2 = 36.64, F1 = 35.85, F1Evo = 35.10, F1Champion = 34.21, Heritage76 = 37.80, Hypercar = 37.13 },
+	[4] = { RustyBike = 49.95, RoadBike = 47.43, RentalKart = 48.46, RacingKart = 44.65, F4 = 41.56, F3 = 40.79, F2 = 40.41, F1 = 39.52, F1Evo = 38.65, F1Champion = 37.64, Heritage76 = 41.66, Hypercar = 41.28 },
 } :: { [number]: Table }
 
 -- GP[vehicleId]: one flying lap of the Grand Prix circuit (4915 studs).
 LapTimes.GP = {
-	RustyBike = 119.98,
-	RoadBike = 107.44,
-	RentalKart = 101.88,
-	RacingKart = 84.74,
-	F4 = 70.85,
-	F3 = 65.92,
-	F2 = 63.53,
-	F1 = 60.83,
-	F1Evo = 59.15,
-	F1Champion = 57.44,
-	Heritage76 = 65.31,
-	Hypercar = 66.47,
+	RustyBike = 122.44,
+	RoadBike = 108.59,
+	RentalKart = 104.72,
+	RacingKart = 86.84,
+	F4 = 71.93,
+	F3 = 66.44,
+	F2 = 63.97,
+	F1 = 61.28,
+	F1Evo = 59.59,
+	F1Champion = 57.87,
+	Heritage76 = 66.04,
+	Hypercar = 66.77,
 } :: Table
+
+-- Foot[tier]: { run speed (studs/s), seconds } pairs for one flying lap on foot along the
+-- centreline, slowing for the bends at Track/FootPace's cap. Only the Dirt Track caps runners;
+-- Progress.footLapTime interpolates and falls back to length / speed elsewhere.
+LapTimes.Foot = {
+	[0] = { { 8, 72.84 }, { 10, 58.27 }, { 12, 48.56 }, { 14, 41.62 }, { 16, 36.59 }, { 18, 33.38 }, { 20, 31.01 }, { 22, 29.42 }, { 24, 28.16 }, { 26, 27.18 }, { 28, 26.39 }, { 30, 25.77 }, { 32, 25.28 }, { 34, 24.90 }, { 36, 24.59 }, { 38, 24.35 }, { 40, 24.16 }, { 42, 24.01 }, { 44, 23.89 }, { 46, 23.80 }, { 48, 23.72 }, { 50, 23.65 }, { 52, 23.60 }, { 54, 23.55 }, { 56, 23.51 }, { 58, 23.48 }, { 60, 23.46 } },
+} :: { [number]: { { number } } }
 
 return LapTimes

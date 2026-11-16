@@ -6,9 +6,9 @@
 --   * At most 3 visible, newest on top; the rest wait in a short queue. While messages are
 --     waiting, the oldest visible toast leaves early. A repeat of a visible message bumps its
 --     timer and shows a "x2" counter instead of stacking a copy.
---   * Toasts are chunky white cards (dark outline, dark ink, never a blurry stroke) that slide in
---     from the right with a kind-coloured badge and timer bar, and auto-dismiss. They never take
---     input.
+--   * Toasts are compact white cards (236 x 50: dark outline, dark ink, never a blurry stroke)
+--     that slide in from the right edge with a kind-coloured badge and timer bar, and auto-dismiss.
+--     Two lines of 14 px text; drawn at whole-number scale (Kit.hudScale). They never take input.
 --   * While driving, the stack is limited so it stays clear of the drive HUD (bottom right) and,
 --     on touch screens, of DriveInput's pedals: above them when a toast fits there, else in a
 --     column just left of them. Toasts beyond the room left leave early.
@@ -40,16 +40,17 @@ local MAX_VISIBLE = 3
 local POOL = MAX_VISIBLE + 2 -- room for toasts that are still sliding out
 local MAX_QUEUE = 8
 local MAX_CHARS = 160
-local TOAST_W, TOAST_H = 340, 76
-local LIP = 4 -- the card's 3D lip along the bottom
-local TEXT_X = 68
-local TEXT_SIZE = 17
-local MIN_SCALE = math.ceil(Kit.safeScale(0, TEXT_SIZE) * 100) / 100 -- 17 px body stays >= 14 px
-local GAP = 8
+local TOAST_W, TOAST_H = 236, 50
+local LIP = 3 -- the card's 3D lip along the bottom
+local BADGE = 28
+local TEXT_X = 44
+local TEXT_SIZE = 14 -- two lines fit the 36 px text box
+local COUNT_W = 30 -- the "x2" counter at the right end
+local GAP = 6
 local SLOT_H = TOAST_H + GAP
-local RIGHT = 16
-local CHIP_TOP, CHIP_H = 64, 64 -- RaceHud's next-race chip (design px) when it isn't found
-local CLEAR = 10 -- px below the chip area
+local RIGHT = 12 -- same edge as RaceHud's chip
+local CHIP_TOP, CHIP_H = 64, 34 -- RaceHud's next-race chip (design px) when it isn't found
+local CLEAR = 8 -- px below the chip area
 local OFF_X = TOAST_W + 40
 local HURRY = 0.9 -- seconds left on the oldest toast when the queue is waiting
 local PLACE_RATE = 0.5
@@ -165,7 +166,7 @@ local function build()
 			Size = UDim2.fromOffset(TOAST_W, TOAST_H),
 			Position = UDim2.fromOffset(OFF_X, 0),
 			Color = C.White,
-			Radius = 14,
+			Radius = 10,
 			Stroke = true,
 			ZIndex = 2,
 			Parent = slot,
@@ -177,20 +178,20 @@ local function build()
 		local face = TOAST_H - LIP
 		local badge = Kit.frame({
 			Name = "Badge",
-			Size = UDim2.fromOffset(44, 44),
-			Position = UDim2.fromOffset(12, math.floor((face - 44) / 2)),
+			Size = UDim2.fromOffset(BADGE, BADGE),
+			Position = UDim2.fromOffset(8, math.floor((face - BADGE) / 2)),
 			Color = C.Gold,
-			Radius = 12,
-			Stroke = true,
+			Radius = 8,
 			ZIndex = 3,
 			Parent = card,
 		})
-		Kit.bevel(badge, 3)
+		Kit.stroke(badge, C.Outline, 2, 0)
+		Kit.bevel(badge, 2)
 		local glyph = Kit.text({
 			Name = "Glyph",
 			Text = "i",
 			Font = Kit.Fonts.Title,
-			TextSize = 28,
+			TextSize = 18,
 			Color = C.Text,
 			XAlign = Enum.TextXAlignment.Center,
 			Size = UDim2.new(1, 0, 1, -2),
@@ -200,14 +201,14 @@ local function build()
 		})
 		local diamond = Kit.frame({
 			Name = "Diamond",
-			Size = UDim2.fromOffset(16, 16),
-			Position = UDim2.fromOffset(14, 13),
+			Size = UDim2.fromOffset(10, 10),
+			Position = UDim2.fromOffset((BADGE - 10) // 2, (BADGE - 10) // 2 - 1),
 			Color = C.White,
-			Radius = 3,
-			Stroke = true,
+			Radius = 2,
 			ZIndex = 4,
 			Parent = badge,
 		})
+		Kit.stroke(diamond, C.Outline, 2, 0)
 		diamond.Rotation = 45
 
 		local label = Kit.text({
@@ -216,8 +217,8 @@ local function build()
 			TextSize = TEXT_SIZE,
 			Color = C.Ink,
 			Wrapped = true,
-			Position = UDim2.fromOffset(TEXT_X, 6),
-			Size = UDim2.fromOffset(TOAST_W - TEXT_X - 44, face - 20), -- ends left of the "x2" counter
+			Position = UDim2.fromOffset(TEXT_X, 4),
+			Size = UDim2.fromOffset(TOAST_W - TEXT_X - COUNT_W - 2, 36), -- ends left of the "x2" counter
 			ZIndex = 3,
 			Parent = card,
 		})
@@ -226,11 +227,11 @@ local function build()
 		local counter = Kit.text({
 			Name = "Count",
 			Font = Kit.Fonts.Title,
-			TextSize = 20,
+			TextSize = 16,
 			Color = C.Ink,
 			XAlign = Enum.TextXAlignment.Right,
-			Position = UDim2.fromOffset(TOAST_W - 50, math.floor((face - 24) / 2)),
-			Size = UDim2.fromOffset(38, 24),
+			Position = UDim2.fromOffset(TOAST_W - COUNT_W - 8, math.floor((face - 20) / 2)),
+			Size = UDim2.fromOffset(COUNT_W, 20),
 			ZIndex = 3,
 			Parent = card,
 		})
@@ -238,11 +239,11 @@ local function build()
 
 		local track = Kit.frame({
 			Name = "TimerTrack",
-			Size = UDim2.fromOffset(TOAST_W - TEXT_X - 16, 6),
-			Position = UDim2.fromOffset(TEXT_X, face - 12),
+			Size = UDim2.fromOffset(TOAST_W - TEXT_X - 12, 4),
+			Position = UDim2.fromOffset(TEXT_X, face - 6),
 			Color = C.Ink,
 			Transparency = 0.86,
-			Radius = 3,
+			Radius = 2,
 			ZIndex = 3,
 			Parent = card,
 		})
@@ -250,7 +251,7 @@ local function build()
 			Name = "Timer",
 			Size = UDim2.fromScale(1, 1),
 			Color = C.Gold,
-			Radius = 3,
+			Radius = 2,
 			ZIndex = 4,
 			Parent = track,
 		})
@@ -291,8 +292,8 @@ local function fitScale()
 	if not sc then
 		return
 	end
-	local vp = viewport()
-	sc.Scale = math.clamp(math.min(vp.X / 1500, vp.Y / 860), MIN_SCALE, 1.15)
+	-- whole numbers only: 1 up to 2000 px tall viewports, so the 14 px text renders exactly
+	sc.Scale = Kit.hudScale(viewport())
 end
 
 -- Bottom edge (absolute px) of a GUI object when it and its ancestors are shown, else nil.

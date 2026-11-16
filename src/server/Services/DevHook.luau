@@ -9,6 +9,10 @@
 --   ServerStorage.DevHook:Invoke("spawn", vehicleId)    -- spawn on the plot like the garage does
 --   ServerStorage.DevHook:Invoke("grid", vehicleId, slot) -- spawn on a GP grid slot like a race does
 --   ServerStorage.DevHook:Invoke("state")               -- summary of the first player's session
+--   ServerStorage.DevHook:Invoke("race", eventKey, seconds) -- next race brought forward: that event
+--                                                         (Races.Events key, nil = the usual draw)
+--                                                         with its lights `seconds` from now (min 62)
+--   ServerStorage.DevHook:Invoke("wear", pct)           -- tyre wear (%) of the first player's race car
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -72,6 +76,16 @@ local commands: { [string]: (Player, ...any) -> any } = {
 		local cf = CircuitPath.gridSlot(tonumber(slot) or 1)
 		local ok, res = pcall(VehicleService.spawnAt, p, vehicleId, cf, "Race")
 		return { ok, tostring(res) }
+	end,
+	-- Grand Prix tyre and pit tests: start a race soon, then wear the tyres down to get BOX BOX
+	race = function(_p: Player, eventKey: any, seconds: any)
+		local RaceService = require(script.Parent.RaceService)
+		local key = if type(eventKey) == "string" and eventKey ~= "" then eventKey else nil
+		return { RaceService.devRace(key, tonumber(seconds)) }
+	end,
+	wear = function(p: Player, pct: any)
+		local RaceService = require(script.Parent.RaceService)
+		return { RaceService.devWear(p, tonumber(pct) or 0) }
 	end,
 	state = function(p: Player)
 		local s = PlayerData.get(p)

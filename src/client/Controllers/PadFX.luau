@@ -17,7 +17,7 @@ local TAGS = { "PadLabel", "RobuxPadLabel" }
 local BOB_TAG = "RobuxPadLabel"
 local BOB_RANGE = 140 -- studs from the camera
 local FULL_AT = 30 -- studs: closer than this a label draws at full size
-local MIN_SCALE = 0.5 -- the smallest step (text stays legible: 20 px titles draw at 10+ px only far away)
+local MIN_SCALE = 0.65 -- the smallest size (text stays legible: the 13 px price lines draw at 8.5+ px)
 local STEPS = 8 -- scale is rounded to 1/STEPS, so text re-rasterises only at a few sizes
 
 type Entry = {

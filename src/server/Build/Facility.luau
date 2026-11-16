@@ -9,6 +9,8 @@
 --   stage 0 camp     trailer X -58..-22 Z -212..-196 (door X -42..-37), container X 24..52
 --                    Z -208..-196 (open at +X), gazebo X 2..16, bike rack X 28..40 Z -189
 --   stage 1 shed     X -32..32, Z -204..-170 (front door X -2..2, track bays X -25..-7 / 7..25)
+--   Team Office      walk-up kiosk on the back wall of the trailer (X -39), the shed or the hall
+--                    (X 0, on the pier between the middle openings); see "team office kiosk"
 --   HQ footprint     X -70..70,   Z -228..-170 (entrance X -5..5 on the boulevard side, four
 --                    open garages on the track side)
 --   pit-side strip   Z -170..-162 (chairs, lamp, tools)
@@ -18,6 +20,7 @@
 --
 -- Every stacked/abutting piece either touches with opposite-facing faces or is offset by
 -- >= 0.1 studs, so nothing z-fights.
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Geometry = require(Shared.Util.Geometry)
@@ -620,6 +623,175 @@ local function hq(ctx: Ctx, m: Model)
 	end
 end
 
+-- ─────────────────────────────── team office kiosk ───────────────────────────────
+-- A walk-up terminal inside the HQ at every stage, its own layer so buying the glass or the lobby
+-- leaves it alone. Its "Team Office" ProximityPrompt (tag "TeamOffice") opens the office pages of
+-- the owner's HQ tablet (UI/Tablet: TEAM and SEASON); each client switches off the prompts on
+-- other teams' plots. Nothing here sells an item.
+--   stage 0   trailer back wall X -42.2..-36.7, between the shoe shelf and the driver desk: a
+--             filing cabinet with an old monitor on it, a sticky note and a bin
+--   stage 1   workshop pier between the bays, X -2.1..2.1: steel pedestal, wall screen, sign
+--   stage 2+  hall pier between the middle garages, X -2.3..2.3: white podium, wall screen, sign
+-- Each body stands 0.1 or more off its wall (brackets and sign plates touch it face to face), and
+-- the walk from the doorway to it stays clear of pads.
+local OFFICE_TAG = "TeamOffice"
+local MONO = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold)
+
+-- Lines of text on the part's Front face, the first one larger. `glow` lights the text itself
+-- (screens); without it the text takes the room light (paper). Small parts take a higher `pps`
+-- so the canvas stays sharp.
+local function writeLines(part: BasePart, lines: { string }, color: Color3, font: Font, glow: boolean, pps: number)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = pps
+	gui.LightInfluence = if glow then 0 else 0.5
+	local list = Instance.new("UIListLayout")
+	list.FillDirection = Enum.FillDirection.Vertical
+	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	list.VerticalAlignment = Enum.VerticalAlignment.Center
+	list.Padding = UDim.new(0.04, 0)
+	list.Parent = gui
+	for i, text in lines do
+		local t = Instance.new("TextLabel")
+		t.BackgroundTransparency = 1
+		t.Size = UDim2.fromScale(0.86, if i == 1 then 0.4 else 0.22)
+		t.FontFace = font
+		t.Text = text
+		t.TextScaled = true
+		t.TextColor3 = color
+		t.LayoutOrder = i
+		t.Parent = gui
+	end
+	gui.Parent = part
+	if glow then
+		local light = Instance.new("SurfaceLight")
+		light.Face = Enum.NormalId.Front
+		light.Range = 7
+		light.Angle = 110
+		light.Brightness = 0.6
+		light.Color = color
+		light.Parent = part
+	end
+end
+
+-- The prompt hangs off an attachment on `part`, placed at plot-local `at` (in front of the
+-- kiosk at chest height). Default key: E on keyboard, ButtonX on a gamepad, tap on touch.
+local function officePrompt(ctx: Ctx, part: BasePart, at: Vector3)
+	local att = Instance.new("Attachment")
+	att.Name = "OfficePrompt"
+	att.Parent = part
+	att.WorldPosition = ctx.W(at.X, at.Y, at.Z)
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "TeamOffice"
+	prompt.ActionText = "Open"
+	prompt.ObjectText = "Team Office"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 8
+	-- line of sight stays on (the default), so the prompt never shows through the HQ's walls to
+	-- someone outside; the attachment hangs clear of the kiosk, which never blocks it
+	prompt.Parent = att
+	CollectionService:AddTag(prompt, OFFICE_TAG)
+end
+
+local SCREEN_TEXT = { "TEAM OFFICE", "TEAM · SEASON" }
+
+-- Stage 0: a dented filing cabinet against the trailer's back wall, an old beige monitor on it
+-- turned a little off square, a crooked sticky note, a bin with a paper ball, a paper sign.
+local function officeTrailer(ctx: Ctx, m: Model)
+	local FT = Land.FLOOR_TRAILER
+	local bz = TR_Z0 + WALL -- -211.6, the back wall's inner face
+	local x = -39
+	local beige = Color3.fromRGB(196, 186, 160)
+	-- cabinet back 0.1 off the wall: Z -211.5..-209.3
+	local cab = box(ctx, m, Vector3.new(3, 3.6, 2.2), x, FT + 1.8, bz + 1.2, { Color = beige, Material = Enum.Material.Metal, Name = "FilingCabinet" })
+	local front = bz + 2.3
+	for _, y in { 1.2, 2.4 } do
+		box(ctx, m, Vector3.new(2.6, 0.12, 0.1), x, FT + y, front + 0.05, { Color = beige:Lerp(Color3.new(0, 0, 0), 0.35), Material = Enum.Material.Metal, CanCollide = false, Name = "DrawerSeam" })
+	end
+	for _, y in { 0.85, 2.05, 3.25 } do
+		box(ctx, m, Vector3.new(0.8, 0.2, 0.2), x, FT + y, front + 0.1, { Color = Palette.Steel, Material = Enum.Material.Metal, CanCollide = false, Name = "DrawerHandle" })
+	end
+	local note = Geometry.part(m, Vector3.new(0.6, 0.6, 0.04), ctx.CF(x + 1, FT + 2.95, front + 0.02, 180) * CFrame.Angles(0, 0, math.rad(9)), {
+		Color = Color3.fromRGB(250, 228, 90),
+		Material = Enum.Material.SmoothPlastic,
+		CanCollide = false,
+		CastShadow = false,
+		Name = "StickyNote",
+	})
+	writeLines(note, { "NEW", "SEASONS", "HERE" }, INKC, MARKER, false, 150)
+	-- the monitor sits on the cabinet top, yawed 8 degrees (its back corners stay 0.14 off the wall)
+	local mon = ctx.CF(x - 0.2, FT + 3.6 + 1.1, bz + 1.4, 172)
+	Geometry.part(m, Vector3.new(2.4, 2.2, 2.2), mon, { Color = beige:Lerp(Color3.new(1, 1, 1), 0.25), Material = Enum.Material.SmoothPlastic, Name = "OldMonitor" })
+	local screen = Geometry.part(m, Vector3.new(1.9, 1.5, 0.06), mon * CFrame.new(0, 0.15, -1.13), {
+		Color = Color3.fromRGB(16, 40, 24),
+		Material = Enum.Material.SmoothPlastic,
+		CanCollide = false,
+		Name = "Screen",
+	})
+	writeLines(screen, SCREEN_TEXT, Color3.fromRGB(110, 255, 140), MONO, true, 60)
+	-- bin by the cabinet, a screwed-up page on top
+	disc(ctx, m, 1.4, 1.2, x - 2.6, FT + 0.7, bz + 1, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "Bin" })
+	Geometry.ball(m, 0.45, ctx.CF(x - 2.5, FT + 1.55, bz + 1.1), { Color = PAPER, Material = Enum.Material.SmoothPlastic, CanCollide = false, Name = "PaperBall" })
+	poster(m, ctx.CF(x, FT + 6.9, bz, 180), 4.6, 1.3, { "TEAM OFFICE" })
+	officePrompt(ctx, cab, Vector3.new(x, FT + 3.2, front + 1))
+end
+
+-- Stage 1: a steel pedestal with a sloped console against the pier between the bays, a screen
+-- on a wall bracket above it, a sign plate and a rubber mat in front.
+local function officeWorkshop(ctx: Ctx, m: Model)
+	local FW = Land.FLOOR_WORKSHOP
+	local wz = HQ_BACK - WALL -- -170.4, the pier's inner face
+	local bz = wz - 0.1 -- pedestal back
+	-- pedestal Z -172.1..-170.5; the console wedge on top rises toward the wall (+Z)
+	local base = box(ctx, m, Vector3.new(2.4, 3.2, 1.6), 0, FW + 1.6, bz - 0.8, { Color = Palette.SteelDark, Material = Enum.Material.DiamondPlate, Name = "KioskBase" })
+	Geometry.wedge(m, Vector3.new(2.4, 0.9, 1.6), ctx.CF(0, FW + 3.65, bz - 0.8), { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "KioskConsole" })
+	box(ctx, m, Vector3.new(2.2, 0.5, 0.1), 0, FW + 2.6, bz - 1.65, { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, Name = "KioskStripe" })
+	-- bracket Z -170.5..-170.4, bezel -170.8..-170.5, screen -170.86..-170.8
+	box(ctx, m, Vector3.new(0.8, 0.8, 0.1), 0, FW + 5.4, wz - 0.05, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "ScreenBracket" })
+	box(ctx, m, Vector3.new(2.8, 1.9, 0.3), 0, FW + 5.4, wz - 0.25, { Color = Palette.Black, Material = Enum.Material.SmoothPlastic, Name = "ScreenBezel" })
+	local screen = box(ctx, m, Vector3.new(2.5, 1.6, 0.06), 0, FW + 5.4, wz - 0.43, { Color = Color3.fromRGB(18, 30, 44), Material = Enum.Material.SmoothPlastic, Name = "Screen" })
+	writeLines(screen, SCREEN_TEXT, Color3.fromRGB(120, 220, 255), MONO, true, 60)
+	local sign = box(ctx, m, Vector3.new(4.2, 0.9, 0.2), 0, FW + 7.3, wz - 0.1, { Color = ctx.colors.secondary, Material = Enum.Material.SmoothPlastic, Name = "OfficeSign" })
+	label(sign, Enum.NormalId.Front, "TEAM OFFICE", ctx.colors.primary, 40)
+	box(ctx, m, Vector3.new(3.2, 0.1, 2), 0, FW + 0.05, bz - 2.8, { Color = Palette.Tyre, Material = Enum.Material.Rubber, CanCollide = false, Name = "KioskMat" })
+	officePrompt(ctx, base, Vector3.new(0, FW + 3.6, bz - 1.9))
+end
+
+-- Stage 2+: a white podium with a team-colour front and an accent strip against the middle
+-- pier, a screen on a bracket above it and a sign plate under the team banner (Y 8.8..11.8).
+local function officeHall(ctx: Ctx, m: Model)
+	local FF = Land.FLOOR_FACTORY
+	local wz = HQ_BACK - HALL_T -- -170.6, the pier's inner face (the banner hangs at -170.7..-170.6)
+	local bz = wz - 0.2 -- podium back, behind the banner's front plane
+	-- podium Z -172.6..-170.8, front panel and strip -172.7..-172.6
+	local podium = box(ctx, m, Vector3.new(3, 3.4, 1.8), 0, FF + 1.7, bz - 0.9, { Color = WHITE, Material = Enum.Material.SmoothPlastic, Name = "KioskPodium" })
+	box(ctx, m, Vector3.new(2.6, 2.6, 0.1), 0, FF + 1.7, bz - 1.85, { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, Name = "KioskPanel" })
+	box(ctx, m, Vector3.new(2.6, 0.15, 0.1), 0, FF + 0.25, bz - 1.85, { Color = ctx.colors.accent, Material = Enum.Material.Neon, CanCollide = false, Name = "KioskGlow" })
+	Geometry.wedge(m, Vector3.new(3, 0.8, 1.8), ctx.CF(0, FF + 3.8, bz - 0.9), { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "KioskConsole" })
+	-- bracket Z -170.8..-170.6, bezel -171.1..-170.8, screen -171.16..-171.1
+	box(ctx, m, Vector3.new(1, 1, 0.2), 0, FF + 5.6, wz - 0.1, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "ScreenBracket" })
+	box(ctx, m, Vector3.new(3.6, 2.2, 0.3), 0, FF + 5.6, bz - 0.15, { Color = Palette.Black, Material = Enum.Material.SmoothPlastic, Name = "ScreenBezel" })
+	local screen = box(ctx, m, Vector3.new(3.3, 1.9, 0.06), 0, FF + 5.6, bz - 0.33, { Color = Color3.fromRGB(16, 24, 40), Material = Enum.Material.SmoothPlastic, Name = "Screen" })
+	writeLines(screen, SCREEN_TEXT, Color3.fromRGB(140, 210, 255), MONO, true, 60)
+	-- sign plate Y 7.6..8.4, clear of the bezel top (7.1) and the banner
+	local sign = box(ctx, m, Vector3.new(4.6, 0.8, 0.2), 0, FF + 7.6, wz - 0.1, { Color = ctx.colors.secondary, Material = Enum.Material.SmoothPlastic, Name = "OfficeSign" })
+	label(sign, Enum.NormalId.Front, "TEAM OFFICE", ctx.colors.primary, 40)
+	box(ctx, m, Vector3.new(3.6, 0.1, 2.2), 0, FF + 0.05, bz - 3, { Color = Palette.Tyre, Material = Enum.Material.Rubber, CanCollide = false, Name = "KioskMat" })
+	officePrompt(ctx, podium, Vector3.new(0, FF + 3.8, bz - 2.1))
+end
+
+local function teamOffice(ctx: Ctx, m: Model)
+	local stage = ctx.derived.facilityStage
+	if stage == 0 then
+		officeTrailer(ctx, m)
+	elseif stage == 1 then
+		officeWorkshop(ctx, m)
+	else
+		officeHall(ctx, m)
+	end
+end
+
 -- ─────────────────────────────── pit-side kit ───────────────────────────────
 local function pitWallChairs(ctx: Ctx, m: Model)
 	for _, x in { 34, 38 } do
@@ -1080,6 +1252,11 @@ local function addon(id: string, name: string, build: (Ctx, Model) -> (), stageD
 	}
 end
 
+-- A layer every plot has, rebuilt only when the stage changes.
+local function always(name: string, build: (Ctx, Model) -> ()): Builder.Layer
+	return { name = name, signature = stageSig, build = build }
+end
+
 Builder.register({
 	{
 		name = "HQ",
@@ -1088,6 +1265,7 @@ Builder.register({
 		end,
 		build = hq,
 	},
+	always("TeamOffice", teamOffice),
 	addon("f_chair", "PitChairs", pitWallChairs),
 	addon("f_lamp", "WorkLamp", workLamp),
 	addon("f_tools", "Tools", toolsAndTyres, true),
