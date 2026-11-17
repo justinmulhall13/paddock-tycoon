@@ -110,7 +110,9 @@ local NET_LIFT = 0.5 -- extra studs over the rest height, so the wheel casts sta
 -- Hill-hold
 local HILL_ON_SPEED = 1 -- studs/s: below this, on a slope, with no throttle, the car holds
 local HILL_OFF_SPEED = 6 -- a held car sliding faster than this (a slope too steep to hold) lets go
-local HILL_SLOPE = 0.02 -- contact normal more than 2 % off vertical (rise over run)
+-- contact normal more than 0.5 % off vertical (rise over run): low enough that an idle car holds on
+-- the 1.55 % gate plazas (it crept 60 studs in 40 s at 2 %); a held car lets go under half of it
+local HILL_SLOPE = 0.005
 local HILL_PEDAL = 0.05 -- pedal travel that counts as pressed
 local HILL_HINT_AFTER = 1.5 -- seconds of brake held into a hold before the reverse hint shows
 local HILL_AIR_GRACE = 0.3 -- seconds a held car may bounce clear of the ground and stay held

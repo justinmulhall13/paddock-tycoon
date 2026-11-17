@@ -405,10 +405,13 @@ check(R.rule(st, 1600, -2, 1200, false, 0.99) == nil, "wet 0.99 s: nothing")
 check(R.rule(st, 1600, -2, 1200, false, 1.0) == "water" and st.wetSince == nil, "wet 1.0 s: water")
 st = {}
 R.rule(st, 1600, -2, 1200, false, 0)
-check(R.rule(st, 1600, 0, 1200, false, 0.5) == nil and st.wetSince == nil, "y -0 over water is dry: timer cleared")
+check(R.rule(st, 1600, 2, 1200, false, 0.5) == nil and st.wetSince == nil, "y 2 over water (5 over the surface) is dry: timer cleared")
 R.rule(st, 1600, -2, 1200, false, 0.75)
 check(R.rule(st, 1600, -2, 1200, false, 1.5) == nil, "timer restarted at 0.75")
 check(R.rule(st, 1600, -2, 1200, false, 1.75) == "water", "water 1.0 s after the restart")
+st = {}
+R.rule(st, 1600, 0.5, 1200, false, 0)
+check(R.rule(st, 1600, 0.5, 1200, false, 1.0) == "water", "afloat (chassis 3.5 over the surface) for 1 s: water")
 st = {}
 check(not IslandShape.isWater(-1450, 700), "fixture: (-1450, 700) is land")
 check(R.rule(st, -1450, -2, 700, false, 0) == nil and st.wetSince == nil, "under -1 over land is not wet")

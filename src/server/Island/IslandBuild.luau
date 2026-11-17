@@ -140,6 +140,7 @@ local function run()
 	local old = workspace:FindFirstChild("Island")
 	if old then
 		old:Destroy()
+		task.wait()
 	end
 	local root = Instance.new("Model")
 	root.Name = "Island"
@@ -155,6 +156,12 @@ local function run()
 	if not okInit then
 		warn("[IslandBuild] IslandShape.init failed:\n" .. tostring(errInit))
 	end
+	-- Every builder require below compiles a --!native module (measured in Studio on a server: Roads
+	-- about 75 ms, Landmarks 6, Bridges 5; Terrain is already loaded by WorldHub.sea, and isBaked
+	-- costs about 6 ms): one frame each, never two in one Heartbeat. The rest of a build-start frame
+	-- is not the island's: the 190 ms frame right after IslandBuild.start is Main booting the other
+	-- services (the island's share of it is about 10 ms, up to IslandShape.init's first slice).
+	task.wait()
 
 	local Terrain = load("Terrain")
 	local needTerrain = true
@@ -166,11 +173,13 @@ local function run()
 		needTerrain = not (okBaked and baked == true)
 	end
 	local partsShare = if needTerrain then PARTS_SHARE else 1
+	task.wait()
 
 	-- 2. roads, bridges and landmarks, interleaved
 	local mods: { [string]: any } = {}
 	for _, name in BUILDERS do
 		mods[name] = load(name)
+		task.wait()
 	end
 	local okBuild: { [string]: boolean } = {}
 	local seconds: { [string]: number } = {}

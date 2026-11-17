@@ -176,6 +176,8 @@ local Island = {}
 -- 3: the paved verge and cut cones widen round the tee mouth flares (IslandShape), which moves the
 -- ground there; Terrain's 64-value checksum does not sample beside the flares, so only this bump
 -- makes an older bake regenerate. IslandRoads.VERSION follows it (tools/island_fit.luau).
+-- 4: the sea's surface lands on WATER_Y (Island/Terrain: water gets no 2-stud rise, so bakes up to 3
+-- had it 2 low); the ground is unchanged, so only this bump makes an older bake regenerate.
 -- 5: the mountain roads wind round the mountains instead of climbing switchback stacks (52 hairpins
 -- down to 8) and the stack faces are gone, which moves the ground along every mountain road. 4 went
 -- to the sea-level fix on master while this was built, so this takes 5: a bake stamped 4 still has

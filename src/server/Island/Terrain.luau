@@ -28,10 +28,13 @@
 -- water share read-only rows. Shoreline voxels hold sand and water together.
 --
 -- Voxel rule (docs/research/island/terrain-tech.md, measured in Studio): over a full voxel the
--- rendered surface sits at yb + 4 o + 2, so a column of height h writes o = clamp((h - 2 - yb) / 4,
--- 0, 1) and its surface lands on h. Water follows the same rule: its level lands on WATER_Y when a
--- voxel's solid plus liquid fill is clamp((WATER_Y - 2 - yb) / 4, 0, 1), and FillBlock tops sit 2
--- under the surface they make (water tops at WATER_Y - 2, sand tops at the bed - 2).
+-- rendered surface of solid terrain sits at yb + 4 o + 2, so a column of height h writes
+-- o = clamp((h - 2 - yb) / 4, 0, 1) and its surface lands on h; a solid FillBlock's top sits 2 under
+-- the surface it makes (sand tops at the bed - 2). Water has no such rise (measured in Studio
+-- 2026-11-17 by raycast: FillBlock water topped at 0 reads 0.00; liquid 0.25 / 0.5 / 0.75 over a
+-- full voxel reads yb + 1 / 2 / 3, less 0.02): its surface is at yb + 4 (solid + liquid) of the
+-- topmost wet voxel. So water lands on WATER_Y when a voxel's solid plus liquid fill is
+-- clamp((WATER_Y - yb) / 4, 0, 1), and water FillBlocks top out at WATER_Y itself.
 --
 -- Boot (not baked): WorldHub.sea -> ensureSea clears and starts the interim sea (water everywhere
 -- outside the hub at once, harbour bed -14, open bed -46), so the hub never stands dry; then
@@ -58,7 +61,7 @@ local SEA_HALF = Island.SEA_HALF
 local SEA_TILE = 512
 local SLAB = 64 -- voxels per y-slab: 32 x 64 x 32 = 65,536 per write
 local BASE_MAX = 384 -- studs per base FillBlock: 32 x 96 x 32 voxels
-local LIFT = 2 -- the rendered surface sits this far over a full voxel's fill (voxel rule)
+local LIFT = 2 -- solid terrain's rendered surface sits this far over a full voxel's fill (water: 0)
 local HUB_X, HUB_Z = Island.Hub.airX, Island.Hub.airZ
 local BOX_X, BOX_Z = Island.Hub.waterHalfX, Island.Hub.waterHalfZ
 local COAST = Island.Coast
@@ -151,14 +154,14 @@ local function fill(r: Rect, y0: number, y1: number, mat: Enum.Material)
 	)
 end
 
--- Flat sea over r: sand from bedrock to the bed, water from the bed to WATER_Y (FillBlock tops 2
--- under the surfaces they make).
+-- Flat sea over r: sand from bedrock to the bed, water from the bed to WATER_Y (the sand's top 2
+-- under the bed it makes, the water's top on the surface itself: voxel rule).
 local function seaFill(r: Rect, bed: number, step: Step)
 	local area = (r[3] - r[1]) * (r[4] - r[2]) / (VOX * VOX)
 	step(area * (bed - LIFT - BEDROCK) / VOX * WRITE_S_PER_VOXEL)
 	fill(r, BEDROCK, bed - LIFT, Enum.Material.Sand)
-	step(area * (W - bed) / VOX * WRITE_S_PER_VOXEL)
-	fill(r, bed - LIFT, W - LIFT, Enum.Material.Water)
+	step(area * (W - bed + LIFT) / VOX * WRITE_S_PER_VOXEL)
+	fill(r, bed - LIFT, W, Enum.Material.Water)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -370,17 +373,18 @@ local function writeSlab(x0: number, z0: number, ya: number, yb: number, colH: {
 			if not anyHub and yv <= smin - 2 - VOX then
 				-- every column is full here
 				mx[j], ox[j], lx[j] = stripMats, ONES, ZEROS
-			elseif yv >= smax - 2 and (yv >= W - 2 or not anyWet) then
+			elseif yv >= smax - 2 and (yv >= W or not anyWet) then
 				-- above every surface and above the water: air
 				mx[j], ox[j], lx[j] = AIRS, ZEROS, ZEROS
-			elseif yv >= smax - 2 and allWet and yv <= W - 2 - VOX then
+			elseif yv >= smax - 2 and allWet and yv <= W - VOX then
 				-- above every surface, all under water
 				mx[j], ox[j], lx[j] = AIRS, ZEROS, ONES
 			else
 				local mz: { Enum.Material } = table.create(N)
 				local oz: { number } = table.create(N)
 				local lz: { number } = table.create(N)
-				local lw = math.clamp((W - 2 - yv) / VOX, 0, 1)
+				-- water has no 2-stud rise (voxel rule): its surface is at yv + 4 (solid + liquid)
+				local lw = math.clamp((W - yv) / VOX, 0, 1)
 				for k = 1, N do
 					local h = colH[base + k]
 					if h <= NONE_T then

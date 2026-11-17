@@ -241,8 +241,8 @@ the centre, is `docs/specs/island.md`.
 - **Assists.** Full (traction control, ABS, stability, steering help, auto gearbox), Standard
   (TC + ABS) or Pro (none). Gearbox Auto or Manual.
 - **Hill-hold** (`DriveController`, every mode, ground vehicles; added for the island's 10 %
-  climbs). A car stopped on a slope (under 1 stud/s, ground more than 2 % off level) with no
-  throttle holds on its brakes through the existing `hold` input; it lets go if it still slides
+  climbs). A car stopped on a slope (under 1 stud/s, ground more than 0.5 % off level, so an idle
+  car holds on the 1.55 % gate plazas too) with no throttle holds on its brakes through the existing `hold` input; it lets go if it still slides
   faster than 6 studs/s. A brake held since the car was moving keeps the hold; after 1.5 s of
   that, once a session, a toast says "Hill hold is on. Let go of the brake and press it again to
   reverse." A fresh press at a standstill reverses, as before. With the manual gearbox in neutral or reverse
@@ -843,8 +843,11 @@ and the yachts still float.
 ### Roads
 - **Roads are parts on the terrain, never voxel terrain.** Voxel ground ripples by 0.14 to 0.27,
   which threw bikes and karts into the air in the driving audit. Each road is an Asphalt slab 3
-  thick, with flush concrete kerbs, a sloping skirt outside each kerb and a 6-stud verge; the
-  terrain is carved to sit 1.5 under the road top. The one terrain road is the **Lava Track**, a
+  thick, with concrete kerbs 0.02 under the asphalt (flush to the eye; truly flush tops overlapped
+  in slivers that flickered), a sloping skirt outside each kerb and a 6-stud verge; the
+  terrain is carved to sit 1.5 under the road top. Viaduct parapets reach 0.05 under the deck slab,
+  crib wall copings sit on the block's own frame, and the footbridge glass rails stand 0.03 in from
+  the deck edge, for the same reason. The one terrain road is the **Lava Track**, a
   slow 1,771-stud trail.
 - 16 roads, 101 km of paved road (101,065 studs). There are no dead ends: every road ends on a pad
   or joins another road, and the only ends are the two lookouts.
@@ -985,7 +988,7 @@ and the yachts still float.
   | Rule | Trigger | What happens |
   |---|---|---|
   | Hub box | a Roam car inside \|x\| < 1,328 and \|z\| < 1,300, at any height (the flying car: see below) | back to its gate bay: "Back to the gate! Free roam cars stay out of the paddocks" |
-  | Water | a ground car under -1 over water for 1 s (backup: under -7 anywhere outside the hub) | the nearest road: "Splash! Back on the road" |
+  | Water | a ground car's chassis under +1 (4 over the surface: a car afloat rides about 2 over it) over water for 1 s (backup: under -7 anywhere outside the hub) | the nearest road: "Splash! Back on the road" |
   | Lava | in the lake and under 463 | the causeway at once: "Lava! Back on the causeway" |
   | Map edge | \|x\| or \|z\| over 7,400, or under -60 | the nearest road, else the nearest pad |
   | Speed | over 1.35 × top speed + 20, with strikes | measured on horizontal speed only, so long falls never strike |
@@ -1013,6 +1016,10 @@ and the yachts still float.
   lagoon and the islets), then the hub seam, the gate plazas, the planar terrace under the
   Frostcrown Road's top hairpin, the pads, and the roads with their cut and fill slopes and retaining bands. It is
   deterministic (seed 7341), so the offline tools see the same ground as the server.
+- `Island/Terrain` writes it as voxels. Solid terrain renders 2 over a full voxel's fill, so a column
+  of height h fills to h - 2; water renders at its fill (measured in Studio), so the sea, the
+  harbours, the gate channels, the lagoon and the gorge fill to `WATER_Y` (-3) itself, 3 under the
+  hub's quay caps and the waterline of the moored yachts and boats.
 - Materials follow the zone, height and slope: grass and leafy grass on the lowland, rock on steep
   faces, snow above about 720, slate above 540, sand on the beaches and the sea bed, basalt and
   ground on the volcano, sandstone on the mesa, asphalt hidden under the roads. The colours are
@@ -1024,15 +1031,17 @@ and the yachts still float.
   Edit has no native code. Then save the place.
 - `Terrain.isBaked()` is true only when all three match. **Bump `Island.VERSION` after any change
   that moves the ground or the roads**: the checksum does not sample everywhere (not beside the tee
-  flares, for one). `IslandRoads.VERSION` follows it through `tools/island_fit.luau`. Both are 5.
+  flares, for one). `IslandRoads.VERSION` follows it through `tools/island_fit.luau`. Both are 5 (4: the sea filled to `WATER_Y`; 5: the winding mountain roads).
 - **Runtime fallback.** When the stamp differs, the server lays a flat sea at once (so the hub
   never stands dry), then writes the terrain in 8 ms slices, the ±2,048 square round the hub
   first, with `IslandProgress` going from 0 to 1. That is about 3 to 8 minutes of server time (298
   s at 60 Hz in the offline mock), and ROAM stays closed until it is done. The server warns that it
   is generating and says to bake. Only the bake stamps.
 - **Parts are built at every server start** (`Island/IslandBuild`, one task right after
-  `WorldHub.sea`). Roads, Bridges and Landmarks run side by side in 8 ms slices (shares 0.55, 0.07
-  and 0.38, so they finish together), nearest the hub first, each yielding inside its loops.
+  `WorldHub.sea`). Each builder module is required on a frame of its own (they compile native
+  code: Roads about 75 ms on a server, measured in Studio). Roads, Bridges and Landmarks run side by side in 8 ms
+  slices (shares 0.55, 0.07 and 0.38, so they finish together), nearest the hub first, each
+  yielding inside its loops.
   Then the far view is computed and `IslandReady` is set. On a baked place the island is
   ready about 12 s after the build starts (offline). A Roads failure keeps ROAM closed
   (`IslandError` says why); a Bridges or Landmarks failure only warns (`IslandReady` is set first,
