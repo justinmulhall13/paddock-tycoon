@@ -61,6 +61,15 @@ export type RoadPoint = {
 	lock: boolean?, -- straight grade from this anchor to the next anchor (no auto points between)
 	stack: string?, -- expand a switchback stack here (x, z ignored)
 }
+-- A hand-designed alignment: the fitter takes the plan, profile and hairpins as given (only the
+-- end heights are snapped to the pad or through road they meet) instead of fitting them to the
+-- ground. Same formats as Config/IslandRoads; the plan runs from end to end, stubs included.
+export type Alignment = {
+	plan: { { number } }, -- {x, z, r}
+	profile: { { number } }, -- {s, y} or {s, y, R}
+	hairpins: { { number } }, -- {s0, s1}
+	structures: { { any } }?, -- {kind, s0, s1, name}; none: the road rides on its cut and fill
+}
 export type RoadDesign = {
 	id: string,
 	name: string,
@@ -70,6 +79,7 @@ export type RoadDesign = {
 	to: RoadEnd,
 	points: { RoadPoint },
 	deck: { yEnd: number, yMid: number, flat: number }?,
+	alignment: Alignment?,
 }
 export type RoadClass = {
 	width: number, -- surfaced width between the kerbs (lanes + shoulders)
@@ -85,6 +95,7 @@ export type RoadClass = {
 	fold: number, -- largest vertical fold per part joint (rad): chord <= fold * R inside vertical curves
 	hairpinGrade: number?,
 	hairpinWidth: number?,
+	hairpinR: number?, -- smallest hairpin centreline radius (default 45)
 }
 export type Stack = {
 	id: string,
@@ -102,6 +113,20 @@ export type Stack = {
 	lastFrac: number,
 	r0: number, -- fillet radius where the road enters the first leg
 	rEnd: number, -- fillet radius where the road leaves the last leg
+}
+-- A planar face under a stretch of road: u along heading from (x0, z0), v to its left; inside
+-- u0..u1 by 0..W the ground is the plane y0 + (y1 - y0) * v / W (IslandShape blends it out).
+export type Face = {
+	id: string,
+	name: string,
+	x0: number,
+	z0: number,
+	heading: number, -- degrees
+	u0: number,
+	u1: number,
+	W: number,
+	y0: number,
+	y1: number,
 }
 -- Deck cross-section: |z| offsets from the bridge axis, y offsets from the road top (deck road y).
 export type BridgeDeck = {
@@ -151,7 +176,11 @@ local Island = {}
 -- 3: the paved verge and cut cones widen round the tee mouth flares (IslandShape), which moves the
 -- ground there; Terrain's 64-value checksum does not sample beside the flares, so only this bump
 -- makes an older bake regenerate. IslandRoads.VERSION follows it (tools/island_fit.luau).
-Island.VERSION = 3
+-- 5: the mountain roads wind round the mountains instead of climbing switchback stacks (52 hairpins
+-- down to 8) and the stack faces are gone, which moves the ground along every mountain road. 4 went
+-- to the sea-level fix on master while this was built, so this takes 5: a bake stamped 4 still has
+-- the old roads and must regenerate.
+Island.VERSION = 5
 Island.NAME = "Emberfrost Island"
 Island.SEED = 7341
 Island.WATER_Y = -3
@@ -620,13 +649,14 @@ Island.RoadClasses = {
 		kerb = 1.5,
 		verge = 6,
 		design = 70,
-		maxGrade = 0.10,
+		maxGrade = 0.11, -- the designed climbs hold 9.7 to 10.8 % (sustained 10 to 12 % drives well)
 		crestR = 450,
 		sagR = 240,
 		minR = 45,
 		fold = 0.025,
 		hairpinGrade = 0.045,
-		hairpinWidth = 36, -- widened on the inside: inside edge at r - 18 >= 27 > GP-1 lock radius 23.4
+		hairpinWidth = 36, -- widened: the inside surfaced edge r - 18 stays outside the GP-1 lock radius 23.4
+		hairpinR = 41.5, -- the eight hairpins are r 41.5 to 47.7 (inside surfaced edge 23.5 and up)
 	},
 	trail = { width = 20, lanes = 1, lane = 20, kerb = 0, verge = 4, design = 45, maxGrade = 0.12, crestR = 250, sagR = 150, minR = 200, fold = 0.025 },
 	bridge = { width = 63, lanes = 4, lane = 12, kerb = 0, verge = 0, design = 140, maxGrade = 0.03, crestR = 50000, sagR = 1600, minR = 100000, fold = 0.015 },
@@ -665,150 +695,36 @@ Island.RoadBuild = {
 -- 0.6 over the verge terrain, foot 2 under the ground in front).
 Island.Walls = { band = 8, ramp = 2, capAbove = 0.6, footBelow = 2 }
 
--- Switchback stacks: legs climb at 10 %, hairpins are semicircles (two 90-degree fillets) at 4.5 %.
--- Each stack sits on a planar face that the terrain generator writes (Config/IslandRoads.Faces).
-Island.Stacks = {
+-- Switchback stacks: legs climb at the class grade, hairpins are semicircles (two 90-degree fillets)
+-- at the hairpin grade, and each stack sits on a planar face that the terrain generator writes
+-- (Config/IslandRoads.Faces). The fitter still expands them (RoadPoint.stack), but no road uses one
+-- now: the mountain roads are hand-designed alignments that wind round the mountains.
+Island.Stacks = {} :: { Stack }
+
+-- Planar faces under stretches of road (the fitter writes them to Config/IslandRoads.Faces).
+-- FrostcrownTop is the top band of the old Crown stack's face, kept under the Frostcrown Road's last
+-- two legs and its top hairpin (they follow the old stack's last two legs): it fills the slot west
+-- of the summit under the hairpin (natural ground 220 under the road) and cuts the arete east of it.
+Island.Faces = {
 	{
-		id = "HarebellEast",
-		name = "Harebell East Stack",
-		x0 = -3271.83,
-		z0 = -141.42,
-		y0 = 69.62,
-		heading = -114.385,
-		side = -1,
-		legs = 6,
-		L = 407.56,
-		spacing = 94,
-		climb = true,
-		firstFrac = 1,
-		lastFrac = 1,
-		r0 = 80,
-		rEnd = 70,
-	},
-	{
-		id = "HarebellWest",
-		name = "Harebell West Stack",
-		x0 = -3904.94,
-		z0 = -79.65,
-		y0 = 345,
-		heading = -116.65,
-		side = -1,
-		legs = 5,
-		L = 453.11,
-		spacing = 125,
-		climb = false,
-		firstFrac = 1,
-		lastFrac = 1,
-		r0 = 90,
-		rEnd = 70,
-	},
-	{
-		id = "Crown",
-		name = "Crown Stack",
-		x0 = -3424.22,
-		z0 = 2187.53,
-		y0 = 375.08,
+		id = "FrostcrownTop",
+		name = "Frostcrown Top Terrace",
+		x0 = -3627.53,
+		z0 = 2783.82,
 		heading = 18.827,
-		side = 1,
-		legs = 9,
-		L = 444.58,
-		spacing = 90,
-		climb = true,
-		firstFrac = 1,
-		lastFrac = 1,
-		r0 = 80,
-		rEnd = 70,
+		u0 = -45,
+		u1 = 489.58,
+		W = 90,
+		y0 = 753.05,
+		y1 = 803.87,
 	},
-	{
-		id = "Ladder",
-		name = "Windward Ladder",
-		x0 = -3152.67,
-		z0 = 3156.83,
-		y0 = 824.5,
-		heading = 101.118,
-		side = -1,
-		legs = 12,
-		L = 541.02,
-		spacing = 95.45,
-		climb = false,
-		firstFrac = 1,
-		lastFrac = 1,
-		r0 = 90,
-		rEnd = 70,
-	},
-	{
-		id = "CraterNorth",
-		name = "Crater North Stack",
-		x0 = -400,
-		z0 = -3530,
-		y0 = 38,
-		heading = 0,
-		side = -1,
-		legs = 9,
-		L = 480,
-		spacing = 90,
-		climb = true,
-		firstFrac = 0.5,
-		lastFrac = 0.5,
-		r0 = 45,
-		rEnd = 110,
-	},
-	{
-		id = "CraterSouth",
-		name = "Crater South Stack",
-		x0 = -400,
-		z0 = -5050,
-		y0 = 472,
-		heading = 180,
-		side = 1,
-		legs = 8,
-		L = 520,
-		spacing = 90,
-		climb = false,
-		firstFrac = 0.5,
-		lastFrac = 1,
-		r0 = 90,
-		rEnd = 70,
-	},
-	{
-		id = "Anvil",
-		name = "Anvil Stack",
-		x0 = 4416.92,
-		z0 = 1700.88,
-		y0 = 174.47,
-		heading = -49.52,
-		side = -1,
-		legs = 5,
-		L = 431.3,
-		spacing = 90,
-		climb = true,
-		firstFrac = 1,
-		lastFrac = 1,
-		r0 = 80,
-		rEnd = 70,
-	},
-	{
-		id = "AnvilDescent",
-		name = "Anvil Descent Stack",
-		x0 = 4285.36,
-		z0 = 390.31,
-		y0 = 400,
-		heading = 47.117,
-		side = -1,
-		legs = 6,
-		L = 498.95,
-		spacing = 90,
-		climb = false,
-		firstFrac = 1,
-		lastFrac = 1,
-		r0 = 80,
-		rEnd = 70,
-	},
-} :: { Stack }
+} :: { Face }
 
 -- Road control points. x, z plan vertices with fillet radius r; y anchors where given, otherwise the
--- fitter (tools/island_fit.luau) follows the ground inside the class grade. Resolved geometry is in
--- Config/IslandRoads (generated). Order matters: a tee may only join a road listed above it.
+-- fitter (tools/island_fit.luau) follows the ground inside the class grade. The six mountain roads
+-- carry hand-designed alignments instead (RoadDesign.alignment: long traverses that wind round the
+-- mountains, 8 hairpins in all). Resolved geometry is in Config/IslandRoads (generated). Order
+-- matters: a tee may only join a road listed above it.
 Island.Roads = {
 	{
 		id = "windward",
@@ -897,70 +813,6 @@ Island.Roads = {
 		},
 	},
 	{
-		id = "harebell",
-		name = "Harebell Pass Road",
-		class = "mountain",
-		kind = "paved",
-		from = { tee = "bayshore_w", x = -1540, z = 0 },
-		to = { pad = "DC", edge = "E", offset = 0 },
-		points = {
-			{ x = -1950, z = 40, r = 700 },
-			{ x = -2500, z = 60, r = 1200 },
-			{ x = -2950, z = -120, r = 500 },
-			{ x = 0, z = 0, stack = "HarebellEast" },
-			{ x = -3880, z = 110, r = 90 }, -- the pass, in a cutting through the 380 saddle
-			{ x = 0, z = 0, stack = "HarebellWest" },
-			{ x = -4700, z = -480, r = 200 },
-			{ x = -4850, z = -800, r = 500 },
-			{ x = -5200, z = -900, r = 500 },
-		},
-	},
-	{
-		id = "frostcrown",
-		name = "Frostcrown Road",
-		class = "mountain",
-		kind = "paved",
-		from = { tee = "harebell", x = -3790, z = 80 },
-		to = { pad = "SUMMIT", edge = "W", offset = 0 },
-		points = {
-			{ x = -3960, z = 600, r = 900 },
-			{ x = -3920, z = 1150, r = 1200 },
-			{ x = -3810, z = 1650, r = 900 },
-			{ x = -3504, z = 2028, r = 200 },
-			{ x = 0, z = 0, stack = "Crown" },
-		},
-	},
-	{
-		id = "ladder",
-		name = "Windward Ladder",
-		class = "mountain",
-		kind = "paved",
-		from = { pad = "SUMMIT", edge = "N", offset = 0 },
-		to = { tee = "bayshore_w", x = -1786, z = 3200 },
-		points = {
-			{ x = 0, z = 0, stack = "Ladder" },
-			{ x = -2112, z = 3200, r = 140 },
-		},
-	},
-	{
-		id = "anvil",
-		name = "Anvil Road",
-		class = "mountain",
-		kind = "paved",
-		from = { tee = "bayshore_e", x = 2340, z = 1850 },
-		to = { pad = "BRINK", edge = "E", offset = 0 },
-		points = {
-			{ x = 2700, z = 1880, r = 600 },
-			{ x = 3300, z = 1890, r = 900 },
-			{ x = 3900, z = 1820, r = 700 },
-			{ x = 4357, z = 1801, r = 200 },
-			{ x = 0, z = 0, stack = "Anvil" },
-			{ x = 4150, z = 1150, r = 300 },
-			{ x = 3600, z = 1150, r = 500 },
-			{ x = 3000, z = 1060, r = 500 },
-		},
-	},
-	{
 		id = "sentinel",
 		name = "Sentinel Coast Road",
 		class = "coast",
@@ -1027,6 +879,152 @@ Island.Roads = {
 		},
 	},
 	{
+		-- East up the ridge flank in two long legs and one hairpin, round the pass bend (level at 324,
+		-- where the Frostcrown Road tees off), then one long sweep round the ridge toe to a tee on the
+		-- Coast Road at s 1,900 (Driftwood Cove is 1,900 studs up the coast).
+		id = "harebell",
+		name = "Harebell Pass Road",
+		class = "mountain",
+		kind = "paved",
+		from = { tee = "bayshore_w", x = -1559.5, z = 0 },
+		to = { tee = "coast", x = -4848.344, z = -2728.241 },
+		points = {},
+		alignment = {
+			plan = {
+				{ -1559.5, 0, 0 }, { -1599.5, 0, 562.62 }, { -1950, 40, 700 }, { -2500, 60, 1200 },
+				{ -2950, -120, 500 }, { -3300, -200, 300 }, { -3448.36, -362.385, 2500 }, { -3590.814, -529.907, 2500 },
+				{ -3723.612, -705.206, 2500 }, { -3860.937, -877.263, 1102.185 }, { -3960.676, -1073.758, 1767.244 }, { -4039.562, -1287.837, 300 },
+				{ -4111.196, -1611.441, 47.658 }, { -4203.098, -1572.019, 47.658 }, { -4128.226, -1268.871, 300 }, { -4108.32, -1050.211, 2470.418 },
+				{ -4103.661, -829.867, 1139.357 }, { -4049.525, -616.272, 2500 }, { -3986.892, -405.018, 837.706 }, { -3883.025, -210.702, 1380.363 },
+				{ -3780, 120, 62 }, { -3930, 110, 60.907 }, { -4061.785, -224.861, 1263.557 }, { -4203.042, -418.872, 1135.232 },
+				{ -4368.169, -593.024, 2500 }, { -4540.417, -759.552, 2500 }, { -4709.992, -929.916, 1346.6 }, { -4912.152, -1059.336, 2500 },
+				{ -5115.867, -1192.107, 433.059 }, { -5223.989, -1411.067, 364.993 }, { -5180.024, -1652.305, 1119.6 }, { -5097.074, -1878.441, 1709.1 },
+				{ -4990.478, -2095.122, 637.581 }, { -4819.33, -2264.978, 508.018 }, { -4591.16, -2352.925, 204.346 }, { -4444.548, -2547.763, 131.967 },
+				{ -4699.016, -2636.979, 150 }, { -4814.212, -2707.381, 0 }, { -4848.344, -2728.241, 0 },
+			},
+			profile = {
+				{ 0, 8 }, { 32, 8, 600 }, { 352, 20.055, 600 }, { 648, 37.126, 1100 },
+				{ 824, 42.347, 1100 }, { 1200, 38.742, 600 }, { 1688, 39.454, 600 }, { 1832, 43.514, 600 },
+				{ 2440, 101.639, 1100 }, { 3160, 162.223, 600 }, { 3360, 181.923, 845 }, { 3544, 190.513, 600 },
+				{ 4048, 240.157, 1100 }, { 4280, 256.877, 600 }, { 4608, 286.462, 1100 }, { 4904, 303.879, 600 },
+				{ 5200, 324.252, 1100 }, { 5328, 324.252, 1100 }, { 5544, 302.976, 600 }, { 5712, 310.191, 1100 },
+				{ 6840, 202.112, 600 }, { 7192, 175.799, 1100 }, { 8808, 18.168, 600 }, { 9096, 7.788, 600 },
+				{ 9135.44, 7.788 },
+			},
+			hairpins = { { 3368, 3528 } },
+		},
+	},
+	{
+		-- Up the south arete, two curved traverses across the east face with one hairpin, then the old
+		-- Crown stack's last two legs and top hairpin (on the FrostcrownTop face) into the summit pad.
+		id = "frostcrown",
+		name = "Frostcrown Road",
+		class = "mountain",
+		kind = "paved",
+		from = { tee = "harebell", x = -3858.937, z = 129.293 },
+		to = { pad = "SUMMIT", edge = "W", offset = 0 },
+		points = {},
+		alignment = {
+			plan = {
+				{ -3858.937, 129.293, 0 }, { -3855.248, 169.123, 0 }, { -3844.181, 288.611, 300 }, { -3960, 600, 900 },
+				{ -3920, 1150, 1200 }, { -3810, 1650, 900 }, { -3329.327, 2410.198, 250 }, { -3159.215, 2549.694, 732.714 },
+				{ -2950.672, 2629.24, 384.589 }, { -2807.835, 2798.927, 694.4 }, { -2714.767, 3002.317, 434.884 }, { -2739.891, 3223.345, 769.76 },
+				{ -2804.232, 3392.159, 250 }, { -2920.614, 3637.562, 41.543 }, { -2991.969, 3582.713, 41.543 }, { -2860.428, 3359.598, 250 },
+				{ -2875.783, 3137.4, 321.305 }, { -3035.6, 2980.048, 570.001 }, { -3223.93, 2892.12, 250 }, { -3353.85, 2877.13, 300 },
+				{ -3676.759, 2767.608, 43.653 }, { -3705.169, 2851.968, 43.653 }, { -3202.868, 3023.246, 0 }, { -3174.469, 3032.914, 0 },
+			},
+			profile = {
+				{ 0, 324.252 }, { 40, 324.253, 600 }, { 2032, 520.465, 1100 }, { 2384, 487.947, 600 },
+				{ 3928, 640.031, 850 }, { 4096, 647.911, 600 }, { 5352, 771.627, 850 }, { 5520, 779.507, 600 },
+				{ 5958, 826, 1100 }, { 6018.94, 826 },
+			},
+			hairpins = { { 3936, 4080 }, { 5360, 5504 } },
+		},
+	},
+	{
+		-- Down the north face in six curved traverses (0.7 to 2.2 km) and five hairpins, to a tee on the
+		-- Sentinel Coast Road at s 6,800 (approached 100 out from its kerb, square to it).
+		id = "ladder",
+		name = "Windward Ladder",
+		class = "mountain",
+		kind = "paved",
+		from = { pad = "SUMMIT", edge = "N", offset = 0 },
+		to = { tee = "sentinel", x = -3266.102, z = 4867.613 },
+		points = {},
+		alignment = {
+			plan = {
+				{ -3133.783, 3099.582, 0 }, { -3143.451, 3127.982, 0 }, { -3175.678, 3222.647, 120.722 }, { -3161.092, 3415.544, 140.234 },
+				{ -3366.921, 3473.232, 181.926 }, { -3533.335, 3344.273, 242.047 }, { -3539.951, 3090.3, 42.769 }, { -3629.872, 3094.079, 42.769 },
+				{ -3607.526, 3349.921, 250 }, { -3502.81, 3515.391, 389.1 }, { -3335.759, 3590.222, 250 }, { -3080.94, 3606.187, 42.64 },
+				{ -3090.29, 3695.699, 42.64 }, { -3343.372, 3662.66, 250 }, { -3558.68, 3612.526, 564.041 }, { -3739.713, 3484.152, 579.588 },
+				{ -3858.112, 3308.66, 247.528 }, { -3809.603, 3052.637, 42.844 }, { -3898.247, 3037.076, 42.844 }, { -3933.25, 3305.402, 250 },
+				{ -3881.458, 3517.088, 636.274 }, { -3757.421, 3700.848, 949.045 }, { -3597.635, 3852.639, 2500 }, { -3443.349, 4011.971, 280.651 },
+				{ -3313.903, 4046.503, 174.926 }, { -3053.235, 3956.361, 42.717 }, { -3030.988, 4043.569, 42.717 }, { -3284.912, 4114.416, 250 },
+				{ -3502.551, 4157.679, 449.59 }, { -3709.911, 4078.315, 1173.285 }, { -3901.93, 3969.63, 1560.681 }, { -4081.017, 3841.136, 1274.352 },
+				{ -4278.492, 3625.608, 250 }, { -4366.051, 3372.119, 45 }, { -4447.512, 3410.382, 45 }, { -4308.856, 3930.482, 250 },
+				{ -4239.196, 4139.524, 1092.624 }, { -4128.295, 4330.111, 1002.626 }, { -3980.606, 4494.225, 1187.111 }, { -3806.714, 4629.818, 1101.165 },
+				-- the last two vertices replace the designer's (-3401.991, 4801.604, 2500) and (-3300, 4835.729, 126):
+				-- that leg ran 20 to 70 from the Sentinel kerb and met the tee stub in a 105-degree corner
+				-- with no fillet; this one runs 100 out and turns onto the stub on a radius of 60
+				{ -3609.954, 4729.295, 590 }, { -3262.712, 4767.673, 60 }, { -3264.746, 4827.637, 0 }, { -3266.102, 4867.613, 0 },
+			},
+			profile = {
+				{ 0, 826 }, { 32, 826, 1100 }, { 880, 734.213, 600 }, { 1048, 726.333, 1100 },
+				{ 1808, 651.473, 600 }, { 1984, 643.238, 1100 }, { 3016, 541.586, 600 }, { 3184, 533.706, 1100 },
+				{ 4616, 392.654, 600 }, { 4784, 384.774, 1100 }, { 6360, 229.538, 600 }, { 6536, 221.303, 1100 },
+				{ 8480.5, 29.819, 600 }, { 8539.95, 29.819 },
+			},
+			hairpins = { { 888, 1032 }, { 1816, 1968 }, { 3024, 3168 }, { 4624, 4768 }, { 6368, 6520 } },
+		},
+	},
+	{
+		-- From the bay up to the north-east col (level at 184, where the Anvil Climb tees off) and down the
+		-- east flank to a tee on the Coast Road at s 17,580. No hairpins.
+		id = "anvil",
+		name = "Anvil Road",
+		class = "mountain",
+		kind = "paved",
+		from = { tee = "bayshore_e", x = 2349.296, z = 1846.588 },
+		to = { tee = "coast", x = 5281.859, z = 601.939 },
+		points = {},
+		alignment = {
+			plan = {
+				{ 2349.296, 1846.588, 0 }, { 2386.809, 1832.701, 124.171 }, { 2700, 1880, 600 }, { 3300, 1890, 900 },
+				{ 3900, 1820, 700 }, { 4330, 1790, 700 }, { 4685, 1569, 700 }, { 4958, 1325, 700 },
+				{ 5130, 1030, 450 }, { 5165, 598.852, 75 }, { 5241.875, 600.763, 0 }, { 5281.859, 601.939, 0 },
+			},
+			profile = {
+				{ 0, 18.082 }, { 32, 18.082, 600 }, { 1136, 127.02, 1100 }, { 1248, 124.18, 600 },
+				{ 1272, 125.031, 600 }, { 1888, 184.48, 1600 }, { 2032, 184.48, 1600 }, { 3600, 30.032, 240 },
+				{ 3624.9, 30.031 },
+			},
+			hairpins = {},
+		},
+	},
+	{
+		-- From the col round the smooth east flank and across the mesa top to the Anvil Brink pad. No
+		-- hairpins: the Brink is reached and left by this one road.
+		id = "anvil_climb",
+		name = "Anvil Climb",
+		class = "mountain",
+		kind = "paved",
+		from = { tee = "anvil", x = 4293.56, z = 1762.6 },
+		to = { pad = "BRINK", edge = "E", offset = 0 },
+		points = {},
+		alignment = {
+			plan = {
+				{ 4293.56, 1762.6, 0 }, { 4282.701, 1724.102, 0 }, { 4260.984, 1647.106, 68.778 }, { 4591.64, 1437.19, 414.919 },
+				{ 4665.47, 1094.19, 453.103 }, { 4560.11, 760.75, 659.411 }, { 4302.88, 528.72, 588.49 }, { 4006.42, 422.03, 495.76 },
+				{ 3830, 470, 405.003 }, { 3100, 760, 700 }, { 2740, 1010, 125.172 }, { 2700, 1010, 0 },
+			},
+			profile = {
+				{ 0, 184.479 }, { 32, 184.481, 240 }, { 2112, 386.69, 1100 }, { 2296, 391.684, 1100 },
+				{ 2632, 391.672, 600 }, { 2864, 396.068, 1100 }, { 3232, 398, 1100 }, { 3257.79, 398 },
+			},
+			hairpins = {},
+		},
+	},
+	{
 		id = "brightwater",
 		name = "Brightwater Road",
 		class = "express",
@@ -1041,34 +1039,40 @@ Island.Roads = {
 		},
 	},
 	{
-		id = "anvil_descent",
-		name = "Anvil Descent",
-		class = "mountain",
-		kind = "paved",
-		from = { tee = "anvil", x = 3900, z = 1150 },
-		to = { tee = "coast", x = 5300, z = 300 },
-		points = {
-			{ x = 3920, z = 700, r = 200 },
-			{ x = 4160, z = 450, r = 150 },
-			{ x = 0, z = 0, stack = "AnvilDescent" },
-			{ x = 5000, z = -60, r = 250 },
-		},
-	},
-	{
+		-- A double helix: the north thread climbs clockwise one full turn to the north notch, crosses the
+		-- lava lake level at 470 on the causeway (|z + 4650| <= 210), and the south thread descends
+		-- anticlockwise about 390 degrees to the south breach and the Coast Road. The threads stay 230 or
+		-- more apart; no hairpins.
 		id = "crater",
 		name = "Crater Road",
 		class = "mountain",
 		kind = "paved",
-		from = { tee = "ember_basin", x = -400, z = -3420 },
-		to = { tee = "coast", x = 300, z = -5850 },
-		points = {
-			{ x = 0, z = 0, stack = "CraterNorth" },
-			-- level at 470 across the lava lake (radius 170) plus 40 each side: the causeway
-			{ x = -400, z = -4440, y = 470, lock = true },
-			{ x = -400, z = -4650, y = 470, lock = true },
-			{ x = -400, z = -4860, y = 470 },
-			{ x = 0, z = 0, stack = "CraterSouth" },
-			{ x = 80, z = -5700, r = 200 },
+		from = { tee = "ember_basin", x = -399.57, z = -3441.469 },
+		to = { tee = "coast", x = 291.97, z = -5816.247 },
+		points = {},
+		alignment = {
+			plan = {
+				{ -399.57, -3441.469, 0 }, { -398.763, -3481.461, 0 }, { -398.5, -3545, 60 }, { 101.02, -3575.56, 687.55 },
+				{ 362.21, -3887.79, 693.938 }, { 499.29, -4230.65, 957.6 }, { 522, -4569.34, 893.2 }, { 436.68, -4874.19, 836 },
+				{ 261.25, -5113.01, 779.1 }, { 40.59, -5279.22, 739.894 }, { -212.2, -5350.89, 698.972 }, { -459.68, -5332.12, 660.8 },
+				{ -675.3, -5240.38, 628.7 }, { -838.45, -5088.45, 598.4 }, { -937.1, -4900.45, 571.9 }, { -959.22, -4698.93, 541.8 },
+				{ -919.74, -4510.74, 519.3 }, { -820.94, -4355.26, 495.9 }, { -700, -4250, 160 }, { -400, -4250, 110 },
+				{ -400, -4440, 0 }, { -400, -4650, 0 }, { -400, -4860, 0 }, { -400, -5050, 110 },
+				{ -118.73, -5051.7, 329.613 }, { 16.63, -4941.73, 341.869 }, { 113.91, -4787.7, 513.5 }, { 153.99, -4601.53, 536.7 },
+				{ 127.42, -4404.06, 561.6 }, { 29.19, -4220.81, 585.8 }, { -129.24, -4069.35, 618.3 }, { -341.52, -3981.6, 647.5 },
+				{ -582.31, -3969.63, 679.8 }, { -825.15, -4042.82, 715.4 }, { -1045.9, -4197.73, 761 }, { -1201.39, -4435.27, 800.7 },
+				{ -1276.79, -4726.71, 849.4 }, { -1258.28, -5050.22, 914 }, { -1118.14, -5368.14, 624.191 }, { -862.92, -5642.74, 673.224 },
+				{ 80, -5700, 200 }, { 282.691, -5777.338, 60.563 }, { 291.97, -5816.247, 0 },
+			},
+			profile = {
+				{ 0, 37.795 }, { 32, 37.795, 240 }, { 312, 66.418, 1100 }, { 408, 65.221, 600 },
+				{ 808, 71.85, 600 }, { 2608, 252.132, 600 }, { 4712, 469.51, 450 }, { 4880.51, 470, 1100 },
+				{ 5090.51, 470 }, { 5300.51, 470, 240 }, { 5400, 478.28, 450 }, { 5472, 472, 450 },
+				{ 7752, 245.761, 600 }, { 8152, 206.481, 600 }, { 9080, 116.326, 600 }, { 9432, 93.583, 600 },
+				{ 9512, 94.638, 600 }, { 9744, 106.434, 1100 }, { 10064, 97.776, 1100 }, { 10112, 95.376, 1100 },
+				{ 10424, 63.281, 600 }, { 10624, 53.189, 600 }, { 10653.24, 53.189 },
+			},
+			hairpins = {},
 		},
 	},
 	{
@@ -1099,9 +1103,12 @@ Island.Roads = {
 
 -- Direction signs (roads builder): at its turnoffs a road listed here is signed with this name
 -- instead of the place it ends at. The Crater Road ends on Ember Basin Road and the Coast Road, but
--- drivers take it for the volcano, so both its turnoffs say Mount Emberhold.
+-- drivers take it for the volcano, so both its turnoffs say Mount Emberhold. The Anvil Road crosses
+-- the north-east col from Bayshore Road East to the Coast Road; drivers take it for the lookout
+-- (the Anvil Climb leaves it at the col), so both its turnoffs say Anvil Brink.
 Island.SignDestinations = {
 	crater = Island.Volcano.name,
+	anvil = "Anvil Brink",
 } :: { [string]: string }
 
 -- ---------------------------------------------------------------------------------------------
@@ -1226,7 +1233,7 @@ export type POI = { id: string, name: string, kind: string, owner: string, x: nu
 Island.POIs = {
 	-- on the SUMMIT pad, in its landmarks rectangle (Island.PadLayouts.SUMMIT)
 	{ id = "FrostcrownLookout", name = "Frostcrown Lookout", kind = "tower", owner = "landmarks", x = -3072.0, z = 3036.1 },
-	{ id = "HarebellPassSign", name = "Harebell Pass", kind = "sign", owner = "landmarks", x = -3880, z = 110 },
+	{ id = "HarebellPassSign", name = "Harebell Pass", kind = "sign", owner = "landmarks", x = -3910, z = 150 },
 	-- root on the beach (ground 2.0..2.7 under a deck at 4), 200 long west, end platform 30 x 36
 	{ id = "DriftwoodPier", name = "Driftwood Pier", kind = "pier", owner = "landmarks", x = -5636, z = -900 },
 	{ id = "LavaPlume", name = "Mount Emberhold", kind = "plume", owner = "landmarks", x = -490, z = -4610 },

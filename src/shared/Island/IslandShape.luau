@@ -781,12 +781,15 @@ local CONE_REACH = 205
 IslandShape.CONE_REACH = CONE_REACH
 -- Near the road both stay under 1.35 (53.5 degrees), so a cone face plus a band ramp stays under
 -- 60 degrees: cut 1 in 1 to 20 out, then 1 + 0.02 q up to 1.35 at 37.5; fill 1 in 2 to 20 out,
--- then 0.5 + 0.04 q up to 1.35 at 41.25. Past 120 out both steepen again (0.02 / 0.03 q^2) so
--- every cone meets the natural ground before CONE_REACH, even on the steepest mountain faces.
+-- then 0.5 + 0.04 q up to 1.35 at 41.25. Further out both steepen again so every cone meets the
+-- natural ground before CONE_REACH, even on the steepest mountain faces: the fill past 120 out
+-- (0.03 q^2), the cut past 140 (0.0417 q^2, the same rise at the reach as 0.02 q^2 past 120 had).
+-- A cut cone stays under 60 degrees (1.7) to 140 out because the winding mountain roads put one
+-- road's verge 140 out from a road 190 below it, where the cone trims the upper road's fill.
 local function cutRise(e: number): number
 	local q = math.clamp(e - 20, 0, 17.5)
-	local f = math.max(0, e - 120)
-	return e + 0.01 * q * q + 0.35 * math.max(0, e - 37.5) + 0.02 * f * f
+	local f = math.max(0, e - 140)
+	return e + 0.01 * q * q + 0.35 * math.max(0, e - 37.5) + 0.0417 * f * f
 end
 local function fillDrop(e: number): number
 	local q = math.clamp(e - 20, 0, 21.25)

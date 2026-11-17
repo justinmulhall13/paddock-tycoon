@@ -200,16 +200,27 @@ for _, p in paths do
 				if run > FC.runUp then
 					fastCrests += 1
 					local R = p.pvL[i] / -dg
-					if R < FC.crestR * 0.97 then
-						fail("%s: crest R %.0f after a %.0f-stud run-up at s %.0f (needs %d)", p.id, R, run, p.pvS[i], FC.crestR)
+					-- the fitter's cap (tools/island_fit.luau): a crest just before or after a hairpin
+					-- keeps its curve out of the hairpin core, never under the class crest radius (a car
+					-- braking for the hairpin, or leaving it, is far below the fast-crest speed there)
+					local need = FC.crestR
+					for _, h in p.hairpins do
+						local c0, c1 = h[1] + Island.HairpinCore, h[2] - Island.HairpinCore
+						local sv = p.pvS[i]
+						local gap = if sv < c0 then c0 - sv elseif sv > c1 then sv - c1 else 0
+						need = math.min(need, math.max(cls.crestR, 2 * gap / -dg))
+					end
+					if R < need * 0.97 then
+						fail("%s: crest R %.0f after a %.0f-stud run-up at s %.0f (needs %.0f)", p.id, R, run, p.pvS[i], need)
 					end
 				end
 			end
 		end
 	end
 	-- plan radius
-	if p.kind ~= "bridge" and kminR < 45 - 0.5 then
-		fail("%s: plan radius %.0f at s %.0f is under the 45 hairpin minimum", p.id, kminR, kminS)
+	local minR = cls.hairpinR or 45
+	if p.kind ~= "bridge" and kminR < minR - 0.5 then
+		fail("%s: plan radius %.1f at s %.0f is under the %.1f hairpin minimum", p.id, kminR, kminS, minR)
 	end
 	print(("%-14s %-9s %7.0f %6.1f %6.0f %7.0f %7.0f %7.0f %6.0f %6.0f %4.0f..%-4.0f %s"):format(
 		p.id,
@@ -1542,7 +1553,8 @@ end
 
 -- generation time: whole 128-stud chunks exactly as the generator samples them (one piece query
 -- per chunk, 33 x 33 columns with the slope border), on 48 land chunks on a fixed lattice plus the
--- worst (the Crown stack); and the island average on an offset 100-stud lattice.
+-- worst (the Windward Ladder's windings on the north face, five road passes in one chunk); and the
+-- island average on an offset 100-stud lattice.
 -- The time budgets are for native code (the server runs IslandShape with --!native, the CLI with
 -- --codegen). The plain interpreter runs the same code about 3.5 times slower (island average 14.1
 -- against 4.1 us per column), so the check probes which one it runs under: a loop of buffer reads
@@ -1610,7 +1622,7 @@ do
 			end
 		end
 	end
-	local crown = chunkMs(-3584, 2432)
+	local crown = chunkMs(-3712, 3328)
 	worstMs = math.max(worstMs, crown)
 	local land = 0
 	for x = -7400, 7400, 100 do
@@ -1638,7 +1650,7 @@ do
 	end
 	local avg = (os.clock() - t1) / #pts * 1e6
 	local chunkAvgUs = ms / n / (33 * 33) * 1000
-	print(("height function: %d land chunks average %.1f ms (%.1f us per column), worst chunk %.1f ms (Crown stack %.1f ms, %.2f ms per 33-column row); island average %.1f us per column; %.1f M stud^2 within 300 of land = %.2f M columns -> %.0f s of height evaluation here"):format(
+	print(("height function: %d land chunks average %.1f ms (%.1f us per column), worst chunk %.1f ms (Ladder north face %.1f ms, %.2f ms per 33-column row); island average %.1f us per column; %.1f M stud^2 within 300 of land = %.2f M columns -> %.0f s of height evaluation here"):format(
 		n,
 		ms / n,
 		chunkAvgUs,

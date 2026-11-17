@@ -44,7 +44,7 @@ building and a motorhome for each team in the paddock, all built in code, and 69
 the whole lap lit at night.
 
 Round the paddocks lies **Emberfrost Island**, an open world for free driving: a C-shaped island
-wrapped round the bay the hub sits in, with 108 km of roads up switchback mountain climbs, over a
+wrapped round the bay the hub sits in, with 101 km of roads winding up mountain climbs, over a
 volcano with a lava lake and across two big suspension bridges, and sea all round. The ROAM button
 in the side menu opens a picker of your cars and puts the one you choose on a spawn bay at your
 gate plaza on the bay shore; PADDOCK takes you home. The Aero-Formula can fly out from your plot

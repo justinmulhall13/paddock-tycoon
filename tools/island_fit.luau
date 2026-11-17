@@ -2,6 +2,8 @@
 -- Road fitter for Emberfrost Island. Reads the control points in Config/Island, resolves pads,
 -- T junctions and switchback stacks, fits every auto height to the natural ground inside the
 -- road's grade envelope, finds structures, and prints the generated Config/IslandRoads module.
+-- A road with a hand-designed alignment (the mountain roads) keeps its plan, profile and hairpins:
+-- only its ends are resolved and its level end heights snapped to the pad or through road.
 --
 --   luau --codegen tools/island_fit.luau > src/shared/Config/IslandRoads.luau
 --   luau --codegen tools/island_fit.luau -a report      (a fit report instead of the module)
@@ -56,6 +58,25 @@ type Face = {
 	y1: number,
 }
 local faces: { Face } = {}
+-- the hand-placed faces (Island.Faces): origin (x0, z0), u along the heading, v to its left
+for _, f in Island.Faces do
+	local h = math.rad(f.heading)
+	local ux, uz = math.cos(h), math.sin(h)
+	table.insert(faces, {
+		stack = f.id,
+		ox = f.x0,
+		oz = f.z0,
+		ux = ux,
+		uz = uz,
+		vx = -uz,
+		vz = ux,
+		u0 = f.u0,
+		u1 = f.u1,
+		W = f.W,
+		y0 = f.y0,
+		y1 = f.y1,
+	})
+end
 
 local function expandStack(st: Island.Stack, cls: Island.RoadClass): { V }
 	local h = math.rad(st.heading)
@@ -476,7 +497,105 @@ local function nearestRegion(x: number, z: number): string
 	return name
 end
 
+local finish: (
+	design: Island.RoadDesign,
+	plan: { { number } },
+	profile: { { number } },
+	structures: { { any } },
+	hairpins: { { number } },
+	fromRec: { [string]: any },
+	toRec: { [string]: any }
+) -> ()
+
+-- A hand-designed alignment (RoadDesign.alignment): plan, profile and hairpins are taken as given.
+-- Each end is resolved to the pad edge or through-road kerb the plan end sits on (a tee's station is
+-- the one whose kerb point is the plan end), and the level end of the profile is moved to that pad's
+-- or through road's height (reported).
+local function fitAlignment(design: Island.RoadDesign)
+	local al = design.alignment :: Island.Alignment
+	local plan: { { number } } = {}
+	for _, p in al.plan do
+		table.insert(plan, { p[1], p[2], p[3] or 0 })
+	end
+	local profile: { { number } } = {}
+	for _, p in al.profile do
+		table.insert(profile, if p[3] ~= nil then { p[1], p[2], p[3] } else { p[1], p[2] })
+	end
+	local n = #plan
+
+	local function resolve(e: Island.RoadEnd, px: number, pz: number, qx: number, qz: number, at: string): (number, { [string]: any })
+		local x, z, nx, nz, y, rec
+		if e.pad ~= nil then
+			x, z, nx, nz, y = padEnd(e)
+			rec = { kind = "pad", pad = e.pad, edge = e.edge }
+		elseif e.tee ~= nil then
+			local through = built[e.tee :: string]
+			assert(through ~= nil, "tee onto a road not built yet: " .. tostring(e.tee))
+			local s = stationNear(through, px, pz)
+			for _ = 1, 8 do
+				local cx, _, cz, tx, tz = RoadPath.eval(through, s)
+				s = math.clamp(s + (px - cx) * tx + (pz - cz) * tz, 0, through.length)
+			end
+			s = rnd(s)
+			local cx, cy, cz, tx, tz = RoadPath.eval(through, s)
+			nx, nz = -tz, tx
+			local side = 1
+			if (qx - cx) * nx + (qz - cz) * nz < 0 then
+				nx, nz = -nx, -nz
+				side = -1
+			end
+			local half = through.width / 2 + through.kerb
+			x, z, y = cx + nx * half, cz + nz * half, cy
+			rec = { kind = "tee", road = through.id, s = s, side = side, x = x, z = z, y = y }
+		else
+			error("road end needs a pad or a tee")
+		end
+		local off = math.sqrt((x - px) ^ 2 + (z - pz) ^ 2)
+		assert(off < 0.5, ("%s %s: plan end (%.2f, %.2f) is %.2f from its %s"):format(design.id, at, px, pz, off, rec.kind))
+		local dx, dz = qx - px, qz - pz
+		local d = math.sqrt(dx * dx + dz * dz)
+		local skew = math.deg(math.acos(math.clamp((dx * nx + dz * nz) / d, -1, 1)))
+		note("  %s %s: %s %s, plan end off by %.3f, leaves %.2f degrees off square, height %.3f", design.id, at, rec.kind, rec.pad or rec.road, off, skew, y)
+		return y, rec
+	end
+	local sy, fromRec = resolve(design.from, plan[1][1], plan[1][2], plan[2][1], plan[2][2], "start")
+	local ey, toRec = resolve(design.to, plan[n][1], plan[n][2], plan[n - 1][1], plan[n - 1][2], "end")
+
+	-- the level ends of the profile follow the resolved heights
+	local function snap(first: boolean, y: number)
+		local L = profile[#profile][1]
+		local y0 = if first then profile[1][2] else profile[#profile][2]
+		local dy = y - y0
+		for _, p in profile do
+			local inEnd = if first then p[1] <= STUB + 8 else p[1] >= L - STUB - 8
+			if inEnd and math.abs(p[2] - y0) < 0.05 then
+				p[2] = rnd(p[2] + dy, 1000)
+			end
+		end
+		if math.abs(dy) > 0.001 then
+			note("  %s %s height moved by %.3f to %.3f", design.id, if first then "start" else "end", dy, y)
+		end
+	end
+	snap(true, sy)
+	snap(false, ey)
+
+	local hairpins: { { number } } = {}
+	for _, h in al.hairpins do
+		table.insert(hairpins, { h[1], h[2] })
+	end
+	local structures: { { any } } = {}
+	for _, st in al.structures or {} do
+		table.insert(structures, { st[1], st[2], st[3], st[4] })
+		usedNames[st[4] :: string] = true
+	end
+	finish(design, plan, profile, structures, hairpins, fromRec, toRec)
+end
+
 local function fitRoad(design: Island.RoadDesign)
+	if design.alignment ~= nil then
+		fitAlignment(design)
+		return
+	end
 	local cls = Island.RoadClasses[design.class]
 	assert(cls ~= nil, "class " .. design.class)
 	local verts: { V } = {}
@@ -802,6 +921,19 @@ local function fitRoad(design: Island.RoadDesign)
 		end
 	end
 
+	finish(design, plan, profile, structures, hairpins, fromRec, toRec)
+end
+
+-- the built road, its junction records and its generated entry
+function finish(
+	design: Island.RoadDesign,
+	plan: { { number } },
+	profile: { { number } },
+	structures: { { any } },
+	hairpins: { { number } },
+	fromRec: { [string]: any },
+	toRec: { [string]: any }
+)
 	local final = RoadPath.make({
 		id = design.id,
 		name = design.name,
@@ -813,6 +945,7 @@ local function fitRoad(design: Island.RoadDesign)
 		hairpins = hairpins,
 	} :: any)
 	built[design.id] = final
+	local L = final.length
 
 	if fromRec.kind == "tee" then
 		fromRec.branch = design.id
@@ -904,7 +1037,8 @@ w("--")
 w("-- Roads: plan {x, z, r} (fillet radius r at each vertex), profile {s, y} PVIs (vertical curves from")
 w("-- the class crestR / sagR) or {s, y, R} (a fast crest's own radius, Island.FastCrest; see")
 w("-- Island/RoadPath), structures {kind, s0, s1, name}, hairpins {s0, s1}")
-w("-- (widened to the class hairpinWidth), and the two ends. Faces: the planar ground under each stack.")
+w("-- (widened to the class hairpinWidth), and the two ends. Faces: planar ground under stretches of road")
+w("-- (Island.Faces, and the face under each switchback stack).")
 w("local IslandRoads = {}")
 w("")
 w(("IslandRoads.VERSION = %d"):format(Island.VERSION))

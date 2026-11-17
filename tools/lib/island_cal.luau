@@ -12,78 +12,79 @@
 --   2. luau --codegen tools/check_island.luau -a verbose: the "scale" lines give each group's
 --      measured parts per rule count; copy any that the warning names into the scales below.
 --
--- Measured with Island.VERSION 3 and the roads builder leaving out only the skirt wedges buried
--- SKIRT_BURIED (0.25) under the lower triangulation of the terrain: 74,444 island parts (Roads
--- 57,540, Bridges 6,338, Landmarks 9,737 of which 9,000 dressing, Silhouettes 829). The mock's
--- Random is not Roblox's: the dressing circles are the mock's scatter, not a real server's.
+-- Measured with Island.VERSION 5 (the winding mountain roads, 8 hairpins) and the roads builder
+-- leaving out only the skirt wedges buried SKIRT_BURIED (0.25) under the lower triangulation of the
+-- terrain: 62,063 island parts (Roads 45,159, Bridges 6,338, Landmarks 9,737 of which 9,000
+-- dressing, Silhouettes 829). The mock's Random is not Roblox's: the dressing circles are the
+-- mock's scatter, not a real server's.
 local CAL = {
 	-- segment parts (Road, Kerb, Skirt, Line, RailPost, Rail, Collider, Chevron, ChevronBar,
 	-- Parapet, Girder, Pier, Abutment) per rule count, by road and (for a new road) by class
 	road = {
-		bayshore_w = 1.089,
+		bayshore_w = 1.067,
 		bayshore_e = 1.044,
 		ember_basin = 1.108,
-		harebell = 1.331,
-		frostcrown = 1.321,
-		ladder = 1.537,
-		anvil = 1.377,
-		sentinel = 1.051,
-		coast = 1.156,
+		harebell = 1.215,
+		frostcrown = 1.244,
+		ladder = 1.392,
+		anvil = 1.284,
+		anvil_climb = 1.219,
+		sentinel = 1.061,
+		coast = 1.178,
 		brightwater = 0.982,
-		anvil_descent = 1.303,
-		crater = 1.395,
+		crater = 1.148,
 		sunrise = 1.394,
 	} :: { [string]: number },
-	class = { ring = 1.066, basin = 1.149, mountain = 1.382, coast = 1.121, express = 0.982 } :: { [string]: number },
-	walls = 1.049, -- CribWall, Coping and Pilaster per rule count
-	pads = 1.670, -- pad parts outside the landmark rectangles per rule count
+	class = { ring = 1.055, basin = 1.150, mountain = 1.249, coast = 1.139, express = 0.982 } :: { [string]: number },
+	walls = 1.153, -- CribWall, Coping and Pilaster per rule count
+	pads = 1.656, -- pad parts outside the landmark rectangles per rule count
 	plazas = 0.945, -- the two gate plazas per rule count
-	flare = 10.67, -- Flare and Mouth parts per tee mouth corner flare
+	flare = 9.077, -- Flare and Mouth parts per tee mouth corner flare
 	armour = 16.6, -- Armour rocks per 64 studs of causeway (6 to 10 a side)
-	signs = 305, -- direction, region and structure signs and plaques beside the roads (SignPost, SignBoard, Plaque)
+	signs = 268, -- direction, region and structure signs and plaques beside the roads (SignPost, SignBoard, Plaque)
 	bridge = { windward = 1.227, emberline = 1.338, kestrel = 0.842 } :: { [string]: number },
 	landmarks = 737, -- landmark parts besides the dressing
 	silhouettes = 829, -- Persistent: they never stream out, so every circle holds them
-	dressingCircle = 915, -- the densest 1024-stud circle of dressing (round 4352, -1152)
+	dressingCircle = 844, -- the densest 1024-stud circle of dressing
 	landmarkCircle = 299, -- the densest 1024-stud circle of landmark parts (the Wind Farm, 3072, 640)
 	-- inside each gate circle: the dressing, and the hub's own parts (WorldHub)
-	gates = { { dressing = 343, world = 3519 }, { dressing = 38, world = 3124 } },
+	gates = { { dressing = 478, world = 3519 }, { dressing = 16, world = 3121 } },
 	-- what tools/measure_island.luau counted (circle: the densest 1024-stud circle of island parts,
 	-- the Persistent ones left out; gates: the island parts in the West and East Gate circles)
 	measured = {
-		total = 74444,
-		circle = 11867,
-		circleX = -2816,
-		circleZ = 3072,
-		gates = { 1670, 1285 },
+		total = 62063,
+		circle = 8781,
+		circleX = -3584,
+		circleZ = 3840,
+		gates = { 1790, 1263 },
 		by = {
 			armour = 332,
 			bridges = 6338,
 			dressing = 9000,
-			flares = 256,
+			flares = 236,
 			footbridges = 80,
 			landmarks = 9737,
 			other = 24,
-			pads = 369,
+			pads = 366,
 			plazas = 484,
-			roads = 57540,
-			segments = 54098,
+			roads = 45159,
+			segments = 43121,
 			silhouettes = 829,
-			walls = 1592,
+			walls = 248,
 		} :: { [string]: number },
 		roads = {
-			anvil = 3522,
-			anvil_descent = 3791,
+			anvil = 1429,
+			anvil_climb = 1529,
 			bayshore_e = 3021,
-			bayshore_w = 2944,
+			bayshore_w = 2885,
 			brightwater = 798,
-			coast = 7174,
-			crater = 8350,
-			ember_basin = 2755,
-			frostcrown = 4960,
-			harebell = 6472,
-			ladder = 6469,
-			sentinel = 3248,
+			coast = 7237,
+			crater = 5851,
+			ember_basin = 2756,
+			frostcrown = 3124,
+			harebell = 4400,
+			ladder = 6220,
+			sentinel = 3277,
 			sunrise = 594,
 		} :: { [string]: number },
 		bridges = { emberline = 2673, kestrel = 219, windward = 3446 } :: { [string]: number },
