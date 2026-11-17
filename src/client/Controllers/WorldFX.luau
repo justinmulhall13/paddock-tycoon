@@ -95,6 +95,7 @@ local function str(v: any): string?
 	return if type(v) == "string" then v else nil
 end
 
+-- Writes only on a change: a Kit Scaled label refits its whole TextSize on each Text change.
 local function setText(label: TextLabel, text: string)
 	if label.Text ~= text then
 		label.Text = text
@@ -147,12 +148,6 @@ local function faceSize(size: Vector3, face: Enum.NormalId): Vector2
 		return Vector2.new(size.X, size.Z)
 	end
 	return Vector2.new(size.X, size.Y)
-end
-
-local function capText(label: TextLabel, max: number)
-	local c = Instance.new("UITextSizeConstraint")
-	c.MaxTextSize = max
-	c.Parent = label
 end
 
 local function plotsFolder(): Instance?
@@ -525,42 +520,45 @@ local function buildPlaque(inst: BasePart)
 	local card = Kit.frame({ Name = "Card", Color = C.Carbon, Radius = 0, Parent = gui })
 	Kit.gradient(card, Color3.new(1, 1, 1), rgb(176, 178, 190), 90)
 	Kit.frame({ Name = "Stripe", Color = C.Gold, Radius = 0, Size = UDim2.fromScale(0.022, 0.84), Position = UDim2.fromScale(0.035, 0.08), Parent = card })
-	local name = Kit.text({
+	Kit.text({
 		Name = "Name",
 		Text = string.upper(v.name),
 		Font = Kit.Fonts.Black,
 		Color = C.Gold,
 		Scaled = true,
+		MaxSize = 48,
+		Outline = true,
 		Size = UDim2.fromScale(0.86, 0.3),
 		Position = UDim2.fromScale(0.09, 0.07),
 		Parent = card,
 	})
-	capText(name, 48)
-	local spec = Kit.text({
+	Kit.text({
 		Name = "Spec",
 		Text = specLine(v),
 		Font = Kit.Fonts.SemiBold,
 		Color = C.SubText,
 		Scaled = true,
+		MaxSize = 20,
+		Outline = true,
 		Size = UDim2.fromScale(0.86, 0.13),
 		Position = UDim2.fromScale(0.09, 0.39),
 		Parent = card,
 	})
-	capText(spec, 20)
 	Kit.frame({ Name = "Rule", Color = C.Line, Radius = 0, Size = UDim2.new(0.86, 0, 0, 2), Position = UDim2.fromScale(0.09, 0.57), Parent = card })
-	local blurb = Kit.text({
+	Kit.text({
 		Name = "Blurb",
 		Text = v.blurb,
 		Font = Kit.Fonts.Regular,
 		Color = C.Text,
 		Scaled = true,
+		MaxSize = 24,
 		Wrapped = true,
+		Outline = true,
 		YAlign = Enum.TextYAlignment.Top,
 		Size = UDim2.fromScale(0.86, 0.32),
 		Position = UDim2.fromScale(0.09, 0.62),
 		Parent = card,
 	})
-	capText(blurb, 24)
 
 	if original then
 		original.Enabled = false
@@ -657,6 +655,7 @@ local function label(parent: Instance, name: string, font: Font, color: Color3, 
 		Font = font,
 		Color = color,
 		Scaled = true,
+		Outline = true, -- light text at 18 px and up; off on the dark chip ink and under 18 px
 		XAlign = align,
 		Position = pos,
 		Size = size,

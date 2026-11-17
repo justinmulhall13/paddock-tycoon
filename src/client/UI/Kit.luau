@@ -10,8 +10,9 @@
 --    map onto these, so older call sites take the new look too.
 --  * Crisp text: integer TextSize, never under MIN_TEXT (14). Light text at >= 18 px gets a SOLID
 --    dark text stroke (Kit.textStroke; automatic on buttons); under 18 px, and on dark text, no
---    stroke. Never a semi-transparent stroke, no TextScaled body copy, no CanvasGroup or resting
---    rotation on text, whole-pixel positions (Kit.crisp; even sizes when AnchorPoint is 0.5).
+--    stroke. Never a semi-transparent stroke, no TextScaled (a Scaled prop fits a whole TextSize
+--    to the box instead, Kit.fitText), no CanvasGroup or resting rotation on text, whole-pixel
+--    positions (Kit.crisp; even sizes when AnchorPoint is 0.5).
 --  * Light fills (white, silver, pastel) take dark ink (Colors.Ink) and no stroke: Kit.inkOn.
 --  * Robux: Colors.Robux fill, glyph Kit.ROBUX (U+E002, drawn in BuilderSans), price digits in
 --    FredokaOne. Robux surfaces always move (Kit.attention) and wear ribbons (Kit.ribbon).
@@ -19,6 +20,7 @@
 -- API (props tables are typed below)
 --  Fonts.*, Colors.*, accent (team colour), MIN_TEXT, ROBUX
 --  tween corner stroke textStroke padding gradient bevel list frame text playClick inkOn isLight
+--  fitText(label, maxSize?): whole TextSize fitted to the box, kept up to date (TextService)
 --  button(ButtonProps) -> TextButton       setButtonEnabled(b, on)
 --  robuxText(price) -> "<glyph> 1,234" for BuilderSans text; robuxRich(price) -> RichText string
 --  robuxButton(ButtonProps & {Price}) -> TextButton; setRobuxPrice(b, price)
@@ -409,7 +411,8 @@ export type TextProps = {
 	Color: Color3?,
 	XAlign: Enum.TextXAlignment?,
 	YAlign: Enum.TextYAlignment?,
-	Scaled: boolean?,
+	Scaled: boolean?, -- fit a whole TextSize to the box (Kit.fitText), never TextScaled
+	MaxSize: number?, -- Scaled: the largest TextSize (default: the box height)
 	Parent: Instance?,
 	LayoutOrder: number?,
 	ZIndex: number?,
@@ -418,6 +421,111 @@ export type TextProps = {
 	AutoX: boolean?,
 	Outline: boolean?, -- Kit.text: add the crisp text stroke. Kit.button: false turns it off.
 }
+
+------------------------------------------------------------------------------------------------
+-- Fitted text: instead of TextScaled (fractional sizes, and the text stroke cannot tell how big
+-- the text drew), the largest whole TextSize from MIN_TEXT up to the box or a cap, measured with
+-- TextService and recomputed whenever the text or the box changes.
+
+local FIT_SLACK = 2 -- px off the box each way: Roblox rounds glyph advances up to half pixels
+local FIT_PROPS = { "Text", "AbsoluteSize", "FontFace", "TextWrapped" }
+
+-- TextService:GetTextSize takes an Enum.Font, not a FontFace: the enum twin of a Kit font.
+local function measureFont(face: Font): Enum.Font
+	if face.Family ~= BUILDER then
+		return Enum.Font.FredokaOne
+	end
+	local w = face.Weight.Value
+	if w >= Enum.FontWeight.ExtraBold.Value then
+		return Enum.Font.BuilderSansExtraBold
+	elseif w >= Enum.FontWeight.SemiBold.Value then
+		return Enum.Font.BuilderSansBold
+	elseif w >= Enum.FontWeight.Medium.Value then
+		return Enum.Font.BuilderSansMedium
+	end
+	return Enum.Font.BuilderSans
+end
+
+-- The UIScale a gui draws under (its own and its GuiObject ancestors'): AbsoluteSize includes it,
+-- TextSize does not.
+local function drawScale(obj: Instance): number
+	local s = 1
+	local node: Instance? = obj
+	while node and node:IsA("GuiObject") do
+		local u = node:FindFirstChildOfClass("UIScale")
+		if u then
+			s *= u.Scale
+		end
+		node = node.Parent
+	end
+	return if s > 0 then s else 1
+end
+
+-- The largest whole size in [MIN_TEXT, cap] whose measured bounds fit w x h (wrapped at w when
+-- wrapped); MIN_TEXT when even that does not fit.
+local function fitSize(text: string, font: Enum.Font, w: number, h: number, wrapped: boolean, cap: number): number
+	local hi = math.min(cap, math.floor(h))
+	local frame = Vector2.new(if wrapped then w else 100000, 100000)
+	local function fits(size: number): boolean
+		local b = TextService:GetTextSize(text, size, font, frame)
+		return b.X <= w and b.Y <= h
+	end
+	if hi <= MIN_TEXT or not fits(MIN_TEXT) then
+		return MIN_TEXT
+	end
+	local lo = MIN_TEXT
+	while lo < hi do
+		local mid = (lo + hi + 1) // 2
+		if fits(mid) then
+			lo = mid
+		else
+			hi = mid - 1
+		end
+	end
+	return lo
+end
+
+-- Sizes obj's (plain) text to its box, inside any UIPadding: the largest whole TextSize from
+-- MIN_TEXT up to maxSize (default: the box height) that fits, kept up to date as the text, font
+-- or box changes. Text too long even at MIN_TEXT stays at MIN_TEXT and truncates at the end.
+-- Never sets TextScaled, so Kit.textStroke sees the real size.
+function Kit.fitText(obj: TextLabel | TextButton, maxSize: number?)
+	local o: any = obj
+	o.TextScaled = false
+	o.TextTruncate = Enum.TextTruncate.AtEnd
+	local cap = math.max(MIN_TEXT, math.floor(maxSize or math.huge))
+	local last = ""
+	local function refit()
+		local scale = drawScale(obj)
+		local abs = obj.AbsoluteSize
+		local w, h = abs.X / scale, abs.Y / scale
+		local pad = obj:FindFirstChildOfClass("UIPadding")
+		if pad then
+			w = w * (1 - pad.PaddingLeft.Scale - pad.PaddingRight.Scale) - pad.PaddingLeft.Offset - pad.PaddingRight.Offset
+			h = h * (1 - pad.PaddingTop.Scale - pad.PaddingBottom.Scale) - pad.PaddingTop.Offset - pad.PaddingBottom.Offset
+		end
+		w, h = math.floor(w) - FIT_SLACK, math.floor(h) - FIT_SLACK
+		if w <= 0 or h <= 0 then
+			return -- not laid out yet: the AbsoluteSize change brings it back
+		end
+		local text: string = o.Text
+		local font = measureFont(o.FontFace)
+		local wrapped: boolean = o.TextWrapped
+		local key = string.format("%s|%d|%d|%s|%s", text, w, h, font.Name, if wrapped then "w" else "")
+		if key == last then
+			return
+		end
+		last = key
+		local size = fitSize(text, font, w, h, wrapped, cap)
+		if o.TextSize ~= size then
+			o.TextSize = size
+		end
+	end
+	for _, prop in FIT_PROPS do
+		obj:GetPropertyChangedSignal(prop):Connect(refit)
+	end
+	refit()
+end
 
 function Kit.text(props: TextProps): TextLabel
 	local t = Instance.new("TextLabel")
@@ -431,7 +539,6 @@ function Kit.text(props: TextProps): TextLabel
 	t.TextColor3 = props.Color or C.Text
 	t.TextXAlignment = props.XAlign or Enum.TextXAlignment.Left
 	t.TextYAlignment = props.YAlign or Enum.TextYAlignment.Center
-	t.TextScaled = props.Scaled or false
 	t.TextWrapped = props.Wrapped or false
 	t.RichText = props.RichText or false
 	t.BackgroundTransparency = 1
@@ -444,6 +551,9 @@ function Kit.text(props: TextProps): TextLabel
 		Kit.textStroke(t)
 	end
 	t.Parent = props.Parent
+	if props.Scaled then
+		Kit.fitText(t, props.MaxSize)
+	end
 	return t
 end
 
@@ -864,7 +974,6 @@ local function button(props: ButtonProps): TextButton
 	b.BorderSizePixel = 0
 	b.RichText = props.RichText or false
 	b.TextWrapped = props.Wrapped or false
-	b.TextScaled = props.Scaled or false
 	local xAlign, yAlign = props.XAlign, props.YAlign
 	if xAlign then
 		b.TextXAlignment = xAlign
@@ -939,6 +1048,9 @@ local function button(props: ButtonProps): TextButton
 	end)
 	b:SetAttribute("BaseColor", fill)
 	b.Parent = props.Parent
+	if props.Scaled then
+		Kit.fitText(b, props.MaxSize) -- after the Lip padding, so the fit sits above the lip
+	end
 	local kind = props.Attention
 	if kind and kind ~= "none" then
 		attention(b, kind :: AttentionKind)

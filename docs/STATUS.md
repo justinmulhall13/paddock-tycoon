@@ -224,5 +224,5 @@ Nothing has been baked, seen, driven or flown in Studio. Every number below come
 - Touch screens have no drag-look for the drive camera; the touch GET OFF button is untested.
 - Garage container slot maxWidth 6 is smaller than the RentalKart (6.097).
 - Yard Lights: TrackLayers dressing reshuffled without a signature bump; price hand-set.
-- `src/client/UI/Kit.luau:434-435` sets TextWrapped = false after TextScaled = true, which clears TextScaled
-  (the same Roblox bug Decor had): a Kit label with Scaled but not Wrapped renders at its TextSize.
+- Big screens and showroom plaques (WorldFX) now fit whole text sizes with `Kit.fitText` and carry the
+  dark text stroke at 18 px and up; not yet seen in Studio.
