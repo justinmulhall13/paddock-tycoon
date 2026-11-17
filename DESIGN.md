@@ -527,8 +527,9 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   titles, numbers and buttons, BuilderSans for copy; solid fills with a 3 px dark outline and a
   3D lip; no semi-transparent strokes. Text is at least 14 px at whole sizes (no TextScaled;
   the world pad labels are the exception, TextScaled between 14 and 16-21 px with a 13 px floor
-  on the Robux pads' subtitle, and so are the client's big-screen broadcast and showroom plaques,
-  Kit `Scaled` labels with TextWrapped set first and a 14 px floor),
+  on the Robux pads' subtitle; the client's big-screen broadcast and showroom plaques use Kit
+  `Scaled` labels, which take the largest whole size from 14 px up to their box or cap, measured
+  with TextService and refitted when the text changes: `Kit.fitText`),
   light text of 18 px and up gets a solid dark outline, text on light fills is dark, and panels
   sit on whole pixels (even sizes under centre anchors, `Kit.crisp`, `Kit.safeScale`). Robux
   prices always show the U+E002 glyph on green. Attention effects (bounce, wiggle, shine, pulse)
