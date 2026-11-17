@@ -93,23 +93,6 @@ local function neon(part: BasePart)
 	CollectionService:AddTag(part, "NightNeon")
 end
 
--- The accent stripe Decor.wrap draws along the top of a wall's visible band (7% of the band, at
--- least 2 pixels at WALL_PPS), added to a plain field canvas `gui` on `face` whose bottom `hidden`
--- studs are buried and whose band stops `top` under the face's top edge (the wraps' `top`), so a
--- short wall piece's field carries the stripe of the wraps beside it at the same height.
-local function fieldStripe(gui: SurfaceGui, part: BasePart, face: Enum.NormalId, hidden: number, top: number, color: Color3)
-	local _, _, _, h = Decor.faceAxes(part, face)
-	local sh = math.max(2, math.floor(0.07 * (h - hidden - top) * WALL_PPS + 0.5)) / WALL_PPS
-	local f = Instance.new("Frame")
-	f.Name = "Stripe"
-	f.BorderSizePixel = 0
-	f.BackgroundColor3 = color
-	f.Position = UDim2.fromScale(0, top / h)
-	f.Size = UDim2.fromScale(1, sh / h)
-	f.ZIndex = 2
-	f.Parent = gui
-end
-
 -- ─────────────────────────────── floodlight banks ───────────────────────────────
 -- Night-race floodlights. Each bank is a steel frame with a visor and one long lens; a single
 -- SurfaceLight on the lens lights the whole bank's width. Lights are NightLights (on only at night,
@@ -119,8 +102,11 @@ local FLOOD = Color3.fromRGB(255, 244, 226)
 local LENS = Color3.fromRGB(255, 250, 238)
 local LAMP_RANGE = 60
 local STAND_FLOOD_GLOW = 6 -- grandstand roof banks (the start/finish straight, the chicane)
-local STAND_SEAT_GLOW = 1.5 -- seat strip under each grandstand roof
-local PIT_ROOF_GLOW = 4 -- pit building roof banks (pit lane and the pit-side half of the straight)
+-- The seat strips and the pit roof banks were cut from 1.5 and 4 when the Studio night shots
+-- (00:15, 18:40) showed the stand soffits, the concrete steps, the pit building front and the
+-- podium steps flat white, brighter than by day.
+local STAND_SEAT_GLOW = 1.0 -- seat strip under each grandstand roof
+local PIT_ROOF_GLOW = 3 -- pit building roof banks (pit lane and the pit-side half of the straight)
 -- Beam spread of every bank (SurfaceLight Angle): the full half-space in front of the lens. Studio
 -- showed the straight bright under the pit wall's 180-degree banks but the Turn One braking zone
 -- nearly black under the TurnOne stand's single 350-stud bank at 170. A SurfaceLight narrower than
@@ -825,6 +811,71 @@ local function fence(parent: Instance, p1: Vector3, p2: Vector3, baseY: number, 
 	end
 end
 
+-- A barrier wall piece in front of a grandstand, waiting for its stretch's wrap: s0 / s1 are its
+-- ends in studs along its side's runs (in lap order, from the first run's start), `ri` its run
+-- and a / b that run's ends.
+type WallSlice = { piece: Part, face: Enum.NormalId, brand: string, hidden: number, top: number, s0: number, s1: number, ri: number, a: Vector3, b: Vector3 }
+
+-- Walls in front of a grandstand: every unbroken stretch (pieces of one brand joined end to end)
+-- takes one wrap laid out along its whole length, each piece drawing its share (Decor.wrap's
+-- `run`), so the lockups keep one cadence over the joints. Round a curve the pieces are the
+-- barrier's 6-degree chords (7.8 studs at the chicane), too short for a lockup of their own: 16 of
+-- the 19 pieces before the Chicane stand carried a plain field, with its only two lockups bunched
+-- on the one straight piece in the middle. `total` is the length of all the side's runs.
+local function standWalls(slices: { WallSlice }, total: number)
+	local n = #slices
+	if n == 0 then
+		return
+	end
+	local function joined(p: WallSlice, q: WallSlice): boolean
+		return p.brand == q.brand and (p.ri == q.ri or (flat(p.b) - flat(q.a)).Magnitude < 0.05)
+	end
+	-- walk from just after a break, so a stretch over the end of the run list (the main straight
+	-- runs over the start line) stays whole
+	local start = 1
+	for i = 1, n do
+		if not joined(slices[((i - 2) % n) + 1], slices[i]) then
+			start = i
+			break
+		end
+	end
+	local group: { WallSlice } = {}
+	local shift = 0
+	local function flush()
+		if #group == 0 then
+			return
+		end
+		local sA, sB = group[1].s0, group[#group].s1
+		for _, sl in group do
+			local right = Decor.faceAxes(sl.piece, sl.face)
+			local forward = right:Dot(sl.piece.CFrame.LookVector) > 0
+			Decor.wrap(sl.piece, sl.face, sl.brand, {
+				hidden = sl.hidden,
+				top = sl.top,
+				pps = WALL_PPS,
+				run = { from = if forward then sl.s0 - sA else sB - sl.s1, length = sB - sA },
+			})
+		end
+		table.clear(group)
+		shift = 0
+	end
+	for k = 0, n - 1 do
+		local sl = slices[((start - 1 + k) % n) + 1]
+		local prev = group[#group]
+		if prev and not joined(prev, sl) then
+			flush()
+			prev = nil
+		end
+		if prev and sl.ri < prev.ri then
+			shift = total -- the stretch went on past the last run into the first
+		end
+		sl.s0 += shift
+		sl.s1 += shift
+		table.insert(group, sl)
+	end
+	flush()
+end
+
 local function barriers(parent: Model, colliders: Model)
 	table.clear(laneJunctions)
 	table.clear(chordCache)
@@ -944,6 +995,8 @@ local function barriers(parent: Model, colliders: Model)
 		end
 		local wallProps = { Color = WHITE, Material = Enum.Material.Concrete, Name = "Wall" }
 		local railProps = { Color = Palette.Steel, Material = Enum.Material.DiamondPlate, CanCollide = false, Name = "Rail" }
+		local slices: { WallSlice } = {}
+		local sRun = 0 -- studs along the runs to this one's start
 		for ri, r in runs do
 			local len = (flat(r.p2) - flat(r.p1)).Magnitude
 			if len > 0.3 then
@@ -967,28 +1020,32 @@ local function barriers(parent: Model, colliders: Model)
 					-- of stepping 0.1, 0.1 and back 0.2 every three pieces round a curve
 					local lip = 0.1 * v -- h - 3
 					-- one zone-brand wrap tiled along the track face of every piece (the turf hides
-					-- the bottom); pieces too short for a logo only take the brand colour. In front
-					-- of a grandstand a short piece's track face also gets a plain field of the
-					-- brand's primary on a canvas with the wraps' accent stripe along its top (no
-					-- mark: a row of lone marks on the short pieces of a curve reads as polka dots),
-					-- so the field and the stripe run on unbroken between the wraps and shade at
-					-- night like them
+					-- the bottom); pieces too short for a logo only take the brand colour (a row of
+					-- lone marks on the short pieces of a curve read as polka dots). In front of a
+					-- grandstand the pieces wait for standWalls, which wraps each stretch as one.
+					local s0 = sRun - 0.15
 					for _, piece in longBox(parent, r.p1, r.p2, out, front + th / 2, (h + foot) / 2, th, h - foot, 0.15, wallProps, WRAP_PIECE) do
 						local brand = zoneBrand(dAt(piece))
-						if piece.Size.Z >= WRAP_MIN then
-							Decor.wrap(piece, trackFace(piece, out), brand, { hidden = TURF_Y - foot, top = lip, pps = WALL_PPS })
+						local face = trackFace(piece, out)
+						if standFront(piece.Position) then
+							table.insert(slices, {
+								piece = piece,
+								face = face,
+								brand = brand,
+								hidden = TURF_Y - foot,
+								top = lip,
+								s0 = s0,
+								s1 = s0 + piece.Size.Z,
+								ri = ri,
+								a = r.p1,
+								b = r.p2,
+							})
+						elseif piece.Size.Z >= WRAP_MIN then
+							Decor.wrap(piece, face, brand, { hidden = TURF_Y - foot, top = lip, pps = WALL_PPS, joined = true })
 						else
 							Decor.paint(piece, brand)
-							if standFront(piece.Position) then
-								local face = trackFace(piece, out)
-								local half = piece.CFrame.LookVector * (piece.Size.Z / 2)
-								local b = Decor.brand(brand)
-								local gui = Decor.spans(piece, face, {
-									{ a = piece.Position - half, b = piece.Position + half, color = b.primary },
-								}, { hidden = TURF_Y - foot, pps = WALL_PPS })
-								fieldStripe(gui, piece, face, TURF_Y - foot, lip, b.accent)
-							end
 						end
+						s0 += piece.Size.Z
 					end
 					if r.fence then
 						local fo = out * (0.6 + 0.1 * v)
@@ -1043,10 +1100,12 @@ local function barriers(parent: Model, colliders: Model)
 				end
 				collider(colliders, r.p1, r.p2, out)
 			end
+			sRun += len
 			if ri % 40 == 0 then
 				task.wait()
 			end
 		end
+		standWalls(slices, sRun)
 		task.wait()
 	end
 end
@@ -1385,6 +1444,9 @@ end
 -- theirs shares a plane with the front pane, whose ends stop inside them). The backdrop's tiles
 -- start above the step-and-glass line.
 local PODIUM_WALL = { "solvanta", "stratova", "zephyra", "novafuel", "halcyra", "voltrix" }
+-- Light grey, not white: under the pit roof banks at night white steps burnt out and the numbers
+-- sat on near-white.
+local PODIUM_STEP = Color3.fromRGB(222, 224, 228)
 local function podium(parent: Instance, slabFront: number, H1: number, F: number)
 	local pod = Circuit.Podium
 	local dz = slabFront + 0.6 - pod.depth / 2
@@ -1397,7 +1459,7 @@ local function podium(parent: Instance, slabFront: number, H1: number, F: number
 	for place, s in { { 0, 3.6 }, { 6.6, 2.8 }, { -6.6, 2.2 } } do
 		-- 0.1 behind the kick pane; the number fills the upper half of the step's face, above the
 		-- deck edge and the pane as seen from the pit lane below
-		local step = P(parent, Vector3.new(6, s[2], 4), CFrame.new(pod.x + s[1], deckTop - 0.1 + s[2] / 2, front + 2.5), { Color = WHITE, Material = SMOOTH, Name = "PodiumStep" })
+		local step = P(parent, Vector3.new(6, s[2], 4), CFrame.new(pod.x + s[1], deckTop - 0.1 + s[2] / 2, front + 2.5), { Color = PODIUM_STEP, Material = SMOOTH, Name = "PodiumStep" })
 		local num = Decor.label(step, Enum.NormalId.Front, tostring(place), ink, { pps = 24 })
 		for _, t in num:GetDescendants() do
 			if t:IsA("TextLabel") then
@@ -1407,7 +1469,9 @@ local function podium(parent: Instance, slabFront: number, H1: number, F: number
 		end
 	end
 	local backdrop = P(parent, Vector3.new(pod.width + 2, 8, 0.4), CFrame.new(pod.x, F - 0.1 + 4, slabFront + 2), { Color = WHITE, Material = SMOOTH, Name = "PodiumBackdrop" })
-	Decor.stepRepeat(backdrop, Enum.NormalId.Front, PODIUM_WALL, { pps = 20, cell = 1.4, hidden = 1.7, maxDistance = 1000 })
+	-- the tiles start 2.6 up: at 1.7 they cleared the steps only head-on, and from the pit lane and
+	-- the grid (below the deck) step 1's top cut the first row
+	Decor.stepRepeat(backdrop, Enum.NormalId.Front, PODIUM_WALL, { pps = 20, cell = 1.4, hidden = 2.6, maxDistance = 1000 })
 	local base = deckTop - 0.1
 	P(parent, Vector3.new(pod.width - 0.4, 0.6, 0.2), CFrame.new(pod.x, base + 0.3, front + 0.3), {
 		Color = GLASS,
@@ -1718,18 +1782,24 @@ end
 local FLAG_STANDS = { MainWest = true, MainEast = true, TurnOne = true } -- team flags on the roof
 local FASCIA_PIECE = 40 -- longest roof fascia piece: one naming-rights banner each
 local STEP_COLOR = Color3.fromRGB(196, 196, 192) -- the stepped concrete under the seats
+local ROOF_GREY = Color3.fromRGB(168, 174, 184) -- the grandstand roofs
 local FLAG_PITCH = 10 -- pole to pole within a group of roof flags
 -- Decor.flag's 7-long flag flies along +X of the stand from 0.1 off its 0.4 pole's axis: the
 -- flag's centre is FLAG_FLY from the pole, and pole and flag together take FLAG_SPAN along the roof.
 local FLAG_FLY = 3.6
 local FLAG_SPAN = 7.3
 local ROOF_LOCKUP = 0.6 -- Decor.wrap's lockup height on the roof panel, as a share of its depth
+local BAY_LOW = 3 -- the back walls' bay banners start this high (promenade stands)
+-- Their resolution: the stacked banners at 8 keep the stand name at 18 px or more; the emblem
+-- bays draw only the mark, which holds its shape at 6.
+local BAY_PPS, EMBLEM_PPS = 8, 6
 -- Least bare panel either side of a group of roof flags. The cloths ride 7.4 to 12 over the panel
--- at its back edge, so from the air a group lands about 12 / tan(elevation) further from the eye
--- on the panel: 20 keeps it off the lockups from about 30 degrees up. A stand whose lockups leave
--- less lays out one lockup fewer (TurnOne: three VOLTRIX lockups left 19 either side of its two
--- groups and the groups fell on the letters from 150-250 studs to the side; two leave 33).
-local FLAG_CLEAR = 20
+-- at its back edge, so from low to the side a group can land on the panel; a stand whose lockups
+-- leave less lays out one lockup fewer. At 20 TurnOne dropped to two VOLTRIX lockups and from the
+-- air its 350-stud roof read as a lime slab with 150 studs of bare field in the middle, while the
+-- flags, flying off the back edge, hardly overlapped the panel; 12 keeps its three (19 either side
+-- of each group).
+local FLAG_CLEAR = 12
 
 -- A team's seat colour on row r. A primary close to the concrete steps (Silver) reads as bare
 -- concrete, so it seats a shade darker with every third row in the team's accent.
@@ -1858,25 +1928,46 @@ local function stand(parent: Model, s: Circuit.Stand, rng: Random)
 		P(parent, Vector3.new(1.2, ry, 1.4), at(-L / 2 + 0.8 + k * colStep, ry / 2, colZ), { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "Column" })
 	end
 	-- name band on the back wall, split at every column (the joints hide behind them) so each
-	-- label sits centred between two columns; the ends stop inside the corner columns
+	-- label sits centred between two columns; the ends stop inside the corner columns. A stand
+	-- that backs onto a promenade (the main straight's and Turn One's: players walk and spawn
+	-- behind them) hangs a banner the height of the bay instead, from BAY_LOW to the band's top:
+	-- the brand, rule and stand name stacked in every other bay, the brand's mark across the
+	-- bays between. The 3.2-stud band alone left the lower three quarters of every bay a blank
+	-- brand-colour slab, its lockups 20 studs over the promenade's eye line. Same parts and
+	-- canvases as the band, at BAY_PPS to hold the pixel area.
+	local fromBack = s.z * s.fz < 0
 	local cuts = { -(L / 2 - 0.3) }
 	for k = 1, nc - 2 do
 		table.insert(cuts, -L / 2 + 0.8 + k * colStep)
 	end
 	table.insert(cuts, L / 2 - 0.3)
+	local bayOpts = { pps = BAY_PPS, maxDistance = 1600 }
+	local emblemOpts = { pps = EMBLEM_PPS, maxDistance = 1600 }
 	for i = 1, #cuts - 1 do
 		local a, b = cuts[i], cuts[i + 1]
-		local piece = P(parent, Vector3.new(b - a, 3.2, 0.8), at((a + b) / 2, topLast - 3.2, D + 0.3), { Color = INK, Material = SMOOTH, Name = "BackBand" })
-		-- the stand name and the brand's logos in turn
-		if i % 2 == 1 then
-			Decor.banner(piece, Enum.NormalId.Back, brand, standName, lit)
+		if fromBack then
+			local h = topLast - 1.6 - BAY_LOW
+			local piece = P(parent, Vector3.new(b - a, h, 0.8), at((a + b) / 2, BAY_LOW + h / 2, D + 0.3), { Color = INK, Material = SMOOTH, Name = "BackBanner" })
+			if i % 2 == 1 then
+				Decor.banner(piece, Enum.NormalId.Back, brand, standName, bayOpts)
+			else
+				Decor.emblem(piece, Enum.NormalId.Back, brand, emblemOpts)
+			end
 		else
-			Decor.wrap(piece, Enum.NormalId.Back, brand, lit)
+			local piece = P(parent, Vector3.new(b - a, 3.2, 0.8), at((a + b) / 2, topLast - 3.2, D + 0.3), { Color = INK, Material = SMOOTH, Name = "BackBand" })
+			-- the stand name and the brand's logos in turn
+			if i % 2 == 1 then
+				Decor.banner(piece, Enum.NormalId.Back, brand, standName, lit)
+			else
+				Decor.wrap(piece, Enum.NormalId.Back, brand, lit)
+			end
 		end
 	end
 	local roofBack, roofFront = colZ + 1, -3
 	local depth = roofBack - roofFront
-	P(parent, Vector3.new(L + 4, 0.8, depth), at(0, ry + 0.4, (roofBack + roofFront) / 2), { Color = WHITE, Material = SMOOTH, Name = "Roof" })
+	-- mid-grey steel: its underside is the soffit over the seats, which at white burnt out flat
+	-- under the seat strip and the roof bank at night (the roof panel covers most of the top)
+	P(parent, Vector3.new(L + 4, 0.8, depth), at(0, ry + 0.4, (roofBack + roofFront) / 2), { Color = ROOF_GREY, Material = SMOOTH, Name = "Roof" })
 	for k = 0, nc - 1 do
 		local x = -L / 2 + 0.8 + k * (L - 1.6) / (nc - 1)
 		P(parent, Vector3.new(0.8, 0.6, depth - 1), at(x, ry + 1.1, (roofBack + roofFront) / 2), { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "RoofRib" })
@@ -1896,7 +1987,8 @@ local function stand(parent: Model, s: Circuit.Stand, rng: Random)
 	-- as structure rather than a blank brand-colour panel.
 	for _, sx in { -1, 1 } do
 		local endWall = P(parent, Vector3.new(0.6, backH, D + 0.6), at(sx * (L / 2 + 0.3), backH / 2, D / 2), { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "EndWall" })
-		Decor.banner(endWall, if sx > 0 then Enum.NormalId.Right else Enum.NormalId.Left, brand, standName, { hidden = 0.4, pps = 10, maxDistance = 1600, keepPart = true })
+		-- (pps 8: the stacked wordmark draws at 31 to 41 px and the stand name at 25 px or more)
+		Decor.banner(endWall, if sx > 0 then Enum.NormalId.Right else Enum.NormalId.Left, brand, standName, { hidden = 0.4, pps = 8, maxDistance = 1600, keepPart = true })
 	end
 	-- the brand across the roof top for the view from the air: a thin panel laid on the roof ribs
 	-- (0.1 down into them, so no rib crosses it), its long side along the stand, from behind the
@@ -1907,7 +1999,6 @@ local function stand(parent: Model, s: Circuit.Stand, rng: Random)
 	-- wrap's own spacing rule worked out here (with the tag, so lockW is never short) and passed as
 	-- `every`, so the flags below know where the lockups fall. On a stand with roof flags it drops
 	-- a lockup while a flag group would keep less than FLAG_CLEAR of bare panel either side.
-	local fromBack = s.z * s.fz < 0
 	local panelL = L - 10
 	local lockW = Decor.lockupAspect(brand) * (ROOF_LOCKUP * D + 0.2)
 	local lockN = math.max(1, math.floor(panelL / (lockW + math.max(1.5 * D, 0.5 * lockW))))
@@ -2707,7 +2798,7 @@ local function hoardings(parent: Instance): { HoardingLine }
 					thick = HOARDING_THICK,
 					sink = 0.1,
 				}) do
-					Decor.wrap(piece, Enum.NormalId.Back, brand, { hidden = 0.1, pps = HOARDING_BACK_PPS })
+					Decor.wrap(piece, Enum.NormalId.Back, brand, { hidden = 0.1, pps = HOARDING_BACK_PPS, joined = true })
 				end
 				local p1, p2 = a.p + dir * (HOARDING_GAP + 0.05), b.p - dir * (HOARDING_GAP + 0.05)
 				local foot, top = TURF_Y - 0.1, TURF_Y + h.lift + 0.1
