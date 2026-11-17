@@ -22,6 +22,9 @@
 --           when let go.
 -- Touch:    steer buttons (or tilt), analog pedals, handbrake, gear +/-, camera, reset, exit, fly.
 --           Bikes: PEDAL / BRAKE only (no handbrake, no gear buttons) and GET OFF for exit.
+--           A drag on the right half of the screen that does not start on a button looks around
+--           like the mouse and eases back when the finger lifts (FreeLook). A button only takes a
+--           touch that starts on it.
 -- Getting on a parked bike is VehicleService's "Ride" prompt (E / gamepad Y / tap).
 local ContextActionService = game:GetService("ContextActionService")
 local UserInputService = game:GetService("UserInputService")
@@ -33,6 +36,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local VehiclePhysics = require(Shared.Vehicle.VehiclePhysics)
 local Kit = require(script.Parent.Parent.UI.Kit)
+local FreeLook = require(script.Parent.FreeLook)
 
 local DriveInput = {}
 
@@ -60,8 +64,8 @@ local PAD_DEADZONE = 0.12
 local TRIGGER_DEADZONE = 0.03
 local EXIT_HOLD = 0.6 -- seconds B must be held on a gamepad
 local TILT_RANGE = math.rad(32) -- device roll for full lock
-local LOOK_UP = math.rad(20) -- free look: the most the view tips up (chase lens swings down)
-local LOOK_DOWN = math.rad(45) -- and down (chase lens swings up over the car)
+local LOOK_UP = FreeLook.LOOK_UP -- free look: the most the view tips up (chase lens swings down)
+local LOOK_DOWN = FreeLook.LOOK_DOWN -- and down (chase lens swings up over the car)
 
 -- Pedal ramps for digital inputs (units per second).
 local THROTTLE_UP, THROTTLE_DOWN = 5.5, 9
@@ -95,9 +99,7 @@ local padHandbrake = false
 local padLiftUp, padLiftDown = false, false
 local padExitAt: number? = nil
 local shiftUpQueued, shiftDownQueued = false, false
-local mouseLook = 0
-local mouseLookPitch = 0
-local mouseLookHeld = false
+local freeLook = FreeLook.new() -- right-mouse and touch drag-look, and which finger owns what
 local lookFlying = false -- the right stick's up/down is the flight pitch while flying
 
 -- touch state
@@ -146,7 +148,6 @@ local TOAST_IN = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection
 local TOAST_OUT = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 local TOAST_SECONDS = 1.6
 
-local pressedTouches: { [InputObject]: string } = {}
 local touchButtons: { [string]: TextButton } = {}
 
 local IDLE_BG = Kit.Colors.Carbon
@@ -284,10 +285,56 @@ local function hookButton(b: TextButton)
 		end
 		local t = io.UserInputType
 		if t == Enum.UserInputType.Touch or t == Enum.UserInputType.MouseButton1 then
-			pressedTouches[io] = b.Name
-			setTouch(b.Name, true, io.Position)
+			-- only a press that starts here: never the drag-look finger passing over (GET OFF and
+			-- EXIT sit on the drag-look half), and never a finger slid in from another button
+			local ok, prev = FreeLook.pressButton(freeLook, io, b.Name, io.UserInputState == Enum.UserInputState.Begin)
+			if prev then
+				setTouch(prev, false, nil)
+			end
+			if ok then
+				setTouch(b.Name, true, io.Position)
+			end
 		end
 	end)
+end
+
+local function inside(g: GuiObject, x: number, y: number): boolean
+	local p, size = g.AbsolutePosition, g.AbsoluteSize
+	return x >= p.X and x <= p.X + size.X and y >= p.Y and y <= p.Y + size.Y
+end
+
+local THUMBSTICK_FRAMES = { "DynamicThumbstickFrame", "ThumbstickFrame" }
+
+-- A touch that starts on a drive button, or on the default move thumbstick if it is on screen
+-- (enable() turns the default touch controls off while driving), never drives the look. The
+-- buttons are hit tested here as well as by gameProcessedEvent, since a button's InputBegan and
+-- UserInputService.TouchStarted come in no fixed order. Absolute positions and touch positions
+-- share one screen space (pedalAmount relies on it too).
+local function touchBlocked(x: number, y: number): boolean
+	local ui = touchUI
+	if ui and ui.gui.Enabled then
+		for _, b in touchButtons do
+			if b.Visible and inside(b, x, y) then
+				return true
+			end
+		end
+	end
+	if not GuiService.TouchControlsEnabled then
+		return false
+	end
+	local pg = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local tg = pg and pg:FindFirstChild("TouchGui")
+	local frame = if tg and tg:IsA("ScreenGui") and tg.Enabled then tg:FindFirstChild("TouchControlFrame") else nil
+	if not frame then
+		return false
+	end
+	for _, name in THUMBSTICK_FRAMES do
+		local f = frame:FindFirstChild(name)
+		if f and f:IsA("GuiObject") and f.Visible and inside(f, x, y) then
+			return true
+		end
+	end
+	return false
 end
 
 local function layoutTouch()
@@ -374,7 +421,7 @@ local function buildTouchUI(): TouchUI
 		b.LayoutOrder = order
 		return b
 	end
-	tool("Camera", "CAM", 1)
+	tool("Camera", "CAMERA", 1)
 	tool("Reset", "RESET", 2)
 	local tilt = tool("Tilt", "TILT", 3)
 	local fly = tool("Fly", "FLY", 4)
@@ -407,8 +454,7 @@ local function buildTouchUI(): TouchUI
 end
 
 local function releaseAllTouches()
-	for io, id in pressedTouches do
-		pressedTouches[io] = nil
+	for _, id in FreeLook.releaseTouches(freeLook) do
 		setTouch(id, false, nil)
 	end
 	touchSteerLeft, touchSteerRight = false, false
@@ -658,10 +704,10 @@ end
 
 local function onMouse(_: string, state: Enum.UserInputState, _io: InputObject): Enum.ContextActionResult
 	if state == Enum.UserInputState.Begin then
-		mouseLookHeld = true
+		freeLook.mouseHeld = true
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
 	elseif state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
-		mouseLookHeld = false
+		freeLook.mouseHeld = false
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	end
 	return Enum.ContextActionResult.Sink
@@ -674,8 +720,8 @@ local function releaseHeld()
 	padThrottle, padBrake, padSteer, padLookX, padLookY = 0, 0, 0, 0, 0
 	padHandbrake, padLiftUp, padLiftDown = false, false, false
 	padExitAt = nil
-	if mouseLookHeld then
-		mouseLookHeld = false
+	if freeLook.mouseHeld then
+		freeLook.mouseHeld = false
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	end
 end
@@ -684,7 +730,7 @@ local function clearDevices()
 	releaseHeld()
 	shiftUpQueued, shiftDownQueued = false, false
 	digitalThrottle, digitalBrake = 0, 0
-	mouseLook, mouseLookPitch = 0, 0
+	FreeLook.reset(freeLook)
 	lookFlying = false
 	input.throttle, input.brake, input.steer = 0, 0, 0
 	input.handbrake, input.hold, input.shiftUp, input.shiftDown = false, false, false, false
@@ -705,6 +751,9 @@ function DriveInput.init()
 	UserInputService.WindowFocusReleased:Connect(function()
 		if enabled then
 			releaseHeld()
+			-- leaving the app (or pulling down the notification shade) mid-press can swallow the
+			-- touch ends too: a held pedal or steer button would stay down
+			releaseAllTouches()
 		end
 	end)
 	UserInputService.TextBoxFocused:Connect(function()
@@ -716,22 +765,40 @@ function DriveInput.init()
 		if not enabled then
 			return
 		end
-		if io.UserInputType == Enum.UserInputType.MouseMovement and mouseLookHeld then
-			mouseLook = math.clamp(mouseLook + io.Delta.X * 0.006, -math.pi, math.pi)
-			mouseLookPitch = math.clamp(mouseLookPitch + io.Delta.Y * 0.006, -LOOK_UP, LOOK_DOWN)
+		if io.UserInputType == Enum.UserInputType.MouseMovement and freeLook.mouseHeld then
+			FreeLook.mouseMoved(freeLook, io.Delta.X, io.Delta.Y)
 			return
 		end
-		local id = pressedTouches[io]
+		local id = FreeLook.buttonOf(freeLook, io)
 		if id == "Gas" or id == "Brake" then
 			setTouch(id, true, io.Position)
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(io: InputObject)
-		local id = pressedTouches[io]
+		local id = FreeLook.liftButton(freeLook, io)
 		if id then
-			pressedTouches[io] = nil
 			setTouch(id, false, nil)
 		end
+		FreeLook.touchEnded(freeLook, io) -- TouchEnded below does it too; either may come first
+	end)
+	-- touch drag-look: a finger that starts on the right half, not on a button or the thumbstick
+	UserInputService.TouchStarted:Connect(function(io: InputObject, processed: boolean)
+		if not enabled then
+			return
+		end
+		local cam = workspace.CurrentCamera
+		local width = if cam then cam.ViewportSize.X else 0
+		local p = io.Position
+		FreeLook.touchStarted(freeLook, io, p.X, p.Y, width, processed, touchBlocked(p.X, p.Y))
+	end)
+	UserInputService.TouchMoved:Connect(function(io: InputObject, _processed: boolean)
+		if enabled then
+			local p = io.Position
+			FreeLook.touchMoved(freeLook, io, p.X, p.Y)
+		end
+	end)
+	UserInputService.TouchEnded:Connect(function(io: InputObject, _processed: boolean)
+		FreeLook.touchEnded(freeLook, io)
 	end)
 	UserInputService.DeviceGravityChanged:Connect(function(g: InputObject)
 		if not (enabled and tiltOn) then
@@ -842,22 +909,23 @@ function DriveInput.setMode(manual: boolean, flying: boolean, canFly: boolean)
 	ui.gearDown.Text = if flying then "DIVE" else "GEAR -"
 end
 
--- Look-around yaw offset (radians) from the right stick or a right-mouse drag; 0 = straight.
+-- Look-around yaw offset (radians) from the right stick, a right-mouse drag or a touch drag;
+-- 0 = straight.
 function DriveInput.look(): number
 	if math.abs(padLookX) > 0 then
 		return padLookX * math.rad(150)
 	end
-	return mouseLook
+	return freeLook.yaw
 end
 
--- Look-around pitch offset (radians) from the right stick or a right-mouse drag: > 0 tips the
--- view down (the chase lens swings up over the car), < 0 up; 0 = the rest view. While flying the
--- stick's up/down pitches the car instead, so only the mouse moves the view then.
+-- Look-around pitch offset (radians) from the right stick, a right-mouse drag or a touch drag:
+-- > 0 tips the view down (the chase lens swings up over the car), < 0 up; 0 = the rest view.
+-- While flying the stick's up/down pitches the car instead, so only a drag moves the view then.
 function DriveInput.lookPitch(): number
 	if padLookY ~= 0 and not lookFlying then
 		return if padLookY > 0 then -padLookY * LOOK_UP else -padLookY * LOOK_DOWN
 	end
-	return mouseLookPitch
+	return freeLook.pitch
 end
 
 local function approach(cur: number, target: number, rate: number, dt: number): number
@@ -882,18 +950,7 @@ function DriveInput.read(dt: number, speed: number, assists: string, flying: boo
 	end
 	local frac = math.clamp(math.abs(speed) / math.max(options.vmax, 1), 0, 1)
 	lookFlying = flying
-	if not mouseLookHeld and (mouseLook ~= 0 or mouseLookPitch ~= 0) then
-		-- released: swing back to straight ahead
-		local ease = math.exp(-5 * dt)
-		mouseLook *= ease
-		mouseLookPitch *= ease
-		if math.abs(mouseLook) < 0.002 then
-			mouseLook = 0
-		end
-		if math.abs(mouseLookPitch) < 0.002 then
-			mouseLookPitch = 0
-		end
-	end
+	FreeLook.ease(freeLook, dt) -- let go (mouse and touch): swing back to straight ahead
 
 	-- keyboard pedals (arrows pitch the nose while flying)
 	local kThrottle = keys[Enum.KeyCode.W] or (not flying and keys[Enum.KeyCode.Up]) or false

@@ -108,6 +108,7 @@ luau tools/calibrate.luau | python3 tools/apply_prices.py   # regenerate catalog
 luau tools/test_progress.luau    # progression, land and buy-pad placement checks
 luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability, bike skid, tier-0 lap drift)
 luau tools/check_tracks.luau     # plot layouts (self-overlap, radii) and the Dirt Track pace (bikes beat every sprint)
+luau tools/test_touch_look.luau  # drive free-look: touch drag-look, mouse ease-back and touch button routing (mocked input)
 selene src                       # lint (selene.toml, roblox std)
 ```
 

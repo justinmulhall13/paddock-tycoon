@@ -5,8 +5,9 @@
 -- separately, so suspension bumps don't shake the view), widen the FOV with speed, lean the look
 -- target into corners and pull in when a wall or building gets between the car and the lens.
 -- The lens hangs on a boom that swings round a pivot over the car (about the driver's head):
--- a right-mouse drag or the right stick swings it round and up or down at any time (free look),
--- and once let go it eases back to the rest view behind the car. Every vehicle shares this; the
+-- a right-mouse drag, a touch drag on the right half of the screen or the right stick swings it
+-- round and up or down at any time (free look, DriveInput and FreeLook), and once let go it eases
+-- back to the rest view behind the car. Every vehicle shares this; the
 -- rigs differ only in size (buildRig below). Cockpit and bumper views ride the car with lightly
 -- smoothed pitch/roll and look around the same way. The default camera is restored on stop().
 local Players = game:GetService("Players")

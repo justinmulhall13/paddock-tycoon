@@ -263,10 +263,13 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   to 0.5 s for the seat to clear before it moves you beside the bike, so your own client
   doesn't pull you back inside it. Cars keep E / Q for shifting (climb and dive in flight) and
   X to get out; the gamepad camera is the right stick click on every vehicle (Y too in a car).
-- **Free-look camera** (`DriveCamera`) on every vehicle: a right-mouse drag or the right stick
-  swings the chase camera round and up or down at any time, and once let go it eases back to a
-  fairly high rest view behind the vehicle (karts sit 7.8 studs up, not low behind the bumper).
-  Touch screens have no drag-look yet.
+- **Free-look camera** (`DriveCamera`) on every vehicle: a right-mouse drag, the right stick or,
+  on touch, a drag that starts on the right half of the screen (not on a drive button or the
+  thumbstick; one finger at a time, `Controllers/FreeLook`) swings the chase camera round and up
+  or down at any time, and once let go it eases back to a fairly high rest view behind the
+  vehicle (karts sit 7.8 studs up, not low behind the bumper). A 350 px touch swipe looks
+  straight back. A touch button only takes a touch that starts on it, so a drag-look passing
+  over GET OFF or EXIT never gets you out; `tools/test_touch_look.luau` checks this offline.
 - **The rider** sits on the saddle with feet on the pedals and hands on the grips, leans with
   the bike and pedals with the crank: `RiderRig` poses R15 (pelvis, torso and head with the
   lean, two-bone IK legs on the pedals and arms on the grips) and R6 (a simpler pose) avatars
