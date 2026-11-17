@@ -31,6 +31,18 @@ local function flat(v: Vector3): Vector3
 	return Vector3.new(v.X, 0, v.Z).Unit
 end
 
+-- WCAG contrast ratio (1 .. 21) of two colours.
+local function contrast(a: Color3, b: Color3): number
+	local function lum(c: Color3): number
+		local function lin(v: number): number
+			return if v <= 0.04045 then v / 12.92 else ((v + 0.055) / 1.055) ^ 2.4
+		end
+		return 0.2126 * lin(c.R) + 0.7152 * lin(c.G) + 0.0722 * lin(c.B)
+	end
+	local la, lb = lum(a), lum(b)
+	return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05)
+end
+
 local function inSpot(spots: { [string]: Placement.Spot }, p: Vector3, pad: number): boolean
 	for _, s in spots do
 		local l = s.cframe:PointToObjectSpace(p)
@@ -919,8 +931,17 @@ local function podium(ctx: Ctx, m: Model)
 		t.BackgroundTransparency = 1
 		t.FontFace = Decor.FONT
 		t.Text = if k % 2 == 0 then sp[1] else string.upper(ctx.team.name)
+		t.TextWrapped = true
 		t.TextScaled = true
-		t.TextColor3 = if k % 2 == 0 then sp[2] else ctx.colors.primary
+		local ink: Color3 = if k % 2 == 0 then sp[2] else ctx.colors.primary
+		t.TextColor3 = ink
+		if contrast(ink, WHITE) < 2.2 then
+			-- a colour too light to read on the white wall (lime, sunflower, silver): the brand's
+			-- wordmark colour (the team's second colour), edged in the light one
+			t.TextColor3 = if k % 2 == 0 then sp[3] else ctx.colors.secondary
+			t.TextStrokeColor3 = ink
+			t.TextStrokeTransparency = 0
+		end
 		local c = Instance.new("UIPadding")
 		c.PaddingLeft = UDim.new(0.08, 0)
 		c.PaddingRight = UDim.new(0.08, 0)

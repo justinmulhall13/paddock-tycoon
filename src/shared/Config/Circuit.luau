@@ -172,7 +172,102 @@ Circuit.Floodlights = {
 	{ 0.62, 1 }, { 0.70, -1 }, { 0.78, -1 }, { 0.85, -1 }, { 0.93, 1 },
 }
 
+-- Extra lap masts (lap distance in studs, side: 1 = the track's right, -1 its left) placed before the
+-- automatic coverage pass. The lap masts favour the inside of tight corners, which leaves the
+-- outside of Turn One, where the cars run wide out of the braking zone, far from every bank.
+export type FloodlightExtra = { d: number, side: number }
+Circuit.FloodlightExtras = {
+	{ d = 815, side = -1 },
+	{ d = 862, side = -1 },
+	{ d = 930, side = -1 },
+} :: { FloodlightExtra }
+
 -- Braking boards before T1 (distance to the corner, studs).
 Circuit.BrakeBoards = { 300, 200, 100 }
+
+-- ─────────────── venue dressing (brand ids are Build/Decor.BRANDS keys) ───────────────
+-- Sponsor zones by lap distance (studs from the start line; `from > to` wraps past the line):
+-- every wall, hoarding and screen in a zone carries its brand. Neighbours always differ in hue.
+export type BrandZone = { from: number, to: number, brand: string }
+Circuit.BrandZones = {
+	{ from = 4300, to = 4743, brand = "novafuel" }, -- T14 exit and the run onto the straight
+	{ from = 4743, to = 270, brand = "solvanta" }, -- the start line, grid and spawn view (title sponsor)
+	{ from = 270, to = 400, brand = "zephyra" }, -- the south footbridge
+	{ from = 400, to = 1000, brand = "voltrix" }, -- the braking zone, T1 and T2
+	{ from = 1000, to = 1680, brand = "torqua" }, -- the esses
+	{ from = 1680, to = 2150, brand = "korvex" }, -- back straight, east half
+	{ from = 2150, to = 2680, brand = "lumenta" }, -- back straight, west half and the north footbridge
+	{ from = 2680, to = 3100, brand = "fizzlo" }, -- the chicane
+	{ from = 3100, to = 3500, brand = "pixelwave" }, -- T10
+	{ from = 3500, to = 3960, brand = "brakewell" }, -- the west straight and the hairpin stop
+	{ from = 3960, to = 4300, brand = "stratova" }, -- T13 and the run to the last corner
+} :: { BrandZone }
+Circuit.TYRE_BRAND = "halcyra" -- every tyre-wall belt
+Circuit.TIMING_BRAND = "stratova" -- the start gantry
+
+-- Naming rights per grandstand (brand and the name it shows) and the footbridges' brands.
+Circuit.StandBrands = { MainWest = "novafuel", MainEast = "solvanta", TurnOne = "voltrix", Chicane = "fizzlo" } :: { [string]: string }
+Circuit.StandNames = {
+	MainWest = "MAIN GRANDSTAND",
+	MainEast = "MAIN GRANDSTAND",
+	TurnOne = "TURN ONE GRANDSTAND",
+	Chicane = "CHICANE GRANDSTAND",
+} :: { [string]: string }
+Circuit.BridgeBrands = { NorthBridge = "lumenta", SouthBridge = "zephyra" } :: { [string]: string }
+
+-- Giant video screens: ground centre (x, z), facing (unit x/z), screen size, clearance under the
+-- frame and the brand on the frame back and header.
+export type Screen = { name: string, x: number, z: number, fx: number, fz: number, width: number, height: number, clearance: number, brand: string }
+Circuit.Screens = {
+	-- Turn One infield, facing the TurnOne stand, in line with the two infield masts either side
+	-- (their feet at x about 504 and 603, z -266 / -274) and between their banks (the header 10
+	-- clear of the lenses), 8 behind the infield catch fence. Standing level with the masts rather
+	-- than 40 behind them, no mast comes between the screen and the stand or the braking zone: set
+	-- back at z -232, the mast at x 504 crossed it from the straight (a third of it hidden from x 400
+	-- to 460) and both masts from the stand's ends. 16:9 and big enough for the title strip and the
+	-- team chips to read from mid-stand; kept low (a taller clearance puts its top under the stand's
+	-- own roof line from the back rows). From the back row (eye 25 at z -371) the roof's glow strip
+	-- cuts the sightline at y 39 on the screen, so the panel (13.3-40.3) shows whole but the VOLTRIX
+	-- header (41.2-43.8) does not. At clearance 10 it is still all hidden; only 7 or less shows it,
+	-- and that puts the catch fences' top rails across the bottom of the panel from the front three
+	-- rows (rail-hidden share 3.7% to 10.9%) and the braking zone, so the header is given up there.
+	{ name = "TurnOneScreen", x = 553, z = -271, fx = 0, fz = -1, width = 48, height = 27, clearance = 12, brand = "voltrix" },
+	-- behind the chicane's catch fence, facing the Chicane stand
+	{ name = "ChicaneScreen", x = -490, z = 368, fx = 0, fz = -1, width = 30, height = 16, clearance = 12, brand = "fizzlo" },
+} :: { Screen }
+
+-- TV camera towers: lap distance and side (+1 right of travel, -1 left), 10 behind the barrier.
+-- A candidate that is not clear of everything else is skipped.
+Circuit.CameraTowers = {
+	{ d = 760, side = 1 }, -- inside, before T1, facing the braking zone
+	{ d = 1200, side = -1 }, -- outside the esses
+	{ d = 2000, side = 1 }, -- back straight infield
+	{ d = 2780, side = -1 }, -- behind the chicane tyre wall
+	{ d = 3280, side = -1 }, -- outside T10
+	{ d = 3860, side = -1 }, -- outside the hairpin
+} :: { { d: number, side: number } }
+
+-- Trackside hoardings `back` studs behind the barrier line, only where the barrier is armco without
+-- a catch fence. Each board stands on the turf; its branded band (`height` tall, both faces) starts
+-- `lift` above the turf, clear of the double armco in front (rail tops 2.58 above the ground), and
+-- the face below the band is plain brand colour. Brand from the zone. Priority 2 = should, 3 = if
+-- budget.
+export type Hoarding = { from: number, to: number, side: number, height: number, lift: number, back: number, priority: number }
+Circuit.Hoardings = {
+	{ from = 1000, to = 1440, side = -1, height = 2.8, lift = 2.5, back = 3.0, priority = 2 }, -- outside the esses
+	{ from = 3980, to = 4060, side = -1, height = 2.8, lift = 2.5, back = 3.0, priority = 3 }, -- T13
+	{ from = 4120, to = 4260, side = -1, height = 2.8, lift = 2.5, back = 3.0, priority = 3 },
+} :: { Hoarding }
+
+-- Share of grandstand seats with a fan in them.
+Circuit.FanOccupancy = { MainWest = 0.18, MainEast = 0.2, TurnOne = 0.18, Chicane = 0.12 } :: { [string]: number }
+
+-- Podium balcony on the pit building's first-floor terrace, over the pit lane: centre x and the
+-- deck's width and depth (it reaches 0.6 back into the first-floor slab). Centred on the fourth
+-- bay, half a bay off the start line, so the start gantry's pit-side leg (x 0) never stands in
+-- front of it from the start line or the middle of the main grandstand.
+Circuit.Podium = { x = 31, width = 24, depth = 8 }
+-- Team motorhomes on the paddock apron, one per bay (length along x, depth, front face z).
+Circuit.Motorhomes = { length = 34, depth = 10, front = -210 }
 
 return Circuit

@@ -8,6 +8,11 @@
 -- masts round the lap, floodlight banks on the grandstand and pit building roofs and along the pit
 -- wall, masts on the pit lane bends, seat lights under the grandstand roofs, one ceiling light
 -- across the garages). Every light is a NightLight (on only at night, see Controllers/DayNight).
+-- Venue dressing (Decor painters and props): the lap is cut into sponsor zones
+-- (Config/Circuit.BrandZones) whose brand wraps every wall, tyre belts carry the tyre partner, the
+-- pit wall, pit roof and gantry carry the event title and the timekeeper, grandstands and bridges
+-- carry naming-rights brands; a podium balcony, team motorhomes, two giant screens, TV camera
+-- towers, roof flags and esses hoardings complete it.
 --
 -- Surfaces follow the exact fillet geometry of Config/Circuit (straights and true arcs), so every
 -- strip tiles edge-to-edge; raised paint and kerbs sit at least 0.1 above what they cover. The
@@ -43,9 +48,12 @@ local PIT_WALL = LANE_HALF + 2 -- lane centre -> pit wall centreline (track side
 local PIT_WALL_H = 3.6 -- straight pit wall height
 local PADDOCK_Y = 0.45 -- paddock apron top behind the pit building
 local MAX_PIECE = 100 -- longest single part along a strip, wall or rail
+local WRAP_PIECE = 64 -- longest wall piece: one tiled sponsor wrap per piece
+local WRAP_MIN = 12 -- shorter wall pieces only take the zone colour
+local WALL_PPS = 10 -- the wall wraps' canvas resolution
 local BASE_OFF = HW + Circuit.BARRIER_STRAIGHT
 local RAMP = 30
-local TITLE = "PADDOCK GRAND PRIX"
+local TITLE_BRAND = Decor.EVENT.sponsor
 
 local SMOOTH = Enum.Material.SmoothPlastic
 local UP_AXIS = Vector3.new(0, 1, 0)
@@ -85,6 +93,23 @@ local function neon(part: BasePart)
 	CollectionService:AddTag(part, "NightNeon")
 end
 
+-- The accent stripe Decor.wrap draws along the top of a wall's visible band (7% of the band, at
+-- least 2 pixels at WALL_PPS), added to a plain field canvas `gui` on `face` whose bottom `hidden`
+-- studs are buried and whose band stops `top` under the face's top edge (the wraps' `top`), so a
+-- short wall piece's field carries the stripe of the wraps beside it at the same height.
+local function fieldStripe(gui: SurfaceGui, part: BasePart, face: Enum.NormalId, hidden: number, top: number, color: Color3)
+	local _, _, _, h = Decor.faceAxes(part, face)
+	local sh = math.max(2, math.floor(0.07 * (h - hidden - top) * WALL_PPS + 0.5)) / WALL_PPS
+	local f = Instance.new("Frame")
+	f.Name = "Stripe"
+	f.BorderSizePixel = 0
+	f.BackgroundColor3 = color
+	f.Position = UDim2.fromScale(0, top / h)
+	f.Size = UDim2.fromScale(1, sh / h)
+	f.ZIndex = 2
+	f.Parent = gui
+end
+
 -- ─────────────────────────────── floodlight banks ───────────────────────────────
 -- Night-race floodlights. Each bank is a steel frame with a visor and one long lens; a single
 -- SurfaceLight on the lens lights the whole bank's width. Lights are NightLights (on only at night,
@@ -96,7 +121,26 @@ local LAMP_RANGE = 60
 local STAND_FLOOD_GLOW = 6 -- grandstand roof banks (the start/finish straight, the chicane)
 local STAND_SEAT_GLOW = 1.5 -- seat strip under each grandstand roof
 local PIT_ROOF_GLOW = 4 -- pit building roof banks (pit lane and the pit-side half of the straight)
-local MAST_ANGLE = 170 -- beam spread of the track banks (SurfaceLight Angle)
+-- Beam spread of every bank (SurfaceLight Angle): the full half-space in front of the lens. Studio
+-- showed the straight bright under the pit wall's 180-degree banks but the Turn One braking zone
+-- nearly black under the TurnOne stand's single 350-stud bank at 170. A SurfaceLight narrower than
+-- 180 is cast from a point behind its face, so on a long face most of the bank's length goes unlit;
+-- the TurnOne stand's bank is also split in four, each with its own light, for the same reason.
+local BANK_ANGLE = 180
+local STAND_BANKS = { TurnOne = 4 } :: { [string]: number } -- roof banks per stand (default 1)
+-- A grandstand roof bank also lights the seats and the white soffit under it. Studio showed the
+-- TurnOne stand's four overlapping banks at the full 6 washing its white and silver rows and soffit
+-- out to flat white at night (the Chicane stand's single bank less so), so a split bank shares out
+-- 1.5 times one bank's light (at least 3.5 each) and the Chicane bank runs at 5. The offline light
+-- model puts both stands' seats under the main stands' level and keeps the track in front of them
+-- as lit as before (Turn One's darkest point 0.58, none under 0.3).
+local STAND_GLOW = { Chicane = 5 } :: { [string]: number }
+local function standGlow(name: string, nBanks: number): number
+	if nBanks > 1 then
+		return math.max(3.5, STAND_FLOOD_GLOW * 1.5 / nBanks)
+	end
+	return STAND_GLOW[name] or STAND_FLOOD_GLOW
+end
 
 -- Every bank built so far (its lens as a segment and the way it faces), for the coverage pass.
 type Bank = { a: Vector3, b: Vector3, face: Vector3 }
@@ -164,7 +208,7 @@ local function floodMast(parent: Instance, base: CFrame, top: number, reach: num
 	local t = math.rad(math.clamp(math.deg(math.atan((armY - 2 - SY) / math.max(aim, 1))), 20, 60))
 	local yc = armY - (1.6 * math.cos(t) + 0.6 * math.sin(t))
 	local zc = -reach + (1.6 * math.sin(t) - 0.6 * math.cos(t))
-	lampBank(parent, base * CFrame.new(0, yc, zc) * CFrame.Angles(-t, 0, 0), width, brightness, MAST_ANGLE)
+	lampBank(parent, base * CFrame.new(0, yc, zc) * CFrame.Angles(-t, 0, 0), width, brightness, BANK_ANGLE)
 end
 
 local function model(name: string): Model
@@ -173,16 +217,15 @@ local function model(name: string): Model
 	return m
 end
 
--- A long sign band (fascia, wall) split into abutting pieces of at most `seg` studs, each with
--- its own label: one very long SurfaceGui renders blurred or not at all. `cf` is the band
--- centre with local X along it; `texts` cycle along the pieces.
-type LabelOpts = { pps: number?, glow: boolean?, bg: Color3? }
-local function signBand(parent: Instance, cf: CFrame, length: number, height: number, depth: number, props: Props, face: Enum.NormalId, texts: { string }, color: Color3, opts: LabelOpts, seg: number)
+-- A long sign band (fascia, wall) split into abutting pieces of at most `seg` studs, each painted
+-- by `paint(piece, k)` (k = 0, 1, ... along the band): one very long SurfaceGui renders blurred or
+-- not at all. `cf` is the band centre with local X along it.
+local function signBand(parent: Instance, cf: CFrame, length: number, height: number, depth: number, props: Props, seg: number, paint: (piece: Part, k: number) -> ())
 	local n = math.max(1, math.ceil(length / seg))
 	local w = length / n
 	for k = 0, n - 1 do
 		local piece = P(parent, Vector3.new(w, height, depth), cf * CFrame.new(-length / 2 + (k + 0.5) * w, 0, 0), props)
-		Decor.label(piece, face, texts[(k % #texts) + 1], color, { pps = opts.pps, glow = opts.glow, bg = opts.bg })
+		paint(piece, k)
 	end
 end
 
@@ -286,6 +329,23 @@ local function at(d: number): (Vector3, Vector3, Vector3)
 		end
 	end
 	return list[1].pos, list[1].right, list[1].fwd
+end
+
+-- The sponsor zone's brand at lap distance d (Config/Circuit.BrandZones, wrapping round the lap);
+-- the title sponsor where no zone claims it.
+local function zoneBrand(d: number): string
+	layout()
+	d %= lapLength
+	for _, z in Circuit.BrandZones do
+		if z.from <= z.to then
+			if d >= z.from and d < z.to then
+				return z.brand
+			end
+		elseif d >= z.from or d < z.to then
+			return z.brand
+		end
+	end
+	return TITLE_BRAND
 end
 
 -- Exact quad between two stations' lateral offsets, top at `top`, extruded `thick` downward.
@@ -630,10 +690,7 @@ type Sample = { p: Vector3, right: Vector3, ok: boolean, kind: string, fence: bo
 
 -- Barrier points with spectators behind them get a concrete wall and a catch fence: the
 -- promenade sides of the circuit and the ground in front of every grandstand.
-local function spectatorSide(p: Vector3): boolean
-	if math.abs(p.Z) > 250 or math.abs(p.X) > 840 then
-		return true
-	end
+local function standFront(p: Vector3): boolean
 	for _, st in Circuit.Stands do
 		local fx, fz = st.fx, st.fz
 		local dx, dz = p.X - st.x, p.Z - st.z
@@ -646,13 +703,20 @@ local function spectatorSide(p: Vector3): boolean
 	return false
 end
 
+local function spectatorSide(p: Vector3): boolean
+	return math.abs(p.Z) > 250 or math.abs(p.X) > 840 or standFront(p)
+end
+
 -- Where the inside barrier meets the pit lane's garage-side wall line (entry, exit): barriers()
 -- ends the barrier exactly there and pitLane() starts / ends the lane wall there, so the two
 -- lines (and their colliders) join without a gap.
 local laneJunctions: { Vector3 } = {}
 -- x range of the pit wall's straight part along the start/finish straight (set by pitLane()).
 local pitWallX0, pitWallX1 = -521.4, LANE.wallTo
-type Run = { kind: string, fence: boolean, p1: Vector3, p2: Vector3, right: Vector3 }
+-- d0 / d1: lap distance of the run's ends (d1 < d0 when the run crosses the line)
+type Run = { kind: string, fence: boolean, p1: Vector3, p2: Vector3, right: Vector3, d0: number, d1: number }
+-- The barrier samples barriers() built from, per side (the venue hoardings follow them).
+local barrierSamples: { [number]: { Sample } } = {}
 
 -- Fence posts from neighbouring runs can land on (almost) the same spot; keep one.
 local function spacer(minGap: number): (Vector3) -> boolean
@@ -695,22 +759,30 @@ local function collider(parent: Instance, p1: Vector3, p2: Vector3, outward: Vec
 end
 
 -- A box along p1..p2 (flat), centred `off` along `out` and at height `y`, extended `ext` past
--- both ends and split into pieces of at most MAX_PIECE studs that abut exactly. Long single
--- parts trip the coplanar-face scan against rotated neighbours and hit the 2048-stud size limit.
-local function longBox(parent: Instance, p1: Vector3, p2: Vector3, out: Vector3, off: number, y: number, sx: number, sy: number, ext: number, props: Props)
+-- both ends and split into pieces of at most `maxPiece` (default MAX_PIECE) studs that abut
+-- exactly; returns the pieces in order from p1. Long single parts trip the coplanar-face scan
+-- against rotated neighbours and hit the 2048-stud size limit.
+local function longBox(parent: Instance, p1: Vector3, p2: Vector3, out: Vector3, off: number, y: number, sx: number, sy: number, ext: number, props: Props, maxPiece: number?): { Part }
+	local pieces: { Part } = {}
 	local a, b = flat(p1), flat(p2)
 	local len = (b - a).Magnitude
 	if len < 0.05 then
-		return
+		return pieces
 	end
 	local dir = (b - a) / len
 	local total = len + 2 * ext
-	local n = math.max(1, math.ceil(total / MAX_PIECE))
+	local n = math.max(1, math.ceil(total / (maxPiece or MAX_PIECE)))
 	local w = total / n
 	for k = 0, n - 1 do
 		local c = a + dir * (-ext + (k + 0.5) * w) + out * off
-		P(parent, Vector3.new(sx, sy, w), CFrame.lookAt(c, c + dir) + Vector3.new(0, y, 0), props)
+		table.insert(pieces, P(parent, Vector3.new(sx, sy, w), CFrame.lookAt(c, c + dir) + Vector3.new(0, y, 0), props))
 	end
+	return pieces
+end
+
+-- The face of a longBox piece that looks back at the track (`out` points away from it).
+local function trackFace(piece: BasePart, out: Vector3): Enum.NormalId
+	return if piece.CFrame.RightVector:Dot(out) > 0 then Enum.NormalId.Left else Enum.NormalId.Right
 end
 
 -- Catch fence along p1..p2 (the fence line), mesh from `baseY` up to the top rail at `railY`.
@@ -777,7 +849,7 @@ local function barriers(parent: Model, colliders: Model)
 	end
 	local postFree = spacer(5)
 	local armcoFree = spacer(10) -- round curves the short runs would otherwise crowd their posts
-	local sponsorK = 0
+	table.clear(barrierSamples)
 	for _, side in { -1, 1 } do
 		local samples: { Sample } = {}
 		for _, b in base do
@@ -828,6 +900,7 @@ local function barriers(parent: Model, colliders: Model)
 				table.insert(laneJunctions, j)
 			end
 		end
+		barrierSamples[side] = samples
 		-- runs between consecutive good samples of the same kind, collinear pieces merged
 		local runs: { Run } = {}
 		local m = #samples
@@ -842,9 +915,9 @@ local function barriers(parent: Model, colliders: Model)
 					and (last.p2 - s.p).Magnitude < 0.05
 					and (last.p2 - last.p1).Unit:Dot((t.p - s.p).Unit) > 0.99985
 				then
-					last.p2 = t.p
+					last.p2, last.d1 = t.p, t.d
 				else
-					table.insert(runs, { kind = s.kind, fence = s.fence, p1 = s.p, p2 = t.p, right = s.right })
+					table.insert(runs, { kind = s.kind, fence = s.fence, p1 = s.p, p2 = t.p, right = s.right, d0 = s.d, d1 = t.d })
 				end
 			end
 		end
@@ -857,7 +930,7 @@ local function barriers(parent: Model, colliders: Model)
 			and (last.p2 - first.p1).Magnitude < 0.05
 			and (last.p2 - last.p1).Unit:Dot((first.p2 - first.p1).Unit) > 0.99985
 		then
-			first.p1 = last.p1
+			first.p1, first.d0 = last.p1, last.d0
 			table.remove(runs)
 		end
 		-- neighbouring runs overlap at the joints; three size/offset variants in turn (the last
@@ -877,19 +950,44 @@ local function barriers(parent: Model, colliders: Model)
 				local out = flat(r.right).Unit -- away from the track
 				local v = variant(ri)
 				local railY = 10 + v * 0.1
+				-- lap distance at a point `along` studs from p1 (runs are short against the lap, so
+				-- linear in between is close enough for picking a zone)
+				local d1 = if r.d1 < r.d0 then r.d1 + lapLength else r.d1
+				local dir = (flat(r.p2) - flat(r.p1)) / len
+				local function dAt(piece: BasePart): number
+					return r.d0 + (d1 - r.d0) * math.clamp((flat(piece.Position) - flat(r.p1)):Dot(dir) / len, 0, 1)
+				end
 				if r.kind == "wall" then
 					-- every face of a variant sits 0.1 off the next variant's (the art rule): track
 					-- face at 0 / -0.1 / -0.2, back at 1.2 / 1.3 / 1.4, top 3.0 / 3.1 / 3.2
 					local front, th, h = -0.1 * v, 1.2 + 0.2 * v, 3 + 0.1 * v
 					local foot = -0.32 - 0.1 * v -- buried; the bottoms differ too (and from the slabs')
-					longBox(parent, r.p1, r.p2, out, front + th / 2, (h + foot) / 2, th, h - foot, 0.15, wallProps)
-					-- sponsor boards 0.1 off the track face of long walls
-					if len > 60 then
-						local nb = math.floor(len / 44)
-						for k = 0, nb - 1 do
-							sponsorK += 1
-							local bp = flat(r.p1):Lerp(flat(r.p2), (k + 0.5) / nb) + out * (front - 0.25)
-							Decor.board(parent, CFrame.lookAt(bp, bp - out) + Vector3.new(0, 1.55, 0), 14, 2.2, Decor.sponsor(sponsorK), false)
+					-- the canvases' band stops at 3.0 on every variant (the 0.1 / 0.2 above it is plain
+					-- field), so the accent stripe and the lockups run level across the joints instead
+					-- of stepping 0.1, 0.1 and back 0.2 every three pieces round a curve
+					local lip = 0.1 * v -- h - 3
+					-- one zone-brand wrap tiled along the track face of every piece (the turf hides
+					-- the bottom); pieces too short for a logo only take the brand colour. In front
+					-- of a grandstand a short piece's track face also gets a plain field of the
+					-- brand's primary on a canvas with the wraps' accent stripe along its top (no
+					-- mark: a row of lone marks on the short pieces of a curve reads as polka dots),
+					-- so the field and the stripe run on unbroken between the wraps and shade at
+					-- night like them
+					for _, piece in longBox(parent, r.p1, r.p2, out, front + th / 2, (h + foot) / 2, th, h - foot, 0.15, wallProps, WRAP_PIECE) do
+						local brand = zoneBrand(dAt(piece))
+						if piece.Size.Z >= WRAP_MIN then
+							Decor.wrap(piece, trackFace(piece, out), brand, { hidden = TURF_Y - foot, top = lip, pps = WALL_PPS })
+						else
+							Decor.paint(piece, brand)
+							if standFront(piece.Position) then
+								local face = trackFace(piece, out)
+								local half = piece.CFrame.LookVector * (piece.Size.Z / 2)
+								local b = Decor.brand(brand)
+								local gui = Decor.spans(piece, face, {
+									{ a = piece.Position - half, b = piece.Position + half, color = b.primary },
+								}, { hidden = TURF_Y - foot, pps = WALL_PPS })
+								fieldStripe(gui, piece, face, TURF_Y - foot, lip, b.accent)
+							end
 						end
 					end
 					if r.fence then
@@ -919,7 +1017,9 @@ local function barriers(parent: Model, colliders: Model)
 						local fo = out * (1.4 + 0.1 * v)
 						fence(parent, r.p1 + fo, r.p2 + fo, -0.15, railY, postFree)
 					end
-				else -- tyre wall: stacks of two behind a belt (track face 0.1 / 0.2 / 0.3)
+				else -- tyre wall: stacks of two behind a belt (track face 0.1 / 0.2 / 0.3) in the tyre
+					-- partner's wrap (white field; pps 15 keeps the wordmark on the low belt at 19 px).
+					-- The belt's band stops at 2.1 on every variant (`top`), as the walls' does at 3.0.
 					local count = math.max(1, math.floor(len / 2.6))
 					for t = 0, count - 1 do
 						local c = flat(r.p1):Lerp(flat(r.p2), (t + 0.5) / count) + out * 1.6
@@ -932,12 +1032,10 @@ local function barriers(parent: Model, colliders: Model)
 							})
 						end
 					end
-					longBox(parent, r.p1, r.p2, out, 0.25 + 0.1 * v, 1.05 + 0.1 * v, 0.3, 2.1, 0.15, {
-						Color = if v == 1 then Palette.KerbRed else Palette.RunoffBlue,
-						Material = Enum.Material.Rubber,
-						CanCollide = false,
-						Name = "Belt",
-					})
+					local beltProps = { Color = WHITE, Material = Enum.Material.Rubber, CanCollide = false, Name = "Belt" }
+					for _, belt in longBox(parent, r.p1, r.p2, out, 0.25 + 0.1 * v, 1.05 + 0.1 * v, 0.3, 2.1, 0.15, beltProps, WRAP_PIECE) do
+						Decor.wrap(belt, trackFace(belt, out), Circuit.TYRE_BRAND, { invert = true, hidden = TURF_Y - 0.1 * v, top = 0.1 * v, pps = 15 })
+					end
 					if r.fence then
 						local fo = out * (3.4 + 0.1 * v)
 						fence(parent, r.p1 + fo, r.p2 + fo, -0.15, railY, postFree)
@@ -993,7 +1091,8 @@ local function laneStrip(parent: Instance, a: CircuitPath.LaneFrame, b: CircuitP
 end
 
 -- Short wall pieces along lane frames at a lateral offset (alternating sizes at the joints).
-local function laneWall(parent: Instance, frames: { CircuitPath.LaneFrame }, keep: { number }, lateral: number, th: number, h: number, props: Props, coll: Instance?)
+local function laneWall(parent: Instance, frames: { CircuitPath.LaneFrame }, keep: { number }, lateral: number, th: number, h: number, props: Props, coll: Instance?): { Part }
+	local pieces: { Part } = {}
 	for k = 1, #keep - 1 do
 		local a, b = frames[keep[k]], frames[keep[k + 1]]
 		local p1 = flat(a.position + a.right * lateral)
@@ -1006,13 +1105,14 @@ local function laneWall(parent: Instance, frames: { CircuitPath.LaneFrame }, kee
 			local v = (k - 1) % 3
 			local hh, foot = h + 0.1 * v, -0.32 - 0.1 * v
 			local c = (p1 + p2) / 2
-			P(parent, Vector3.new(th + 0.2 * v, hh - foot, len + 0.3), CFrame.lookAt(c, c + dir) + Vector3.new(0, (hh + foot) / 2, 0), props)
+			table.insert(pieces, P(parent, Vector3.new(th + 0.2 * v, hh - foot, len + 0.3), CFrame.lookAt(c, c + dir) + Vector3.new(0, (hh + foot) / 2, 0), props))
 			if coll then
 				local outward = a.right * math.sign(lateral)
 				collider(coll, p1, p2, flat(outward).Unit, 0.8)
 			end
 		end
 	end
+	return pieces
 end
 
 local function pitLane(parent: Model, colliders: Model)
@@ -1057,7 +1157,8 @@ local function pitLane(parent: Model, colliders: Model)
 			local pa = a.position + a.right * s * 10.8
 			local pb = b.position + b.right * s * 10.8
 			if trackDist(pa, HW + 1) > HW + 0.6 and trackDist(pb, HW + 1) > HW + 0.6 then
-				laneStrip(parent, a, b, s * 10.0, s * 10.8, LANE_Y + 0.1, 0.1, line)
+				-- 0.02 above the rest so the garage-side line never shares a top with the GarageFloor
+				laneStrip(parent, a, b, s * 10.0, s * 10.8, LANE_Y + 0.12, 0.1, line)
 			end
 		end
 	end
@@ -1124,12 +1225,19 @@ local function pitLane(parent: Model, colliders: Model)
 	end
 	-- curve pieces cycle 1.2 x 3.3 / 1.4 x 3.4 / 1.6 x 3.5; the straight wall is 1.8 x 3.6, so no
 	-- face of an overlapping joint comes within 0.1 of another's (the lane asphalt runs on under
-	-- the wall to 12.6 from the lane centre, inside even the thinnest piece's 12.4 face)
-	laneWall(parent, frames, curveKeep, -PIT_WALL, 1.2, 3.3, wallProps, colliders)
+	-- the wall to 12.6 from the lane centre, inside even the thinnest piece's 12.4 face). The curve
+	-- takes the title sponsor's colour; the straight carries the event title toward the track and
+	-- the title sponsor toward the lane (the turf / lane surface hides the bottoms).
+	for _, piece in laneWall(parent, frames, curveKeep, -PIT_WALL, 1.2, 3.3, wallProps, colliders) do
+		Decor.paint(piece, TITLE_BRAND)
+	end
 	local x0, x1 = frames[straightI].position.X, frames[wallEnd].position.X
 	pitWallX0, pitWallX1 = x0, x1
 	local wz = z - PIT_WALL
-	signBand(parent, CFrame.new((x0 + x1) / 2, (PIT_WALL_H - 0.6) / 2, wz), x1 - x0, PIT_WALL_H + 0.6, 1.8, wallProps, Enum.NormalId.Front, { TITLE }, Palette.KerbRed, { pps = 10 }, 48)
+	signBand(parent, CFrame.new((x0 + x1) / 2, (PIT_WALL_H - 0.6) / 2, wz), x1 - x0, PIT_WALL_H + 0.6, 1.8, wallProps, 48, function(piece)
+		Decor.title(piece, Enum.NormalId.Front, { hidden = TURF_Y + 0.6, pps = 10, maxDistance = 1600 })
+		Decor.wrap(piece, Enum.NormalId.Back, TITLE_BRAND, { hidden = LANE_Y + 0.6, pps = 10, maxDistance = 1600 })
+	end)
 	collider(colliders, Vector3.new(x0, 0, wz), Vector3.new(x1, 0, wz), Vector3.new(0, 0, 1), 0.8)
 	-- fence posts keep clear of the gantry leg and the south footbridge piers on the wall
 	local wallFree = spacer(5)
@@ -1264,6 +1372,157 @@ local function pitLane(parent: Model, colliders: Model)
 end
 
 -- ─────────────────────────────── pit building ───────────────────────────────
+-- Podium balcony on the first-floor terrace: a 1.2 deck jutting out over the pit lane (0.6 back
+-- into the slab, 0.3 past its top, its underside 0.1 above the slab's, so the garage header
+-- behind keeps its whole team band from the lane and the grid) with the PODIUM banner on its
+-- front edge, three numbered steps on it (second place on +X, the crowd's left), a step-and-repeat
+-- backdrop on the terrace behind and glass round the deck's edge. The steps (3.6 / 2.8 / 2.2) stand
+-- 0.1 behind a low clear kick pane (0.6), 0.5 in from the deck's front edge, with their numbers in
+-- the upper half of the face, so the deck edge and the pane hardly cut them even from right under
+-- the balcony in the pit lane; the side panes are the 1.5 balustrade. The pit wall's lamp bank
+-- stops short of the podium (pitWallLights), so the grid sees it over the wall.
+-- Steps, glass and backdrop stand 0.1 into what carries them (the side panes 0.2, so no face of
+-- theirs shares a plane with the front pane, whose ends stop inside them). The backdrop's tiles
+-- start above the step-and-glass line.
+local PODIUM_WALL = { "solvanta", "stratova", "zephyra", "novafuel", "halcyra", "voltrix" }
+local function podium(parent: Instance, slabFront: number, H1: number, F: number)
+	local pod = Circuit.Podium
+	local dz = slabFront + 0.6 - pod.depth / 2
+	local front = dz - pod.depth / 2
+	local deckTop = F + 0.3
+	local deckBottom = H1 + 0.1 -- a 1.2 slab clear above the garage header behind it
+	local deck = P(parent, Vector3.new(pod.width, deckTop - deckBottom, pod.depth), CFrame.new(pod.x, (deckTop + deckBottom) / 2, dz), { Color = WHITE, Material = SMOOTH, Name = "PodiumDeck" })
+	Decor.banner(deck, Enum.NormalId.Front, TITLE_BRAND, "PODIUM", { pps = 30, maxDistance = 1000 })
+	local ink = Decor.brand(TITLE_BRAND).primary
+	for place, s in { { 0, 3.6 }, { 6.6, 2.8 }, { -6.6, 2.2 } } do
+		-- 0.1 behind the kick pane; the number fills the upper half of the step's face, above the
+		-- deck edge and the pane as seen from the pit lane below
+		local step = P(parent, Vector3.new(6, s[2], 4), CFrame.new(pod.x + s[1], deckTop - 0.1 + s[2] / 2, front + 2.5), { Color = WHITE, Material = SMOOTH, Name = "PodiumStep" })
+		local num = Decor.label(step, Enum.NormalId.Front, tostring(place), ink, { pps = 24 })
+		for _, t in num:GetDescendants() do
+			if t:IsA("TextLabel") then
+				t.Position = UDim2.fromScale(0, 0.04)
+				t.Size = UDim2.fromScale(1, 0.5)
+			end
+		end
+	end
+	local backdrop = P(parent, Vector3.new(pod.width + 2, 8, 0.4), CFrame.new(pod.x, F - 0.1 + 4, slabFront + 2), { Color = WHITE, Material = SMOOTH, Name = "PodiumBackdrop" })
+	Decor.stepRepeat(backdrop, Enum.NormalId.Front, PODIUM_WALL, { pps = 20, cell = 1.4, hidden = 1.7, maxDistance = 1000 })
+	local base = deckTop - 0.1
+	P(parent, Vector3.new(pod.width - 0.4, 0.6, 0.2), CFrame.new(pod.x, base + 0.3, front + 0.3), {
+		Color = GLASS,
+		Material = Enum.Material.Glass,
+		Transparency = 0.7,
+		Name = "PodiumGlass",
+	})
+	local glass = { Color = GLASS, Material = Enum.Material.Glass, Transparency = 0.4, Name = "PodiumGlass" }
+	for _, sx in { -1, 1 } do
+		P(parent, Vector3.new(0.2, 1.5, pod.depth - 0.8), CFrame.new(pod.x + sx * (pod.width / 2 - 0.2), base + 0.65, front + 0.3 + (pod.depth - 0.8) / 2), glass)
+	end
+end
+
+-- Team motorhomes on the paddock apron, one centred on each bay (the plaza footpath at x -5..5
+-- runs between the third and the fourth), built like hospitality units: a team-colour body with
+-- the team band along its lower half and a band of tinted windows above it on both long sides, a
+-- glass upper deck (both glazed in panes between mullions in the team's second colour), roof and
+-- awning in the team's second colour, and the entrance (glass door and two steps) on the end toward
+-- the footpath. At night a warm strip under the awning's lip and a team-colour strip under each
+-- roof edge glow (NightNeon). Each part stands 0.1 into the one below or behind it; the awning
+-- reaches 0.05 into the body's front.
+local MOTORHOME_BAND = 3.6 -- the team band's height on the body sides (the windows sit above it)
+-- Tinted glass light enough to read as glass by day (near-black panes made the bodies heavy).
+local MOTORHOME_GLASS = Color3.fromRGB(78, 98, 118)
+local MOTORHOME_UPPER = Color3.fromRGB(84, 106, 128)
+local MOTORHOME_PANES = 6 -- panes per long side, between team-colour mullions
+
+-- Relative luminance (sRGB weights on the raw channels: enough to pick the brighter colour).
+local function lum(c: Color3): number
+	return 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B
+end
+local function motorhomes(parent: Instance, x0: number, bay: number)
+	local mh = Circuit.Motorhomes
+	local zc = mh.front + mh.depth / 2
+	local bodyBottom = PADDOCK_Y - 0.1
+	local bodyTop = bodyBottom + 7
+	local upperTop = bodyTop - 0.1 + 5
+	local winLo, winHi = bodyBottom + MOTORHOME_BAND + 0.4, bodyTop - 0.7
+	local windows = { Color = MOTORHOME_GLASS, Material = Enum.Material.Glass, Transparency = 0.2, Name = "MotorhomeWindow" }
+	for k, team in Teams.List do
+		local bx = x0 + (k - 0.5) * bay
+		local second = Color3.fromHex(team.secondary)
+		local frame = { Color = second, Material = SMOOTH, Name = "MotorhomeMullion" }
+		local body = P(parent, Vector3.new(mh.length, 7, mh.depth), CFrame.new(bx, bodyTop - 3.5, zc), { Color = Color3.fromHex(team.primary), Material = SMOOTH, Name = "Motorhome" })
+		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+			Decor.teamBand(body, face, team, { pps = 10, hidden = 0.1, top = 7 - MOTORHOME_BAND, maxDistance = 1000 })
+		end
+		-- window bands, 0.1 into the body and 0.2 proud of each long side, split into panes by
+		-- mullions in the team's second colour (0.1 proud of the glass, 0.05 past its top and bottom)
+		for _, sz in { -1, 1 } do
+			P(parent, Vector3.new(mh.length - 3, winHi - winLo, 0.3), CFrame.new(bx, (winLo + winHi) / 2, zc + sz * (mh.depth / 2 + 0.05)), windows)
+			for j = 1, MOTORHOME_PANES - 1 do
+				local mx = bx - (mh.length - 3) / 2 + j * (mh.length - 3) / MOTORHOME_PANES
+				P(parent, Vector3.new(0.3, winHi - winLo + 0.1, 0.35), CFrame.new(mx, (winLo + winHi) / 2, zc + sz * (mh.depth / 2 + 0.125)), frame)
+			end
+		end
+		-- entrance on the end toward the footpath: a glass door 0.1 into the end wall over two
+		-- steps (the upper one 0.15 into the end wall, the lower 0.15 into the upper; feet 0.15 and
+		-- 0.2 into the apron, widths 3.4 and 3.8, so no faces share a plane)
+		local ex = if bx < 0 then 1 else -1
+		local endX = bx + ex * mh.length / 2
+		local doorZ = zc - mh.depth / 4
+		local sill = PADDOCK_Y + 1.1
+		P(parent, Vector3.new(0.3, 4.6, 2.8), CFrame.new(endX + ex * 0.05, sill - 0.05 + 2.3, doorZ), {
+			Color = MOTORHOME_GLASS,
+			Material = Enum.Material.Glass,
+			Transparency = 0.15,
+			Name = "MotorhomeDoor",
+		})
+		local stepProps = { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "MotorhomeStep" }
+		local stepFoot = bodyBottom - 0.05
+		P(parent, Vector3.new(1.15, sill - stepFoot, 3.4), CFrame.new(endX + ex * 0.425, (sill + stepFoot) / 2, doorZ), stepProps)
+		local midStep = PADDOCK_Y + 0.55
+		P(parent, Vector3.new(1.1, midStep - stepFoot + 0.05, 3.8), CFrame.new(endX + ex * 1.4, (midStep + stepFoot - 0.05) / 2, doorZ), stepProps)
+		P(parent, Vector3.new(mh.length - 2, 5, mh.depth - 1.4), CFrame.new(bx, upperTop - 2.5, zc), {
+			Color = MOTORHOME_UPPER,
+			Material = Enum.Material.Glass,
+			Transparency = 0.35,
+			Name = "MotorhomeUpper",
+		})
+		-- the upper deck's mullions on both long sides: from 0.05 into the body to 0.05 into the
+		-- roof, 0.15 proud of the glass
+		for _, sz in { -1, 1 } do
+			for j = 1, MOTORHOME_PANES - 1 do
+				local mx = bx - (mh.length - 2) / 2 + j * (mh.length - 2) / MOTORHOME_PANES
+				P(parent, Vector3.new(0.3, upperTop - bodyTop, 0.3), CFrame.new(mx, (upperTop + bodyTop) / 2 - 0.05, zc + sz * (mh.depth - 1.4) / 2), frame)
+			end
+		end
+		local roofY = upperTop - 0.1 + 0.4
+		P(parent, Vector3.new(mh.length + 1, 0.8, mh.depth + 1), CFrame.new(bx, roofY, zc), { Color = second, Material = SMOOTH, Name = "MotorhomeRoof" })
+		-- team-colour light strips under the roof's overhang on both long sides (0.1 up into it), in
+		-- the brighter of the team's two colours, so a dark second colour still glows at night
+		local primary = Color3.fromHex(team.primary)
+		local glowColor = if lum(second) >= lum(primary) then second else primary
+		for _, sz in { -1, 1 } do
+			local strip = P(parent, Vector3.new(mh.length - 1, 0.3, 0.3), CFrame.new(bx, roofY - 0.4 - 0.05, zc + sz * (mh.depth / 2 + 0.2)), {
+				Color = glowColor,
+				Material = Enum.Material.Neon,
+				CastShadow = false,
+				Name = "MotorhomeGlow",
+			})
+			neon(strip)
+		end
+		P(parent, Vector3.new(mh.length - 4, 0.3, 4.1), CFrame.new(bx, 7.0, mh.front - 2.0), { Color = second, Material = SMOOTH, Name = "MotorhomeAwning" })
+		-- warm lights along the awning's lip, 0.1 up into it
+		local lip = P(parent, Vector3.new(mh.length - 5, 0.25, 0.4), CFrame.new(bx, 7.0 - 0.15 + 0.1 - 0.125, mh.front - 3.7), {
+			Color = Color3.fromRGB(255, 226, 170),
+			Material = Enum.Material.Neon,
+			CastShadow = false,
+			Name = "MotorhomeLights",
+		})
+		neon(lip)
+	end
+end
+
 local function pitBuilding(parent: Model)
 	local x0 = LANE.garageX0
 	local bay = LANE.garageBay
@@ -1293,18 +1552,18 @@ local function pitBuilding(parent: Model)
 		local bx = x0 + (k - 0.5) * bay
 		local lx = x0 + (k - 1) * bay + (if k == 1 then END_T else DIV_T) / 2
 		local rx = x0 + k * bay - (if k == nb then END_T else DIV_T) / 2
-		local col, accent = Color3.fromHex(team.primary), Color3.fromHex(team.accent)
-		-- header over the opening between the walls, team colour, team name toward the lane;
-		-- 0.2 proud of the wall fronts
+		local col = Color3.fromHex(team.primary)
+		-- header over the opening between the walls, team band toward the lane; 0.2 proud of the
+		-- wall fronts
 		local header = P(parent, Vector3.new(rx - lx, 2.6, 1.2), CFrame.new((lx + rx) / 2, H1 - 1.3, zf + 0.4), { Color = col, Material = SMOOTH, Name = "GarageHeader" })
-		Decor.label(header, Enum.NormalId.Front, string.upper(team.name), accent, { pps = 16 })
-		-- back panel inside the bay with the team name
+		Decor.teamBand(header, Enum.NormalId.Front, team, { pps = 16, maxDistance = 1000 })
+		-- back panel inside the bay with the team band
 		local panel = P(parent, Vector3.new(rx - lx - 0.8, 9, 0.3), CFrame.new(bx, SY + 5.5, zb - BACK_T - 0.15), { Color = col, Material = SMOOTH, Name = "GaragePanel" })
-		Decor.label(panel, Enum.NormalId.Front, string.upper(team.name), accent, { pps = 10 })
-		-- paddock door and the team name over it
+		Decor.teamBand(panel, Enum.NormalId.Front, team, { pps = 10, maxDistance = 1000 })
+		-- paddock door and the team band over it
 		P(parent, Vector3.new(6, 8, 0.3), CFrame.new(bx, SY + 4, zb + 0.15), { Color = Color3.fromRGB(34, 36, 40), Material = SMOOTH, Name = "PaddockDoor" })
 		local over = P(parent, Vector3.new(10, 2, 0.4), CFrame.new(bx, SY + 9.5, zb + 0.2), { Color = col, Material = SMOOTH, Name = "PaddockSign" })
-		Decor.label(over, Enum.NormalId.Back, string.upper(team.name), accent, { pps = 16 })
+		Decor.teamBand(over, Enum.NormalId.Back, team, { pps = 16, maxDistance = 1000 })
 		-- inside: tyre stacks, a tool chest and a ceiling light flush with the slab
 		for _, dx in { -bay / 2 + 5, bay / 2 - 5 } do
 			for t = 0, 2 do
@@ -1335,18 +1594,32 @@ local function pitBuilding(parent: Model)
 	for k = 1, mullions - 1 do
 		P(parent, Vector3.new(0.8, hh, 0.9), CFrame.new(x0 + 2 + k * (W - 4) / mullions, midY, gz), { Color = STEEL, Material = Enum.Material.Metal, Name = "Mullion" })
 	end
-	P(parent, Vector3.new(W + 1.6, 1.4, 0.3), CFrame.new(cx, F + 0.7, slabFront + 0.4), { Color = GLASS, Material = Enum.Material.Glass, Transparency = 0.4, Name = "TerraceGlass" })
-	P(parent, Vector3.new(W + 1.6, 0.2, 0.4), CFrame.new(cx, F + 1.5, slabFront + 0.4), { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "TerraceRail" })
-	-- roof with a deep overhang and lit fascias (split into short signs)
+	-- terrace glass and rail along the slab lip, open where the podium balcony juts out over the
+	-- pit lane
+	local pod = Circuit.Podium
+	local gapL, gapR = pod.x - pod.width / 2 - 0.2, pod.x + pod.width / 2 + 0.2
+	local ends = { { x0 - 0.8, gapL }, { gapR, x1 + 0.8 } }
+	for _, r in ends do
+		local len, mx = r[2] - r[1], (r[1] + r[2]) / 2
+		P(parent, Vector3.new(len, 1.4, 0.3), CFrame.new(mx, F + 0.7, slabFront + 0.4), { Color = GLASS, Material = Enum.Material.Glass, Transparency = 0.4, Name = "TerraceGlass" })
+		P(parent, Vector3.new(len, 0.2, 0.4), CFrame.new(mx, F + 1.5, slabFront + 0.4), { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "TerraceRail" })
+	end
+	podium(parent, slabFront, H1, F)
+	-- roof with a deep overhang and lit fascias (split into short signs): the event title toward
+	-- the lane, the hospitality club toward the paddock, the title sponsor round the ends
 	local roofFront = zf - 5
 	P(parent, Vector3.new(W + 4, 1.2, zb - roofFront + 1), CFrame.new(cx, H2 + 0.6, (roofFront + zb + 1) / 2), white)
 	local ink = { Color = INK, Material = SMOOTH, Name = "RoofFascia" }
-	local lit = { pps = 12, glow = true, bg = INK }
-	signBand(parent, CFrame.new(cx, H2 + 0.5, roofFront - 0.3), W + 4.4, 3, 0.6, ink, Enum.NormalId.Front, { TITLE }, GOLD, lit, 64)
-	signBand(parent, CFrame.new(cx, H2 + 0.5, zb + 1.3), W + 4.4, 3, 0.6, ink, Enum.NormalId.Back, { "PADDOCK" }, GOLD, lit, 64)
+	signBand(parent, CFrame.new(cx, H2 + 0.5, roofFront - 0.3), W + 4.4, 3, 0.6, ink, 64, function(piece)
+		Decor.title(piece, Enum.NormalId.Front, { glow = true, pps = 12, maxDistance = 1600 })
+	end)
+	signBand(parent, CFrame.new(cx, H2 + 0.5, zb + 1.3), W + 4.4, 3, 0.6, ink, 64, function(piece)
+		Decor.banner(piece, Enum.NormalId.Back, TITLE_BRAND, "PADDOCK CLUB", { glow = true, pps = 12, maxDistance = 1600 })
+	end)
 	-- end fascias close the band round the roof ends (abutting the front and back fascias)
 	for _, sx in { -1, 1 } do
-		P(parent, Vector3.new(0.6, 2.8, zb + 1.6 - roofFront), CFrame.new(cx + sx * (W / 2 + 1.8), H2 + 0.5, (roofFront + zb + 1) / 2), ink)
+		local endFascia = P(parent, Vector3.new(0.6, 2.8, zb + 1.6 - roofFront), CFrame.new(cx + sx * (W / 2 + 1.8), H2 + 0.5, (roofFront + zb + 1) / 2), ink)
+		Decor.paint(endFascia, TITLE_BRAND)
 	end
 	-- paddock side: hospitality windows along the first floor (sunk 0.1 into the back wall) with
 	-- mullions, and a team-colour band over each bay's door
@@ -1359,6 +1632,7 @@ local function pitBuilding(parent: Model)
 	for k, team in Teams.List do
 		P(parent, Vector3.new(bay - 8, 1.2, 0.3), CFrame.new(x0 + (k - 0.5) * bay, H1 - 1.6, zb + 0.1), { Color = Color3.fromHex(team.primary), Material = SMOOTH, Name = "PaddockStripe" })
 	end
+	motorhomes(parent, x0, bay)
 	local glow = P(parent, Vector3.new(W + 4.4, 0.3, 0.3), CFrame.new(cx, H2 - 1.15, roofFront - 0.3), { Color = Color3.fromRGB(255, 214, 140), Material = Enum.Material.Neon, CastShadow = false, Name = "RoofGlow" })
 	neon(glow)
 	-- floodlight banks on posts along the roof's front edge, behind and above the fascia, aimed
@@ -1371,7 +1645,7 @@ local function pitBuilding(parent: Model)
 		local bx = cx + sx * W / 4
 		local width = W / 2 - 8
 		local bank = CFrame.lookAt(Vector3.new(bx, bankY, bankZ), Vector3.new(bx, bankY, bankZ - 1)) * CFrame.Angles(math.rad(-tilt), 0, 0)
-		lampBank(parent, bank, width, PIT_ROOF_GLOW, MAST_ANGLE)
+		lampBank(parent, bank, width, PIT_ROOF_GLOW, BANK_ANGLE)
 		local posts = math.floor(width / 31)
 		for k = 0, posts do
 			bankPost(parent, bank, -width / 2 + 1 + k * (width - 2) / posts, roofTop - 0.1)
@@ -1403,11 +1677,16 @@ local function gantry(parent: Model)
 	P(parent, Vector3.new(2.2, legTop, 1.6), CFrame.new(x, legTop / 2, g.northZ), steel)
 	local z0, z1 = g.southZ - 1.6, g.northZ + 1.6
 	local beam = P(parent, Vector3.new(2.6, 3.2, z1 - z0), CFrame.new(x, g.beamY, (z0 + z1) / 2), { Color = INK, Material = SMOOTH, Name = "GantryBeam" })
-	-- short labels (one long GUI does not render well); both faces
+	-- the official timekeeper on both faces (lit)
 	for _, face in { Enum.NormalId.Left, Enum.NormalId.Right } do
-		Decor.label(beam, face, TITLE, GOLD, { pps = 12, glow = true, bg = INK })
+		Decor.wrap(beam, face, Circuit.TIMING_BRAND, { glow = true, pps = 12, maxDistance = 1600 })
 	end
 	P(parent, Vector3.new(3.0, 0.4, z1 - z0 + 0.4), CFrame.new(x, g.beamY + 1.8, (z0 + z1) / 2), { Color = Palette.KerbRed, Material = SMOOTH, Name = "GantryCap" })
+	-- header box over the track on the cap (0.1 into it): the event title toward the approach
+	-- (-X), the timekeeper toward the stands
+	local header = P(parent, Vector3.new(1.8, 4.4, 30), CFrame.new(x, g.beamY + 4.1, Circuit.STRAIGHT_Z), { Color = INK, Material = SMOOTH, Name = "GantryHeader" })
+	Decor.title(header, Enum.NormalId.Left, { glow = true, pps = 16, hidden = 0.1, maxDistance = 1600 })
+	Decor.wrap(header, Enum.NormalId.Right, Circuit.TIMING_BRAND, { glow = true, pps = 16, hidden = 0.1, maxDistance = 1600 })
 	-- five light pods hanging under the beam (so the beam's titles stay clear), back to back: one
 	-- row of lamps faces the approach (-X), the other the stands (+X). Each pod is 4.4 tall, its
 	-- top on the beam's underside (beamY - 1.6) and its lamps 1 above and below its centre.
@@ -1436,6 +1715,92 @@ local function gantry(parent: Model)
 end
 
 -- ─────────────────────────────── grandstands ───────────────────────────────
+local FLAG_STANDS = { MainWest = true, MainEast = true, TurnOne = true } -- team flags on the roof
+local FASCIA_PIECE = 40 -- longest roof fascia piece: one naming-rights banner each
+local STEP_COLOR = Color3.fromRGB(196, 196, 192) -- the stepped concrete under the seats
+local FLAG_PITCH = 10 -- pole to pole within a group of roof flags
+-- Decor.flag's 7-long flag flies along +X of the stand from 0.1 off its 0.4 pole's axis: the
+-- flag's centre is FLAG_FLY from the pole, and pole and flag together take FLAG_SPAN along the roof.
+local FLAG_FLY = 3.6
+local FLAG_SPAN = 7.3
+local ROOF_LOCKUP = 0.6 -- Decor.wrap's lockup height on the roof panel, as a share of its depth
+-- Least bare panel either side of a group of roof flags. The cloths ride 7.4 to 12 over the panel
+-- at its back edge, so from the air a group lands about 12 / tan(elevation) further from the eye
+-- on the panel: 20 keeps it off the lockups from about 30 degrees up. A stand whose lockups leave
+-- less lays out one lockup fewer (TurnOne: three VOLTRIX lockups left 19 either side of its two
+-- groups and the groups fell on the letters from 150-250 studs to the side; two leave 33).
+local FLAG_CLEAR = 20
+
+-- A team's seat colour on row r. A primary close to the concrete steps (Silver) reads as bare
+-- concrete, so it seats a shade darker with every third row in the team's accent.
+local function seatColor(team: Teams.Team, r: number): Color3
+	local c = Color3.fromHex(team.primary)
+	local d = Vector3.new(c.R - STEP_COLOR.R, c.G - STEP_COLOR.G, c.B - STEP_COLOR.B).Magnitude
+	if d > 0.16 then
+		return c
+	end
+	if r % 3 == 2 then
+		return Color3.fromHex(team.accent)
+	end
+	return c:Lerp(Color3.new(0, 0, 0), 0.15)
+end
+
+-- Where the roof's team flags fly: the centres (stand x) of `count` flags in the free stretches
+-- of a roof panel `w` long whose wrap lays `n` lockups `lw` wide at (i - 0.5) * w / n (Decor.wrap),
+-- the end stretches running on to 1 inside the roof's ends (the roof is `len` long). Flags go to
+-- mirrored pairs of stretches (or two to the middle one), each time where they leave the most room
+-- either side, and sit FLAG_PITCH apart, centred in their stretch, so from the promenade and the
+-- air no flag hangs over a letter. Also returns the least room left either side of a group.
+local function roofFlagSpots(len: number, w: number, n: number, lw: number, count: number): ({ number }, number)
+	local gaps: { { number } } = {}
+	for i = 0, n do
+		local a = if i == 0 then -len / 2 + 1 else -w / 2 + (i - 0.5) * w / n + lw / 2
+		local b = if i == n then len / 2 - 1 else -w / 2 + (i + 0.5) * w / n - lw / 2
+		table.insert(gaps, { a, b })
+	end
+	local m = #gaps
+	local counts = table.create(m, 0)
+	local function room(g: number, k: number): number
+		return if k == 0 then math.huge else (gaps[g][2] - gaps[g][1] - (k - 1) * FLAG_PITCH - FLAG_SPAN) / 2
+	end
+	local left = count
+	while left > 0 do
+		local best: number?, bestRoom = nil, -math.huge
+		for g = 1, (m + 1) // 2 do
+			local middle = g == m + 1 - g
+			if middle or left >= 2 then
+				local r = room(g, counts[g] + (if middle then math.min(2, left) else 1))
+				if r > bestRoom then
+					best, bestRoom = g, r
+				end
+			end
+		end
+		if not best then
+			-- an odd flag left and no middle stretch: the first one
+			counts[1] += 1
+			left -= 1
+		elseif best == m + 1 - best then
+			local add = math.min(2, left)
+			counts[best] += add
+			left -= add
+		else
+			counts[best] += 1
+			counts[m + 1 - best] += 1
+			left -= 2
+		end
+	end
+	local spots = {}
+	local least = math.huge
+	for g, k in counts do
+		local mid = (gaps[g][1] + gaps[g][2]) / 2
+		for j = 1, k do
+			table.insert(spots, mid + (j - (k + 1) / 2) * FLAG_PITCH)
+		end
+		least = math.min(least, room(g, k))
+	end
+	table.sort(spots)
+	return spots, least
+end
 local function stand(parent: Model, s: Circuit.Stand, rng: Random)
 	local front = Vector3.new(s.x, 0, s.z)
 	local cf = CFrame.lookAt(front, front + Vector3.new(s.fx, 0, s.fz)) -- -Z faces the track, +Z is the back
@@ -1448,22 +1813,26 @@ local function stand(parent: Model, s: Circuit.Stand, rng: Random)
 	local nb = #Teams.List
 	local aisle = 1.6
 	local blockL = (L - (nb - 1) * aisle) / nb
-	local step = { Color = Color3.fromRGB(196, 196, 192), Material = Enum.Material.Concrete, Name = "Step" }
+	local step = { Color = STEP_COLOR, Material = Enum.Material.Concrete, Name = "Step" }
+	local brand = Circuit.StandBrands[s.name] or TITLE_BRAND
+	local standName = Circuit.StandNames[s.name] or "GRANDSTAND"
+	local occupancy = Circuit.FanOccupancy[s.name] or 0.09
 	for r = 0, R - 1 do
 		local top = base + (r + 1) * rise
 		local z0 = r * dz
 		P(parent, Vector3.new(L, top, dz), at(0, top / 2, z0 + dz / 2), step)
+		-- one team colour per block, top to bottom
 		for b = 0, nb - 1 do
-			local team = Teams.List[((b + r) % nb) + 1]
+			local team = Teams.List[b + 1]
 			local bx = -L / 2 + b * (blockL + aisle) + blockL / 2
 			P(parent, Vector3.new(blockL, 1.1, 0.9), at(bx, top + 0.55, z0 + dz - 0.45), {
-				Color = Color3.fromHex(team.primary),
+				Color = seatColor(team, r),
 				Material = SMOOTH,
 				Name = "Seats",
 			})
 			local slots = math.floor(blockL / 2.3)
 			for k = 0, slots - 1 do
-				if rng:NextNumber() < 0.09 then
+				if rng:NextNumber() < occupancy then
 					-- fans face the track (-Z of the stand frame)
 					Decor.fan(parent, at(bx - blockL / 2 + 1.15 + k * 2.3, top + 1.1, z0 + dz - 0.45 - 0.2), rng, Color3.fromHex(team.primary))
 				end
@@ -1474,12 +1843,12 @@ local function stand(parent: Model, s: Circuit.Stand, rng: Random)
 	-- front wall with a team-colour band (spectators sit above it)
 	local wallH = base + 1.0
 	P(parent, Vector3.new(L, wallH, 0.6), at(0, wallH / 2, -0.3), { Color = WHITE, Material = Enum.Material.Concrete, Name = "FrontWall" })
-	-- back wall facing out of the circuit, with doors and the stand name
+	-- back wall facing out of the circuit in the naming-rights brand's colour, with the stand name
 	local backH = topLast + 4.4
-	P(parent, Vector3.new(L, backH, 0.6), at(0, backH / 2, D + 0.3), { Color = WHITE, Material = Enum.Material.Concrete, Name = "BackWall" })
+	local backWall = P(parent, Vector3.new(L, backH, 0.6), at(0, backH / 2, D + 0.3), { Color = WHITE, Material = Enum.Material.Concrete, Name = "BackWall" })
+	Decor.paint(backWall, brand)
 	P(parent, Vector3.new(L + 0.4, 0.4, 1), at(0, backH + 0.2, D + 0.3), { Color = INK, Material = SMOOTH, Name = "Coping" })
-	local names = { MainWest = "MAIN GRANDSTAND", MainEast = "MAIN GRANDSTAND", TurnOne = "TURN ONE", Chicane = "CHICANE" }
-	local standName = names[s.name] or "GRANDSTAND"
+	local lit = { pps = 12, maxDistance = 1600 }
 	-- roof on columns along the back
 	local ry = topLast + 9
 	local colZ = D + 1.3
@@ -1498,7 +1867,12 @@ local function stand(parent: Model, s: Circuit.Stand, rng: Random)
 	for i = 1, #cuts - 1 do
 		local a, b = cuts[i], cuts[i + 1]
 		local piece = P(parent, Vector3.new(b - a, 3.2, 0.8), at((a + b) / 2, topLast - 3.2, D + 0.3), { Color = INK, Material = SMOOTH, Name = "BackBand" })
-		Decor.label(piece, Enum.NormalId.Back, if i % 2 == 1 then standName else TITLE, GOLD, { pps = 12 })
+		-- the stand name and the brand's logos in turn
+		if i % 2 == 1 then
+			Decor.banner(piece, Enum.NormalId.Back, brand, standName, lit)
+		else
+			Decor.wrap(piece, Enum.NormalId.Back, brand, lit)
+		end
 	end
 	local roofBack, roofFront = colZ + 1, -3
 	local depth = roofBack - roofFront
@@ -1507,12 +1881,71 @@ local function stand(parent: Model, s: Circuit.Stand, rng: Random)
 		local x = -L / 2 + 0.8 + k * (L - 1.6) / (nc - 1)
 		P(parent, Vector3.new(0.8, 0.6, depth - 1), at(x, ry + 1.1, (roofBack + roofFront) / 2), { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "RoofRib" })
 	end
-	signBand(parent, at(0, ry + 0.1, roofFront - 0.25), L + 4.4, 2.6, 0.5, { Color = INK, Material = SMOOTH, Name = "RoofFascia" }, Enum.NormalId.Front, { TITLE, standName }, GOLD, { pps = 12 }, 60)
+	-- one treatment along the whole fascia: equal pieces of about FASCIA_PIECE studs, each with the
+	-- naming-rights banner (lockup | stand name) centred, so the lockups repeat at one cadence
+	-- (pps 14: the 2.6-stud fascia keeps the stand name at 18 px or more)
+	local fascia = { pps = 14, maxDistance = 1600 }
+	signBand(parent, at(0, ry + 0.1, roofFront - 0.25), L + 4.4, 2.6, 0.5, { Color = INK, Material = SMOOTH, Name = "RoofFascia" }, FASCIA_PIECE, function(piece)
+		Decor.banner(piece, Enum.NormalId.Front, brand, standName, fascia)
+	end)
 	local glow = P(parent, Vector3.new(L + 4.4, 0.3, 0.5), at(0, ry - 1.35, roofFront - 0.25), { Color = Color3.fromRGB(255, 214, 140), Material = Enum.Material.Neon, CastShadow = false, Name = "RoofGlow" })
 	neon(glow)
-	-- ends: side walls so the stepped section reads as a solid stand from the side
+	-- ends: side walls so the stepped section reads as a solid stand from the side, the stand's
+	-- banner on the outer face (the spawn terrace looks at the main stands' inner ends). The wall
+	-- itself is dark concrete, so its inner face (seen from the seats and the stand's far end) reads
+	-- as structure rather than a blank brand-colour panel.
 	for _, sx in { -1, 1 } do
-		P(parent, Vector3.new(0.6, backH, D + 0.6), at(sx * (L / 2 + 0.3), backH / 2, D / 2), { Color = WHITE, Material = Enum.Material.Concrete, Name = "EndWall" })
+		local endWall = P(parent, Vector3.new(0.6, backH, D + 0.6), at(sx * (L / 2 + 0.3), backH / 2, D / 2), { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "EndWall" })
+		Decor.banner(endWall, if sx > 0 then Enum.NormalId.Right else Enum.NormalId.Left, brand, standName, { hidden = 0.4, pps = 10, maxDistance = 1600, keepPart = true })
+	end
+	-- the brand across the roof top for the view from the air: a thin panel laid on the roof ribs
+	-- (0.1 down into them, so no rib crosses it), its long side along the stand, from behind the
+	-- floodlight bank's posts and frame to the back column line. It reads upright from the side of
+	-- the stand that faces its nearest promenade (the plots, the spawn and most flying views): from
+	-- the back for the main straight's and Turn One's stands, which back onto the south promenade,
+	-- from the track for the Chicane stand, which faces the north one. The lockup count is the
+	-- wrap's own spacing rule worked out here (with the tag, so lockW is never short) and passed as
+	-- `every`, so the flags below know where the lockups fall. On a stand with roof flags it drops
+	-- a lockup while a flag group would keep less than FLAG_CLEAR of bare panel either side.
+	local fromBack = s.z * s.fz < 0
+	local panelL = L - 10
+	local lockW = Decor.lockupAspect(brand) * (ROOF_LOCKUP * D + 0.2)
+	local lockN = math.max(1, math.floor(panelL / (lockW + math.max(1.5 * D, 0.5 * lockW))))
+	local spots: { number }? = nil
+	if FLAG_STANDS[s.name] then
+		local fit, room = roofFlagSpots(L + 4, panelL, lockN, lockW, #Teams.List)
+		while room < FLAG_CLEAR and lockN > 1 do
+			lockN -= 1
+			fit, room = roofFlagSpots(L + 4, panelL, lockN, lockW, #Teams.List)
+		end
+		spots = fit
+	end
+	local roofPanel = P(parent, Vector3.new(D, 0.15, panelL), at(0, ry + 1.4 - 0.1 + 0.075, 0.3 + D / 2) * CFrame.Angles(0, math.rad(if fromBack then -90 else 90), 0), { Color = WHITE, Material = SMOOTH, Name = "RoofBrand" })
+	Decor.wrap(roofPanel, Enum.NormalId.Top, brand, { pps = math.min(2.6, 1000 / panelL), maxDistance = 3000, every = panelL / (lockN + 0.5) })
+	-- team flags on the main stands' roofs, over the back column line, all flying the same way, in
+	-- the stretches between the roof panel's lockups (from the promenade and the air a flag 8 up
+	-- hangs over the panel, so it must hang over bare field), each pole clear of the roof ribs.
+	-- Each flag carries a band of the team's second colour (Silver alone read as a blank sign).
+	if spots then
+		for i, team in Teams.List do
+			local px = spots[i] - FLAG_FLY
+			for k = 0, nc - 1 do
+				local rx = -L / 2 + 0.8 + k * colStep
+				if math.abs(px - rx) < 0.75 then
+					px = rx + (if px < rx then -0.75 else 0.75)
+				end
+			end
+			local flag = Decor.flag(parent, at(px, ry + 0.8, colZ).Position, 8, Color3.fromHex(team.primary), { dir = cf.RightVector })
+			-- 0.03 proud of both faces, from 0.05 deeper in the pole than the flag to 0.1 short of
+			-- its fly end, so no face of the band lies in one of the flag's
+			local fs = flag.Size
+			P(parent, Vector3.new(fs.X + 0.06, 1.2, fs.Z - 0.05), flag.CFrame * CFrame.new(0, 0, 0.075), {
+				Color = Color3.fromHex(team.secondary),
+				Material = SMOOTH,
+				CanCollide = false,
+				Name = "FlagBand",
+			})
+		end
 	end
 	-- seat lights: one strip the length of the stand under the roof (0.1 up into it), lighting
 	-- every row
@@ -1520,19 +1953,30 @@ local function stand(parent: Model, s: Circuit.Stand, rng: Random)
 	neon(seatStrip)
 	nightLight("SurfaceLight", seatStrip, { Face = Enum.NormalId.Bottom, Angle = 140, Range = 40, Brightness = STAND_SEAT_GLOW, Color = FLOOD })
 	-- track floodlights: long banks on posts along the roof's front edge, above the fascia, aimed
-	-- at the racing surface in front of the stand. Posts stand between the roof ribs.
+	-- at the racing surface in front of the stand (STAND_BANKS of them, 2 apart, each with its own
+	-- light). Posts stand between the roof ribs, under a bank with at least 1 to spare; where the
+	-- midway point falls in (or within 1 of) the gap between two banks, each bank gets its own post
+	-- 1.5 in from its end instead, so no bank end hangs a whole rib bay past its last post.
 	local front3 = at(0, 0, 0).Position
 	local reachTrack = trackDist(front3, 200)
 	local bankY = ry + 3.4
 	local tilt = math.clamp(math.deg(math.atan((bankY - SY) / math.max(reachTrack - 1.6, 10))), 25, 60)
 	local width = L - 8
-	local bank = at(0, bankY, -1.6) * CFrame.Angles(math.rad(-tilt), 0, 0)
-	lampBank(parent, bank, width, STAND_FLOOD_GLOW, MAST_ANGLE)
-	for k = 0, nc - 2 do
-		-- midway between two roof ribs, from 0.1 into the roof
-		local px = -L / 2 + 0.8 + (k + 0.5) * colStep
-		if math.abs(px) < width / 2 - 1 then
-			bankPost(parent, bank, px, ry + 0.7)
+	local nBanks = STAND_BANKS[s.name] or 1
+	local bankW = (width - (nBanks - 1) * 2) / nBanks
+	for b = 1, nBanks do
+		local bx = -width / 2 + (b - 0.5) * bankW + (b - 1) * 2
+		local bank = at(bx, bankY, -1.6) * CFrame.Angles(math.rad(-tilt), 0, 0)
+		lampBank(parent, bank, bankW, standGlow(s.name, nBanks), BANK_ANGLE)
+		for k = 0, nc - 2 do
+			-- midway between two roof ribs, from 0.1 into the roof
+			local px = -L / 2 + 0.8 + (k + 0.5) * colStep
+			local off = math.abs(px - bx)
+			if off < bankW / 2 - 1 then
+				bankPost(parent, bank, px - bx, ry + 0.7)
+			elseif nBanks > 1 and off < bankW / 2 + 2 then
+				bankPost(parent, bank, math.sign(px - bx) * (bankW / 2 - 1.5), ry + 0.7)
+			end
 		end
 	end
 end
@@ -1552,11 +1996,15 @@ local function bridge(parent: Model, b: Circuit.Bridge)
 	local railProps = { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "Handrail" }
 	P(parent, Vector3.new(W, 1.6, span), CFrame.new(x, top - 0.8, zc), { Color = WHITE, Material = SMOOTH, Name = "BridgeDeck" })
 	P(parent, Vector3.new(W - 1.2, 0.1, span), CFrame.new(x, top + 0.05, zc), { Color = Color3.fromRGB(70, 74, 82), Material = Enum.Material.Rubber, Name = "Walkway" })
-	-- side girders (the name toward the traffic), glass balustrade and handrail on top
+	-- side girders (the bridge's brand, lit, toward the traffic), glass balustrade and handrail on top
 	local gh = top + UP - GIRDER_BOT
+	local brand = Circuit.BridgeBrands[b.name] or TITLE_BRAND
 	for _, sx in { -1, 1 } do
 		local gx = x + sx * (W / 2 + 0.25)
-		signBand(parent, CFrame.new(gx, GIRDER_BOT + gh / 2, zc) * CFrame.Angles(0, math.rad(90), 0), span, gh, 0.5, { Color = INK, Material = SMOOTH, Name = "BridgeFascia" }, if sx < 0 then Enum.NormalId.Front else Enum.NormalId.Back, { TITLE }, GOLD, { pps = 12, glow = true, bg = INK }, 60)
+		local face = if sx < 0 then Enum.NormalId.Front else Enum.NormalId.Back
+		signBand(parent, CFrame.new(gx, GIRDER_BOT + gh / 2, zc) * CFrame.Angles(0, math.rad(90), 0), span, gh, 0.5, { Color = INK, Material = SMOOTH, Name = "BridgeFascia" }, 60, function(piece)
+			Decor.wrap(piece, face, brand, { glow = true, pps = 12, maxDistance = 1600 })
+		end)
 		P(parent, Vector3.new(0.2, 1.9, span), CFrame.new(gx, top + UP + 0.95, zc), glassProps)
 		P(parent, Vector3.new(0.4, 0.3, span), CFrame.new(gx, top + UP + 2.05, zc), railProps)
 		local strip = P(parent, Vector3.new(0.3, 0.3, span), CFrame.new(gx, GIRDER_BOT - 0.15, zc), { Color = Color3.fromRGB(255, 214, 140), Material = Enum.Material.Neon, CastShadow = false, Name = "BridgeGlow" })
@@ -1773,9 +2221,10 @@ end
 -- mast wherever a track edge is still out of every bank's reach. The start/finish straight along
 -- the pit wall has no lap masts: the pit wall banks, the grandstand and pit building roofs light
 -- it from both sides, so it is the brightest part of the lap.
--- Light budget (Range 60, Shadows off everywhere): 63 lights on the circuit at the current layout
--- (44 lap masts, 2 lane masts, 4 pit wall banks, 4 stand banks, 4 seat strips, 2 pit roof banks,
--- 1 garage ceiling, 2 footbridge lamps).
+-- Light budget (Range 60, Shadows off everywhere): 69 lights on the circuit at the current layout
+-- (47 lap masts with the 3 Circuit.FloodlightExtras outside Turn One, 2 lane masts, 4 pit wall
+-- banks, 7 stand banks with the TurnOne roof's in four, 4 seat strips, 2 pit roof banks, 1 garage
+-- ceiling, 2 footbridge lamps).
 local MAST_STEP = 92
 local MAST_EXTRA = 6
 local MAST_TOP = 24
@@ -1924,6 +2373,16 @@ local function lapLights(parent: Model)
 			end
 		end
 	end
+	-- the configured extras (the outside of Turn One), on the nearest clear spot
+	for _, e in Circuit.FloodlightExtras do
+		local cf, lat, reach = mastSite(e.d, e.side)
+		if cf then
+			table.insert(taken, cf.Position)
+			floodMast(parent, cf, MAST_TOP, reach, MAST_BANK, MAST_GLOW, lat - reach + 6)
+		else
+			warn(`[Circuit] no clear mast site for the floodlight extra at {e.d}`)
+		end
+	end
 end
 
 -- Masts behind the garage-side lane wall (20 from the lane centre) on the lane's entry and exit
@@ -2020,8 +2479,19 @@ end
 -- Banks on posts on top of the pit wall along the straight, over its catch fence, steeply tilted
 -- toward the track with the widest beam: each lights both the pit lane behind the wall and the
 -- straight in front of it. The posts stand on the lane side of the fence. Split round the gantry
--- leg and the south footbridge's piers, which stand in the wall.
+-- leg and the south footbridge's piers, which stand in the wall, and stopped short of the podium
+-- balcony: at 11.6 to 13.6 up the bank crossed the steps from the start line and the front rows of
+-- the grid. A piece left shorter than PIT_WALL_MIN_BANK (between the gantry leg and the podium)
+-- stays bare rather than take a light of its own; the gantry, the pit roof banks and the
+-- neighbouring banks' ends light that stretch.
 local PIT_WALL_TILT = 75
+local PIT_WALL_MIN_BANK = 20
+-- The post under the end of the bank that stops at the gantry leg's west side stands this far in
+-- from that end (every other end post stands 1 in). At 1 in, at x -5, it crossed the podium's
+-- winning step from the west grid (half the number from (-35, 4, -296)). Every post cuts the
+-- podium from somewhere on the grid; at x -7.25 it falls on the winning step from the fewest grid
+-- seats, and the frame overhangs it by only 3.
+local PIT_WALL_LEG_INSET = 3.25
 local function pitWallLights(parent: Model)
 	local wz = LANE.laneZ - PIT_WALL
 	local cuts = { { pitWallX0 + 2, pitWallX1 - 2 } }
@@ -2042,6 +2512,8 @@ local function pitWallLights(parent: Model)
 		cuts = out
 	end
 	cut(Circuit.Gantry.x - 4, Circuit.Gantry.x + 4)
+	local pod = Circuit.Podium
+	cut(pod.x - pod.width / 2 - 2, pod.x + pod.width / 2 + 2)
 	for _, b in Circuit.Bridges do
 		if b.footOut < 0 then
 			cut(b.x - Circuit.BRIDGE_WIDTH / 2 - 2, b.x + Circuit.BRIDGE_WIDTH / 2 + 2)
@@ -2058,12 +2530,17 @@ local function pitWallLights(parent: Model)
 			local a = r[1] + k * len / n + (if k > 0 then 2 else 0)
 			local b = r[1] + (k + 1) * len / n - (if k < n - 1 then 2 else 0)
 			local w = b - a
-			if w > 12 then
+			if w >= PIT_WALL_MIN_BANK then
 				local bank = CFrame.new((a + b) / 2, bankY, bankZ) * tilted
-				lampBank(parent, bank, w, PIT_WALL_GLOW, 180)
+				lampBank(parent, bank, w, PIT_WALL_GLOW, BANK_ANGLE)
 				local posts = math.max(1, math.floor(w / 24))
+				local legEnd = math.abs(b - (Circuit.Gantry.x - 4)) < 0.01
 				for j = 0, posts do
-					bankPost(parent, bank, -w / 2 + 1 + j * (w - 2) / posts, PIT_WALL_H - 0.1)
+					local along = -w / 2 + 1 + j * (w - 2) / posts
+					if j == posts and legEnd then
+						along = w / 2 - PIT_WALL_LEG_INSET
+					end
+					bankPost(parent, bank, along, PIT_WALL_H - 0.1)
 				end
 			end
 		end
@@ -2105,6 +2582,215 @@ local function boards(parent: Model)
 		local board = P(parent, Vector3.new(3.6, 2.4, 0.2), face * CFrame.new(0, 3.6, 0), { Color = WHITE, Material = SMOOTH, CanCollide = false, CanQuery = false, Name = "BrakeBoard" })
 		Decor.label(board, Enum.NormalId.Front, tostring(dist), Palette.Black, { pps = 30 })
 	end
+end
+
+-- ─────────────────────────────── venue furniture ───────────────────────────────
+-- Built after the floodlights and never added to `taken` or `banks`, so the lighting is laid out
+-- exactly as without it: the giant screens, trackside hoardings and TV camera towers.
+local HOARDING_CHORD = 59.6 -- longest hoarding chord (+0.2 at each end stays one 60-stud piece)
+local HOARDING_SAG = 0.5 -- the barrier line may stray this far from a chord
+local HOARDING_MIN = 10 -- shortest stretch of hoarding
+local HOARDING_BACK_PPS = 8 -- the backs' wrap (the fronts are Decor.hoarding's 12)
+local HOARDING_THICK = 0.5 -- every board
+local HOARDING_GAP = 0.1 -- each board stops this short of its chord's ends (a post covers the joint)
+local HOARDING_POST = 0.8 -- the square joint posts, 0.15 taller than the boards
+local KINK = math.cos(math.rad(12)) -- sharper turns of the barrier line between samples are kinks
+local TOWER_HEIGHT = 9
+local TOWER_FRONT = 2.4 -- camera tower: its name plate's front face from the truss axis
+local TOWER_CORNER = 3.2 -- ... and the deck's corners, rounded up
+
+local function screenFrame(sc: Circuit.Screen): CFrame
+	local p = Vector3.new(sc.x, TURF_Y, sc.z)
+	return CFrame.lookAt(p, p + Vector3.new(sc.fx, 0, sc.fz))
+end
+
+-- Horizontal gap from p to a screen's footprint (header width; panel front to the feet's back).
+local function screenGap(sc: Circuit.Screen, p: Vector3): number
+	local l = screenFrame(sc):PointToObjectSpace(Vector3.new(p.X, TURF_Y, p.Z))
+	local dx = math.max(0, math.abs(l.X) - (sc.width + 2.4) / 2)
+	local dz = math.max(0, -0.65 - l.Z, l.Z - 2.2)
+	return math.sqrt(dx * dx + dz * dz)
+end
+
+-- Horizontal distance from p to the segment a..b.
+local function segmentDist(p: Vector3, a: Vector3, b: Vector3): number
+	local q, fa, ab = flat(p), flat(a), flat(b) - flat(a)
+	local t = math.clamp((q - fa):Dot(ab) / math.max(ab:Dot(ab), 1e-6), 0, 1)
+	return (q - (fa + ab * t)).Magnitude
+end
+
+type HoardingLine = { a: Vector3, b: Vector3, thick: number }
+
+-- Hoardings `back` behind the barrier line where it is armco without a catch fence (and its
+-- neighbouring samples are too, so no end comes near a tyre wall or fence), in chords that keep
+-- within HOARDING_SAG of the line. Every board is the same thickness and height, so the tops run
+-- level; each stops HOARDING_GAP short of its chord's ends, and a square steel post stands on every
+-- chord end, a little taller and thicker than the board, covering the joint (the boards never
+-- meet, so no faces share a plane). Both faces carry the zone's wrap above the armco line (the
+-- backs face the adjacent track at T13).
+local function hoardings(parent: Instance): { HoardingLine }
+	local lines: { HoardingLine } = {}
+	type Pt = { p: Vector3, out: Vector3, d: number }
+	for _, h in Circuit.Hoardings do
+		local samples = barrierSamples[h.side] or {}
+		local m = #samples
+		local function sample(i: number): Sample
+			return samples[((i - 1) % m) + 1]
+		end
+		local function armco(i: number): boolean
+			local s = sample(i)
+			return s.ok and s.kind == "armco" and not s.fence
+		end
+		-- armco on both sides too, and no kink in the barrier line next to it (where a chord meets
+		-- the offset line the lines 3 behind them cross, and chords there would fold back)
+		local function usable(i: number): boolean
+			local r = sample(i).right
+			return armco(i - 1) and armco(i) and armco(i + 1) and r:Dot(sample(i - 1).right) > KINK and r:Dot(sample(i + 1).right) > KINK
+		end
+		local groups: { { Pt } } = {}
+		local open: { Pt }? = nil
+		for i, s in samples do
+			local inRange = if h.from <= h.to then s.d >= h.from and s.d <= h.to else s.d >= h.from or s.d <= h.to
+			if inRange and usable(i) then
+				local pt = { p = Vector3.new(s.p.X, TURF_Y, s.p.Z) + s.right * h.back, out = s.right, d = s.d }
+				if open then
+					table.insert(open, pt)
+				else
+					open = { pt }
+					table.insert(groups, open :: { Pt })
+				end
+			else
+				open = nil
+			end
+		end
+		local postFoot, postTop = TURF_Y - 0.15, TURF_Y + h.lift + h.height + 0.15
+		local function post(p: Vector3, along: Vector3)
+			local c = flat(p) + Vector3.new(0, (postFoot + postTop) / 2, 0)
+			P(parent, Vector3.new(HOARDING_POST, postTop - postFoot, HOARDING_POST), CFrame.lookAt(c, c + along), {
+				Color = Palette.SteelDark,
+				Material = Enum.Material.Metal,
+				Name = "HoardingPost",
+			})
+		end
+		for _, pts in groups do
+			-- a stretch too short to carry a logo is left bare
+			local k = if #pts > 1 and (flat(pts[#pts].p) - flat(pts[1].p)).Magnitude >= HOARDING_MIN then 1 else #pts
+			local prevDir: Vector3? = nil
+			while k < #pts do
+				-- grow the chord while every point it skips stays near it
+				local j = k + 1
+				while j < #pts do
+					local a, b = pts[k].p, pts[j + 1].p
+					local fits = (flat(b) - flat(a)).Magnitude <= HOARDING_CHORD
+					for q = k + 1, j do
+						if fits and segmentDist(pts[q].p, a, b) > HOARDING_SAG then
+							fits = false
+						end
+					end
+					if not fits then
+						break
+					end
+					j += 1
+				end
+				local a, b = pts[k], pts[j]
+				local dir = flat(b.p - a.p).Unit
+				-- a post on the chord's start, square to the bisector of this chord and the last
+				post(a.p, if prevDir then (prevDir + dir).Unit else dir)
+				-- the board stands `lift` up (Decor.hoarding's ground point, sunk 0.1) on a mid-grey
+				-- plinth from the turf (0.1 thinner and 0.05 shorter at each end, so no face of it
+				-- lies in one of the board's; its top 0.2 up inside the board). The back carries the
+				-- same wrap at a lower resolution (it is seen from farther away).
+				local brand = zoneBrand((a.d + b.d) / 2)
+				local up = Vector3.new(0, h.lift, 0)
+				for _, piece in Decor.hoarding(parent, a.p + up + dir * HOARDING_GAP, b.p + up - dir * HOARDING_GAP, h.height, brand, {
+					facing = -(a.out + b.out),
+					thick = HOARDING_THICK,
+					sink = 0.1,
+				}) do
+					Decor.wrap(piece, Enum.NormalId.Back, brand, { hidden = 0.1, pps = HOARDING_BACK_PPS })
+				end
+				local p1, p2 = a.p + dir * (HOARDING_GAP + 0.05), b.p - dir * (HOARDING_GAP + 0.05)
+				local foot, top = TURF_Y - 0.1, TURF_Y + h.lift + 0.1
+				local mid = (flat(p1) + flat(p2)) / 2 + Vector3.new(0, (foot + top) / 2, 0)
+				P(parent, Vector3.new(HOARDING_THICK - 0.1, top - foot, (flat(p2) - flat(p1)).Magnitude), CFrame.lookAt(mid, mid + dir), {
+					Color = Palette.ConcreteDark,
+					Material = Enum.Material.Concrete,
+					Name = "HoardingBase",
+				})
+				table.insert(lines, { a = a.p - dir * HOARDING_POST / 2, b = b.p + dir * HOARDING_POST / 2, thick = HOARDING_POST })
+				prevDir = dir
+				k = j
+				if k >= #pts then
+					post(b.p, dir)
+				end
+			end
+		end
+	end
+	return lines
+end
+
+-- True when a camera tower at p keeps clear of the stands and buildings (4), the masts, marshal
+-- posts and boards (12 between centres), the screens (6) and the hoardings (4).
+local function towerClear(p: Vector3, lines: { HoardingLine }): boolean
+	if not (inZone(p, 6) and siteClear(p, 4) and spotFree(p, 12)) then
+		return false
+	end
+	for _, sc in Circuit.Screens do
+		if screenGap(sc, p) < TOWER_CORNER + 6 then
+			return false
+		end
+	end
+	for _, ln in lines do
+		if segmentDist(p, ln.a, ln.b) < TOWER_FRONT + ln.thick / 2 + 4 then
+			return false
+		end
+	end
+	return true
+end
+
+-- TV camera towers 10 behind the barrier near each candidate's lap distance (the nearest clear
+-- spot up to TOWER_SHIFT along the lap, since a mast may stand on the spot itself), facing the
+-- track; a candidate with no clear spot is skipped.
+local TOWER_SHIFT = { 0, 12, -12, 24, -24, 36, -36 }
+local function cameraTowers(parent: Instance, lines: { HoardingLine })
+	local rng = Random.new(31)
+	for _, c in Circuit.CameraTowers do
+		for _, o in TOWER_SHIFT do
+			local cf = behindBarrier((c.d + o) / lapLength, c.side, 10)
+			if cf and towerClear(cf.Position, lines) then
+				Decor.cameraTower(parent, cf + Vector3.new(0, TURF_Y, 0), TOWER_HEIGHT, { brand = "lumenta", crew = true, rng = rng })
+				break
+			end
+		end
+	end
+end
+
+-- The masts are laid out without the screens, and the Turn One screen stands in their line: a
+-- layout change that brings a mast foot, marshal post or bank end within SCREEN_KEEP of a screen's
+-- footprint is reported, so the screen's place in Config/Circuit gets moved with it.
+local SCREEN_KEEP = 6
+local function venue(parent: Model)
+	for _, sc in Circuit.Screens do
+		local sm = model(sc.name)
+		Decor.screen(sm, screenFrame(sc), sc.width, sc.height, { clearance = sc.clearance, brand = sc.brand })
+		sm.Parent = parent
+		local near = false
+		for _, q in taken do
+			near = near or screenGap(sc, q) < SCREEN_KEEP
+		end
+		for _, k in banks do
+			near = near or math.min(screenGap(sc, k.a), screenGap(sc, k.b), screenGap(sc, (k.a + k.b) / 2)) < SCREEN_KEEP
+		end
+		if near then
+			warn(`[Circuit] {sc.name} stands within {SCREEN_KEEP} studs of a floodlight mast or marshal post`)
+		end
+	end
+	local hm = model("Hoardings")
+	local lines = hoardings(hm)
+	hm.Parent = parent
+	local tm = model("CameraTowers")
+	cameraTowers(tm, lines)
+	tm.Parent = parent
 end
 
 -- ─────────────────────────────── build ───────────────────────────────
@@ -2160,6 +2846,7 @@ function CircuitBuild.build(parent: Instance): Model
 		pitWallLights(m)
 		fillGaps(m)
 	end)
+	section("Venue", venue)
 	return root
 end
 

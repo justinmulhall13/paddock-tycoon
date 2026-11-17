@@ -24,32 +24,48 @@ Updated 2026-11-16 (night). Newest first. A new chat should read this, then `CLA
 - [low] The place still runs legacy chat (set `TextChatService.ChatVersion` by hand).
 Eight items were not checked (listed in the report).
 
-## In progress (uncommitted in the working tree): Grand Prix stadium rework
-The owner said the stadium's sponsors "look like ass" (the track itself is fine). Spec: `docs/specs/venue.md`.
-- Built: 12 invented sponsors (Decor.BRANDS: solvanta, halcyra, fizzlo, novafuel, korvex, voltrix, stratova,
-  torqua, pixelwave, lumenta, brakewell, zephyra) with logo marks and fonts; the event is the
-  "SOLVANTA PADDOCK GRAND PRIX". The 102 floating sponsor boards are gone: 11 sponsor zones
-  (Config/Circuit.BrandZones) wrap every wall and hoarding in one brand; tyre walls carry Halcyra; branded pit
-  wall, pit roof, gantry (timekeeper Stratova), grandstand naming rights, footbridges; new podium balcony,
-  six team motorhomes, two giant screens, six TV camera towers, roof flags and roof panels, hoardings.
-  Files: `src/server/Build/Decor.luau`, `Circuit.luau`, `Trackside.luau`, `src/shared/Config/Circuit.luau`.
-  Circuit: about 8,972 parts (+11%), 472 SurfaceGuis, 8.4 Mpx of GUI canvas, lights unchanged.
-- A Studio preview (screenshots in the old session's scratch folder) found: 945 of 1,021 TextLabels drew at a
-  fixed 8 px (TextScaled cleared by TextWrapped=false in `Decor.text()`); hoardings hidden behind the double
-  armco; roof ribs crossing the roof logos; tiny brown flags (Fabric); brand colours drifting on lit
-  fascias; podium steps hidden behind glass and a gantry leg; container-like motorhomes; Turn One screen
-  blocked; blank short wall pieces at the chicane stand; irregular fascia lockups; camera-tower plates show
-  only a mark; Turn One braking zone nearly black at night.
-- Fix pass 1 is done and passes every offline check (explicit TextSize on every label, LightInfluence 0.1 on
-  brand canvases, raised hoardings on plinths, roof logos on the ribs, podium at x 31, motorhome windows and
-  lights, TurnOneScreen 48 x 27, 69 lights with BANK_ANGLE 180 and three Turn One extra masts).
-- Stopped at the 90% usage limit (2026-11-16 20:10): a Studio review (round 1) had finished and its fixes
-  were being made; fix:circuit round 1 finished, fix:decor round 1 was cut off mid-edit, so re-run the offline
-  checks before trusting Decor.luau. Review results: journal of workflow wf_47540dba-274 (old session).
-  Studio may still be in Play with review cameras: stop Play and delete review objects first.
-- Next: finish the Decor fixes, re-check in Studio day and night, write the DESIGN.md venue section, commit.
-  To sync only HEAD plus the venue files (keeps half-built island files out of Studio): `git archive HEAD src tools`
-  into a temp dir, copy the four venue files over it, bundle there, copy its `build/bundle.json` into `build/`.
+## Grand Prix stadium rework: committed
+The owner said the stadium's sponsors "look like ass" (the track itself is fine). Design summary: DESIGN.md
+"Grand Prix stadium"; spec with the as-built changes: `docs/specs/venue.md` (section 10).
+- Built: 12 invented sponsors in 11 sponsor zones (the race is the SOLVANTA PADDOCK GRAND PRIX), branded walls,
+  tyre walls, pit wall, pit building, gantry, grandstands and footbridges, a podium balcony at x 31, six team
+  motorhomes, two giant screens, six camera towers, roof flags and roof panels, raised hoardings. Every label
+  has an explicit whole-pixel TextSize; brand canvases take LightInfluence 0.1 by day and blend to a night
+  look; 69 lights (every bank at Angle 180, the TurnOne roof bank split in four, three masts outside Turn One).
+- Checked: a Studio preview, a fix pass and two Studio review rounds (13 problems, then 10, then the list
+  below). Offline: 9,242 parts, 520 SurfaceGuis, 5,929 GUI instances, 8.82 million pixels, 69 lights; no
+  z-fighting, nothing unsupported; selene clean on the four files; check_circuit, test_physics,
+  test_progress and check_tracks pass; the Decor contract matches the stub.
+- The commit holds `src/server/Build/Decor.luau`, `Circuit.luau`, `Trackside.luau`,
+  `src/shared/Config/Circuit.luau`, README.md, DESIGN.md, `docs/specs/venue.md` and this file. The other
+  modified and untracked files (DriveController, VehicleService, Lobby, the Main scripts, Net, DayNight,
+  WorldHub, default.project.json, the Island files and tools) are the island work, still uncommitted.
+- Fixed after the round 3 numeric recheck (2026-11-17): the per-font `scale` values in Decor `METRICS` had
+  been fitted to stale TextBounds (a Studio client with the screen locked keeps fallback-font widths until a
+  re-layout) and drew text 9-24% small. They are now the TextService-measured ratios (TitilliumWeb and Roboto
+  0.91, Oswald and Bangers 1), which also lets the server's measurement canary pass, so wordmarks are
+  measured. The garage-side pit lane edge lines sit 0.02 higher (no shared top with the GarageFloor).
+  Not yet seen in Studio.
+- Still open:
+  - [low] Through dusk 4 of the 27 reshades are double steps (4.6% of the day value) when Daylight drops
+    0.04-0.07 between its once-a-second updates. The night values are fitted and not yet seen in a render.
+  - [low] 53 fixed-size labels report TextFits false from float rounding only (box exactly one line tall,
+    or 0.5-1 px narrower than the text); nothing is cut.
+  - [low] The podium step-and-repeat cuts tiles at its edges (VOLTRIX, ZEPHYRA, STRATOVA, HALCYRA).
+  - [low] Podium sightlines: from grid slot 3 the gantry leg hides step 1's number; from the far west of the
+    grid (-100, 4, -310) the pit wall lamp bank hides all three numbers, from (60, 4, -310) step 2.
+  - [low, accepted] From the TurnOne stand's back row the screen's VOLTRIX header is hidden by the stand's
+    roof fascia and glow; the panel shows whole.
+  - [low, art call kept] The roof panels read upright from the promenade side, so upside down from the camera
+    towers and the Turn One end.
+  - [low, not rendered] From the air the roof panels are mostly bare field (TurnOne: two 47-stud VOLTRIX
+    lockups on a 350-stud roof).
+  - Found outside the stadium files, pre-existing: WorldHub's six hub flags stand 0.05 off their poles
+    (`flagpole()`: flag offset 3.8 to 3.65); the WorldHub ShowroomFascia canvas is 1,176 px (over the 1,024
+    cap; use 12 pixels per stud); on plots, Trackside's BackBand, RoofFascia and PitWall label canvases run to
+    1,922-2,396 px.
+- Next: Studio-check (with the screen unlocked) that wordmarks fill 0.95-1.0 of their boxes and that the
+  server measures text, the night look, and the open text items.
 
 ## Round 4 fixes: committed on branch `round4-fixes` (worktree `~/Documents/pt-round4-fixes`), not merged
 `cf6bf4d` fixes every round 4 problem except legacy chat: bike first-spawn sink (Mounts attribute + waits in
@@ -93,3 +109,5 @@ round, the main stuff (plots, circuit, hub) unchanged in the centre.
 - Touch screens have no drag-look for the drive camera; the touch GET OFF button is untested.
 - Garage container slot maxWidth 6 is smaller than the RentalKart (6.097).
 - Yard Lights: TrackLayers dressing reshuffled without a signature bump; price hand-set.
+- `src/client/UI/Kit.luau:434-435` sets TextWrapped = false after TextScaled = true, which clears TextScaled
+  (the same Roblox bug Decor had): a Kit label with Scaled but not Wrapped renders at its TextSize.
