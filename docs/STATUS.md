@@ -124,7 +124,9 @@ round, the main stuff (plots, circuit, hub) unchanged in the centre.
 
 ## Known open items
 - Touch screens have no drag-look for the drive camera; the touch GET OFF button is untested.
-- Garage container slot maxWidth 6 is smaller than the RentalKart (6.097).
+- Garage container car slots now clear the bench legs and take the Rental Kart (back) and the
+  Shifter Kart (front, past the tyres once the toolbox is in): checked offline against the camp
+  as built, not yet looked at in Studio.
 - Yard Lights: TrackLayers dressing reshuffled without a signature bump; price hand-set.
 - `src/client/UI/Kit.luau:434-435` sets TextWrapped = false after TextScaled = true, which clears TextScaled
   (the same Roblox bug Decor had): a Kit label with Scaled but not Wrapped renders at its TextSize.
