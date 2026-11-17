@@ -71,7 +71,13 @@ In Studio:
   `grid <vehicle> <slot>`, `state`, `race <event> <seconds>` (bring the next race forward: that
   event, or the usual draw with `nil`, with its lights at least 62 s out; refused unless the
   race state is Idle) and `wear <pct>` (set the tyre wear of the first player's race car, e.g.
-  `wear 35` to get BOX BOX).
+  `wear 35` to get BOX BOX; refused on a bike with "Bikes don't wear their tyres").
+- Set the workspace attribute `DevNight_<field>`, named after a field of `NIGHT_LOOK` in
+  `src/server/Services/DayNight.luau` (for example `DevNight_brightness = 3`, or
+  `DevNight_outdoor` as a Color3), to try a night lighting value live; it shows wherever the
+  night look does, and removing the attribute restores the coded value. A wrong name or type only
+  prints a warning. In Play, set it from the server side: an attribute set on the client never
+  reaches the server.
 - Studio autopilot: set the local player's attribute `DevAutopilot = true` (optionally
   `DevAutopilotPace`, default 0.85 of the ideal speed) while in a car on the circuit, and the
   real driving physics follows the pit lane and the circuit by itself (steering rate-limited
@@ -85,7 +91,8 @@ races, tyre wear, Robux passes, time of day and RESET MY SAVE (press it twice). 
 work as chat commands, which never reach the chat: `/cash 5m`, `/setcash 0`, `/next`, `/grant`,
 `/pass VIP off`, `/passes on`, `/race GrandPrix 0`, `/wear 40`, `/time night`, `/reset` and
 `/admin` (the panel toggle needs the new chat; the rest also work in the legacy chat, read on the
-server from `Player.Chatted`). Rojo's project file sets `TextChatService.ChatVersion` to
+server from `Player.Chatted`). Tyre wear (`/wear` and the panel) is refused on a bike, with
+"Bikes don't wear their tyres". Rojo's project file sets `TextChatService.ChatVersion` to
 `TextChatService`; in an existing place set it by hand.
 
 Vehicles are built in code by `src/shared/Vehicle/BodyKit.luau` and published to

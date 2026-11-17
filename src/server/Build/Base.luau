@@ -110,8 +110,9 @@ local function rock(ctx: Builder.Ctx, m: Model, x: number, z: number, rng: Rando
 	local s = rng:NextNumber(1.4, 3.6)
 	local size = Vector3.new(s, s * rng:NextNumber(0.45, 0.7), s * rng:NextNumber(0.7, 1.1))
 	local cf = ctx.CF(x, size.Y * 0.32, z, rng:NextNumber(0, 360)) * CFrame.Angles(math.rad(rng:NextNumber(-14, 14)), 0, math.rad(rng:NextNumber(-14, 14)))
-	local p = Geometry.part(m, size, cf, { Color = ROCK:Lerp(WASTE_DIRT, rng:NextNumber(0, 0.4)), Material = Enum.Material.Slate, Name = "Rock" })
-	p.CanQuery = false
+	-- solid, so it takes queries like any colliding part (VehicleService's exit checks, the cameras,
+	-- the wheel casts); CanQuery = true only spells that out, since CanQuery = false needs CanCollide off
+	Geometry.part(m, size, cf, { Color = ROCK:Lerp(WASTE_DIRT, rng:NextNumber(0, 0.4)), Material = Enum.Material.Slate, CanQuery = true, Name = "Rock" })
 end
 
 -- Hand-painted "LAND FOR SALE" board on two crooked posts, readable from both sides, turned to
@@ -467,7 +468,7 @@ Builder.register({
 	{
 		name = "Wasteland",
 		signature = function(ctx)
-			return if ctx.derived.land < Land.MAX_LEVEL then "L" .. ctx.derived.land else nil
+			return if ctx.derived.land < Land.MAX_LEVEL then "L" .. ctx.derived.land .. " v2" else nil
 		end,
 		build = wasteland,
 	},

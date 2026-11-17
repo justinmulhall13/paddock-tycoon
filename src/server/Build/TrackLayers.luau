@@ -258,9 +258,10 @@ local function onSpot(ctx: Builder.Ctx, p: Vector3, pad: number): boolean
 end
 
 -- Least room between the bales' back and a structure spot: their skew (up to 0.3 out) and a bit.
--- Builder's bend bands keep the spots 2.5 past the plain hay line (hw + 5 + 7 * weight plus a
--- bale), but round a berm the bales stand out past that line, up to hw + 15.9 with their skew, a
--- few tenths beyond the bands; so the hay line itself never lets a bale reach a spot. (Stepping
+-- Builder's bend bands keep the spots 2.5 past the bales' back: the plain hay line plus a bale
+-- (hw + 5 + 7 * weight + 1.1), and round the hairpins HAIRPIN_HAY further, since the bales stand
+-- out past the berms there (up to about hw + 15.7, 15.9 with their skew). This is the backstop
+-- should a band ever fall short: the hay line itself never lets a bale reach a spot. (Stepping
 -- back the full 2.5 would cost the lawn behind the berm instead.)
 local SPOT_PAD = 0.6
 
@@ -1762,6 +1763,12 @@ local function deadGrass(ctx: Builder.Ctx, m: Model, a: Analysis)
 end
 
 -- ── motocross furniture ──
+-- The solid props (the start gate's box, the tabletop, the announcer stand's poles, floor and
+-- front, the marshals' crates) take queries, so the wheel casts, the drive camera and
+-- VehicleService's exit checks see them like any other solid part. CanQuery = true only spells
+-- that out: Roblox only honours CanQuery = false on a part that does not collide, and a colliding
+-- part is queried whatever it says (so the CanQuery = false on the solid marker tyres and the
+-- CarBarrier boxes below changes nothing; DriveController drops CarBarrier hits by hand).
 
 -- The tyre markers inside the bends (markerSpots): MARKER_TYRES old tyres per stack, the top one
 -- whitewashed on every other stack. Solid, unlike the rest of the dressing.
@@ -1829,7 +1836,7 @@ local function startGate(ctx: Builder.Ctx, m: Model)
 	Geometry.part(m, Vector3.new(2 * hw - 0.4, 0.12, 0.35), at(-4.5, 0, sy + 0.1), deco(Palette.SteelDark:Lerp(Palette.Rust, 0.4), Enum.Material.CorrodedMetal, "GateHinge"))
 	-- release box on the infield lawn, its lever pulled back
 	local box = at(-3.2, hw + 2, gy + 0.65) * CFrame.Angles(0, math.rad(rng:NextNumber(-4, 4)), 0)
-	Geometry.part(m, Vector3.new(1.4, 1.3, 2.2), box, { Color = Palette.Plywood:Lerp(Palette.WoodDark, 0.45), Material = Enum.Material.WoodPlanks, CanQuery = false, Name = "GateBox" })
+	Geometry.part(m, Vector3.new(1.4, 1.3, 2.2), box, { Color = Palette.Plywood:Lerp(Palette.WoodDark, 0.45), Material = Enum.Material.WoodPlanks, CanQuery = true, Name = "GateBox" })
 	Geometry.part(m, Vector3.new(0.16, 2.2, 0.16), box * CFrame.new(0, 1.5, 0.3) * CFrame.Angles(math.rad(-28), 0, 0), deco(Palette.SteelDark, Enum.Material.Metal, "GateLever"))
 	Geometry.ball(m, 0.4, box * CFrame.new(0, 2.45, 0.82), deco(Palette.Black, Enum.Material.Plastic, "GateLever"))
 end
@@ -1839,7 +1846,7 @@ end
 local function tabletop(ctx: Builder.Ctx, m: Model)
 	local t = Land.DirtProps.tabletop
 	local H, TL, TW, RL, SW = 2.4, 7, 7, 6.5, 3 -- height, top length (X) and width (Z), ramp length, side width
-	local props: Geometry.PartProps = { Color = Palette.DirtDark:Lerp(Palette.DirtDry, 0.35), Material = Enum.Material.Ground, CanQuery = false, Name = "Tabletop" }
+	local props: Geometry.PartProps = { Color = Palette.DirtDark:Lerp(Palette.DirtDry, 0.35), Material = Enum.Material.Ground, CanQuery = true, Name = "Tabletop" }
 	local function P(x: number, y: number, z: number): Vector3
 		return ctx.W(t.x + x, y, t.z + z)
 	end
@@ -1872,7 +1879,7 @@ local function announcer(ctx: Builder.Ctx, m: Model)
 	local rng = ctx.rng
 	local base = ctx.CF(t.x, 0, t.z, -60) -- local -Z faces the track
 	local H, F = 8.6, 5.6 -- roof and floor heights
-	local pole: Geometry.PartProps = { Color = Palette.Steel:Lerp(Palette.Rust, 0.4), Material = Enum.Material.CorrodedMetal, CanQuery = false, Name = "Scaffold" }
+	local pole: Geometry.PartProps = { Color = Palette.Steel:Lerp(Palette.Rust, 0.4), Material = Enum.Material.CorrodedMetal, CanQuery = true, Name = "Scaffold" }
 	local brace = deco(Palette.Steel:Lerp(Palette.Rust, 0.55), Enum.Material.CorrodedMetal, "Brace", true)
 	local function bar(p: Vector3, q: Vector3, d: number, props: Geometry.PartProps)
 		local wp, wq = base:PointToWorldSpace(p), base:PointToWorldSpace(q)
@@ -1886,8 +1893,8 @@ local function announcer(ctx: Builder.Ctx, m: Model)
 	bar(Vector3.new(-1.95, 0.5, -1.8), Vector3.new(-1.95, F - 0.4, 1.8), 0.18, brace)
 	bar(Vector3.new(1.95, F - 0.4, -1.8), Vector3.new(1.95, 0.5, 1.8), 0.18, brace)
 	local ply = Palette.Plywood:Lerp(Palette.HayOld, 0.35)
-	Geometry.part(m, Vector3.new(4.2, 0.25, 4.2), base * CFrame.new(0, F, 0), { Color = ply, Material = Enum.Material.WoodPlanks, CanQuery = false, Name = "Floor" })
-	local front = Geometry.part(m, Vector3.new(4.2, 1.4, 0.15), base * CFrame.new(0, F + 0.83, -2.03) * CFrame.Angles(0, 0, math.rad(1.5)), { Color = ply, Material = Enum.Material.WoodPlanks, CanQuery = false, Name = "Front" })
+	Geometry.part(m, Vector3.new(4.2, 0.25, 4.2), base * CFrame.new(0, F, 0), { Color = ply, Material = Enum.Material.WoodPlanks, CanQuery = true, Name = "Floor" })
+	local front = Geometry.part(m, Vector3.new(4.2, 1.4, 0.15), base * CFrame.new(0, F + 0.83, -2.03) * CFrame.Angles(0, 0, math.rad(1.5)), { Color = ply, Material = Enum.Material.WoodPlanks, CanQuery = true, Name = "Front" })
 	Decor.label(front, Enum.NormalId.Front, "COMMENTARY", Color3.fromRGB(30, 28, 26), { font = Decor.MARKER, pps = 24 })
 	for _, sx in { -1, 1 } do
 		Geometry.part(m, Vector3.new(0.15, 0.25, 4.0), base * CFrame.new(sx * 2.03, F + 1.1, 0), deco(Palette.WoodDark, Enum.Material.Wood, "Rail", true))
@@ -1915,7 +1922,7 @@ end
 local function marshalPost(ctx: Builder.Ctx, m: Model, at: Land.DirtProp)
 	local rng = ctx.rng
 	local base = ctx.CF(at.x, 0, at.z, rng:NextNumber(0, 360))
-	Geometry.part(m, Vector3.new(1.6, 1.2, 1.6), base * CFrame.new(0, 0.6, 0), { Color = Palette.Wood:Lerp(Palette.HayOld, rng:NextNumber(0, 0.4)), Material = Enum.Material.WoodPlanks, CanQuery = false, Name = "Crate" })
+	Geometry.part(m, Vector3.new(1.6, 1.2, 1.6), base * CFrame.new(0, 0.6, 0), { Color = Palette.Wood:Lerp(Palette.HayOld, rng:NextNumber(0, 0.4)), Material = Enum.Material.WoodPlanks, CanQuery = true, Name = "Crate" })
 	local pole = base * CFrame.new(1.2, 0, 0) * CFrame.Angles(math.rad(rng:NextNumber(-4, 4)), 0, math.rad(rng:NextNumber(-4, 4)))
 	Geometry.part(m, Vector3.new(0.22, 5.2, 0.22), pole * CFrame.new(0, 2.6, 0), deco(Palette.WoodDark, Enum.Material.Wood, "FlagPole", true))
 	local flag = Color3.fromRGB(226, 196, 64):Lerp(Palette.HayOld, rng:NextNumber(0.1, 0.4))
@@ -1986,7 +1993,7 @@ Builder.register({
 	{
 		name = "DirtDressing",
 		signature = function(ctx)
-			return if ctx.tier == 0 then "v8" else nil
+			return if ctx.tier == 0 then "v9" else nil
 		end,
 		build = dirtDressing,
 	},

@@ -1486,10 +1486,9 @@ end
 -- a character collides with counts (not cars, ghosts or the CarBarrier colliders they walk
 -- through). `fallback` (beside and above the car, as before) when nothing is clear, when the car
 -- has no ground under it, or when the floor found under it is well below the car's own ground (its
--- pivot): the car is in the air (flying, jumping) or on a prop spatial queries can't see
--- (CanQuery off, such as the dirt tabletop), whose top the old spot clears.
--- Known limit: a CanQuery-off prop beside the car (Rock, Crate, GateBox, Scaffold, SignPost) is
--- invisible to the floor ray and the room check, so a spot on one is not rejected.
+-- pivot): the car is in the air (flying, jumping) or on its side or roof. Solid props (the dirt
+-- tabletop, crates, rocks) are seen by every check: Roblox only honours CanQuery = false on parts
+-- that don't collide.
 local function exitSpot(car: Car, look: Vector3, fallback: Vector3): Vector3
 	local exclude: { Instance } = { car.model }
 	for _, p in Players:GetPlayers() do
