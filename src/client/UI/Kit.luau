@@ -10,8 +10,9 @@
 --    map onto these, so older call sites take the new look too.
 --  * Crisp text: integer TextSize, never under MIN_TEXT (14). Light text at >= 18 px gets a SOLID
 --    dark text stroke (Kit.textStroke; automatic on buttons); under 18 px, and on dark text, no
---    stroke. Never a semi-transparent stroke, no TextScaled body copy, no CanvasGroup or resting
---    rotation on text, whole-pixel positions (Kit.crisp; even sizes when AnchorPoint is 0.5).
+--    stroke. Never a semi-transparent stroke, no TextScaled body copy (Scaled props set TextWrapped
+--    first and floor at MIN_TEXT), no CanvasGroup or resting rotation on text, whole-pixel
+--    positions (Kit.crisp; even sizes when AnchorPoint is 0.5).
 --  * Light fills (white, silver, pastel) take dark ink (Colors.Ink) and no stroke: Kit.inkOn.
 --  * Robux: Colors.Robux fill, glyph Kit.ROBUX (U+E002, drawn in BuilderSans), price digits in
 --    FredokaOne. Robux surfaces always move (Kit.attention) and wear ribbons (Kit.ribbon).
@@ -409,7 +410,7 @@ export type TextProps = {
 	Color: Color3?,
 	XAlign: Enum.TextXAlignment?,
 	YAlign: Enum.TextYAlignment?,
-	Scaled: boolean?,
+	Scaled: boolean?, -- TextScaled (world SurfaceGuis), floored at MIN_TEXT
 	Parent: Instance?,
 	LayoutOrder: number?,
 	ZIndex: number?,
@@ -418,6 +419,21 @@ export type TextProps = {
 	AutoX: boolean?,
 	Outline: boolean?, -- Kit.text: add the crisp text stroke. Kit.button: false turns it off.
 }
+
+-- TextWrapped before TextScaled: Roblox clears TextScaled when TextWrapped is set false after it,
+-- which left every Scaled label drawn at its TextSize. Scaled text gets a "TextSizeLimit"
+-- constraint so it never shrinks under MIN_TEXT (callers may lower its MaxTextSize).
+local function setFit(obj: TextLabel | TextButton, scaled: boolean, wrapped: boolean)
+	local o: any = obj
+	o.TextWrapped = wrapped
+	o.TextScaled = scaled
+	if scaled then
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.Name = "TextSizeLimit"
+		limit.MinTextSize = MIN_TEXT
+		limit.Parent = obj
+	end
+end
 
 function Kit.text(props: TextProps): TextLabel
 	local t = Instance.new("TextLabel")
@@ -431,8 +447,7 @@ function Kit.text(props: TextProps): TextLabel
 	t.TextColor3 = props.Color or C.Text
 	t.TextXAlignment = props.XAlign or Enum.TextXAlignment.Left
 	t.TextYAlignment = props.YAlign or Enum.TextYAlignment.Center
-	t.TextScaled = props.Scaled or false
-	t.TextWrapped = props.Wrapped or false
+	setFit(t, props.Scaled == true, props.Wrapped == true)
 	t.RichText = props.RichText or false
 	t.BackgroundTransparency = 1
 	t.LayoutOrder = props.LayoutOrder or 0
@@ -863,8 +878,7 @@ local function button(props: ButtonProps): TextButton
 	b.AutoButtonColor = false
 	b.BorderSizePixel = 0
 	b.RichText = props.RichText or false
-	b.TextWrapped = props.Wrapped or false
-	b.TextScaled = props.Scaled or false
+	setFit(b, props.Scaled == true, props.Wrapped == true)
 	local xAlign, yAlign = props.XAlign, props.YAlign
 	if xAlign then
 		b.TextXAlignment = xAlign

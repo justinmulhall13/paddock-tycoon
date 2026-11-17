@@ -149,8 +149,10 @@ local function faceSize(size: Vector3, face: Enum.NormalId): Vector2
 	return Vector2.new(size.X, size.Y)
 end
 
+-- Caps a Kit Scaled label on the constraint Kit gave it (which floors it at Kit.MIN_TEXT): a second
+-- UITextSizeConstraint on the same label would leave which one applies undefined.
 local function capText(label: TextLabel, max: number)
-	local c = Instance.new("UITextSizeConstraint")
+	local c = label:FindFirstChildOfClass("UITextSizeConstraint") or Instance.new("UITextSizeConstraint")
 	c.MaxTextSize = max
 	c.Parent = label
 end
