@@ -160,12 +160,16 @@ end
 local CAMP_CARS: { Slot } = {
 	-- nose to the open end (+X); the first one's tail at the back wall (inner face X 24.3). Garage's
 	-- clearance box is 0.1 bigger than the car all round. The first one is centred in the 6.45-wide
-	-- lane between the bench legs (Z -205.2) and the drawer fronts (Z -198.75), so it takes a car
-	-- up to 6.25 wide (the Rental Kart is 6.1). The second one keeps a car up to 7.2 wide (the
-	-- Shifter Kart is 7.03) 0.1 off the leg at X 35.7 while the toolbox pad stands; once the tyres
-	-- are in it slides out past them, where the container's whole inner width (11.4) is clear.
-	slot("containerBack", "Car", 24.65, -201.975, FC, -90, "tail", { 0, 0.25, 0.5, 0.75, 1 }, { home = { 38, -202 }, maxWidth = 6.25 }),
-	slot("containerFront", "Car", 40, -201.5, FC, -90, "nose", { 0, -0.3, -0.6, 0.5, 1, 2, 3, 4, 6, 8, 10 }, { home = { 38, -202 }, maxWidth = 7.2 }),
+	-- lane between the bench legs (Z -205.2) and the drawer fronts (Z -198.75); its box touches both
+	-- at 6.25 wide, so it takes a car up to 6.2 (the Rental Kart is 6.1). That lane only holds for a
+	-- car up to 8.9 long: a longer one's box (from X 24.55) reaches tyre stack 1 (Z -199.1, from X
+	-- 33.7), which narrows the lane to 6.1 and on this line clears no car wider than 5.55, so once
+	-- the toolbox is in a long car goes to the second one. The second one's box touches the leg at
+	-- X 35.7 at 7.2 wide while the toolbox pad stands, so it takes a car up to 7.15 (the Shifter
+	-- Kart is 7.03); once the tyres are in it slides out past them, where the container's whole
+	-- inner width (11.4) is clear.
+	slot("containerBack", "Car", 24.65, -201.975, FC, -90, "tail", { 0, 0.25, 0.5, 0.75, 1 }, { home = { 38, -202 }, maxWidth = 6.2 }),
+	slot("containerFront", "Car", 40, -201.5, FC, -90, "nose", { 0, -0.3, -0.6, 0.5, 1, 2, 3, 4, 6, 8, 10 }, { home = { 38, -202 }, maxWidth = 7.15 }),
 }
 
 -- ─────────────────────────────── stage 1: the workshop ───────────────────────────────
