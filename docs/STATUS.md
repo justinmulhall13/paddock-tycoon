@@ -57,11 +57,11 @@ DriveController/VehicleFX), safe exit spot, pit arrow kept clear of the HUD, jum
 on, Grand Prix continues when the only human retires, admin wear refuses bikes, night balance (DayNight,
 YardLights), hay colliders on the berm foot, Infinite-yield warnings. Each was adversarially reviewed and
 repaired; selene and all luau checks pass. Not yet checked in Studio.
-- Running (2026-11-16 night): leftovers on the same branch (Builder hay reach near hairpins, CanQuery = true
-  on solid props so exits see them, DESIGN/README notes), uncommitted until it reports.
-- Still open: Circuit.luau SignPost needs CanQuery = true (left for after the merge, Circuit belongs to the
-  stadium work); night values are modelled, not measured (tuning notes in the round 4 workflow output).
-- Next: commit the leftovers on the branch, merge into master after the stadium commit
+- `11d70a5` leftovers on the same branch: Builder bend bands reach 2.7 further near the hairpins; solid Dirt
+  Track props and rocks carry CanQuery = true (Roblox ignores CanQuery = false on colliding parts, so this
+  only makes the code honest); DESIGN.md and README.md describe every round 4 fix.
+- Still open: night values are modelled, not measured (tuning notes in the round 4 workflow output).
+- Next: merge into master after the stadium commit
   (`git merge refs/heads/round4-fixes`), Studio-check every item in `docs/round4-studio-check.md`, delete the
   worktree (`git worktree remove ~/Documents/pt-round4-fixes`).
 
