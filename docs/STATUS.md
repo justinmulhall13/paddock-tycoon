@@ -53,8 +53,8 @@ The owner said the stadium's sponsors "look like ass" (the track itself is fine)
 
 ## Round 4 fixes: committed on branch `round4-fixes` (worktree `~/Documents/pt-round4-fixes`), not merged
 `cf6bf4d` fixes every round 4 problem except legacy chat: bike first-spawn sink (Mounts attribute + waits in
-DriveController/VehicleFX), safe exit spot, pit arrow kept clear of the HUD, jump start judged from lights
-on, Grand Prix continues when the only human retires, admin wear refuses bikes, night balance (DayNight,
+DriveController/VehicleFX), safe exit spot, pit arrow kept clear of the HUD, jump start judged against the grid box (moved only by a
+server reset), Grand Prix continues when the only human retires, admin wear refuses bikes, night balance (DayNight,
 YardLights), hay colliders on the berm foot, Infinite-yield warnings. Each was adversarially reviewed and
 repaired; selene and all luau checks pass. Not yet checked in Studio.
 - `11d70a5` leftovers on the same branch: Builder bend bands reach 2.7 further near the hairpins; solid Dirt
