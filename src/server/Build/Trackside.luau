@@ -181,6 +181,14 @@ type StandOpt = {
 	rail: boolean?,
 }
 
+-- Pixels per stud for a label canvas `width` studs wide: `pps`, or less where the canvas would
+-- run past Roblox's 1,024-pixel SurfaceGui side (the plot stands' back bands and roof fascias and
+-- the pit wall ran to 1,922-2,396 px, which Roblox draws at the capped resolution anyway).
+local CANVAS_CAP = 1024
+local function capPps(pps: number, width: number): number
+	return math.min(pps, CANVAS_CAP / math.max(width, 1))
+end
+
 local function stand(ctx: Ctx, m: Model, spot: Placement.Spot, opt: StandOpt)
 	local L, D, R = spot.length, spot.depth, opt.rows
 	local dz = D / R
@@ -276,7 +284,7 @@ local function stand(ctx: Ctx, m: Model, spot: Placement.Spot, opt: StandOpt)
 			Material = SMOOTH,
 			Name = "BackBand",
 		})
-		Decor.label(band, Enum.NormalId.Back, string.upper(ctx.team.name), ctx.colors.secondary, { pps = 12, repeats = math.max(1, math.floor(L / 40)) })
+		Decor.label(band, Enum.NormalId.Back, string.upper(ctx.team.name), ctx.colors.secondary, { pps = capPps(12, L + 0.2), repeats = math.max(1, math.floor(L / 40)) })
 	end
 	if opt.roof then
 		local ry = topLast + (opt.roofClear or 9)
@@ -294,7 +302,7 @@ local function stand(ctx: Ctx, m: Model, spot: Placement.Spot, opt: StandOpt)
 		end
 		local fz = colZ + 0.7 - depth - 0.25
 		local fascia = Geometry.part(m, Vector3.new(L + 4.4, 2.6, 0.5), at(0, ry + 0.1, fz), { Color = ctx.colors.secondary, Material = SMOOTH, Name = "RoofFascia" })
-		Decor.label(fascia, Enum.NormalId.Front, string.upper(ctx.team.name), ctx.colors.primary, { pps = 12, repeats = math.max(1, math.floor(L / 45)) })
+		Decor.label(fascia, Enum.NormalId.Front, string.upper(ctx.team.name), ctx.colors.primary, { pps = capPps(12, L + 4.4), repeats = math.max(1, math.floor(L / 45)) })
 		Geometry.part(m, Vector3.new(L + 4.4, 0.3, 0.5), at(0, ry - 1.35, fz), { Color = ctx.colors.accent, Material = Enum.Material.Neon, Name = "RoofGlow" })
 	end
 end
@@ -644,7 +652,7 @@ local function pitLane(ctx: Ctx, m: Model)
 	end
 	-- pit wall with a team-colour cap, branding toward the track, and a car collider
 	local wall = Geometry.part(m, Vector3.new(2 * S - 0.4, 3.2, 1), ctx.CF(0, 1.6, ze - 1.5), { Color = WHITE, Material = Enum.Material.Concrete, Name = "PitWall" })
-	Decor.label(wall, Enum.NormalId.Back, string.upper(ctx.team.name), ctx.colors.primary, { pps = 8, repeats = 8 })
+	Decor.label(wall, Enum.NormalId.Back, string.upper(ctx.team.name), ctx.colors.primary, { pps = capPps(8, 2 * S - 0.4), repeats = 8 })
 	Geometry.part(m, Vector3.new(2 * S - 0.2, 0.4, 1.2), ctx.CF(0, 3.3, ze - 1.5), { Color = ctx.colors.primary, Material = SMOOTH, Name = "PitWallCap" })
 	Geometry.part(m, Vector3.new(2 * S, 4, 1.6), ctx.CF(0, 2, ze - 1.5), {
 		Transparency = 1,

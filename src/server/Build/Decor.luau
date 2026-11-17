@@ -663,6 +663,9 @@ local function text(
 	if pen.snap and m then
 		if wrapped then
 			size = wrapFit(str, font, snapTo(pen, w), snapTo(pen, h))
+			if size and maxSize then
+				size = math.clamp(math.floor(maxSize), 1, size)
+			end
 		else
 			-- the nearest whole pixel to the line height, but never wider than the box
 			local s = lineSize(snapTo(pen, w), h, str, font, m)
@@ -888,14 +891,18 @@ local function fitLockup(pen: Pen, b: Brand, maxW: number, maxH: number): (numbe
 	return h, lockupAspectOf(b, false, tag), tag
 end
 
-local function lockup(pen: Pen, b: Brand, x: number, y: number, h: number, simple: boolean, invert: boolean?, markOnly: boolean?, tag: boolean?)
+-- `wordOnly` leaves the mark off: the wordmark (and tag) start at x.
+local function lockup(pen: Pen, b: Brand, x: number, y: number, h: number, simple: boolean, invert: boolean?, markOnly: boolean?, tag: boolean?, wordOnly: boolean?)
 	local k = inkOf(b, invert)
 	x, y, h = snapTo(pen, x), snapTo(pen, y), snapTo(pen, h)
-	drawMark(pen, b.mark, x, y, h, k, not simple)
-	if markOnly then
-		return
+	local wx = x
+	if not wordOnly then
+		drawMark(pen, b.mark, x, y, h, k, not simple)
+		if markOnly then
+			return
+		end
+		wx = x + (1 + MARK_GAP) * h
 	end
-	local wx = x + (1 + MARK_GAP) * h
 	text(pen, wx, y, b.aspect * h, h, b.name, b.font, k.word, Enum.TextXAlignment.Center)
 	local str = b.tag
 	if str and tag then
@@ -987,7 +994,13 @@ export type WrapOpts = {
 	every: number?, -- lockup spacing in studs (wrap only)
 	name: string?, -- SurfaceGui name
 	cell: number?, -- step-and-repeat tile height in studs (default 1.6)
+	run: WrapRun?, -- wrap only: the face is one slice of a longer wall (see wrapImpl)
+	joined: boolean?, -- wrap only: the face continues a wrap of the same brand edge to edge
 }
+
+-- A slice of a run of faces joined end to end (a wall's pieces round a curve): `length` studs in
+-- all, `from` of them before this face's left edge (in the face's reading direction).
+export type WrapRun = { from: number, length: number }
 
 export type TeamBandOpts = {
 	pps: number?,
@@ -1076,8 +1089,21 @@ local function readDaylight(): number
 end
 
 -- The current daylight step. The first brand canvas hooks the Daylight attribute; each change of
--- step reshades every tagged canvas in the world.
+-- step reshades every tagged canvas in the world. The server publishes Daylight about once a
+-- second and through dusk it can fall 0.04-0.07 between updates, so a change of more than one step
+-- walks the steps in between over that second (STEP_WALK) instead of jumping two or three at once.
+local STEP_WALK = 1
 local daylightStep: number? = nil
+local daylightTarget = DAYLIGHT_STEPS
+local walking = false
+local function reshade(s: number)
+	for _, g in CollectionService:GetTagged(BRAND_TAG) do
+		local p = g.Parent
+		if g:IsA("SurfaceGui") and not (p and CollectionService:HasTag(p, "LEDBoard")) then
+			shade(g, s)
+		end
+	end
+end
 local function currentDaylight(): number
 	local step = daylightStep
 	if step then
@@ -1085,18 +1111,29 @@ local function currentDaylight(): number
 	end
 	local first = readDaylight()
 	daylightStep = first
+	daylightTarget = first
 	workspace:GetAttributeChangedSignal("Daylight"):Connect(function()
-		local s = readDaylight()
-		if s == daylightStep then
+		daylightTarget = readDaylight()
+		if walking or daylightTarget == daylightStep then
 			return
 		end
-		daylightStep = s
-		for _, g in CollectionService:GetTagged(BRAND_TAG) do
-			local p = g.Parent
-			if g:IsA("SurfaceGui") and not (p and CollectionService:HasTag(p, "LEDBoard")) then
-				shade(g, s)
+		walking = true
+		task.spawn(function()
+			while true do
+				local at = daylightStep or daylightTarget
+				local left = daylightTarget - at
+				if left == 0 then
+					break
+				end
+				local s = at + (if left > 0 then 1 else -1)
+				daylightStep = s
+				reshade(s)
+				if math.abs(left) > 1 then
+					task.wait(STEP_WALK / math.abs(left))
+				end
 			end
-		end
+			walking = false
+		end)
 	end)
 	return first
 end
@@ -1147,6 +1184,17 @@ local function repaint(part: BasePart, color: Color3, o: WrapOpts)
 	end
 end
 
+-- A brand field's colour on the part under a canvas (a wall's top, a band's ends): the sun lights
+-- a part's colour in full, while the canvases take a tenth of the light at 0.95 of their own (see
+-- `canvas`), so at the brand colour a sunlit top read brighter and more saturated than the branded
+-- faces below it (the pit wall's top a vivid violet-blue over its indigo faces). A quarter darker
+-- matches the shaded canvas. Only where a canvas covers the face: a bare face at this shade read
+-- about a third darker than the canvas field beside it (Decor.paint keeps the full colour).
+local PART_SHADE = 0.25
+local function partColor(c: Color3): Color3
+	return c:Lerp(Color3.new(0, 0, 0), PART_SHADE)
+end
+
 -- Accent stripe along the top of the visible band: 7% of it, at least 2 pixels. Returns the y
 -- the content below it starts at.
 local function topStripe(c: Canvas, color: Color3, o: WrapOpts, frac: number?): number
@@ -1159,24 +1207,55 @@ local function topStripe(c: Canvas, color: Color3, o: WrapOpts, frac: number?): 
 	return c.top + sh
 end
 
--- Colour and material only, no GUI.
+-- Colour and material only, no GUI. The full brand colour: no canvas covers the part, so the
+-- quarter shade of `partColor` would only darken it against its canvas-covered neighbours.
 function Decor.paint(part: BasePart, id: string, invert: boolean?)
 	local b = Decor.brand(id)
 	part.Color = if invert then b.secondary else b.primary
 	part.Material = Enum.Material.SmoothPlastic
 end
 
+-- Brand field and accent stripe only, no lockup: a wall piece too short for one between wrapped
+-- pieces (Circuit's WRAP_MIN). The same canvas, field and stripe as Decor.wrap at the same `pps`,
+-- `top` and `hidden`, so the piece matches its neighbours by day and at night (the canvases blend
+-- to their night look; a bare part under the floods came out brighter and bluer than the wraps).
+function Decor.field(part: BasePart, face: Enum.NormalId, id: string, opts: WrapOpts?): SurfaceGui
+	local o: WrapOpts = opts or {}
+	local b = Decor.brand(id)
+	local k = inkOf(b, o.invert)
+	repaint(part, partColor(k.field), o)
+	local c = canvas(part, face, o, "Wrap", k.field)
+	if c.bottom - c.top >= 2 then
+		topStripe(c, b.accent, o)
+	end
+	c.gui.Parent = part
+	return c.gui
+end
+
 -- ─────────────────────────────── painters ───────────────────────────────
 
 -- Wall wrap: brand field, accent stripe on top, simple lockups 0.6 x band tall repeated along the
--- face (spacing lockupW + max(1.5 band, 0.5 lockupW)). On low bands (walls, tyre belts) the
--- lockup grows to MIN_WORD px while it fits in WRAP_FILL of the band under the stripe, so the
--- wordmark stays readable. Where no repeat fits, one centred lockup when it fits in 86% of the
--- width, else a lone mark.
+-- face (spacing lockupW + clear, clear = max(1.5 band, 0.5 lockupW)). On low bands (walls, tyre
+-- belts) the lockup grows to MIN_WORD px while it fits in WRAP_FILL of the band under the stripe,
+-- so the wordmark stays readable. Where no repeat fits, one centred lockup when it fits in 86% of
+-- the width, else a lone mark.
+--
+-- `joined` (hoardings, barrier walls: faces that continue the same brand's wrap edge to edge): the
+-- lone lockup must leave 0.8 of `clear` between its ends and the face's, so that with its
+-- neighbours' half-clear margins the gap across the joint stays near the repeat's own. A full
+-- lockup crowding a short board bunched with its neighbours at every joint round the esses'
+-- curve (1.1 studs either side against 4.75 between lockups on the long boards). Where it would
+-- not, the wordmark alone, then the mark alone.
+--
+-- `run` (walls in front of a grandstand): the face is one slice of a longer run. The lockups are
+-- laid out along the whole run by the same rule (n = run / spacing, centred at (i - 0.5) x run / n,
+-- so only whole lockups and half a gap or more at the run's ends) and each slice draws those that
+-- fall on it, cut at its edges by the canvas. The pieces of a wall round a curve (7.8 studs at
+-- the chicane, too short for a lockup of their own) then carry the brand at one cadence.
 local function wrapImpl(part: BasePart, face: Enum.NormalId, id: string, o: WrapOpts, full: boolean): SurfaceGui
 	local b = Decor.brand(id)
 	local k = inkOf(b, o.invert)
-	repaint(part, k.field, o)
+	repaint(part, partColor(k.field), o)
 	local c = canvas(part, face, o, "Wrap", k.field)
 	local band = c.bottom - c.top
 	if band >= 2 then
@@ -1186,16 +1265,40 @@ local function wrapImpl(part: BasePart, face: Enum.NormalId, id: string, o: Wrap
 		local ly = (y0 + c.bottom) / 2 - lh / 2
 		local tag = tagShown(c.pen, b, lh)
 		local lw = lockupAspectOf(b, false, tag) * lh
-		local every = if o.every then o.every * c.pps else lw + math.max(1.5 * band, 0.5 * lw)
-		local n = math.floor(c.W / every)
-		if n >= 1 then
-			for i = 1, n do
-				lockup(c.pen, b, (i - 0.5) * c.W / n - lw / 2, ly, lh, not full, o.invert, false, tag)
+		local clear = math.max(1.5 * band, 0.5 * lw)
+		local every = if o.every then o.every * c.pps else lw + clear
+		local run = o.run
+		if run then
+			local L, from = run.length * c.pps, run.from * c.pps
+			local n = math.floor(L / every)
+			local xs: { number } = {}
+			if n >= 1 then
+				for i = 1, n do
+					table.insert(xs, (i - 0.5) * L / n - lw / 2 - from)
+				end
+			elseif lw <= 0.86 * L then
+				table.insert(xs, (L - lw) / 2 - from)
 			end
-		elseif lw <= 0.86 * c.W then
-			lockup(c.pen, b, (c.W - lw) / 2, ly, lh, not full, o.invert, false, tag)
-		elseif c.W >= 2.2 * lh then
-			lockup(c.pen, b, c.W / 2 - lh / 2, ly, lh, not full, o.invert, true)
+			for _, x in xs do
+				if x < c.W and x + lw > 0 then
+					lockup(c.pen, b, x, ly, lh, not full, o.invert, false, tag)
+				end
+			end
+		else
+			local n = math.floor(c.W / every)
+			local ww = (b.aspect + (if tag and b.tag then TAG_GAP + tagAspect(b) else 0)) * lh
+			local loneFits = if o.joined then c.W - lw >= 0.8 * clear else lw <= 0.86 * c.W
+			if n >= 1 then
+				for i = 1, n do
+					lockup(c.pen, b, (i - 0.5) * c.W / n - lw / 2, ly, lh, not full, o.invert, false, tag)
+				end
+			elseif loneFits then
+				lockup(c.pen, b, (c.W - lw) / 2, ly, lh, not full, o.invert, false, tag)
+			elseif o.joined and c.W - ww >= 0.8 * clear then
+				lockup(c.pen, b, (c.W - ww) / 2, ly, lh, not full, o.invert, false, tag, true)
+			elseif c.W >= 2.2 * lh then
+				lockup(c.pen, b, c.W / 2 - lh / 2, ly, lh, not full, o.invert, true)
+			end
 		end
 	end
 	c.gui.Parent = part
@@ -1209,7 +1312,7 @@ end
 -- One full lockup centred on a brand field (screen backs).
 local function panelImpl(part: BasePart, face: Enum.NormalId, id: string, o: WrapOpts): SurfaceGui
 	local b = Decor.brand(id)
-	repaint(part, b.primary, o)
+	repaint(part, partColor(b.primary), o)
 	local c = canvas(part, face, o, "Panel", b.primary)
 	local y0 = topStripe(c, b.accent, o)
 	local lh, A, tag = fitLockup(c.pen, b, 0.8 * c.W, 0.5 * (c.bottom - y0))
@@ -1225,7 +1328,7 @@ end
 -- PADDOCK GRAND PRIX).
 function Decor.title(part: BasePart, face: Enum.NormalId, opts: WrapOpts?): SurfaceGui
 	local o = opts or {}
-	repaint(part, SOL.primary, o)
+	repaint(part, partColor(SOL.primary), o)
 	local c = canvas(part, face, o, "Title", SOL.primary)
 	local band = c.bottom - c.top
 	if band >= 4 then
@@ -1258,13 +1361,13 @@ end
 -- names, PODIUM, PADDOCK CLUB; 0.55 of the band), as one group centred on the face, no nearer
 -- either edge than 3% of the width or a quarter of the band (the text's box ends there too, so a
 -- name never runs into the edge). Where the width would shrink the texts under MIN_TEXT the tag
--- goes, then the wordmark (the mark stays). Square faces (narrower than 3 bands) stack mark,
--- wordmark, rule and text.
+-- goes, then the wordmark (the mark stays). Square faces (narrower than 3 bands) stack mark (0.3
+-- of the band), wordmark (0.2), rule and text (capitals at most 0.7 of the wordmark's).
 function Decor.banner(part: BasePart, face: Enum.NormalId, id: string, label: string, opts: WrapOpts?): SurfaceGui
 	local o = opts or {}
 	local b = Decor.brand(id)
 	local k = inkOf(b)
-	repaint(part, b.primary, o)
+	repaint(part, partColor(b.primary), o)
 	local c = canvas(part, face, o, "Banner", b.primary)
 	local band = c.bottom - c.top
 	if band >= 4 then
@@ -1277,11 +1380,11 @@ function Decor.banner(part: BasePart, face: Enum.NormalId, id: string, label: st
 			drawMark(c.pen, b.mark, snapTo(c.pen, (c.W - mh) / 2), snapTo(c.pen, my), snapTo(c.pen, mh), k, true)
 			local hMax = maxTextH(b.font)
 			local wordA = b.aspect + (if b.tag then TAG_GAP + tagAspect(b) else 0)
-			local wh = math.min(0.13 * band, 0.86 * c.W / wordA, hMax)
+			local wh = math.min(0.2 * band, 0.86 * c.W / wordA, hMax)
 			local tag = tagShown(c.pen, b, wh)
 			if not tag then
 				wordA = b.aspect
-				wh = math.min(0.13 * band, 0.86 * c.W / wordA, hMax)
+				wh = math.min(0.2 * band, 0.86 * c.W / wordA, hMax)
 			end
 			local wy = my + mh + 0.03 * band
 			local wx = (c.W - wordA * wh) / 2
@@ -1292,8 +1395,13 @@ function Decor.banner(part: BasePart, face: Enum.NormalId, id: string, label: st
 			end
 			local ry = wy + wh + 0.035 * band
 			rect(c.pen, 0.25 * c.W, ry, 0.75 * c.W, ry + math.max(2, 0.018 * band), b.accent).Name = "Rule"
+			-- the label's capitals at most 0.7 of the wordmark's, so the brand reads first on a
+			-- naming-rights panel (at 0.13 of the band the wordmark came out about half the height
+			-- of TURN ONE GRANDSTAND)
 			local ty = ry + 0.04 * band
-			text(c.pen, 0.07 * c.W, ty, 0.86 * c.W, math.min(c.bottom - 0.03 * band, ty + 0.3 * band) - ty, label, Decor.FONT, k.word, nil, true)
+			local fm = metricsOf(Decor.FONT)
+			local cap = if fm then 0.7 * wh * REF_CAP / fm.cap else nil
+			text(c.pen, 0.07 * c.W, ty, 0.86 * c.W, math.min(c.bottom - 0.03 * band, ty + 0.3 * band) - ty, label, Decor.FONT, k.word, nil, true, cap)
 		else
 			local lh0 = math.min(0.62 * band, maxLockupH(c.pen, b))
 			local th0 = math.min(0.55 * band, maxTextH(Decor.FONT))
@@ -1331,6 +1439,24 @@ function Decor.banner(part: BasePart, face: Enum.NormalId, id: string, label: st
 			x += dw + 0.35 * lh
 			text(c.pen, x, cy - th / 2, math.min(c.W - margin - x, labelA * th * 1.06), th, label, Decor.FONT, k.word, Enum.TextXAlignment.Left)
 		end
+	end
+	c.gui.Parent = part
+	return c.gui
+end
+
+-- Emblem: the brand's full mark centred on its field under the accent stripe, 0.6 of the band
+-- tall and at most 0.8 of the width (the grandstand backs' banner bays, between the stacked
+-- banners).
+function Decor.emblem(part: BasePart, face: Enum.NormalId, id: string, opts: WrapOpts?): SurfaceGui
+	local o = opts or {}
+	local b = Decor.brand(id)
+	repaint(part, partColor(b.primary), o)
+	local c = canvas(part, face, o, "Emblem", b.primary)
+	local band = c.bottom - c.top
+	if band >= 4 then
+		local y0 = topStripe(c, b.accent, o)
+		local m = math.floor(math.min(0.6 * band, 0.8 * c.W, c.bottom - y0) + 0.5)
+		drawMark(c.pen, b.mark, snapTo(c.pen, (c.W - m) / 2), snapTo(c.pen, (y0 + c.bottom - m) / 2), m, inkOf(b), true)
 	end
 	c.gui.Parent = part
 	return c.gui
@@ -1398,10 +1524,13 @@ function Decor.spans(part: BasePart, face: Enum.NormalId, spans: { Span }, opts:
 end
 
 -- Step-and-repeat backdrop: white field and a brick-offset grid of equal rounded tiles (cell studs
--- tall, as wide as the widest lockup plus padding). Each row starts half a tile across and one
--- brand later; every tile holds its brand's simple lockup at 70% of the tile height, centred. A
--- tile whose field barely stands off the white (lime, sunflower) gets an outline in the brand's
--- darkest colour, inside the gap between tiles.
+-- tall, as wide as the widest lockup plus padding), whole tiles only: the rows take m tiles and
+-- m - 1 in turn, each row centred, so the short rows sit half a tile in at both ends and no tile is
+-- cut at the edge (cut tiles showed LTRIX and ZE), and the long rows keep a gap clear of the
+-- edges. A tile may give up to 5% of its width, out of its padding, to fit one more in a row. The brands run in reading order, so every one of them
+-- shows and no two neighbours match. Every tile holds its brand's simple lockup at 70% of the
+-- tile height, centred. A tile whose field barely stands off the white (lime, sunflower) gets an
+-- outline in the brand's darkest colour, inside the gap between tiles.
 function Decor.stepRepeat(part: BasePart, face: Enum.NormalId, ids: { string }, opts: WrapOpts?): SurfaceGui
 	local o = opts or {}
 	repaint(part, WHITE, o)
@@ -1426,38 +1555,33 @@ function Decor.stepRepeat(part: BasePart, face: Enum.NormalId, ids: { string }, 
 			end
 		end
 		local tw = math.floor(widest + 2 * pad + 0.5)
+		-- m tiles and a gap's margin at both ends (an outline is drawn outside its tile)
+		local m = math.max(1, math.floor((c.W - gap) / (0.95 * (tw + gap))))
+		tw = math.max(math.ceil(widest + 2), math.min(tw, math.floor((c.W - gap) / m - gap)))
 		local step = tw + gap
 		local y = c.top + (band - rows * th - (rows - 1) * gap) / 2
-		-- the even rows' whole tiles centred, so the cut tiles at both edges match
-		local n = math.max(1, math.floor((c.W + gap) / step))
-		local x0 = math.floor((c.W - (n * step - gap)) / 2 + 0.5)
+		local count = 0
 		for r = 0, rows - 1 do
-			local x = x0 - (r % 2) * step / 2
-			local i = r
-			while x > 0 do
-				x -= step
-				i -= 1
-			end
-			while x < c.W do
-				local idx = i % #ids + 1
-				if x + tw > 0 then
-					local b = Decor.brand(ids[idx])
-					local tile = rect(c.pen, x, y, x + tw, y + th, b.primary, 0.18)
-					tile.Name = "Tile"
-					local edgeColor = edges[idx]
-					if edgeColor then
-						-- drawn outside the tile's border, half the gap wide
-						local stroke = Instance.new("UIStroke")
-						stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-						stroke.Color = edgeColor
-						stroke.Thickness = edge
-						stroke.Parent = tile
-					end
-					local lw = lockupAspectOf(b, false, tags[idx]) * lh
-					lockup(penOf(tile, tw, th, true), b, (tw - lw) / 2, (th - lh) / 2, lh, true, nil, false, tags[idx])
+			local inRow = if m > 1 and r % 2 == 1 then m - 1 else m
+			local x = math.floor((c.W - (inRow * step - gap)) / 2 + 0.5)
+			for _ = 1, inRow do
+				local idx = count % #ids + 1
+				count += 1
+				local b = Decor.brand(ids[idx])
+				local tile = rect(c.pen, x, y, x + tw, y + th, b.primary, 0.18)
+				tile.Name = "Tile"
+				local edgeColor = edges[idx]
+				if edgeColor then
+					-- drawn outside the tile's border, half the gap wide
+					local stroke = Instance.new("UIStroke")
+					stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+					stroke.Color = edgeColor
+					stroke.Thickness = edge
+					stroke.Parent = tile
 				end
+				local lw = lockupAspectOf(b, false, tags[idx]) * lh
+				lockup(penOf(tile, tw, th, true), b, (tw - lw) / 2, (th - lh) / 2, lh, true, nil, false, tags[idx])
 				x += step
-				i += 1
 			end
 			y += th + gap
 		end
@@ -1549,9 +1673,10 @@ function Decor.hoarding(parent: Instance, p1: Vector3, p2: Vector3, height: numb
 			Material = Enum.Material.SmoothPlastic,
 			Name = opts.name or "Hoarding",
 		})
-		Decor.wrap(piece, Enum.NormalId.Front, id, { hidden = sink, pps = 12 })
+		-- boards run on from board to board, so a short one keeps the repeat's clear space (`joined`)
+		Decor.wrap(piece, Enum.NormalId.Front, id, { hidden = sink, pps = 12, joined = true })
 		if opts.both then
-			Decor.wrap(piece, Enum.NormalId.Back, id, { hidden = sink, pps = 12 })
+			Decor.wrap(piece, Enum.NormalId.Back, id, { hidden = sink, pps = 12, joined = true })
 		end
 		table.insert(out, piece)
 	end
