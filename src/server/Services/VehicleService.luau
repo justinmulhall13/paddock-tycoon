@@ -1734,15 +1734,20 @@ local function roamReset(car: Car, cf: CFrame, reason: string)
 	end)
 end
 
--- Free roam is open: nil, else why not (the ROAM button shows the same progress text).
+-- Free roam is open: nil, else why not (Config/Island RoamText, the ROAM button's words).
 local function roamClosed(): string?
 	if not Island then
 		return "Free roam is closed on this server"
 	end
 	if workspace:GetAttribute("IslandReady") ~= true then
+		-- the build gave up (IslandError without IslandReady): closed, in the ROAM button's words
+		local err = workspace:GetAttribute("IslandError")
+		if type(err) == "string" and err ~= "" then
+			return Island.RoamText.closed
+		end
 		local p = workspace:GetAttribute("IslandProgress")
 		local pct = if type(p) == "number" then math.floor(math.clamp(p, 0, 1) * 100) else 0
-		return ("The island is still forming: %d %%"):format(pct)
+		return Island.RoamText.forming:format(pct)
 	end
 	return nil
 end
