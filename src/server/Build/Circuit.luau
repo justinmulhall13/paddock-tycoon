@@ -101,7 +101,9 @@ end
 local FLOOD = Color3.fromRGB(255, 244, 226)
 local LENS = Color3.fromRGB(255, 250, 238)
 local LAMP_RANGE = 60
-local STAND_FLOOD_GLOW = 6 -- grandstand roof banks (the start/finish straight, the chicane)
+-- Cut from 6 (and the Chicane's from 5) when the night shots showed the grid asphalt at twice its
+-- noon value and the Chicane wall's FIZZLO green washed out under the bank glow.
+local STAND_FLOOD_GLOW = 4 -- grandstand roof banks (the start/finish straight, the chicane)
 -- The seat strips and the pit roof banks were cut from 1.5 and 4 when the Studio night shots
 -- (00:15, 18:40) showed the stand soffits, the concrete steps, the pit building front and the
 -- podium steps flat white, brighter than by day.
@@ -117,10 +119,10 @@ local STAND_BANKS = { TurnOne = 4 } :: { [string]: number } -- roof banks per st
 -- A grandstand roof bank also lights the seats and the white soffit under it. Studio showed the
 -- TurnOne stand's four overlapping banks at the full 6 washing its white and silver rows and soffit
 -- out to flat white at night (the Chicane stand's single bank less so), so a split bank shares out
--- 1.5 times one bank's light (at least 3.5 each) and the Chicane bank runs at 5. The offline light
+-- 1.5 times one bank's light (at least 3.5 each) and the Chicane bank runs at 3. The offline light
 -- model puts both stands' seats under the main stands' level and keeps the track in front of them
 -- as lit as before (Turn One's darkest point 0.58, none under 0.3).
-local STAND_GLOW = { Chicane = 5 } :: { [string]: number }
+local STAND_GLOW = { Chicane = 3 } :: { [string]: number }
 local function standGlow(name: string, nBanks: number): number
 	if nBanks > 1 then
 		return math.max(3.5, STAND_FLOOD_GLOW * 1.5 / nBanks)
@@ -846,14 +848,26 @@ local function standWalls(slices: { WallSlice }, total: number)
 			return
 		end
 		local sA, sB = group[1].s0, group[#group].s1
+		-- where the barrier run (and with it the variant, so the face offset) changes, the faces
+		-- are not flush: Decor.wrap keeps the lockups clear of those joints
+		local joints: { number } = {}
+		for i = 2, #group do
+			if group[i].ri ~= group[i - 1].ri then
+				table.insert(joints, group[i].s0 - sA)
+			end
+		end
 		for _, sl in group do
 			local right = Decor.faceAxes(sl.piece, sl.face)
 			local forward = right:Dot(sl.piece.CFrame.LookVector) > 0
+			local js: { number } = {}
+			for _, j in joints do
+				table.insert(js, if forward then j else (sB - sA) - j)
+			end
 			Decor.wrap(sl.piece, sl.face, sl.brand, {
 				hidden = sl.hidden,
 				top = sl.top,
 				pps = WALL_PPS,
-				run = { from = if forward then sl.s0 - sA else sB - sl.s1, length = sB - sA },
+				run = { from = if forward then sl.s0 - sA else sB - sl.s1, length = sB - sA, joints = js },
 			})
 		end
 		table.clear(group)
@@ -1463,6 +1477,7 @@ local PODIUM_WALL = { "solvanta", "stratova", "zephyra", "halcyra", "voltrix" }
 -- (see `podium`), so face and number take the canvases' night look together and the number keeps
 -- its contrast.
 local PIT_GREY = Color3.fromRGB(210, 212, 216)
+local GARAGE_GREY = Color3.fromRGB(150, 154, 162) -- the garage dividers and back wall
 local PODIUM_STEP = Color3.fromRGB(200, 202, 207)
 local function podium(parent: Instance, slabFront: number, H1: number, F: number, H2: number)
 	local pod = Circuit.Podium
@@ -1629,9 +1644,11 @@ local function pitBuilding(parent: Model)
 	local W = x1 - x0
 	local H1 = 14.6 -- ground-floor ceiling (underside of the first-floor slab)
 	local END_T, DIV_T, BACK_T = 2.4, 1.6, 1.4
-	-- walls, floors and roof in light grey (PIT_GREY): white burnt out at night
+	-- walls, floors and roof in light grey (PIT_GREY): white burnt out at night. The garage walls
+	-- and floor are darker (GARAGE_GREY) so the bays keep their depth under the night lights.
 	local shell = { Color = PIT_GREY, Material = SMOOTH, Name = "PitBuilding" }
-	P(parent, Vector3.new(W, 1, zb - zf), CFrame.new(cx, SY - 0.5, cz), { Color = Color3.fromRGB(150, 152, 156), Material = Enum.Material.Concrete, Name = "GarageFloor" })
+	local garage = { Color = GARAGE_GREY, Material = SMOOTH, Name = "PitBuilding" }
+	P(parent, Vector3.new(W, 1, zb - zf), CFrame.new(cx, SY - 0.5, cz), { Color = Color3.fromRGB(112, 114, 118), Material = Enum.Material.Concrete, Name = "GarageFloor" })
 	-- paddock apron behind the building (the plaza footpath arrives at its far edge)
 	local apronZ = zb + 30
 	P(parent, Vector3.new(W + 8, 1, apronZ - zb), CFrame.new(cx, PADDOCK_Y - 0.5, (zb + apronZ) / 2), { Color = Color3.fromRGB(128, 130, 134), Material = Enum.Material.Concrete, Name = "PaddockApron" })
@@ -1641,9 +1658,9 @@ local function pitBuilding(parent: Model)
 	end
 	for k = 1, nb - 1 do
 		local depth = zb - zf - BACK_T
-		P(parent, Vector3.new(DIV_T, H1 - SY, depth), CFrame.new(x0 + k * bay, (SY + H1) / 2, zf + depth / 2), shell)
+		P(parent, Vector3.new(DIV_T, H1 - SY, depth), CFrame.new(x0 + k * bay, (SY + H1) / 2, zf + depth / 2), garage)
 	end
-	P(parent, Vector3.new(W - END_T, H1 - SY, BACK_T), CFrame.new(cx, (SY + H1) / 2, zb - BACK_T / 2), shell)
+	P(parent, Vector3.new(W - END_T, H1 - SY, BACK_T), CFrame.new(cx, (SY + H1) / 2, zb - BACK_T / 2), garage)
 	for k, team in Teams.List do
 		local bx = x0 + (k - 0.5) * bay
 		local lx = x0 + (k - 1) * bay + (if k == 1 then END_T else DIV_T) / 2
@@ -1669,12 +1686,15 @@ local function pitBuilding(parent: Model)
 		P(parent, Vector3.new(6, 3.4, 2.2), CFrame.new(bx, SY + 1.7, zb - 3.8), { Color = Color3.fromHex(team.secondary), Material = Enum.Material.Metal, Name = "ToolChest" })
 		local lamp = P(parent, Vector3.new(bay - 8, 0.3, 1.2), CFrame.new(bx, H1 - 0.15, cz + 4), { Color = Color3.fromRGB(255, 248, 230), Material = Enum.Material.Neon, CastShadow = false, Name = "GarageLight" })
 		neon(lamp)
+		-- each bay its own small light, so the bays keep their depth at night
+		nightLight("PointLight", lamp, { Range = 13, Brightness = 0.55, Color = FLOOD })
 	end
 	-- first floor: hospitality behind a glass front, a terrace on the slab lip. The slab's underside
-	-- (the garages' ceiling) carries one light for every bay and the lane edge in front of them.
+	-- (the garages' ceiling) carries a faint fill for the lane edge in front of the bays; each bay
+	-- has its own light (above). At 1.4 the fill flooded every bay to near white at night.
 	local slabFront = zf - 2
 	local slab = P(parent, Vector3.new(W + 2, 1, zb - slabFront), CFrame.new(cx, H1 + 0.5, (slabFront + zb) / 2), shell)
-	nightLight("SurfaceLight", slab, { Face = Enum.NormalId.Bottom, Angle = 120, Range = 26, Brightness = 1.4, Color = FLOOD })
+	nightLight("SurfaceLight", slab, { Face = Enum.NormalId.Bottom, Angle = 120, Range = 18, Brightness = 0.35, Color = FLOOD })
 	local F = H1 + 1
 	local H2 = F + 10.4 -- roof underside
 	local gz = zf + 3 -- glass line
@@ -2344,10 +2364,10 @@ end
 -- mast wherever a track edge is still out of every bank's reach. The start/finish straight along
 -- the pit wall has no lap masts: the pit wall banks, the grandstand and pit building roofs light
 -- it from both sides, so it is the brightest part of the lap.
--- Light budget (Range 60, Shadows off everywhere): 69 lights on the circuit at the current layout
+-- Light budget (Range 60, Shadows off everywhere): 75 lights on the circuit at the current layout
 -- (47 lap masts with the 3 Circuit.FloodlightExtras outside Turn One, 2 lane masts, 4 pit wall
 -- banks, 7 stand banks with the TurnOne roof's in four, 4 seat strips, 2 pit roof banks, 1 garage
--- ceiling, 2 footbridge lamps).
+-- ceiling fill, 6 garage bay lights, 2 footbridge lamps).
 local MAST_STEP = 92
 local MAST_EXTRA = 6
 local MAST_TOP = 24

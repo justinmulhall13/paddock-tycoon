@@ -40,17 +40,19 @@ billed as the SOLVANTA PADDOCK GRAND PRIX. The lap is split into 11 sponsor zone
 hoardings each carry one brand; the tyre walls, pit wall, start gantry, grandstands and footbridges
 carry the tyre partner, the event title, the timekeeper and naming-rights brands. There are two
 giant video screens, six camera towers, team flags on the stand roofs, a podium balcony on the pit
-building and a motorhome for each team in the paddock, all built in code, and 69 lights that keep
+building and a motorhome for each team in the paddock, all built in code, and 75 lights that keep
 the whole lap lit at night.
 
 Round the paddocks lies **Emberfrost Island**, an open world for free driving: a C-shaped island
 wrapped round the bay the hub sits in, with 108 km of roads up switchback mountain climbs, over a
-volcano with a lava lake and across two big suspension bridges, and sea all round. The ROAM button
-in the side menu opens a picker of your cars and puts the one you choose on a spawn bay at your
-gate plaza on the bay shore; PADDOCK takes you home. The Aero-Formula can fly out from your plot
-to the island and back. Roam earns no lap or race cash. The island's terrain should be baked into
-the place in Studio (see below); the roads, bridges and landmarks are built in code at every server
-start. It is built and checked offline but has not been checked in Studio yet.
+volcano with a lava lake and across two big suspension bridges, and sea all round. The ground has a
+character by region: black basalt on the volcano, a sandstone mesa, ash fields in the Cinder Lands,
+rock outcrops and meadows in Harebell Vale, farm fields on the flats and snow on the peaks. The ROAM
+button in the side menu opens a picker of your cars and puts the one you choose on a spawn bay at
+your gate plaza on the bay shore; PADDOCK takes you home. The Aero-Formula can fly out from your
+plot to the island and back. Roam earns no lap or race cash. The island's terrain should be baked
+into the place in Studio (see below); the roads, bridges and landmarks are built in code at every
+server start. It is built and checked offline but has not been checked in Studio yet.
 
 The UI follows the usual Roblox simulator look, kept compact and tight to the screen edges: a
 cash counter, a left-hand column of chunky buttons with Robux offers on it, a timed Starter Pack,

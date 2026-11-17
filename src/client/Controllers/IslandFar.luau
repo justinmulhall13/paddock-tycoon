@@ -9,8 +9,13 @@
 --     ground and under the sea everywhere, so where the real terrain is loaded it hides the mesh.
 --   * The far sea: flat tiles 5 under the water surface, everywhere outside the streamed disk round
 --     the player (a quadtree down to 128-stud tiles at its edge, rebuilt as the player moves).
---   * The hub: one slab in the hub's colour inside WorldHub's base slab (hidden while the hub is
---     loaded, the stand-in for the paddocks and the circuit from the mountains).
+--   * The hub: a slab in the plots' grass colour inside WorldHub's base slab, with the circuit as a
+--     dark strip, the promenades and the infield plaza as pale ones (all inside the base slab, so
+--     hidden while the hub is loaded), and the four grandstands as low-detail blocks inside the
+--     real stands' seating, roof and back wall, tagged IslandSilhouette (IslandFX hides them inside
+--     the streamed radius). From the mountains the hub reads as a stadium, not a placeholder slab.
+--   * Far land colours: each triangle in its terrain material's colour, Snow where the mesh stands
+--     over the snow line and Rock on steep triangles, so distant peaks keep their silhouette.
 --
 -- Which parts show is decided by probing the client's own terrain: every PROBE_RATE seconds the
 -- mesh vertices within PROBE_RANGE of the player are read with Terrain:ReadVoxels (one voxel under
@@ -26,9 +31,14 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local CollectionService = game:GetService("CollectionService")
+
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Island = require(Shared.Config.Island)
+local Circuit = require(Shared.Config.Circuit)
+local World = require(Shared.Config.World)
 local Geometry = require(Shared.Util.Geometry)
+local CircuitPath = require(Shared.Track.CircuitPath)
 
 local IslandFar = {}
 
@@ -43,7 +53,10 @@ local SEA_HALF = 8192 -- the far sea reaches |x|, |z| <= this
 local ROOT_TILE = 2048 -- largest part edge Roblox allows
 local SEA_MOVE = 64 -- rebuild the sea tiles when the player moves this far or the disk changes this much
 local HUB_X, HUB_Z = Island.Hub.airX - 10, Island.Hub.airZ - 10 -- inside the base slab's edges
-local HUB_SLAB_TOP = -1.2 -- inside WorldHub's base slab (-4.2 .. -0.2)
+local HUB_SLAB_TOP = -2.0 -- inside WorldHub's base slab (-4.2 .. -0.2)
+local HUB_STRIP_TOP = -1.0 -- the circuit and paving strips, over the slab and still inside the base slab
+local SNOW_FROM = Island.Materials.snowLine - 60 -- far triangles whose mesh stands over this are Snow
+local ROCK_SLOPE = 34 -- far triangles steeper than this (degrees) are Rock or Basalt
 local WATER = Island.WATER_Y
 
 local function rgb(c: { number }): Color3
@@ -101,6 +114,124 @@ end
 ------------------------------------------------------------------------------------------------
 -- Building
 
+local SNOW = rgb(Island.MaterialColors.Snow)
+local ROCK = rgb(Island.MaterialColors.Rock)
+local BASALT = rgb(Island.MaterialColors.Basalt)
+
+-- a far triangle's colour: its material's, Snow over the snow line, Rock (Basalt on the volcano's
+-- materials) where it is steep; water, sand and lava keep their own
+local function bandColor(name: string, a: Vector3, b: Vector3, c: Vector3, base: Color3): Color3
+	if name == "Sand" or name == "CrackedLava" or name == "Asphalt" then
+		return base
+	end
+	local n = (b - a):Cross(c - a)
+	local slope = if n.Magnitude > 1e-6 then math.deg(math.acos(math.clamp(math.abs(n.Unit.Y), 0, 1))) else 0
+	if (a.Y + b.Y + c.Y) / 3 > SNOW_FROM and name ~= "Basalt" and name ~= "Ground" then
+		return SNOW
+	end
+	if slope > ROCK_SLOPE and name ~= "Snow" then
+		return if name == "Basalt" or name == "Ground" then BASALT else ROCK
+	end
+	return base
+end
+
+local function hubProps(color: Color3, name: string): any
+	local props = table.clone(FAR_PROPS) :: any
+	props.Color = color
+	props.Name = name
+	return props
+end
+
+-- The hub's far detail. Strips (inside the base slab): the circuit centreline as chords that stay
+-- within CHORD_TOL of the lap, the promenades and the infield plaza. Blocks (tagged silhouettes):
+-- each grandstand's seating as a block and a wedge under its step line, its back wall's core and
+-- its roof's core, all inside the real stand.
+local CHORD_TOL = 3
+local TRACK_DARK = Color3.fromRGB(58, 60, 66)
+local PAVING = Color3.fromRGB(176, 170, 160)
+local STAND_GREY = Color3.fromRGB(150, 154, 162)
+local ROOF_GREY = Color3.fromRGB(168, 174, 184)
+
+local function buildHubDetail(parent: Folder)
+	local frames = CircuitPath.get().frames
+	local pts: { Vector3 } = {}
+	for i = 1, #frames, 2 do
+		local q = frames[i].position
+		table.insert(pts, Vector3.new(q.X, 0, q.Z))
+	end
+	table.insert(pts, pts[1])
+	local width = Circuit.WIDTH
+	local k, i = 0, 1
+	while i < #pts do
+		local j = i + 1
+		while j + 1 <= #pts do
+			local a, b = pts[i], pts[j + 1]
+			local ab = b - a
+			if ab.Magnitude > 1900 then
+				break
+			end
+			local ok = true
+			for m = i + 1, j do
+				local ap = pts[m] - a
+				local t = math.clamp(ap:Dot(ab) / ab:Dot(ab), 0, 1)
+				if (ap - ab * t).Magnitude > CHORD_TOL then
+					ok = false
+					break
+				end
+			end
+			if not ok then
+				break
+			end
+			j += 1
+		end
+		local a, b = pts[i], pts[j]
+		local len = (b - a).Magnitude
+		if len > 0.5 then
+			-- alternate two heights so the chords' overlapping ends never share a top face
+			local top = HUB_STRIP_TOP - (if k % 2 == 0 then 0 else 0.12)
+			local mid = (a + b) / 2
+			Geometry.part(parent, Vector3.new(width, 0.6, len + width * 0.5), CFrame.lookAt(Vector3.new(mid.X, top - 0.3, mid.Z), Vector3.new(b.X, top - 0.3, b.Z)), hubProps(TRACK_DARK, "FarHubTrack"))
+			k += 1
+		end
+		i = j
+	end
+	-- promenades (|z| 380..430) and the infield plaza, a little under the track strips
+	local paveTop = HUB_STRIP_TOP - 0.3
+	for _, sz in { -1, 1 } do
+		local zc = sz * (World.PROMENADE_INNER + World.ROW_EDGE) / 2
+		for _, sx in { -1, 1 } do
+			Geometry.part(parent, Vector3.new(HUB_X, 0.5, World.ROW_EDGE - World.PROMENADE_INNER), CFrame.new(sx * HUB_X / 2, paveTop - 0.25, zc), hubProps(PAVING, "FarHubPaving"))
+		end
+	end
+	local PZ = Circuit.Plaza
+	Geometry.part(parent, Vector3.new(PZ.x1 - PZ.x0, 0.5, PZ.z1 - PZ.z0), CFrame.new((PZ.x0 + PZ.x1) / 2, paveTop - 0.25, (PZ.z0 + PZ.z1) / 2), hubProps(PAVING, "FarHubPaving"))
+	-- grandstands (Build/Circuit's stand(): rows 1.4 + 2.2 per row high, roof at the top row + 9)
+	for _, st in Circuit.Stands do
+		local front = Vector3.new(st.x, 0, st.z)
+		local cf = CFrame.lookAt(front, front + Vector3.new(st.fx, 0, st.fz)) -- +Z is the stand's back
+		local L, D, R = st.length, st.depth, st.rows
+		local topLast = 1.4 + R * 2.2
+		local lowF = 1.4 + 2.2 - 2.2 - 0.3 -- the step line through each row's back corner, 0.3 under it
+		local hiB = 1.4 + R * 2.2 - 0.3
+		local function piece(p: BasePart)
+			CollectionService:AddTag(p, "IslandSilhouette")
+		end
+		-- seating: a block to the step line's front height, a wedge from there to the back
+		piece(Geometry.part(parent, Vector3.new(L - 1, lowF + 0.5, D - 0.6), cf * CFrame.new(0, (lowF - 0.5) / 2, (D - 0.6) / 2 + 0.3), hubProps(STAND_GREY, "FarStand")))
+		local wedgeH = hiB - lowF - (hiB - lowF) * (0.3 / D) -- stays under the step line to z = D - 0.3
+		local back = (cf.LookVector * -1) -- the stand frame's +Z in world
+		local wc = cf * CFrame.new(0, lowF + wedgeH / 2, (D - 0.3) / 2)
+		local up = Vector3.new(0, 1, 0)
+		piece(Geometry.wedge(parent, Vector3.new(L - 1, wedgeH, D - 0.3), CFrame.fromMatrix(wc.Position, up:Cross(back), up, back), hubProps(STAND_GREY, "FarStand")))
+		-- back wall core (the wall is 0.6 thick at z D..D + 0.6, topLast + 4.4 high)
+		local backH = topLast + 4.4 - 0.6
+		piece(Geometry.part(parent, Vector3.new(L - 1, backH, 0.2), cf * CFrame.new(0, 0.3 + backH / 2, D + 0.3), hubProps(STAND_GREY, "FarStand")))
+		-- roof core (the roof is 0.8 thick at topLast + 9, from z -3 to D + 2.3)
+		local ry = topLast + 9
+		piece(Geometry.part(parent, Vector3.new(L + 2, 0.3, D + 4.3), cf * CFrame.new(0, ry + 0.4, (D + 2.3 - 3) / 2), hubProps(ROOF_GREY, "FarStand")))
+	end
+end
+
 local function buildMesh(F: FarMod, d: any, parent: Folder)
 	local N = F.N
 	local colors: { Color3 } = {}
@@ -126,7 +257,7 @@ local function buildMesh(F: FarMod, d: any, parent: Folder)
 					if math.max(p1.Y, p2.Y, p3.Y) > F.SEA_Y + 0.05 then
 						local m = d.mats[(cj * N + ci) * 2 + t]
 						local props = table.clone(FAR_PROPS) :: any
-						props.Color = colors[m] or colors[1]
+						props.Color = bandColor(F.MATERIALS[m] or "Grass", p1, p2, p3, colors[m] or colors[1])
 						props.Name = "FarLand"
 						local w1, w2 = Geometry.triangle(nil, p1, p2, p3, 2, props)
 						if w1 then
@@ -156,6 +287,10 @@ local function buildMesh(F: FarMod, d: any, parent: Folder)
 		props.Color = rgb(CFG.hubColor)
 		props.Name = "FarHub"
 		Geometry.part(parent, Vector3.new(HUB_X, 2, 2 * HUB_Z), CFrame.new(sx * HUB_X / 2, HUB_SLAB_TOP - 1, 0), props)
+	end
+	local okHub, errHub = pcall(buildHubDetail, parent)
+	if not okHub then
+		warn("[IslandFar] hub stand-ins failed:", errHub)
 	end
 end
 

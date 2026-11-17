@@ -633,7 +633,7 @@ Before and Built figures are measured with `V/count.luau` (Built: the working tr
 | SurfaceGuis | 264 | ≈ 495 | 564 (520 before the short wall pieces took a canvas, 10.4) | ≤ 520 | |
 | GUI instances under SurfaceGuis | 578 | ≈ 6,500 | 6,136 | ≤ 8,000 | |
 | GUI pixel area | 4.14 million | ≈ 7.9 million | 9.19 million (8.82 before the first rendered-review fixes, 9.03 before the second) | ≤ 8.5 million (the fix pass allowed 8.5 to 9) | No canvas side > 1024 px (largest built: 966) |
-| Lights | 63 | 63 | 69 | 69 (63 plus an allowance of 6, granted in the fix pass) | `lights_diff.py` CHANGED, by design: 63 to 69 lights, every one named and tagged NightLight, Shadows off, Range 60 at most; night parts 480 to 509 |
+| Lights | 63 | 63 | 69 (75 after the final screenshot pass added a small PointLight in each of the 6 garage bays) | 69 (63 plus an allowance of 6, granted in the fix pass) | `lights_diff.py` CHANGED, by design: 63 to 69 lights, every one named and tagged NightLight, Shadows off, Range 60 at most; night parts 480 to 509 |
 
 The whole world (circuit, hub, promenades, lobby, food trucks) builds offline at 11,580 parts and 144 lights. The fix pass and the review rounds added the parts beyond the plan below: hoarding plinths and joint posts, TurnOne roof bank posts, motorhome windows, mullions, doors, steps and light strips, flag bands and the three Turn One masts.
 

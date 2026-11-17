@@ -11,7 +11,7 @@
 --                the 1.55 % cross-fall (5.0 at the quay, 8.0 at the Bayshore edge), the Slate quay
 --                and end walls down to -26, the quay rail with its CarBarrier (open only at the two
 --                footbridge mouths: 3 bollards, a CarBarrier in each gap), 8 painted spawn bays,
---                8 lamps and the gate sign
+--                8 lamps and the gate sign, two gatehouse kiosks, 10 planters and 6 more lamps
 --   Footbridges  the four walkers' spans from the hub quay cap (x 1042, deck 0) to the plaza quay
 --                face (x 1328, deck 5): WoodPlanks deck, 2 steel girders, 5 pile bents, glass rails
 --   Pads         the seven pads outside their landmarks rectangles: asphalt slab, kerb ring and
@@ -155,6 +155,18 @@ local PAINT: Props = {
 	Name = "BayLine",
 }
 local BOLLARD: Props = { Color = rgb(186, 184, 176), Material = MAT.Concrete, Name = "Bollard" }
+local KIOSK: Props = { Color = rgb(214, 208, 196), Material = MAT.Concrete, Name = "Gatehouse" }
+local KIOSK_ROOF: Props = { Color = rgb(70, 74, 82), Material = MAT.Metal, Name = "GatehouseRoof" }
+local KIOSK_GLASS: Props = { Color = rgb(60, 92, 112), Material = MAT.Glass, CanCollide = false, Name = "GatehouseWindow" }
+local PLANTER: Props = { Color = rgb(168, 160, 148), Material = MAT.Concrete, Name = "Planter" }
+local SHRUB: Props = {
+	Color = rgb(72, 128, 60),
+	Material = MAT.Grass,
+	CanCollide = false,
+	CanQuery = false,
+	CanTouch = false,
+	Name = "PlanterShrub",
+}
 local DECK: Props = { Color = rgb(152, 112, 74), Material = MAT.WoodPlanks, Name = "FootbridgeDeck" }
 local STEEL: Props = { Color = rgb(118, 124, 132), Material = MAT.Metal, Name = "FootbridgeGirder" }
 local PILE: Props = { Color = rgb(160, 158, 152), Material = MAT.Concrete, Name = "Pile" }
@@ -2303,19 +2315,32 @@ local function abutment(info: Info, s0: number, dir: number, lifted: boolean, yi
 	-- the cut ground in front of the abutment and the embankment behind it
 	local frontOff = dir * (span1 + 3)
 	local backOff = dir * (span0 - 3)
-	local function block(q0: number, q1: number, top: number, a0: number, a1: number)
+	-- a block over q0..q1 (a0..a1 along the road); with topB, its top slopes from top at q0 to
+	-- topB at q1: a block up to the lower end and a wedge on it (wing walls on sloping ground were
+	-- flat-topped 8-stud steps, a staircase standing up to 12 over the ground in front)
+	local function block(q0: number, q1: number, top: number, a0: number, a1: number, topB: number?)
+		local tA, tB = top, topB or top
+		local lo, hi = math.min(tA, tB), math.max(tA, tB)
 		local bottom = math.huge
 		for q = q0, q1 + 0.01, math.max(1, (q1 - q0) / 4) do
 			bottom = math.min(bottom, ground(frontOff, q), ground(dir * a0, q), ground(dir * a1, q))
 		end
 		bottom -= 4
-		if top - bottom < 0.5 then
+		if hi - bottom < 0.5 then
 			return
 		end
 		local qc = (q0 + q1) / 2
 		local sc = dir * (a0 + a1) / 2
-		local c = V(T.x + tx * sc + nx * qc, (top + bottom) / 2, T.z + tz * sc + nz * qc)
-		Geometry.part(m, V(q1 - q0, top - bottom, math.abs(a1 - a0)), CFrame.fromMatrix(c, V(nx, 0, nz), UP, V(-tx, 0, -tz)), ABUTMENT)
+		local base = math.max(lo, bottom + 0.5)
+		local c = V(T.x + tx * sc + nx * qc, (base + bottom) / 2, T.z + tz * sc + nz * qc)
+		Geometry.part(m, V(q1 - q0, base - bottom, math.abs(a1 - a0)), CFrame.fromMatrix(c, V(nx, 0, nz), UP, V(-tx, 0, -tz)), ABUTMENT)
+		if hi - base > 0.05 then
+			-- the wedge's tall face at the higher end (back points there along the lateral axis)
+			local s = if tB >= tA then 1 else -1
+			local back = V(nx * s, 0, nz * s)
+			local wc = V(T.x + tx * sc + nx * qc, (base + hi) / 2, T.z + tz * sc + nz * qc)
+			Geometry.wedge(m, V(math.abs(a1 - a0), hi - base, q1 - q0), CFrame.fromMatrix(wc, UP:Cross(back), UP, back), ABUTMENT)
+		end
 	end
 	-- under the deck footprint, then the kerb remnant and skirt zone, then wing walls
 	local deckHalf = hs + PARAPET_W
@@ -2332,17 +2357,25 @@ local function abutment(info: Info, s0: number, dir: number, lifted: boolean, yi
 		while e < T.half + 84 and misses < 2 do
 			local q0, q1 = e, e + 8
 			local before, after = -math.huge, math.huge
+			local gA, gB = ground(backOff, side * q0), ground(backOff, side * q1)
+			local lift = 0 -- the sloped top's lift so it stays over the ground behind at every sample
 			for q = q0, q1, 2 do
-				before = math.max(before, ground(backOff, side * q))
+				local g = ground(backOff, side * q)
+				before = math.max(before, g)
 				after = math.min(after, ground(frontOff, side * q))
+				lift = math.max(lift, g - (gA + (gB - gA) * (q - q0) / (q1 - q0)))
 			end
 			if before - after > 1 then
 				misses = 0
-				local top = math.min(before + 0.3, T.y - 0.45)
+				-- the top follows the ground behind from q0 to q1 (0.3 over it), capped under the deck
+				local cap = T.y - 0.45
+				local tInner = math.min(gA + lift + 0.3, cap)
+				local tOuter = math.min(gB + lift + 0.3, cap)
+				local a0 = span0 - (if lifted then 4 else 0)
 				if side > 0 then
-					block(q0, q1, top, span0 - (if lifted then 4 else 0), span1)
+					block(q0, q1, tInner, a0, span1, tOuter)
 				else
-					block(-q1, -q0, top, span0 - (if lifted then 4 else 0), span1)
+					block(-q1, -q0, tOuter, a0, span1, tInner)
 				end
 			else
 				misses += 1
@@ -2468,7 +2501,7 @@ local function signSpot(info: Info, s: number, side: number, w: number): (Vector
 end
 
 local function findSpot(info: Info, s: number, side: number, w: number, away: number): (Vector3?, Sta?)
-	for _, d in { 0, 20, -20, 40, -40, 70, 100 } do
+	for _, d in { 0, 20, -20, 40, -40, 70, 100, 130, 160, 200 } do
 		local c, t = signSpot(info, s + d * away, side, w)
 		if c then
 			return c, t
@@ -2745,6 +2778,34 @@ local function plaza(root: Instance, g: any)
 	-- the gate sign, facing the hub
 	local ax = 1350
 	placeSign(m, V(sx * ax, top(ax) + 4 + 5.4, 0), V(-sx, 0, 0), 40, g.name, "Free roam starts here", nil)
+	-- furniture (the plaza was a long bare slab): a gatehouse kiosk either side of the sign, planters
+	-- with shrubs behind the bays and the quay rail, and a row of lamps between them. Every block
+	-- sinks 0.4 under the deck at its low (quay) edge.
+	local function onDeck(a0: number, a1: number, z0: number, z1: number, h: number, props: Props): Part
+		local bottom = top(a0) - 0.4
+		local c = V(sx * (a0 + a1) / 2, bottom + (top(a1) - bottom + h) / 2, (z0 + z1) / 2)
+		return Geometry.part(m, V(a1 - a0, top(a1) - bottom + h, z1 - z0), CFrame.new(c), props)
+	end
+	for _, zs in { -1, 1 } do
+		local zc = zs * 42
+		onDeck(1349, 1363, zc - 6, zc + 6, 9, KIOSK)
+		-- flat roof overhanging the walls, sunk 0.1 into the kiosk's top
+		local yk = top(1363) + 9
+		Geometry.part(m, V(17, 0.8, 15), CFrame.new(V(sx * 1356, yk + 0.3, zc)), KIOSK_ROOF)
+		-- the window band on the hub-facing wall, 0.2 proud of it, 3.2 to 6.8 over the deck
+		local wy0, wy1 = top(1349) + 3.2, top(1349) + 6.8
+		Geometry.part(m, V(0.3, wy1 - wy0, 9), CFrame.new(V(sx * 1348.95, (wy0 + wy1) / 2, zc)), KIOSK_GLASS)
+	end
+	for _, zs in { -1, 1 } do
+		for _, az in { 200, 260, 320, 380, 440 } do
+			local z = zs * az
+			onDeck(1389, 1395, z - 5, z + 5, 2.4, PLANTER)
+			Geometry.ball(m, 5.6, CFrame.new(V(sx * 1392, top(1395) + 2.4 + 1.6, z)), SHRUB)
+		end
+		for _, az in { 230, 350, 470 } do
+			lamp(m, V(sx * 1426, top(1426), zs * az), 12, V(0, 0, -zs), false)
+		end
+	end
 end
 
 local function footbridge(root: Instance, sx: number, zc: number, index: number)

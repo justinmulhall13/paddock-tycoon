@@ -19,7 +19,8 @@
 -- Bump VERSION whenever anything that changes the terrain or the roads changes; the server
 -- regenerates terrain when workspace.Terrain's IslandVersion attribute differs.
 
-export type Peak = { name: string, x: number, z: number, h: number, r: number, p: number }
+-- rough: a ridged wobble (fraction of the height, scale roughScale) that cuts spurs and gullies
+export type Peak = { name: string, x: number, z: number, h: number, r: number, p: number, rough: number?, roughScale: number? }
 export type Ridge = { name: string, spine: { { number } }, w: number, p: number } -- spine items {x, z, h}
 export type TableLand = {
 	name: string,
@@ -153,7 +154,11 @@ local Island = {}
 -- makes an older bake regenerate. IslandRoads.VERSION follows it (tools/island_fit.luau).
 -- 4: the sea's surface lands on WATER_Y (Island/Terrain: water gets no 2-stud rise, so bakes up to 3
 -- had it 2 low); the ground is unchanged, so only this bump makes an older bake regenerate.
-Island.VERSION = 4
+-- 5: the landforms join the ground continuously (no scarps where a mountain, the volcano or the
+-- mesa field crossed 1), the lagoon bed shelves, the lava lake is wider, Saltback has spurs, and
+-- the materials have region character (volcano, mesa, Cinder Lands, Harebell Vale, farm fields,
+-- a dark deep sea bed).
+Island.VERSION = 5
 Island.NAME = "Emberfrost Island"
 Island.SEED = 7341
 Island.WATER_Y = -3
@@ -421,7 +426,7 @@ Island.Peaks = {
 	{ name = "Smoke Cone", x = -4100, z = -2650, h = 130, r = 380, p = 1.0 },
 	{ name = "Gale Point", x = 2350, z = 4150, h = 440, r = 800, p = 1.3 },
 	{ name = "Stormhorn", x = 4300, z = 3300, h = 720, r = 1100, p = 1.35 },
-	{ name = "Saltback", x = 3900, z = -1950, h = 380, r = 900, p = 1.5 },
+	{ name = "Saltback", x = 3900, z = -1950, h = 380, r = 900, p = 1.5, rough = 0.22, roughScale = 300 },
 	{ name = "Sunrise Hill", x = 2250, z = -3800, h = 210, r = 700, p = 1.6 },
 	{ name = "Harrier Bluff", x = 5050, z = -1100, h = 300, r = 700, p = 1.5 },
 	{ name = "Kestrel Downs", x = 4950, z = 2050, h = 100, r = 1500, p = 1.1 },
@@ -511,7 +516,7 @@ Island.Volcano = {
 	gullyDepth = 0.07,
 	floor = 462,
 	lake = 458, -- CrackedLava surface; touching it is a reset back to the causeway
-	lakeFrac = 0.5, -- the inner half of the crater radius is lake
+	lakeFrac = 0.65, -- the inner 65 % of the crater radius is lake (it shelves up over the last 10 %)
 	notches = {
 		{ bearing = 90, y = 478, width = 0.22 }, -- north notch (bearing 90 = +z)
 		{ bearing = -90, y = 474, width = 0.34 }, -- south breach
@@ -560,6 +565,29 @@ Island.Materials = {
 	forestScale = 700, -- LeafyGrass where forest noise > forestLevel, Grass elsewhere
 	forestLevel = 0.12,
 	lavaBeach = 1600, -- within this of the volcano centre, beaches are black Basalt sand
+	mudBelow = -14, -- sea and harbour bed deeper than this is dark Mud (Sand in the shallows)
+	-- region character on natural ground (IslandShape.material; the dressing follows the materials)
+	regions = {
+		-- the crater floor under floor + crustAbove: cracked crust where a noise is over crust
+		crater = { crustAbove = 8, crust = 0.05 },
+		-- Cinder Lands and its two old cones (x, z, r): basalt and ash ground patches
+		cinder = {
+			x = -3700,
+			z = -3000,
+			r = 1000,
+			fade = 300,
+			basalt = -0.12,
+			ground = 0.1,
+			cones = { { -3050, -3150, 380 }, { -4100, -2650, 340 } },
+		},
+		-- Harebell Vale: rock outcrops on knolls steeper than rockSlope, long meadows
+		harebell = { x = -2700, z = 200, r = 900, fade = 300, rockSlope = 14, rock = 0.62, meadow = 0.06 },
+		-- farm fields (w x d, rotated rot, hedge as a fraction of the field) on the flat lowlands
+		fields = {
+			{ name = "Brightwater Flats", x = 3500, z = -500, r = 900, fade = 200, w = 150, d = 110, rot = 12, hedge = 0.05 },
+			{ name = "Ember Basin", x = 0, z = -3000, r = 700, fade = 200, w = 140, d = 100, rot = -8, hedge = 0.05 },
+		},
+	},
 }
 
 -- Terrain material colours (Terrain:SetMaterialColor in WorldHub.lighting and the bake), bright
@@ -577,13 +605,14 @@ Island.MaterialColors = table.freeze({
 	Basalt = { 56, 52, 58 },
 	CrackedLava = { 255, 116, 36 },
 	Asphalt = { 66, 68, 74 },
+	Mud = { 44, 52, 58 }, -- the deep sea bed: dark blue-grey under the water
 })
 
 -- The far view (Island/FarView): a coarse mesh of the island, the sea and the hub that the client
 -- shows only where the real terrain has streamed out (it lies under the ground everywhere).
 Island.FarView = {
 	seaColor = { 30, 112, 134 }, -- the far sea plane (5 under the water surface)
-	hubColor = { 118, 134, 108 }, -- the hub stand-in slab inside WorldHub's base slab
+	hubColor = { 96, 128, 74 }, -- the hub stand-in slab inside WorldHub's base slab (the plots' grass)
 	probeRange = 3000, -- vertices this close to the player are probed for streamed terrain
 	probeRate = 0.5, -- seconds between probe passes
 	minTile = 128, -- the smallest far sea tile (at the edge of the streamed disk)
@@ -1065,7 +1094,7 @@ Island.Roads = {
 		to = { tee = "coast", x = 300, z = -5850 },
 		points = {
 			{ x = 0, z = 0, stack = "CraterNorth" },
-			-- level at 470 across the lava lake (radius 170) plus 40 each side: the causeway
+			-- level at 470 across the lava lake (lava out to about 190, lavaAt to 221) to 210 each side: the causeway
 			{ x = -400, z = -4440, y = 470, lock = true },
 			{ x = -400, z = -4650, y = 470, lock = true },
 			{ x = -400, z = -4860, y = 470 },
@@ -1330,6 +1359,11 @@ Island.Turbines = {
 -- ---------------------------------------------------------------------------------------------
 -- Streaming and budgets (the numbers every builder is held to; see the island spec)
 -- ---------------------------------------------------------------------------------------------
+-- High air (client, IslandFX): Atmosphere Density and Haze scale down with the camera's height,
+-- in full from Y from to Y to (at to: density x the ground value, haze x the ground value), so the
+-- summits look out over a clear island instead of blue haze; DayNight's looks set the ground values.
+Island.HighAir = { from = 150, to = 700, density = 0.62, haze = 0.36 }
+
 Island.Streaming = {
 	minRadius = 256,
 	targetRadius = 1024,

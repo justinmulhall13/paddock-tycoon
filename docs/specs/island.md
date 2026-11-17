@@ -2,9 +2,9 @@
 
 Architect's spec for the open-world island around the central complex. Six builders work from this file and from four shared modules. Those modules are already written and pass the island check.
 
-> **As built (2026-11-17).** This is the spec the six builders worked from. The island was then built, integrated and fixed offline, and nothing has been checked in Studio yet. Where the build differs from this file, the code and the "Emberfrost Island" section of `DESIGN.md` are right. The main differences:
-> - `Island.VERSION` and `IslandRoads.VERSION` are 3 (the tee-flare verge change moved the ground).
-> - Parts are measured, not modelled: 74,444 against the 75,000 cap (spec estimate 62,455). `tools/measure_island.luau` builds them offline with the real builders; `check_island` §9 is calibrated to it (`tools/lib/island_cal.luau`).
+> **As built (2026-11-17).** This is the spec the six builders worked from. The island was then built, integrated and fixed offline, then checked and fixed in Studio (`docs/STATUS.md`). Where the build differs from this file, the code and the "Emberfrost Island" section of `DESIGN.md` are right. The main differences:
+> - `Island.VERSION` and `IslandRoads.VERSION` are 5 (3: the tee-flare verge change; 4: the sea at `WATER_Y`; 5: the landforms join the ground with no scarps, the lagoon bed shelves, the lava lake is wider, and the materials have region character: see DESIGN.md "Terrain and generation").
+> - Parts are measured, not modelled: 74,049 against the 75,000 cap (spec estimate 62,455). `tools/measure_island.luau` builds them offline with the real builders; `check_island` §9 is calibrated to it (`tools/lib/island_cal.luau`).
 > - The Aero-Formula crosses between the paddocks and the island in the air (§6.5 said Plot mode keeps the world box).
 > - A far-view mesh (`Island/FarView`, `Controllers/IslandFar`) fills the view past the streamed terrain; silhouettes hide by the measured streamed radius, not a fixed 800.
 > - Night: road centre-line dashes and chevron bars glow, and nearby cars get local headlights.
@@ -119,7 +119,7 @@ Every blocking issue from the review is fixed in the modules and covered by a ch
 - **Client init cost.** `IslandShape.init(yield?)` builds the coast grids with a yield between rows. Clients call it from a task and gate every query on `IslandShape.ready()`. The safety net runs at most at 10 Hz and calls `RoadPath.nearest` only when every wheel cast misses (§6.7).
 - **`lavaAt`.** It now uses y < lake + 5 (463). The causeway road is level at 470 for |z + 4,650| ≤ 210 (locked anchors), so nothing on it counts.
 - **Driftwood Pier.** It now starts on the beach at x -5,636 (deck 4, ground 2.0 to 2.7) and runs 200 west to a 30 × 36 end platform over at least 8 of water (`Island.Pier`). The check verifies the root, abutment and platform depth.
-- **Plume.** It moved to (-490, -4,610), 90 off the causeway and at least 40 clear of it. The emitter part is CanCollide false and CanQuery false. It uses only a built-in `Smoke` and a `ParticleEmitter` with its default texture, with no asset ids (§5.1).
+- **Plume.** It moved to (-490, -4,610), 90 off the causeway and at least 40 clear of it. The emitter part is CanCollide false and CanQuery false. It uses only a built-in `Smoke` and a `ParticleEmitter` with its default texture, with no asset ids (§5.1). As built: the emitter uses the built-in soft smoke texture `rbxasset://textures/particles/smoke_main.dds` (still no uploaded asset); the default particle is a hard sparkle star.
 - **Footbridges.** Fully specified: a 1.2 WoodPlanks deck, two steel girders, 5 pile bents (6 spans of 47.67), Concrete piles to the bed - 4, glass rails and bollards (`Island.Footbridges`). The check verifies the bents. A rail and CarBarrier run along the plaza quay and the end walls, with gaps only at the footbridge mouths, which have bollards and CarBarriers (§1.4).
 - **Ownership overlaps.**
   - Each structure builder owns its own name plaques.
@@ -271,7 +271,7 @@ There are 22 named regions. The nearest seed wins, with distance divided by the 
 
 **Mount Emberhold (volcano).**
 - Centre (-400, -4,650), rim 560 at radius 340, base radius 1,450, 13 gullies.
-- Crater floor 462. A CrackedLava lake at 458 fills the inner half (radius 170).
+- Crater floor 462. A CrackedLava lake at 458 fills the inner half (radius 170). As built (VERSION 5): the inner 65 % (radius 221), flat to about 187 and shelving up to the floor.
 - Notches: north at 478 and the south breach at 474.
 - The Crater Road crosses the lake level at 470 for |z + 4,650| ≤ 210, on a basalt embankment 26 wide each side with 1:2 sides.
 - A plume vent sits at (-490, -4,610). Its smoke rises to about 1,150.
@@ -688,7 +688,7 @@ The pad ends are listed in `IslandRoads.Junctions`:
   - on every hairpin outside;
   - on the outside of every plan curve tighter than design²/21.9, with chevron boards every 24 there.
 - Behind every rail is an invisible barrier: a Part named `"Collider"`, `CollisionGroup = "CarBarrier"`, 1.6 thick and 5 tall, Transparency 1, CanQuery false, CanCollide true, CanTouch false, anchored. This is the Circuit's convention (`Physics.luau` makes CarBarrier and Character non-colliding, and `DriveController` drops CarBarrier wheel hits).
-- Modelled length: 26,287 studs.
+- Modelled length: 26,192 studs.
 
 **Crib walls** (`Island.Walls`, `IslandShape.wallAt`).
 - **Where.** Sample `wallAt(path, s, side)` every 8 studs on both sides of every paved road, except on lifted structures and inside a tee mouth (branch half + kerb + 20 either side of the mouth).
@@ -698,7 +698,7 @@ The pad ends are listed in `IslandRoads.Junctions`:
   - top = the wall-top return (verge terrain + 0.6);
   - foot = the foot return (ground - 2);
   - one block per 8-stud station step following the road's plan, plus a 1-thick coping.
-- **Totals:** 14,248 studs of runs, about 1,517 parts.
+- **Totals:** 14,248 studs of runs, about 1,517 parts (VERSION 5: 14,152 studs, about 1,503 parts).
 
 **Viaducts.**
 - A deck the road width + 2, 3 thick, with a box girder 6 deep under it (girder bottom at deck - 9).
@@ -949,7 +949,7 @@ It then:
 | Out of bounds | \|x\| or \|z\| > `MAP_HALF` 7,400, or y < `MAP_FLOOR` -60 | Nearest road within 600, else nearest depot pad |
 | Hub box | Any Roam vehicle, flying included, inside \|x\| < 1,328 and \|z\| < 1,300 at any y | Back to its gate bay. This keeps every Roam car out of the plot footprints, whose door rules have no height limit |
 | Water | Non-flying chassis with y < `WATER_Y` + 2 = -1 and `IslandShape.isWater(x, z)` (false in the hub) for 1.0 s | Nearest road. Backup: y < `WATER_Y` - 4 = -7 anywhere outside the hub for 1.0 s, same reset |
-| Lava | `IslandShape.lavaAt(chassis position)`: within radius 170 of the crater centre and y < 463 | Immediate reset to the nearest Crater Road station on the causeway |
+| Lava | `IslandShape.lavaAt(chassis position)`: within radius 170 (as built: 221) of the crater centre and y < 463 | Immediate reset to the nearest Crater Road station on the causeway |
 | Speed | vmax × 1.35 + 20 with strikes | For Roam, measured on the horizontal component of velocity and movement only, so long falls never strike |
 
 Any server reset that moves a car more than `Streaming.farReset` 512 runs in its own task (`task.spawn`), never inside the guard loop:
@@ -1108,7 +1108,7 @@ Any builder error is caught and warned, and the hub still runs.
   - Atmosphere Density 0.3 → 0.26, Haze 1.4 → 1.1, Offset 0.2 → 0.25. The Color and Decay tints stay.
   - Clouds Cover stays 0.55.
   - `Services/DayNight.luau` dusk and night atmosphere numbers scale by the same ratios: dusk density 0.36 → 0.31, haze 2.2 → 1.7; night 0.26 → 0.22, haze 0.8 → 0.63.
-- **Water** (WaterColor 22,112,132, Reflectance 0.7, Transparency 0.45, WaveSize 0.12, WaveSpeed 8) stays.
+- **Water** (WaterColor 22,112,132, Reflectance 0.7, Transparency 0.45, WaveSize 0.12, WaveSpeed 8) stays. As built: Transparency 0.3, so the deep straits read dark over the Mud bed.
 - Re-read `WorldHub.luau` before every edit, and never revert anyone else's change.
 
 ---
@@ -1158,7 +1158,7 @@ IslandShape.vergeDepth(e: number): number
 IslandShape.cutRise(e: number): number
 IslandShape.fillDrop(e: number): number
 IslandShape.isWater(x: number, z: number): boolean                               -- never in the hub
-IslandShape.lavaAt(x: number, y: number, z: number): boolean                     -- r < 170, y < 463
+IslandShape.lavaAt(x: number, y: number, z: number): boolean                     -- r < rimR * lakeFrac (221), y < 463
 IslandShape.inHub(x: number, z: number): boolean
 IslandShape.material(zone: number, h: number, slope: number, x: number, z: number, d: number): string
 IslandShape.regionAt(x: number, z: number): Island.Region
@@ -1404,7 +1404,7 @@ Written after the integration and fix passes, with the numbers of the final offl
 1. **Sync.** Serve the repo (`python3 -m http.server 34999 --bind 127.0.0.1 --directory ~/Documents/paddock-tycoon`), run `python3 tools/bundle.py`, then in Edit: `local H=game:GetService('HttpService'); H.HttpEnabled=true; loadstring(H:GetAsync('http://127.0.0.1:34999/tools/sync.luau'))(); return _G.sync()`. Confirm that `ReplicatedStorage.Shared.Island.FarView`, the client Controllers `IslandFar` and `IslandFX`, and `ServerScriptService.Server.Island` (IslandBuild, Roads, Bridges, Landmarks, Terrain) exist.
 2. **Bake in Edit.** `loadstring(H:GetAsync('http://127.0.0.1:34999/tools/dev/bake_island.luau'))(); return _G.islandBake.start()`. Poll `return _G.islandBake.status()` about every 30 s until it says done: about 4 to 5 minutes and about 10,200 chunks. Then `return _G.islandBake.verify()`: every line must pass and `isBaked` must be true. `workspace.Terrain:GetAttribute('IslandChecksum')` must be set, and Workspace must read StreamingTargetRadius 1024, StreamingMinRadius 256, Opportunistic.
 3. **Save.** Delete `workspace.World` and `workspace.Island` in Edit if they exist, then `save_place`. From the repo root, `grep -c IslandChecksum build/PaddockTycoon.rbxlx` must be 1 or more.
-4. **Play.** The server output must show `[IslandBuild] parts in ~11 s, far view in ~2 s, terrain baked, Roads 57,540 parts 36 lights 120 signs, Bridges 6,338 parts 62 lights 6 signs, Landmarks 9,737 parts 12 lights 8 signs, Silhouettes 829 parts`, then "island ready". It must not show the "not baked" warning. Server: `IslandReady` true, `IslandError` nil, `ReplicatedStorage.IslandFar` a StringValue with 27,617 characters. Client: `workspace.IslandFarView` with about 4,800 FarLand, 2 FarHub and 64 to 190 FarSea children.
+4. **Play.** The server output must show `[IslandBuild] parts in ~11 s, far view in ~2 s, terrain baked, Roads 57,845 parts 36 lights 123 signs, Bridges 5,600 parts 62 lights 6 signs, Landmarks 9,747 parts 12 lights 8 signs, Silhouettes 857 parts`, then "island ready". It must not show the "not baked" warning. Server: `IslandReady` true, `IslandError` nil, `ReplicatedStorage.IslandFar` a StringValue with 27,617 characters. Client: `workspace.IslandFarView` with about 4,800 FarLand, 2 FarHub and 64 to 190 FarSea children.
 5. **Camera for screenshots.** Streaming follows the character, so before each shot, on the server: `local p=game.Players:GetPlayers()[1]; p.Character.HumanoidRootPart.Anchored=true; p.Character:PivotTo(CFrame.new(tx,ty+6,tz)); p:RequestStreamAroundAsync(Vector3.new(cx,cy,cz))`, then wait 3 s. On the client: `local RS=game:GetService('RunService'); local cam=workspace.CurrentCamera; RS:UnbindFromRenderStep('Shot'); cam.CameraType=Enum.CameraType.Scriptable; RS:BindToRenderStep('Shot', Enum.RenderPriority.Last.Value+50, function() cam.CFrame=CFrame.lookAt(Vector3.new(cx,cy,cz), Vector3.new(tx,ty,tz)) end)`, then `screen_capture`. Afterwards unbind, set CameraType to Custom and unanchor. Set the time with the admin `/time day`, `/time night` (also dusk and dawn).
 6. **Regions by day** (camera, then look-at point). Windward Strait (420,127,3700) to (0,9,3700). Emberline Narrows (420,127,-2100) to (0,9,-2100). Ember Basin (420,127,-3000) to (0,9,-3000). Frostcrown Highlands (-2890,851,2936) to (-3100,733,3300). Palehorn Wilds (-5164,624,2010) to (-4800,506,1800). Harebell Vale (-2997,168,497) to (-2700,50,200). Harebell Pass (-4160,410,364) to (-3950,292,0). Driftwood Cove (-5559,144,-494) to (-5450,26,-900). Cinder Lands (-4120,159,-3000) to (-3700,38,-3000). Mount Emberhold (-400,598,-4230) to (-400,480,-4650). Lava Coast (-697,159,-6197) to (-400,41,-5900). The Anvil (3610,530,1414) to (3400,412,1050). Stormhorn Ridge (3280,567,3500) to (3700,449,3500). Northwind Coast (3497,143,4997) to (3200,25,4700). Kestrel Downs (5520,127,2050) to (5100,9,2050). Brightwater Flats (3136,172,-290) to (3500,54,-500). Saltback Hills (4597,272,-2297) to (4300,154,-2000). Sunrise Hill (2670,319,-3800) to (2250,201,-3800). Glasswater Lagoon (3770,134,-4350) to (3350,16,-4350). Beacon Point (4947,134,-3403) to (4650,16,-3700). Sentinel Coast (-5709,142,3006) to (-5600,24,2600).
 7. **Bridges and the seam,** by day and again at night. Windward mid-span (0,170,2850) to (0,140,3500). Windward west tower (-1350,112,3400) to (-1000,220,3500). Emberline mid-span (0,140,-1750) to (0,110,-2350). Emberline east tower (1050,100,-2250) to (700,170,-2350). Kestrel Gorge Arch (5640,40,2047) to (5330,22,2047). Seam west channel (-1185,70,-980) to (-1185,4,0). Seam east channel (1185,70,980) to (1185,4,0). Seam north shore (0,140,1700) to (0,6,940). West Gate plaza (-1130,65,0) to (-1430,17,0). East Gate plaza (1430,65,300) to (1430,17,0).

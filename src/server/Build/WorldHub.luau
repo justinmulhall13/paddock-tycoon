@@ -803,6 +803,10 @@ function WorldHub.lighting()
 	atm.Decay = Color3.fromRGB(104, 112, 128)
 	atm.Glare = 0.25
 	atm.Haze = 1.1
+	-- ground-level values; the client thins Density and Haze locally with height (IslandFX) and
+	-- DayNight keeps these in step with its looks
+	atm:SetAttribute("BaseDensity", atm.Density)
+	atm:SetAttribute("BaseHaze", atm.Haze)
 	local bloom = get("BloomEffect", "Bloom", Lighting) :: BloomEffect
 	bloom.Intensity = 0.55
 	bloom.Size = 24
@@ -828,7 +832,7 @@ function WorldHub.lighting()
 	local terrain = workspace.Terrain
 	terrain.WaterColor = Color3.fromRGB(22, 112, 132)
 	terrain.WaterReflectance = 0.7
-	terrain.WaterTransparency = 0.45
+	terrain.WaterTransparency = 0.3 -- the deep straits read dark over the Mud bed, not milky
 	terrain.WaterWaveSize = 0.12
 	terrain.WaterWaveSpeed = 8
 	-- the island's terrain material colours (Island/Terrain.MATERIAL_COLORS; the bake saves them too)

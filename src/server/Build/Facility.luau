@@ -850,9 +850,13 @@ local function toolsAndTyres(ctx: Ctx, m: Model)
 	for i = 0, 2 do
 		box(ctx, m, Vector3.new(3.6, 0.15, 0.2), x, y + 0.7 + i * 0.9, z + face * 1.05, { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "DrawerLine" })
 	end
+	-- each tyre 0.8 thick on a 0.9 step, so a dark seam shows between them, with a lighter rim
+	-- 0.02 proud of both faces
 	for stack = 0, 1 do
 		for h = 0, 3 do
-			disc(ctx, m, 0.9, 2.6, x + 5 + stack * 2.9, y + 0.45 + h * 0.9, z + face * 0.2, { Color = Palette.Tyre, Material = Enum.Material.Rubber, Name = "Tyre" })
+			local tx, ty, tz = x + 5 + stack * 2.9, y + 0.4 + h * 0.9, z + face * 0.2
+			disc(ctx, m, 0.8, 2.6, tx, ty, tz, { Color = Palette.Tyre, Material = Enum.Material.Rubber, Name = "Tyre" })
+			disc(ctx, m, 0.84, 1.4, tx, ty, tz, { Color = Color3.fromRGB(120, 122, 128), Material = Enum.Material.Metal, Name = "TyreRim" })
 		end
 	end
 end

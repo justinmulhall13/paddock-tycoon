@@ -108,6 +108,23 @@ local function smax(a: number, b: number, k: number): number
 	return math.max(a, b) + hh * hh * k * 0.25
 end
 
+-- A landform joined to the ground by a smooth max that fades in with the landform's own field f
+-- (0 outside it): the bump's width k grows from 0 to K while f rises 0..FADE, and the landform's
+-- height b eases up from under the ground (W - 1) while f rises 0..1. Gating the join at f > 1
+-- switched the bump on all at once there, a step of up to K / 4 across the ground.
+local JOIN_K, JOIN_FADE = 40, 8
+local function joinField(a: number, b: number, f: number): number
+	if f <= 0 then
+		return a
+	end
+	local bb = if f < 1 then (W - 1) + (b - (W - 1)) * ss(0, 1, f) else b
+	local k = JOIN_K * ss(0, JOIN_FADE, f)
+	if k <= 1e-6 then
+		return math.max(a, bb)
+	end
+	return smax(a, bb, k)
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- Polygon signed distance: a 32-stud grid of exact distances to the Chaikin-smoothed outline,
 -- built once on first use (about 0.3 s), read bilinearly.
@@ -304,10 +321,10 @@ function IslandShape.landSD(x: number, z: number): number
 end
 
 -- precomputed peak and ridge constants
-type PeakC = { x: number, z: number, h: number, r: number, r2: number, p: number }
+type PeakC = { x: number, z: number, h: number, r: number, r2: number, p: number, rough: number, roughScale: number }
 local PEAKS: { PeakC } = {}
 for _, p in Island.Peaks do
-	table.insert(PEAKS, { x = p.x, z = p.z, h = p.h, r = p.r, r2 = p.r * p.r, p = p.p })
+	table.insert(PEAKS, { x = p.x, z = p.z, h = p.h, r = p.r, r2 = p.r * p.r, p = p.p, rough = p.rough or 0, roughScale = p.roughScale or 300 })
 end
 type SegC = { ax: number, az: number, ah: number, dx: number, dz: number, dh: number, L2: number }
 type RidgeC = { segs: { SegC }, w: number, p: number, minx: number, maxx: number, minz: number, maxz: number }
@@ -344,6 +361,10 @@ local function peakField(x: number, z: number): number
 		local d2 = dx * dx + dz * dz
 		if d2 < p.r2 then
 			local f = (1 - math.sqrt(d2) / p.r) ^ p.p * p.h
+			if p.rough > 0 then
+				-- spurs and gullies: the ground between the ridged noise's ridges sinks by up to rough
+				f *= 1 - p.rough * (1 - ridged(x, z, p.roughScale, 3, 9.0))
+			end
 			if f > m1 then
 				m2 = m1
 				m1 = f
@@ -402,7 +423,15 @@ local function volcanoField(x: number, z: number): (number, number)
 	if r >= V.rimR then
 		local t = clamp01((V.baseR - r) / (V.baseR - V.rimR))
 		h = V.rim * t ^ V.flankExp
-		h *= 1 + V.gullyDepth * math.sin(V.gullies * th + 2.0 * noise(r / 300, th, SEED_K + 50)) * (1 - t)
+		-- the gully wobble's noise is blended across the bearing seam at +-pi (west), where th jumps
+		-- by 2 pi and the noise with it
+		local wob = noise(r / 300, th, SEED_K + 50)
+		local seam = ss(math.pi - 0.3, math.pi, math.abs(th)) * 0.5
+		if seam > 0 then
+			local th2 = th - (if th > 0 then 2 * math.pi else -2 * math.pi)
+			wob += (noise(r / 300, th2, SEED_K + 50) - wob) * seam
+		end
+		h *= 1 + V.gullyDepth * math.sin(V.gullies * th + 2.0 * wob) * (1 - t)
 	else
 		local inner = r / V.rimR
 		h = V.floor + (V.rim - V.floor) * ss(0.62, 1.0, inner) ^ 1.2
@@ -436,14 +465,16 @@ local function mesaField(x: number, z: number): (number, number)
 	local lx = rx * MC + rz * MS
 	local lz = -rx * MS + rz * MC
 	local q = math.sqrt((lx / M.a) ^ 2 + (lz / M.b) ^ 2)
-	local top = M.top * (1 - M.dish * q * q) + 6 * noise(x / 260, z / 260, SEED_K + 60)
+	local rough = 6 * noise(x / 260, z / 260, SEED_K + 60)
+	local top = M.top * (1 - M.dish * q * q) + rough
 	local cw = M.cliff / M.a
 	local cliff = top * (1 - ss(1.0, 1.0 + cw, q))
 	local apron = M.apron * (1 - ss(1.0 + cw, 1.0 + cw + 0.55, q))
 	local h = math.max(cliff, apron)
 	if q > 1 then
+		-- the back slope starts at the rim's own height (M.top at the rim stood a step over it)
 		local east = ss(-0.15, 0.55, lx / math.max(math.sqrt(lx * lx + lz * lz), 1))
-		local back = M.top * clamp01(1 - (q - 1) / 1.25) ^ 1.05
+		local back = (M.top * (1 - M.dish) + rough) * clamp01(1 - (q - 1) / 1.25) ^ 1.05
 		h = math.max(h, back * east)
 	end
 	return h, q
@@ -506,6 +537,7 @@ end
 
 local GORGE = Island.WaterCuts.gorge
 local LAGOON = Island.WaterCuts.lagoon
+local LAGOON_SHELF = 36
 -- squared reach of each islet (a cheap reject before the square root)
 local ISLET_R2: { [Island.Islet]: number } = {}
 for _, il in Island.Islets do
@@ -535,7 +567,7 @@ function IslandShape.natural(x: number, z: number): (number, number, number)
 				if r < il.r then
 					hi = W + (il.h + 3) * (1 - r / il.r) ^ 0.7 * (0.85 + 0.3 * ridged(x, z, 200, 3, 5.0))
 				else
-					hi = W - 8 - 30 * ss(il.r, il.r * 2.2, r)
+					hi = W - 8 * ss(il.r, il.r * 1.2, r) - 30 * ss(il.r, il.r * 2.2, r)
 				end
 				if hi > h then
 					h = hi
@@ -563,7 +595,7 @@ function IslandShape.natural(x: number, z: number): (number, number, number)
 			local cliffy = ss(C.cliffLo, C.cliffHi, fbm(x, z, C.cliffScale, 3, 5.0))
 			land += cliffy * C.cliffAmp * ss(4, C.cliffWidth, d)
 			mtn = peakField(x, z)
-			if mtn > 1 then
+			if mtn > 0 then
 				local rid = ridged(x, z, Island.Erosion.ridgedScale, Island.Erosion.ridgedOctaves, 2.0)
 				local k = clamp01(mtn / Island.Erosion.fullAbove)
 				mtn = mtn * (1 - Island.Erosion.depth * (1 - rid) * (1 - k ^ 1.4)) * ss(-20, 420, d)
@@ -575,10 +607,9 @@ function IslandShape.natural(x: number, z: number): (number, number, number)
 		mes *= ss(-40, 300, d)
 		local tab = tablesField(x, z)
 
-		local m_ = if mtn > 1 then mtn + 12 * ss(1, 60, mtn) else -1e3
-		local v_ = if vol > 1 then vol else -1e3
-		local s_ = if mes > 1 then mes else -1e3
-		hland = smax(smax(smax(land, m_, 40), v_, 40), s_, 40)
+		hland = joinField(land, mtn + 12 * ss(1, 60, mtn), mtn)
+		hland = joinField(hland, vol, vol)
+		hland = joinField(hland, mes, mes)
 		if tab > hland then
 			hland = tab
 			if tab > W + 10 then
@@ -591,7 +622,10 @@ function IslandShape.natural(x: number, z: number): (number, number, number)
 			local shore = ss(-90, 0, d)
 			h = math.max(bed, math.min(hland, bed + (hland - bed) * shore))
 			if vol > 2 then
-				h = math.max(bed, math.min(vol, hland) - 30 * ss(0, -200, d))
+				-- the cone runs out under the sea (a lava delta), blended in as the cone rises so its
+				-- edge is no step off the shore
+				local hv = math.max(bed, math.min(vol, hland) - 30 * ss(0, -200, d))
+				h += (hv - h) * ss(2, 12, vol)
 			end
 		end
 	end
@@ -619,11 +653,17 @@ function IslandShape.natural(x: number, z: number): (number, number, number)
 			zone = Z.Gorge
 		end
 	end
-	-- the shallow lagoon
+	-- the shallow lagoon: the bed shelves in over LAGOON_SHELF either side of the outline (a cap at
+	-- full depth from the outline in stood a wall round the lagoon)
 	local lag = gridSD(lg, x, z)
-	if lag > 0 then
-		h = math.min(h, LAGOON.bed + 2 * ss(0, 120, 120 - lag))
-		zone = Z.Lagoon
+	if lag > -LAGOON_SHELF then
+		local cap = LAGOON.bed + 2 * ss(0, 120, 120 - lag)
+		if cap < h then
+			h += (cap - h) * ss(-LAGOON_SHELF, LAGOON_SHELF, lag)
+		end
+		if lag > 0 then
+			zone = Z.Lagoon
+		end
 	end
 
 	for _, il in Island.Islets do
@@ -638,7 +678,7 @@ function IslandShape.natural(x: number, z: number): (number, number, number)
 			if r < il.r then
 				hi = W + (il.h + 3) * (1 - r / il.r) ^ 0.7 * (0.85 + 0.3 * ridged(x, z, 200, 3, 5.0))
 			else
-				hi = W - 8 - 30 * ss(il.r, il.r * 2.2, r)
+				hi = W - 8 * ss(il.r, il.r * 1.2, r) - 30 * ss(il.r, il.r * 2.2, r)
 			end
 			if hi > h then
 				h = hi
@@ -1164,6 +1204,41 @@ end
 -- Materials
 -- ---------------------------------------------------------------------------------------------
 local MAT = Island.Materials
+local RM = MAT.regions
+
+-- elliptic radius on the Anvil (1 = the top's rim)
+local function mesaQ(x: number, z: number): number
+	local rx, rz = x - M.x, z - M.z
+	local lx = rx * MC + rz * MS
+	local lz = -rx * MS + rz * MC
+	return math.sqrt((lx / M.a) ^ 2 + (lz / M.b) ^ 2)
+end
+
+-- weight (0..1) of a region patch round (cx, cz): full within r, gone by r + fade, the edge wobbled
+-- by noise so the patch has no circular rim
+local function patch(x: number, z: number, cx: number, cz: number, r: number, fade: number, k: number): number
+	local dx, dz = x - cx, z - cz
+	local d = math.sqrt(dx * dx + dz * dz)
+	if d > r + fade + 0.5 * fade then
+		return 0
+	end
+	return 1 - ss(r, r + fade, d + 0.5 * fade * noise(x / 400, z / 400, SEED_K + k))
+end
+
+-- farm fields: a rotated grid of fields, each one crop by a hash of its index
+local FIELD_CROPS = { "Grass", "LeafyGrass", "Ground", "Grass", "LeafyGrass", "Ground", "Sand" }
+local function fieldCrop(x: number, z: number, f: any): string
+	local c, sn = math.cos(math.rad(f.rot)), math.sin(math.rad(f.rot))
+	local u = (x * c + z * sn) / f.w
+	local v = (-x * sn + z * c) / f.d
+	local i, j = math.floor(u), math.floor(v)
+	-- hedge lines: the field edges stay grass
+	if u - i < f.hedge or v - j < f.hedge then
+		return "LeafyGrass"
+	end
+	local hsh = (i * 73856093 + j * 19349663) % 7
+	return FIELD_CROPS[hsh + 1]
+end
 
 function IslandShape.material(zone: number, h: number, slope: number, x: number, z: number, d: number): string
 	if zone == Z.Road or zone == Z.Plaza then
@@ -1176,7 +1251,11 @@ function IslandShape.material(zone: number, h: number, slope: number, x: number,
 	elseif zone == Z.Lava then
 		return "CrackedLava"
 	elseif zone == Z.Crater then
-		return if slope > 30 then "Basalt" else "Slate"
+		-- basalt walls and floor; cooling crust in patches round the lake and across the low floor
+		if slope < 24 and h < V.floor + RM.crater.crustAbove and noise(x / 70, z / 70, SEED_K + 110) > RM.crater.crust then
+			return "CrackedLava"
+		end
+		return "Basalt"
 	elseif zone == Z.Volcano then
 		return if slope > 34 then "Basalt" else (if h > 250 then "Basalt" else "Ground")
 	elseif zone == Z.MesaCliff then
@@ -1186,15 +1265,39 @@ function IslandShape.material(zone: number, h: number, slope: number, x: number,
 	elseif zone == Z.Headland then
 		return if slope > 36 then "Limestone" else "Grass"
 	elseif zone == Z.Sea or zone == Z.Harbour or zone == Z.Lagoon or zone == Z.Gorge then
-		return if zone == Z.Gorge and slope > 45 then "Rock" else "Sand"
+		if zone == Z.Gorge and slope > 45 then
+			return "Rock"
+		end
+		-- deep water over dark mud, sand in the shallows (a pale bed showed through 40 of water)
+		if zone ~= Z.Lagoon and h < MAT.mudBelow then
+			return "Mud"
+		end
+		return "Sand"
 	elseif zone == Z.Fill and slope > 33 then
-		return if h > MAT.slateLine then "Rock" else "Ground" -- made ground: rubble high up, earth below
+		-- made ground: rubble high up, earth below (basalt rubble on the volcano)
+		local dvx, dvz = x - V.x, z - V.z
+		if dvx * dvx + dvz * dvz < V.baseR * V.baseR then
+			return "Basalt"
+		end
+		return if h > MAT.slateLine then "Rock" else "Ground"
 	elseif zone == Z.Islet then
 		return if slope > 30 then "Rock" else "Grass"
 	end
-	-- natural land and cuts
+	-- natural land, verges, cuts and gentle fills
 	local dvx, dvz = x - V.x, z - V.z
-	local nearVolcano = dvx * dvx + dvz * dvz < MAT.lavaBeach * MAT.lavaBeach
+	local rv2 = dvx * dvx + dvz * dvz
+	local nearVolcano = rv2 < MAT.lavaBeach * MAT.lavaBeach
+	if rv2 < V.baseR * V.baseR then
+		-- anywhere on Mount Emberhold's cone (verges, cuts, the causeway's sides): basalt, with ash
+		-- ground in patches on the gentle low slopes; never grass
+		if slope > 25 or h > 250 or d < MAT.beachDist then
+			return "Basalt"
+		end
+		return if noise(x / 160, z / 160, SEED_K + 112) > 0.05 then "Basalt" else "Ground"
+	end
+	if mesaQ(x, z) <= 1.08 and h > M.top * 0.85 then
+		return if slope > 30 then "Sandstone" else "Ground" -- verges and cuts on the Anvil's top
+	end
 	if slope > MAT.rockSlope or zone == Z.Cut and slope > 30 then
 		return if nearVolcano then "Basalt" else "Rock"
 	end
@@ -1210,6 +1313,42 @@ function IslandShape.material(zone: number, h: number, slope: number, x: number,
 	end
 	if nearVolcano and h < 60 then
 		return "Ground"
+	end
+	-- region character on natural ground (not on road verges, cuts or fills)
+	if zone == Z.Land then
+		-- Cinder Lands and its two old cones: ash ground and basalt in noisy patches
+		local cin = RM.cinder
+		local wc = patch(x, z, cin.x, cin.z, cin.r, cin.fade, 120)
+		for _, c in cin.cones do
+			wc = math.max(wc, patch(x, z, c[1], c[2], c[3], 120, 121))
+		end
+		if wc > 0 then
+			local n = noise(x / 150, z / 150, SEED_K + 122) + (1 - wc) * 0.6
+			if n < cin.basalt or slope > 26 then
+				return "Basalt"
+			elseif n < cin.ground then
+				return "Ground"
+			end
+		end
+		-- Harebell Vale: rock outcrops on the knolls and long meadows
+		local hb = RM.harebell
+		local wh = patch(x, z, hb.x, hb.z, hb.r, hb.fade, 124)
+		if wh > 0 then
+			if slope > hb.rockSlope and ridged(x, z, 220, 2, 7.0) * wh > hb.rock then
+				return "Rock"
+			end
+			if noise(x / 260, z / 260, SEED_K + 125) * wh > hb.meadow then
+				return "LeafyGrass"
+			end
+		end
+		-- farm fields on the flat lowlands (Brightwater Flats, Ember Basin)
+		if slope < 8 and d > 160 and h < 140 then
+			for _, f in RM.fields do
+				if patch(x, z, f.x, f.z, f.r, f.fade, 126) > 0.5 then
+					return fieldCrop(x, z, f)
+				end
+			end
+		end
 	end
 	if noise(x / MAT.forestScale, z / MAT.forestScale, SEED_K + 90) > MAT.forestLevel then
 		return "LeafyGrass"
