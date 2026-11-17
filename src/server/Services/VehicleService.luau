@@ -14,6 +14,23 @@
 --   Race      a Grand Prix car (spawned by RaceService, held on the grid until lights out).
 --             Leaving it starts a REENTER_SECONDS window (a "Get in" prompt); after that the car
 --             is removed and RaceService retires the driver.
+--   Roam      free roam on Emberfrost Island (island spec §6). ROAM (remote RoamVehicle) builds the
+--             car on a free spawn bay of a gate plaza once workspace IslandReady is true; the
+--             Aero-Formula spawned while standing on the island takes off there in Roam mode.
+--             Leaving it parks it with a "Drive" prompt (E) until its owner spawns anything else,
+--             goes home (PADDOCK: Lobby calls endRoam), leaves, or is away from it for
+--             ROAM_PARK_SECONDS. The guard (4 Hz) sends a car in the hub box (|x| < 1328, |z| < 1300,
+--             any height: the plots, the circuit and the channels) back to a gate bay; puts one that
+--             sat in the water for a second, left the map or touched the lava back on the nearest
+--             road (lava: the crater causeway; no road within 600: the nearest depot pad); keeps
+--             the flying car inside |x|, |z| <= 7000 under the absolute 1200 ceiling, at least 10 over
+--             the ground or the sea; and measures speed on the horizontal only. A reset that moves a
+--             car more than Island.Streaming.farReset streams the target in first, in its own task.
+--             Roam earns no lap or race cash (Laps counts Mode "Plot" only).
+--             The Aero-Formula changes mode in the air: a Plot flyer that leaves the hub box turns
+--             into a Roam car once free roam is open (until then it is turned back with the reason),
+--             and a flying Roam car that comes back over the paddocks under the plot ceiling turns
+--             back into a Plot car (higher up it is put back just outside the hub box).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CollectionService = game:GetService("CollectionService")
@@ -32,9 +49,27 @@ local Net = require(Shared.Net.Net)
 local PlayerData = require(script.Parent.PlayerData)
 local Plots = require(script.Parent.Plots)
 
+-- Emberfrost Island data, height function and roads (free roam only). Loaded protected so an island
+-- module error closes ROAM but never Plot or Race driving.
+local Island: any = nil
+local IslandShape: any = nil
+local RoadPath: any = nil
+do
+	local ok, err = pcall(function()
+		local island = require(Shared.Config.Island) :: any
+		local shape = require(Shared.Island.IslandShape) :: any
+		local road = require(Shared.Island.RoadPath) :: any
+		Island, IslandShape, RoadPath = island, shape, road
+	end)
+	if not ok then
+		Island, IslandShape, RoadPath = nil, nil, nil
+		warn("[VehicleService] island modules failed to load, free roam is off: " .. tostring(err))
+	end
+end
+
 local VehicleService = {}
 
-export type Mode = "Plot" | "Race"
+export type Mode = "Plot" | "Race" | "Roam"
 
 local S = VehicleSpecs.METERS_PER_STUD
 local MASS_PER_KG = 0.1 -- Roblox mass units per spec kg (forces scale with AssemblyMass, so only ratios matter)
@@ -62,6 +97,20 @@ local PLACEHOLDER_BODY = Color3.fromRGB(230, 230, 230)
 local ASSIST_LEVELS = { Full = true, Standard = true, Pro = true }
 local CAR_WHEELS = { "FL", "FR", "RL", "RR" }
 local BIKE_WHEELS = { "F", "R" }
+-- free roam (island spec §6.2-6.5; the map numbers are in Config/Island)
+local ROAM_WATER_SECONDS = 1.0 -- a ground car this long in the water is put back on a road
+local ROAM_WATER_OVER = 2 -- wet: a non-flying chassis under WATER_Y + this over isWater ground ...
+local ROAM_WATER_UNDER = 4 -- ... or under WATER_Y - this anywhere outside the hub box (backup)
+local ROAM_ROAD_REACH = 600 -- resets look for a road this close, else the nearest depot pad
+local ROAM_RESET_LIFT = 2 -- reset targets: this far over the road or pad top (like the circuit)
+local ROAM_FLIGHT_SLACK = 20 -- flying: above FLIGHT_CEILING + this is out of the flight box
+local ROAM_FLIGHT_FLOOR = 10 -- a clamped flying car stays this high over the ground or the sea
+local ROAM_CAUSEWAY_END = 20 -- lava resets land at least this far inside the causeway ends
+local ROAM_BAY_CLEAR = 20 -- a spawn bay is taken while any vehicle stands this close (flat)
+local ROAM_PARK_SECONDS = 120 -- a parked Roam car is removed after its owner is away this long
+local ROAM_PARK_REACH = 60 -- "away": no character, or farther than this from the parked car
+local ROAM_PARK_POLL = 1
+local ROAM_BUSY = "All spawn bays are busy. Try again in a few seconds."
 
 type Wheel = {
 	name: string, -- FL/FR/RL/RR or F/R
@@ -92,11 +141,17 @@ type Car = {
 	lastPos: Vector3?,
 	lastCheck: number,
 	destroyed: boolean,
+	-- Roam only
+	gate: number?, -- Island.Gates index the car belongs to (hub resets go back there)
+	bay: number?, -- the spawn bay it started on (nil: took off where the player stood)
+	wetSince: number?, -- os.clock() when the chassis first sat in the water (cleared when dry)
+	resetting: boolean, -- a far reset is streaming its target in: the guard leaves the car alone
 }
 
 local active: { [Player]: Car } = {}
 local busy: { [Player]: boolean } = {}
 local lastCall: { [Player]: { [string]: number } } = {}
+local bayHolds: { [number]: Player } = {} -- gate * 100 + bay -> the player whose spawn is streaming there
 local folder: Folder
 
 local function throttled(player: Player, key: string, cooldown: number): boolean
@@ -577,6 +632,27 @@ local function tint(player: Player, body: Model, placeholder: boolean)
 	BodyKit.paint(body, primary, if team then Color3.fromHex(team.secondary) else nil, if team then Color3.fromHex(team.accent) else nil)
 end
 
+-- The get-back-in prompt on the seat (disabled until the car is left): "Ride" on a bike, "Drive"
+-- on a Roam car, "Get in" on a race car. A Plot Aero-Formula that flies out to the island gets one
+-- when it turns into a Roam car.
+local function makePrompt(seat: BasePart, v: Vehicles.Vehicle, mode: Mode): ProximityPrompt
+	local bike = v.seat == "Bike"
+	local pp = Instance.new("ProximityPrompt")
+	pp.Name = "Reenter"
+	pp.ActionText = if bike then "Ride" elseif mode == "Roam" then "Drive" else "Get in"
+	pp.ObjectText = v.name
+	pp.KeyboardKeyCode = Enum.KeyCode.E
+	if bike then
+		pp.GamepadKeyCode = Enum.KeyCode.ButtonY
+	end
+	pp.HoldDuration = 0
+	pp.MaxActivationDistance = 12
+	pp.RequiresLineOfSight = false
+	pp.Enabled = false
+	pp.Parent = seat
+	return pp
+end
+
 local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, BasePart, Seat, ProximityPrompt?)
 	local spec = VehicleSpecs.get(v.id)
 	local bike = spec.kind == "Bike"
@@ -808,24 +884,11 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, B
 	seat.Parent = model
 	weld(chassis, seat, "SeatMount")
 
-	-- the get-back-in prompt: a parked race car, and any bike (E gets off, so E gets back on)
+	-- the get-back-in prompt: a parked race car, a parked Roam car, and any bike (E gets off, so E
+	-- gets back on)
 	local prompt: ProximityPrompt? = nil
-	local bike = v.seat == "Bike"
-	if mode == "Race" or bike then
-		local pp = Instance.new("ProximityPrompt")
-		pp.Name = "Reenter"
-		pp.ActionText = if bike then "Ride" else "Get in"
-		pp.ObjectText = v.name
-		pp.KeyboardKeyCode = Enum.KeyCode.E
-		if bike then
-			pp.GamepadKeyCode = Enum.KeyCode.ButtonY
-		end
-		pp.HoldDuration = 0
-		pp.MaxActivationDistance = 12
-		pp.RequiresLineOfSight = false
-		pp.Enabled = false
-		pp.Parent = seat
-		prompt = pp
+	if mode == "Race" or mode == "Roam" or v.seat == "Bike" then
+		prompt = makePrompt(seat, v, mode)
 	end
 
 	CollectionService:AddTag(model, "Vehicle")
@@ -932,12 +995,40 @@ local function standBike(car: Car)
 	end
 end
 
+-- A parked Roam car stays until its owner has been away from it (no character, or farther than
+-- ROAM_PARK_REACH) for ROAM_PARK_SECONDS in a row; getting back in ends the watch.
+local function watchRoamPark(car: Car, stamp: number)
+	task.spawn(function()
+		local awaySince: number? = nil
+		while not car.destroyed and car.vacantSince == stamp do
+			task.wait(ROAM_PARK_POLL)
+			if car.destroyed or car.vacantSince ~= stamp then
+				return
+			end
+			local _, _, root = aliveHumanoid(car.player)
+			local near = root ~= nil and (root.Position - car.chassis.Position).Magnitude <= ROAM_PARK_REACH
+			if near then
+				awaySince = nil
+			else
+				local now = os.clock()
+				local since = awaySince or now
+				awaySince = since
+				if now - since >= ROAM_PARK_SECONDS then
+					destroyCar(car)
+					return
+				end
+			end
+		end
+	end)
+end
+
 local function onVacant(car: Car)
 	car.player:SetAttribute("Vehicle", nil)
 	local stamp = os.clock()
 	car.vacantSince = stamp
+	car.wetSince = nil
 	local bike = car.vehicle.seat == "Bike"
-	if car.mode ~= "Race" and not bike then
+	if car.mode == "Plot" and not bike then
 		task.delay(EXIT_GRACE, function()
 			if car.vacantSince == stamp and car.seat.Occupant == nil then
 				destroyCar(car)
@@ -945,7 +1036,7 @@ local function onVacant(car: Car)
 		end)
 		return
 	end
-	-- race car or bike: park it where it stopped and give the driver a way back in
+	-- race car, Roam car or bike: park it where it stopped and give the driver a way back in
 	car.chassis.AssemblyLinearVelocity = Vector3.zero
 	car.chassis.AssemblyAngularVelocity = Vector3.zero
 	car.chassis.Anchored = true
@@ -955,6 +1046,10 @@ local function onVacant(car: Car)
 	local prompt = car.prompt
 	if prompt then
 		prompt.Enabled = true
+	end
+	if car.mode == "Roam" then
+		watchRoamPark(car, stamp)
+		return
 	end
 	if car.mode ~= "Race" then
 		return -- a plot bike stays parked (Ride prompt) until its owner spawns something else
@@ -1030,7 +1125,20 @@ local function seatDriver(car: Car, hum: Humanoid): boolean
 end
 
 -- Build, place and seat (spec §5 order: build anchored → PivotTo → parent → Sit → unanchor → owner).
-local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode): Model?
+-- The owner (only) gets back in through the car's prompt.
+local function bindPrompt(c: Car, prompt: ProximityPrompt)
+	table.insert(c.connections, prompt.Triggered:Connect(function(who: Player)
+		if who == c.player and active[c.player] == c and c.seat.Occupant == nil then
+			local _, h = aliveHumanoid(c.player)
+			if h then
+				seatDriver(c, h)
+			end
+		end
+	end))
+end
+
+-- Roam cars carry the gate (and spawn bay) they belong to.
+local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode, gate: number?, bay: number?): Model?
 	if busy[player] then
 		return nil
 	end
@@ -1054,8 +1162,9 @@ local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode
 	-- car falls through unloaded track and the driver is thrown out
 	local root = hum.RootPart
 	if workspace.StreamingEnabled and (not root or (root.Position - cf.Position).Magnitude > STREAM_RADIUS) then
+		local timeout = if mode == "Roam" and Island then Island.Streaming.requestTimeout else STREAM_TIMEOUT
 		pcall(function()
-			player:RequestStreamAroundAsync(cf.Position, STREAM_TIMEOUT)
+			player:RequestStreamAroundAsync(cf.Position, timeout)
 		end)
 	end
 	local _, hum2 = aliveHumanoid(player)
@@ -1085,6 +1194,10 @@ local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode
 			lastPos = nil,
 			lastCheck = os.clock(),
 			destroyed = false,
+			gate = gate,
+			bay = bay,
+			wetSince = nil,
+			resetting = false,
 		}
 		car = c
 		active[player] = c
@@ -1092,14 +1205,7 @@ local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode
 			onOccupant(c)
 		end))
 		if prompt then
-			table.insert(c.connections, prompt.Triggered:Connect(function(who: Player)
-				if who == player and active[player] == c and seat.Occupant == nil then
-					local _, h = aliveHumanoid(player)
-					if h then
-						seatDriver(c, h)
-					end
-				end
-			end))
+			bindPrompt(c, prompt)
 		end
 		seat:Sit(hum)
 		chassis.Anchored = false
@@ -1214,26 +1320,36 @@ local function resetCFrame(car: Car, pos: Vector3, outOfBounds: boolean, from: V
 	return plotGrid(plot, s.derived.trackTier, 0)
 end
 
-local function resetCar(car: Car, cf: CFrame, reason: string)
-	local chassis = car.chassis
-	-- held anchored while the server owns it: server-side the car has no downforce or suspension
-	-- forces, so an unanchored car would drop from the reset height at full gravity
-	local wasAnchored = chassis.Anchored
+-- Hold the car still on the server (owner nil, anchored, no velocity) where it is.
+local function freeze(chassis: BasePart)
 	pcall(function()
 		chassis:SetNetworkOwner(nil) -- (errors on an already anchored car, which the server owns)
 	end)
 	chassis.Anchored = true
+	chassis.AssemblyLinearVelocity = Vector3.zero
+	chassis.AssemblyAngularVelocity = Vector3.zero
+end
+
+-- `wasAnchored`: whether the car was anchored before this reset began (default: now). A far Roam
+-- reset freezes the car while it streams the target, so it passes the state from before that.
+local function resetCar(car: Car, cf: CFrame, reason: string, wasAnchored: boolean?)
+	local chassis = car.chassis
+	-- held anchored while the server owns it: server-side the car has no downforce or suspension
+	-- forces, so an unanchored car would drop from the reset height at full gravity
+	local anchoredBefore = if wasAnchored == nil then chassis.Anchored else wasAnchored
+	freeze(chassis)
 	car.model:PivotTo(cf)
 	chassis.AssemblyLinearVelocity = Vector3.zero
 	chassis.AssemblyAngularVelocity = Vector3.zero
 	car.lastPos = cf.Position
 	car.strikes = 0
 	car.strikePos = nil
+	car.wetSince = nil
 	car.model:SetAttribute("ResetAt", workspace:GetServerTimeNow())
 	notify(car.player, reason, "Bad")
 	task.delay(OWNER_RETURN_DELAY, function()
-		-- a parked race car or bike (driver out) stays anchored, as onVacant left it
-		if car.destroyed or wasAnchored or ((car.mode == "Race" or car.vehicle.seat == "Bike") and car.vacantSince ~= nil) then
+		-- a parked race car, Roam car or bike (driver out) stays anchored, as onVacant left it
+		if car.destroyed or anchoredBefore or ((car.mode ~= "Plot" or car.vehicle.seat == "Bike") and car.vacantSince ~= nil) then
 			return
 		end
 		chassis.Anchored = false
@@ -1269,6 +1385,469 @@ local function liftOffCircuit(car: Car, pos: Vector3)
 	resetCar(car, CFrame.lookAt(p, p + flat), "The Grand Prix circuit is closed between races")
 end
 
+-- One speed sample: true once the over-limit samples (with decay) reach SPEED_STRIKES. `flat`
+-- measures the horizontal component only (Roam: a long fall off a mountain never strikes).
+local function speedStrike(car: Car, pos: Vector3, now: number, flying: boolean, flat: boolean): boolean
+	local dt = math.max(1e-3, now - car.lastCheck)
+	local prev = car.lastPos
+	local vel = car.chassis.AssemblyLinearVelocity
+	local speed, moved
+	if flat then
+		speed = math.sqrt(vel.X * vel.X + vel.Z * vel.Z)
+		moved = if prev then math.sqrt((pos.X - prev.X) ^ 2 + (pos.Z - prev.Z) ^ 2) / dt else 0
+	else
+		speed = vel.Magnitude
+		moved = if prev then (pos - prev).Magnitude / dt else 0
+	end
+	car.lastPos = pos
+	car.lastCheck = now
+	if math.max(speed, moved) > speedLimit(car, flying) then
+		if car.strikes == 0 then
+			car.strikePos = prev or pos -- the last sample before the run
+		end
+		car.strikes += 1
+		return car.strikes >= SPEED_STRIKES
+	elseif car.strikes > 0 then
+		-- decay, not clear: fast bursts split by single slow samples still add up
+		car.strikes -= 1
+		if car.strikes == 0 then
+			car.strikePos = nil
+		end
+	end
+	return false
+end
+
+-- A seated driver always simulates their own car.
+local function keepOwner(car: Car, occ: Humanoid?)
+	if occ then
+		local okOwner, owner = pcall(function()
+			return car.chassis:GetNetworkOwner()
+		end)
+		if okOwner and owner ~= car.player then
+			giveOwnership(car)
+		end
+	end
+end
+
+-- ─────────────────────────────── free roam ───────────────────────────────
+-- The rules are pure (numbers in, a decision or a CFrame out) and live in VehicleService.Roam, so
+-- they can be checked offline against the real island data and roads; guardRoam applies them.
+
+export type RoamState = { wetSince: number? }
+
+local Roam = {}
+VehicleService.Roam = Roam
+
+local function flatUnit(x: number, z: number): (number, number)
+	local m = math.sqrt(x * x + z * z)
+	if m < 1e-3 then
+		return 0, -1
+	end
+	return x / m, z / m
+end
+
+-- (tx, tz) or its reverse, whichever is closer to the heading (hx, hz).
+local function along(tx: number, tz: number, hx: number, hz: number): (number, number)
+	if tx * hx + tz * hz < 0 then
+		return -tx, -tz
+	end
+	return tx, tz
+end
+
+local function frame(x: number, y: number, z: number, dx: number, dz: number): CFrame
+	local p = Vector3.new(x, y, z)
+	return CFrame.lookAt(p, p + Vector3.new(dx, 0, dz))
+end
+
+-- The hub box (the plots, the circuit, the promenades and the channels round them), any height.
+function Roam.inHubBox(x: number, z: number): boolean
+	local hub = Island.Hub
+	return math.abs(x) < hub.resetHalfX and math.abs(z) < hub.resetHalfZ
+end
+
+-- Gates to try in order: `first` (or the plot's own gate: plots 1 and 4 West, 3 and 6 East), then
+-- the others in index order. Middle plots and players without a plot try West Gate first.
+function Roam.gateOrder(plotIndex: number?, first: number?): { number }
+	local g0 = first or (if plotIndex then IslandShape.gateForPlot(plotIndex) else nil)
+	local order = {}
+	if g0 and Island.Gates[g0] then
+		table.insert(order, g0)
+	end
+	for g = 1, #Island.Gates do
+		if g ~= g0 then
+			table.insert(order, g)
+		end
+	end
+	return order
+end
+
+-- The first free bay (Island.Gates[g].bayZ order) of the first gate in `order` that has one.
+function Roam.pickBay(order: { number }, taken: (number, number) -> boolean): (number?, number?)
+	for _, g in order do
+		for b = 1, #Island.Gates[g].bayZ do
+			if not taken(g, b) then
+				return g, b
+			end
+		end
+	end
+	return nil, nil
+end
+
+-- Spawn bay b of gate g: its centre on the deck top, facing out across the plaza to the Bayshore.
+function Roam.bayCFrame(g: number, b: number): CFrame
+	local x, y, z, heading = IslandShape.gateBay(g, b)
+	local h = math.rad(heading)
+	return frame(x, y + 0.1, z, math.cos(h), math.sin(h))
+end
+
+-- What the guard does with a Roam car at (x, y, z) this tick (island spec §6.4, §6.5): nil (nothing),
+-- "hub" (back to a gate bay), "flight" (a flying car clamped back into the flight box), "bounds"
+-- (off the map, or under MAP_FLOOR), "lava", or "water" (a ground car wet for ROAM_WATER_SECONDS:
+-- under WATER_Y + 2 over water, or under WATER_Y - 4 anywhere). state.wetSince carries the timer.
+function Roam.rule(state: RoamState, x: number, y: number, z: number, flying: boolean, now: number): string?
+	if Roam.inHubBox(x, z) then
+		state.wetSince = nil
+		return "hub"
+	end
+	local W = Island.WATER_Y
+	if flying then
+		state.wetSince = nil
+		local half = Island.FLIGHT_HALF
+		if math.abs(x) > half or math.abs(z) > half or y > Island.FLIGHT_CEILING + ROAM_FLIGHT_SLACK or y < W - ROAM_WATER_UNDER then
+			return "flight"
+		end
+	elseif math.abs(x) > Island.MAP_HALF or math.abs(z) > Island.MAP_HALF or y < Island.MAP_FLOOR then
+		state.wetSince = nil
+		return "bounds"
+	end
+	if IslandShape.lavaAt(x, y, z) then
+		state.wetSince = nil
+		return "lava"
+	end
+	if flying then
+		return nil
+	end
+	local wet = y < W - ROAM_WATER_UNDER or (y < W + ROAM_WATER_OVER and IslandShape.isWater(x, z))
+	if not wet then
+		state.wetSince = nil
+		return nil
+	end
+	local since = state.wetSince or now
+	state.wetSince = since
+	if now - since >= ROAM_WATER_SECONDS then
+		state.wetSince = nil
+		return "water"
+	end
+	return nil
+end
+
+-- The nearest road within `reach` of (x, z): on its centreline at that station, ROAM_RESET_LIFT
+-- over the surface, facing along the road the way closer to the heading (hx, hz). nil: none.
+function Roam.roadTarget(x: number, z: number, hx: number, hz: number, reach: number): CFrame?
+	local path, s = RoadPath.nearest(x, z, reach)
+	if not path then
+		return nil
+	end
+	local px, _, pz, tx, tz = RoadPath.eval(path, s)
+	local dx, dz = along(tx, tz, hx, hz)
+	return frame(px, RoadPath.surfaceY(path, s, 0) + ROAM_RESET_LIFT, pz, dx, dz)
+end
+
+-- The nearest depot pad (all Island.Pads are depots): its centre, ROAM_RESET_LIFT over the top.
+function Roam.depotTarget(x: number, z: number, hx: number, hz: number): CFrame
+	local best: any = nil
+	local bd = math.huge
+	for _, pad in Island.Pads do
+		if pad.depot then
+			local d = (pad.x - x) ^ 2 + (pad.z - z) ^ 2
+			if d < bd then
+				best, bd = pad, d
+			end
+		end
+	end
+	if not best then
+		return Roam.bayCFrame(1, 1)
+	end
+	local dx, dz = flatUnit(hx, hz)
+	return frame(best.x, best.y + ROAM_RESET_LIFT, best.z, dx, dz)
+end
+
+-- Out of bounds, water and speed: the nearest road within ROAM_ROAD_REACH, else the nearest pad.
+function Roam.resetTarget(x: number, z: number, hx: number, hz: number): CFrame
+	return Roam.roadTarget(x, z, hx, hz, ROAM_ROAD_REACH) or Roam.depotTarget(x, z, hx, hz)
+end
+
+-- Sample indices of the Crater Road on the lava causeway, ROAM_CAUSEWAY_END inside its ends. The
+-- causeway is the longest run of the road's PVIs locked at Volcano.causewayY (the level anchors
+-- over the lake). Found once from the road itself.
+local causewayI0: number? = nil
+local causewayI1: number? = nil
+local function causewaySpan(path: any): (number?, number?)
+	if causewayI0 == nil then
+		local V = Island.Volcano
+		local s0, s1 = math.huge, -math.huge
+		local k = 1
+		while k <= #path.pvS do
+			local j = k
+			while j <= #path.pvS and math.abs(path.pvY[j] - V.causewayY) < 1e-3 do
+				j += 1
+			end
+			if j - 1 > k and path.pvS[j - 1] - path.pvS[k] > s1 - s0 then
+				s0, s1 = path.pvS[k], path.pvS[j - 1]
+			end
+			k = math.max(j, k + 1)
+		end
+		local i0, i1 = 0, -1
+		for i = 1, path.n do
+			local s = path.ss[i]
+			if s >= s0 + ROAM_CAUSEWAY_END and s <= s1 - ROAM_CAUSEWAY_END then
+				if i0 == 0 then
+					i0 = i
+				end
+				i1 = i
+			end
+		end
+		causewayI0, causewayI1 = i0, i1
+	end
+	if causewayI0 == 0 then
+		return nil, nil
+	end
+	return causewayI0, causewayI1
+end
+
+-- Lava: the nearest Crater Road station on the causeway (nil if the road has none).
+function Roam.lavaTarget(x: number, z: number, hx: number, hz: number): CFrame?
+	local path = RoadPath.get("crater")
+	if not path then
+		return nil
+	end
+	local i0, i1 = causewaySpan(path)
+	if not i0 or not i1 then
+		return nil
+	end
+	local bs, bd = path.ss[i0], math.huge
+	for i = i0, i1 do
+		local d = (path.xs[i] - x) ^ 2 + (path.zs[i] - z) ^ 2
+		if d < bd then
+			bs, bd = path.ss[i], d
+		end
+	end
+	local px, _, pz, tx, tz = RoadPath.eval(path, bs)
+	local dx, dz = along(tx, tz, hx, hz)
+	return frame(px, RoadPath.surfaceY(path, bs, 0) + ROAM_RESET_LIFT, pz, dx, dz)
+end
+
+-- A flying car back inside the flight box (terrain-aware): |x|, |z| <= FLIGHT_HALF - 10, y no higher
+-- than FLIGHT_CEILING and at least ROAM_FLIGHT_FLOOR over the ground or the sea surface. Pulled in
+-- from a side it faces inward, else it keeps its heading.
+function Roam.flightClamp(x: number, y: number, z: number, hx: number, hz: number): CFrame
+	local h = Island.FLIGHT_HALF - 10
+	local cx, cz = math.clamp(x, -h, h), math.clamp(z, -h, h)
+	local ground = math.max(IslandShape.height(cx, cz), Island.WATER_Y)
+	local cy = math.max(ground + ROAM_FLIGHT_FLOOR, math.min(y, Island.FLIGHT_CEILING))
+	local dx, dz
+	if cx ~= x or cz ~= z then
+		dx, dz = flatUnit(-cx, -cz)
+	else
+		dx, dz = flatUnit(hx, hz)
+	end
+	return frame(cx, cy, cz, dx, dz)
+end
+
+-- A spawn bay is taken while another player's spawn streams there or any other player's vehicle
+-- (driven or parked) stands within ROAM_BAY_CLEAR of its centre.
+local function bayTaken(g: number, b: number, except: Player?): boolean
+	local hold = bayHolds[g * 100 + b]
+	if hold and hold ~= except and hold.Parent then
+		return true
+	end
+	local x, _, z = IslandShape.gateBay(g, b)
+	for p, car in active do
+		if p ~= except and not car.destroyed then
+			local cp = car.chassis.Position
+			local dx, dz = cp.X - x, cp.Z - z
+			if dx * dx + dz * dz < ROAM_BAY_CLEAR * ROAM_BAY_CLEAR then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Hub resets: a free bay at the car's own gate, else another gate's, else the bay it started on.
+local function homeBay(car: Car): CFrame
+	local plot = Plots.of(car.player)
+	local order = Roam.gateOrder(plot and plot.index, car.gate)
+	local g, b = Roam.pickBay(order, function(gi: number, bi: number): boolean
+		return bayTaken(gi, bi, car.player)
+	end)
+	if g and b then
+		return Roam.bayCFrame(g, b)
+	end
+	return Roam.bayCFrame(order[1], car.bay or 1)
+end
+
+-- Roam resets: a near one at once; a far one (over Island.Streaming.farReset) freezes the car,
+-- streams the target in for the driver in its own task, then moves it. The guard skips the car
+-- meanwhile (car.resetting).
+local function roamReset(car: Car, cf: CFrame, reason: string)
+	if car.resetting then
+		return
+	end
+	local far = (cf.Position - car.chassis.Position).Magnitude > Island.Streaming.farReset
+	if not far or not workspace.StreamingEnabled then
+		resetCar(car, cf, reason)
+		return
+	end
+	car.resetting = true
+	local wasAnchored = car.chassis.Anchored
+	freeze(car.chassis)
+	task.spawn(function()
+		pcall(function()
+			car.player:RequestStreamAroundAsync(cf.Position, Island.Streaming.requestTimeout)
+		end)
+		car.resetting = false
+		if car.destroyed or active[car.player] ~= car then
+			return
+		end
+		resetCar(car, cf, reason, wasAnchored)
+	end)
+end
+
+-- Free roam is open: nil, else why not (the ROAM button shows the same progress text).
+local function roamClosed(): string?
+	if not Island then
+		return "Free roam is closed on this server"
+	end
+	if workspace:GetAttribute("IslandReady") ~= true then
+		local p = workspace:GetAttribute("IslandProgress")
+		local pct = if type(p) == "number" then math.floor(math.clamp(p, 0, 1) * 100) else 0
+		return ("The island is still forming: %d %%"):format(pct)
+	end
+	return nil
+end
+
+-- Registered in, or driving, a Grand Prix: why free roam is refused (nil = free to roam).
+local function inGrandPrix(player: Player): string?
+	local current = active[player]
+	if current and not current.destroyed and current.mode == "Race" then
+		return "You're in a race"
+	end
+	if player:GetAttribute("RaceEntered") ~= nil then
+		return "You're entered in the Grand Prix. Leave the race to roam the island"
+	end
+	return nil
+end
+
+-- The Aero-Formula crosses between the paddocks and the island in the air (island spec §6.5): a
+-- Plot flyer that leaves the hub box turns into a Roam car (gate from its plot, the island's flight
+-- box and ceiling, the "Drive" prompt), and a flying Roam car that comes back over the paddocks
+-- under the plot ceiling turns back into a Plot car. Each switch only changes the mode: the car
+-- keeps flying, its driver and its network owner. The client follows the model attribute Mode.
+local MODE_NOTE_GAP = 20 -- seconds between two "welcome" toasts for one car
+local function switchMode(car: Car, mode: Mode)
+	car.mode = mode
+	car.strikes = 0
+	car.strikePos = nil
+	car.wetSince = nil
+	car.lastPos = car.chassis.Position
+	if mode == "Roam" then
+		local plot = Plots.of(car.player)
+		car.gate = Roam.gateOrder(plot and plot.index)[1]
+		car.bay = nil
+		local prompt = car.prompt
+		if prompt then
+			prompt.ActionText = "Drive"
+		else
+			local pp = makePrompt(car.seat, car.vehicle, "Roam")
+			car.prompt = pp
+			bindPrompt(car, pp)
+		end
+	else
+		car.gate, car.bay = nil, nil
+	end
+	car.model:SetAttribute("Mode", mode)
+	local now = os.clock()
+	local last = car.model:GetAttribute("ModeNoteAt")
+	if mode == "Roam" and (type(last) ~= "number" or now - last > MODE_NOTE_GAP) then
+		car.model:SetAttribute("ModeNoteAt", now)
+		notify(car.player, "Free roam! Fly anywhere on the island. PADDOCK takes you home", "Good")
+	end
+end
+
+-- Just outside the hub box at the same height, facing away from it: where a flying Roam car that
+-- comes over the paddocks too high is put back.
+local function outsideHubBox(pos: Vector3): CFrame
+	local hx, hz = Island.Hub.resetHalfX, Island.Hub.resetHalfZ
+	local x, z = pos.X, pos.Z
+	local dx, dz = 0, 0
+	if hx - math.abs(x) < hz - math.abs(z) then
+		x = (if x < 0 then -1 else 1) * (hx + 24)
+		dx = if x < 0 then -1 else 1
+	else
+		z = (if z < 0 then -1 else 1) * (hz + 24)
+		dz = if z < 0 then -1 else 1
+	end
+	return frame(x, math.min(pos.Y, Island.FLIGHT_CEILING), z, dx, dz)
+end
+
+-- 4 Hz for a Roam car (after the dead-driver check): the rules above, then speed and ownership.
+local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, occ: Humanoid?)
+	if car.resetting then
+		car.lastCheck = now
+		return
+	end
+	local look = car.chassis.CFrame.LookVector
+	local hx, hz = look.X, look.Z
+	local rule = Roam.rule(car, pos.X, pos.Y, pos.Z, flying, now)
+	if rule then
+		local cf: CFrame
+		local reason: string
+		if rule == "hub" and flying and car.vehicle.flying then
+			-- the Aero-Formula flies home: under the plot ceiling it turns back into a Plot car
+			-- (the plot guard takes it from the next check); higher up it is put back outside
+			if pos.Y <= World.FLIGHT_CEILING and Plots.of(car.player) ~= nil then
+				switchMode(car, "Plot")
+				car.lastCheck = now
+				return
+			end
+			roamReset(car, outsideHubBox(pos), ("Come in under %d to fly over the paddocks"):format(World.FLIGHT_CEILING))
+			car.lastCheck = now
+			return
+		elseif rule == "hub" then
+			if flying then
+				car.model:SetAttribute("Flying", false) -- parked on its wheels in the bay
+			end
+			cf, reason = homeBay(car), "Back to the gate! Free roam cars stay out of the paddocks"
+		elseif rule == "flight" then
+			cf, reason = Roam.flightClamp(pos.X, pos.Y, pos.Z, hx, hz), "That's the edge of the flying zone"
+		elseif rule == "lava" then
+			cf = Roam.lavaTarget(pos.X, pos.Z, hx, hz) or Roam.resetTarget(pos.X, pos.Z, hx, hz)
+			reason = "Lava! Back on the causeway"
+		elseif rule == "water" then
+			cf, reason = Roam.resetTarget(pos.X, pos.Z, hx, hz), "Splash! Back on the road"
+		else
+			cf, reason = Roam.resetTarget(pos.X, pos.Z, hx, hz), "Back on the road!"
+		end
+		roamReset(car, cf, reason)
+		car.lastCheck = now
+		return
+	end
+	if speedStrike(car, pos, now, flying, true) then
+		local cf: CFrame
+		if flying then
+			-- like the plot flying car: stopped where it is
+			local dx, dz = flatUnit(hx, hz)
+			cf = frame(pos.X, pos.Y + 2, pos.Z, dx, dz)
+		else
+			local from = car.strikePos or pos
+			cf = Roam.resetTarget(from.X, from.Z, hx, hz)
+		end
+		roamReset(car, cf, "Speed limit exceeded")
+	end
+	keepOwner(car, occ)
+end
+
 -- 4 Hz per car: bounds for the mode, speed, ownership, dead drivers.
 local function guardCar(car: Car, now: number)
 	if car.destroyed or car.chassis.Anchored or not car.model.Parent then
@@ -1282,6 +1861,12 @@ local function guardCar(car: Car, now: number)
 	local chassis = car.chassis
 	local pos = chassis.Position
 	local flying = car.model:GetAttribute("Flying") == true
+	if car.mode == "Roam" then
+		if Island then
+			guardRoam(car, now, pos, flying, occ)
+		end
+		return
+	end
 	local plot = Plots.of(car.player)
 	local inside: boolean
 	if flying then
@@ -1305,50 +1890,70 @@ local function guardCar(car: Car, now: number)
 	else
 		inside = CircuitPath.contains(pos, 8) and pos.Y > -20
 	end
+	if not inside and car.mode == "Plot" and car.vehicle.flying and Island and pos.Y >= -20 then
+		-- past the world box: over the island's quays and gate plazas (the hub box) the Aero-Formula
+		-- may still fly under the plot ceiling; beyond it, it turns into a Roam car when free roam
+		-- is open, and is turned back with the reason when it is not
+		if Roam.inHubBox(pos.X, pos.Z) then
+			local closed = roamClosed()
+			if closed ~= nil and pos.Y <= World.FLIGHT_CEILING + 20 then
+				resetCar(car, clampedWorld(pos), closed)
+				car.lastCheck = now
+				return
+			end
+			inside = pos.Y <= World.FLIGHT_CEILING + 20
+		elseif pos.Y <= Island.FLIGHT_CEILING then
+			local closed = inGrandPrix(car.player) or roamClosed()
+			if closed == nil then
+				switchMode(car, "Roam")
+				car.lastCheck = now
+				return
+			end
+			resetCar(car, clampedWorld(pos), closed)
+			car.lastCheck = now
+			return
+		end
+	end
 	if not inside then
 		local cf = resetCFrame(car, pos, true)
 		if cf then
-			resetCar(car, cf, if car.mode == "Plot" and not flying then "Back to the track!" else "Back on the circuit!")
+			local reason = if car.mode == "Race"
+				then "Back on the circuit!"
+				elseif not car.vehicle.flying then "Back to the track!"
+				else "That's the edge of the flying zone"
+			resetCar(car, cf, reason)
 		end
 		car.lastCheck = now
 		return
 	end
-	local dt = math.max(1e-3, now - car.lastCheck)
-	local prev = car.lastPos
-	local moved = if prev then (pos - prev).Magnitude / dt else 0
-	car.lastPos = pos
-	car.lastCheck = now
-	if math.max(chassis.AssemblyLinearVelocity.Magnitude, moved) > speedLimit(car, flying) then
-		if car.strikes == 0 then
-			car.strikePos = prev or pos -- the last sample before the run
-		end
-		car.strikes += 1
-		if car.strikes >= SPEED_STRIKES then
-			local cf = resetCFrame(car, pos, false, car.strikePos)
-			if cf then
-				resetCar(car, cf, "Speed limit exceeded")
-			end
-		end
-	elseif car.strikes > 0 then
-		-- decay, not clear: fast bursts split by single slow samples still add up
-		car.strikes -= 1
-		if car.strikes == 0 then
-			car.strikePos = nil
+	if speedStrike(car, pos, now, flying, false) then
+		local cf = resetCFrame(car, pos, false, car.strikePos)
+		if cf then
+			resetCar(car, cf, "Speed limit exceeded")
 		end
 	end
-	if occ then
-		local okOwner, owner = pcall(function()
-			return chassis:GetNetworkOwner()
-		end)
-		if okOwner and owner ~= car.player then
-			giveOwnership(car)
-		end
-	end
+	keepOwner(car, occ)
 end
 
 -- ─────────────────────────────── public API ───────────────────────────────
 
--- Remote "SpawnVehicle": own plot grid, or anywhere for the flying car.
+-- The flying car takes off where the player stands: on the ground 8 studs ahead, facing ahead.
+local function takeOffSpot(char: Model, root: BasePart): CFrame
+	local look = root.CFrame.LookVector
+	local flat = Vector3.new(look.X, 0, look.Z)
+	flat = if flat.Magnitude < 0.1 then Vector3.new(0, 0, -1) else flat.Unit
+	local spot = root.Position + flat * 8
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { folder, char }
+	params.RespectCanCollide = true
+	local hit = workspace:Raycast(spot + Vector3.new(0, 6, 0), Vector3.new(0, -60, 0), params)
+	local ground = if hit then hit.Position + Vector3.new(0, 0.2, 0) else spot - Vector3.new(0, 3, 0)
+	return CFrame.lookAt(ground, ground + flat)
+end
+
+-- Remote "SpawnVehicle": own plot grid, or anywhere for the flying car. On the island (outside
+-- the hub box) the flying car takes off in free roam; ground cars start from a gate with ROAM.
 function VehicleService.spawn(player: Player, vehicleId: any): (boolean, string?)
 	if type(vehicleId) ~= "string" then
 		return false, "Bad vehicle"
@@ -1371,6 +1976,20 @@ function VehicleService.spawn(player: Player, vehicleId: any): (boolean, string?
 	local plot = Plots.of(player)
 	local s = PlayerData.get(player)
 	local char, _, root = aliveHumanoid(player)
+	if Island and char and root and not Roam.inHubBox(root.Position.X, root.Position.Z) then
+		if not v.flying then
+			return false, "Press ROAM to drive on the island"
+		end
+		local closed = inGrandPrix(player) or roamClosed()
+		if closed then
+			return false, closed
+		end
+		local gate = Roam.gateOrder(if plot then plot.index else nil)[1]
+		if not place(player, v, takeOffSpot(char, root), "Roam", gate, nil) then
+			return false, "Couldn't spawn the car"
+		end
+		return true, nil
+	end
 	if not plot then
 		return false, "Claim a paddock first"
 	end
@@ -1383,17 +2002,7 @@ function VehicleService.spawn(player: Player, vehicleId: any): (boolean, string?
 	elseif v.flying and CircuitPath.contains(root.Position, CIRCUIT_KEEP_OUT + 8) then
 		return false, "The Grand Prix circuit is only open for races"
 	elseif v.flying then
-		local look = root.CFrame.LookVector
-		local flat = Vector3.new(look.X, 0, look.Z)
-		flat = if flat.Magnitude < 0.1 then Vector3.new(0, 0, -1) else flat.Unit
-		local spot = root.Position + flat * 8
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = { folder, char }
-		params.RespectCanCollide = true
-		local hit = workspace:Raycast(spot + Vector3.new(0, 6, 0), Vector3.new(0, -60, 0), params)
-		local ground = if hit then hit.Position + Vector3.new(0, 0.2, 0) else spot - Vector3.new(0, 3, 0)
-		at = CFrame.lookAt(ground, ground + flat)
+		at = takeOffSpot(char, root)
 	else
 		return false, "Go to your own track to drive"
 	end
@@ -1413,6 +2022,66 @@ function VehicleService.spawnAt(player: Player, vehicleId: string, cf: CFrame, m
 		return nil
 	end
 	return place(player, v, cf, mode)
+end
+
+-- Remote "RoamVehicle" (island spec §6.2): the car on the first free spawn bay of the player's gate
+-- (plots 1 and 4 West Gate, 3 and 6 East Gate, the others West Gate first), else the other gate.
+-- Checks, in order: the spawn throttle, owning (and the track tier for) the vehicle, not being in
+-- or entered for a Grand Prix, and the island being ready. The bay stays held while its area
+-- streams in for the player, so two spawns never share a bay.
+function VehicleService.spawnRoam(player: Player, vehicleId: any): (boolean, string?)
+	if type(vehicleId) ~= "string" then
+		return false, "Bad vehicle"
+	end
+	if throttled(player, "spawn", SPAWN_COOLDOWN) then
+		return false, "One moment"
+	end
+	local v = Vehicles.ById[vehicleId]
+	if not v then
+		return false, "Bad vehicle"
+	end
+	local ok, why = canUse(player, v, true)
+	if not ok then
+		return false, why
+	end
+	local refused = inGrandPrix(player) or roamClosed()
+	if refused then
+		return false, refused
+	end
+	local char, hum = aliveHumanoid(player)
+	if not char or not hum then
+		return false, "Not ready"
+	end
+	local plot = Plots.of(player)
+	local g, b = Roam.pickBay(Roam.gateOrder(if plot then plot.index else nil), function(gi: number, bi: number): boolean
+		return bayTaken(gi, bi, player)
+	end)
+	if not g or not b then
+		return false, ROAM_BUSY
+	end
+	local key = g * 100 + b
+	bayHolds[key] = player
+	local model = place(player, v, Roam.bayCFrame(g, b), "Roam", g, b)
+	if bayHolds[key] == player then
+		bayHolds[key] = nil
+	end
+	if not model then
+		return false, "Couldn't spawn the car"
+	end
+	return true, nil
+end
+
+-- Free roam ends: the Roam car (driven or parked) is removed. PADDOCK (Lobby.teleport) calls it.
+function VehicleService.endRoam(player: Player)
+	local car = active[player]
+	if car and not car.destroyed and car.mode == "Roam" then
+		destroyCar(car)
+	end
+end
+
+function VehicleService.roamCar(player: Player): Model?
+	local car = active[player]
+	return if car and not car.destroyed and car.mode == "Roam" then car.model else nil
 end
 
 function VehicleService.despawn(player: Player)
@@ -1480,8 +2149,9 @@ local function exitRemote(player: Player)
 	end
 	look = if look.Magnitude > 1e-3 then look.Unit else Vector3.new(0, 0, -1)
 	local side = cf.Position - look:Cross(Vector3.yAxis) * (car.chassis.Size.X / 2 + 3) + Vector3.new(0, 2.5, 0)
-	if car.mode == "Race" or car.vehicle.seat == "Bike" then
-		-- a race car waits REENTER_SECONDS for its driver; a bike stays parked (Ride prompt)
+	if car.mode ~= "Plot" or car.vehicle.seat == "Bike" then
+		-- a race car waits REENTER_SECONDS for its driver; a Roam car (Drive prompt) and a bike
+		-- (Ride prompt) stay parked
 		unseat(car.seat)
 	else
 		destroyCar(car)
@@ -1512,7 +2182,7 @@ local function flightRemote(player: Player, on: any)
 	if not car or car.destroyed or not s or not car.vehicle.flying or car.seat.Occupant == nil then
 		return
 	end
-	if car.mode ~= "Plot" then
+	if car.mode == "Race" then
 		notify(player, "Flight is off on the Grand Prix circuit", "Info")
 		return
 	end
@@ -1575,6 +2245,9 @@ function VehicleService.init()
 	Net.func("SpawnVehicle").OnServerInvoke = function(player: Player, vehicleId: any)
 		return VehicleService.spawn(player, vehicleId)
 	end
+	Net.func("RoamVehicle").OnServerInvoke = function(player: Player, vehicleId: any)
+		return VehicleService.spawnRoam(player, vehicleId)
+	end
 	Net.event("ExitVehicle").OnServerEvent:Connect(exitRemote)
 	Net.event("Flight").OnServerEvent:Connect(flightRemote)
 	Net.event("SetCamera").OnServerEvent:Connect(cameraRemote)
@@ -1583,14 +2256,19 @@ function VehicleService.init()
 		destroyActive(player)
 		busy[player] = nil
 		lastCall[player] = nil
+		for key, holder in bayHolds do
+			if holder == player then
+				bayHolds[key] = nil
+			end
+		end
 	end)
-	-- a new season can take away the car being driven on the plot
+	-- a new season can take away the car being driven on the plot or the island
 	PlayerData.Changed:Connect(function(player: Player, key: string)
 		if key ~= "owned" and key ~= "derived" and key ~= "passes" then
 			return
 		end
 		local car = active[player]
-		if car and not car.destroyed and car.mode == "Plot" and not canUse(player, car.vehicle, true) then
+		if car and not car.destroyed and (car.mode == "Plot" or car.mode == "Roam") and not canUse(player, car.vehicle, true) then
 			destroyCar(car)
 		end
 	end)

@@ -60,7 +60,18 @@ call(Services, "Physics", "init")
 call(Build, "WorldHub", "build")
 call(Build, "WorldHub", "lighting")
 call(Services, "DayNight", "init") -- after lighting(): snapshots the daytime values
-call(Build, "WorldHub", "sea")
+call(Build, "WorldHub", "sea") -- the island sea (Island/Terrain.ensureSea; nothing to do when baked)
+
+-- 2b. Emberfrost Island round the hub (island spec §7.4). One non-blocking task: roads,
+-- bridges and landmarks in 8 ms slices, then the terrain fallback when the bake stamp differs,
+-- then workspace IslandReady. Builder errors are caught and warned inside; the hub runs regardless.
+local IslandFolder = Server:FindFirstChild("Island")
+if IslandFolder then
+	call(IslandFolder, "IslandBuild", "start")
+else
+	table.insert(failed, "IslandBuild.start")
+	warn("[Main] ServerScriptService.Server.Island is missing: the island is not built and ROAM stays closed")
+end
 
 -- 3. Plots, then the services that hang off them
 call(Services, "Plots", "init", content())

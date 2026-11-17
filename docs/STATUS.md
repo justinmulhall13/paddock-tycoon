@@ -1,6 +1,6 @@
 # Development status
 
-Updated 2026-11-17 (early morning). Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-11-17. Newest first. A new chat should read this, then `CLAUDE.md`.
 
 ## Committed
 - `f67e3a1` admin chat commands also work on the legacy chat (server reads `Player.Chatted`).
@@ -98,29 +98,119 @@ repaired; selene and all luau checks pass. Not yet checked in Studio.
   - Not checked: real driving input, item 2 through a live render, the ResetAt jump-start branch, touch
     layouts, two players.
 
-## In progress: island map (nothing in `src/` yet except possibly `src/shared/Config/Island.luau`)
-Owner's ask: finalize the map as a massive mountainous island, Jailbreak-like open driving for ever up
-mountains, over volcanoes, over huge Golden-Gate-style suspension bridges across large water, sea all
-round, the main stuff (plots, circuit, hub) unchanged in the centre.
-- Done, in `docs/research/island/`: world-coupling audit (everything that assumes the small flat island),
-  driving-on-terrain audit, Roblox terrain tech research (with a Studio benchmark), bridge proportions and
-  open-world map research, and two complete island designs with map previews (driver-first and
-  landmark-first).
-- Key driving rules from the audit: roads must be PARTS on the terrain, not voxel terrain; sustained grade
-  10-12% (short pitches 15-18%); crest radius >= 2v^2/21.9, sag >= v^2/21.9; road-part folds <= 0.025 rad;
-  hairpins >= 30 studs radius; 12-stud lanes; cars float in water with no reset (add a water reset to the
-  nearest road point); FLIGHT_CEILING 420 is too low; no hill-hold; R reset goes to the plot path.
-- Stopped at the usage limit after the architect and critic finished and while the revision ran. On disk,
-  uncommitted: `src/shared/Config/Island.luau`, `Config/IslandRoads.luau`, `src/shared/Island/` (IslandShape,
-  RoadPath), `tools/check_island.luau`, `dump_island.luau`, `island_fit.luau`. The spec and previews are in the
-  old session's scratch `island/` folder; the results are in workflow wf_58370c72-b03's journal.
-- Plan from there: an architect merging the two designs into one exact spec plus the data
-  module `src/shared/Config/Island.luau`, then a critic and revision, six parallel builders (terrain,
-  roads, bridges, landmarks, gameplay-server for free roam/bounds/resets, gameplay-client), integration with
-  offline checks and map previews, a completeness critic and a fix pass. Then: generate the terrain in
-  Studio, screenshot-review every region, bridge and the seam with the centre, drive-test, docs, commit.
-- Constraints: the central complex at Y = 0 (|x| <= 1040, |z| <= 932 quays) must not change; no terrain
-  inside it; Circuit.luau / Decor.luau / Config/Circuit.luau belong to the stadium work.
+## Emberfrost Island: built, offline-checked, not yet in Studio
+Owner's ask: a massive mountainous island for open driving for ever up mountains, over volcanoes and over huge
+Golden-Gate-style suspension bridges across large water, with sea all round and the plots, circuit and hub
+unchanged in the centre. Design: DESIGN.md "Emberfrost Island". Build spec, with the Studio check plan in its
+section 13: `docs/specs/island.md`. Research and the map previews: `docs/research/island/` (`previews/map.png`).
+Nothing has been baked, seen, driven or flown in Studio. Every number below comes from the offline mock.
+
+**Built**
+- The island: a C-shaped island round Paddock Bay, 80.3 million square studs of land, 22 regions, the
+  Frostcrown Highlands (986), Mount Emberhold (a volcano with a lava lake and a causeway across it), The Anvil
+  mesa, six islets, sea to ±8,192.
+- 16 roads, 108 km paved, all as parts on the terrain, plus the Lava Track trail; 52 hairpins in 8 switchback
+  stacks; 7 pads; two gate plazas with 16 spawn bays; four footbridges for walkers from the hub quays.
+- The Windward and Emberline suspension bridges, the Kestrel Gorge Arch, 7 viaducts, the Glasswater Causeway.
+- Landmarks: two lookouts, Driftwood Pier, the Beacon Lighthouse, a wind farm, the plume and lava glow, 9,000
+  parts of trees and rocks, 829 Persistent silhouettes.
+- Free roam: the ROAM button and picker (CLOSED if the build gave up), Roam mode with gate spawns, parked cars,
+  resets, the hub box, water, lava and map rules, Roam flight to 1,200, the Aero-Formula handover between the
+  plots and the island, PADDOCK home; client resets, the safety net, hill-hold (every mode), the region banner.
+- Terrain: the generator, the Edit bake with its stamp (`IslandVersion` 3, `IslandRoadsVersion` 3,
+  `IslandChecksum`), the runtime fallback. Streaming settings and the far view. Night: glowing centre lines
+  and chevrons, local headlights. A thinner atmosphere (WorldHub lighting and DayNight dusk and night).
+- Files: `src/shared/Config/Island.luau`, `Config/IslandRoads.luau` (generated), `src/shared/Island/`
+  (IslandShape, RoadPath, FarView), `src/server/Island/` (IslandBuild, Terrain, Roads, Bridges, Landmarks),
+  `src/client/UI/Roam.luau`, `Controllers/IslandFX.luau` and `IslandFar.luau`; edits to VehicleService,
+  DriveController, Lobby, both Main scripts, Net, WorldHub (sea and lighting only), DayNight (dusk and night
+  atmosphere only) and `default.project.json` (streaming); tools `check_island`, `island_fit`, `dump_island`,
+  `measure_island`, `test_roam`, `test_island_build`, `tools/lib/island_cal.luau`, `islandbundle.py`,
+  `rbxmock.luau`, `tools/dev/bake_island.luau`.
+
+**Checks** (all pass, 2026-11-17)
+- `selene src` 0/0; `test_physics`, `test_progress`, `check_tracks` and `check_circuit` pass.
+- `luau --codegen tools/check_island.luau`: island check passed with 6 design warnings (listed under Open).
+  Plain `luau` passes too (timing budgets × 4.5).
+- `measure_island`: 74,444 parts against 75,000 and matching its calibration; densest 1,024-stud circle 12,696
+  of 14,000; gate circles 6,018 and 5,238; lights 110 of 170; SurfaceGuis 134 of 140; Persistent 829 of 900;
+  3 skirt wedges left out as buried, each at least 0.296 under the ground.
+- `test_roam`: 212 checks, 0 failures, 3 known gaps (the server refusal text, under Open).
+  `test_island_build`: 47 checks, 0 failures.
+- Earlier full offline world builds (integration and fix pass): 0 task errors; terrain under the quays and
+  plazas within 0.008 of the plan and no terrain through any road slab; joins between builders step 0.007 or
+  less; the only unsupported parts are the moored boat, which floats on purpose.
+
+**Open** (most important first)
+- Nothing is checked in Studio: no bake, no screenshots, no drive or flight test.
+- [design question for the owner] The mountain climbs are stacks of near-identical hairpin legs: zig-zag
+  stacks of 60 legs of 400 to 540 studs, joined by radius-45 hairpins. They may feel repetitive next to the
+  sweeping mountain roads of other open-world games. Sweeping contour roads (radius 150 to 300 for half of each
+  climb) were deferred: they realign 4 roads and 5 stack faces, then need a refit, a new bake and new budget
+  numbers. Keep the stacks, or add sweepers?
+- After a failed build the server still refuses with "The island is still forming: N %" (the ROAM button
+  already reads CLOSED). Fix in VehicleService `roamClosed`: return `Island.RoamText.closed` when `IslandError`
+  is set, and format `Island.RoamText.forming` for the progress. A tested 5-line patch was left in the
+  session's scratch (`fix2/roamClosed.patch`); with it `test_roam` gives 212 checks and 0 known gaps.
+- Water reset margin (VehicleService `ROAM_WATER_OVER` / `ROAM_WATER_UNDER`): it fires under -1 over water. In
+  the driving audit a floating F2 sat at about -1.2, only 0.2 under the trigger; a car that floats higher never
+  resets (the -7 backup never fires). Consider "no wheel contact over water for 1 s". Test in Studio.
+- Road seam check (scratch `seams.luau`, run before the integration's road changes, never re-run): 2 road-kerb
+  gaps of 1.0 at the Anvil Viaduct end (4288, 1164) and the Anvil Descent Viaduct end (4265, 422); hairline holes
+  in the Frostcrown Road surface at (-3781, 135), (-3804, 205), (-3005, 2334) and (-2972 to -3008, 2389 to
+  2421); 86 creases above the class fold, mostly in tee warps (up to 0.082 rad at both Crater Road tees, 0.044 on
+  Brightwater Road at its Coast Road tee, where the spec allows 0.025); ±0.9 skirt steps at the four plaza
+  end-wall corners (±1517, ±560). Re-check, then fix or accept each.
+- Skirt wedges: 4 tiny hairpin wedges (frostcrown_79, crater_117, harebell_43, crater_138) and ladder_96 lie
+  close to the terrain and may flicker. Positions in the spec's Studio plan, step 8.
+- Part budget is full: 556 parts and 6 SurfaceGuis to spare. Skirt and kerb strips are about 41 % of the island's
+  parts; merging them into longer strips on straights could free 10,000 to 15,000. The island needs that room,
+  because it looks empty: about 2,100 trees on 80 million square studs, 7 points of interest, no buildings,
+  villages or fuel stops.
+- Phones: the busiest circle holds 12,696 parts, where a phone holds about 10,000. Client memory, server memory
+  and the baked place file size are not measured. The far view adds about 5,000 local parts and needs a
+  frame-time check on a phone. The Persistent lava plume (particles 40 to 160 in size) renders on every client.
+  The far view assumes the client's `Terrain:ReadVoxels` reads 0 for streamed-out terrain (unverified; the worst
+  case is a hole in the far view). The ROAM picker layout, the missing touch drag-look, MinimumRadiusPause stalls
+  at GP-1 speed on the bridges and `IslandShape.init` (2 to 4 s on a phone) are unchecked on touch.
+- Server frame time: in the mock, 85 frames of the parts build had over 10 ms of island work (worst 16.5 ms),
+  and the terrain fallback and the far view had a few long resumes (put down to the mock's garbage collection).
+  Check the MicroProfiler, especially while a Grand Prix runs.
+- Night: no free-roam ambient brightening; off the lit spots the roads rely on the glowing lines and the
+  headlights. Check that it reads well.
+- A stale bake whose versions match but whose checksum differs makes the fallback clear all terrain first, so
+  the hub harbours (and the yachts) stand dry until the ±2,048 square is rewritten, about 25 s.
+- Signs: 41 of 42 direction signs are built (one is missing on Ember Basin Road at the Lava Track turnoff), and
+  no direction sign names either bridge.
+- Mount Emberhold's flank reads as a perfect brown disc, with a hard circular material edge at radius 1,450
+  (`previews/map.png`).
+- No map, minimap or waypoints for 108 km of roads; no island sounds (waves, wind, a rumble at the crater); a
+  character on foot can stand in the lava lake.
+- Design warnings in `check_island`: the Frostcrown Road tee sits on a radius-89 curve (look at its mouth); through
+  grades of -7.8 % (Brightwater on the Coast Road), -5.0 % and -5.7 % (the Lava Track tees) are warped; the
+  Crown and Ladder faces move the ground by more than 160.
+- Small: each footbridge's centre line ends on a quay bollard (a 2.9 step, for walkers); one tree canopy reaches
+  11.2 past a verge at (3673, 4461); if the island module fails to load on a client, its flight ceiling stays at
+  420 while the server allows 1,200 (nothing traps).
+- Not checked with more than one player: two players taking bays at once, other players' cars streaming in and
+  out, a parked Roam car's 120 s removal.
+- Stale comment, pre-existing: `src/server/Build/Trackside.luau` line 1015 says the island quay is at world z
+  592..594; it is at 932..934 now.
+
+**Next**
+1. Commit the island work and these docs. Then merge `round4-fixes` into master (see the round 4 section): it
+   edits the same five files. The island was tested without those fixes (bikes spawned at gate bays may sink
+   without the first-spawn fix), and the island scaled DayNight's old dusk and night atmosphere, which round 4
+   re-tuned. Re-run every check after the merge.
+2. Apply the `roamClosed` fix in VehicleService and look again at the water reset.
+3. Studio, following the plan in `docs/specs/island.md` section 13, once the owner says Studio is free: sync,
+   bake in Edit (`tools/dev/bake_island.luau`, about 4 to 5 minutes), verify, save; Play and check the build
+   line; then the screenshot review of every region, bridge, pad and the seam with the centre from all angles,
+   by day and by night (needs the Mac screen unlocked); `zscan2` on `workspace.Island`; the far view at the
+   summit and at a phone radius.
+4. Drive test every road class (bike, kart, F4, GP-1), the resets and the Aero-Formula handover, never while
+   the owner is playing.
+5. Owner's call on the switchback stacks against sweeping contour roads.
 
 ## Known open items
 - Touch screens have no drag-look for the drive camera; the touch GET OFF button is untested.

@@ -13,6 +13,23 @@
 --   DriveController.Changed: RBXScriptSignal -- (model?) on enter / exit
 --   DriveController.settings(): { assists: string, gearbox: string, camera: string }
 --   DriveController.reset() -- same as R
+--
+-- Free roam on Emberfrost Island (model attribute Mode "Roam", island spec §6.4 to §6.7):
+--   * R / D-pad down / RESET / flip recovery: the nearest road within ROAM_ROAD_REACH, on its
+--     surface (RoadPath.surfaceY) at the car's own side of the centreline, facing whichever way
+--     along the road is closer to the car's heading; with no road that near, the nearest pad
+--     (all pads are depots) at top + ROAM_PAD_LIFT; with no pad within ROAM_PAD_REACH either, the
+--     player's gate bay. An Aero-Formula over land and far from any road is just set upright. A
+--     reset that moves the car more than Island.Streaming.farReset asks the server to stream the
+--     target in first (the car holds on its brakes meanwhile).
+--   * Flight ceiling: Island.FLIGHT_CEILING (World.FLIGHT_CEILING on plots).
+--   * Safety net (10 Hz, once IslandShape.ready()): every wheel cast missing and the chassis under
+--     the island ground (a streaming hole) lifts the car to the ground or the nearest road
+--     (RoadPath.nearest within NET_ROAD_REACH), whichever is higher, plus its rest height.
+-- Hill-hold (every mode, ground vehicles): a car stopped on a slope with no throttle holds on its
+-- brakes through input.hold. A brake held since the car was moving keeps the hold (no reverse);
+-- a fresh press at a standstill goes through, so VehiclePhysics selects reverse as it always has.
+-- With the manual gearbox in neutral or reverse the driver's choice wins and nothing holds.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -32,6 +49,37 @@ local DriveCamera = require(script.Parent.DriveCamera)
 local VehicleFX = require(script.Parent.VehicleFX)
 local DevAutopilot = require(script.Parent.DevAutopilot) -- Studio-only test driver
 
+-- Emberfrost Island modules, loaded on first use by a Roam car. Protected: a missing or broken
+-- island module leaves plot and race driving untouched (the Roam rules then fall back to the
+-- plain ones: World.FLIGHT_CEILING and an upright reset in place).
+type IslandMods = { config: any, shape: any, roads: any }
+local islandMods: IslandMods? = nil
+local islandTried = false
+local function island(): IslandMods?
+	if not islandTried then
+		islandTried = true
+		local ok, res = pcall(function(): IslandMods
+			local folder = Shared:FindFirstChild("Island")
+			local configFolder = Shared:FindFirstChild("Config")
+			local config = configFolder and configFolder:FindFirstChild("Island")
+			local shape = folder and folder:FindFirstChild("IslandShape")
+			local roads = folder and folder:FindFirstChild("RoadPath")
+			assert(config and shape and roads, "the island modules are missing")
+			return {
+				config = require(config :: ModuleScript) :: any,
+				shape = require(shape :: ModuleScript) :: any,
+				roads = require(roads :: ModuleScript) :: any,
+			}
+		end)
+		if ok then
+			islandMods = res
+		else
+			warn("[DriveController] island modules unavailable:", res)
+		end
+	end
+	return islandMods
+end
+
 local DriveController = {}
 
 local player = Players.LocalPlayer
@@ -47,6 +95,24 @@ local PIT_LIMIT = 80 / 1.6
 local PIT = Circuit.Pit
 local ASSIST_LEVELS = { "Full", "Standard", "Pro" }
 local HIT_POOL = 32 -- rotating Hit tables handed to the sim (no per-cast allocation)
+-- Free roam resets (island spec §6.4)
+local ROAM_ROAD_REACH = 600 -- studs: the nearest road this close takes the car
+local ROAM_PAD_REACH = 3000 -- else the nearest pad this close, else the gate bay
+local ROAM_PAD_LIFT = 3 -- studs over the pad top
+local ROAM_KERB_CLEAR = 6 -- a reset car stands at least this far inside the kerb edge
+local ROAM_FLY_FREE = 150 -- an Aero-Formula this far from any road (over land) resets in place
+-- Safety net (island spec §6.7)
+local NET_PERIOD = 0.1 -- seconds (10 Hz)
+local NET_BELOW = 2 -- the chassis this far under the island ground counts as fallen through
+local NET_ROAD_REACH = 40
+local NET_LIFT = 0.5 -- extra studs over the rest height, so the wheel casts start above the ground
+-- Hill-hold
+local HILL_ON_SPEED = 1 -- studs/s: below this, on a slope, with no throttle, the car holds
+local HILL_OFF_SPEED = 6 -- a held car sliding faster than this (a slope too steep to hold) lets go
+local HILL_SLOPE = 0.02 -- contact normal more than 2 % off vertical (rise over run)
+local HILL_PEDAL = 0.05 -- pedal travel that counts as pressed
+local HILL_HINT_AFTER = 1.5 -- seconds of brake held into a hold before the reverse hint shows
+local HILL_AIR_GRACE = 0.3 -- seconds a held car may bounce clear of the ground and stay held
 
 -- Sim interface as specified in §6 (typed locally so a small drift in Builder A's exported
 -- types can't break this file).
@@ -74,6 +140,17 @@ type Session = {
 	canFly: boolean,
 	lastPos: Vector3,
 	conns: { RBXScriptConnection },
+	roam: boolean, -- Mode "Roam": free roam on Emberfrost Island
+	rest: number, -- chassis height over the ground at rest (studs)
+	slope: number, -- contact plane tilt from the last step's wheel casts (rise over run)
+	hillOn: boolean, -- hill-hold is holding the car
+	hillAir: number, -- seconds the held car has had no wheel on the ground
+	brakeDown: boolean,
+	brakeFresh: boolean, -- the brake press began at a standstill (it may select reverse)
+	brakeHeldFor: number, -- seconds the brake has been held into a hill-hold
+	netAge: number, -- seconds since the last safety-net check
+	resetting: boolean, -- a far reset waits for its target to stream in
+	resetToken: number,
 }
 
 local changedEvent = Instance.new("BindableEvent")
@@ -109,6 +186,7 @@ local flippedFor = 0
 local inPitLimit = false
 local resetHint: number? = nil
 local stepFailed = false
+local hillHinted = false -- the hill-hold reverse hint shows once per play session
 
 ------------------------------------------------------------------------------------------------
 -- Casting: cached params + a rotating pool of Hit tables
@@ -124,6 +202,8 @@ for _ = 1, HIT_POOL do
 	table.insert(hits, { position = Vector3.zero, normal = Vector3.yAxis, distance = 0, material = nil, grip = nil, drag = nil })
 end
 local hitIndex = 0
+-- sum of the ground normals the wheel casts found this step (hill-hold's slope)
+local normalX, normalY, normalZ = 0, 0, 0
 
 -- Grip/Drag attributes per part, refreshed every couple of seconds.
 local gripCache: { [Instance]: number | false } = {}
@@ -184,8 +264,14 @@ local function cast(origin: Vector3, direction: Vector3, radius: number): Vehicl
 	end
 	hitIndex = (hitIndex % HIT_POOL) + 1
 	local h = hits[hitIndex]
+	local n = r.Normal
+	if n.Y > 0.45 then -- ground a wheel can stand on (VehiclePhysics' own contact limit)
+		normalX += n.X
+		normalY += n.Y
+		normalZ += n.Z
+	end
 	h.position = r.Position
-	h.normal = r.Normal
+	h.normal = n
 	h.distance = distance
 	h.material = r.Material.Name
 	h.grip = partNumber(gripCache, inst, "Grip")
@@ -293,11 +379,149 @@ local function uprightAt(pos: Vector3, look: Vector3): CFrame
 	return CFrame.lookAt(pos, pos + flat.Unit)
 end
 
+-- (tx, tz) or its reverse, whichever is closer to the heading `look`.
+local function alongHeading(tx: number, tz: number, look: Vector3): Vector3
+	if tx * look.X + tz * look.Z < 0 then
+		return Vector3.new(-tx, 0, -tz)
+	end
+	return Vector3.new(tx, 0, tz)
+end
+
+local function inHubBox(m: IslandMods, x: number, z: number): boolean
+	local hub = m.config.Hub
+	return math.abs(x) < hub.resetHalfX and math.abs(z) < hub.resetHalfZ
+end
+
+-- The island road nearest the car within `reach` (horizontal), ranked by the 3D distance to its
+-- surface so a car on a road under an overpass stays on its own road. Returns the reset frame on
+-- the car's own side of the centreline (at least ROAM_KERB_CLEAR inside the kerb), facing the
+-- way along the road closer to the car's heading, and the horizontal distance (math.huge: none).
+local function roadReset(m: IslandMods, pos: Vector3, look: Vector3, reach: number): (CFrame?, number)
+	local roads = m.roads
+	local best: any = nil
+	local bestS, bestQ, bestD, bestScore = 0, 0, math.huge, math.huge
+	for _, id in roads.piecesNear(pos.X, pos.Z, reach) do
+		local p, st, d, y, _, _, q = roads.pieceNearest(id, pos.X, pos.Z)
+		if p and d <= reach then
+			local dy = pos.Y - y
+			local score = d * d + dy * dy
+			if score < bestScore then
+				best, bestS, bestQ, bestD, bestScore = p, st, q, d, score
+			end
+		end
+	end
+	if best == nil then
+		return nil, math.huge
+	end
+	local inner = math.max(0, roads.halfAt(best, bestS) - ROAM_KERB_CLEAR)
+	local q = math.clamp(bestQ, -inner, inner)
+	local cx, _, cz, tx, tz = roads.eval(best, bestS)
+	local x, z = cx - tz * q, cz + tx * q -- the left normal is (-tz, tx)
+	if inHubBox(m, x, z) then
+		return nil, math.huge -- the server sends any Roam car in the hub box back to its gate
+	end
+	local y = roads.surfaceY(best, bestS, q) + RESET_HEIGHT
+	return uprightAt(Vector3.new(x, y, z), alongHeading(tx, tz, look)), bestD
+end
+
+-- The nearest depot pad within ROAM_PAD_REACH, its top + ROAM_PAD_LIFT, keeping the heading.
+local function padReset(m: IslandMods, pos: Vector3, look: Vector3): CFrame?
+	local best: any = nil
+	local bestD = ROAM_PAD_REACH * ROAM_PAD_REACH
+	for _, pad in m.config.Pads do
+		if pad.depot then
+			local dx, dz = pad.x - pos.X, pad.z - pos.Z
+			local d = dx * dx + dz * dz
+			if d <= bestD then
+				best, bestD = pad, d
+			end
+		end
+	end
+	if best == nil then
+		return nil
+	end
+	return uprightAt(Vector3.new(best.x, best.y + ROAM_PAD_LIFT, best.z), look)
+end
+
+-- The player's gate bay: the gate of their plot (middle plots and no plot: West Gate first), the
+-- first bay with no other vehicle within 20 studs, trying the other gate when every bay is taken.
+local function gateReset(s: Session, m: IslandMods): CFrame
+	local gates = m.config.Gates
+	local idx = player:GetAttribute("PlotIndex")
+	local own = if type(idx) == "number" then m.shape.gateForPlot(idx) else nil
+	local order: { number } = {}
+	if type(own) == "number" and gates[own] then
+		table.insert(order, own)
+	end
+	for g = 1, #gates do
+		if g ~= own then
+			table.insert(order, g)
+		end
+	end
+	local others: { Vector3 } = {}
+	local folder = workspace:FindFirstChild("Vehicles")
+	if folder then
+		for _, v in folder:GetChildren() do
+			if v ~= s.model and v:IsA("Model") then
+				table.insert(others, v:GetPivot().Position)
+			end
+		end
+	end
+	local function frameAt(g: number, b: number): CFrame
+		local x, y, z, heading = m.shape.gateBay(g, b)
+		local h = math.rad(heading)
+		return uprightAt(Vector3.new(x, y + RESET_HEIGHT, z), Vector3.new(math.cos(h), 0, math.sin(h)))
+	end
+	for _, g in order do
+		for b = 1, #gates[g].bayZ do
+			local cf = frameAt(g, b)
+			local free = true
+			for _, o in others do
+				local dx, dz = o.X - cf.Position.X, o.Z - cf.Position.Z
+				if dx * dx + dz * dz < 400 then
+					free = false
+					break
+				end
+			end
+			if free then
+				return cf
+			end
+		end
+	end
+	return frameAt(order[1] or 1, 1)
+end
+
+-- Roam reset (island spec §6.4): the nearest road within ROAM_ROAD_REACH; else the nearest pad
+-- within ROAM_PAD_REACH; else the gate bay. An Aero-Formula over land and more than ROAM_FLY_FREE
+-- from any road is set upright where it is (it can take off from anywhere).
+local function roamTarget(s: Session, m: IslandMods, pos: Vector3, look: Vector3): CFrame
+	local road, dist = roadReset(m, pos, look, ROAM_ROAD_REACH)
+	if s.canFly and dist > ROAM_FLY_FREE and m.shape.ready() and not m.shape.isWater(pos.X, pos.Z) then
+		local ground = m.shape.height(pos.X, pos.Z)
+		return uprightAt(Vector3.new(pos.X, math.max(pos.Y, ground) + RESET_HEIGHT, pos.Z), look)
+	end
+	if road then
+		return road
+	end
+	return padReset(m, pos, look) or gateReset(s, m)
+end
+
 -- Where R puts the car: 2 studs above the nearest road point, facing the direction of travel.
 local function resetTarget(s: Session): CFrame
 	local cf = s.chassis.CFrame
 	local pos = s.model:GetPivot().Position
 	if s.flying then
+		return uprightAt(pos + Vector3.new(0, RESET_HEIGHT, 0), cf.LookVector)
+	end
+	if s.roam then
+		local m = island()
+		if m then
+			local ok, target = pcall(roamTarget, s, m, pos, cf.LookVector)
+			if ok then
+				return target
+			end
+			warn("[DriveController] Roam reset failed:", target)
+		end
 		return uprightAt(pos + Vector3.new(0, RESET_HEIGHT, 0), cf.LookVector)
 	end
 	local mode = s.model:GetAttribute("Mode")
@@ -391,6 +615,83 @@ local function settle(s: Session)
 	end
 end
 
+-- Hill-hold (island spec §6.7, every mode, ground vehicles): stopped on a slope with no throttle,
+-- the car holds on its brakes (input.hold: full brakes, drive cut). A brake held since the car was
+-- moving keeps the hold, so the car never drops into reverse by itself; a fresh press at a
+-- standstill lets go, and VehiclePhysics selects reverse after 0.3 s as on flat ground. The
+-- manual gearbox in neutral or reverse is left alone (a hold would put it back in first).
+local function hillHold(s: Session, dt: number, input: VehiclePhysics.Input, speed: number): boolean
+	local tel = s.sim.telemetry
+	local brakeDown = input.brake > HILL_PEDAL
+	if brakeDown and not s.brakeDown then
+		s.brakeFresh = math.abs(speed) < HILL_ON_SPEED
+	end
+	s.brakeDown = brakeDown
+	local gearOk = effectiveGearbox() == "Auto" or tel.gear >= 1
+	local pedals = not s.flying and gearOk and input.throttle <= HILL_PEDAL and not (brakeDown and s.brakeFresh)
+	local grounded = tel.grounded
+	local want: boolean
+	if s.hillOn then
+		-- held: keeps holding through a bounce (a moment with no wheel on the ground) and a slow slide
+		s.hillAir = if grounded == 0 then s.hillAir + dt else 0
+		want = pedals
+			and math.abs(speed) < HILL_OFF_SPEED
+			and s.hillAir <= HILL_AIR_GRACE
+			and (grounded == 0 or s.slope > HILL_SLOPE * 0.5)
+	else
+		s.hillAir = 0
+		want = pedals and math.abs(speed) < HILL_ON_SPEED and grounded >= 2 and s.slope > HILL_SLOPE
+	end
+	s.hillOn = want
+	if want and brakeDown then
+		s.brakeHeldFor += dt
+		if s.brakeHeldFor > HILL_HINT_AFTER and not hillHinted then
+			hillHinted = true
+			DriveInput.toast("Hill hold is on. Let go of the brake and press it again to reverse.")
+		end
+	else
+		s.brakeHeldFor = 0
+	end
+	return want
+end
+
+-- Safety net (island spec §6.7, Roam, 10 Hz once IslandShape is ready): every wheel cast missed
+-- and the chassis is under the island ground (a streaming hole, or a fall through a seam). The car
+-- goes up to the ground or the nearest road within NET_ROAD_REACH, whichever is higher, plus its
+-- rest height, with its vertical velocity zeroed.
+local function safetyNet(s: Session)
+	local m = island()
+	if not m or not m.shape.ready() then
+		return
+	end
+	local chassis = s.chassis
+	local p = chassis.Position
+	local ok, lift = pcall(function(): number?
+		local ground = m.shape.height(p.X, p.Z)
+		if p.Y >= ground - NET_BELOW then
+			return nil
+		end
+		local top = ground
+		local path, _, _, roadY = m.roads.nearest(p.X, p.Z, NET_ROAD_REACH)
+		if path then
+			top = math.max(top, roadY)
+		end
+		return top + s.rest + NET_LIFT - p.Y
+	end)
+	if not ok then
+		warn("[DriveController] safety net failed:", lift)
+		return
+	end
+	if lift == nil or lift <= 0 then
+		return
+	end
+	s.model:PivotTo(s.model:GetPivot() + Vector3.new(0, lift, 0))
+	local v = chassis.AssemblyLinearVelocity
+	chassis.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z)
+	s.lastPos = chassis.Position
+	s.sim:reset()
+end
+
 local function onStep(dt: number)
 	local s = current
 	if not s then
@@ -434,6 +735,9 @@ local function onStep(dt: number)
 	if DevAutopilot.active() and not s.flying then
 		DevAutopilot.drive(input, cf, speed, s.vehicle.id, body.velocity)
 	end
+	-- the race grid / pit box hold, a far reset waiting for its target, or hill-hold
+	local hill = hillHold(s, dt, input, speed)
+	input.hold = s.hold or s.resetting or hill
 
 	-- Grand Prix tyres: the grip left on worn tyres and the pit-lane limit (RaceService sets both)
 	local tyreGrip = s.model:GetAttribute("TyreGrip")
@@ -460,7 +764,9 @@ local function onStep(dt: number)
 	end
 
 	hitIndex = 0
+	normalX, normalY, normalZ = 0, 0, 0
 	local ok, f, t = pcall(s.sim.step, s.sim, dt, input, body, cast)
+	s.slope = if normalY > 1e-3 then math.sqrt(normalX * normalX + normalZ * normalZ) / normalY else 0
 	if not ok then
 		if not stepFailed then
 			stepFailed = true
@@ -479,6 +785,16 @@ local function onStep(dt: number)
 	end
 	s.force.Force = force
 	s.torque.Torque = torque
+
+	if s.roam and not s.flying then
+		s.netAge += dt
+		if s.netAge >= NET_PERIOD then
+			s.netAge = 0
+			if s.sim.telemetry.grounded == 0 then
+				safetyNet(s)
+			end
+		end
+	end
 
 	-- upside down and stuck: recover automatically (never on the race grid: see reset())
 	if not s.flying and not s.hold and cf.UpVector.Y < 0.2 and body.velocity.Magnitude < 6 then
@@ -667,7 +983,11 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 			gearboxChoice = gb
 		end
 	end
-	local opts = { assists = assistLevel, gearbox = effectiveGearbox(), flightCeiling = World.FLIGHT_CEILING }
+	-- free roam flies under the island's ceiling (island spec §6.5); plots keep the world box's
+	local roam = model:GetAttribute("Mode") == "Roam"
+	local roamIsland = if roam then island() else nil
+	local ceiling = if roamIsland then roamIsland.config.FLIGHT_CEILING else World.FLIGHT_CEILING
+	local opts = { assists = assistLevel, gearbox = effectiveGearbox(), flightCeiling = ceiling }
 	local okSim, made = pcall(VehiclePhysics.new, spec, mounts, opts :: any)
 	if not okSim then
 		warn("[DriveController] could not build the vehicle sim:", made)
@@ -689,6 +1009,17 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 		canFly = vehicle.flying == true and spec.flight ~= nil,
 		lastPos = chassis.Position,
 		conns = {},
+		roam = roam,
+		rest = math.max(0.3, spec.cogHeight / VehicleSpecs.METERS_PER_STUD),
+		slope = 0,
+		hillOn = false,
+		hillAir = 0,
+		brakeDown = false,
+		brakeFresh = false,
+		brakeHeldFor = 0,
+		netAge = 0,
+		resetting = false,
+		resetToken = 0,
 	}
 	local function applyFlying()
 		local on = s.canFly and model:GetAttribute("Flying") == true
@@ -711,10 +1042,29 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 		end)
 	)
 	table.insert(s.conns, model:GetAttributeChangedSignal("Flying"):Connect(applyFlying))
+	-- the Aero-Formula turns into a Roam car when it flies out to the island (and back into a Plot
+	-- car over the paddocks): the Roam rules and the flight ceiling follow the model's Mode
+	table.insert(
+		s.conns,
+		model:GetAttributeChangedSignal("Mode"):Connect(function()
+			local nowRoam = model:GetAttribute("Mode") == "Roam"
+			if nowRoam == s.roam then
+				return
+			end
+			s.roam = nowRoam
+			local m = if nowRoam then island() else nil
+			-- VehiclePhysics reads its ceiling field every step (a lower one clamps the hold altitude)
+			local sd = sim :: any
+			sd.ceiling = if m then m.config.FLIGHT_CEILING else World.FLIGHT_CEILING
+		end)
+	)
 	-- the server guard stamps ResetAt when it moves the car back: drop stale wheel/tyre state
 	table.insert(
 		s.conns,
 		model:GetAttributeChangedSignal("ResetAt"):Connect(function()
+			-- the server's move wins over a far reset still waiting for its target to stream in
+			s.resetToken += 1
+			s.resetting = false
 			sim:reset()
 			zeroForces(s)
 		end)
@@ -983,14 +1333,44 @@ function DriveController.reset()
 	if not s.chassis.Parent or s.chassis.Anchored then
 		return
 	end
+	if s.resetting then
+		return -- a far reset is already on its way
+	end
 	lastReset = now
 	local target = resetTarget(s)
-	zeroForces(s)
-	s.model:PivotTo(target)
-	s.chassis.AssemblyLinearVelocity = Vector3.zero
-	s.chassis.AssemblyAngularVelocity = Vector3.zero
-	s.lastPos = s.chassis.Position
-	s.sim:reset()
+	local function place()
+		zeroForces(s)
+		s.model:PivotTo(target)
+		s.chassis.AssemblyLinearVelocity = Vector3.zero
+		s.chassis.AssemblyAngularVelocity = Vector3.zero
+		s.lastPos = s.chassis.Position
+		s.sim:reset()
+	end
+	local m = if s.roam then island() else nil
+	local far = if m then m.config.Streaming.farReset else math.huge
+	if (target.Position - s.chassis.Position).Magnitude <= far then
+		place()
+		return
+	end
+	-- a far Roam reset (island spec §6.4): stream the target in first so the car never lands on
+	-- ground that is not there yet; the car holds on its brakes meanwhile
+	s.resetting = true
+	s.resetToken += 1
+	local token = s.resetToken
+	DriveInput.toast("Resetting the car. One moment.")
+	local timeout = if m then m.config.Streaming.requestTimeout else 6
+	task.spawn(function()
+		pcall(function()
+			player:RequestStreamAroundAsync(target.Position, timeout)
+		end)
+		if current ~= s or s.resetToken ~= token then
+			return -- the car is gone, or the server moved it meanwhile
+		end
+		s.resetting = false
+		if s.chassis.Parent and not s.chassis.Anchored then
+			place()
+		end
+	end)
 end
 
 return DriveController

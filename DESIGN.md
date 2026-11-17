@@ -2,7 +2,8 @@
 
 Original F1-themed tycoon/simulator for Roblox. Fully PVE. Every plot is an original, fictional
 F1-style team named for its colour (no real team names, sponsors, drivers or logos). The binding module contracts for
-the Grand Prix update live in `docs/specs/grand-prix.md`.
+the Grand Prix update live in `docs/specs/grand-prix.md`; the build spec for Emberfrost Island, the open world round
+the centre, is `docs/specs/island.md`.
 
 ## Locked decisions (from the owner)
 
@@ -13,6 +14,7 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
 | Progression | Buy better cars, upgrade the track, upgrade the facility (floors, trophies, lighting...) |
 | Length | ~3–5 h to max a plot, then **rebirth** (New Season) for a permanent multiplier |
 | Driving | Realistic, physics-based handling. Cars are driven on the owner's **own track**, and on the shared **Grand Prix circuit** only in the server-wide race every 15 minutes |
+| Open world | A massive mountainous island round the centre, with sea all round: open driving up mountains, over a volcano and across huge suspension bridges (**Emberfrost Island**, free roam from the ROAM button). The plots, circuit and hub stay unchanged in the middle |
 | Grand Prix | A central circuit between the two plot rows, shared by everyone. **A race every 15 minutes**; prizes by finishing position. Random drops are removed entirely |
 | Flying F1 car | Robux game pass, can fly **anywhere** on the map (still blocked by owner doors) |
 | Shop | **Big shop**: game passes (flying car, 2x cash, VIP, auto-collect, exclusive car, Pit Wall, trails...) + dev products (cash packs, boosts, Race Day) |
@@ -31,7 +33,8 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   `ReplicatedStorage.Assets.Vehicles` at server start. Parts carry a `Paint` attribute
   (Primary / Secondary / Accent) so the team livery paints the body exactly; no baked text or logos.
 - Testing: Studio MCP (`execute_luau`, `start_stop_play`, `screen_capture`, input simulation);
-  plain `luau` for the economy sim and the physics test harness.
+  plain `luau` for the economy sim, the physics test harness and the island checks (the island
+  part count runs on a mocked Roblox runtime, `tools/lib/rbxmock.luau`).
 
 ## Core loop
 1. Join in the **race lobby** on the south promenade, right behind the starting grid. A claim
@@ -222,6 +225,13 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   fast corners; karts ~1.5–2 g; bikes ~1.7 g, the Rental Kart ~1.77 g), tuned so every car's top speed matches the ladder.
 - **Assists.** Full (traction control, ABS, stability, steering help, auto gearbox), Standard
   (TC + ABS) or Pro (none). Gearbox Auto or Manual.
+- **Hill-hold** (`DriveController`, every mode, ground vehicles; added for the island's 10 %
+  climbs). A car stopped on a slope (under 1 stud/s, ground more than 2 % off level) with no
+  throttle holds on its brakes through the existing `hold` input; it lets go if it still slides
+  faster than 6 studs/s. A brake held since the car was moving keeps the hold; after 1.5 s of
+  that, once a session, a toast says "Hill hold is on. Let go of the brake and press it again to
+  reverse." A fresh press at a standstill reverses, as before. With the manual gearbox in neutral or reverse
+  nothing holds. `VehiclePhysics` is unchanged.
 - **Bikes are not cars.** Two wheels on the centreline with a roll stabiliser and a visual lean;
   the "engine" is the rider at constant power (`VehicleSpecs.RIDER_DRIVE_PITCH` keeps the front
   tyre steering under hard pedalling, and `RIDER_BRAKE_PITCH` 0.8 keeps the rear loaded under
@@ -280,7 +290,8 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   to the lean-only seat.
 - **Upshift backfires** on GP cars: a flash, flame particles and a short exhaust crack (the
   built-in explosion sample sped up ~2x and faded out after 0.14 s).
-- **Server guard** at 4 Hz: plot cars stay on their plot, circuit cars stay on the circuit, and
+- **Server guard** at 4 Hz: plot cars stay on their plot, circuit cars stay on the circuit,
+  free-roam cars stay on the island (their rules are under **Emberfrost Island**), and
   repeated over-speed resets the car. Speed strikes decay one per clean sample (bursts split by
   a slow sample still add up), and a circuit speed reset puts the car back where the run began
   (never forward, at most a quarter lap). A reset holds the car anchored while the server owns
@@ -316,7 +327,7 @@ the Grand Prix update live in `docs/specs/grand-prix.md`.
   cash panel with the team and season chips on its top edge, +$/s and a +$x float, a 30 px 2X
   BOOST pill (Robux), then up to 3 columns of 56 px square buttons with dark caption tags, count
   badges and green Robux price pills: SHOP (pulsing), the STARTER countdown while the offer
-  runs, 2X CASH / VIP / FLY CAR (each hides once owned), then PADDOCK, HQ and REWARDS. It keeps
+  runs, 2X CASH / VIP / FLY CAR (each hides once owned), then PADDOCK, ROAM, HQ and REWARDS. It keeps
   the bottom 40% of the screen clear for the on-foot thumbstick and scrolls instead.
 - **Race HUD:** a next-race pill top right (34 px tall, as wide as its text, at most 300 px),
   and from one minute out the 480 × 80 registration banner with GO TO RACE (CHANGE CAR once
@@ -406,6 +417,9 @@ checks both bikes against every sprint). The Rental Kart earns $26.37 a second t
 Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Economy or Races.
 
 ## World
+- The central complex (plots, circuit, hub, lobby and promenades) stands on its quays at Y = 0,
+  inside |x| 1,040 and |z| 932, in **Paddock Bay** at the middle of **Emberfrost Island**, with
+  water all round. The island is described under **Emberfrost Island** at the end.
 - Two rows of three 640×500 plots face each other across the **Grand Prix circuit**. Each row's
   owner doors open onto a promenade (paving, lamps with team banners, palms, food trucks).
 - The circuit (~4,500–5,500 studs, 44 wide) has a long south main straight, a heavy braking zone
@@ -488,6 +502,7 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 | Data | Session-locked DataStore (`SaveStore`), autosave 90 s, idempotent receipts, versioned migrations. Another server's fresh lock is waited on (up to 30 s) before it is taken; a rejoin waits for this server's own release; BindToClose waits for every release in flight. Every saved snapshot stamps lastOnline and play time | `Sync`/`Patch` replicated state |
 | Plots | Assignment, ownership, door rules, teleport home | Door effects |
 | Builders | Builds track/facility/props and the world deterministically from owned items | Build-in animations |
+| Island | `IslandBuild`: builds Emberfrost Island's roads, bridges and landmarks in 8 ms slices at start, generates the terrain only when the bake stamp differs, publishes the far view, sets `IslandReady` | ROAM button and picker, region banner, far view, headlights, rotors, lighthouse beam |
 | Laps | In-order progress along the track spline (10 Hz), anti-cut, minimum lap time; on the Dirt Track the foot cornering cap (WalkSpeed) and the foot lap limits | Lap panel, sector colours |
 | Vehicles | Builds the chassis model, spawns on the plot grid or circuit, network owner = driver, 4 Hz bounds + speed guard, parks a vacated bike with its Ride prompt | Physics sim, input, camera, audio, tyre/smoke FX, rider pose, tachometer |
 | Races | Schedule, GO TO RACE entries with the picked car, grid, lights, standings (4 Hz), tyre wear and pit stops (with `PitService`: one crew and box per team, the jack), prizes | Race HUD, car picker, start lights, AI ghost cars, Pit HUD, pit crews |
@@ -682,3 +697,274 @@ surface, kerbs, gravel, barrier lines, colliders and pit lane geometry are uncha
 - **Budget** (circuit, offline count): 9,242 parts, 520 SurfaceGuis, 5,929 GUI instances under
   them, 8.82 million pixels of canvas (largest canvas side 966 pixels) and 69 lights. Before the
   rework: 8,060 parts, 264 SurfaceGuis, 4.14 million pixels and 63 lights.
+
+## Emberfrost Island
+The open world round the central complex: free roam up mountains, over a volcano and across two
+big suspension bridges, with sea all round. The build spec with every number is
+`docs/specs/island.md`; the research and the map previews are in `docs/research/island/`
+(`previews/map.png` shows the whole island). It is built and checked offline only: nothing has
+been baked, seen or driven in Studio yet (`docs/STATUS.md`).
+
+**Hard rule: the centre does not change.** The plots, circuit, hub, lobby and promenades stay on
+their quays at Y = 0. No terrain is ever written inside |x| < 1,040 and |z| < 932. The harbour bed
+is exactly -14 at every quay face, so the hub walls and the plot harbour quays sink 1 into sand
+and the yachts still float.
+
+### Layout and regions
+- One C-shaped island wraps **Paddock Bay**, with the hub in the middle and water all round it.
+  The main island spans x -5,800 to 5,750 and z -6,100 to 5,100: 80.3 million square studs of
+  land, plus six islets. Sea fills everything out to ±8,192 (surface -3, bed down to -46).
+- North, the bay opens through the **Windward Strait** under the Windward Bridge. South, it
+  narrows to the **Emberline Narrows** under the Emberline Bridge, with **Mount Emberhold** (the
+  volcano) behind. West rise the **Frostcrown Highlands** (986 at the top). East is **The Anvil**,
+  a sandstone mesa (top 400, cliffs 130), under **Stormhorn Ridge** (728).
+- 22 named regions (`IslandShape.regionAt`), among them Harebell Vale, Harebell Pass, Driftwood
+  Cove, Sentinel Coast, Cinder Lands, Lava Coast, Kestrel Downs, Brightwater Flats, Glasswater
+  Lagoon and Beacon Point. Driving into a new one slides a NOW ENTERING banner down at the top
+  centre (`Controllers/IslandFX`). Every name is invented.
+- Seven level **pads** where roads meet: the four bridge-end plazas, Driftwood Cove, and two
+  lookouts at the top of the climbs, **Frostcrown Summit** (826) and **Anvil Brink** (398). Every
+  pad is a reset point.
+- **Points of interest:** the Frostcrown Lookout tower on the summit, the Anvil Brink lookout,
+  Driftwood Pier with moored boats, the Beacon Lighthouse (its lamp turns), a wind farm of 8
+  turbines on the mesa (rotors turn), the Gull Rock islet, and place boards at Harebell Pass and
+  Brightwater Straight. About 2,100 trees and scattered rocks (9,000 parts) stand off the roads,
+  clear of every viaduct and arch end, each sunk 0.5 into the ground.
+
+### Roads
+- **Roads are parts on the terrain, never voxel terrain.** Voxel ground ripples by 0.14 to 0.27,
+  which threw bikes and karts into the air in the driving audit. Each road is an Asphalt slab 3
+  thick, with flush concrete kerbs, a sloping skirt outside each kerb and a 6-stud verge; the
+  terrain is carved to sit 1.5 under the road top. The one terrain road is the **Lava Track**, a
+  slow 1,771-stud trail.
+- 16 roads, 108 km of paved road (108,158 studs). There are no dead ends: every road ends on a pad
+  or joins another road, and the only ends are the two lookouts.
+- **Classes** (`Island.RoadClasses`), with 12-stud lanes:
+
+  | Class | Roads | Surface | Max grade | Crest / sag radius |
+  |---|---|---|---|---|
+  | ring | Bayshore Road West and East | 36 | 7 % | 1,600 / 700 |
+  | express | Brightwater Road | 32 | 4 % | 4,000 / 1,800 |
+  | coast | Sentinel Coast Road, Coast Road | 32 | 8 % | 1,600 / 600 |
+  | basin | Ember Basin Road, Sunrise Road | 32 | 7 % | 800 / 400 |
+  | mountain | Harebell Pass Road, Frostcrown Road, Windward Ladder, Anvil Road, Anvil Descent, Crater Road | 28, 36 in hairpins | 10 % on legs, 4.5 % in hairpins | 450 / 240 |
+  | trail | Lava Track (terrain) | 20 | 12 % | 250 / 150 |
+  | bridge | Windward Bridge, Emberline Bridge | 63 (4 lanes) | 3 % | 50,000 / 1,600 |
+
+- **Vertical curves** come from the driving model: a crest radius of at least 2v²/21.9 and a sag
+  of at least v²/21.9 at the class design speed. A crest with a straight run-up of over 400 studs
+  gets a radius of at least 1,100 (38 of them), so an F1 or F2 car at full speed keeps its wheels
+  down.
+- **Joints.** Road parts meet in butt joints, and no fold is more than 0.015 rad (ring, coast,
+  express, bridge) or 0.025 (the rest).
+- **Hairpin rule.** Every hairpin has a centreline radius of at least 45, so its inside edge (27
+  at radius 45) stays outside the GP-1's lock radius of 23.4. The road widens to 36 through it, with
+  24-stud tapers, and grades ease to 4.5 %. Kerbs alternate white and grey, and a chevron board
+  and a guard rail stand on the outside. No junction sits on a hairpin.
+- **Switchback stacks.** The mountain climbs are 8 stacks of near-identical legs: 60 legs of 400
+  to 540 studs joined by 52 hairpins (Harebell East and West, Crown, Windward Ladder, Crater North
+  and South, Anvil, Anvil Descent). Each stack sits on a planar face graded into the terrain.
+  Sweeping contour roads (radius 150 to 300) were deferred.
+- **Junctions.** A branch ends on the through road's kerb edge at its surface height, at a right
+  angle. Its last 80 studs twist from level to the through road's grade. Each mouth corner gets a
+  radius-20 kerb-return flare (24 corners). Round each flare the terrain verge widens by up to 6
+  (in full within 12 of the flare's middle, fading out by 30), so the ground never comes up
+  through a flare or buries its skirt.
+- **Guard rails.** A steel rail with an invisible CarBarrier collider behind it (characters walk
+  through) stands wherever the ground 6 or 10 studs out drops more than 4, on every hairpin
+  outside, and on the outside of every curve too tight for the design speed, with chevron boards
+  every 24. 26,287 studs in all.
+- **Crib walls.** Where one leg's cut undercuts the next leg's verge, a Slate crib wall holds the
+  step (14,248 studs).
+- **Signs.** Direction signs at the tees (2 on the through road and 1 on the branch), place signs
+  on the pads and gates, region signs, and name plaques at both ends of every viaduct, causeway,
+  bridge and the arch. FredokaOne, white on dark green or brown, every name in full. The Crater Road's turnoffs read Mount Emberhold
+  (`Island.SignDestinations`).
+- **Loops.** The outer ring (Sentinel Coast Road, the Windward Bridge and the Coast Road) is
+  37,779 studs: about 5 minutes in a GP-1 and 20 on the Rusty Roadster. The bay ring (both
+  Bayshore roads and both bridges) is 19,130.
+
+### Bridges and other crossings
+- Two **suspension bridges** in the Golden Gate style, both original designs in red-orange
+  paint: stepped art-deco towers with portal struts, two main cables, suspenders every 40, a
+  stiffening truss, 4 lanes between concrete barriers, a walkway each side that bends round the
+  tower legs, deck lamps and a red beacon on each tower top.
+
+  | | Windward Bridge | Emberline Bridge |
+  |---|---|---|
+  | Crosses | Windward Strait (z 3,500) | Emberline Narrows (z -2,350) |
+  | Road | 3,400 | 2,400 |
+  | Main span | 2,000 | 1,400 |
+  | Tower top | 346 | 264 |
+  | Deck | 90 at the ends, 103.3 at midspan | 79 at the ends, 87.3 at midspan |
+  | Truss over the water at midspan | 94.3 | 78.3 |
+
+- **Kestrel Gorge Arch:** a concrete arch that carries the Coast Road 224 studs over a sheer
+  gorge.
+- **Viaducts** wherever the fill would be over 40 or a road crosses water: Paddock Bay (1,096),
+  Stormhorn Ridge (672), Cinder Lands (968), Sentinel Coast (912), Frostcrown Highlands (904), The
+  Anvil (64) and Anvil Descent (192). Box-girder decks, piers every 64, parapets and CarBarriers.
+- **Glasswater Causeway:** the Coast Road crosses the lagoon at y 6 on an embankment with rock
+  armour (1,264).
+- **Footbridges:** four bridges for walkers only, 286 long, from the hub quays (between the
+  existing bollards) to the gate plazas. Bollards and CarBarriers at the plaza end keep vehicles
+  off.
+
+### Mount Emberhold
+- The volcano stands at (-400, -4,650): base radius 1,450, rim 560 at radius 340, 13 gullies, a
+  crater floor at 462 and a CrackedLava lake at 458 filling the inner 170.
+- The Crater Road climbs the north flank in a switchback stack, crosses the crater on a basalt
+  causeway level at 470 (rails both sides and 8 lamps), and goes down the south flank to the Coast
+  Road.
+- A smoke plume from a vent beside the causeway rises to about 1,150. It is Persistent and uses
+  only the built-in Smoke and a ParticleEmitter with its default texture (no asset ids). Six
+  orange lights glow at the lake and flicker on the client.
+- A free-roam car that touches the lava (inside radius 170, under 463) goes back to the causeway
+  at once.
+
+### Free roam
+- **Roam mode.** `VehicleService` has a third vehicle mode, Roam, beside Plot (your own track)
+  and Race (the Grand Prix). Roam earns no lap or race cash; plot income and playtime rewards keep
+  running.
+- **ROAM button** (`UI/Roam`), in the side menu right after PADDOCK. It opens the FREE ROAM
+  picker: your cars, the one you drive now (or drove last) first, then by top speed. A car your
+  track is too small for shows LOCKED ("Needs the Club Circuit"); a Robux car you don't own shows
+  its price. While the island is being built the caption shows its progress and a tap says "The
+  island is still forming: 64 %". If the build gave up (`IslandError` set without `IslandReady`)
+  the button reads CLOSED and says "Free roam is closed on this server: the island could not be
+  built." Both texts live in `Island.RoamText`. The picker never opens in a race you are entered
+  in, or in a car going faster than walking pace.
+- **Gate spawns.** Cars never drive into the hub. Free roam starts on two part-built **gate
+  plazas** on the channel shores, **West Gate** and **East Gate** (|x| 1,328 to 1,522, deck 5 at
+  the quay to 8 at the road), each with 8 spawn bays. Plots 1 and 4 use West Gate, plots 3 and 6
+  East Gate, plots 2 and 5 the first free bay (West Gate first). A bay is free when no vehicle
+  stands within 20. When every bay at your gate is taken the other gate is tried; when all 16 are,
+  the answer is "All spawn bays are busy. Try again in a few seconds." The server streams the bay
+  in before it builds the car. ROAM is refused while you are entered in or driving a Grand Prix.
+- **On foot** you can walk from the hub over the footbridges to the plazas and anywhere on the
+  island. Characters are never bounded.
+- **Leaving.** Getting out parks the car with a Drive prompt (E). It is removed when you spawn
+  anything else, go home, leave, or stay more than 60 studs from it for 120 s. **PADDOCK** takes
+  you home from anywhere on the island and ends free roam (`Lobby` calls `endRoam`). GO TO RACE
+  works as usual. A new season removes Roam cars like plot cars.
+- **Resets** (R, D-pad down, RESET, flip recovery) put the car on the nearest road within 600, on
+  its surface, on your side of the centre line, facing whichever way is closer to your heading.
+  With no road that near: the nearest pad within 3,000, 3 over its top; failing that, your gate
+  bay. An Aero-Formula over land far from any road is just set upright. A reset that moves the
+  car more than 512 streams the target in first.
+- **Server guard** (4 Hz) for Roam cars:
+
+  | Rule | Trigger | What happens |
+  |---|---|---|
+  | Hub box | a Roam car inside \|x\| < 1,328 and \|z\| < 1,300, at any height (the flying car: see below) | back to its gate bay: "Back to the gate! Free roam cars stay out of the paddocks" |
+  | Water | a ground car under -1 over water for 1 s (backup: under -7 anywhere outside the hub) | the nearest road: "Splash! Back on the road" |
+  | Lava | in the lake and under 463 | the causeway at once: "Lava! Back on the causeway" |
+  | Map edge | \|x\| or \|z\| over 7,400, or under -60 | the nearest road, else the nearest pad |
+  | Speed | over 1.35 × top speed + 20, with strikes | measured on horizontal speed only, so long falls never strike |
+
+- **Flight.** A Roam Aero-Formula flies inside |x|, |z| ≤ 7,000 under an absolute ceiling of
+  1,200, at least 10 over the ground or the sea ("That's the edge of the flying zone"). The
+  highest ground is 986. On the plots the flying car keeps the world box (|x| ≤ 1,160,
+  |z| ≤ 1,090) and the 420 ceiling.
+- **Aero-Formula handover.** It crosses between the paddocks and the island in the air. A plot
+  flyer may fly on over the quays and gate plazas (the hub box) under 440. Past the hub box, under
+  1,200, it becomes a Roam car and keeps flying, its driver and its network owner; the toast "Free
+  roam! Fly anywhere on the island. PADDOCK takes you home" shows at most once every 20 s. While
+  free roam is closed, or the player is in the Grand Prix, it is turned back with the reason. A
+  flying Roam car that comes back over the paddocks under 420 turns back into a plot car; higher up
+  it is put back just outside the hub box with "Come in under 420 to fly over the paddocks". An
+  Aero-Formula spawned while standing on the island takes off there in Roam mode. The client takes
+  its ceiling from the model's `Mode` attribute (1,200 in Roam, 420 on plots).
+- **Safety net** (`DriveController`, Roam, 10 Hz). A car whose wheel casts all miss while its
+  chassis is under the island ground (a streaming hole) is lifted to the ground or the nearest
+  road, whichever is higher. Hill-hold is under **Driving physics**.
+
+### Terrain and generation
+- `Island/IslandShape` gives the height, zone and material anywhere: the natural land (coast,
+  beaches, lowland, peaks and ridges, erosion, the volcano, the mesa, headlands, the gorge, the
+  lagoon and the islets), then the hub seam, the gate plazas, the planar faces under the
+  switchbacks, the pads, and the roads with their cut and fill slopes and retaining bands. It is
+  deterministic (seed 7341), so the offline tools see the same ground as the server.
+- Materials follow the zone, height and slope: grass and leafy grass on the lowland, rock on steep
+  faces, snow above about 720, slate above 540, sand on the beaches and the sea bed, basalt and
+  ground on the volcano, sandstone on the mesa, asphalt hidden under the roads. The colours are
+  `Island.MaterialColors`, applied by `WorldHub.lighting` and saved by the bake.
+- **Bake in Edit.** The terrain is meant to ship baked into the place. `tools/dev/bake_island.luau`
+  (steps in README) clears the terrain, writes every chunk, sets the streaming properties and the
+  terrain colours, and stamps `workspace.Terrain` with `IslandVersion`, `IslandRoadsVersion` and
+  `IslandChecksum` (64 ground heights beside the roads). It takes about 4 to 5 minutes, because
+  Edit has no native code. Then save the place.
+- `Terrain.isBaked()` is true only when all three match. **Bump `Island.VERSION` after any change
+  that moves the ground or the roads**: the checksum does not sample everywhere (not beside the tee
+  flares, for one). `IslandRoads.VERSION` follows it through `tools/island_fit.luau`. Both are 3.
+- **Runtime fallback.** When the stamp differs, the server lays a flat sea at once (so the hub
+  never stands dry), then writes the terrain in 8 ms slices, the ±2,048 square round the hub
+  first, with `IslandProgress` going from 0 to 1. That is about 3 to 8 minutes of server time (298
+  s at 60 Hz in the offline mock), and ROAM stays closed until it is done. The server warns that it
+  is generating and says to bake. Only the bake stamps.
+- **Parts are built at every server start** (`Island/IslandBuild`, one task right after
+  `WorldHub.sea`). Roads, Bridges and Landmarks run side by side in 8 ms slices (shares 0.55, 0.07
+  and 0.38, so they finish together), nearest the hub first, each yielding inside its loops.
+  Then the far view is computed and `IslandReady` is set. On a baked place the island is
+  ready about 12 s after the build starts (offline). A Roads failure keeps ROAM closed
+  (`IslandError` says why); a Bridges or Landmarks failure only warns (`IslandReady` is set first,
+  then `IslandError` names it). The hub runs whatever happens.
+- As with `workspace.World`, delete `workspace.Island` in Edit before Play or saving.
+- **Lighting.** The Atmosphere is thinner and lifted so mountains 5 km away still read (density
+  0.3 to 0.26, offset 0.2 to 0.25, haze 1.4 to 1.1), and DayNight's dusk and night atmosphere
+  scale by the same ratios (dusk density 0.31 and haze 1.7, night 0.22 and 0.63). The water look
+  is unchanged.
+
+### Streaming and far view
+- Workspace streaming (in `default.project.json`, and set by the bake): StreamingEnabled,
+  StreamingMinRadius 256, StreamingTargetRadius 1,024, StreamOutBehavior Opportunistic,
+  StreamingIntegrityMode MinimumRadiusPause. Road pieces (64 studs each), bridge deck sections,
+  towers, landmarks and dressing cells stream as Atomic models; the player's own car stays
+  PersistentPerPlayer.
+- **Silhouettes:** 829 Persistent low-part shapes (the four massifs, the bridge towers and cables,
+  the plume vent) never stream out. The mountain ones lie under the real ground. The client hides
+  them inside the radius it has streamed in.
+- **Far view.** The server computes a coarse 256-stud mesh of the island once (`Island/FarView`:
+  2,408 triangles, about 0.6 s) and publishes it as `ReplicatedStorage.IslandFar`, a
+  27,617-character StringValue. The client (`Controllers/IslandFar`) builds it locally as wedges in
+  the terrain colours, with far sea tiles 5 under the water and a stand-in slab for the hub, and
+  shows each cell only where its own terrain has streamed out (it probes with
+  `Terrain:ReadVoxels` every 0.5 s within 3,000). The mesh lies under the real ground and sea
+  everywhere, so it never z-fights. That is about 5,000 local parts with no collision or shadows.
+
+### Night
+- The island has 110 lights, none casting shadows: the gate plazas, pads, bridge decks and
+  beacons, the lava causeway, the lava glow, the lighthouse, the lookouts and the pier.
+- Between them, the road centre-line dashes (4,701) and chevron bars (1,184) are tagged
+  `NightNeon`, so they glow at night and mark the road.
+- **Headlights** (`IslandFX`, local only): at night your own car and the nearest other cars, up to
+  4 within 350 studs, get a SpotLight (range 60) and a small glow on the nose, with no shadows.
+
+### Budgets
+Measured offline with the real builders (`tools/measure_island.luau`). `tools/check_island.luau`
+holds a part model calibrated to the same counts (`tools/lib/island_cal.luau`).
+
+| Budget | Cap | Measured |
+|---|---|---|
+| Island parts | 75,000 | 74,444: Roads 57,540, Bridges 6,338, Landmarks 9,737 (9,000 of them dressing), Silhouettes 829 |
+| Island parts in any 1,024-stud circle | 14,000 | 12,696: 11,867 at the Crown and Ladder stacks (-2,816, 3,072), plus the 829 Persistent |
+| Gate circles, hub parts included | 14,000 | West Gate 6,018, East Gate 5,238 |
+| Persistent parts | 900 | 829 |
+| Lights | 170, 40 per circle | 110, 26 |
+| SurfaceGuis | 140, 30 per circle | 134, 18 |
+| Dressing | 9,000, 1,500 per circle | 9,000, 915 (the offline scatter) |
+| Height function | 10 µs per column with native code | 4.2 µs |
+
+The hub and circuit add 11,580 parts. The terrain is about 311 million solid voxels. The part
+total has 556 to spare, so new island detail needs a trim somewhere else.
+
+### Code
+| Where | What |
+|---|---|
+| `src/shared/Config/Island.luau` | Authored data: outline, peaks, pads, road control points, bridges, regions, points of interest, streaming, budgets, `RoamText`, `SignDestinations` |
+| `src/shared/Config/IslandRoads.luau` | The fitted roads, generated by `tools/island_fit.luau`; never edited by hand |
+| `src/shared/Island/` | `IslandShape` (height, zones, materials), `RoadPath` (centrelines, surfaces, nearest road), `FarView` (the far mesh) |
+| `src/server/Island/` | `IslandBuild` (the boot task), `Terrain`, `Roads`, `Bridges`, `Landmarks` |
+| `src/client/UI/Roam.luau` | ROAM button and the FREE ROAM picker |
+| `src/client/Controllers/IslandFX.luau`, `IslandFar.luau` | Region banner, rotors, lighthouse beam, lava flicker, silhouettes, headlights; the far view |
+| `VehicleService`, `DriveController`, `Lobby` | Roam mode, guard and handover; Roam resets, flight ceiling, safety net, hill-hold; PADDOCK ends free roam |

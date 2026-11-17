@@ -20,6 +20,7 @@ Net.Functions = {
 	"ClaimPlot", -- (teamId: string?) claim a free paddock (nil = any free one)
 	"GoToPlot", -- () teleport to your own paddock
 	"SetAssists", -- (level: "Full" | "Standard" | "Pro")
+	"RoamVehicle", -- (vehicleId: string) free roam: the car at a gate plaza spawn bay on the island
 	"Admin", -- (command: string, a: any?, b: any?) admins only (Config/Admins, Services/AdminService)
 }
 

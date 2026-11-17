@@ -761,31 +761,13 @@ local function dailyKiosk(m: Model)
 end
 
 -- ─────────────────────────────── sea ───────────────────────────────
--- Fills the sea around the island; skipped when the water is already there.
+-- The sea is Emberfrost Island's (Island/Terrain): nothing to do when the island terrain is baked
+-- into the place; otherwise Terrain.ensureSea clears the old terrain and lays the interim sea (water
+-- out to +-8192 round the hub, the harbour bed -14) in a task, before IslandBuild writes the island
+-- over it. Returns true when it started that sea. No water or sand is ever written inside the hub.
 function WorldHub.sea(): boolean
-	local terrain = workspace.Terrain
-	local probe = Region3.new(Vector3.new(0, -12, ISLAND_Z + 40), Vector3.new(4, -8, ISLAND_Z + 44)):ExpandToGrid(4)
-	local mats = terrain:ReadVoxels(probe, 4)
-	if mats[1][1][1] == Enum.Material.Water then
-		return false
-	end
-	local EXT_X, EXT_Z, CH = 3000, 2400, 512
-	local top, bed = WorldHub.WATER_Y, -15
-	for x = -EXT_X, EXT_X - 1, CH do
-		for z = -EXT_Z, EXT_Z - 1, CH do
-			local inside = x >= -ISLAND_X and x + CH <= ISLAND_X and z >= -ISLAND_Z and z + CH <= ISLAND_Z
-			if not inside then
-				local cx, cz = x + CH / 2, z + CH / 2
-				terrain:FillBlock(CFrame.new(cx, (top + bed) / 2, cz), Vector3.new(CH, top - bed, CH), Enum.Material.Water)
-				terrain:FillBlock(CFrame.new(cx, bed - 2, cz), Vector3.new(CH, 4, CH), Enum.Material.Sand)
-				task.wait()
-			end
-		end
-	end
-	-- no water or sand inside the island footprint
-	local hx, hz = ISLAND_X + 2, ISLAND_Z + 2
-	terrain:FillBlock(CFrame.new(0, (top + bed - 4) / 2, 0), Vector3.new(2 * hx, top - bed + 4, 2 * hz), Enum.Material.Air)
-	return true
+	local Terrain = require(script.Parent.Parent.Island.Terrain) :: any
+	return Terrain.ensureSea()
 end
 
 -- ─────────────────────────────── lighting ───────────────────────────────
@@ -812,13 +794,15 @@ function WorldHub.lighting()
 		end
 		return inst :: Instance
 	end
+	-- thinner and lifted, so Emberfrost Island's mountains 5 km out still read (DayNight's dusk and
+	-- night looks scale by the same ratios)
 	local atm = get("Atmosphere", "Atmosphere", Lighting) :: Atmosphere
-	atm.Density = 0.3
-	atm.Offset = 0.2
+	atm.Density = 0.26
+	atm.Offset = 0.25
 	atm.Color = Color3.fromRGB(196, 214, 232)
 	atm.Decay = Color3.fromRGB(104, 112, 128)
 	atm.Glare = 0.25
-	atm.Haze = 1.4
+	atm.Haze = 1.1
 	local bloom = get("BloomEffect", "Bloom", Lighting) :: BloomEffect
 	bloom.Intensity = 0.55
 	bloom.Size = 24
@@ -846,6 +830,13 @@ function WorldHub.lighting()
 	terrain.WaterTransparency = 0.45
 	terrain.WaterWaveSize = 0.12
 	terrain.WaterWaveSpeed = 8
+	-- the island's terrain material colours (Island/Terrain.MATERIAL_COLORS; the bake saves them too)
+	local okColors, errColors = pcall(function()
+		(require(script.Parent.Parent.Island.Terrain) :: any).applyColors()
+	end)
+	if not okColors then
+		warn("[WorldHub] island terrain colours not applied: " .. tostring(errColors))
+	end
 end
 
 -- Builds workspace.World (replacing any previous one): island, promenades, infield plaza and

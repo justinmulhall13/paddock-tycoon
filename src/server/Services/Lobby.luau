@@ -33,8 +33,9 @@ function Lobby.contains(pos: Vector3): boolean
 	return pos.X >= L.boxX0 and pos.X <= L.boxX1 and pos.Z >= L.boxZ0 and pos.Z <= L.boxZ1 and pos.Y < 60
 end
 
--- Move a player's character on foot to `cf`. A plot car they are driving is put away first;
--- a race car can't be left this way. Streams the target in before the move.
+-- Move a player's character on foot to `cf`. A plot car they are driving is put away first, and
+-- free roam ends (VehicleService.endRoam: the Roam car, driven or parked, is removed); a race car
+-- can't be left this way. Streams the target in before the move.
 function Lobby.teleport(player: Player, cf: CFrame): (boolean, string?)
 	local c = os.clock()
 	local last = lastTeleport[player]
@@ -49,10 +50,15 @@ function Lobby.teleport(player: Player, cf: CFrame): (boolean, string?)
 	end
 	local model = VehicleService.active(player)
 	if model then
-		if model:GetAttribute("Mode") == "Race" then
+		local mode = model:GetAttribute("Mode")
+		if mode == "Race" then
 			return false, "You're in a race"
 		end
-		VehicleService.despawn(player)
+		if mode == "Roam" then
+			VehicleService.endRoam(player)
+		else
+			VehicleService.despawn(player)
+		end
 	end
 	local seat = hum.SeatPart
 	if seat then
@@ -81,6 +87,7 @@ function Lobby.teleport(player: Player, cf: CFrame): (boolean, string?)
 end
 
 function Lobby.init()
+	-- PADDOCK: from anywhere, the island included. Lobby.teleport ends free roam (endRoam) first.
 	Net.func("GoToPlot").OnServerInvoke = function(player: Player): (boolean, string?)
 		local plot = Plots.of(player)
 		if not plot then

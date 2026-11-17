@@ -43,13 +43,23 @@ giant video screens, six camera towers, team flags on the stand roofs, a podium 
 building and a motorhome for each team in the paddock, all built in code, and 69 lights that keep
 the whole lap lit at night.
 
+Round the paddocks lies **Emberfrost Island**, an open world for free driving: a C-shaped island
+wrapped round the bay the hub sits in, with 108 km of roads up switchback mountain climbs, over a
+volcano with a lava lake and across two big suspension bridges, and sea all round. The ROAM button
+in the side menu opens a picker of your cars and puts the one you choose on a spawn bay at your
+gate plaza on the bay shore; PADDOCK takes you home. The Aero-Formula can fly out from your plot
+to the island and back. Roam earns no lap or race cash. The island's terrain should be baked into
+the place in Studio (see below); the roads, bridges and landmarks are built in code at every server
+start. It is built and checked offline but has not been checked in Studio yet.
+
 The UI follows the usual Roblox simulator look, kept compact and tight to the screen edges: a
 cash counter, a left-hand column of chunky buttons with Robux offers on it, a timed Starter Pack,
 and crisp outlined FredokaOne text drawn at a whole-number scale.
 
 Design: [`DESIGN.md`](DESIGN.md). Module contracts for the Grand Prix update:
 [`docs/specs/grand-prix.md`](docs/specs/grand-prix.md). Grand Prix stadium art spec:
-[`docs/specs/venue.md`](docs/specs/venue.md).
+[`docs/specs/venue.md`](docs/specs/venue.md). Emberfrost Island build spec:
+[`docs/specs/island.md`](docs/specs/island.md) (research and map previews in `docs/research/island/`).
 
 ## Layout (Rojo)
 
@@ -69,6 +79,26 @@ rojo serve                            # live-sync into Studio with the Rojo plug
 ```
 
 In Studio:
+- **Bake Emberfrost Island's terrain** into the place before shipping, and again after any change
+  to `IslandShape`, `RoadPath`, `Config/Island` or `Config/IslandRoads` (bump `Island.VERSION` and
+  refit first). Serve the repo on port 34999 and run `python3 tools/bundle.py` (as for the code
+  sync in `CLAUDE.md`), then in the Edit data model:
+
+  ```lua
+  local H = game:GetService("HttpService"); H.HttpEnabled = true
+  loadstring(H:GetAsync("http://127.0.0.1:34999/tools/sync.luau"))()
+  loadstring(H:GetAsync("http://127.0.0.1:34999/tools/dev/bake_island.luau"))()
+  return _G.islandBake.start()
+  ```
+
+  Poll `return _G.islandBake.status()` until it says done (about 4 to 5 minutes; Edit has no
+  native code), then run `return _G.islandBake.verify()`: every line must pass. Delete
+  `workspace.World` and `workspace.Island` and save the place. The bake also sets the Workspace
+  streaming properties and stamps `workspace.Terrain` (`IslandVersion`, `IslandRoadsVersion`,
+  `IslandChecksum`). A place without a matching stamp still runs: the server generates the
+  terrain itself, which takes about 3 to 8 minutes of server time, and ROAM stays closed until it
+  is done.
+- Delete `workspace.Island` (like `workspace.World`) in Edit before Play: the server builds it.
 - Saves and global leaderboards need a published place with API access; without it the game runs
   without saving and the boards show in-server data.
 - Set the workspace attribute `DevAllPasses = true` to own every game pass while testing.
@@ -110,6 +140,21 @@ luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, g
 luau tools/check_tracks.luau     # plot layouts (self-overlap, radii) and the Dirt Track pace (bikes beat every sprint)
 selene src                       # lint (selene.toml, roblox std)
 ```
+
+Emberfrost Island tools. `--codegen` (native code) makes them several times faster; `check_island`
+also passes under plain `luau`, where it scales its timing budgets by `Island.Budget.interpreterScale`.
+The luau CLI cannot read files, so the two gameplay tests take the module's source as an argument.
+
+```bash
+luau --codegen tools/check_island.luau     # acceptance check: road geometry, junctions, terrain under the roads, hub seam, bridges, walls, POIs, part and timing budgets (-a verbose for per-road tables)
+luau --codegen tools/island_fit.luau > src/shared/Config/IslandRoads.luau   # refit the roads after editing Config/Island (bump Island.VERSION first)
+luau --codegen tools/dump_island.luau -a grid final 16 > grid.txt          # ground for map previews (also: -a grid natural 20, -a roads, -a meta)
+luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"   # free roam rules, resets, spawns and the flying-car handover
+luau tools/test_island_build.luau -a "$(cat src/server/Island/IslandBuild.luau)" # the island boot task: slices, failures, IslandReady / IslandError
+python3 tools/lib/islandbundle.py tools/measure_island.luau && luau --codegen build/measure_island.luau   # builds every island part offline (mocked Roblox, about 15 s) and counts them against the budgets
+```
+
+In Studio, `tools/dev/bake_island.luau` bakes the island terrain (see Studio above).
 
 The lap-time tables are generated (re-run after changing VehicleSpecs, Tracks, Circuit or
 FootPace, then re-run the sim):
