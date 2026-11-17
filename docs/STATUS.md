@@ -1,6 +1,6 @@
 # Development status
 
-Updated 2026-11-16 (evening). Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-11-16 (night). Newest first. A new chat should read this, then `CLAUDE.md`.
 
 ## Committed
 - `f67e3a1` admin chat commands also work on the legacy chat (server reads `Player.Chatted`).
@@ -51,12 +51,19 @@ The owner said the stadium's sponsors "look like ass" (the track itself is fine)
   To sync only HEAD plus the venue files (keeps half-built island files out of Studio): `git archive HEAD src tools`
   into a temp dir, copy the four venue files over it, bundle there, copy its `build/bundle.json` into `build/`.
 
-## In progress: round 4 fixes on branch `round4-fixes` (worktree `~/Documents/pt-round4-fixes`, uncommitted)
-Every round 4 problem except legacy chat was fixed there and adversarially reviewed (DriveController,
-GarageGate, VehicleFX, PitHud, TrackLayers, WorldHub, YardLights, Main, DayNight, RaceService, VehicleService,
-Config/Land). The repair pass for the vehicles group (bike spawn sink, dismount) was cut off at the usage
-limit: re-run its checks. Next: run selene and the luau checks there, commit on the branch, merge into master
-after the stadium commit, Studio-check every item in `docs/round4-studio-check.md`.
+## Round 4 fixes: committed on branch `round4-fixes` (worktree `~/Documents/pt-round4-fixes`), not merged
+`cf6bf4d` fixes every round 4 problem except legacy chat: bike first-spawn sink (Mounts attribute + waits in
+DriveController/VehicleFX), safe exit spot, pit arrow kept clear of the HUD, jump start judged from lights
+on, Grand Prix continues when the only human retires, admin wear refuses bikes, night balance (DayNight,
+YardLights), hay colliders on the berm foot, Infinite-yield warnings. Each was adversarially reviewed and
+repaired; selene and all luau checks pass. Not yet checked in Studio.
+- Running (2026-11-16 night): leftovers on the same branch (Builder hay reach near hairpins, CanQuery = true
+  on solid props so exits see them, DESIGN/README notes), uncommitted until it reports.
+- Still open: Circuit.luau SignPost needs CanQuery = true (left for after the merge, Circuit belongs to the
+  stadium work); night values are modelled, not measured (tuning notes in the round 4 workflow output).
+- Next: commit the leftovers on the branch, merge into master after the stadium commit
+  (`git merge refs/heads/round4-fixes`), Studio-check every item in `docs/round4-studio-check.md`, delete the
+  worktree (`git worktree remove ~/Documents/pt-round4-fixes`).
 
 ## In progress: island map (nothing in `src/` yet except possibly `src/shared/Config/Island.luau`)
 Owner's ask: finalize the map as a massive mountainous island, Jailbreak-like open driving for ever up
