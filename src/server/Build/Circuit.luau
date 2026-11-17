@@ -49,7 +49,7 @@ local PIT_WALL_H = 3.6 -- straight pit wall height
 local PADDOCK_Y = 0.45 -- paddock apron top behind the pit building
 local MAX_PIECE = 100 -- longest single part along a strip, wall or rail
 local WRAP_PIECE = 64 -- longest wall piece: one tiled sponsor wrap per piece
-local WRAP_MIN = 12 -- shorter wall pieces only take the zone colour
+local WRAP_MIN = 12 -- shorter wall pieces take the zone's field and stripe, no lockup
 local WALL_PPS = 10 -- the wall wraps' canvas resolution
 local BASE_OFF = HW + Circuit.BARRIER_STRAIGHT
 local RAMP = 30
@@ -1020,9 +1020,11 @@ local function barriers(parent: Model, colliders: Model)
 					-- of stepping 0.1, 0.1 and back 0.2 every three pieces round a curve
 					local lip = 0.1 * v -- h - 3
 					-- one zone-brand wrap tiled along the track face of every piece (the turf hides
-					-- the bottom); pieces too short for a logo only take the brand colour (a row of
-					-- lone marks on the short pieces of a curve read as polka dots). In front of a
-					-- grandstand the pieces wait for standWalls, which wraps each stretch as one.
+					-- the bottom); pieces too short for a logo take the wrap's field and accent
+					-- stripe alone (a row of lone marks on the short pieces of a curve read as polka
+					-- dots; the bare brand-colour part read darker than the wraps by day and brighter
+					-- and bluer under the floods). In front of a grandstand the pieces wait for
+					-- standWalls, which wraps each stretch as one.
 					local s0 = sRun - 0.15
 					for _, piece in longBox(parent, r.p1, r.p2, out, front + th / 2, (h + foot) / 2, th, h - foot, 0.15, wallProps, WRAP_PIECE) do
 						local brand = zoneBrand(dAt(piece))
@@ -1043,7 +1045,7 @@ local function barriers(parent: Model, colliders: Model)
 						elseif piece.Size.Z >= WRAP_MIN then
 							Decor.wrap(piece, face, brand, { hidden = TURF_Y - foot, top = lip, pps = WALL_PPS, joined = true })
 						else
-							Decor.paint(piece, brand)
+							Decor.field(piece, face, brand, { hidden = TURF_Y - foot, top = lip, pps = WALL_PPS })
 						end
 						s0 += piece.Size.Z
 					end
@@ -1435,19 +1437,34 @@ end
 -- into the slab, 0.3 past its top, its underside 0.1 above the slab's, so the garage header
 -- behind keeps its whole team band from the lane and the grid) with the PODIUM banner on its
 -- front edge, three numbered steps on it (second place on +X, the crowd's left), a step-and-repeat
--- backdrop on the terrace behind and glass round the deck's edge. The steps (3.6 / 2.8 / 2.2) stand
+-- backdrop right behind them and glass round the deck's edge. The steps (3.6 / 2.8 / 2.2) stand
 -- 0.1 behind a low clear kick pane (0.6), 0.5 in from the deck's front edge, with their numbers in
 -- the upper half of the face, so the deck edge and the pane hardly cut them even from right under
 -- the balcony in the pit lane; the side panes are the 1.5 balustrade. The pit wall's lamp bank
 -- stops short of the podium (pitWallLights), so the grid sees it over the wall.
 -- Steps, glass and backdrop stand 0.1 into what carries them (the side panes 0.2, so no face of
--- theirs shares a plane with the front pane, whose ends stop inside them). The backdrop's tiles
--- start above the step-and-glass line.
-local PODIUM_WALL = { "solvanta", "stratova", "zephyra", "novafuel", "halcyra", "voltrix" }
--- Light grey, not white: under the pit roof banks at night white steps burnt out and the numbers
--- sat on near-white.
-local PODIUM_STEP = Color3.fromRGB(222, 224, 228)
-local function podium(parent: Instance, slabFront: number, H1: number, F: number)
+-- theirs shares a plane with the front pane, whose ends stop inside them; the backdrop's ends
+-- stand inside the side panes).
+-- The backdrop stands on the deck 0.5 behind the steps and runs up into the roof, with its tiles
+-- in the top of it, above step 1 as seen from below. On the terrace 4.7 behind the steps, step 1
+-- hid it from the pit wall (31, 5, -288) right up to the roof and cut its first row from the grid
+-- (31, 4.5, -315): the farther a backdrop stands behind the steps, the higher step 1's top reaches
+-- on it. From below, the roof's fascia and its glow strip hide what is above the glow's underside.
+-- Five brands for the backdrop's two rows of 3 and 2 tiles, so each shows once. NOVAFUEL's lockup
+-- is the widest (7.7 lockup heights against ZEPHYRA's 6.6) and would set a tile too wide for three
+-- in a row on the deck-wide backdrop.
+local PODIUM_WALL = { "solvanta", "stratova", "zephyra", "halcyra", "voltrix" }
+-- Light greys, not white. In the night renders the pit building's walls, canopy and glazed floor
+-- and the podium steps read near-white (steps (206, 215, 237) at night against (129, 176, 207) by
+-- day, garage walls 208 against 68), blue-tinted, so most likely lit by the night sky and exposure
+-- rather than the warm floods: cutting the pit roof banks from 4 to 3 and the steps from
+-- (236, 238, 240) to (222, 224, 228) moved them by under 1%. The pit building's shell is a light
+-- grey and the steps a little darker; each step's face is a canvas in that grey under its number
+-- (see `podium`), so face and number take the canvases' night look together and the number keeps
+-- its contrast.
+local PIT_GREY = Color3.fromRGB(210, 212, 216)
+local PODIUM_STEP = Color3.fromRGB(200, 202, 207)
+local function podium(parent: Instance, slabFront: number, H1: number, F: number, H2: number)
 	local pod = Circuit.Podium
 	local dz = slabFront + 0.6 - pod.depth / 2
 	local front = dz - pod.depth / 2
@@ -1460,7 +1477,7 @@ local function podium(parent: Instance, slabFront: number, H1: number, F: number
 		-- 0.1 behind the kick pane; the number fills the upper half of the step's face, above the
 		-- deck edge and the pane as seen from the pit lane below
 		local step = P(parent, Vector3.new(6, s[2], 4), CFrame.new(pod.x + s[1], deckTop - 0.1 + s[2] / 2, front + 2.5), { Color = PODIUM_STEP, Material = SMOOTH, Name = "PodiumStep" })
-		local num = Decor.label(step, Enum.NormalId.Front, tostring(place), ink, { pps = 24 })
+		local num = Decor.label(step, Enum.NormalId.Front, tostring(place), ink, { pps = 24, bg = PODIUM_STEP })
 		for _, t in num:GetDescendants() do
 			if t:IsA("TextLabel") then
 				t.Position = UDim2.fromScale(0, 0.04)
@@ -1468,10 +1485,24 @@ local function podium(parent: Instance, slabFront: number, H1: number, F: number
 			end
 		end
 	end
-	local backdrop = P(parent, Vector3.new(pod.width + 2, 8, 0.4), CFrame.new(pod.x, F - 0.1 + 4, slabFront + 2), { Color = WHITE, Material = SMOOTH, Name = "PodiumBackdrop" })
-	-- the tiles start 2.6 up: at 1.7 they cleared the steps only head-on, and from the pit lane and
-	-- the grid (below the deck) step 1's top cut the first row
-	Decor.stepRepeat(backdrop, Enum.NormalId.Front, PODIUM_WALL, { pps = 20, cell = 1.4, hidden = 2.6, maxDistance = 1000 })
+	-- backdrop: front face 0.5 behind the steps, from 0.1 into the deck to 0.1 into the roof, its
+	-- ends inside the side panes. Its two rows of tiles (1.4 tall, 0.2 apart) run from the glow
+	-- strip's underside (H2 - 1.3) down 3.2: at the backdrop the top row clears step 1 from the pit
+	-- wall (31, 5, -288; step 1 hides it below 23.0 there and the glow above 25.4), and both rows clear
+	-- it from the grid ((31, 4.5, -315) sees 20.9 to 25.0, (31, 9, -298) 21.1 to 25.1).
+	local bdBottom, bdTop = deckTop - 0.1, H2 + 0.1
+	local bdZ = front + 4.5 + 0.5 + 0.2
+	local backdrop = P(parent, Vector3.new(pod.width - 0.4, bdTop - bdBottom, 0.4), CFrame.new(pod.x, (bdBottom + bdTop) / 2, bdZ), { Color = PIT_GREY, Material = SMOOTH, Name = "PodiumBackdrop" })
+	local tilesTop = H2 - 1.3
+	local tilesBottom = tilesTop - 3.2
+	Decor.stepRepeat(backdrop, Enum.NormalId.Front, PODIUM_WALL, {
+		pps = 20,
+		cell = 1.4,
+		top = bdTop - tilesTop,
+		hidden = tilesBottom - bdBottom,
+		keepPart = true, -- its back and edges in the building's grey; the canvas is white
+		maxDistance = 1000,
+	})
 	local base = deckTop - 0.1
 	P(parent, Vector3.new(pod.width - 0.4, 0.6, 0.2), CFrame.new(pod.x, base + 0.3, front + 0.3), {
 		Color = GLASS,
@@ -1598,20 +1629,21 @@ local function pitBuilding(parent: Model)
 	local W = x1 - x0
 	local H1 = 14.6 -- ground-floor ceiling (underside of the first-floor slab)
 	local END_T, DIV_T, BACK_T = 2.4, 1.6, 1.4
-	local white = { Color = WHITE, Material = SMOOTH, Name = "PitBuilding" }
+	-- walls, floors and roof in light grey (PIT_GREY): white burnt out at night
+	local shell = { Color = PIT_GREY, Material = SMOOTH, Name = "PitBuilding" }
 	P(parent, Vector3.new(W, 1, zb - zf), CFrame.new(cx, SY - 0.5, cz), { Color = Color3.fromRGB(150, 152, 156), Material = Enum.Material.Concrete, Name = "GarageFloor" })
 	-- paddock apron behind the building (the plaza footpath arrives at its far edge)
 	local apronZ = zb + 30
 	P(parent, Vector3.new(W + 8, 1, apronZ - zb), CFrame.new(cx, PADDOCK_Y - 0.5, (zb + apronZ) / 2), { Color = Color3.fromRGB(128, 130, 134), Material = Enum.Material.Concrete, Name = "PaddockApron" })
 	-- end walls run the full depth; the bay dividers stop at the back wall
 	for _, x in { x0, x1 } do
-		P(parent, Vector3.new(END_T, H1 - SY, zb - zf), CFrame.new(x, (SY + H1) / 2, cz), white)
+		P(parent, Vector3.new(END_T, H1 - SY, zb - zf), CFrame.new(x, (SY + H1) / 2, cz), shell)
 	end
 	for k = 1, nb - 1 do
 		local depth = zb - zf - BACK_T
-		P(parent, Vector3.new(DIV_T, H1 - SY, depth), CFrame.new(x0 + k * bay, (SY + H1) / 2, zf + depth / 2), white)
+		P(parent, Vector3.new(DIV_T, H1 - SY, depth), CFrame.new(x0 + k * bay, (SY + H1) / 2, zf + depth / 2), shell)
 	end
-	P(parent, Vector3.new(W - END_T, H1 - SY, BACK_T), CFrame.new(cx, (SY + H1) / 2, zb - BACK_T / 2), white)
+	P(parent, Vector3.new(W - END_T, H1 - SY, BACK_T), CFrame.new(cx, (SY + H1) / 2, zb - BACK_T / 2), shell)
 	for k, team in Teams.List do
 		local bx = x0 + (k - 0.5) * bay
 		local lx = x0 + (k - 1) * bay + (if k == 1 then END_T else DIV_T) / 2
@@ -1641,16 +1673,16 @@ local function pitBuilding(parent: Model)
 	-- first floor: hospitality behind a glass front, a terrace on the slab lip. The slab's underside
 	-- (the garages' ceiling) carries one light for every bay and the lane edge in front of them.
 	local slabFront = zf - 2
-	local slab = P(parent, Vector3.new(W + 2, 1, zb - slabFront), CFrame.new(cx, H1 + 0.5, (slabFront + zb) / 2), white)
+	local slab = P(parent, Vector3.new(W + 2, 1, zb - slabFront), CFrame.new(cx, H1 + 0.5, (slabFront + zb) / 2), shell)
 	nightLight("SurfaceLight", slab, { Face = Enum.NormalId.Bottom, Angle = 120, Range = 26, Brightness = 1.4, Color = FLOOD })
 	local F = H1 + 1
 	local H2 = F + 10.4 -- roof underside
 	local gz = zf + 3 -- glass line
 	local midY, hh = (F + H2) / 2, H2 - F
-	P(parent, Vector3.new(W - 2, hh, 1), CFrame.new(cx, midY, zb - 0.5), white)
+	P(parent, Vector3.new(W - 2, hh, 1), CFrame.new(cx, midY, zb - 0.5), shell)
 	for _, sx in { -1, 1 } do
 		local d = (zb - 1) - (gz - 0.5)
-		P(parent, Vector3.new(1, hh, d), CFrame.new(cx + sx * (W / 2 - 1.5), midY, gz - 0.5 + d / 2), white)
+		P(parent, Vector3.new(1, hh, d), CFrame.new(cx + sx * (W / 2 - 1.5), midY, gz - 0.5 + d / 2), shell)
 	end
 	-- glass sunk 0.1 into the slab and the roof; mullions between the side walls
 	P(parent, Vector3.new(W - 4, hh + 0.2, 0.4), CFrame.new(cx, midY, gz), { Color = GLASS, Material = Enum.Material.Glass, Transparency = 0.45, Name = "HospitalityGlass" })
@@ -1668,11 +1700,11 @@ local function pitBuilding(parent: Model)
 		P(parent, Vector3.new(len, 1.4, 0.3), CFrame.new(mx, F + 0.7, slabFront + 0.4), { Color = GLASS, Material = Enum.Material.Glass, Transparency = 0.4, Name = "TerraceGlass" })
 		P(parent, Vector3.new(len, 0.2, 0.4), CFrame.new(mx, F + 1.5, slabFront + 0.4), { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "TerraceRail" })
 	end
-	podium(parent, slabFront, H1, F)
+	podium(parent, slabFront, H1, F, H2)
 	-- roof with a deep overhang and lit fascias (split into short signs): the event title toward
 	-- the lane, the hospitality club toward the paddock, the title sponsor round the ends
 	local roofFront = zf - 5
-	P(parent, Vector3.new(W + 4, 1.2, zb - roofFront + 1), CFrame.new(cx, H2 + 0.6, (roofFront + zb + 1) / 2), white)
+	P(parent, Vector3.new(W + 4, 1.2, zb - roofFront + 1), CFrame.new(cx, H2 + 0.6, (roofFront + zb + 1) / 2), shell)
 	local ink = { Color = INK, Material = SMOOTH, Name = "RoofFascia" }
 	signBand(parent, CFrame.new(cx, H2 + 0.5, roofFront - 0.3), W + 4.4, 3, 0.6, ink, 64, function(piece)
 		Decor.title(piece, Enum.NormalId.Front, { glow = true, pps = 12, maxDistance = 1600 })

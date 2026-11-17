@@ -1184,11 +1184,12 @@ local function repaint(part: BasePart, color: Color3, o: WrapOpts)
 	end
 end
 
--- A brand field's colour on the bare part (a wall's top, a band's ends): the sun lights a part's
--- colour in full, while the canvases take a tenth of the light at 0.95 of their own (see `canvas`),
--- so at the brand colour a sunlit top read brighter and more saturated than the branded faces
--- below it (the pit wall's top a vivid violet-blue over its indigo faces). A quarter darker
--- matches the shaded canvas.
+-- A brand field's colour on the part under a canvas (a wall's top, a band's ends): the sun lights
+-- a part's colour in full, while the canvases take a tenth of the light at 0.95 of their own (see
+-- `canvas`), so at the brand colour a sunlit top read brighter and more saturated than the branded
+-- faces below it (the pit wall's top a vivid violet-blue over its indigo faces). A quarter darker
+-- matches the shaded canvas. Only where a canvas covers the face: a bare face at this shade read
+-- about a third darker than the canvas field beside it (Decor.paint keeps the full colour).
 local PART_SHADE = 0.25
 local function partColor(c: Color3): Color3
 	return c:Lerp(Color3.new(0, 0, 0), PART_SHADE)
@@ -1206,11 +1207,29 @@ local function topStripe(c: Canvas, color: Color3, o: WrapOpts, frac: number?): 
 	return c.top + sh
 end
 
--- Colour and material only, no GUI.
+-- Colour and material only, no GUI. The full brand colour: no canvas covers the part, so the
+-- quarter shade of `partColor` would only darken it against its canvas-covered neighbours.
 function Decor.paint(part: BasePart, id: string, invert: boolean?)
 	local b = Decor.brand(id)
-	part.Color = partColor(if invert then b.secondary else b.primary)
+	part.Color = if invert then b.secondary else b.primary
 	part.Material = Enum.Material.SmoothPlastic
+end
+
+-- Brand field and accent stripe only, no lockup: a wall piece too short for one between wrapped
+-- pieces (Circuit's WRAP_MIN). The same canvas, field and stripe as Decor.wrap at the same `pps`,
+-- `top` and `hidden`, so the piece matches its neighbours by day and at night (the canvases blend
+-- to their night look; a bare part under the floods came out brighter and bluer than the wraps).
+function Decor.field(part: BasePart, face: Enum.NormalId, id: string, opts: WrapOpts?): SurfaceGui
+	local o: WrapOpts = opts or {}
+	local b = Decor.brand(id)
+	local k = inkOf(b, o.invert)
+	repaint(part, partColor(k.field), o)
+	local c = canvas(part, face, o, "Wrap", k.field)
+	if c.bottom - c.top >= 2 then
+		topStripe(c, b.accent, o)
+	end
+	c.gui.Parent = part
+	return c.gui
 end
 
 -- ─────────────────────────────── painters ───────────────────────────────
