@@ -707,6 +707,8 @@ surface, kerbs, gravel, barrier lines, colliders and pit lane geometry are uncha
     across the joints. Where the run passes from one barrier to the next (the wall face steps, as
     on the Chicane wall), every lockup that would cross the joint shifts to whichever side is
     nearer, 0.3 studs clear of it (`WrapRun.joints`), so no end cap shows through the letters.
+    As built this goes wrong round a curve, where the joints come every 7.8 studs: the Chicane
+    wall's 13 lockups collapse onto 5 spots and both curved stretches go bare (`docs/STATUS.md`).
     Pieces under 12 studs take the brand colour only; in front of a grandstand
     they also get the plain field and stripe (no lone mark), so the brand runs on unbroken round a
     curve.
@@ -820,8 +822,9 @@ surface, kerbs, gravel, barrier lines, colliders and pit lane geometry are uncha
 The open world round the central complex: free roam up mountains, over a volcano and across two
 big suspension bridges, with sea all round. The build spec with every number is
 `docs/specs/island.md`; the research and the map previews are in `docs/research/island/`
-(`previews/map.png` shows the whole island). It is built and checked offline only: nothing has
-been baked, seen or driven in Studio yet (`docs/STATUS.md`).
+(`previews/map.png` shows the whole island). It is baked into the place and has been checked in
+Studio by numbers and by one screenshot review; the fixes from that review are not yet seen in
+Studio, and no one has driven it by keyboard (`docs/STATUS.md`).
 
 **Hard rule: the centre does not change.** The plots, circuit, hub, lobby and promenades stay on
 their quays at Y = 0. No terrain is ever written inside |x| < 1,040 and |z| < 932. The harbour bed
@@ -1052,7 +1055,9 @@ and the yachts still float.
     degrees, and long LeafyGrass meadows.
   - Farm fields on Brightwater Flats and Ember Basin: 150 by 110 and 140 by 100 fields, turned 12
     and -8 degrees, of grass, leafy grass, ground or sand, with LeafyGrass hedges, on ground
-    flatter than 8 degrees and under 140.
+    flatter than 8 degrees and under 140. As built only Brightwater gets fields: the Ember Basin
+    circle (radius 700 round (0, -3,000)) is all beach, volcano or outside the natural-land zone,
+    so no column there reaches the field rule.
   - The dressing follows the materials: rocks on Rock, Slate and Basalt, trees on Grass and
     LeafyGrass, groves only where the forest noise is above its level (meadows and fields get lone
     trees).

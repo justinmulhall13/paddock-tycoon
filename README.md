@@ -52,7 +52,8 @@ button in the side menu opens a picker of your cars and puts the one you choose 
 your gate plaza on the bay shore; PADDOCK takes you home. The Aero-Formula can fly out from your
 plot to the island and back. Roam earns no lap or race cash. The island's terrain should be baked
 into the place in Studio (see below); the roads, bridges and landmarks are built in code at every
-server start. It is built and checked offline but has not been checked in Studio yet.
+server start. It has been checked in Studio by numbers and by one screenshot review; the fixes
+from that review are not yet seen in Studio (see `docs/STATUS.md`).
 
 The UI follows the usual Roblox simulator look, kept compact and tight to the screen edges: a
 cash counter, a left-hand column of chunky buttons with Robux offers on it, a timed Starter Pack,
