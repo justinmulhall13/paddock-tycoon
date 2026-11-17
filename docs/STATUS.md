@@ -49,8 +49,6 @@ The owner said the stadium's sponsors "look like ass" (the track itself is fine)
 - Still open:
   - [low] Through dusk 4 of the 27 reshades are double steps (4.6% of the day value) when Daylight drops
     0.04-0.07 between its once-a-second updates. The night values are fitted and not yet seen in a render.
-  - [low] 53 fixed-size labels report TextFits false from float rounding only (box exactly one line tall,
-    or 0.5-1 px narrower than the text); nothing is cut.
   - [low] The podium step-and-repeat cuts tiles at its edges (VOLTRIX, ZEPHYRA, STRATOVA, HALCYRA).
   - [low] Podium sightlines: from grid slot 3 the gantry leg hides step 1's number; from the far west of the
     grid (-100, 4, -310) the pit wall lamp bank hides all three numbers, from (60, 4, -310) step 2.
@@ -83,8 +81,21 @@ repaired; selene and all luau checks pass. Not yet checked in Studio.
   VehicleService, Main.server, DayNight, WorldHub), so git refuses. Next: once the island work is
   committed, `git merge refs/heads/round4-fixes` in master and resolve those five, rerun the checks, delete
   the worktree (`git worktree remove ~/Documents/pt-round4-fixes`).
-- A numeric Studio check of the branch (screen locked, no screenshots) ran on 2026-11-17; its result is
-  below if it finished.
+- Numeric Studio check of the branch (2026-11-17, screen locked: no render, no real keyboard driving):
+  8 of 10 pass. Bike first spawn (5 spawns, mounts found, normal height), jump start (still car no
+  penalty, a 4-stud jump gets 5 s), Grand Prix runs out the AI when the only human retires, admin wear
+  refuses bikes, hay colliders 2.4-6 studs inside the berm foot, exit spot lands on the floor clear of
+  the display, no Infinite-yield warnings, stadium text measured (canary 1.010; wordmarks fill 0.96-1.0).
+  - Pit arrow: clear of the panels from 75 to 4.9 studs, but inside the last 3.4 studs it sits at
+    ARROW_FLOOR and its shaft rises behind the PIT LANE chip (up to 44.6 px) for about 29 frames before
+    the stop; the chevron stays below. `src/client/UI/PitHud.luau` (ARROW_FLOOR 5.5, PIT LANE never
+    steps aside inside ASIDE_FAR on desktop). Open, low.
+  - Night is an estimate from the round 4 shots: lit Yard Lights ground about 0.42-0.60 of noon (was
+    1.23-1.65), unlit night about 5-12% of noon, still far from DayNight's 40% comment. Needs a render.
+  - 66 one-line stadium labels reported TextFits false by 0.5-1.5 px: fixed on master after the check
+    (1 px slack round one-line boxes in Decor `text`), not re-checked in Studio.
+  - Not checked: real driving input, item 2 through a live render, the ResetAt jump-start branch, touch
+    layouts, two players.
 
 ## In progress: island map (nothing in `src/` yet except possibly `src/shared/Config/Island.luau`)
 Owner's ask: finalize the map as a massive mountainous island, Jailbreak-like open driving for ever up
