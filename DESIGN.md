@@ -588,7 +588,7 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   with stars and a moon at the Roblox default size (`WorldHub` Sky), glowing lamps and neon still
   say night. Lights
   tagged `NightLight` and parts tagged `NightNeon` switch on with the workspace `Night` attribute.
-- **Night lighting on the Grand Prix circuit** (`Circuit`): 69 lights in all, from floodlight
+- **Night lighting on the Grand Prix circuit** (`Circuit`): 75 lights in all, from floodlight
   masts round the lap (three of them placed by hand outside Turn One), lamp banks over the main
   straight and the pit lane, lights along the pit wall, the stands and the garages, and fill
   lights where the lap would otherwise have dark gaps. Every bank lights the full half-space in
@@ -704,7 +704,10 @@ surface, kerbs, gravel, barrier lines, colliders and pit lane geometry are uncha
 - **What each structure carries.**
   - Barrier walls: one tiled wrap per wall piece (pieces up to 64 studs, 10 pixels per stud) in
     the zone's brand, with the accent stripe along the top; the stripe and the lockups stay level
-    across the joints. Pieces under 12 studs take the brand colour only; in front of a grandstand
+    across the joints. Where the run passes from one barrier to the next (the wall face steps, as
+    on the Chicane wall), every lockup that would cross the joint shifts to whichever side is
+    nearer, 0.3 studs clear of it (`WrapRun.joints`), so no end cap shows through the letters.
+    Pieces under 12 studs take the brand colour only; in front of a grandstand
     they also get the plain field and stripe (no lone mark), so the brand runs on unbroken round a
     curve.
   - Tyre walls: every belt is white with the HALCYRA logo (the brand inverted).
@@ -752,15 +755,20 @@ surface, kerbs, gravel, barrier lines, colliders and pit lane geometry are uncha
     walls looking self-lit. `Decor.label` canvases (grid numbers, brake, sector and pit boards,
     the podium numbers, the LAP RECORD frame) also carry `BrandLabel` and keep Brightness 0.45 at
     night on side faces (`LABEL_NIGHT_BRIGHTNESS`).
-- **Night lighting, 69 lights** (up from 63; the budget comment is in `Circuit.luau`): 47 lap
+- **Night lighting, 75 lights** (up from 63; the budget comment is in `Circuit.luau`): 47 lap
   masts (including the three `Circuit.FloodlightExtras` at lap distance 815, 862 and 930 on the
   outside of Turn One), 2 pit lane masts, 4 pit wall banks, 7 grandstand roof banks (the TurnOne
-  roof's split into four, `STAND_BANKS`), 4 seat strips, 2 pit roof banks, 1 garage ceiling light
-  and 2 footbridge lamps. Every bank uses Angle 180 (`BANK_ANGLE`): a SurfaceLight narrower than
-  180 is cast from a point behind its face, which left most of a long bank's length unlit (the
-  Turn One braking zone came out nearly black). The four TurnOne banks share 1.5 times one bank's
-  light (3.5 each) and the Chicane bank runs at 5 instead of 6, so their white and Silver seats
-  do not wash out. All are tagged `NightLight`, with Range 60 at most and Shadows off. The pit
+  roof's split into four, `STAND_BANKS`), 4 seat strips, 2 pit roof banks, 1 garage ceiling fill,
+  6 garage bay lights and 2 footbridge lamps. Every bank uses Angle 180 (`BANK_ANGLE`): a
+  SurfaceLight narrower than 180 is cast from a point behind its face, which left most of a long
+  bank's length unlit (the Turn One braking zone came out nearly black). The grandstand roof
+  banks run at 4 (`STAND_FLOOD_GLOW`, cut from 6 when the night shots showed the grid asphalt at
+  twice its noon value); the four TurnOne banks share 1.5 times one bank's light (3.5 each) and
+  the Chicane bank runs at 3, so the white and Silver seats and the Chicane wall's FIZZLO green do
+  not wash out. The garages: the ceiling fill under the first-floor slab is faint (Range 18,
+  Brightness 0.35; at 1.4 it flooded every bay to near white), each bay's ceiling lamp carries its
+  own PointLight (Range 13, Brightness 0.55), and the bay dividers and back wall are a darker grey
+  (150, 154, 162) over a darker floor (112, 114, 118), so the bays keep their depth at night. All are tagged `NightLight`, with Range 60 at most and Shadows off. The pit
   wall's lamp bank stops short of the podium.
 - **Hoardings** (`Circuit.Hoardings`): outside the esses (lap distance 1000 to 1440) and at Turn
   13 (3980 to 4060 and 4120 to 4260), 3 studs behind the double armco. Each 2.8-tall branded
@@ -804,7 +812,8 @@ surface, kerbs, gravel, barrier lines, colliders and pit lane geometry are uncha
   silver) draws in the brand's wordmark colour or the team's second colour, edged in the light
   colour.
 - **Budget** (circuit, offline count): 9,242 parts, 520 SurfaceGuis, 5,929 GUI instances under
-  them, 8.82 million pixels of canvas (largest canvas side 966 pixels) and 69 lights. Before the
+  them, 8.82 million pixels of canvas (largest canvas side 966 pixels) and 75 lights (69 at the
+  rework, plus the 6 garage bay lights of the final pass). Before the
   rework: 8,060 parts, 264 SurfaceGuis, 4.14 million pixels and 63 lights.
 
 ## Emberfrost Island
@@ -919,9 +928,9 @@ and the yachts still float.
 - **Guard rails.** A steel rail with an invisible CarBarrier collider behind it (characters walk
   through) stands wherever the ground 6 or 10 studs out drops more than 4, on every hairpin
   outside, and on the outside of every curve too tight for the design speed, with chevron boards
-  every 24. 16,414 studs in all.
+  every 24. 16,323 studs in all.
 - **Crib walls.** Where one road's cut undercuts another road's verge, a Slate crib wall holds the
-  step (about 1,230 studs). Outside them, ground that roads and pads made never rises steeper than
+  step (about 1,260 studs). Outside them, ground that roads and pads made never rises steeper than
   70 degrees within 15 of a verge (the steepest is 65, a fill toe above the Frostcrown Road's east
   traverse); `check_island` fails anything steeper and reports the natural cliffs (up to 83).
 - **Signs.** Direction signs at the tees (2 on the through road and 1 on the branch), place signs
@@ -936,7 +945,11 @@ and the yachts still float.
 - Two **suspension bridges** in the Golden Gate style, both original designs in red-orange
   paint: stepped art-deco towers with portal struts, two main cables, suspenders every 40, a
   stiffening truss, 4 lanes between concrete barriers, a walkway each side that bends round the
-  tower legs, deck lamps and a red beacon on each tower top.
+  tower legs, deck lamps and a red beacon on each tower top. The deck's long runs (barriers,
+  strip, truss chords, walkways, rails, edge lines) are cut into chords up to 100 long that sag at
+  most 0.025 under the vertical curve, and each main cable segment spans two suspender intervals
+  where its chord passes within 0.4 of the skipped node (inside the cable band there), broken at
+  the tower saddles. That took the bridges from 6,338 parts to 5,600.
 
   | | Windward Bridge | Emberline Bridge |
   |---|---|---|
@@ -951,11 +964,14 @@ and the yachts still float.
   gorge.
 - **Viaducts** wherever a road crosses water, or its fill would be over 40 for 40 studs or more,
   measured over the island with no roads on it (the faces, pads, plazas and hub count as ground):
-  Paddock Bay (1,096), Stormhorn Ridge (672), Cinder Lands (968), Sentinel Coast (912) and
+  Paddock Bay (1,096), Stormhorn Ridge (672), Cinder Lands (968), Sentinel Coast (952) and
   Frostcrown Highlands (904). The six mountain roads need none: their deepest fill is 37.5 (the
   Frostcrown Road at s 7,868). The fitter adds viaducts to a designed alignment the same way, and
   `check_island` fails any such fill left on the ground.
   Box-girder decks, piers every 64, parapets and CarBarriers.
+  Where an abutment's wing walls stand on sloping ground, each wall's top follows the ground behind
+  it, 0.3 over it and capped under the deck (a block up to the lower end with a wedge on it);
+  they were flat-topped 8-stud steps, a staircase standing up to 12 over the ground in front.
 - **Glasswater Causeway:** the Coast Road crosses the lagoon at y 6 on an embankment with rock
   armour (1,264).
 - **Footbridges:** four bridges for walkers only, 286 long, from the hub quays (between the
@@ -964,14 +980,20 @@ and the yachts still float.
 
 ### Mount Emberhold
 - The volcano stands at (-400, -4,650): base radius 1,450, rim 560 at radius 340, 13 gullies, a
-  crater floor at 462 and a CrackedLava lake at 458 filling the inner 170.
+  crater floor at 462 and a CrackedLava lake at 458 filling the inner 221 (`lakeFrac` 0.65; the
+  lava is flat to about 187 and shelves up to the floor over the last 34).
 - The Crater Road spirals up the north flank (one full clockwise turn), crosses the crater on a
-  basalt causeway level at 470 (rails both sides and 8 lamps), and spirals down the south flank
-  (about 390 degrees anticlockwise) to the Coast Road, with no hairpins.
+  basalt causeway level at 470 (rails both sides and 8 lamps) from 210 before the centre to 210
+  past it, and spirals down the south flank (about 390 degrees anticlockwise) to the Coast Road,
+  with no hairpins.
+- Ten glowing pools sit in the lake, each a faint wide Neon rim (Transparency 0.45) sunk into the
+  crust with a smaller hot core (0.15) just over it, so they read as soft glows, not hard discs.
 - A smoke plume from a vent beside the causeway rises to about 1,150. It is Persistent and uses
-  only the built-in Smoke and a ParticleEmitter with its default texture (no asset ids). Six
-  orange lights glow at the lake and flicker on the client.
-- A free-roam car that touches the lava (inside radius 170, under 463) goes back to the causeway
+  the built-in Smoke and a ParticleEmitter with the built-in soft smoke texture
+  (`rbxasset://textures/particles/smoke_main.dds`, no uploaded asset; the default particle is a
+  hard sparkle star). The heat haze over the lava uses the same texture. Six orange lights glow
+  at the lake and flicker on the client.
+- A free-roam car that touches the lava (inside radius 221, under 463) goes back to the causeway
   at once.
 
 ### Free roam
@@ -993,6 +1015,9 @@ and the yachts still float.
   stands within 20. When every bay at your gate is taken the other gate is tried; when all 16 are,
   the answer is "All spawn bays are busy. Try again in a few seconds." The server streams the bay
   in before it builds the car. ROAM is refused while you are entered in or driving a Grand Prix.
+  Each plaza is furnished (it was a long bare slab): a gatehouse kiosk either side of the gate
+  sign, with a window band and a flat roof, 10 planters with shrubs behind the bays, and 6 more
+  lamp posts between them (unlit, so the light count is unchanged).
 - **On foot** you can walk from the hub over the footbridges to the plazas and anywhere on the
   island. Characters are never bounded.
 - **Leaving.** Getting out parks the car with a Drive prompt (E) and stands you on a clear spot
@@ -1038,14 +1063,40 @@ and the yachts still float.
   lagoon and the islets), then the hub seam, the gate plazas, the planar terrace under the
   Frostcrown Road's top hairpin, the pads, and the roads with their cut and fill slopes and retaining bands. It is
   deterministic (seed 7341), so the offline tools see the same ground as the server.
+- **Continuous ground.** The mountains, the volcano and the mesa join the land through a smooth
+  maximum whose blend width (40) fades in as each field rises from 0 to 8, and erosion starts as
+  soon as a mountain field is above 0. Before VERSION 5 each joined in only where its field passed
+  1, which left 293 scarps of 2 to 30 studs along the field edges; a scan of the natural ground
+  at 4 studs now finds one jump over the limit, the designed headland cliff at (2,204, 3,584).
+  The volcano's gully noise is blended across its bearing seam (west), the lava delta and
+  the islet rings run out under the sea in smooth ramps, and the lagoon bed shelves over 36
+  studs at its edge instead of stepping. Saltback carries a ridged wobble (`rough` 0.22 at scale
+  300) that cuts spurs and gullies into its smooth dome, and the mesa top has a rough noise.
 - `Island/Terrain` writes it as voxels. Solid terrain renders 2 over a full voxel's fill, so a column
   of height h fills to h - 2; water renders at its fill (measured in Studio), so the sea, the
   harbours, the gate channels, the lagoon and the gorge fill to `WATER_Y` (-3) itself, 3 under the
   hub's quay caps and the waterline of the moored yachts and boats.
 - Materials follow the zone, height and slope: grass and leafy grass on the lowland, rock on steep
-  faces, snow above about 720, slate above 540, sand on the beaches and the sea bed, basalt and
-  ground on the volcano, sandstone on the mesa, asphalt hidden under the roads. The colours are
-  `Island.MaterialColors`, applied by `WorldHub.lighting` and saved by the bake.
+  faces, snow above about 720, slate above 540, sand on the beaches and in the shallows, dark Mud
+  on the sea and harbour bed deeper than -14 (`mudBelow`), basalt and ground on the volcano,
+  sandstone on the mesa, asphalt hidden under the roads. The colours are `Island.MaterialColors`,
+  applied by `WorldHub.lighting` and saved by the bake.
+- **Region character** (`Island.Materials.regions`, natural ground only):
+  - Mount Emberhold: no grass anywhere within its base radius. Its flanks are Basalt where steep
+    (over 25 degrees), high (over 250) or near the shore, and a noise mix of Basalt and Ground
+    elsewhere; the crater floor is CrackedLava crust in patches where a noise is over 0.05 and
+    Basalt round them.
+  - The Anvil: its top is Sandstone and Ground, never grass.
+  - Cinder Lands (round (-3,700, -3,000), radius 1,000, and its two old cones): basalt and ash
+    ground patches through the grass.
+  - Harebell Vale (round (-2,700, 200), radius 900): rock outcrops on knolls steeper than 14
+    degrees, and long LeafyGrass meadows.
+  - Farm fields on Brightwater Flats and Ember Basin: 150 by 110 and 140 by 100 fields, turned 12
+    and -8 degrees, of grass, leafy grass, ground or sand, with LeafyGrass hedges, on ground
+    flatter than 8 degrees and under 140.
+  - The dressing follows the materials: rocks on Rock, Slate and Basalt, trees on Grass and
+    LeafyGrass, groves only where the forest noise is above its level (meadows and fields get lone
+    trees).
 - **Bake in Edit.** The terrain is meant to ship baked into the place. `tools/dev/bake_island.luau`
   (steps in README) clears the terrain, writes every chunk, sets the streaming properties and the
   terrain colours, and stamps `workspace.Terrain` with `IslandVersion`, `IslandRoadsVersion` and
@@ -1053,7 +1104,8 @@ and the yachts still float.
   Edit has no native code. Then save the place.
 - `Terrain.isBaked()` is true only when all three match. **Bump `Island.VERSION` after any change
   that moves the ground or the roads**: the checksum does not sample everywhere (not beside the tee
-  flares, for one). `IslandRoads.VERSION` follows it through `tools/island_fit.luau`. Both are 5 (4: the sea filled to `WATER_Y`; 5: the winding mountain roads).
+  flares, for one). `IslandRoads.VERSION` follows it through `tools/island_fit.luau`. Both are 6 (4: the sea filled to
+  `WATER_Y`; 5: the continuous ground and the region materials; 6: the winding mountain roads).
 - **Runtime fallback.** When the stamp differs, the server lays a flat sea at once (so the hub
   never stands dry), then writes the terrain in 8 ms slices, the ±2,048 square round the hub
   first, with `IslandProgress` going from 0 to 1. That is about 3 to 8 minutes of server time (298
@@ -1071,10 +1123,18 @@ and the yachts still float.
 - As with `workspace.World`, delete `workspace.Island` in Edit before Play or saving.
 - **Lighting.** The Atmosphere is thinner and lifted so mountains 5 km away still read (density
   0.3 to 0.26, offset 0.2 to 0.25, haze 1.4 to 1.1), and DayNight's dusk and night atmosphere
-  scale by the same ratios (dusk density 0.31 and haze 1.7, night 0.22 and 0.63). The water look
-  is unchanged. Round 4's night balance (outdoor ambient, ambient, exposure +0.25, the grade lift)
-  is kept as it is: it left the atmosphere fields alone, so the night look is round 4's light with
-  the island's thinner night atmosphere.
+  scale by the same ratios (dusk density 0.31 and haze 1.7, night 0.22 and 0.63). Round 4's night
+  balance (outdoor ambient, ambient, exposure +0.25, the grade lift) is kept as it is: it left the
+  atmosphere fields alone, so the night look is round 4's light with the island's thinner night
+  atmosphere.
+- **High air** (`Island.HighAir`, client only). From a summit or a flight the ground-level haze
+  washed the whole view out, so `IslandFX` thins the Atmosphere locally with the camera's
+  height: from Y 150 to Y 700 Density falls to 0.62 and Haze to 0.36 of the ground values, eased,
+  ten times a second. The ground values travel as the Atmosphere's `BaseDensity` and `BaseHaze`
+  attributes, set by `WorldHub.lighting` and kept in step by DayNight's looks, so dusk and night
+  thin the same way.
+- **Water.** WaterTransparency is 0.3 (was 0.45), so the deep straits read dark over the Mud bed
+  instead of milky.
 
 ### Streaming and far view
 - Workspace streaming (in `default.project.json`, and set by the bake): StreamingEnabled,
@@ -1082,9 +1142,13 @@ and the yachts still float.
   StreamingIntegrityMode MinimumRadiusPause. Road pieces (64 studs each), bridge deck sections,
   towers, landmarks and dressing cells stream as Atomic models; the player's own car stays
   PersistentPerPlayer.
-- **Silhouettes:** 829 Persistent low-part shapes (the four massifs, the bridge towers and cables,
-  the plume vent) never stream out. The mountain ones lie under the real ground. The client hides
-  them inside the radius it has streamed in.
+- **Silhouettes:** 857 Persistent low-part shapes (the four massifs, the bridge towers, cables
+  and decks, the plume vent) never stream out. The mountain ones lie under the real ground. The
+  client hides them inside the radius it has streamed in. A bridge silhouette carries a
+  `ShowBeyond` attribute (450): a client at Automatic graphics quality culls the real bridge's
+  small parts from about 540, well inside the streamed radius, so the bridge silhouette shows
+  from 450 of the camera on, and its deck carries the stiffening truss as two solid girders, so
+  from afar the deck reads its full depth instead of a thin plate.
 - **Far view.** The server computes a coarse 256-stud mesh of the island once (`Island/FarView`:
   2,405 triangles, about 0.8 s) and publishes it as `ReplicatedStorage.IslandFar`, a
   27,617-character StringValue. The client (`Controllers/IslandFar`) builds it locally as wedges in
@@ -1092,6 +1156,16 @@ and the yachts still float.
   shows each cell only where its own terrain has streamed out (it probes with
   `Terrain:ReadVoxels` every 0.5 s within 3,000). The mesh lies under the real ground and sea
   everywhere, so it never z-fights. That is about 5,000 local parts with no collision or shadows.
+  Each far triangle takes the colour of its band: Snow where it stands over 660 (60 under the snow
+  line), and where it is steeper than 34 degrees Rock (Basalt on Basalt and Ground), so the far
+  peaks keep their snow caps and cliffs; sand, lava and water keep their own colours.
+- **Hub from afar.** The hub stand-in slab is the plots' grass colour (96, 128, 74), its top at
+  -2 inside WorldHub's base slab. Over it, still inside the base slab (so the real slab hides
+  them whenever the hub is loaded), the circuit is a dark strip of chords within 3 of the lap and
+  the promenades and infield plaza are pale ones. Each grandstand is a block, a wedge under its
+  seat line, its back wall's core and its roof's core, all inside the real stand and tagged
+  `IslandSilhouette`, so the client hides them inside the streamed radius. From the mountains
+  the hub reads as a stadium, not a placeholder slab.
 
 ### Night
 - The island has 110 lights, none casting shadows: the gate plazas, pads, bridge decks and
@@ -1107,18 +1181,18 @@ holds a part model calibrated to the same counts (`tools/lib/island_cal.luau`).
 
 | Budget | Cap | Measured |
 |---|---|---|
-| Island parts | 75,000 | 63,765: Roads 46,861, Bridges 6,338, Landmarks 9,737 (9,000 of them dressing), Silhouettes 829 |
-| Island parts in any 1,024-stud circle | 14,000 | 10,464: 9,635 at the Windward Ladder's windings under the summit (-3,584, 3,456), plus the 829 Persistent |
-| Gate circles, hub parts included | 14,000 | West Gate 6,131, East Gate 5,213 |
-| Persistent parts | 900 | 829 |
+| Island parts | 75,000 | 63,437: Roads 47,233, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 857 |
+| Island parts in any 1,024-stud circle | 14,000 | 10,551: 9,694 at the Windward Ladder's windings under the summit (-3,584, 3,712), plus the 857 Persistent |
+| Gate circles, hub parts included | 14,000 | West Gate 6,255, East Gate 5,310 |
+| Persistent parts | 900 | 857 |
 | Lights | 170, 40 per circle | 110, 26 |
-| SurfaceGuis | 140, 30 per circle | 119, 14 |
-| Dressing | 9,000, 1,500 per circle | 9,000, 827 (the offline scatter) |
-| Height function | 10 µs per column with native code | 3.8 µs island average, 4.8 on land chunks |
+| SurfaceGuis | 140, 30 per circle | 123, 14 |
+| Dressing | 9,000, 1,500 per circle | 9,000, 867 (the offline scatter) |
+| Height function | 10 µs per column with native code | 6.6 µs island average, 8.3 on land chunks (check_island; master measured 8.5 under load and 4.2 unloaded before VERSION 5) |
 
-The hub and circuit add 11,580 parts. The terrain is about 310 million solid voxels. The part
-total has 11,235 to spare: the winding roads need 10,679 fewer road parts than the switchback
-stacks did, after the 1,882 that the split strips and the shorter joints in vertical curves add.
+The hub and circuit add 11,580 parts. The terrain is about 311 million solid voxels. The part
+total has 11,563 to spare: the winding roads need 10,612 fewer road parts than master's switchback
+stacks (57,845), the split strips and the shorter joints in vertical curves included.
 
 ### Code
 | Where | What |

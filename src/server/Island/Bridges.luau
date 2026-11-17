@@ -18,7 +18,7 @@
 -- lateral offset: +z on the bridges, -x on the arch) and o up from the road line. The road line is
 -- a chain of straight chords through RoadPath.heightAt: whole on straight grades, cut on vertical
 -- curves (fine chain for the slab, floor beams and dashes: at most 20 long, fold 0.0004 on the
--- crest; coarse chain for everything else: at most 50). Every deck section boundary is a node of
+-- crest; coarse chain for everything else: at most 100, sag 0.025). Every deck section boundary is a node of
 -- both chains, so the sections meet in butt joints. Boxes end on planes square to their own chord;
 -- at a fold, run() trims each box end by half the wedge it would push into its neighbour, so the
 -- joints open by a hair instead of overlapping (the slab stays whole: its sides are hidden).
@@ -533,8 +533,11 @@ local function fineChord(R: number): number
 	return math.clamp(math.sqrt(8 * R * 0.002), 4, 20)
 end
 
+-- coarse chords sag at most 0.025 under the arc (100 long on the 50,000 main span crests), so the
+-- deck's runs (barriers, strip, truss chords, walkways, rails, edge lines) take half the parts
+-- they did at 0.006; the edge lines stand 0.1 over the road line to stay clear of the slab
 local function coarseChord(R: number): number
-	return math.clamp(math.sqrt(8 * R * 0.006), 8, 50)
+	return math.clamp(math.sqrt(8 * R * 0.025), 8, 100)
 end
 
 -- lowest final ground over the terrain columns (centres 4k + 2) touching a rectangle
@@ -758,6 +761,9 @@ local function endKind(bc: BCtx, x: number): EndKind
 	return "joint"
 end
 
+local CABLE_PER = 2 -- node intervals per main cable segment
+local CABLE_SAG = 0.4 -- the most a merged segment's chord may pass off a skipped node
+
 local function buildSection(m: Model, bc: BCtx, xa: number, xb: number)
 	local b, H, P = bc.b, bc.H, bc.paint
 	local D = b.deck
@@ -794,8 +800,8 @@ local function buildSection(m: Model, bc: BCtx, xa: number, xb: number)
 	-- slab (whole across the folds: the barriers hide its sides) and markings
 	run(m, fine, sa, sb, -slab, 0, -D.roadwayHalf, D.roadwayHalf, L_ASPHALT, true)
 	for _, sd in { -1, 1 } do
-		run(m, coarse, sa, sb, -0.15, 0.05, sd * 0.2, sd * 0.6, L_LINE_Y)
-		run(m, coarse, sa, sb, -0.15, 0.05, sd * 24, sd * 24.5, L_LINE_W)
+		run(m, coarse, sa, sb, -0.15, 0.1, sd * 0.2, sd * 0.6, L_LINE_Y)
+		run(m, coarse, sa, sb, -0.15, 0.1, sd * 24, sd * 24.5, L_LINE_W)
 	end
 	local k0 = math.ceil((sa - 12) / BRIDGE_DASH)
 	local k1 = math.floor((sb - 12) / BRIDGE_DASH)
@@ -948,13 +954,22 @@ local function buildSection(m: Model, bc: BCtx, xa: number, xb: number)
 			nightLight(best, LAMP_GLOW, 60, 1.6)
 		end
 
-		-- cable segments (by midpoint), bands, suspenders and cable lights (by node)
+		-- cable segments (by midpoint), bands, suspenders and cable lights (by node). A segment
+		-- spans CABLE_PER node intervals where its chord passes within CABLE_SAG of the skipped
+		-- nodes (inside the bands there), broken at the tower saddles
 		local stepC = b.suspenderStep
 		local N = math.floor(2 * bc.A / stepC + 0.5)
-		for j = 0, N - 1 do
-			local xm = -bc.A + stepC * (j + 0.5)
-			if xm >= xa and xm < xb then
-				rod(m, cableNode(bc, j, sd), cableNode(bc, j + 1, sd), b.cableD, P.cable)
+		local per = if bc.curv * (CABLE_PER * stepC) ^ 2 / 8 < CABLE_SAG then CABLE_PER else 1
+		local breaks = { 0, bc.cableJT[1], bc.cableJT[2], N }
+		for r = 1, 3 do
+			local j = breaks[r]
+			while j < breaks[r + 1] do
+				local jn = math.min(breaks[r + 1], j + per)
+				local xm = -bc.A + stepC * (j + jn) / 2
+				if xm >= xa and xm < xb then
+					rod(m, cableNode(bc, j, sd), cableNode(bc, jn, sd), b.cableD, P.cable)
+				end
+				j = jn
 			end
 		end
 		for j = 1, N - 1 do
@@ -1252,9 +1267,20 @@ local function buildSilhouette(sil: Model, bc: BCtx)
 			local ux = v.Unit
 			local uy = Vector3.new(-ux.Y, ux.X, 0)
 			emit(sil, CFrame.fromMatrix((pa + pb) / 2 + uy * -1.5, ux, uy), Vector3.new(v.Magnitude - 0.6, 2.2, 2 * (b.deck.roadwayHalf - 0.5)), deck)
+			-- the stiffening truss as two solid girders inside the chords (read from afar as the
+			-- deck's full depth, not a 2-stud plate)
+			local T = b.deck.truss
+			local gh = T.top + T.bottom - 0.6
+			local go = (T.top - 0.3 + -T.bottom + 0.3) / 2
+			for _, sd in { -1, 1 } do
+				local q = sd * (T.z0 + T.z1) / 2
+				emit(sil, CFrame.fromMatrix((pa + pb) / 2 + uy * go + Vector3.new(0, 0, q), ux, uy), Vector3.new(v.Magnitude - 0.6, gh, T.z1 - T.z0 - 0.6), steel)
+			end
 		end
 	end
 end
+
+local SHOW_BEYOND = 450
 
 local function buildBridge(parent: Instance, silhouettes: Instance, b: Island.SuspensionBridge)
 	local bc = bridgeCtx(b)
@@ -1286,6 +1312,10 @@ local function buildBridge(parent: Instance, silhouettes: Instance, b: Island.Su
 	end
 	buildEnd(model(root, "EndEast", atomic), bc, 1)
 	local sil = model(silhouettes, root.Name, Enum.ModelStreamingMode.Persistent)
+	-- a client at Automatic graphics quality culls the bridge's small parts from about 540, well
+	-- inside the streamed radius, so the bridge silhouette shows from SHOW_BEYOND of the camera on
+	-- (IslandFX) rather than only past the streamed radius; it lies inside the real bridge's parts
+	sil:SetAttribute("ShowBeyond", SHOW_BEYOND)
 	CollectionService:AddTag(sil, "IslandSilhouette")
 	buildSilhouette(sil, bc)
 end

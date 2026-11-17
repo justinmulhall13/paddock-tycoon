@@ -1000,7 +1000,9 @@ export type WrapOpts = {
 
 -- A slice of a run of faces joined end to end (a wall's pieces round a curve): `length` studs in
 -- all, `from` of them before this face's left edge (in the face's reading direction).
-export type WrapRun = { from: number, length: number }
+-- joints: studs along the run (in the same frame as from) where the next piece's face is not flush
+-- with this one's (a lockup across one showed the nearer piece's end cap through its letters)
+export type WrapRun = { from: number, length: number, joints: { number }? }
 
 export type TeamBandOpts = {
 	pps: number?,
@@ -1271,13 +1273,50 @@ local function wrapImpl(part: BasePart, face: Enum.NormalId, id: string, o: Wrap
 		if run then
 			local L, from = run.length * c.pps, run.from * c.pps
 			local n = math.floor(L / every)
-			local xs: { number } = {}
+			local at: { number } = {} -- lockup left edges along the run
 			if n >= 1 then
 				for i = 1, n do
-					table.insert(xs, (i - 0.5) * L / n - lw / 2 - from)
+					table.insert(at, (i - 0.5) * L / n - lw / 2)
 				end
 			elseif lw <= 0.86 * L then
-				table.insert(xs, (L - lw) / 2 - from)
+				table.insert(at, (L - lw) / 2)
+			end
+			-- every piece snaps the same lockups clear of the joints that are not flush: to
+			-- whichever side needs the smaller shift and stays on the run, clear of the other joints
+			local joints = run.joints
+			if joints and #joints > 0 then
+				local gap = 0.3 * c.pps
+				local function crosses(x: number): boolean
+					for _, js in joints do
+						local J = js * c.pps
+						if J > x - gap and J < x + lw + gap then
+							return true
+						end
+					end
+					return false
+				end
+				for i, x in at do
+					if crosses(x) then
+						local best: number? = nil
+						for _, js in joints do
+							local J = js * c.pps
+							for _, cand in { J - lw - gap, J + gap } do
+								if cand >= 0 and cand + lw <= L and not crosses(cand) then
+									if best == nil or math.abs(cand - x) < math.abs((best :: number) - x) then
+										best = cand
+									end
+								end
+							end
+						end
+						if best then
+							at[i] = best
+						end
+					end
+				end
+			end
+			local xs: { number } = {}
+			for _, x in at do
+				table.insert(xs, x - from)
 			end
 			for _, x in xs do
 				if x < c.W and x + lw > 0 then

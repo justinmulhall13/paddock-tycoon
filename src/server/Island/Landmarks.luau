@@ -768,20 +768,23 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Mount Emberhold: lava glow (Neon pools, 6 PointLights with embers) and the Persistent plume
 -- ---------------------------------------------------------------------------------------------
--- pools {dx, dz, radius} from the crater centre: inside radius 130 (the flat lake), each 60 +
--- its radius clear of the causeway centreline (x = crater x)
+-- pools {dx, dz, radius} from the crater centre: inside radius 160 (the flat lake runs to about
+-- 187), each 60 + its radius clear of the causeway centreline (x = crater x). Each pool is a soft
+-- glow, not a hard disc: a faint wide rim sunk to the crust and a smaller hot core just over it.
 local POOLS = {
-	{ 95, 30, 14 },
-	{ 100, -40, 12 },
-	{ 78, 75, 9 },
-	{ 78, -84, 9 },
-	{ 118, 4, 7 },
-	{ -92, 22, 13 },
-	{ -104, -34, 11 },
-	{ -76, 80, 8 },
-	{ -80, -80, 10 },
-	{ -120, -6, 6 },
+	{ 119, 38, 14 },
+	{ 125, -50, 12 },
+	{ 98, 94, 9 },
+	{ 98, -105, 9 },
+	{ 148, 5, 7 },
+	{ -115, 28, 13 },
+	{ -130, -43, 11 },
+	{ -95, 100, 8 },
+	{ -100, -100, 10 },
+	{ -150, -8, 6 },
 }
+-- soft smoke puff for the plume and the haze (the default particle is a hard sparkle star)
+local SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
 
 local function lavaGlow(m: Model)
 	for _, q in Island.LavaLights do
@@ -809,9 +812,10 @@ local function lavaGlow(m: Model)
 		e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) })
 		e.RotSpeed = NumberRange.new(-90, 90)
 		e.Parent = p
-		-- heat haze: a few large, faint, slow puffs rising off the lava (default texture)
+		-- heat haze: a few large, faint, slow puffs rising off the lava
 		local hz = Instance.new("ParticleEmitter")
 		hz.Name = "HeatHaze"
+		hz.Texture = SMOKE_TEXTURE
 		hz.Rate = 1.5
 		hz.Lifetime = NumberRange.new(4, 6)
 		hz.Speed = NumberRange.new(2, 4)
@@ -821,21 +825,28 @@ local function lavaGlow(m: Model)
 		hz.Color = ColorSequence.new(COL.lavaHot, COL.smokeLight)
 		hz.LightEmission = 0.4
 		hz.LightInfluence = 0.3
-		hz.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(0.4, 0.84), NumberSequenceKeypoint.new(1, 1) })
+		hz.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.94), NumberSequenceKeypoint.new(0.4, 0.88), NumberSequenceKeypoint.new(1, 1) })
 		hz.Rotation = NumberRange.new(0, 360)
 		hz.RotSpeed = NumberRange.new(-8, 8)
 		hz.Parent = p
 	end
 	for i, q in POOLS do
-		column(m, CFrame.identity, V.x + q[1], V.z + q[2], V.lake - 0.4, V.lake + 0.6, 2 * q[3], {
-			Color = if i % 3 == 0 then COL.lavaHot else COL.lava,
+		local pool = {
+			Color = COL.lava,
 			Material = M.Neon,
 			Name = "LavaPool",
+			Transparency = 0.45,
 			CanCollide = false,
 			CanQuery = false,
 			CanTouch = false,
 			CastShadow = false,
-		})
+		}
+		column(m, CFrame.identity, V.x + q[1], V.z + q[2], V.lake - 0.6, V.lake + 0.3, 2 * q[3], pool)
+		local core = table.clone(pool)
+		core.Color = if i % 3 == 0 then COL.lavaHot else COL.lava
+		core.Transparency = 0.15
+		core.Name = "LavaPoolCore"
+		column(m, CFrame.identity, V.x + q[1], V.z + q[2], V.lake - 0.5, V.lake + 0.6, 1.1 * q[3], core)
 	end
 end
 
@@ -846,14 +857,15 @@ local function plumeVent(silhouettes: Instance)
 	p.Name = "Vent"
 	local e = Instance.new("ParticleEmitter")
 	e.Name = "Plume"
+	e.Texture = SMOKE_TEXTURE
 	e.Rate = 6
 	e.Lifetime = NumberRange.new(18, 22)
 	e.Speed = NumberRange.new(32, 38) -- about 700 of rise: the plume tops out near 1,150
 	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 40), NumberSequenceKeypoint.new(1, 160) })
 	e.Color = ColorSequence.new(COL.smokeDark, COL.smokeLight)
 	e.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.45),
-		NumberSequenceKeypoint.new(0.2, 0.3),
+		NumberSequenceKeypoint.new(0, 0.55),
+		NumberSequenceKeypoint.new(0.2, 0.4),
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	e.LightEmission = 0
@@ -1569,9 +1581,10 @@ local function planDressing(): { Item }
 			end
 			local mat, sgx, sgz = materialOf(x, z, h, zone, d)
 			if mat == "Grass" or mat == "LeafyGrass" then
-				-- groves on LeafyGrass (the forest noise above its level), denser the higher it is
-				local forest = mat == "LeafyGrass"
+				-- groves on LeafyGrass where the forest noise is above its level, denser the higher it
+				-- is (LeafyGrass meadows and crop fields get lone trees, as Grass does)
 				local f = math.noise(x / FOREST_SCALE, z / FOREST_SCALE, SEED_K + 90) * NOISE_K
+				local forest = mat == "LeafyGrass" and f > FOREST_LEVEL
 				local p = if forest then 0.3 + math.clamp(f - FOREST_LEVEL, 0, 0.3) * 1.2 else 0.05
 				if roll < p then
 					local n = if forest then rng:NextInteger(3, 8) else rng:NextInteger(1, 3)

@@ -1,13 +1,15 @@
-# Emberfrost Island: build spec (VERSION 5)
+# Emberfrost Island: build spec (VERSION 6)
 
 The open world round the central complex, as built. This file matches the code at `Island.VERSION`
-and `IslandRoads.VERSION` 5: where it and the code disagree, the code is right and this file is out
+and `IslandRoads.VERSION` 6: where it and the code disagree, the code is right and this file is out
 of date. The player-facing rules are in the "Emberfrost Island" section of `DESIGN.md`; this file is
 the build reference behind them (every number, every module and every check).
 
-VERSION 5 replaced the first build's eight switchback stacks (52 hairpins) with six hand-designed
-mountain roads that wind round the mountains (8 hairpins). VERSION 4 was checked in Studio by
-numbers (`docs/STATUS.md`); VERSION 5 has been built and checked offline only, and has not been
+VERSION 6 replaced the first build's eight switchback stacks (52 hairpins) with six hand-designed
+mountain roads that wind round the mountains (8 hairpins), on master's VERSION 5 ground (the
+landforms join the land with no scarps, the lagoon bed shelves, the lava lake is wider, Saltback
+has spurs, and the materials have region character). Versions 4 and 5 were baked and checked in
+Studio (`docs/STATUS.md`); VERSION 6 has been built and checked offline only, and has not been
 baked, seen or driven in Studio yet.
 
 | What | Where |
@@ -108,7 +110,8 @@ below 1,000.
 pair at 77) and Harebell Hollow (top 120, a 200 limestone cliff).
 
 **Mount Emberhold** (`Island.Volcano`): centre (-400, -4,650), rim 560 at radius 340, base radius
-1,450, 13 gullies, crater floor 462 and a CrackedLava lake at 458 filling the inner 170. Notches:
+1,450, 13 gullies, crater floor 462 and a CrackedLava lake at 458 filling the inner 221 (`lakeFrac`
+0.65: flat to about 187, shelving up to the floor over the last 34), with ten soft Neon pools. Notches:
 north at 478, the south breach at 474. The Crater Road crosses the lake level at 470 for
 |z + 4,650| ≤ 210 on a basalt embankment. The plume vent is at (-490, -4,610).
 
@@ -271,11 +274,17 @@ and the check measure fill from (§3.2). Layers, in order:
 | Volcano | Basalt above 34° or above 250, else Ground |
 | MesaCliff / MesaTop | Sandstone / Sandstone above 30°, else Ground |
 | Headland | Limestone above 36°, else Grass |
-| Sea, Harbour, Lagoon | Sand |
+| Sea, Harbour, Lagoon | Sand; Mud on the bed deeper than `mudBelow` -14 |
 | Gorge | Rock above 45°, else Sand |
 | Fill above 33° | Rock above 540, else Ground |
 | Islet | Rock above 30°, else Grass |
 | Natural land, cuts, verges | Rock (Basalt within 1,600 of the volcano) above 42°, or cuts above 30°; Snow above 720 ± 40 (noise) below 38°; Slate above 540; Sand (Basalt near the volcano) within 170 of the coast, below 6 and under 20°; Ground near the volcano below 60; LeafyGrass where forest noise > 0.12; Grass otherwise |
+
+Region character on natural ground (`Island.Materials.regions`): no grass on Mount Emberhold
+(Basalt where steep, high or near the shore, Basalt and Ground elsewhere; CrackedLava crust patches
+on the crater floor), Sandstone and Ground on the Anvil top, basalt and ash patches in the Cinder
+Lands, rock outcrops on knolls and long LeafyGrass meadows in Harebell Vale, and farm fields with
+hedges on Brightwater Flats and Ember Basin. The dressing follows the materials.
 
 The terrain builder computes slope from the 4 neighbouring column heights at ±4. Colours are
 `Island.MaterialColors`, applied by `WorldHub.lighting` and saved by the bake.
@@ -644,6 +653,8 @@ Original names, no abbreviations; FredokaOne, white on dark green (directions) o
 - **Structure name plaques** at both ends of every viaduct and causeway (bridge and arch plaques are
   the bridges builder's).
 - **Furniture:** lamps on the gate plazas (8 each) and pads (4 each), chevron boards, parking bays.
+  Each gate plaza also has a gatehouse kiosk either side of the gate sign, 10 planters with shrubs
+  behind the bays and 6 more (unlit) lamp posts.
 - As built: 105 SurfaceGui signs and 36 lights from the roads builder; 268 sign parts (SignPost,
   SignBoard, Plaque).
 
@@ -717,7 +728,10 @@ the pads.
   1,941.5..2,152.0 (east rib), and rise to a crown 6 under the deck road; spandrel columns every 16.
   The bridges builder builds its deck, butt-joined to the Coast Road at both stations.
 - **Plaques** at both ends of each bridge and of the arch.
-- As built: 6,338 parts (Windward 3,446, Emberline 2,673, the arch 219), 62 lights, 6 signs.
+- The deck's long runs (barriers, strip, truss chords, walkways, rails, edge lines) are cut into
+  chords up to 100 long that sag at most 0.025 under the vertical curve, and each main cable segment
+  spans two suspender intervals where its chord passes within 0.4 of the skipped node.
+- As built: 5,600 parts (Windward 3,048, Emberline 2,333, the arch 219), 62 lights, 6 signs.
 
 ---
 
@@ -732,7 +746,7 @@ Heights come from `IslandShape.height`, or the pad top on pads.
 | FrostcrownLookout | (-3072.0, 3036.1), SUMMIT landmarks rectangle | A 40-tall timber and stone lookout tower (24 × 24) with stairs, a railed top, a railed yard (rail + CarBarrier) and a name board |
 | HarebellPassSign | (-3910, 150) | A large carved place board "Harebell Pass", at least 8 clear of the verge |
 | DriftwoodPier | root (-5636, -900) | `Island.Pier`: deck top 4, 12 wide, x -5,636 to -5,836, then a 30 × 36 end platform; piles 1.2 thick every 16 from the bed - 4; a stone abutment sunk to -2; 3 bollards across the root; 2 moored boats |
-| LavaPlume | (-490, -4610) | A Persistent model `PlumeVent` with one invisible anchored part at y 466 carrying a `ParticleEmitter` with its default texture and a built-in `Smoke`. The smoke rises to about 1,150. No asset ids |
+| LavaPlume | (-490, -4610) | A Persistent model `PlumeVent` with one invisible anchored part at y 466 carrying a `ParticleEmitter` with the built-in soft smoke texture (`rbxasset://textures/particles/smoke_main.dds`) and a built-in `Smoke`. The smoke rises to about 1,150. No uploaded asset |
 | (lava glow) | `Island.LavaLights` | 6 orange PointLights (Range 60, no shadows) at y 461 on a radius-110 ring round the crater centre, each at least 60 off the causeway, tagged `IslandLava` |
 | AnvilBrink | (2592, 1010), BRINK landmarks rectangle | A lookout platform with a west-edge railing and its CarBarrier, 2 viewers and a name board |
 | WindFarm | `Island.Turbines` (8) | Turbines on the mesa top, at least 40 clear of roads; rotors tagged `IslandRotor` (attribute Rpm 12) |
@@ -756,7 +770,8 @@ Runtime-built models cannot use `ModelLevelOfDetail` StreamingMesh, so each buil
 `Persistent` low-part silhouettes under `workspace.Island.Silhouettes`: the four massifs (Frostcrown,
 Mount Emberhold, Stormhorn Ridge, The Anvil) as sheets of 256 cells, each cell 2 triangles of 2
 wedges with vertices under the final ground (lowered until every triangle interior stays at least 2
-under it), the plume vent, and each bridge's towers and cables. 829 parts (cap 900), tagged
+under it), the plume vent, and each bridge's towers, cables and deck (the truss as two girders; it
+shows from `ShowBeyond` 450 of the camera on). 857 parts (cap 900), tagged
 `IslandSilhouette`, CanCollide, CanQuery and CastShadow false. The client hides them where its own
 terrain has streamed in (the far view's probed radius) and, until that is measured, within
 `Island.Streaming.silhouetteHide` 800 of the camera.
@@ -816,7 +831,7 @@ depots), 3 over its top; failing that, the gate bay.
 |---|---|---|
 | Hub box | inside \|x\| < 1,328 and \|z\| < 1,300 at any height (the flying car excepted: §6.5) | back to its gate bay |
 | Water | a ground car's chassis under `WATER_Y` + 4 over `IslandShape.isWater` ground for 1 s; backup under `WATER_Y` - 4 anywhere outside the hub | nearest road |
-| Lava | `IslandShape.lavaAt`: within 170 of the crater centre and under 463 | the causeway at once |
+| Lava | `IslandShape.lavaAt`: within 221 of the crater centre and under 463 | the causeway at once |
 | Map edge | \|x\| or \|z\| over `MAP_HALF` 7,400, or under `MAP_FLOOR` -60 | nearest road, else nearest pad |
 | Speed | over 1.35 × top speed + 20, with strikes | measured on horizontal speed only |
 
@@ -927,7 +942,9 @@ Bridges or Landmarks failure only warns. The hub runs whatever happens.
 - `WorldHub.sea()` keeps its signature and delegates to `Terrain.ensureSea()`.
 - Atmosphere: density 0.3 to 0.26, haze 1.4 to 1.1, offset 0.2 to 0.25; DayNight's dusk and night
   atmosphere scale by the same ratios (dusk density 0.31 and haze 1.7, night 0.22 and 0.63). Clouds
-  and the water look are unchanged.
+  are unchanged. WaterTransparency is 0.3 (was 0.45), so the deep straits read dark over the Mud bed.
+- High air (`Island.HighAir`, client `IslandFX`): Atmosphere Density and Haze fall to 0.62 and 0.36
+  of the ground values from camera Y 150 to Y 700, so the summits look out over a clear island.
 
 ---
 
@@ -937,14 +954,14 @@ Bridges or Landmarks failure only warns. The hub runs whatever happens.
 
 ```lua
 -- Config/Island.luau (pure data)
-Island.VERSION = 5; Island.NAME = "Emberfrost Island"; Island.SEED = 7341
+Island.VERSION = 6; Island.NAME = "Emberfrost Island"; Island.SEED = 7341
 Island.WATER_Y = -3; SEA_HALF = 8192; MAP_HALF = 7400; MAP_FLOOR = -60; FLIGHT_HALF = 7000
 Island.FLIGHT_CEILING = 1200; BEDROCK_Y = -64; VOXEL = 4
 Island.Hub, Gates, MIDDLE_PLOTS, RoamText, Footbridges, Land, WaterCuts, Coast, Peaks, Ridges, Erosion,
 Island.Tables, Volcano, Mesa, Islets, Materials, MaterialColors, FarView, Pads, RoadClasses, FastCrest,
 Island.HairpinCore, TeeCurve, RoadBuild, Walls, Stacks, Faces, Roads, SignDestinations, BridgeDeck,
 Island.Bridges, Regions, POIs, Pier, CausewayLamps, LavaLights, KestrelArch, PadLayouts, Turbines,
-Island.Streaming, Budget
+Island.HighAir, Island.Streaming, Budget
 Island.RoadBuild = { sagitta = 0.18, maxChord = 64, minChord = 8, minVChord = 4, maxSplit = 6,
     splitFold = 0.8, skirt = 4, skirtDrop = 0.95, flare = 20, railPost = 16 }
 export type Peak, Ridge, TableLand, Islet, Region, Pad, RoadEnd, RoadPoint, Alignment, RoadDesign,
@@ -955,7 +972,7 @@ export type Alignment = { plan: { { number } },     -- {x, z, r}
     structures: { { any } }? }                       -- {kind, s0, s1, name}; the fitter adds lifts
 
 -- Config/IslandRoads.luau (generated by tools/island_fit.luau)
-IslandRoads.VERSION = 5
+IslandRoads.VERSION = 6
 IslandRoads.Roads: { { id, name, class, kind, plan: { { number } }, profile: { { number } },
     structures: { { any } }, hairpins: { { number } }, from: any, to: any } }
 IslandRoads.Faces: { { stack: string, ox, oz, ux, uz, vx, vz, u0, u1, W, y0, y1, margin, blend } }
@@ -981,7 +998,7 @@ IslandShape.vergeDepth(e): number
 IslandShape.cutRise(e): number
 IslandShape.fillDrop(e): number
 IslandShape.isWater(x, z): boolean                                 -- never in the hub
-IslandShape.lavaAt(x, y, z): boolean                               -- r < 170, y < 463
+IslandShape.lavaAt(x, y, z): boolean                               -- r < rimR * lakeFrac (221), y < 463
 IslandShape.inHub(x, z): boolean
 IslandShape.material(zone, h, slope, x, z, d): string
 IslandShape.regionAt(x, z): Island.Region

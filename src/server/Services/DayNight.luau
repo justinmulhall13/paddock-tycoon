@@ -382,6 +382,13 @@ local function setNumber(inst: Instance, prop: string, v: number)
 	end
 end
 
+local function setBase(inst: Instance, name: string, v: number)
+	local cur = inst:GetAttribute(name)
+	if type(cur) ~= "number" or math.abs(cur - v) > 1e-3 then
+		inst:SetAttribute(name, v)
+	end
+end
+
 local function setColor(inst: Instance, prop: string, v: Color3)
 	local cur = (inst :: any)[prop]
 	if typeof(cur) ~= "Color3" or math.abs(cur.R - v.R) + math.abs(cur.G - v.G) + math.abs(cur.B - v.B) > 1 / 512 then
@@ -404,6 +411,10 @@ local function apply(look: Look)
 		setColor(atm, "Decay", look.atmDecay)
 		setNumber(atm, "Glare", look.atmGlare)
 		setNumber(atm, "Haze", look.atmHaze)
+		-- the ground-level values for the client's high-air thinning (IslandFX), which writes
+		-- Density and Haze locally from these
+		setBase(atm, "BaseDensity", look.atmDensity)
+		setBase(atm, "BaseHaze", look.atmHaze)
 	end
 	local cc = grade
 	if cc then

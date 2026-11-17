@@ -19,11 +19,14 @@
 --   * Silhouettes (tag IslandSilhouette: parts, or models of parts) are hidden locally
 --     (LocalTransparencyModifier) inside the streamed radius the far view measures round the
 --     player (Controllers/IslandFar; before it has, within Island.Streaming.silhouetteHide of the
---     camera), where the real terrain and models stream in.
+--     camera), where the real terrain and models stream in. A silhouette model with a ShowBeyond
+--     attribute (the suspension bridges) hides only within that distance of the camera: a client
+--     at Automatic graphics quality culls the real bridge's small parts from about 540 on.
 --   * The far view (Controllers/IslandFar): the island mesh, the far sea and the hub stand-in
 --     where the real terrain has streamed out.
 --   * Headlights at night: a local SpotLight on the front of the player's car and the nearest
 --     other cars (HEAD_MAX), pooled, shadows off.
+--   * High air: Atmosphere Density and Haze thin with the camera's height (Island.HighAir).
 --   Moving parts are anchored and server-owned, so the local CFrames never replicate.
 --
 --   IslandFX.init()
@@ -31,6 +34,7 @@
 --   IslandFX.region(): Island.Region?   the region the player is in (nil until ready)
 --   IslandFX.RegionChanged              RBXScriptSignal (region: Island.Region)
 local CollectionService = game:GetService("CollectionService")
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TextService = game:GetService("TextService")
@@ -59,6 +63,8 @@ local LAVA_RANGE = 1400
 local LAVA_RATE = 0.1 -- seconds between flicker steps
 local SILHOUETTE_RATE = 0.5 -- seconds between silhouette distance passes
 local HIDE = Island.Streaming.silhouetteHide
+local AIR = Island.HighAir
+local AIR_RATE = 0.1 -- seconds between atmosphere steps
 local HUB_X, HUB_Z = Island.Hub.resetHalfX, Island.Hub.resetHalfZ
 
 -- Banner (design px, drawn at Kit.hudScale)
@@ -393,7 +399,9 @@ end
 
 type Spinner = { inst: PVInstance, base: CFrame, axis: Vector3, rate: number, angle: number, range: number }
 type Flicker = { light: Light, base: number, seed: number }
-type Shade = { part: BasePart, hidden: boolean }
+-- near: a silhouette (the bridges') that shows from this far from the camera on, whatever the
+-- streamed radius (attribute ShowBeyond on the tagged model)
+type Shade = { part: BasePart, hidden: boolean, near: number? }
 
 local spinners: { [Instance]: Spinner } = {}
 local flickers: { [Light]: Flicker } = {}
@@ -462,25 +470,29 @@ local function removeLava(inst: Instance)
 	end
 end
 
-local function addShadePart(p: Instance)
+local function addShadePart(p: Instance, near: number?)
 	if p:IsA("BasePart") and not shades[p] then
-		shades[p] = { part = p, hidden = false }
+		shades[p] = { part = p, hidden = false, near = near }
 	end
 end
 
 local function addSilhouette(inst: Instance)
+	local nearAttr = inst:GetAttribute("ShowBeyond")
+	local near = if type(nearAttr) == "number" then nearAttr else nil
 	if inst:IsA("BasePart") then
-		addShadePart(inst)
+		addShadePart(inst, near)
 		return
 	end
 	if modelShades[inst] then
 		return
 	end
 	for _, d in inst:GetDescendants() do
-		addShadePart(d)
+		addShadePart(d, near)
 	end
 	modelShades[inst] = {
-		inst.DescendantAdded:Connect(addShadePart),
+		inst.DescendantAdded:Connect(function(d: Instance)
+			addShadePart(d, near)
+		end),
 		inst.DescendantRemoving:Connect(function(d: Instance)
 			if d:IsA("BasePart") then
 				shades[d] = nil
@@ -569,7 +581,10 @@ local function stepShades(cam: Vector3)
 		else
 			local d = part.Position - at
 			local hide
-			if useFar then
+			if sh.near then
+				local dc = part.Position - cam
+				hide = dc.X * dc.X + dc.Y * dc.Y + dc.Z * dc.Z < sh.near * sh.near
+			elseif useFar then
 				hide = d.Magnitude + part.Size.Magnitude / 2 < farR
 			else
 				hide = d.X * d.X + d.Y * d.Y + d.Z * d.Z < r2
@@ -730,6 +745,39 @@ local function assignHeadlights(cam: Vector3)
 	end
 end
 
+------------------------------------------------------------------------------------------------
+-- High air: thinner atmosphere the higher the camera (Island.HighAir), written locally over the
+-- ground-level values DayNight keeps in the Atmosphere's BaseDensity and BaseHaze attributes.
+-- A server write (DayNight's dusk steps) is taken over again on the next step.
+
+local airAge = 0
+local atmosphere: Atmosphere? = nil
+
+local function stepAir(camY: number)
+	local atm = atmosphere
+	if not atm or atm.Parent ~= Lighting then
+		atm = Lighting:FindFirstChildOfClass("Atmosphere")
+		atmosphere = atm
+	end
+	if not atm then
+		return
+	end
+	local bd, bh = atm:GetAttribute("BaseDensity"), atm:GetAttribute("BaseHaze")
+	if type(bd) ~= "number" or type(bh) ~= "number" then
+		return
+	end
+	local t = math.clamp((camY - AIR.from) / (AIR.to - AIR.from), 0, 1)
+	t = t * t * (3 - 2 * t)
+	local density = bd * (1 + (AIR.density - 1) * t)
+	local haze = bh * (1 + (AIR.haze - 1) * t)
+	if math.abs(atm.Density - density) > 1e-3 then
+		atm.Density = density
+	end
+	if math.abs(atm.Haze - haze) > 1e-3 then
+		atm.Haze = haze
+	end
+end
+
 local function onRender(dt: number)
 	local camera = workspace.CurrentCamera
 	if not camera then
@@ -751,6 +799,11 @@ local function onRender(dt: number)
 	if headAge >= HEAD_RATE then
 		headAge = 0
 		assignHeadlights(cam)
+	end
+	airAge += dt
+	if airAge >= AIR_RATE then
+		airAge = 0
+		stepAir(cam.Y)
 	end
 	shadeAge += dt
 	if shadeAge >= SILHOUETTE_RATE then

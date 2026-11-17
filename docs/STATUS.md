@@ -2,6 +2,74 @@
 
 Updated 2026-11-17. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Final screenshot-review pass: committed (`1840779`), baked, not yet seen in Studio
+Fixes for the island and stadium findings of the last screenshot review (island P1 to P12, stadium P1, P2,
+P3, P7 and P9). Design: DESIGN.md "Emberfrost Island" (Terrain and generation, Mount Emberhold, Streaming
+and far view, Bridges) and "Grand Prix stadium" (Night lighting, What each structure carries).
+- Island ground, bake version 5 (`Island.VERSION`, `IslandRoads.VERSION` refitted):
+  - P1 scarps: the mountain, volcano and mesa fields join the land continuously (the blend width fades in
+    with the field, erosion from 0). A 4-stud scan of the natural ground found 293 jumps before and 1
+    after, the designed headland cliff at (2,204, 3,584). The volcano gully seam (west), the lava delta and
+    the islet rings ramp smoothly.
+  - P3 grass on the volcano: no Grass within Mount Emberhold's base radius (Basalt where steep, high or
+    near the shore, a Basalt and Ground mix elsewhere); the Anvil top is Sandstone and Ground. The green
+    patch on the Beacon Point beach was not found: that beach samples as Sand.
+  - P5 lava lake: `lakeFrac` 0.65 (radius 221, shelving from 187), CrackedLava crust patches and Basalt on
+    the crater floor instead of Slate, the ten pools as soft rim-and-core glows. `lavaAt` follows (221).
+  - P6 lagoon: the bed shelves over 36 studs at the edge.
+  - P11 empty regions: Cinder Lands basalt and ash patches, Harebell Vale outcrops and meadows, farm fields
+    on Brightwater Flats and Ember Basin, Saltback spurs (ridged wobble), mesa top roughness; the gate
+    plazas get gatehouse kiosks, planters with shrubs and 6 unlit lamps each. Groves only where the forest
+    noise is high (meadows and fields get lone trees).
+  - P12 milky straits: Mud on the sea and harbour bed under -14, WaterTransparency 0.3.
+- Island parts and look:
+  - P2 bridges at a distance: bridge silhouettes (with the truss as two girders) show from 450 of the
+    camera (`ShowBeyond`), not only past the streamed radius; coarser deck chords and merged cable segments
+    took the bridges from 6,338 to 5,600 parts.
+  - P4 plume: the built-in soft smoke texture on the plume and the heat haze, start transparency 0.55.
+  - P7 wing walls: sloped tops that follow the ground behind (block plus wedge).
+  - P9 summit haze: the client thins Density and Haze with camera height (`Island.HighAir`, Y 150 to 700,
+    to 0.62 and 0.36), over `BaseDensity` and `BaseHaze` attributes from WorldHub and DayNight; far
+    triangles take Snow, Rock or Basalt by height and slope.
+  - P10 hub from afar: the stand-in slab in the plots' grass colour, the circuit and paving as strips
+    inside the base slab, and the four grandstands as low-detail blocks (tagged silhouettes).
+  - Measured: 74,049 parts (cap 75,000; Roads 57,845, Bridges 5,600, Landmarks 9,747, Silhouettes 857),
+    Persistent 857 (900), lights 110, SurfaceGuis 137 (140), densest circle 12,736 (14,000). Sign boards
+    are found up to 200 studs from a tee now (the refitted ground rejected 4 spots at the old 100).
+- Stadium:
+  - P1 garages at night: the slab fill cut to Range 18 and Brightness 0.35, a small PointLight per bay
+    (Range 13, Brightness 0.55), darker garage walls (150, 154, 162) and floor (112, 114, 118). The circuit
+    now has 75 lights (69 before).
+  - P3 flood wash-out: grandstand roof banks at 4 (were 6), the Chicane bank at 3 (was 5).
+  - P2 FIZZILO: `Decor.wrap` run mode shifts every lockup clear of the joints where the barrier run changes
+    (`WrapRun.joints`, 0.3 studs, to the nearer side).
+  - P9 tyre stack: tyres 0.8 thick on a 0.9 step, each with a lighter rim disc.
+- Left, with why:
+  - [owner's call] Island P8, the stacked crib walls: tied to the switchback layout (see the owner's call on
+    the stacks under Emberfrost Island).
+  - [owner's call] Stadium P7, "KM/H" on the showroom plaque: the game uses km/h as its unit everywhere;
+    the owner decides whether it counts as an abbreviation.
+  - P2 not done in full: the truss, dash and lamp post parts are not merged (only the coarse runs and the
+    cables), and the 15 fps at Automatic quality is not re-measured.
+  - P11 not done in full: boulders come only from the material-driven dressing (rocks on Rock, Slate and
+    Basalt); no farm buildings or other new buildings (the part budget has 951 to spare).
+  - `check_island`'s height-function timing is load-sensitive: it read 10.7 microseconds per land column
+    (8.5 island average) under a load average of 4 to 7 from another job, and failed once at 11.5 under a
+    load of 16 to 34 (HEAD timed the same under that load). The VERSION 5 ground benchmarks at most 7 %
+    slower than before.
+- Studio (2026-11-17, committed code synced): the terrain is baked at version 5 in the Edit data model
+  (11,751 chunks in 119 s) and `_G.islandBake.verify()` passed every line (block worst 0.016, hub footprint
+  empty, quay beds at -14, water at `WATER_Y` within 0.020, 0 road slabs with terrain near the top,
+  `isBaked` true); `workspace.World` and `workspace.Island` were absent and the place was saved. About a
+  minute after Play started, Play was stopped and Studio was closed from outside this session (the log
+  shows StopPlaySolo, then the place and the main window closing normally; the Mac was in use). Studio was
+  not reopened, so none of these fixes has been screenshot-reviewed and nothing was measured in Play.
+- Next: in Studio, the screenshot review of this pass (volcano flanks, crater and pools, plume, the bridges
+  from 650 and more at Automatic quality, the Frostcrown Summit view by day and at dusk, the hub from
+  afar, the wing walls at sentinel_57, the lagoon edge, the gate plazas, the farm fields, Cinder Lands,
+  Harebell Vale, Saltback, the deep straits, the pit garages at dusk and night, the Chicane wall, the tyre
+  stack), and the client frame rate at Automatic quality.
+
 ## Committed
 - `50f11da` Emberfrost Island fixes from the Studio check: the sea fills to `WATER_Y` (bake version 4), the far
   view probe walks the occupancy array by index, idle cars hold on grades over 0.5 %, the real z-fight pairs
@@ -98,10 +166,10 @@ Research and map previews: `docs/research/island/`.
   Mount Emberhold (a volcano with a lava lake and a causeway), The Anvil mesa, six islets, sea to ±8,192.
 - 16 roads (108 km) plus the Lava Track; 52 hairpins; two gate plazas with 16 spawn bays; the Windward and
   Emberline suspension bridges, the Kestrel Gorge Arch, 7 viaducts and the Glasswater Causeway; landmarks
-  and 829 Persistent silhouettes.
+  and 857 Persistent silhouettes.
 - Free roam: the ROAM button (CLOSED if the build gave up), gate spawns, resets, flight to 1,200, the
-  Aero-Formula handover, PADDOCK home. A terrain bake with its stamp (`IslandVersion` 4, `IslandRoadsVersion`
-  4, `IslandChecksum`), a runtime fallback, streaming settings and a far view.
+  Aero-Formula handover, PADDOCK home. A terrain bake with its stamp (`IslandVersion` 5, `IslandRoadsVersion`
+  5, `IslandChecksum`), a runtime fallback, streaming settings and a far view.
 - Code: `src/shared/Config/Island.luau`, `IslandRoads.luau`, `src/shared/Island/`, `src/server/Island/`,
   `src/client/UI/Roam.luau`, `Controllers/IslandFX.luau` and `IslandFar.luau`. Tools: `check_island`,
   `test_roam`, `test_island_build`, `measure_island`, `tools/dev/bake_island.luau`.
