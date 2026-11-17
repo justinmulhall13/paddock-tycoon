@@ -470,7 +470,8 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   owner doors open onto a promenade (paving, lamps with team banners, palms, food trucks).
 - The circuit (~4,500–5,500 studs, 44 wide) has a long south main straight, a heavy braking zone
   into T1, fast sweepers, a chicane and a hairpin; a pit lane with 6 team garages; a 12-box grid;
-  a start gantry with five light pairs; grandstands; tyre walls, armco and catch fences.
+  a start gantry with five light pairs; grandstands; tyre walls, armco and catch fences. It is
+  dressed as a sponsored Grand Prix stadium (see **Grand Prix stadium** at the end).
 - The **race lobby** (`World.Lobby`) is the spawn: a RACE LOBBY pad on the south promenade, a
   GRAND PRIX arch with a team-colour band over the opening in the promenade wall, and a paved
   viewing terrace with benches in the gap between the main grandstands, looking over the back of
@@ -554,10 +555,12 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   with stars and a moon at the Roblox default size (`WorldHub` Sky), glowing lamps and neon still
   say night. Lights
   tagged `NightLight` and parts tagged `NightNeon` switch on with the workspace `Night` attribute.
-- **Night lighting on the Grand Prix circuit** (`Circuit`): 63 lights in all, from floodlight
-  masts round the lap, lamp banks over the main straight and the pit lane, lights along the pit
-  wall, the stands and the garages, and fill lights where the lap would otherwise have dark
-  gaps. Shadows stay off so the cost stays flat.
+- **Night lighting on the Grand Prix circuit** (`Circuit`): 69 lights in all, from floodlight
+  masts round the lap (three of them placed by hand outside Turn One), lamp banks over the main
+  straight and the pit lane, lights along the pit wall, the stands and the garages, and fill
+  lights where the lap would otherwise have dark gaps. Every bank lights the full half-space in
+  front of it (Angle 180). Shadows stay off so the cost stays flat. The breakdown is under
+  **Grand Prix stadium**.
 - **Yard Lights** (`t_yardlights`, $120, unlocked by Clear the Junk): tall wooden poles with
   two yellow work-light heads each, a string of bulbs across the paddock and a battered diesel
   generator on a pallet. They light the paddock and the track at night at every track tier and
@@ -624,3 +627,146 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   look (exact for blocks, wedges and cylinder caps) and drops faces buried inside other blocks.
   The shipped vehicles, the world (hub, promenades, circuit) and a plot at every track stage up
   to a maxed Season 4 plot have no visible pairs beyond sub-0.01 stud² slivers at strip joints.
+
+## Grand Prix stadium
+The shared circuit is dressed as a sponsored Grand Prix venue, all in parts and SurfaceGuis built
+in code (no meshes, no image assets). `Build/Decor.luau` holds the brands, the painters and the
+venue props, `Build/Circuit.luau` places them, and `Config/Circuit.luau` holds the zones and
+sites. The art spec, its as-built changes and the budget are in `docs/specs/venue.md`. The racing
+surface, kerbs, gravel, barrier lines, colliders and pit lane geometry are unchanged.
+
+- **Sponsors.** Twelve invented brands in `Decor.BRANDS`, each with field, wordmark and accent
+  colours, a Roblox font and a logo mark built from Frames. None copies a real sponsor's name,
+  colour pairing or typography.
+
+  | Brand | Role | Field / wordmark / accent | Font | Mark |
+  |---|---|---|---|---|
+  | SOLVANTA | Title sponsor | indigo / white / orange | Roboto Heavy Italic | rising sun |
+  | HALCYRA TYRES | Tyre partner | graphite / white / cyan | Roboto Condensed Bold Italic | tyre |
+  | FIZZLO | Refreshment partner (soda) | green / white / pink | Luckiest Guy | bubbles |
+  | NOVAFUEL | Fuel partner | royal blue / white / amber | Michroma | eight-point star |
+  | KORVEX LOGISTICS | Logistics partner | signal red / white / charcoal | Oswald Bold | stepped parcels |
+  | VOLTRIX | Energy drink partner | lime / deep purple / purple | Bangers | lightning bolt |
+  | STRATOVA | Official timekeeper | burgundy / white / silver | Jura Bold | clock |
+  | TORQUA OIL | Lubricants partner | slate / white / mint | Sarpanch Heavy | oil drop |
+  | PIXELWAVE | Gaming and streaming partner | magenta / white / cyan | Fredoka One | pixels |
+  | LUMENTA | Lighting and broadcast partner | sunflower / navy / white | Nunito ExtraBold | halo |
+  | BRAKEWELL | Brakes partner | safety orange / black / white | Roboto Condensed Bold | brake disc |
+  | ZEPHYRA AIR | Airline partner | petrol / white / coral | Josefin Sans Bold | tail fin |
+
+- **Event.** The race is billed as the SOLVANTA PADDOCK GRAND PRIX (`Decor.EVENT`): a chequer
+  block, the sun mark, SOLVANTA in orange and PADDOCK GRAND PRIX in white `Decor.FONT` on
+  Solvanta indigo. The race UI still names the circuit Paddock Grand Prix (`Circuit.Track.name`).
+- **Sponsor zones.** The lap is cut into 11 zones (`Circuit.BrandZones`, by lap distance from the
+  start line). Every wall, hoarding and screen in a zone carries its brand, and neighbouring zones
+  always differ in hue. In lap order: NOVAFUEL (Turn 14 and the run onto the main straight),
+  SOLVANTA (the start line, the grid and the spawn view), ZEPHYRA (the south footbridge), VOLTRIX
+  (the braking zone, Turns 1 and 2), TORQUA (the esses), KORVEX (the east half of the back
+  straight), LUMENTA (its west half and the north footbridge), FIZZLO (the chicane), PIXELWAVE
+  (Turn 10), BRAKEWELL (the west straight and the hairpin), STRATOVA (Turn 13 and the run to the
+  last corner).
+- **What each structure carries.**
+  - Barrier walls: one tiled wrap per wall piece (pieces up to 64 studs, 10 pixels per stud) in
+    the zone's brand, with the accent stripe along the top; the stripe and the lockups stay level
+    across the joints. Pieces under 12 studs take the brand colour only; in front of a grandstand
+    they also get the plain field and stripe (no lone mark), so the brand runs on unbroken round a
+    curve.
+  - Tyre walls: every belt is white with the HALCYRA logo (the brand inverted).
+  - Pit wall: the event title on the track face, SOLVANTA on the lane face.
+  - Pit building: the event title on the front roof fascia, PADDOCK CLUB in SOLVANTA on the back,
+    team bands on the garage headers, panels and paddock signs.
+  - Start gantry: STRATOVA on both glowing beam faces, and a header box above the track with the
+    event title toward the oncoming cars and STRATOVA on the other side.
+  - Grandstands (naming rights): MainWest NOVAFUEL and MainEast SOLVANTA, both MAIN GRANDSTAND;
+    TurnOne VOLTRIX, TURN ONE GRANDSTAND; Chicane FIZZLO, CHICANE GRANDSTAND. Seats are vertical
+    team-colour blocks (Silver seats a shade darker, with every third row in the team's accent,
+    so they do not read as bare concrete). The back wall is in the brand colour, and the back
+    bands (one per column bay) alternate the stand-name banner and the brand wrap. The roof fascia
+    is cut into pieces of at most 40 studs (`FASCIA_PIECE`), each with the brand-and-name banner,
+    so the lockups repeat at one cadence. The end walls are dark concrete with the banner on the
+    outer face only. A `RoofBrand` panel lies on the roof ribs (0.1 into them, so no rib crosses
+    it) and reads upright from the side that faces the nearest promenade: from the back for
+    MainWest, MainEast and TurnOne, from the track for the Chicane stand.
+  - Footbridges: NorthBridge LUMENTA, SouthBridge ZEPHYRA, on glowing girder wraps.
+  - Camera tower plates: LUMENTA. Motorhomes, garages and flags: team colours.
+- **Text sizing.** Painters lay out in canvas pixels and give every label an explicit
+  whole-pixel TextSize; nothing on a pixel canvas uses TextScaled. A one-line label gets the size
+  whose capitals are 0.607 of its nominal box height, smaller if the string would be wider than
+  the box, at most 100, in a box exactly one line tall placed so the capitals stay centred.
+  Wrapped text gets the largest size whose lines fit within 94% of the width. A row that must
+  match (the screens' team chips) takes the smallest fit for all. Widths come from per-font
+  tables measured from the font files (`FONT_W` for `Decor.FONT`, each brand's `aspect` and
+  `TAG_W`) times a per-font `scale` in `METRICS`; where the game server can measure text
+  (TextService), the measured widths replace them. Only `Decor.logo` (laid out in lockup heights),
+  fonts with no metrics, `Decor.label` and the record board still use TextScaled, always with
+  TextWrapped set first: Roblox clears TextScaled when TextWrapped is set false after it, which
+  had left nearly every wordmark at the default 8 px. On the circuit there are 960 TextLabels:
+  892 at an explicit size, 68 scaled, none at 8 px, the smallest drawn at 14 px.
+- **SurfaceGui lighting** (constants at `canvas` and `shade` in Decor):
+  - Brand canvases by day: LightInfluence 0.1 and Brightness 0.95 (`LIGHT_INFLUENCE`,
+    `LIGHT_BRIGHTNESS`), so walls, fascias and back bands stay within about 15% of the brand
+    colour however much sun they catch. Top faces (the roof panels) take LightInfluence 0.
+  - Glowing canvases (the screens and their headers, the gantry, the pit roof fascias, the
+    footbridge girders): LightInfluence 0 and Brightness 1 (`GLOW_BRIGHTNESS`). Their parts are
+    tagged `LEDBoard`, and the client DayNight raises them by 45% at night, so they are the only
+    surfaces that glow.
+  - Night: every other canvas is tagged `BrandCanvas` and follows the workspace `Daylight`
+    attribute in 30 steps (`DAYLIGHT_STEPS`) down to LightInfluence 0.05 and Brightness 0.3
+    (`NIGHT_INFLUENCE`, `NIGHT_BRIGHTNESS`), so the floodlights shape the walls instead of the
+    walls looking self-lit. `Decor.label` canvases (grid numbers, brake, sector and pit boards,
+    the podium numbers, the LAP RECORD frame) also carry `BrandLabel` and keep Brightness 0.45 at
+    night on side faces (`LABEL_NIGHT_BRIGHTNESS`).
+- **Night lighting, 69 lights** (up from 63; the budget comment is in `Circuit.luau`): 47 lap
+  masts (including the three `Circuit.FloodlightExtras` at lap distance 815, 862 and 930 on the
+  outside of Turn One), 2 pit lane masts, 4 pit wall banks, 7 grandstand roof banks (the TurnOne
+  roof's split into four, `STAND_BANKS`), 4 seat strips, 2 pit roof banks, 1 garage ceiling light
+  and 2 footbridge lamps. Every bank uses Angle 180 (`BANK_ANGLE`): a SurfaceLight narrower than
+  180 is cast from a point behind its face, which left most of a long bank's length unlit (the
+  Turn One braking zone came out nearly black). The four TurnOne banks share 1.5 times one bank's
+  light (3.5 each) and the Chicane bank runs at 5 instead of 6, so their white and Silver seats
+  do not wash out. All are tagged `NightLight`, with Range 60 at most and Shadows off. The pit
+  wall's lamp bank stops short of the podium.
+- **Hoardings** (`Circuit.Hoardings`): outside the esses (lap distance 1000 to 1440) and at Turn
+  13 (3980 to 4060 and 4120 to 4260), 3 studs behind the double armco. Each 2.8-tall branded
+  board is lifted 2.5 studs (`lift`) clear of the armco rails (tops at 2.58) and stands on a grey
+  concrete plinth (`HoardingBase`) from the turf. Square posts 0.8 wide (`HoardingPost`) cover the
+  joints between chords, and the back carries the same wrap at 8 pixels per stud
+  (`HOARDING_BACK_PPS`).
+- **Podium** (`Circuit.Podium`): a balcony on the pit building's first-floor terrace over the pit
+  lane at x 31, centred on the fourth bay so the gantry's pit-side leg (x 0) is not in front of it
+  from the start line or the middle of the main grandstand. A 1.2-thick deck, 24 by 8 and 0.6 into
+  the slab, with its underside clear of the garage header behind it and a PODIUM banner on its
+  front edge. Steps 3.6, 2.8 and 2.2 tall (first in the middle, second on +X, the crowd's left),
+  with the numbers in the upper half of each face; a low 0.6 clear kick pane in front and 1.5-tall
+  side panes. Behind it, a step-and-repeat backdrop of SOLVANTA, STRATOVA, ZEPHYRA, NOVAFUEL,
+  HALCYRA and VOLTRIX whose tiles start above the glass line; a tile that contrasts less than
+  2.2 to 1 with white (VOLTRIX lime) gets a thin outline in the brand's darkest colour.
+- **Motorhomes** (`Circuit.Motorhomes`): one per team on the paddock apron behind its garage, 34
+  by 10. A team-colour body with the team band along its lower 3.6 studs and tinted window bands
+  above on both long sides, split into six panes by mullions in the team's second colour; a glass
+  upper deck; roof and awning in the second colour; a glass door over two steps on the end toward
+  the plaza footpath. At night a warm strip under the awning's lip and team-colour strips under
+  the roof edges glow (`NightNeon`).
+- **Screens** (`Circuit.Screens`, `Decor.screen`): TurnOneScreen (48 by 27, VOLTRIX) in the Turn
+  One infield, level with the infield masts so no mast crosses it from the stand or the braking
+  zone, and ChicaneScreen (30 by 16, FIZZLO) behind the chicane's catch fence, both facing their
+  grandstand. The page shows the event title bar with a red LIVE pill (top 20%), the brand panel
+  with its full lockup (58%) and six team chips (22%), every chip name at one size. The frame's
+  back carries the brand, and the header above the frame is a glowing lightbox.
+- **Camera towers** (`Circuit.CameraTowers`, `Decor.cameraTower`): six 10-stud truss towers with a
+  camera and an operator, 10 studs behind the barrier at lap distance 760 (the infield before Turn
+  One), 1200, 2000, 2780, 3280 and 3860. A site that is not clear of the masts, stands, screens and
+  hoardings is skipped. The 5 by 1.2 plate under the deck shows the full LUMENTA lockup.
+- **Flags**: six team flags on each of the MainWest, MainEast and TurnOne roofs, over the back
+  column line, all flying the same way. `Decor.flag` is a 7 by 4.5 SmoothPlastic flag (so the
+  colour stays true) on a 0.4 pole, and its `height` is the clear height under the flag (8 on the
+  roofs). Each flag carries a band of the team's second colour (Silver alone read as a blank
+  sign). The flags fly in the bare stretches between the roof panel's lockups, with at least 20
+  studs of bare panel either side of a group (`FLAG_CLEAR`); a roof lays out one lockup fewer
+  where they would not fit (TurnOne shows two VOLTRIX lockups).
+- **Plot podium** (Trackside): text too light to read on the white wall (lime, sunflower,
+  silver) draws in the brand's wordmark colour or the team's second colour, edged in the light
+  colour.
+- **Budget** (circuit, offline count): 9,242 parts, 520 SurfaceGuis, 5,929 GUI instances under
+  them, 8.82 million pixels of canvas (largest canvas side 966 pixels) and 69 lights. Before the
+  rework: 8,060 parts, 264 SurfaceGuis, 4.14 million pixels and 63 lights.

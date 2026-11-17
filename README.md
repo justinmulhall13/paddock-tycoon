@@ -35,12 +35,21 @@ and pedals. In Grand Prix races of 3 laps or more your car's tyres lose traction
 calls BOX BOX, and stopping in your team's bay on the pit lane brings out the crew, who change
 the wheels in 5 seconds.
 
+The Grand Prix circuit is dressed like a real stadium, with twelve invented sponsors and the race
+billed as the SOLVANTA PADDOCK GRAND PRIX. The lap is split into 11 sponsor zones whose walls and
+hoardings each carry one brand; the tyre walls, pit wall, start gantry, grandstands and footbridges
+carry the tyre partner, the event title, the timekeeper and naming-rights brands. There are two
+giant video screens, six camera towers, team flags on the stand roofs, a podium balcony on the pit
+building and a motorhome for each team in the paddock, all built in code, and 69 lights that keep
+the whole lap lit at night.
+
 The UI follows the usual Roblox simulator look, kept compact and tight to the screen edges: a
 cash counter, a left-hand column of chunky buttons with Robux offers on it, a timed Starter Pack,
 and crisp outlined FredokaOne text drawn at a whole-number scale.
 
 Design: [`DESIGN.md`](DESIGN.md). Module contracts for the Grand Prix update:
-[`docs/specs/grand-prix.md`](docs/specs/grand-prix.md).
+[`docs/specs/grand-prix.md`](docs/specs/grand-prix.md). Grand Prix stadium art spec:
+[`docs/specs/venue.md`](docs/specs/venue.md).
 
 ## Layout (Rojo)
 

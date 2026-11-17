@@ -14,7 +14,7 @@ Hard rules (from the brief, restated so nobody has to look elsewhere):
 
 1. **Brands.** Every sponsor is invented. No real brand, logo or team name. Don't copy the colour-and-shape combination or the typography of a real sponsor's mark. Teams are only colours (Red, Orange, Silver, Blue, Green, Pink).
 2. **No abbreviations in visible text.** Write words in full. Brand names are fine. Banned in visible text: "GP", "F1", "TV", "VIP", "T1", "No.", "St.", "&". `gui_probe.luau` checks this.
-3. **Leave the track alone.** Don't touch the racing surface, kerbs, gravel, racing line, barrier lines and colliders, pit lane geometry, CircuitPath, or the night lighting. The night lighting means `floodMast`, `lampBank`, `lapLights`, `laneLights`, `pitWallLights`, `fillGaps`, every Light, and the NightLight/NightNeon tags. `lights_diff.py` must print `UNCHANGED`.
+3. **Leave the track alone.** Don't touch the racing surface, kerbs, gravel, racing line, barrier lines and colliders, pit lane geometry, CircuitPath, or the night lighting. The night lighting means `floodMast`, `lampBank`, `lapLights`, `laneLights`, `pitWallLights`, `fillGaps`, every Light, and the NightLight/NightNeon tags. `lights_diff.py` must print `UNCHANGED`. (Lifted by design in the fix pass, after the Studio preview found the Turn One braking zone nearly black: the circuit now has 69 lights and `lights_diff.py` prints `CHANGED`. See sections 7 and 10.)
 4. **Roblox game look.** Bright, bold, readable at speed and from a distance. Use procedural parts and SurfaceGuis only: no meshes and no image assets.
 5. **Clean geometry.** No z-fighting: no same-direction coplanar overlapping faces. Nothing floating, and nothing clipping into the track, the barriers or other parts. Supported parts sink 0.1 into what holds them (the house rule). The circuit sits far from the plots and streams with StreamingEnabled, so nothing may rely on client-side lookups at load.
 6. **Budget.** See section 7.
@@ -625,15 +625,17 @@ Develop against the stub (`check.sh <dir> stub`). Re-run without `stub` once the
 
 ## 7. Budget
 
-Before figures are measured with `V/count.luau`. "Expected" is the estimate from this plan.
+Before and Built figures are measured with `V/count.luau` (Built: the final working tree after the fix pass and both Studio review rounds). "Expected" is the estimate from this plan.
 
-| Metric | Before | Expected | Target | Hard cap |
-|---|---|---|---|---|
-| Circuit parts | 8,060 | ≈ 8,950 (+11%) | ≤ 9,300 (+15%) | 10,478 (+30%) |
-| SurfaceGuis | 264 | ≈ 495 | ≤ 520 | |
-| GUI instances under SurfaceGuis | 578 | ≈ 6,500 | ≤ 8,000 | |
-| GUI pixel area | 4.14 Mpx | ≈ 7.9 Mpx | ≤ 8.5 Mpx | No canvas side > 1024 px |
-| Lights | 63 | 63 | 63 | `lights_diff.py` UNCHANGED |
+| Metric | Before | Expected | Built | Target | Hard cap |
+|---|---|---|---|---|---|
+| Circuit parts | 8,060 | ≈ 8,950 (+11%) | 9,242 (+14.7%) | ≤ 9,300 (+15%) | 10,478 (+30%) |
+| SurfaceGuis | 264 | ≈ 495 | 520 | ≤ 520 | |
+| GUI instances under SurfaceGuis | 578 | ≈ 6,500 | 5,929 | ≤ 8,000 | |
+| GUI pixel area | 4.14 million | ≈ 7.9 million | 8.82 million | ≤ 8.5 million (the fix pass allowed 8.5 to 9) | No canvas side > 1024 px (largest built: 966) |
+| Lights | 63 | 63 | 69 | 69 (63 plus an allowance of 6, granted in the fix pass) | `lights_diff.py` CHANGED, by design: 63 to 69 lights, every one named and tagged NightLight, Shadows off, Range 60 at most; night parts 480 to 509 |
+
+The whole world (circuit, hub, promenades, lobby, food trucks) builds offline at 11,580 parts and 144 lights. The fix pass and the review rounds added the parts beyond the plan below: hoarding plinths and joint posts, TurnOne roof bank posts, motorhome windows, mullions, doors, steps and light strips, flag bands and the three Turn One masts.
 
 Where the parts go:
 
@@ -664,7 +666,7 @@ On SurfaceGuis: the per-part guis are tiled. One gui per wall piece repeats the 
 
 | Tool | What it does |
 |---|---|
-| `check.sh <outdir> [stub]` | Bundles the repo (or the stub Decor) with `mock.luau`, dumps the circuit, prints the per-section counts, runs `lights_diff.py` (must print UNCHANGED) and `clash_venue.py` on all new and changed part names. Required results: SAME-direction coplanar = none; unsupported = 0. The baseline is clean on both. |
+| `check.sh <outdir> [stub]` | Bundles the repo (or the stub Decor) with `mock.luau`, dumps the circuit, prints the per-section counts, runs `lights_diff.py` (must print UNCHANGED; since the fix pass it prints CHANGED by design, 63 to 69 lights) and `clash_venue.py` on all new and changed part names. Required results: SAME-direction coplanar = none; unsupported = 0. The baseline is clean on both. |
 | `count.luau` | Parts, SurfaceGuis, GUI instances and Mpx per section |
 | `contract.luau` | Decor geometry contract. To compare against the real Decor: `python3 bundle.py REPO contract.luau out.luau && luau out.luau > contract_real.txt && diff contract_stub.txt contract_real.txt` must be empty. Check the props alone with `contract2dump.py` + `clash_venue.py`; the stub is clean. |
 | `gui_probe.luau` | Paints every brand with every painter. Must end in `OK`: no canvas over 1024 px, no forbidden words. |
@@ -676,7 +678,7 @@ On SurfaceGuis: the per-part guis are tiled. One gui per wall piece repeats the 
 ### 8.1 Review checklist (Circuit builder, after integrating the real Decor)
 
 1. Counts are within section 7.
-2. `lights_diff` prints UNCHANGED.
+2. `lights_diff` prints UNCHANGED. (Since the fix pass: CHANGED, with exactly the 69 lights of section 10.)
 3. No same-direction coplanar faces and no unsupported parts.
 4. `map.py` shows the screens, towers and hoardings where section 4 puts them.
 5. Every Config brand id exists in `Decor.BRANDS`.
@@ -695,6 +697,88 @@ On SurfaceGuis: the per-part guis are tiled. One gui per wall piece repeats the 
   - six TV camera towers
   - team flags on the main stand roofs
   - hoardings in the esses
-- **Unchanged:** the night lighting and the racing surface.
+- **Unchanged:** the racing surface. (The night lighting changed in the fix pass: 69 lights; see section 10.)
 - **Decor API.** Painters: `wrap`, `title`, `banner`, `teamBand`, `spans`, `stepRepeat`. Props: `hoarding`, `screen`, `flag`, `cameraTower`. The legacy `Decor.sponsor` / `Decor.board` stay, so plot boards and food trucks pick up the new identities.
-- **Known uncertainty.** The Top-face SurfaceGui orientation (5.2) is taken from the grid-number convention. Check the roof-top panels in Studio.
+- **Known uncertainty.** The Top-face SurfaceGui orientation (5.2) is taken from the grid-number convention. Check the roof-top panels in Studio. (Checked in the Studio review: the convention holds; each panel is now turned to read from its nearest promenade, see section 10.)
+
+---
+
+## 10. As built: what the fix pass and the Studio review rounds changed
+
+The sections above are the plan. A Studio preview, a fix pass and two Studio review rounds changed the following. Where this section and the plan disagree, this section describes the code.
+
+### 10.1 Text sizing (supersedes the TextScaled wordmark in 3.2 and the `k` table)
+
+- Every label on a pixel canvas gets an explicit whole-pixel TextSize; nothing there uses TextScaled. Roblox clears TextScaled when TextWrapped is set false after it, which in the first build left 945 of 1,021 TextLabels at the default 8 px.
+- One line: the TextSize whose capitals are 0.607 of the nominal box height, smaller if the string would overrun the box width, at most 100, in a box exactly one line tall placed so the capitals stay centred. Wrapped text: the largest size whose lines fit within 94% of the width (`wrapFit`). A row that must match passes its smallest fit to all (the screens' team chips, so ORANGE no longer sets a bigger size than RED).
+- Widths: `FONT_W` per character for `Decor.FONT` (from the Titillium Web Black file), each brand's `aspect` and `TAG_W` (measured from the Roblox font files plus 3%, replacing the `#name * k` estimates), and per-font capital height, capital centre and `scale` in `METRICS`. Where the game server can measure text (TextService), measured widths replace the tables, after a check that the event name measures as expected.
+- TextScaled stays only for `Decor.logo` (laid out in lockup heights), fonts with no metrics, `Decor.label` and the record board, always with TextWrapped set first.
+- Census on the circuit: 960 TextLabels, 892 at an explicit size, 68 TextScaled (41 on the record board, 27 from `Decor.label`), none at 8 px, 20 empty leaderboard cells. The smallest text draws at 14 px; 219 fixed-size labels draw under 18 px (wall wordmarks at 14 to 17 px, among them VOLTRIX at 14 px and KORVEX at 16 px), so the 18 px rule in 5.3 is not met (see 10.9).
+
+### 10.2 SurfaceGui lighting (supersedes the `glow` comment in 5.3)
+
+| Canvas | Day | Night |
+|---|---|---|
+| Brand canvas, side face | LightInfluence 0.1, Brightness 0.95 (`LIGHT_INFLUENCE`, `LIGHT_BRIGHTNESS`) | LightInfluence 0.05, Brightness 0.3 (`NIGHT_INFLUENCE`, `NIGHT_BRIGHTNESS`) |
+| Brand canvas, Top face (roof panels) | LightInfluence 0, Brightness 0.95 | LightInfluence 0.05, Brightness 0.3 |
+| `Decor.label`, side face | LightInfluence 0.1, Brightness 0.95 | LightInfluence 0.05, Brightness 0.45 (`LABEL_NIGHT_BRIGHTNESS`) |
+| Glowing canvas (`glow`: screens, screen headers, gantry, pit roof fascias, footbridge girders) | LightInfluence 0, Brightness 1 (`GLOW_BRIGHTNESS`) | the client DayNight raises `LEDBoard` parts' guis by 45% |
+
+- Every non-glowing canvas carries the `BrandCanvas` tag (labels also `BrandLabel`) and blends between its day and night values with the workspace `Daylight` attribute in 30 steps (`DAYLIGHT_STEPS`); a canvas built at night starts at the current step. At 10 steps every wall jumped about 7% at once through dusk.
+- At the old 0.6 / 1 the high fascias overexposed by day and drifted off-brand (lime to yellow, royal blue to sky blue), and at night the floodlit walls washed out and shifted hue. The day values were confirmed in the Studio review (walls, fascias and the gantry match their brand). The night values and the 30-step dusk blend were fitted to the Studio night shots; the review rounds after that fit measured them but did not render them, so they still want a look in Studio.
+
+### 10.3 Night lighting (supersedes hard rule 3)
+
+69 lights: 47 lap masts (including three hand-placed `Circuit.FloodlightExtras` at lap distance 815, 862 and 930 on side -1, outside Turn One, placed before the coverage pass), 2 pit lane masts, 4 pit wall banks, 7 grandstand roof banks (`STAND_BANKS = { TurnOne = 4 }`: four 86.5-stud banks 2 apart; where a post would fall in a gap, each bank end there gets its own post 1.5 in from the end), 4 seat strips, 2 pit roof banks, 1 garage ceiling light and 2 footbridge lamps.
+
+- Every bank uses Angle 180 (`BANK_ANGLE`). A SurfaceLight narrower than 180 is cast from a point behind its face, so most of a long bank went unlit.
+- The four TurnOne banks share 1.5 times one bank's light (3.5 each) and the Chicane bank runs at 5, so their white and Silver seats and soffits no longer wash out at night.
+- The pit wall's lamp bank stops short of the podium (2 studs either side), and the post at the gantry leg's west end stands 3.25 in from the bank end (`PIT_WALL_LEG_INSET`), so the grid sees the podium over the wall.
+- Studio confirmed Turn One, the braking zone, the Chicane north edge, the northwest sweep and the southwest hairpin lit edge to edge.
+
+### 10.4 Walls, stands and roofs
+
+- Barrier walls: the wraps' band stops at 3.0 on every wall variant, so the accent stripe and lockups run level across joints instead of stepping 0.1, 0.1 and back 0.2 every three pieces. Pieces under 12 studs (`WRAP_MIN`) take the brand colour; in front of a grandstand they also get a plain brand field with the accent stripe and no mark (a row of lone marks read as polka dots). Tyre belts are at 15 pixels per stud.
+- Roof fascias: one treatment along the whole fascia, equal pieces of at most 40 studs (`FASCIA_PIECE`), each with the brand-and-stand-name banner, at 14 pixels per stud so the stand name stays at 18 px or more.
+- Back bands: cut at every column, alternating banner and wrap; the stand names fit their bands.
+- End walls: dark concrete (the inner faces read as structure, not a blank panel), with the banner on the outer face only (`keepPart`).
+- Seats: a team colour close to the concrete steps (Silver) seats a shade darker, with every third row in the team's accent.
+- Roof panel (`RoofBrand`): `D` by 0.15 by `L - 10`, laid on the roof ribs at roof height + 1.4 (0.1 into the rib tops, so no rib crosses the logo), behind the floodlight posts. It reads upright from the side facing the nearest promenade (`fromBack = s.z * s.fz < 0`): from the back for MainWest, MainEast and TurnOne, from the track for the Chicane stand. The lockup count is worked out in Circuit and passed as `every`, so the flags know where the lockups fall.
+
+### 10.5 Props and sites (supersedes parts of 4.2, 5.4 and 6.2)
+
+- **Flags** (`Decor.flag`): a 0.1 by 4.5 by 7 SmoothPlastic flag (Fabric read brown) on a 0.4 pole. `height` is the clear height under the flag, so the pole stands `height + 4.8` above its base (12.8 on the roofs, was 8); the hoist edge sits 0.1 inside the pole. Circuit adds a `FlagBand` in the team's second colour (Silver alone read as a blank sign). The six flags per roof fly in the bare stretches between the roof panel's lockups (`roofFlagSpots`, poles 10 apart within a group), with at least 20 studs of bare panel either side of a group (`FLAG_CLEAR`); a roof lays out one lockup fewer where they would not fit, so TurnOne shows two VOLTRIX lockups instead of three.
+- **Camera tower plate**: 5 by 1.2 by 0.3 at 30 pixels per stud (was 3.6 by 1.1 at 24), showing the full LUMENTA lockup, 0.3 up into the deck's front edge.
+- **Step-and-repeat**: a tile that contrasts less than 2.2 to 1 with white gets a UIStroke in the brand's darkest colour, half the tile gap wide. The podium backdrop is painted at 20 pixels per stud with a 1.4-stud cell and `hidden = 1.7`, so its tiles start above the step-and-glass line.
+- **Screens**: TurnOneScreen is 48 by 27 (16:9) at (553, -271), clearance 12, level with the infield masts (feet at x about 504 and 603), so no mast crosses it from the stand or the braking zone. ChicaneScreen is unchanged (30 by 16 at (-490, 368)). On the event page the title is centred between the bar's left end and the LIVE pill, a quarter of the bar clear of each, and every team chip uses the one size that fits the widest name. The frame back is a brand panel at 10 pixels per stud; the header is a glowing wrap on both faces.
+- **Hoardings**: `Circuit.Hoardings` rows are `{ from, to, side, height = 2.8, lift = 2.5, back = 3.0, priority }`. The branded board (0.5 thick) starts `lift` above the turf, clear of the double armco (rail tops 2.58), on a grey concrete `HoardingBase` plinth from 0.1 below the turf to 0.2 inside the board. Each board stops 0.1 short of its chord's ends, and a square `HoardingPost` 0.8 wide, 0.15 taller than the boards, covers each joint (the alternating thicknesses had made a sawtooth along the top). The back carries the same wrap at 8 pixels per stud (`HOARDING_BACK_PPS`); the front is `Decor.hoarding`'s 12.
+- **Podium**: `Circuit.Podium = { x = 31, width = 24, depth = 8 }`, centred on the fourth bay, half a bay off the start line, so the gantry's pit-side leg at x 0 is not in front of it from the start line or the middle of the main grandstand. The deck is 1.2 thick, its underside 0.1 above the slab's so the Blue garage header behind keeps its whole team band; PODIUM banner at 30 pixels per stud. Steps 3.6 / 2.8 / 2.2 tall, 0.5 in from the deck's front edge, numbered (`Decor.label` at 24 pixels per stud) in the upper half of each face. A 0.6-tall clear kick pane (Transparency 0.7) in front and 1.5-tall side panes (Transparency 0.4).
+- **Motorhomes** (34 by 10, one per bay): the team band fills the lower 3.6 studs of each long side, with `MotorhomeWindow` bands above (tinted glass `(78, 98, 118)`, six panes between `MotorhomeMullion` bars in the team's second colour), a lighter glass `MotorhomeUpper` deck with mullions, a `MotorhomeDoor` over two `MotorhomeStep` blocks on the end toward the footpath, `MotorhomeGlow` strips under both roof edges in the brighter of the team's two colours and a warm `MotorhomeLights` strip under the awning's lip (both `NightNeon`).
+- **Plot podium** (Trackside): text that contrasts less than 2.2 to 1 with the white wall (VOLTRIX lime, LUMENTA sunflower, Silver) draws in the brand's wordmark colour or the team's second colour, edged in the light colour.
+
+### 10.6 Resolutions changed from the table in 5.3
+
+| Use | Planned | Built |
+|---|---|---|
+| Tyre belts | 12 | 15 |
+| Stand roof fascias | 12 | 14 |
+| Hoarding backs | (none) | 8 |
+| Screen frame back | default (16) | 10 |
+| Podium deck | 20 | 30 |
+| Podium backdrop | 14 | 20 |
+| Podium step numbers | 20 | 24 |
+| Camera tower plate | 24 | 30 |
+
+### 10.7 Checks at the end
+
+- selene is clean on the four venue files, and `tools/check_circuit.luau`, `test_physics.luau`, `test_progress.luau` and `check_tracks.luau` pass.
+- `check.sh`: no same-direction coplanar faces and 0 unsupported parts on the circuit; nothing new on the track, run-off, pit lane or grid.
+- `contract.luau` output is identical to `contract_stub.txt`, which was updated in the fix pass for the flag and camera plate geometry above (the only differences from the original stub).
+
+### 10.8 Studio review
+
+The first review (day, dawn and night) passed text, brand colours, hoardings, roof ribs, flags, camera towers, fascia cadence, the night lighting, the screens, the motorhomes, the podium, the south footbridge and clean geometry, and listed 13 problems. Round 1 fixed 12 of them; the roof panels' orientation was kept as an art call (read from the promenade side, they read upside down from the camera towers and the Turn One end). Round 1's re-check found 10 more, and round 2 fixed 9 of those; the TurnOneScreen header hidden from the TurnOne stand's back row was accepted (the panel itself shows whole, and lowering the screen enough to show the header put the catch fence rails across it). Round 2's re-check is the open list in 10.9.
+
+### 10.9 Still open
+
+The open items after round 2 are listed in `docs/STATUS.md`. The largest is that the per-font `scale` values in `METRICS` (TitilliumWeb 1.21, Oswald 1.3, Bangers 1.16, Roboto 1.06) were fitted to stale client TextBounds, so those fonts draw 9-24% smaller than their boxes, and the server measurement check compares against those scales and switches measuring off.
