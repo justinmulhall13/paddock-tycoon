@@ -27,7 +27,13 @@ local ID = "t_yardlights"
 local POLE_D = 0.9 -- post diameter
 local SINK = 0.5 -- post depth below the ground
 local HEIGHT: { [number]: number } = { [60] = 14, [50] = 13.5, [40] = 11 } -- post height by light range
-local BRIGHTNESS: { [number]: number } = { [60] = 1.5, [50] = 1.4, [40] = 1.2 }
+-- Light output, kept low on purpose: with Shadows off the pools overlap across the whole yard, and
+-- the night look's exposure and ambient (Services/DayNight NIGHT_LOOK) sit under them. At 1.2-1.5
+-- on the poles and 0.9 on the bulbs the lit dirt came out brighter than noon. Target: ground under
+-- the lights at most about 80% of its noon brightness on screen, still clearly above unlit night.
+local BRIGHTNESS: { [number]: number } = { [60] = 0.55, [50] = 0.5, [40] = 0.45 }
+local BULB_BRIGHTNESS = 0.35 -- the lit bulbs on a string
+local BULB_RANGE = 28
 local LAMP_YELLOW = Color3.fromRGB(214, 168, 46)
 local LAMP_WARM = Color3.fromRGB(255, 228, 182) -- lens and light colour
 local BULB_WARM = Color3.fromRGB(255, 206, 140)
@@ -96,7 +102,7 @@ local function pole(ctx: Ctx, m: Model, p: Land.YardPole): CFrame
 	glow.Name = "LightPoint"
 	glow.Position = Vector3.new(0, -1.2, 0)
 	glow.Parent = Geometry.part(m, Vector3.new(0.4, 0.2, 0.8), arm * CFrame.new(0, 0.35, 0), deco(Palette.SteelDark, Enum.Material.Metal, "ArmClamp"))
-	nightLight(glow, p.range, BRIGHTNESS[p.range] or 1.4, LAMP_WARM)
+	nightLight(glow, p.range, BRIGHTNESS[p.range] or 0.5, LAMP_WARM)
 	-- cable down the back of the post (away from the facing point) from the arm to knee height,
 	-- through a junction box; the strings of bulbs leave the posts across the facing line
 	local cableZ = POLE_D / 2 + 0.06
@@ -148,7 +154,7 @@ local function bulbString(m: Model, a: CFrame, b: CFrame, lights: number)
 		local bulb = Geometry.ball(m, 0.45, CFrame.new(w - Vector3.new(0, 0.45, 0)), deco(BULB_WARM, Enum.Material.Neon, "Bulb"))
 		neon(bulb)
 		if lit[k] then
-			nightLight(bulb, 28, 0.9, BULB_WARM)
+			nightLight(bulb, BULB_RANGE, BULB_BRIGHTNESS, BULB_WARM)
 		end
 	end
 end
@@ -219,7 +225,8 @@ Builder.register({
 			if not ctx.owned[ID] then
 				return nil
 			end
-			return ("t%d s%d v1"):format(ctx.tier, ctx.derived.facilityStage) .. Builder.flags(ctx.owned, { "t_flood" })
+			-- version last, after a separator, so the Flood Lights flag can't read as part of it
+			return ("t%d s%d f%s v2"):format(ctx.tier, ctx.derived.facilityStage, Builder.flags(ctx.owned, { "t_flood" }))
 		end,
 		build = build,
 	},

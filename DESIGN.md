@@ -141,9 +141,15 @@ the centre, is `docs/specs/island.md`.
   runs from 9% slower to 2% faster than the median entrant, inside 0.62-0.985 of the ideal
   profile. A driver who matches their best lap fights for the win; a newcomer is not lapped.
 - **Start.** Cars are held on the grid (engines can rev), then five red lights come on one per
-  second, hold for a random moment and go out. A jump start costs +5 s, and distance is tracked
-  from the server's grid box, so a car that rolls or teleports off the grid early gains nothing
-  (its first lap is void).
+  second, hold for a random moment and go out. Holding is only enforced by the driver's client,
+  so the server watches each car from its grid box through the whole 12-second grid wait and the
+  lights: moving more than 2.5 studs across the ground is a jump start and costs +5 s, with the
+  penalty toast shown at once (during the grid wait if that is when the car moved). Distance is
+  tracked from the server's grid box too, so a car that rolls or teleports off the grid early
+  gains nothing (a big move voids its first lap). A reset by the server's own guard (a car that
+  fell through track that had not streamed in yet is put back on the centreline, 8 studs from its
+  box, and stamped `ResetAt`) is not the driver's doing: the reference moves with the car, so it
+  never counts as a jump start and does not void lap 1.
 - **Race.** Progress is tracked in order along the circuit; a cut voids that lap for timing but
   does not change position. The pit lane is part of the lap, so a lap through it counts (the
   stop's time included). It has a 100 km/h (62.5 studs/s) limiter between the PIT LIMIT and END
@@ -151,7 +157,16 @@ the centre, is `docs/specs/island.md`.
   the limit as the car's `PitLimit` attribute and has no speeding penalty). Car-to-car contact
   is off on purpose: each car is simulated by its own driver's client, so contact between two
   client-owned cars resolves late and would let one player wreck another's race. A timing tower shows positions and gaps. When the winner finishes,
-  everyone else finishes on their next line crossing (50 s grace).
+  everyone else finishes on their next line crossing (50 s grace). The race closes as soon as no
+  player is still running, so nobody is kept waiting; AI cars on track take the flag at the
+  moment their run would cross the line, if that falls inside the grace. If the last player
+  retires or leaves before anyone has the flag, the server first runs the AI field through the
+  rest of the race at once, on the same 10 Hz model as the live race (tyre wear, pit stops, the
+  flag, the 50-second grace and the 9-minute cap from lights out), so the results show the race
+  the AI would have run rather than a field frozen part-way. That run-out is silent (no toasts,
+  no standings updates), every AI stop in it goes ahead without waiting for a busy crew, and an
+  AI lap in it can beat the retired player's fastest lap and so take the fastest-lap bonus from
+  them.
 - **Tyres and traction** (`Config/Tyres`). Every race car's traction starts at 100% and wears
   at the 10 Hz race tick, from distance and cornering load: 1.8% per 1,000 studs plus 13.7% per
   1,000 studs per g of lateral load (capped at 5 g). On the Grand Prix circuit at 0.85 of the
@@ -270,8 +285,8 @@ the centre, is `docs/specs/island.md`.
   (`VehicleService` standBike, so it never hangs mid-air off a jump), and its **Ride** prompt
   (E, gamepad Y or a tap; 12 studs, no hold, shown only near your own parked bike) puts you
   back on. A parked plot bike stays until you spawn something else or leave. The exit waits up
-  to 0.5 s for the seat to clear before it moves you beside the bike, so your own client
-  doesn't pull you back inside it. Cars keep E / Q for shifting (climb and dive in flight) and
+  to 0.5 s for the seat to clear before it moves you to a clear spot beside the bike (picked as
+  for every vehicle, under Server guard), so your own client doesn't pull you back inside it. Cars keep E / Q for shifting (climb and dive in flight) and
   X to get out; the gamepad camera is the right stick click on every vehicle (Y too in a car).
 - **Free-look camera** (`DriveCamera`) on every vehicle: a right-mouse drag or the right stick
   swings the chase camera round and up or down at any time, and once let go it eases back to a
@@ -295,8 +310,32 @@ the centre, is `docs/specs/island.md`.
   repeated over-speed resets the car. Speed strikes decay one per clean sample (bursts split by
   a slow sample still add up), and a circuit speed reset puts the car back where the run began
   (never forward, at most a quarter lap). A reset holds the car anchored while the server owns
-  it, then hands it back to the driver. Getting out puts the driver upright beside the car in
-  world space, so a car on its side or roof never drops them into the ground.
+  it, then hands it back to the driver. Getting out (or off a bike) puts the driver upright
+  beside the vehicle in world space. The spot is the first clear one to the vehicle's left,
+  right, behind or ahead, then the same four further out. A spot needs floor no more than 1 stud
+  above the ground under the vehicle (a lower floor, up to 4 studs down, is accepted), room for a
+  character, and a clear path from the vehicle's centre line, checked at standing height and 1.2
+  studs up, so when a clear spot exists the driver does not land on a garage display or a wall,
+  and is not moved through a thin wall or a narrow display they parked against. Only parts a
+  character collides with count: cars, ghost cars and the barrier colliders characters walk
+  through never block a spot. The old spot (left of the vehicle's heading, 2.5 studs above its
+  centre) is used when no spot is clear (a steep slope such as a berm can rule them all out),
+  and when the floor found under the vehicle is more than 1.5 studs below the vehicle's own
+  ground level (its model pivot): the vehicle is in the air (a flying car at any height, a jump),
+  a car is on its side or roof (the pivot turns with the car, so it ends up about 2 studs above
+  the floor).
+  The old spot has no floor, room or path checks, so it can be on a display or against a wall.
+  A car on its side or roof nearly always gets it: what keeps that driver out of the ground is
+  the old spot's upright, world-space placement, not the wall and display checks. Solid props
+  (the tabletop, crates, the gate box, rocks) are seen by every check: Roblox only honours
+  CanQuery = false on parts that don't collide, so they carry CanQuery = true to say so.
+  Terrain (the ground beside a Roam car on Emberfrost Island) is checked by the rays only: the
+  floor ray stands the driver on it, the path rays meet a bank or rock between the car and the
+  spot, and a head-room ray (from 0.5 to 5.3 studs over the floor) meets an overhang. The room
+  box leaves the terrain out, so a spot on open island ground never depends on how a bounds query
+  treats the voxels under it. Water is never a floor (the rays pass through it). Across a hillside
+  the uphill spots are more than 1 stud up and ruled out, so the driver gets out on the downhill
+  side.
 - **Plot barriers.** Each barrier's invisible collider starts at its visible track face (armco
   0.23, hay 1.1, foam 1.3, tyres 2.15 studs in from the barrier line), so cars stop at the
   barrier and never sink into it. Where armco runs into a deeper corner barrier, a 4-stud wedge
@@ -305,7 +344,20 @@ the centre, is `docs/specs/island.md`.
   and a spawn far from the character (the race grid) streams the area in first, so the driver
   never lands on track that hasn't loaded; the lobby and paddock teleports do the same. A spawn
   that pulls the driver out of another car (the race grid from a plot car) keeps asking the
-  seat for 1.5 s, because a humanoid still leaving its old seat ignores the first Sit.
+  seat for 1.5 s, because a humanoid still leaving its old seat ignores the first Sit. A vehicle
+  can also reach a client in pieces (a first spawn just after joining), so the server stamps the
+  counts it built on the model (`Mounts`, `Joints` and `RiderPoints`). The drive controller waits
+  up to 5 seconds for every wheel mount before it starts the drive, and if fewer than two have
+  come by then it tries again as each one arrives. `VehicleFX` waits up to 5 seconds for the
+  mounts, joints and rider points before it builds the wheel, crank and rider visuals, so on the
+  driver's own vehicle, the one that can arrive in pieces, they can show up to 5 seconds late.
+  Other players' vehicles normally arrive whole (for everyone but its driver a car streams as one
+  Atomic unit), so they are not delayed. A first spawn after joining no longer leaves a bike
+  stuck on its belly. The drive controller, `VehicleFX` and `GarageGate` wait for
+  `workspace.Vehicles` with a timeout argument (`WaitForChild("Vehicles", math.huge)`), and a
+  wait with a timeout never prints an Infinite yield warning, so keep that argument. The server
+  also makes the folder first thing at boot, before the remotes and the world build, which only
+  keeps that wait short.
 
 ## HUD
 - **Compact, at the edges.** The play HUD is small and sits tight against the screen edges, so
@@ -347,6 +399,21 @@ the centre, is `docs/specs/island.md`.
   BAY board (within 400 studs) that fades out where it would sit under the HUD, and a YOUR BAY pointer at the screen edge shows where it is while it
   is off screen. On the lane: PIT LANE ("Stop in your box"), CREW BUSY, PIT STOP with the crew's
   progress, then GO GO GO ("Fresh tyres") only when the stop fitted new tyres (`PitServed`).
+  While you drive down the lane to your box and while you wait in it (CREW BUSY), the TRACTION
+  gauge is hidden, so PIT LANE or CREW BUSY sits right under the lap panel; the gauge comes back
+  for PIT STOP and shows the new tyres. The arrow settles lower as you near the box and is kept
+  below the HUD panels on screen: every frame its height is capped so the top of its shaft
+  clears any panel it lines up with, and it eases to the new height, dropping quickly and rising
+  gently, but its tip never goes lower than about 5.5 studs over the box, which clears a GP-1 and
+  its driver. On a desktop window, very close to the box only the top of the shaft may pass
+  under the panels; on a phone the whole arrow can go under the lap panel in the last 15 to 30
+  studs. On a short screen (a phone, or a desktop window about 520 px tall or less), where even
+  the arrow's lowest chevron would sit behind PIT LANE, PIT LANE stays hidden for the run down
+  the lane, so
+  the arrow only has to clear the lap panel. That is decided at least 30 studs from the box and
+  held until the pit state changes; CREW BUSY, PIT STOP and GO GO GO still show (on a phone the
+  tip can bob under CREW BUSY while you wait in the box). On a desktop window 600 px tall or more
+  PIT LANE always shows.
 - **Toasts and celebrations.** Toasts (`UI/Notify`) are 236 × 50 cards top right under the
   next-race pill, two lines of 14 px text. Everyday moments (`UI/Celebrate`: Purchase, Trophy,
   Daily, Vault) play as a 64 px outlined strip at the top centre, as wide as its text (220 px
@@ -460,7 +527,17 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
     the edge, stay dirt to 3.8 out and run down a grassed back to the lawn about 9.7 out; every
     convex fold is under 0.07 rad and the back under 7 degrees, so a bike running wide over the
     crest at 22-30 studs/s, or riding back over it from the lawn, keeps its wheels down. Each
-    berm grows out of the verge and tapers back into it, with no end face.
+    berm grows out of the verge and tapers back into it, with no end face. The Hay Bale Barriers
+    round a berm stand out past it, leaving at least 2.5 studs of lawn between the berm's foot
+    and the bales' face at the narrowest point (halfway along a bale run; just under 2 at the
+    switchback entry, where the other leg is near), so a bike that runs wide over the crest lands
+    on grass and can ride back before it reaches the bales. There the bales reach up to about
+    15.8 studs past the dirt edge, inside the 16-stud run-off. Within 5 frames of a hairpin the
+    Builder's structure-spot bands reach 2.7 studs further out (`HAIRPIN_HAY`), so structure
+    spots stay 2.5 studs past these bales' back, as they do along the plain hay line. Where
+    standing out would bring the bales too near another part of the lap, or their back within 0.6
+    studs of the Folding Chairs or sponsor-sign spot, the line steps back in a quarter stud at a
+    time (the spot case never happens on today's layout).
   - a solid **tabletop jump** (2.4 high) in the back lawn off the racing line, a scaffold
     **announcer stand** with a hand-painted COMMENTARY panel, tin roof, horn and ladder over the
     S section, three **marshal posts** (crate, faded flag, sand bucket) outside the hairpins and
@@ -480,9 +557,24 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 - Lighting: Future-style realistic lighting, Atmosphere, Bloom, ColorCorrection, SunRays, Clouds.
   The server's `DayNight` runs the 18-minute cycle and blends Lighting between a day, a warm dusk
   and a clear moonlit night look (Lighting replicates, so every client sees the same sky). The
-  night stays playable with no lights at all: a bright blue-grey ambient and moonlight keep the
-  ground, tracks, buildings and players at about 40% of their daytime brightness, while the dark
-  blue sky with stars and a moon (`WorldHub` Sky), glowing lamps and neon still say night. Lights
+  night stays playable with no lights at all: a bright blue-grey outdoor ambient, moonlight
+  (`Lighting.Brightness`) and a small colour-grade lift for near-black surfaces such as bare
+  asphalt light the ground, tracks, buildings and players. Exposure is not raised for it, because
+  it scales every lamp too (night +0.25, cut from +0.5; day is -0.1, so night still sits 0.35 EV
+  above day and lifts the unlit night a little). The aim is about 40% of their daytime
+  brightness on screen (the bare track about 28%), measured from the same view once the light
+  grid has settled (25 seconds or more). That target is provisional until a Studio check: if the
+  outdoor ambient and the moon can't reach it, it is restated as what they do reach. The outdoor
+  ambient has a ceiling, because it also lights surfaces open to the sky that sit in shadow at
+  noon, and those should stay darker at night than at noon. Today's outdoor value
+  (136, 150, 196) sits above the strict bound for that, about (104, 106, 115) at the night
+  exposure (in linear light it is about 1.8 times the day's on red and 3.3 times on blue), so
+  whether noon-shade surfaces stay darker is unchecked and pending the same Studio check; if one
+  comes out brighter at night, outdoor is pulled back toward that bound. Outdoor is not raised
+  further: the moon is the lever for more unlit light. Covered areas (garages, under the stands) keep their earlier night level, which is
+  brighter than at noon there; whether to bring them under noon is still open. The dark blue sky
+  with stars and a moon at the Roblox default size (`WorldHub` Sky), glowing lamps and neon still
+  say night. Lights
   tagged `NightLight` and parts tagged `NightNeon` switch on with the workspace `Night` attribute.
 - **Night lighting on the Grand Prix circuit** (`Circuit`): 69 lights in all, from floodlight
   masts round the lap (three of them placed by hand outside Turn One), lamp banks over the main
@@ -494,7 +586,10 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   two yellow work-light heads each, a string of bulbs across the paddock and a battered diesel
   generator on a pallet. They light the paddock and the track at night at every track tier and
   HQ stage (`Config/Land.yardLights` places them clear of the pads, spots, keep-outs, the spawn
-  mat and the track; at most 16 lights per plot).
+  mat and the track; at most 16 lights per plot). Their output is kept low on purpose, since with
+  shadows off the pools overlap across the yard: it is set so the ground under them should stay
+  at or below about 80% of its noon brightness while still clearly above the unlit night. That is
+  a target, pending the same Studio check as the night look.
 
 ## Systems
 | System | Server | Client |
@@ -504,13 +599,13 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 | Builders | Builds track/facility/props and the world deterministically from owned items | Build-in animations |
 | Island | `IslandBuild`: builds Emberfrost Island's roads, bridges and landmarks in 8 ms slices at start, generates the terrain only when the bake stamp differs, publishes the far view, sets `IslandReady` | ROAM button and picker, region banner, far view, headlights, rotors, lighthouse beam |
 | Laps | In-order progress along the track spline (10 Hz), anti-cut, minimum lap time; on the Dirt Track the foot cornering cap (WalkSpeed) and the foot lap limits | Lap panel, sector colours |
-| Vehicles | Builds the chassis model, spawns on the plot grid or circuit, network owner = driver, 4 Hz bounds + speed guard, parks a vacated bike with its Ride prompt | Physics sim, input, camera, audio, tyre/smoke FX, rider pose, tachometer |
+| Vehicles | Builds the chassis model, spawns on the plot grid or circuit, network owner = driver, 4 Hz bounds + speed guard, puts a driver who gets out on a clear spot beside the vehicle, parks a vacated bike with its Ride prompt | Physics sim, input, camera, audio, tyre/smoke FX, rider pose, tachometer |
 | Races | Schedule, GO TO RACE entries with the picked car, grid, lights, standings (4 Hz), tyre wear and pit stops (with `PitService`: one crew and box per team, the jack), prizes | Race HUD, car picker, start lights, AI ghost cars, Pit HUD, pit crews |
 | AI drivers | Lap timer per driver from a speed profile, pays into the vault | Ghost car along the track |
 | Leaderboards | OrderedDataStores with budget checks, debounced writes, in-server fallback | World boards (SurfaceGuis) |
 | Shop | ProcessReceipt, pass cache, boosts, Race Day | Live prices, shop UI |
 | Retention | Trophies (laps, cars, tracks, seasons, races, podiums, wins), daily streak, playtime gifts | Panels and toasts |
-| Admin | `AdminService`: the `Admin` RemoteFunction runs test commands (cash, unlocks, races, tyre wear, passes, time of day, save reset) only for the user ids in `Config/Admins`, rate-limited, every call printed to the server output | `UI/AdminPanel`: an ADMIN button and panel plus chat commands, built only for an admin |
+| Admin | `AdminService`: the `Admin` RemoteFunction runs test commands (cash, unlocks, races, tyre wear (refused on a bike), passes, time of day, save reset) only for the user ids in `Config/Admins`, rate-limited, every call printed to the server output | `UI/AdminPanel`: an ADMIN button and panel plus chat commands, built only for an admin |
 
 ## Robux shop
 - Passes: Aero-Formula 999, 2x Cash 299, VIP 399, Apex Hypercar 499, Auto-Collect 199,
@@ -843,7 +938,8 @@ and the yachts still float.
   in before it builds the car. ROAM is refused while you are entered in or driving a Grand Prix.
 - **On foot** you can walk from the hub over the footbridges to the plazas and anywhere on the
   island. Characters are never bounded.
-- **Leaving.** Getting out parks the car with a Drive prompt (E). It is removed when you spawn
+- **Leaving.** Getting out parks the car with a Drive prompt (E) and stands you on a clear spot
+  beside it (the exit spot under **Server guard** above, terrain included). It is removed when you spawn
   anything else, go home, leave, or stay more than 60 studs from it for 120 s. **PADDOCK** takes
   you home from anywhere on the island and ends free roam (`Lobby` calls `endRoam`). GO TO RACE
   works as usual. A new season removes Roam cars like plot cars.
@@ -913,7 +1009,9 @@ and the yachts still float.
 - **Lighting.** The Atmosphere is thinner and lifted so mountains 5 km away still read (density
   0.3 to 0.26, offset 0.2 to 0.25, haze 1.4 to 1.1), and DayNight's dusk and night atmosphere
   scale by the same ratios (dusk density 0.31 and haze 1.7, night 0.22 and 0.63). The water look
-  is unchanged.
+  is unchanged. Round 4's night balance (outdoor ambient, ambient, exposure +0.25, the grade lift)
+  is kept as it is: it left the atmosphere fields alone, so the night look is round 4's light with
+  the island's thinner night atmosphere.
 
 ### Streaming and far view
 - Workspace streaming (in `default.project.json`, and set by the bake): StreamingEnabled,

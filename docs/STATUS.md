@@ -3,6 +3,13 @@
 Updated 2026-11-17. Newest first. A new chat should read this, then `CLAUDE.md`.
 
 ## Committed
+- Round 4 merged into master ("Merge round 4 fixes into master", on top of the island commit `73dac77`):
+  two conflicts (DriveController's constants, VehicleService's exit), both sides kept. The exit spot also
+  works on the island's terrain (the room box leaves terrain to the rays; a head-room ray finds
+  overhangs); IslandFar waits for `ReplicatedStorage.IslandFar` without the Infinite-yield warning. The night
+  look is round 4's light with the island's night atmosphere (they changed different fields). All checks
+  and both island tests pass (`test_roam` 220 checks: 8 new for getting out on terrain). Not seen in Studio.
+- `73dac77` Emberfrost Island (open-world island map, free roam, suspension bridges, volcano).
 - `f67e3a1` admin chat commands also work on the legacy chat (server reads `Player.Chatted`).
 - `62276e5` docs for round 4. `2b85db0` round 4: leftover fixes (full-width verge by the spawn, rounded
   berms, YOUR BAY board fade, camera-facing bay arrow, on-foot entrants sent home at race end, no re-entry
@@ -65,7 +72,7 @@ The owner said the stadium's sponsors "look like ass" (the track itself is fine)
 - Next: Studio-check (with the screen unlocked) that wordmarks fill 0.95-1.0 of their boxes and that the
   server measures text, the night look, and the open text items.
 
-## Round 4 fixes: committed on branch `round4-fixes` (worktree `~/Documents/pt-round4-fixes`), not merged
+## Round 4 fixes: on branch `round4-fixes` (worktree `~/Documents/pt-round4-fixes`), merged into master
 `cf6bf4d` fixes every round 4 problem except legacy chat: bike first-spawn sink (Mounts attribute + waits in
 DriveController/VehicleFX), safe exit spot, pit arrow kept clear of the HUD, jump start judged against the grid box (moved only by a
 server reset), Grand Prix continues when the only human retires, admin wear refuses bikes, night balance (DayNight,
@@ -77,10 +84,9 @@ repaired; selene and all luau checks pass. Not yet checked in Studio.
 - Still open: night values are modelled, not measured (tuning notes in the round 4 workflow output).
 - `396c8ce` (on the branch) merges master's stadium commit `6352979` in: no conflicts; selene and all four luau
   checks pass on the combined code.
-- Not merged into master yet: the uncommitted island work edits five of the same files (DriveController,
-  VehicleService, Main.server, DayNight, WorldHub), so git refuses. Next: once the island work is
-  committed, `git merge refs/heads/round4-fixes` in master and resolve those five, rerun the checks, delete
-  the worktree (`git worktree remove ~/Documents/pt-round4-fixes`).
+- Merged into master after the island commit (see Committed). Main.server, DayNight and WorldHub merged
+  by themselves; DriveController and VehicleService needed a hand. Next: delete the worktree
+  (`git worktree remove ~/Documents/pt-round4-fixes`) once the owner is happy with the merge.
 - Numeric Studio check of the branch (2026-11-17, screen locked: no render, no real keyboard driving):
   8 of 10 pass. Bike first spawn (5 spawns, mounts found, normal height), jump start (still car no
   penalty, a 4-stud jump gets 5 s), Grand Prix runs out the AI when the only human retires, admin wear
@@ -135,7 +141,9 @@ Nothing has been baked, seen, driven or flown in Studio. Every number below come
 - `measure_island`: 74,444 parts against 75,000 and matching its calibration; densest 1,024-stud circle 12,696
   of 14,000; gate circles 6,018 and 5,238; lights 110 of 170; SurfaceGuis 134 of 140; Persistent 829 of 900;
   3 skirt wedges left out as buried, each at least 0.296 under the ground.
-- `test_roam`: 212 checks, 0 failures, 3 known gaps (the server refusal text, under Open).
+- `test_roam`: 220 checks, 0 failures, 3 known gaps (the server refusal text, under Open); 8 of the checks
+  (added with the round 4 merge) get out of a Roam car on flat terrain, a hillside, under an overhang and
+  in the air.
   `test_island_build`: 47 checks, 0 failures.
 - Earlier full offline world builds (integration and fix pass): 0 task errors; terrain under the quays and
   plazas within 0.008 of the plan and no terrain through any road slab; joins between builders step 0.007 or
@@ -151,7 +159,8 @@ Nothing has been baked, seen, driven or flown in Studio. Every number below come
 - After a failed build the server still refuses with "The island is still forming: N %" (the ROAM button
   already reads CLOSED). Fix in VehicleService `roamClosed`: return `Island.RoamText.closed` when `IslandError`
   is set, and format `Island.RoamText.forming` for the progress. A tested 5-line patch was left in the
-  session's scratch (`fix2/roamClosed.patch`); with it `test_roam` gives 212 checks and 0 known gaps.
+  session's scratch (`fix2/roamClosed.patch`); with it `test_roam` has 0 known gaps (it was made against
+  the 212-check test, before the round 4 merge added 8).
 - Water reset margin (VehicleService `ROAM_WATER_OVER` / `ROAM_WATER_UNDER`): it fires under -1 over water. In
   the driving audit a floating F2 sat at about -1.2, only 0.2 under the trigger; a car that floats higher never
   resets (the -7 backup never fires). Consider "no wheel contact over water for 1 s". Test in Studio.
@@ -198,10 +207,9 @@ Nothing has been baked, seen, driven or flown in Studio. Every number below come
   592..594; it is at 932..934 now.
 
 **Next**
-1. Commit the island work and these docs. Then merge `round4-fixes` into master (see the round 4 section): it
-   edits the same five files. The island was tested without those fixes (bikes spawned at gate bays may sink
-   without the first-spawn fix), and the island scaled DayNight's old dusk and night atmosphere, which round 4
-   re-tuned. Re-run every check after the merge.
+1. Done: the island is committed and `round4-fixes` is merged (see Committed). Round 4 re-tuned the night's
+   light, not its atmosphere, so the island's scaled dusk and night atmosphere still apply as built. In
+   Studio, check a bike's first spawn at a gate bay and getting out on island ground and on a bridge deck.
 2. Apply the `roamClosed` fix in VehicleService and look again at the water reset.
 3. Studio, following the plan in `docs/specs/island.md` section 13, once the owner says Studio is free: sync,
    bake in Edit (`tools/dev/bake_island.luau`, about 4 to 5 minutes), verify, save; Play and check the build

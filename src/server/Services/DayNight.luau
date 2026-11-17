@@ -9,16 +9,19 @@
 -- Brightness, ExposureCompensation, EnvironmentDiffuseScale, ColorShift_Top), Atmosphere,
 -- ColorCorrection ("Grade"), Bloom and SunRays between a day look (the values WorldHub.lighting()
 -- set), a warm dusk look and a clear moonlit night look. The night stays playable without any
--- lights: a bright blue-grey ambient and moonlight keep the ground, tracks, buildings and players
--- readable (about 40% of their daytime on-screen brightness), while the dark blue sky, the stars
--- and the moon (WorldHub's Sky), glowing lamps and neon still say night. Lighting replicates, so
--- every client sees the same sky. Clients also get these workspace attributes:
+-- lights: a bright blue-grey outdoor ambient and moonlight keep the ground, tracks, buildings and
+-- players readable (the target is about 40% of their daytime on-screen brightness; see NIGHT_LOOK),
+-- while the dark blue sky, the stars and the moon (WorldHub's Sky), glowing lamps and neon still
+-- say night. Lighting replicates, so every client sees the same sky. Clients also get these
+-- workspace attributes:
 --   Night      boolean  true from dusk to dawn: night lights, neon and LED effects are on
 --   DayPhase   0..1     position in the cycle; 0 = dawn (Night clears), DAY_FRACTION = dusk
 --   Daylight   0..1     1 in full day, 0 in full night, smooth through dusk and dawn
 --   DayEpoch   number   server time (workspace:GetServerTimeNow()) of a dawn
 --   DayLength  number   seconds per cycle (phase = ((now - DayEpoch) % DayLength) / DayLength)
--- In Studio, set the workspace attribute DevClock (hours 0..24) to jump the clock.
+-- In Studio, set the workspace attribute DevClock (hours 0..24) to jump the clock, and
+-- DevNight_<field> (a NIGHT_LOOK field: DevNight_brightness = 3, DevNight_outdoor = a Color3) to try
+-- a night value live; it shows wherever the night look does, and removing it restores the coded one.
 --
 -- API: DayNight.init(), DayNight.clock(), DayNight.phase(), DayNight.isNight(),
 --      DayNight.setClock(hours)
@@ -189,16 +192,42 @@ local DUSK_LOOK: Look = {
 	rays = 0.12,
 }
 
--- Clear moonlit night: blue-grey ambient bright enough to ride and drive by with no lights at all
--- (dirt and grass about 40% of their daytime on-screen brightness, the bare track about 28%), a
--- stronger moon with a cool top light, and a thin, light blue atmosphere so the far side of the map
--- stays in view. Environment diffuse drops at night (the dark sky would add nothing but could stand
--- in for the outdoor ambient). Floodlights, lamps and neon still read brighter than anything else.
+-- Clear moonlit night: a blue-grey outdoor ambient bright enough to ride and drive by with no
+-- lights at all, a stronger moon with a cool top light, and a thin, light blue atmosphere so the far
+-- side of the map stays in view. Environment diffuse drops at night (the dark sky would add nothing
+-- but could stand in for the outdoor ambient). Floodlights, lamps and neon still read brighter than
+-- anything else.
+-- Where the unlit night's light comes from, and what limits each source:
+--   exposure      Not used for it. Exposure scales every local light too; at +0.5 the Yard Lights
+--                 pooled brighter than noon.
+--   outdoor       Lights every sky-open surface, including those in the sun's shadow at noon (the
+--                 shadow side of the HQ, the stands and the poles, the ground in their noon shadow),
+--                 and those must stay darker at night than at noon. At (136,150,196) and +0.25 this
+--                 term is about 1.8x the day's on red and 3.3x on blue in linear light, so only the
+--                 bright day sky (envDiffuse 1) keeps noon shade above it, which is unchecked. The
+--                 strict bound (outdoor x 2^exposure no higher than the day's) is about
+--                 (104,106,115) at +0.25. Do not raise outdoor further; pull it back toward that
+--                 bound if a noon-shade surface comes out brighter at night.
+--   brightness    The moon's direct light. Buildings block it as they block the sun, so it lifts
+--                 open ground more than noon-shade surfaces, and it does not scale local lights.
+--                 This is the next lever for the unlit night.
+--   ccBrightness  A small grade lift for near-black surfaces (bare asphalt).
+--   ambient       The sky-occluded term (garages, under the stands). It only makes up the
+--                 exposure cut, so those areas stay at their round 4 night level, which is already
+--                 above noon there.
+-- Targets, on screen against noon from the same view, measured once the light grid has settled
+-- (25 s or more): unlit dirt and grass about 40%, the bare track about 28%, ground under the Yard
+-- Lights at most about 80%, a sky-open surface in noon shade clearly below its noon level. These
+-- values are a first pass and still need checking in Studio under Quality Automatic (the setting
+-- the round 4 check measured 18-23% unlit under). The 40% may be out of reach: outdoor is at its
+-- ceiling, and in the round 4 shots the unlit dirt took the outdoor ambient's hue, so the moon
+-- added little at brightness 2. If moonlight at 3 still leaves it short, restate the target as what
+-- outdoor plus moon can reach. Never raise exposure for it.
 local NIGHT_LOOK: Look = {
-	ambient = rgb(72, 80, 108),
-	outdoor = rgb(96, 108, 146),
+	ambient = rgb(80, 88, 120),
+	outdoor = rgb(136, 150, 196),
 	brightness = 2,
-	exposure = 0.5,
+	exposure = 0.25,
 	envDiffuse = 0.3,
 	colorShift = rgb(22, 28, 46),
 	atmDensity = 0.22,
@@ -209,12 +238,35 @@ local NIGHT_LOOK: Look = {
 	atmHaze = 0.63,
 	ccSaturation = -0.06,
 	ccContrast = 0.02,
-	ccBrightness = 0.03,
+	ccBrightness = 0.05,
 	ccTint = rgb(222, 230, 255),
 	bloomIntensity = 0.9,
 	bloomThreshold = 1.2,
 	rays = 0,
 }
+
+-- The coded night, for the Studio DevNight_<field> overrides to fall back to.
+local NIGHT_CODED: Look = table.clone(NIGHT_LOOK)
+
+local function devNight(name: string)
+	if name:sub(1, 9) ~= "DevNight_" then
+		return
+	end
+	local key = name:sub(10)
+	local coded = (NIGHT_CODED :: any)[key]
+	if coded == nil then
+		warn(("DayNight: %s names no night look field"):format(name))
+		return
+	end
+	local v = workspace:GetAttribute(name)
+	if v == nil then
+		(NIGHT_LOOK :: any)[key] = coded
+	elseif typeof(v) == typeof(coded) then
+		(NIGHT_LOOK :: any)[key] = v
+	else
+		warn(("DayNight: %s wants a %s"):format(name, typeof(coded)))
+	end
+end
 
 local function newLook(): Look
 	return table.clone(DAY_LOOK)
@@ -480,6 +532,10 @@ function DayNight.init()
 				DayNight.setClock(v)
 			end
 		end)
+		workspace.AttributeChanged:Connect(devNight)
+		for name in workspace:GetAttributes() do
+			devNight(name)
+		end
 	end
 end
 

@@ -40,8 +40,9 @@ Land.FRONT_Z = -250
 Land.HALF_X = 320
 Land.HALF_Z = 250
 Land.MARGIN = 30 -- track edge -> land edge, at least (barriers, boards and floodlights fit inside)
--- The Dirt Track has no boards or floodlights: its hay bales reach 13.1 studs past the dirt edge
--- at most (Build/TrackLayers), so 16 is enough there.
+-- The Dirt Track has no boards or floodlights: its hay bales reach 15.8 studs past the dirt edge
+-- at most (round the hairpins, where they stand out past the berms: Build/TrackLayers), so 16 is
+-- enough there.
 Land.DIRT_MARGIN = 16
 
 local function R(x0: number, x1: number, z1: number): Rect

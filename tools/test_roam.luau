@@ -903,6 +903,97 @@ check(not car.destroyed, "parked: 100 s away is not enough")
 advance(30)
 check(car.destroyed and T.active[po] == nil, "parked: removed after 120 s away")
 
+-- m2. getting out on the island ground (round 4's exit spot in Roam): the floor, path and head-room
+-- checks run against terrain. The ground is a terrain heightfield with no parts on it; the bounds
+-- query stands in for one that reports the terrain under any box it is not told to leave out, and
+-- an overhang can cover a spot. Exit order: +X, -X, -Z, +Z for a car looking along +Z.
+do
+	local terrain: any = { Name = "Terrain", ClassName = "Terrain" }
+	workspaceMock.Terrain = terrain
+	local slope = 0 -- ground rise per stud along +X
+	local overhang: { x0: number, x1: number }? = nil
+	local function groundAt(x: number): number
+		return 20 + slope * (x - 3000)
+	end
+	local function leftOut(list: any): boolean
+		for _, e in list or {} do
+			if e == terrain then
+				return true
+			end
+		end
+		return false
+	end
+	local function hitAt(p: any): any
+		return { Position = p, Instance = terrain, Normal = v3(0, 1, 0), Material = "Grass" }
+	end
+	local savedRay, savedBox = workspaceMock.Raycast, workspaceMock.GetPartBoundsInBox
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any, params: any): any
+		if leftOut(params and params.FilterDescendantsInstances) then
+			return nil
+		end
+		if math.abs(dir.X) < 1e-9 and math.abs(dir.Z) < 1e-9 then
+			if dir.Y < 0 then
+				local y = groundAt(origin.X)
+				return if origin.Y >= y and origin.Y + dir.Y <= y then hitAt(v3(origin.X, y, origin.Z)) else nil
+			end
+			local o = overhang -- its underside 3 over the ground
+			if o and origin.X >= o.x0 and origin.X <= o.x1 then
+				local y = groundAt(origin.X) + 3
+				return if origin.Y <= y and origin.Y + dir.Y >= y then hitAt(v3(origin.X, y, origin.Z)) else nil
+			end
+			return nil
+		end
+		for i = 1, 40 do -- a level ray: the first sample under the ground meets a bank
+			local p = origin + dir * (i / 40)
+			if p.Y < groundAt(p.X) then
+				return hitAt(p)
+			end
+		end
+		return nil
+	end
+	workspaceMock.GetPartBoundsInBox = function(_self: any, _cf: any, _size: any, params: any): any
+		return if leftOut(params and params.FilterDescendantsInstances) then {} else { terrain }
+	end
+	env.OverlapParams = { new = function(): any
+		return {}
+	end }
+	local n = 0
+	local function exitAt(y: number): any
+		n += 1
+		local p = newPlayer("Exit" .. n, 2, v3(3000, y + 1, 505))
+		local c = newCar(p, "F1", v3(3000, y + 1, 500), v3(0, 0, 1), 1, 1)
+		c.model.GetPivot = function(): any
+			return CFrame.new(v3(3000, y, 500)) -- the ground under the car centre (build: PivotOffset)
+		end
+		T.exitRemote(p)
+		check(not c.destroyed, "exit on terrain: the Roam car stays parked")
+		drop(c)
+		return p.root.Position
+	end
+	local function at(q: any, x: number, y: number, z: number): boolean
+		return near(q.X, x, 1e-6) and near(q.Y, y, 1e-6) and near(q.Z, z, 1e-6)
+	end
+	-- flat island ground: the first spot (+X), 3 over the terrain floor
+	local q = exitAt(20)
+	check(at(q, 3004, 23, 500), "exit on flat terrain: the first spot on the ground (%s)", tostring(q))
+	-- across a 0.3 slope: +X is more than 1 up the hill, so the driver gets out downhill (-X); the
+	-- old fallback (left at +2.5) would stand them half in the hill
+	slope = 0.3
+	q = exitAt(20)
+	check(at(q, 2996, 18.8 + 3, 500), "exit on a hillside: the downhill spot (%s)", tostring(q))
+	-- a terrain overhang over the +X spot: the head-room ray skips it
+	slope = 0
+	overhang = { x0 = 3002, x1 = 3008 }
+	q = exitAt(20)
+	check(at(q, 2996, 23, 500), "exit under an overhang: the next clear spot (%s)", tostring(q))
+	overhang = nil
+	-- in the air (an Aero-Formula 40 over the ground): no floor under it, the old side spot
+	q = exitAt(60)
+	check(at(q, 3004, 63.5, 500), "exit in the air: the side spot as before (%s)", tostring(q))
+	workspaceMock.Raycast, workspaceMock.GetPartBoundsInBox = savedRay, savedBox
+	workspaceMock.Terrain = nil
+end
+
 -- n. flight toggle is allowed in Roam, refused in a race
 local pq = newPlayer("Q", 1)
 car = newCar(pq, "AeroFormula", v3(-1450, 9, 700), v3(0, 0, 1), 1, 1)

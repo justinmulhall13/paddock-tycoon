@@ -1,12 +1,17 @@
 --!strict
 -- Grand Prix tyres and pit stops on screen, for the local driver (Config/Tyres has the rules):
 --   * the TRACTION gauge: tyre traction left, in a small chip right under RaceHud's top stack (its
---     visible panels are measured every frame, so it follows wherever RaceHud puts them);
+--     visible panels are measured every frame, so it follows wherever RaceHud puts them); it steps
+--     aside while you drive down the pit lane and wait in your box, so PIT LANE sits right under
+--     the lap panel and the arrow over the box has room below the HUD. On a short screen (a phone)
+--     where even the arrow's lowest chevron would sit behind PIT LANE, PIT LANE steps aside too
+--     until the car is in the box (CREW BUSY and PIT STOP still show);
 --   * BOX BOX under it while the team calls the car in (PitCall);
 --   * your team's box, only from the run up to the pit entry on the lap you are called in and
---     while you are on the pit lane: a bobbing arrow in team colours over it, facing the camera
---     and settling lower as you near the box, with a YOUR BAY board that fades out rather than
---     pass under these panels, and a small pointer at the screen edge while the box is off screen;
+--     while you are on the pit lane: a bobbing arrow in team colours over it, facing the camera,
+--     settling lower as you near the box and kept below these panels on screen (never lower than
+--     just over a car in the box), with a YOUR BAY board that fades out rather than pass under
+--     them, and a small pointer at the screen edge while the box is off screen;
 --   * on the pit lane: PIT LANE, CREW BUSY, then PIT STOP with the crew's progress and GO GO GO
 --     on release with new tyres.
 -- Everything reads the race car's attributes (RaceService writes them: TyreWear, PitCall,
@@ -43,12 +48,34 @@ local CHEVRON = 28
 local EDGE_SIDE = 20
 local EDGE_TOP = 72
 local GO_TIME = 1.6 -- seconds GO GO GO stays up after the release
--- the arrow's tip over the box (studs): ARROW_HEIGHT from afar, easing down to ARROW_LOW over the
--- last LOW_FAR to LOW_NEAR studs of the run in, so the chevron stays under the HUD at the top of the
--- screen into the box (the tip still clears the crew's helmets by more than a stud)
+-- the arrow's tip (where the chevron's arms meet) over the box, in studs: ARROW_HEIGHT from afar,
+-- easing down to ARROW_LOW over the last LOW_FAR to LOW_NEAR studs of the run in. The chase lens
+-- sits about 8 studs up, so at any distance that height lands on the horizon band about a third of
+-- the way down the screen, where the HUD panels end on a window up to about 720 px tall: each frame
+-- the tip is also capped so the shaft's top (ARROW_TOP over the tip), at the top of its bob, stays
+-- ARROW_CLEAR px (design, scaled with the HUD) under any panel it would pass behind. It eases to
+-- the new height so it never pops: down quickly (ARROW_DROP, 1/s), so it keeps up with a cap that
+-- falls as the car closes in and stays clear, and up gently (ARROW_EASE). The bob never takes the
+-- tip under ARROW_FLOOR, which clears a GP-1 and its seated driver waiting in the box (the crew
+-- stand beside the box, not under it). Where even the chevron at the floor (its top, CHEVRON_TOP
+-- over the tip, at the middle of the bob) is behind PIT LANE and nothing above it, PIT LANE steps
+-- aside for the rest of the run in, but only while the car is more than ASIDE_FAR from the box:
+-- closer, CREW BUSY or PIT STOP is about to take its place, so hiding it would only read as a
+-- flicker (on a desktop window, 600 px tall or more, it never steps aside).
 local ARROW_HEIGHT = 11
 local ARROW_LOW = 7.5
 local LOW_FAR, LOW_NEAR = 60, 12
+local ARROW_FLOOR = 5.5
+local BOB = 0.8 -- studs either way
+local SHAFT_Y, SHAFT_H = 3.4, 4.6 -- the shaft's centre over the tip, and its length
+local ARROW_TOP = SHAFT_Y + SHAFT_H / 2
+local ARM_LEN, ARM_ANGLE = 4.2, 0.75 -- the chevron's arms (1.4 thick), and their angle off upright
+local CHEVRON_TOP = math.cos(ARM_ANGLE) * ARM_LEN + 0.7 * math.sin(ARM_ANGLE) -- the arms' top over the tip
+local ARROW_HALF_W = 3.4 -- the chevron's half width (studs, arms and their thickness)
+local ARROW_CLEAR = 8
+local ARROW_EASE = 6
+local ARROW_DROP = 20
+local ASIDE_FAR = 30
 local SWAY = 0.2 -- rad: the arrow faces the camera, swaying this much either way so it shows depth
 local BOARD_RANGE = 400 -- studs: the YOUR BAY label shows this close to the box
 local BOARD_W, BOARD_H = 150, 40 -- px
@@ -89,6 +116,8 @@ type Arrow = {
 	label: TextLabel,
 	team: string,
 	yaw: number, -- last heading toward the camera
+	height: number?, -- the tip's height over the box (before the bob), eased; nil until placed
+	blocked: boolean, -- this frame, PIT LANE alone hides the chevron at the floor (ASIDE_FAR out or more)
 	shown: number, -- board opacity, 0..1
 	clear: boolean, -- the board is clear of the HUD (fading in), else fading out
 }
@@ -97,6 +126,7 @@ local ui: Ui? = nil
 local arrow: Arrow? = nil
 local stack: GuiObject? = nil
 local lastState: string? = nil
+local aside = false -- PIT LANE has stepped aside for the arrow this time down the lane
 local goUntil = 0
 local callShown = false
 local pathHint: number? = nil -- last nearest lap frame of the car (TrackPath.nearest)
@@ -354,8 +384,8 @@ local function buildArrow(teamId: string): Arrow?
 	-- a down arrow from strokes in its local XY plane, which stepArrow keeps facing the camera:
 	-- the shaft and a chevron whose arms meet at the tip (they cross at an angle, so no faces share
 	-- a plane). The dark outline keeps a light team colour (Silver) off a bright sky.
-	local arm, a = 4.2, 0.75
-	add("Shaft", Vector3.new(1.4, 4.6, 1.4), CFrame.new(0, 3.4, 0))
+	local arm, a = ARM_LEN, ARM_ANGLE
+	add("Shaft", Vector3.new(1.4, SHAFT_H, 1.4), CFrame.new(0, SHAFT_Y, 0))
 	add("ArmL", Vector3.new(1.4, arm, 1.4), CFrame.new(-math.sin(a) * arm / 2, math.cos(a) * arm / 2, 0) * CFrame.Angles(0, 0, a))
 	add("ArmR", Vector3.new(1.4, arm, 1.4), CFrame.new(math.sin(a) * arm / 2, math.cos(a) * arm / 2, 0) * CFrame.Angles(0, 0, -a))
 	local hl = Instance.new("Highlight")
@@ -406,6 +436,8 @@ local function buildArrow(teamId: string): Arrow?
 		label = label,
 		team = teamId,
 		yaw = 0,
+		height = nil,
+		blocked = false,
 		shown = 1,
 		clear = true,
 	}
@@ -509,9 +541,116 @@ local function smooth(u: number): number
 	return c * c * (3 - 2 * c)
 end
 
+-- A viewport point (Camera:WorldToViewportPoint) in this ScreenGui's own coordinates. The gui
+-- ignores the top-bar inset, so on a desktop the two are the same; on a phone DeviceSafeInsets
+-- trims it to the safe area (taken as even on both sides).
+local function toLocal(u: Ui, p: Vector2, vp: Vector2): Vector2
+	return p - (vp - u.gui.AbsoluteSize) / 2
+end
+
+-- `bottom`, or `b` (a panel's bottom edge, local px) if that is lower and the panel, from `left`
+-- to `right`, reaches across any of x0..x1.
+local function lowerOf(x0: number, x1: number, bottom: number?, left: number, right: number, b: number): number?
+	if x1 <= left or x0 >= right then
+		return bottom
+	end
+	return if bottom and bottom >= b then bottom else b
+end
+
+-- The same for `g` if it is a visible panel.
+local function lowerEdge(u: Ui, g: GuiObject, x0: number, x1: number, bottom: number?): number?
+	if not g.Visible then
+		return bottom
+	end
+	local p = g.AbsolutePosition - u.gui.AbsolutePosition
+	local s = g.AbsoluteSize
+	return lowerOf(x0, x1, bottom, p.X, p.X + s.X, p.Y + s.Y)
+end
+
+-- The lowest bottom edge (local px) of the HUD panels at the top of the screen (this column and
+-- RaceHud's top stack, the ones stepBoard keeps the board off) across x0..x1, or nil if none; and
+-- the same leaving out the status chip (PIT LANE and the rest), the lowest panel in the column.
+-- The status chip's box is worked out from the column (under the gauge and BOX BOX while they
+-- show) rather than read: on the frame it pops in, or the gauge above it steps aside, the list
+-- layout may not have moved it yet, and one stale frame is enough to set PIT LANE aside for a
+-- whole run down the lane.
+local function hudBottom(u: Ui, x0: number, x1: number): (number?, number?)
+	local bottom = lowerEdge(u, u.gauge, x0, x1, nil)
+	bottom = lowerEdge(u, u.call, x0, x1, bottom)
+	local s = topStack()
+	if s and s.Visible then
+		for _, child in s:GetChildren() do
+			if child:IsA("GuiObject") then
+				bottom = lowerEdge(u, child, x0, x1, bottom)
+			end
+		end
+	end
+	if not u.status.Visible then
+		return bottom, bottom
+	end
+	local k = u.scale.Scale
+	local p = u.col.AbsolutePosition - u.gui.AbsolutePosition
+	local top = p.Y + (if u.gauge.Visible then (GAUGE_H + GAP) * k else 0) + (if u.call.Visible then (CALL_H + GAP) * k else 0)
+	return lowerOf(x0, x1, bottom, p.X, p.X + COL_W * k, top + CALL_H * k), bottom
+end
+
+-- Where the shaft's top lands on screen (local px) with the tip `h` studs over `box` at the top of
+-- its bob, and its depth in front of the camera (not above 0 behind it).
+local function shaftTop(u: Ui, camera: Camera, box: Vector3, h: number): (Vector2, number)
+	local p = camera:WorldToViewportPoint(box + Vector3.new(0, h + ARROW_TOP + BOB, 0))
+	return toLocal(u, Vector2.new(p.X, p.Y), camera.ViewportSize), p.Z
+end
+
+-- The highest tip height over `box` (ARROW_FLOOR + BOB up to ARROW_HEIGHT) that keeps the shaft's
+-- top, at the top of the bob, ARROW_CLEAR px under the HUD panels the arrow lines up with on
+-- screen. ARROW_HEIGHT when no panel is in the way (or the box is behind the camera); the lowest
+-- height when even that cannot clear them (into the box, the painted box and the chevron under the
+-- panels say enough). A higher point is never lower on screen, so it bisects. Also whether, at that
+-- lowest height, the status chip hides the chevron's top (CHEVRON_TOP, the middle of the bob)
+-- while the panels above it would not, so stepping it aside would show the chevron.
+local function arrowCap(u: Ui, box: Vector3): (number, boolean)
+	local camera = workspace.CurrentCamera
+	local lo, hi = ARROW_FLOOR + BOB, ARROW_HEIGHT
+	if not camera then
+		return hi, false
+	end
+	local high, depthHigh = shaftTop(u, camera, box, hi)
+	local low, depthLow = shaftTop(u, camera, box, lo)
+	if depthHigh <= 0 or depthLow <= 0 then
+		return hi, false
+	end
+	-- the chevron's half width on screen at that depth (FieldOfView is the vertical one)
+	local depth = math.min(depthHigh, depthLow)
+	local half = ARROW_HALF_W * camera.ViewportSize.Y / (2 * depth * math.tan(math.rad(camera.FieldOfView) / 2))
+	local m = ARROW_CLEAR * u.scale.Scale
+	local bottom, above = hudBottom(u, math.min(high.X, low.X) - half - m, math.max(high.X, low.X) + half + m)
+	if not bottom then
+		return hi, false
+	end
+	local limit = bottom + m
+	local cp = camera:WorldToViewportPoint(box + Vector3.new(0, lo + CHEVRON_TOP, 0))
+	local chevron = toLocal(u, Vector2.new(cp.X, cp.Y), camera.ViewportSize).Y
+	local blocked = chevron < limit and (above == nil or chevron >= above + m)
+	if high.Y >= limit then
+		return hi, blocked
+	elseif low.Y < limit then
+		return lo, blocked
+	end
+	for _ = 1, 10 do
+		local mid = (lo + hi) / 2
+		local at = shaftTop(u, camera, box, mid)
+		if at.Y >= limit then
+			lo = mid
+		else
+			hi = mid
+		end
+	end
+	return lo, blocked
+end
+
 -- The arrow over the box, bobbing and facing the camera (never edge-on), lower as `from` (the car)
--- closes on the box.
-local function stepArrow(show: boolean, teamId: string?, t: number, from: Vector3): PitLane.Bay?
+-- closes on the box and kept under the HUD panels on screen.
+local function stepArrow(u: Ui, show: boolean, teamId: string?, t: number, dt: number, from: Vector3): PitLane.Bay?
 	local bay = if show then PitLane.bay(teamId) else nil
 	if not bay or not teamId then
 		dropArrow()
@@ -531,8 +670,15 @@ local function stepArrow(show: boolean, teamId: string?, t: number, from: Vector
 	end
 	local box = bay.box.Position
 	local gap = Vector3.new(from.X - box.X, 0, from.Z - box.Z).Magnitude
-	local height = ARROW_LOW + (ARROW_HEIGHT - ARROW_LOW) * smooth((gap - LOW_NEAR) / (LOW_FAR - LOW_NEAR))
-	local centre = box + Vector3.new(0, height + math.sin(t * 3) * 0.8, 0)
+	local want = ARROW_LOW + (ARROW_HEIGHT - ARROW_LOW) * smooth((gap - LOW_NEAR) / (LOW_FAR - LOW_NEAR))
+	local cap, blocked = arrowCap(u, box)
+	local target = math.max(ARROW_FLOOR + BOB, math.min(want, cap))
+	local was = a.height
+	local rate = if was and target < was then ARROW_DROP else ARROW_EASE
+	local height = if was then was + (target - was) * (1 - math.exp(-rate * dt)) else target
+	a.height = height
+	a.blocked = blocked and gap > ASIDE_FAR
+	local centre = box + Vector3.new(0, height + math.sin(t * 3) * BOB, 0)
 	-- its local +Z (the face of the chevron) toward the camera
 	local camera = workspace.CurrentCamera
 	if camera then
@@ -550,13 +696,6 @@ local function stepArrow(show: boolean, teamId: string?, t: number, from: Vector
 	return bay
 end
 
--- A viewport point (Camera:WorldToViewportPoint) in this ScreenGui's own coordinates. The gui
--- ignores the top-bar inset, so on a desktop the two are the same; on a phone DeviceSafeInsets
--- trims it to the safe area (taken as even on both sides).
-local function toLocal(u: Ui, p: Vector2, vp: Vector2): Vector2
-	return p - (vp - u.gui.AbsoluteSize) / 2
-end
-
 -- Is the rectangle (local px) within `m` px of `g`, a visible HUD panel at the top of the screen,
 -- or above it (in the strip between the panel and the screen's top edge)?
 local function nearPanel(u: Ui, g: GuiObject, x0: number, y0: number, x1: number, m: number): boolean
@@ -569,7 +708,8 @@ local function nearPanel(u: Ui, g: GuiObject, x0: number, y0: number, x1: number
 end
 
 -- The YOUR BAY board fades out instead of passing under the HUD panels at the top of the screen
--- (this column and RaceHud's top stack), which it would on the last ~35 studs into the box, and
+-- (this column and RaceHud's top stack), which on a window up to about 720 px tall it would for
+-- most of the run in (it rides over the arrow, which only just clears them), and
 -- stays out while it is above them; the arrow under it and the painted box say enough from there.
 local function stepBoard(u: Ui, a: Arrow, dt: number)
 	local camera = workspace.CurrentCamera
@@ -695,6 +835,7 @@ local function step(dt: number)
 		u.pointer.Visible = false
 		callShown = false
 		lastState = nil
+		aside = false
 		dropArrow()
 		return
 	end
@@ -709,10 +850,11 @@ local function step(dt: number)
 	end
 	u.gaugeFill.Size = UDim2.fromScale(traction / Tyres.FULL, 1)
 	u.gaugeFill.BackgroundColor3 = gaugeColor(traction)
-	u.gauge.Visible = true
-
-	-- the call and the stop
+	-- the call and the stop; on the lane (driving to the box, or waiting in it) the gauge steps
+	-- aside so PIT LANE / CREW BUSY sits right under the lap panel, 42 px higher, and the arrow
+	-- over the box has room below; it is back for the stop itself and shows the new tyres
 	local state = str(car:GetAttribute("PitState"))
+	u.gauge.Visible = state ~= "Lane" and state ~= "Wait"
 	local call = car:GetAttribute("PitCall") == true and state == nil
 	if call ~= callShown then
 		callShown = call
@@ -729,10 +871,12 @@ local function step(dt: number)
 		goUntil = t + GO_TIME
 	end
 	if state ~= lastState then
-		if state == "Lane" or state == "Service" or (state == "Out" and goUntil > t) then
+		-- (CREW BUSY pops back in if PIT LANE had stepped aside)
+		if state == "Lane" or state == "Service" or (state == "Out" and goUntil > t) or (aside and state == "Wait") then
 			Kit.popIn(u.status)
 		end
 		lastState = state
+		aside = false
 	end
 	if state == "Lane" then
 		setStatus(u, "PIT LANE", "Stop in your box", C.Panel, nil)
@@ -747,11 +891,20 @@ local function step(dt: number)
 	else
 		u.status.Visible = false
 	end
+	if aside then
+		u.status.Visible = false -- PIT LANE stays aside until the state changes (no flicker as it bobs)
+	end
 
 	-- your box: on the pit lane, and on the run up to the pit entry while you are called in
 	local wantArrow = state == "Lane" or state == "Wait" or (call and nearEntry(car))
-	local bay = stepArrow(wantArrow, str(car:GetAttribute("PitTeam")), t, car:GetPivot().Position)
+	local bay = stepArrow(u, wantArrow, str(car:GetAttribute("PitTeam")), t, dt, car:GetPivot().Position)
 	local a = arrow
+	-- on a short screen even the chevron at the floor sits behind PIT LANE: step it aside, so the
+	-- arrow only has to clear the lap panel (from the next frame on)
+	if state == "Lane" and not aside and a and a.blocked then
+		aside = true
+		u.status.Visible = false
+	end
 	if bay and a then
 		stepBoard(u, a, dt)
 	end

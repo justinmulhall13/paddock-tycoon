@@ -67,19 +67,27 @@ Builder.PADDOCK_Z = -162 -- plot-local: everything below this Z is HQ/yard/pit, 
 -- from the centreline that its dressing can reach there (Build/TrackLayers: hay bales out to
 -- hw + 5 + 7 * weight plus a bale, berms on the outside, tyres on the inside), plus 2.5 studs.
 -- Weights use TrackLayers' corner analysis (5-frame smoothed curvature over 1/95, faded over
--- 6 frames either side).
+-- 6 frames either side). Round the hairpins the bales stand out past the berms instead
+-- (TrackLayers hayLine: the hay line leaves lawn behind the berm's foot and stands out by the
+-- bow of its segments), their back up to about 2.6 studs further out than hw + 5 + 7 * weight
+-- plus a bale, so a frame within 5 frames of a tight one (5-frame smoothed curvature over 1/17:
+-- TrackLayers bermShares puts a berm within 4 of one, and hayLine reads each frame's neighbours
+-- too) reaches HAIRPIN_HAY further and keeps the 2.5 studs there as well.
+local HAIRPIN_HAY = 2.7
 type Band = { p: Vector3, reach: number }
 local function bendBands(path: TrackPath.Path): { Band }
 	local frames = path.frames
 	local n = #frames
 	local hw = path.track.width / 2
 	local raw = table.create(n, false)
+	local tight = table.create(n, false)
 	for i = 1, n do
 		local s = 0
 		for o = -2, 2 do
 			s += frames[((i - 1 + o) % n) + 1].curvature
 		end
 		raw[i] = math.abs(s / 5) > 1 / 95
+		tight[i] = math.abs(s / 5) > 1 / 17
 	end
 	local out: { Band } = {}
 	for i = 1, n do
@@ -89,8 +97,15 @@ local function bendBands(path: TrackPath.Path): { Band }
 				w = math.max(w, 1 - math.abs(o) / 7)
 			end
 		end
-		if w > 0.3 then
-			table.insert(out, { p = frames[i].position, reach = hw + 5 + 7 * w + 1.1 + 2.5 })
+		local hairpin = false
+		for o = -5, 5 do
+			if tight[((i - 1 + o) % n) + 1] then
+				hairpin = true
+			end
+		end
+		if w > 0.3 or hairpin then
+			local reach = hw + 5 + 7 * w + 1.1 + 2.5
+			table.insert(out, { p = frames[i].position, reach = if hairpin then reach + HAIRPIN_HAY else reach })
 		end
 	end
 	return out

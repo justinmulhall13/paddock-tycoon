@@ -369,7 +369,9 @@ function IslandFar.init()
 			return
 		end
 		local F = mod :: FarMod
-		local value = ReplicatedStorage:WaitForChild("IslandFar") -- the server publishes it after the parts
+		-- the server publishes it after the island parts, well past the 5 s "Infinite yield"
+		-- warning: a timeout keeps that quiet (as round 4 did for workspace.Vehicles)
+		local value = ReplicatedStorage:WaitForChild("IslandFar", math.huge) :: Instance
 		if not value:IsA("StringValue") then
 			return
 		end

@@ -137,7 +137,8 @@ function GarageGate.init()
 	player:GetAttributeChangedSignal("Vehicle"):Connect(gateAll)
 	gateAll()
 	task.spawn(function()
-		local folder = workspace:WaitForChild("Vehicles")
+		-- a timeout keeps the 5 s "Infinite yield" warning quiet while the server boots
+		local folder = workspace:WaitForChild("Vehicles", math.huge) :: Instance
 		for _, d in folder:GetDescendants() do
 			watchRide(d)
 		end
