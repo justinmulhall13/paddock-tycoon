@@ -1,6 +1,6 @@
 # Development status
 
-Updated 2026-11-16 (night). Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-11-17 (early morning). Newest first. A new chat should read this, then `CLAUDE.md`.
 
 ## Committed
 - `f67e3a1` admin chat commands also work on the legacy chat (server reads `Player.Chatted`).
@@ -77,9 +77,14 @@ repaired; selene and all luau checks pass. Not yet checked in Studio.
   Track props and rocks carry CanQuery = true (Roblox ignores CanQuery = false on colliding parts, so this
   only makes the code honest); DESIGN.md and README.md describe every round 4 fix.
 - Still open: night values are modelled, not measured (tuning notes in the round 4 workflow output).
-- Next: merge into master after the stadium commit
-  (`git merge refs/heads/round4-fixes`), Studio-check every item in `docs/round4-studio-check.md`, delete the
-  worktree (`git worktree remove ~/Documents/pt-round4-fixes`).
+- `396c8ce` (on the branch) merges master's stadium commit `6352979` in: no conflicts; selene and all four luau
+  checks pass on the combined code.
+- Not merged into master yet: the uncommitted island work edits five of the same files (DriveController,
+  VehicleService, Main.server, DayNight, WorldHub), so git refuses. Next: once the island work is
+  committed, `git merge refs/heads/round4-fixes` in master and resolve those five, rerun the checks, delete
+  the worktree (`git worktree remove ~/Documents/pt-round4-fixes`).
+- A numeric Studio check of the branch (screen locked, no screenshots) ran on 2026-11-17; its result is
+  below if it finished.
 
 ## In progress: island map (nothing in `src/` yet except possibly `src/shared/Config/Island.luau`)
 Owner's ask: finalize the map as a massive mountainous island, Jailbreak-like open driving for ever up
