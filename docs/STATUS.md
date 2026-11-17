@@ -221,10 +221,15 @@ Nothing has been baked, seen, driven or flown in Studio. Every number below come
 5. Owner's call on the switchback stacks against sweeping contour roads.
 
 ## Known open items
-- Touch screens have no drag-look for the drive camera; the touch GET OFF button is untested.
 - Garage container car slots now clear the bench legs and take the Rental Kart (back) and the
   Shifter Kart (front, past the tyres once the toolbox is in): checked offline against the camp
   as built, not yet looked at in Studio.
+- Touch drag-look and the touch button routing (GET OFF, pedal slides, the grab margin round the
+  pedals) are checked only offline (`tools/test_touch_look.luau`), not on a device or in Studio's
+  device emulation. Still to check there: that touch positions and button AbsolutePositions share
+  one space on notched phones, what Roblox sends when a finger slides onto a button, the look
+  sensitivity and the 8 px look slop, the Roblox menu and focus loss releasing held buttons, and a
+  real GET OFF tap and Ride tap.
 - Yard Lights: TrackLayers dressing reshuffled without a signature bump; price hand-set.
 - Big screens and showroom plaques (WorldFX) now fit whole text sizes with `Kit.fitText` and carry the
   dark text stroke at 18 px and up; not yet seen in Studio.
