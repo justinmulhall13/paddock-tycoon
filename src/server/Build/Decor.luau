@@ -678,12 +678,25 @@ local function text(
 		y += h / 2 - m.mid * line
 		h = line
 	end
+	local bx, by = snapTo(pen, x), snapTo(pen, y)
+	local bw, bh = snapTo(pen, w), if size and not wrapped then size else snapTo(pen, h)
+	if size and not wrapped then
+		-- 1 px of slack all round the one-line box: Roblox rounds small glyph advances up to half
+		-- pixels, so a string sized to the exact box reported TextFits false 0.5-1.5 px over; the
+		-- text itself draws in the same place (centred vertically, the box grown away from its
+		-- alignment edge)
+		local align = xAlign or Enum.TextXAlignment.Center
+		bx -= if align == Enum.TextXAlignment.Left then 0 elseif align == Enum.TextXAlignment.Right then 2 else 1
+		bw += 2
+		by -= 1
+		bh += 2
+	end
 	local t = Instance.new("TextLabel")
 	t.Name = "Text"
 	t.BackgroundTransparency = 1
 	t.BorderSizePixel = 0
-	t.Position = UDim2.fromScale(snapTo(pen, x) / pen.W, snapTo(pen, y) / pen.H)
-	t.Size = UDim2.fromScale(snapTo(pen, w) / pen.W, (if size and not wrapped then size else snapTo(pen, h)) / pen.H)
+	t.Position = UDim2.fromScale(bx / pen.W, by / pen.H)
+	t.Size = UDim2.fromScale(bw / pen.W, bh / pen.H)
 	t.FontFace = font
 	t.Text = str
 	if size then
