@@ -33,8 +33,11 @@
 -- trapezoids between joint lines square to the rectangles (the trapezoids are all one length, so the
 -- joint lines' lateral scale closes back to 1 at the arc's ends). Every corner is on
 -- RoadPath.surfaceY; a strip's near corners are exact and its far corners move vertically by at most
--- SURF_TOL to keep it one plane (past that it is two exact triangles), so no joint steps more than
--- SURF_TOL and no two strips overlap. The terrain (IslandShape.sample) sits 1.5 under every slab top
+-- SURF_TOL to keep it one plane (past that it is two exact triangles; where those two would fold by
+-- more than the class fold, as on a graded curve's twist or a tee warp, the strip is split across
+-- the road into up to RoadBuild.maxSplit strips, every corner exact), so no joint steps more than
+-- SURF_TOL and no two strips overlap. Inside a vertical curve the chord is fold * R, at least
+-- RoadBuild.minVChord. The terrain (IslandShape.sample) sits 1.5 under every slab top
 -- and 0.3 under every skirt.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -353,6 +356,20 @@ local function buildStrip(m: Instance, a1: Vector3, a2: Vector3, c2: Vector3, c1
 		triangle(m, a1, a2, c2, thick, props)
 		triangle(m, a1, c2, c1, thick, props)
 	end
+end
+
+-- How many strips across the road a non-planar strip a1 a2 c2 c1 takes: its two exact triangles
+-- (a1 a2 c2 and a1 c2 c1) fold along the diagonal by about the twist times the width, so a strip
+-- whose fold is over RB.splitFold of the class fold is split into enough narrower ones (up to
+-- RB.maxSplit) to bring it under.
+local function splitCount(a1: Vector3, a2: Vector3, c2: Vector3, c1: Vector3, fold: number): number
+	local n1 = (a2 - a1):Cross(c2 - a1)
+	local n2 = (c2 - a1):Cross(c1 - a1)
+	if n1.Magnitude < 1e-9 or n2.Magnitude < 1e-9 then
+		return 1
+	end
+	local crease = math.acos(math.clamp(n1.Unit:Dot(n2.Unit), -1, 1))
+	return math.clamp(math.ceil(crease / (fold * RB.splitFold)), 1, RB.maxSplit)
 end
 
 local function strip(
@@ -1016,7 +1033,7 @@ local function joints(info: Info, yieldFn: (() -> ())?)
 		end
 		local Rv = vCurveR(p, s)
 		if Rv < math.huge then
-			chord = math.min(chord, math.max(RB.minChord, cls.fold * Rv))
+			chord = math.min(chord, math.max(RB.minVChord, cls.fold * Rv))
 		end
 		return chord
 	end
@@ -1027,7 +1044,7 @@ local function joints(info: Info, yieldFn: (() -> ())?)
 	-- also holds for half a chord outside it (every fold then stays within fold * chord / R)
 	local function vLimit(s: number): number
 		local Rv = vCurveR(p, s)
-		return if Rv < math.huge then math.max(RB.minChord, cls.fold * Rv) else math.huge
+		return if Rv < math.huge then math.max(RB.minVChord, cls.fold * Rv) else math.huge
 	end
 	local function chordNear(s: number): number
 		local c = chordAt(s)
@@ -1643,12 +1660,33 @@ local function segment(info: Info, index: number)
 	-- a plan straight of constant width (both ends square to one tangent, no hairpin taper): skirts
 	-- are squared rectangles there
 	local straight = A.k == 0 and B.k == 0 and A.tx * B.tx + A.tz * B.tz > 1 - 1e-9 and math.abs(A.half - B.half) < 1e-6
-	-- asphalt as planned (one rectangle, a planar strip, or two exact triangles)
+	-- asphalt as planned (one rectangle, a planar strip, or two exact triangles, split across the
+	-- road where the triangles would fold by more than the class fold)
 	local aR, aL, bL, bR = plan.aR, plan.aL, plan.bL, plan.bR
 	if plan.rect then
 		Geometry.rect(m, aR, bR, bL, aL, SLAB, ASPHALT)
+	elseif plan.flat then
+		buildStrip(m, aR, aL, bL, bR, true, SLAB, ASPHALT)
 	else
-		buildStrip(m, aR, aL, bL, bR, plan.flat, SLAB, ASPHALT)
+		local n = splitCount(aR, aL, bL, bR, info.cls.fold)
+		if n <= 1 then
+			buildStrip(m, aR, aL, bL, bR, false, SLAB, ASPHALT)
+		else
+			-- n strips between points on the joint lines, every corner exact on the surface
+			local pa, pb = aR, bR
+			for i = 1, n do
+				local qa, qb = aL, bL
+				if i < n then
+					local t = i / n
+					local xa, za = aR.X + (aL.X - aR.X) * t, aR.Z + (aL.Z - aR.Z) * t
+					local xb, zb = bR.X + (bL.X - bR.X) * t, bR.Z + (bL.Z - bR.Z) * t
+					qa = V(xa, surfY(p, xa, za, A.s), za)
+					qb = V(xb, surfY(p, xb, zb, B.s), zb)
+				end
+				buildStrip(m, pa, qa, qb, pb, false, SLAB, ASPHALT)
+				pa, pb = qa, qb
+			end
+		end
 	end
 	local pin = inHairpin(p, mid)
 	for _, side in { -1, 1 } do

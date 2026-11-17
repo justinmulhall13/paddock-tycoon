@@ -126,6 +126,7 @@ local function addCell(map: Cells, x: number, z: number)
 	map[key] = (map[key] or 0) + 1
 end
 local lights, guis = 0, 0
+local asphalt: { [string]: { any } } = {} -- the asphalt parts ("Road") of each road, for the folds
 
 local function walk(node: any, chain: { string }, persist: boolean)
 	for _, c in rawget(node, "_kids") do
@@ -161,6 +162,14 @@ local function walk(node: any, chain: { string }, persist: boolean)
 				roadGroups[g] = (roadGroups[g] or 0) + 1
 				if g == "segments" then
 					byRoad[chain[2]] = (byRoad[chain[2]] or 0) + 1
+					if name == "Road" then
+						local list = asphalt[chain[2]]
+						if list == nil then
+							list = {}
+							asphalt[chain[2]] = list
+						end
+						table.insert(list, { wedge = cls == "WedgePart", size = c.Size, cf = c.CFrame })
+					end
 				elseif g == "other" then
 					other[name] = (other[name] or 0) + 1
 				end
@@ -307,6 +316,195 @@ if #dropped > 0 then
 	end
 else
 	print("skirt wedges left out as buried: 0")
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- folds between the asphalt parts as built
+-- ---------------------------------------------------------------------------------------------
+-- Each asphalt part's top face (a Part's upward face, a wedge's triangular side face that points
+-- up) is a facet. Across every facet edge, at a quarter, half and three quarters of its length and
+-- 0.05 out, the facet on top there (if any, of the same road) is its neighbour, and the angle
+-- between their normals is the fold of the joint or crease between them. Reported per road (the
+-- largest, where, and how many edges fold by more than the class fold, Island.RoadClasses); fails
+-- when any fold is over FOLD_CAP (DESIGN.md "Folds as built" and the island spec, section 3.7,
+-- give the measured figures and why a few places exceed the class fold).
+local FOLD_CAP = 0.05
+local RoadPath = REQ("src/shared/Island/RoadPath")
+local function facetOf(part: any): any
+	local k = { part.cf:GetComponents() }
+	local px, py, pz = k[1], k[2], k[3]
+	local hx, hy, hz = part.size.X / 2, part.size.Y / 2, part.size.Z / 2
+	local function W(lx: number, ly: number, lz: number): { number }
+		return {
+			px + k[4] * lx + k[5] * ly + k[6] * lz,
+			py + k[7] * lx + k[8] * ly + k[9] * lz,
+			pz + k[10] * lx + k[11] * ly + k[12] * lz,
+		}
+	end
+	local pts, n
+	if part.wedge then
+		local sx = if k[7] >= 0 then hx else -hx
+		pts = { W(sx, -hy, -hz), W(sx, -hy, hz), W(sx, hy, hz) }
+		local sg = if k[7] >= 0 then 1 else -1
+		n = { k[4] * sg, k[7] * sg, k[10] * sg }
+	else
+		-- the face whose normal points most nearly up
+		local best, axis, sg = -2, 1, 1
+		for a = 1, 3 do
+			local ny = k[6 + a]
+			for _, sgn in { 1, -1 } do
+				if ny * sgn > best then
+					best, axis, sg = ny * sgn, a, sgn
+				end
+			end
+		end
+		local h = { hx, hy, hz }
+		local function L(u: number, v: number): { number }
+			local l = { 0, 0, 0 }
+			l[axis] = sg * h[axis]
+			local o1, o2 = axis % 3 + 1, (axis + 1) % 3 + 1
+			l[o1], l[o2] = u * h[o1], v * h[o2]
+			return W(l[1], l[2], l[3])
+		end
+		pts = { L(-1, -1), L(1, -1), L(1, 1), L(-1, 1) }
+		n = { k[3 + axis] * sg, k[6 + axis] * sg, k[9 + axis] * sg }
+	end
+	local x0, x1, z0, z1 = math.huge, -math.huge, math.huge, -math.huge
+	for _, q in pts do
+		x0, x1 = math.min(x0, q[1]), math.max(x1, q[1])
+		z0, z1 = math.min(z0, q[3]), math.max(z1, q[3])
+	end
+	return { pts = pts, n = n, x0 = x0, x1 = x1, z0 = z0, z1 = z1 }
+end
+-- the facet's height over (x, z) if (x, z) lies inside its plan outline (edges included), else nil
+local function facetY(f: any, x: number, z: number): number?
+	if x < f.x0 - 1e-6 or x > f.x1 + 1e-6 or z < f.z0 - 1e-6 or z > f.z1 + 1e-6 then
+		return nil
+	end
+	local pts = f.pts
+	local m = #pts
+	local sgn = 0
+	for i = 1, m do
+		local a, b = pts[i], pts[i % m + 1]
+		local cr = (b[1] - a[1]) * (z - a[3]) - (b[3] - a[3]) * (x - a[1])
+		if math.abs(cr) > 1e-7 then
+			local c = if cr > 0 then 1 else -1
+			if sgn == 0 then
+				sgn = c
+			elseif c ~= sgn then
+				return nil
+			end
+		end
+	end
+	local n, a = f.n, pts[1]
+	if math.abs(n[2]) < 1e-9 then
+		return nil
+	end
+	return a[2] - (n[1] * (x - a[1]) + n[3] * (z - a[3])) / n[2]
+end
+local FCELL = 8
+local foldRows: { string } = {}
+local foldFails = 0
+local foldWorst, foldWorstAt = 0, "-"
+local roadIds: { string } = {}
+for id in asphalt do
+	table.insert(roadIds, id)
+end
+table.sort(roadIds)
+for _, id in roadIds do
+	local path = RoadPath.get(id)
+	if path == nil or path.kind ~= "paved" then
+		continue
+	end
+	local cls = Island.RoadClasses[path.class]
+	local grid: { [number]: { any } } = {}
+	for _, part in asphalt[id] do
+		local f = facetOf(part)
+		for i = math.floor(f.x0 / FCELL), math.floor(f.x1 / FCELL) do
+			for j = math.floor(f.z0 / FCELL), math.floor(f.z1 / FCELL) do
+				local key = (i + 4096) * 8192 + (j + 4096)
+				local list = grid[key]
+				if list == nil then
+					list = {}
+					grid[key] = list
+				end
+				table.insert(list, f)
+			end
+		end
+	end
+	local function top(x: number, z: number): any
+		local list = grid[(math.floor(x / FCELL) + 4096) * 8192 + (math.floor(z / FCELL) + 4096)]
+		if list == nil then
+			return nil
+		end
+		local best, by = nil, -math.huge
+		for _, f in list do
+			local y = facetY(f, x, z)
+			if y ~= nil and y > by then
+				best, by = f, y
+			end
+		end
+		return best
+	end
+	local function angle(a: any, b: any): number
+		local n1, n2 = a.n, b.n
+		local d = n1[1] * n2[1] + n1[2] * n2[2] + n1[3] * n2[3]
+		local l = math.sqrt(n1[1] ^ 2 + n1[2] ^ 2 + n1[3] ^ 2) * math.sqrt(n2[1] ^ 2 + n2[2] ^ 2 + n2[3] ^ 2)
+		return math.acos(math.clamp(d / l, -1, 1))
+	end
+	local worst, worstAt = 0, "-"
+	local over, edges = 0, 0
+	for _, part in asphalt[id] do
+		local f = facetOf(part)
+		local pts = f.pts
+		local m = #pts
+		-- the centroid in plan, to step outward across each edge
+		local cx, cz = 0, 0
+		for _, v in pts do
+			cx += v[1] / m
+			cz += v[3] / m
+		end
+		for i = 1, m do
+			local a, b = pts[i], pts[i % m + 1]
+			local ex, ez = b[1] - a[1], b[3] - a[3]
+			local el = math.sqrt(ex * ex + ez * ez)
+			if el > 0.2 then
+				local nx, nz = ez / el, -ex / el
+				local mx, mz = (a[1] + b[1]) / 2, (a[3] + b[3]) / 2
+				if (mx - cx) * nx + (mz - cz) * nz < 0 then
+					nx, nz = -nx, -nz
+				end
+				local fl = 0
+				for _, t in { 0.25, 0.5, 0.75 } do
+					local x = a[1] + ex * t + nx * 0.05
+					local z = a[3] + ez * t + nz * 0.05
+					local o = top(x, z)
+					if o ~= nil and o ~= f then
+						fl = math.max(fl, angle(f, o))
+					end
+				end
+				edges += 1
+				if fl > cls.fold + 1e-4 then
+					over += 1
+				end
+				if fl > worst then
+					worst, worstAt = fl, ("(%.0f, %.0f)"):format(mx, mz)
+				end
+			end
+		end
+	end
+	table.insert(foldRows, ("%s %.3f at %s (class %.3f; %d of %d edges over it)"):format(id, worst, worstAt, cls.fold, over, edges))
+	if worst > FOLD_CAP then
+		foldFails += 1
+	end
+	if worst > foldWorst then
+		foldWorst, foldWorstAt = worst, ("%s at %s"):format(id, worstAt)
+	end
+end
+print(("asphalt folds as built (largest per road): %s"):format(table.concat(foldRows, "; ")))
+print(("largest asphalt fold: %.3f rad (%s)"):format(foldWorst, foldWorstAt))
+if foldFails > 0 then
+	fail("%d roads have an asphalt fold over %.3f rad (listed above)", foldFails, FOLD_CAP)
 end
 
 -- ---------------------------------------------------------------------------------------------

@@ -1,8 +1,9 @@
 --!strict
 -- Island checker: road geometry rules (grades, vertical curves, fast crests, plan radii), junctions
 -- and tee warps, terrain under and beside the road slabs, tee mouth flares, the hub seam and gate
--- plazas, the suspension bridges' cross-section, stack faces, crib walls and steep ground, the lava
--- causeway, points of interest, and the part and generation budgets. Run from the repo root:
+-- plazas, the suspension bridges' cross-section, faces, crib walls, steep ground and made-ground
+-- cliffs beside the verges, fill with no lifted structure, the lava causeway, points of interest,
+-- and the part and generation budgets. Run from the repo root:
 -- luau --codegen tools/check_island.luau (native code, the server's timing budgets) or plain
 -- luau tools/check_island.luau (the timing budgets scaled for the interpreter, section 9); add
 -- -a verbose for per-road tables. Exit status 1 on any failure.
@@ -151,11 +152,14 @@ for _, p in paths do
 			end
 		end
 	end
-	if foldMax > 0.015 and p.kind ~= "trail" then
-		-- per-joint fold at 2 studs is tiny; report the steepest vertical kink per 8-stud part
-		local f8 = foldMax * 4
-		if f8 > (if cls.design >= 110 then 0.015 else 0.025) then
-			fail("%s: vertical fold %.3f rad per 8-stud joint at s %.0f", p.id, f8, foldS)
+	if foldMax > 1e-9 and p.kind ~= "trail" then
+		-- the sharpest vertical curve (radius from the grade change per 2 studs) and the fold of the
+		-- roads builder's joints in it: chord fold * R, not under RoadBuild.minVChord
+		local rv = step / foldMax
+		local chordV = math.max(Island.RoadBuild.minVChord, cls.fold * rv)
+		local fj = chordV / rv
+		if fj > cls.fold * 1.02 then
+			fail("%s: vertical curve R %.0f at s %.0f: the builder's joints there fold %.3f rad (class %.3f)", p.id, rv, foldS, fj, cls.fold)
 		end
 	end
 	-- vertical curves: actual radius at every PVI
@@ -749,7 +753,7 @@ for _, b in Island.Bridges do
 end
 
 -- ---------------------------------------------------------------------------------------------
--- 6. Stack faces: how far the written plane moves the natural ground
+-- 6. Faces: how far each written plane moves the natural ground
 -- ---------------------------------------------------------------------------------------------
 for _, f in IslandRoads.Faces do
 	local lo, hi = math.huge, -math.huge
@@ -904,6 +908,119 @@ do
 	end
 	if steep > 0 then
 		fail("%d places fall away steeper than 60 degrees within 12 of a verge outside walls (last at %s)", steep, whereS)
+	end
+end
+
+-- fill: measured as tools/island_fit.luau measures it, over the island with no roads on it (the
+-- faces, pads, plazas and hub count as ground). A run of 40 studs or more with fill over 40 must be
+-- a lifted structure; shorter runs are reported
+do
+	local MAX_FILL = 40
+	local worst, whereW = 0, ""
+	local bad, whereB = 0, ""
+	for _, p in paths do
+		if p.kind == "paved" then
+			local runS: number? = nil
+			local s = 0
+			while s <= p.length do
+				local st = RoadPath.structureAt(p, s)
+				local deep = false
+				if st == nil then
+					local x, y, z = RoadPath.eval(p, s)
+					local fill = (y - 1.5) - IslandShape.sample(x, z, {})
+					if fill > worst then
+						worst, whereW = fill, ("%s s %.0f (%.0f, %.0f)"):format(p.id, s, x, z)
+					end
+					deep = fill > MAX_FILL
+				end
+				if deep and runS == nil then
+					runS = s
+				elseif not deep and runS ~= nil then
+					if s - 4 - (runS :: number) >= 40 then
+						bad += 1
+						whereB = ("%s s %.0f..%.0f"):format(p.id, runS :: number, s - 4)
+					end
+					runS = nil
+				end
+				s += 4
+			end
+			if runS ~= nil and p.length - (runS :: number) >= 40 then
+				bad += 1
+				whereB = ("%s s %.0f..%.0f"):format(p.id, runS :: number, p.length)
+			end
+		end
+	end
+	print(("fill over the island with no roads, outside structures: deepest %.1f at %s"):format(worst, whereW))
+	if bad > 0 then
+		fail("%d runs of 40 studs or more with fill over %d and no lifted structure (last %s)", bad, MAX_FILL, whereB)
+	end
+end
+
+-- rising ground within 15 of a verge: a cliff the builder made (made ground on both sides of the
+-- step, as at a pad or a plaza beside a road cut) fails over 70 degrees; a rise from made ground onto
+-- natural ground, or within natural ground, is reported only
+do
+	local Zn = IslandShape.Zone
+	local MADE = {
+		[Zn.Road] = true,
+		[Zn.Verge] = true,
+		[Zn.Plaza] = true,
+		[Zn.Cut] = true,
+		[Zn.Fill] = true,
+		[Zn.Wall] = true,
+		[Zn.Bridge] = true,
+		[Zn.Trail] = true,
+	}
+	local TAN70 = math.tan(math.rad(70))
+	local worst = { made = 0, mixed = 0, natural = 0 }
+	local where = { made = "", mixed = "", natural = "" }
+	local cliffs, whereC = 0, ""
+	for _, p in paths do
+		if p.kind == "paved" then
+			local s = 4
+			while s < p.length - 4 do
+				local st = RoadPath.structureAt(p, s)
+				if st == nil or not st.lift then
+					local x, _, z, tx, tz = RoadPath.eval(p, s)
+					local half = RoadPath.halfAt(p, s)
+					for _, side in { -1, 1 } do
+						if not inRun(p.id, side, s) then
+							local prevH, prevZone = nil, nil
+							for e = 0, 15 do
+								local q = side * (half + p.verge + e)
+								local px, pz = x - tz * q, z + tx * q
+								local h, zone = IslandShape.sample(px, pz)
+								if prevH ~= nil and h > prevH and not inMouth(px, pz) then
+									local slope = h - prevH
+									local kind = if MADE[zone] and MADE[prevZone] then "made" elseif MADE[zone] or MADE[prevZone] then "mixed" else "natural"
+									if slope > worst[kind] then
+										worst[kind] = slope
+										where[kind] = ("%s s %.0f side %d e %d (%.0f, %.0f)"):format(p.id, s, side, e, px, pz)
+									end
+									if kind == "made" and slope > TAN70 then
+										cliffs += 1
+										whereC = ("%s s %.0f side %d e %d (%.0f, %.0f) %.1f per stud"):format(p.id, s, side, e, px, pz, slope)
+									end
+								end
+								prevH, prevZone = h, zone
+							end
+						end
+					end
+				end
+				s += 8
+			end
+		end
+	end
+	print(("rising ground within 15 of a verge outside crib walls: made %.0f degrees (%s), made onto natural %.0f (%s), natural %.0f (%s)"):format(
+		math.deg(math.atan(worst.made)),
+		where.made,
+		math.deg(math.atan(worst.mixed)),
+		where.mixed,
+		math.deg(math.atan(worst.natural)),
+		where.natural
+	))
+	if cliffs > 0 then
+		fail("%d places within 15 of a verge rise steeper than 70 degrees on made ground (last at %s)", cliffs, whereC)
 	end
 end
 
@@ -1183,7 +1300,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Road part rules (the roads builder's rules, Island.RoadBuild):
 --   chord = clamp(sqrt(8 * sagitta * r), minChord, maxChord), and inside a vertical curve at most
---     fold * R (class fold);
+--     fold * R (class fold), not under minVChord;
 --   5 strips per segment (surface, 2 kerbs, 2 skirts): 1 part each on a straight, a rectangle plus
 --     2 wedges (3 parts) on a curve;
 --   a centre dash every 24;
@@ -1198,7 +1315,9 @@ end
 -- Calibration against the builders (tools/lib/island_cal.luau). The rules count fewer parts than
 -- the builders make, by an amount that differs from road to road: the builder also puts joints at
 -- structure, hairpin, warp and mouth stations, builds a graded curve's strips as two exact
--- triangles (4 wedges a strip), and adds colliders and kerb returns the rules leave out. So each
+-- triangles (4 wedges a strip, split across the road into up to RoadBuild.maxSplit such strips where
+-- the triangles would fold by more than the class fold), and adds colliders and kerb returns the
+-- rules leave out. So each
 -- road's rule count is scaled to what the roads builder made of that road, and each other group to
 -- what its builder made, in tools/measure_island.luau (a parts-only build of every island builder
 -- on a mocked runtime; it fails whenever the real build no longer matches CAL.measured). A road
@@ -1239,7 +1358,7 @@ for _, p in paths do
 			local chord = math.clamp(math.sqrt(8 * RB.sagitta * r), RB.minChord, RB.maxChord)
 			local Rv = vCurveR(p, s)
 			if Rv < math.huge then
-				chord = math.min(chord, math.max(RB.minChord, cls.fold * Rv))
+				chord = math.min(chord, math.max(RB.minVChord, cls.fold * Rv))
 			end
 			chord = math.min(chord, p.length - s)
 			local curved = r < math.huge

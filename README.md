@@ -154,12 +154,12 @@ also passes under plain `luau`, where it scales its timing budgets by `Island.Bu
 The luau CLI cannot read files, so the two gameplay tests take the module's source as an argument.
 
 ```bash
-luau --codegen tools/check_island.luau     # acceptance check: road geometry, junctions, terrain under the roads, hub seam, bridges, walls, POIs, part and timing budgets (-a verbose for per-road tables)
+luau --codegen tools/check_island.luau     # acceptance check: road geometry, junctions, terrain under the roads, fill without a viaduct, made-ground cliffs beside the verges, hub seam, bridges, walls, POIs, part and timing budgets (-a verbose for per-road tables and the calibration fits)
 luau --codegen tools/island_fit.luau > src/shared/Config/IslandRoads.luau   # refit the roads after editing Config/Island (bump Island.VERSION first)
 luau --codegen tools/dump_island.luau -a grid final 16 > grid.txt          # ground for map previews (also: -a grid natural 20, -a roads, -a meta)
 luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"   # free roam rules, resets, spawns, the flying-car handover and getting out on island terrain
 luau tools/test_island_build.luau -a "$(cat src/server/Island/IslandBuild.luau)" # the island boot task: slices, failures, IslandReady / IslandError
-python3 tools/lib/islandbundle.py tools/measure_island.luau && luau --codegen build/measure_island.luau   # builds every island part offline (mocked Roblox, about 15 s) and counts them against the budgets
+python3 tools/lib/islandbundle.py tools/measure_island.luau && luau --codegen build/measure_island.luau   # builds every island part offline (mocked Roblox, about 12 s), counts them against the budgets and tools/lib/island_cal.luau, and measures the asphalt folds as built (fails over 0.05 rad)
 ```
 
 In Studio, `tools/dev/bake_island.luau` bakes the island terrain (see Studio above).
