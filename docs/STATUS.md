@@ -40,9 +40,23 @@ The owner said the stadium's sponsors "look like ass" (the track itself is fine)
   fascias; podium steps hidden behind glass and a gantry leg; container-like motorhomes; Turn One screen
   blocked; blank short wall pieces at the chicane stand; irregular fascia lockups; camera-tower plates show
   only a mark; Turn One braking zone nearly black at night.
-- Fix pass: the Decor-side fixes are done (explicit TextSize, colours, flags, camera plates, contrast);
-  the Circuit-side fixes and an offline check were running. Next: confirm the fix pass, sync the working
-  tree to Studio, screenshot-review day and night, fix, update DESIGN.md (venue section), commit.
+- Fix pass 1 is done and passes every offline check (explicit TextSize on every label, LightInfluence 0.1 on
+  brand canvases, raised hoardings on plinths, roof logos on the ribs, podium at x 31, motorhome windows and
+  lights, TurnOneScreen 48 x 27, 69 lights with BANK_ANGLE 180 and three Turn One extra masts).
+- Stopped at the 90% usage limit (2026-11-16 20:10): a Studio review (round 1) had finished and its fixes
+  were being made; fix:circuit round 1 finished, fix:decor round 1 was cut off mid-edit, so re-run the offline
+  checks before trusting Decor.luau. Review results: journal of workflow wf_47540dba-274 (old session).
+  Studio may still be in Play with review cameras: stop Play and delete review objects first.
+- Next: finish the Decor fixes, re-check in Studio day and night, write the DESIGN.md venue section, commit.
+  To sync only HEAD plus the venue files (keeps half-built island files out of Studio): `git archive HEAD src tools`
+  into a temp dir, copy the four venue files over it, bundle there, copy its `build/bundle.json` into `build/`.
+
+## In progress: round 4 fixes on branch `round4-fixes` (worktree `~/Documents/pt-round4-fixes`, uncommitted)
+Every round 4 problem except legacy chat was fixed there and adversarially reviewed (DriveController,
+GarageGate, VehicleFX, PitHud, TrackLayers, WorldHub, YardLights, Main, DayNight, RaceService, VehicleService,
+Config/Land). The repair pass for the vehicles group (bike spawn sink, dismount) was cut off at the usage
+limit: re-run its checks. Next: run selene and the luau checks there, commit on the branch, merge into master
+after the stadium commit, Studio-check every item in `docs/round4-studio-check.md`.
 
 ## In progress: island map (nothing in `src/` yet except possibly `src/shared/Config/Island.luau`)
 Owner's ask: finalize the map as a massive mountainous island, Jailbreak-like open driving for ever up
@@ -56,7 +70,11 @@ round, the main stuff (plots, circuit, hub) unchanged in the centre.
   10-12% (short pitches 15-18%); crest radius >= 2v^2/21.9, sag >= v^2/21.9; road-part folds <= 0.025 rad;
   hairpins >= 30 studs radius; 12-stud lanes; cars float in water with no reset (add a water reset to the
   nearest road point); FLIGHT_CEILING 420 is too low; no hill-hold; R reset goes to the plot path.
-- Running when this was written: an architect merging the two designs into one exact spec plus the data
+- Stopped at the usage limit after the architect and critic finished and while the revision ran. On disk,
+  uncommitted: `src/shared/Config/Island.luau`, `Config/IslandRoads.luau`, `src/shared/Island/` (IslandShape,
+  RoadPath), `tools/check_island.luau`, `dump_island.luau`, `island_fit.luau`. The spec and previews are in the
+  old session's scratch `island/` folder; the results are in workflow wf_58370c72-b03's journal.
+- Plan from there: an architect merging the two designs into one exact spec plus the data
   module `src/shared/Config/Island.luau`, then a critic and revision, six parallel builders (terrain,
   roads, bridges, landmarks, gameplay-server for free roam/bounds/resets, gameplay-client), integration with
   offline checks and map previews, a completeness critic and a fix pass. Then: generate the terrain in
