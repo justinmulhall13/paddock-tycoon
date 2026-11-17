@@ -3,6 +3,10 @@
 Updated 2026-11-17. Newest first. A new chat should read this, then `CLAUDE.md`.
 
 ## Committed
+- `50f11da` Emberfrost Island fixes from the Studio check: the sea fills to `WATER_Y` (bake version 4), the far
+  view probe walks the occupancy array by index, idle cars hold on grades over 0.5 %, the real z-fight pairs
+  are offset, and a frame between the builder requires. The commit after it records the Studio check of
+  those fixes (below), corrects comments and docs, and bakes nothing new.
 - `0fb088b` free roam says it is closed after a failed island build (VehicleService `roamClosed` answers
   `Island.RoamText.closed`; `test_roam` has no known gaps left).
 - `89418ec`, `8ea4022`, `688d15b`, `b8318ad` merge the stadium polish (`528ff44`), Kit text fitting
@@ -96,53 +100,63 @@ Research and map previews: `docs/research/island/`.
   Emberline suspension bridges, the Kestrel Gorge Arch, 7 viaducts and the Glasswater Causeway; landmarks
   and 829 Persistent silhouettes.
 - Free roam: the ROAM button (CLOSED if the build gave up), gate spawns, resets, flight to 1,200, the
-  Aero-Formula handover, PADDOCK home. A terrain bake with its stamp (`IslandVersion` 3, `IslandRoadsVersion`
-  3, `IslandChecksum`), a runtime fallback, streaming settings and a far view.
+  Aero-Formula handover, PADDOCK home. A terrain bake with its stamp (`IslandVersion` 4, `IslandRoadsVersion`
+  4, `IslandChecksum`), a runtime fallback, streaming settings and a far view.
 - Code: `src/shared/Config/Island.luau`, `IslandRoads.luau`, `src/shared/Island/`, `src/server/Island/`,
   `src/client/UI/Roam.luau`, `Controllers/IslandFX.luau` and `IslandFar.luau`. Tools: `check_island`,
   `test_roam`, `test_island_build`, `measure_island`, `tools/dev/bake_island.luau`.
 
-**Offline checks** (all pass on `0fb088b`): `selene src` 0/0; the four luau checks;
-`luau --codegen tools/check_island.luau` (design warnings only); `test_roam` 220 checks and
-`test_island_build` 47 checks, 0 failures. The two tests take the module source as an argument:
+**Offline checks** (all pass on `50f11da` and the follow-up after it): `selene src` 0/0; the five luau
+checks; `luau --codegen tools/check_island.luau` (design warnings only); `test_roam` 221 checks and
+`test_island_build` 47 checks, 0 failures; `measure_island` matches `tools/lib/island_cal.luau` (74,444
+parts). The two tests take the module source as an argument:
 `luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"` and
 `luau tools/test_island_build.luau -a "$(cat src/server/Island/IslandBuild.luau)"`.
 
-**Studio check** (2026-11-17, on `21556ca`, numbers only because the screen was locked)
-- Pass: the bake (41 s for 11,751 chunks, verify clean, saved with the stamp and streaming settings); the
-  build (parts in 10.1 s, far view in 1.0 s, baked path, IslandReady, no IslandError, 0 errors); seams (0
-  terrain through roads, 0 gaps under road edges, quays, plazas and bridge ends join cleanly); a Roam spawn
-  through the ROAM call; road, bridge and hairpin pushes with 0 resets; the water reset; the reset path; the
-  Aero-Formula handover both ways.
-- Fail, fix next:
-  1. The far view hides nothing. `src/client/Controllers/IslandFar.luau` line 183: `probeVertex` loops over
-     the whole `ReadVoxels` result, which also holds a `Size` key, and errors. All 4,816 land cells stay
-     shown and no sea tiles are made. Loop `for p = 1, #occ`, or use `ReadVoxelChannels`. Streamed-out
-     terrain does read as empty on the client, so the design holds.
-  2. The water is 2 studs low (-5.02 against WATER_Y -3). `src/server/Island/Terrain.luau` line 161:
-     `seaFill` fills to `W - LIFT`, but water gets no 2-stud rise. Fill to `W` and bake again. Until then the
-     quays show 2 studs more wall, the Glasswater causeway sides are dry and the Driftwood boat floats high.
-  3. [minor] An idle Roam car rolls down a gate plaza (60 studs in 40 s): the plaza's 1.55% grade is under
-     `HILL_SLOPE` 0.02 (DriveController line 113). Lower it to about 0.01, or hold the brake at rest.
+**Studio check of the fixes** (2026-11-17, on `50f11da`, bake version 4 saved in the place; the screen was
+unlocked for the first shots, then locked, so the rest is numbers)
+- `50f11da` fixed the four failures of the first check (on `21556ca`): the far view probe, the water level
+  (2 low), the idle creep on the gate plazas, and the z-scan pairs that were real.
+- Water: raycasts read -3.02 at the open sea, a gate channel, Paddock Bay, Glasswater Lagoon, Kestrel Gorge,
+  the hub harbours on all four sides (3 under the quay caps), the plot harbours' yacht line (z about 960) and Driftwood
+  Pier (boat hulls -3.8 to -1.2). A Studio fill test far from the map agrees: a water FillBlock topped at 0
+  reads 0.00, a sand one 2.00. A Roam car dropped into the sea at (-1440, -1220) is put back on a road after
+  1.1 s. Bridge clearances drop by 2 (Windward 88.6, Emberline 75.6, Kestrel 67.8). The lowest road top is 6.
+- Far view: with the character at (-2951, 35, -4616), 156 FarLand parts hid and 182 FarSea tiles showed;
+  no FarLand part shows within 768 of the character (the client's terrain reaches about 1,100 there) and
+  they show from about 1,000 out; the nearest far sea tile starts 848 away.
+- Idle hold: a Roam car on the West Gate plaza bay (slope 0.0155 under it) moved 0.000 in 40 s, and drove
+  off at once on the throttle.
+- z-scan of the built island on the server (pairs closer than 0.005, a point 0.03 in front of the shared
+  face tested against every part and the terrain): Road and Kerb tops, CribWall and Coping, FootbridgeDeck
+  and GlassRail, and the viaduct Parapet and Road undersides are gone (the parapets now sit 0.06 apart).
+  Left: Kerb and Skirt end faces, 4,156 pairs, of which 4,100 lie inside the next kerb and 10 in the
+  ground; the other 56 are at kerb joints in 13 road pieces (the one examined, on the Frostcrown Road, sits
+  in the hundredths-wide wedge between two kerb strips, 0.03 over the terrain; a close-up of the Crater Road
+  cluster showed a clean join); 3 Road and Kerb slivers of 0.005 to 0.013 square studs; the AnvilBrink
+  Platform and Skirt pair is covered by the parts beside it.
+- Server frames at the build start (Play, frame times with step marks): the 190 ms frame right after
+  `IslandBuild.start` is `Main` booting the other services (Plots, PlotBuild, BodyKit and the rest; the
+  island's share is about 10 ms); the 130 ms frame after it holds about 7 ms of island work
+  (`isBaked`); the Roads module's native compile is about 75 ms on a frame of its own. In Studio the
+  client joins in the same process, so these frames also carry client work: measure a live server with the
+  MicroProfiler before splitting anything further.
 
 **Still open**
 - Screenshot review of every region, bridge, pad and the seam with the centre, from all angles, by day and
-  by night. Needs the Mac screen unlocked. It also has to show whether the z-scan's coplanar pairs flicker
-  (Kerb and Skirt sides, Road and Kerb tops, CribWall and Coping, FootbridgeDeck and GlassRail, the AnvilBrink
-  platform at (2592, 396.6, 970 and 1050), the viaduct marking ends), and the skirt wedges, lights,
-  headlights, silhouettes, IslandFX and the far view's look.
+  by night. Needs the Mac screen unlocked. Also the skirt wedges, lights, headlights, silhouettes, IslandFX,
+  the far view's look, the raised water at the quays and yachts, and a look at the 0.02 kerb step and the
+  crib wall copings after `50f11da`.
 - A real keyboard drive test of every road class (bike, kart, F4, GP-1), the R key, the Grand Prix refusal
   while in Roam, and flight. Never while the owner is playing.
 - Phones: the busiest circle holds about 12,700 parts, where a phone holds about 10,000; the far view adds
   about 5,000 local parts; the 256 streaming radius, the ROAM picker on touch, `IslandShape.init` time,
   memory and place size are not measured.
-- Server frame spikes as the build starts: worst 189.5 ms, 2 frames over 100 ms (IslandBuild's module
-  requires and each builder's setup before its first yield). Check the MicroProfiler, also during a Grand Prix.
-- Water reset margin (VehicleService `ROAM_WATER_OVER` / `ROAM_WATER_UNDER`): it fires under -1 over water,
-  so a car that floats higher never resets. Look again once the water level is fixed.
-- `0fb088b` and the merges after `21556ca` were not run in Studio. No island file changed in them.
-- Roads built 57,562 parts, 19 more than expected; not looked into. The plan's 4 to 5 minute bake is out of
-  date (41 s).
+- Server frames at the build start: two frames over 100 ms in Studio, neither mostly island work (see the
+  Studio check). Check a live server with the MicroProfiler, also during a Grand Prix; the Roads module's
+  75 ms native compile is the one island cost left on a single frame.
+- Roads built 57,562 parts in Studio against 57,540 offline (the calibration); not looked into. The plan's 4
+  to 5 minute bake is out of date (41 s).
 - [owner's call] The mountain climbs are stacks of near-identical hairpin legs. Keep them, or add sweeping
   contour roads (radius 150 to 300 for half of each climb; needs a refit, a new bake and new budgets)?
 - The part budget is full (about 75,000) and the island looks empty: about 2,100 trees, 7 points of interest,
@@ -156,11 +170,9 @@ Research and map previews: `docs/research/island/`.
   `src/server/Build/Trackside.luau` line 1015 (the island quay is at z 932..934, not 592..594).
 
 **Next**
-1. Fix the far view probe and the water level, bake again, and re-check both in Studio.
-2. Hold idle cars on the gate plazas; look again at the water reset.
-3. With the screen unlocked: the screenshot review (`docs/specs/island.md` section 13).
-4. The keyboard drive test, then phones.
-5. The owner's call on the switchback stacks.
+1. With the screen unlocked: the screenshot review (`docs/specs/island.md` section 13).
+2. The keyboard drive test, then phones.
+3. The owner's call on the switchback stacks.
 
 ## Known open items
 - Garage container car slots now clear the bench legs and take the Rental Kart (back) and the

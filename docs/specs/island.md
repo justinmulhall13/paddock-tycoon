@@ -995,7 +995,7 @@ Workspace properties, set in the place by the bake and mirrored in `default.proj
 - Conditions:
   - forward speed under 1 stud/s;
   - at least 2 wheels in contact;
-  - the contact normal more than 2 % off vertical;
+  - the contact normal more than 0.5 % off vertical (as built; 2 % let an idle car creep down the 1.55 % gate plazas);
   - no throttle.
 - Then `DriveController` sets `input.hold = true`: full brakes and drive cut, through the existing input. The car stays put on a 10 % leg.
 - **Reverse only on a fresh press.** A brake held continuously since the car was moving keeps `hold` and is not passed on as brake. Releasing and pressing again at a standstill passes the brake through, and `VehiclePhysics` selects reverse after 0.3 s as today.

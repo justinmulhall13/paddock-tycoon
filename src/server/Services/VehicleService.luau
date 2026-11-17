@@ -106,8 +106,9 @@ local BIKE_WHEELS = { "F", "R" }
 -- free roam (island spec §6.2-6.5; the map numbers are in Config/Island)
 local ROAM_WATER_SECONDS = 1.0 -- a ground car this long in the water is put back on a road
 -- wet: a non-flying chassis under WATER_Y + this over isWater ground (a car afloat rides its chassis
--- about 2 over the surface and bobs to about 3, measured in Studio; every road beside water is over
--- 60 up and the Driftwood Pier deck is at 4, so nothing driven over water comes this low) ...
+-- about 2 over the surface and bobs to about 3, measured in Studio; the bridges over water are over
+-- 60 up, the lowest road top is 6 (Coast Road by the Glasswater Causeway, never over isWater ground)
+-- and the Driftwood Pier deck is at 4, so nothing driven over water comes this low) ...
 local ROAM_WATER_OVER = 4
 local ROAM_WATER_UNDER = 4 -- ... or under WATER_Y - this anywhere outside the hub box (backup)
 local ROAM_ROAD_REACH = 600 -- resets look for a road this close, else the nearest depot pad

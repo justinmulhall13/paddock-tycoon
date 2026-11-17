@@ -1021,7 +1021,7 @@ and the yachts still float.
   is generating and says to bake. Only the bake stamps.
 - **Parts are built at every server start** (`Island/IslandBuild`, one task right after
   `WorldHub.sea`). Each builder module is required on a frame of its own (they compile native
-  code: Roads about 50 ms on a server). Roads, Bridges and Landmarks run side by side in 8 ms
+  code: Roads about 75 ms on a server, measured in Studio). Roads, Bridges and Landmarks run side by side in 8 ms
   slices (shares 0.55, 0.07 and 0.38, so they finish together), nearest the hub first, each
   yielding inside its loops.
   Then the far view is computed and `IslandReady` is set. On a baked place the island is
