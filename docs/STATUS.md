@@ -89,7 +89,8 @@ repaired; selene and all luau checks pass. Not yet checked in Studio.
   - Pit arrow: clear of the panels from 75 to 4.9 studs, but inside the last 3.4 studs it sits at
     ARROW_FLOOR and its shaft rises behind the PIT LANE chip (up to 44.6 px) for about 29 frames before
     the stop; the chevron stays below. `src/client/UI/PitHud.luau` (ARROW_FLOOR 5.5, PIT LANE never
-    steps aside inside ASIDE_FAR on desktop). Open, low.
+    steps aside inside ASIDE_FAR on desktop). Accepted: the chip is drawn over the 3D shaft for about
+    half a second as the car stops, the chevron stays in view, and the cap's comment intends this case.
   - Night is an estimate from the round 4 shots: lit Yard Lights ground about 0.42-0.60 of noon (was
     1.23-1.65), unlit night about 5-12% of noon, still far from DayNight's 40% comment. Needs a render.
   - 66 one-line stadium labels reported TextFits false by 0.5-1.5 px: fixed on master after the check
