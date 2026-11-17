@@ -140,6 +140,7 @@ local function run()
 	local old = workspace:FindFirstChild("Island")
 	if old then
 		old:Destroy()
+		task.wait()
 	end
 	local root = Instance.new("Model")
 	root.Name = "Island"
@@ -155,6 +156,10 @@ local function run()
 	if not okInit then
 		warn("[IslandBuild] IslandShape.init failed:\n" .. tostring(errInit))
 	end
+	-- Every require below compiles a --!native module (Roads about 50 ms on a server, Terrain 14,
+	-- Landmarks 7, Bridges 5): one frame each, never all in one Heartbeat (the build start used to
+	-- spike to 190 ms)
+	task.wait()
 
 	local Terrain = load("Terrain")
 	local needTerrain = true
@@ -166,11 +171,13 @@ local function run()
 		needTerrain = not (okBaked and baked == true)
 	end
 	local partsShare = if needTerrain then PARTS_SHARE else 1
+	task.wait()
 
 	-- 2. roads, bridges and landmarks, interleaved
 	local mods: { [string]: any } = {}
 	for _, name in BUILDERS do
 		mods[name] = load(name)
+		task.wait()
 	end
 	local okBuild: { [string]: boolean } = {}
 	local seconds: { [string]: number } = {}

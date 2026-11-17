@@ -180,10 +180,15 @@ local function probeVertex(F: FarMod, d: any, i: number, j: number): boolean?
 	if not ok or type(occ) ~= "table" then
 		return false
 	end
-	for _, plane in occ :: any do
-		for _, row in plane do
-			for _, v in row do
-				if v > 0.1 then
+	-- the result is a 3D array that also carries a Size key (a Vector3): walk it by index
+	local grid = occ :: any
+	local size = grid.Size :: Vector3
+	for xi = 1, size.X do
+		local plane = grid[xi]
+		for yi = 1, size.Y do
+			local row = plane[yi]
+			for zi = 1, size.Z do
+				if row[zi] > 0.1 then
 					return true
 				end
 			end

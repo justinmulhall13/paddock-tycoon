@@ -151,7 +151,9 @@ local Island = {}
 -- 3: the paved verge and cut cones widen round the tee mouth flares (IslandShape), which moves the
 -- ground there; Terrain's 64-value checksum does not sample beside the flares, so only this bump
 -- makes an older bake regenerate. IslandRoads.VERSION follows it (tools/island_fit.luau).
-Island.VERSION = 3
+-- 4: the sea's surface lands on WATER_Y (Island/Terrain: water gets no 2-stud rise, so bakes up to 3
+-- had it 2 low); the ground is unchanged, so only this bump makes an older bake regenerate.
+Island.VERSION = 4
 Island.NAME = "Emberfrost Island"
 Island.SEED = 7341
 Island.WATER_Y = -3

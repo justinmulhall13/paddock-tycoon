@@ -105,7 +105,10 @@ local CAR_WHEELS = { "FL", "FR", "RL", "RR" }
 local BIKE_WHEELS = { "F", "R" }
 -- free roam (island spec §6.2-6.5; the map numbers are in Config/Island)
 local ROAM_WATER_SECONDS = 1.0 -- a ground car this long in the water is put back on a road
-local ROAM_WATER_OVER = 2 -- wet: a non-flying chassis under WATER_Y + this over isWater ground ...
+-- wet: a non-flying chassis under WATER_Y + this over isWater ground (a car afloat rides its chassis
+-- about 2 over the surface and bobs to about 3, measured in Studio; every road beside water is over
+-- 60 up and the Driftwood Pier deck is at 4, so nothing driven over water comes this low) ...
+local ROAM_WATER_OVER = 4
 local ROAM_WATER_UNDER = 4 -- ... or under WATER_Y - this anywhere outside the hub box (backup)
 local ROAM_ROAD_REACH = 600 -- resets look for a road this close, else the nearest depot pad
 local ROAM_RESET_LIFT = 2 -- reset targets: this far over the road or pad top (like the circuit)
@@ -1523,7 +1526,7 @@ end
 -- What the guard does with a Roam car at (x, y, z) this tick (island spec §6.4, §6.5): nil (nothing),
 -- "hub" (back to a gate bay), "flight" (a flying car clamped back into the flight box), "bounds"
 -- (off the map, or under MAP_FLOOR), "lava", or "water" (a ground car wet for ROAM_WATER_SECONDS:
--- under WATER_Y + 2 over water, or under WATER_Y - 4 anywhere). state.wetSince carries the timer.
+-- under WATER_Y + 4 over water, or under WATER_Y - 4 anywhere). state.wetSince carries the timer.
 function Roam.rule(state: RoamState, x: number, y: number, z: number, flying: boolean, now: number): string?
 	if Roam.inHubBox(x, z) then
 		state.wetSince = nil

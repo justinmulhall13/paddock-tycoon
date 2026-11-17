@@ -9,7 +9,7 @@
 -- (widened to the class hairpinWidth), and the two ends. Faces: the planar ground under each stack.
 local IslandRoads = {}
 
-IslandRoads.VERSION = 3
+IslandRoads.VERSION = 4
 
 IslandRoads.Roads = {
 	{

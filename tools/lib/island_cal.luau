@@ -12,7 +12,7 @@
 --   2. luau --codegen tools/check_island.luau -a verbose: the "scale" lines give each group's
 --      measured parts per rule count; copy any that the warning names into the scales below.
 --
--- Measured with Island.VERSION 3 and the roads builder leaving out only the skirt wedges buried
+-- Measured with Island.VERSION 4 and the roads builder leaving out only the skirt wedges buried
 -- SKIRT_BURIED (0.25) under the lower triangulation of the terrain: 74,444 island parts (Roads
 -- 57,540, Bridges 6,338, Landmarks 9,737 of which 9,000 dressing, Silhouettes 829). The mock's
 -- Random is not Roblox's: the dressing circles are the mock's scatter, not a real server's.
@@ -47,7 +47,7 @@ local CAL = {
 	dressingCircle = 915, -- the densest 1024-stud circle of dressing (round 4352, -1152)
 	landmarkCircle = 299, -- the densest 1024-stud circle of landmark parts (the Wind Farm, 3072, 640)
 	-- inside each gate circle: the dressing, and the hub's own parts (WorldHub)
-	gates = { { dressing = 343, world = 3519 }, { dressing = 38, world = 3124 } },
+	gates = { { dressing = 343, world = 3519 }, { dressing = 38, world = 3121 } },
 	-- what tools/measure_island.luau counted (circle: the densest 1024-stud circle of island parts,
 	-- the Persistent ones left out; gates: the island parts in the West and East Gate circles)
 	measured = {

@@ -57,6 +57,7 @@ local UP = V(0, 1, 0)
 
 local PIECE = 64 -- road piece length (RoadPath pieces: 8 samples of 8)
 local SLAB = 3 -- slab, kerb, mouth and flare thickness
+local KERB_SINK = 0.02 -- road kerb tops sit this far under the asphalt (no coplanar slivers to flicker)
 -- The most a strip's far corner may move (vertically) off RoadPath.surfaceY so the strip is one
 -- planar piece; near corners are always exact, so no joint steps more than this. A strip that
 -- needs more (a graded curve's helical twist) is built as two exact triangles.
@@ -89,6 +90,7 @@ local POST_E, POST_W, POST_TOP = 5, 0.4, 2.6 -- guard rail posts: centre beyond 
 local BEAM_E, BEAM_W, BEAM_H, BEAM_Y = 4.65, 0.3, 0.9, 1.95 -- beam centre (inner face 4.5)
 local BAR_E, BAR_W, BAR_H, BAR_Y = 5.3, 1.6, 5, 2.0 -- CarBarrier centre (inner face 4.5)
 local PARAPET_W, PARAPET_H = 1, 2.5
+local PARAPET_LIP = 0.05 -- viaduct parapet bottoms reach this far under the deck slab's bottom
 local GIRDER_TOP, GIRDER_T = 2.9, 6.1 -- girder top 0.1 inside the slab, bottom at deck - 9
 local ABUT = 6 -- abutment length under each viaduct end
 local WALL_E0, WALL_E1 = 6, 14 -- crib wall band beyond the kerb edge
@@ -1653,7 +1655,8 @@ local function segment(info: Info, index: number)
 		-- this side's asphalt edge as built
 		local ea, eb = if side < 0 then aR else aL, if side < 0 then bR else bL
 		if viaduct then
-			-- parapet 1 wide, top 2.5 over the road, down to the slab bottom; CarBarrier on its inner face.
+			-- parapet 1 wide, top 2.5 over the road, down to PARAPET_LIP under the slab bottom (a bottom
+			-- flush with the slab's would overlap it in coplanar slivers); CarBarrier on its inner face.
 			-- Its ends lie on the joint lines (turned in an arc); at a viaduct end, on the squared end of
 			-- the kerb beside where that kerb is a rectangle.
 			local function parapetCorner(J: Joint, e: Vector3, q: number, qh: number): Vector3
@@ -1667,7 +1670,7 @@ local function segment(info: Info, index: number)
 			end
 			local o0 = parapetCorner(JA, ea, side * (hsA + PARAPET_W), side * hsA)
 			local o1 = parapetCorner(JB, eb, side * (hsB + PARAPET_W), side * hsB)
-			strip(m, ea + UP * PARAPET_H, o0, o1, eb + UP * PARAPET_H, PARAPET_H + SLAB, PARAPET, SURF_TOL, false)
+			strip(m, ea + UP * PARAPET_H, o0, o1, eb + UP * PARAPET_H, PARAPET_H + SLAB + PARAPET_LIP, PARAPET, SURF_TOL, false)
 			local c0 = atH(A, side * (hsA + BAR_W / 2), side * hsA, BAR_Y)
 			local c1 = atH(B, side * (hsB + BAR_W / 2), side * hsB, BAR_Y)
 			beam(m, c0, c1, BAR_W, BAR_H, 0.3, 0.3, COLLIDER)
@@ -1681,14 +1684,18 @@ local function segment(info: Info, index: number)
 				if pin then
 					props = if math.floor(mid / 8) % 2 == 0 then KERB_WHITE else KERB_GREY
 				end
+				-- the kerb sits KERB_SINK under the asphalt: their strips' corners differ by up to
+				-- SURF_TOL, so flush tops would overlap in coplanar slivers (and z-fight); the skirt
+				-- still hangs from the kerb's design edge
+				local sink = UP * KERB_SINK
 				local kr = plan.kerb[side]
 				if kr then
-					Geometry.rect(m, kr[1], kr[4], kr[3], kr[2], SLAB, props)
+					Geometry.rect(m, kr[1] - sink, kr[4] - sink, kr[3] - sink, kr[2] - sink, SLAB, props)
 					oa, ob = kr[2], kr[3]
 				else
 					oa = corner(p, JA, kk, qa, nil, 0)
-					local _, fb = strip(m, ea, oa, corner(p, JB, kk, qb, nil, 0), eb, SLAB, props, SURF_TOL, false)
-					ob = fb
+					local _, fb = strip(m, ea - sink, oa - sink, corner(p, JB, kk, qb, nil, 0) - sink, eb - sink, SLAB, props, SURF_TOL, false)
+					ob = fb + sink
 				end
 			elseif mode.kerb == "mouth" then
 				local mo = mode.mouth :: Mouth
@@ -2243,10 +2250,13 @@ local function walls(info: Info, yield: () -> ())
 				if h > 0.3 then
 					Geometry.part(m, V(WALL_E1 - WALL_E0, h, len), CFrame.fromMatrix((ca + cb) / 2 - upv * (h / 2), across, upv, back), CRIB)
 				end
-				-- the coping: 1 thick, from the back face to 0.25 over the front face
-				local shift = pt(d.A, (WALL_E0 + WALL_E1 + 0.25) / 2) - pt(d.A, EC)
-				local cc = (ca + cb) / 2 + shift + upv * 0.5
-				Geometry.part(m, V(WALL_E1 + 0.25 - WALL_E0, 1, len), CFrame.fromMatrix(cc, across, upv, back), COPING)
+				-- the coping: 1 thick on the block's own frame (a shift taken along the road's normal at
+				-- sa would sink it a hair into the block, flush with its back face), from 0.05 over
+				-- the back face to 0.25 over the front face
+				local out = pt(d.A, WALL_E1) - pt(d.A, WALL_E0)
+				local outward = if across:Dot(out) >= 0 then across else -across
+				local cc = (ca + cb) / 2 + outward * ((0.25 - 0.05) / 2) + upv * 0.5
+				Geometry.part(m, V(WALL_E1 - WALL_E0 + 0.25 + 0.05, 1, len), CFrame.fromMatrix(cc, across, upv, back), COPING)
 				-- pilasters: before the first block of a stretch, and after every block
 				local prev = data[bi - 1]
 				if prev == nil or prev.sb < d.sa - 0.01 then
@@ -2753,8 +2763,9 @@ local function footbridge(root: Instance, sx: number, zc: number, index: number)
 		local gz = zc + k * F.girder.z
 		local gw = F.girder.w / 2
 		Geometry.rect(m, P(x0, gz - gw, -F.deck), P(x1, gz - gw, -F.deck), P(x1, gz + gw, -F.deck), P(x0, gz + gw, -F.deck), F.girder.h, STEEL)
-		-- glass rail on the deck edge
-		local rz0, rz1 = zc + k * (hw - 0.4), zc + k * hw
+		-- glass rail on the deck edge, 0.03 in from it (flush, its outer face would share the deck's
+		-- side face along a sliver where the pitched rail dips into the deck)
+		local rz0, rz1 = zc + k * (hw - 0.43), zc + k * (hw - 0.03)
 		Geometry.rect(m, P(x0, math.min(rz0, rz1), F.rail), P(x1, math.min(rz0, rz1), F.rail), P(x1, math.max(rz0, rz1), F.rail), P(x0, math.max(rz0, rz1), F.rail), F.rail, GLASS)
 	end
 	for b = 1, F.bents do

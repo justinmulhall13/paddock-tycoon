@@ -17,8 +17,10 @@
 -- verify() reads the written voxels back and checks: a 2048 x 2048 block (default round the West
 -- Gate) against IslandShape.sample (surface within 0.5, rule yb + 4 o + 2); the hub footprint
 -- holds no solid or water; the bed is -14 with water to -3 at the first column outside every quay
--- face; no terrain within 0.3 of any road top under the paved slabs (every 32 studs of every road);
--- isBaked() is true. Delete workspace.Island (if a preview built one) before saving.
+-- face; the water surface (rule yb + 4 (solid + liquid), no rise) is on WATER_Y there and at 8 sea,
+-- channel, bay, lagoon and gorge points; no terrain within 0.3 of any road top under the paved slabs
+-- (every 32 studs of every road); isBaked() is true. Delete workspace.Island (if a preview built
+-- one) before saving.
 local HttpService = game:GetService("HttpService")
 local SSS = game:GetService("ServerScriptService")
 local RS = game:GetService("ReplicatedStorage")
@@ -98,6 +100,18 @@ local function surfaceOf(occ: any, i: number, k: number, ny: number, y0: number)
 	return nil
 end
 
+-- the water surface of one column: the topmost voxel holding water, at yb + 4 (solid + liquid)
+-- (water has no 2-stud rise); nil when the column holds no water
+local function waterOf(solid: any, liquid: any, i: number, k: number, ny: number, y0: number): number?
+	for j = ny, 1, -1 do
+		local l = liquid[i][j][k]
+		if l > 0 then
+			return y0 + 4 * (j - 1) + 4 * math.min(1, l + solid[i][j][k])
+		end
+	end
+	return nil
+end
+
 local function verify(x0: number?, z0: number?): string
 	local Island, IslandShape, RoadPath, Terrain = modules()
 	local T = workspace.Terrain
@@ -171,14 +185,17 @@ local function verify(x0: number?, z0: number?): string
 		end
 	end
 	table.insert(lines, ("hub footprint: %d solid voxels, %d water voxels (want 0, 0)"):format(solid, wet))
-	-- 3. the harbour bed at the first column outside each quay face
-	local worstBed, dry = 0, 0
+	-- 3. the harbour bed at the first column outside each quay face, and the water surface there
+	local worstBed, dry, worstWater = 0, 0, 0
 	local function quay(x: number, z: number)
 		local ch = T:ReadVoxelChannels(Region3.new(Vector3.new(x - 2, -32, z - 2), Vector3.new(x + 2, 4, z + 2)), 4, { "SolidOccupancy", "LiquidOccupancy" })
 		local s = surfaceOf(ch.SolidOccupancy, 1, 1, 9, -32)
 		worstBed = math.max(worstBed, if s then math.abs(s - Island.Hub.bedTop) else math.huge)
-		if ch.LiquidOccupancy[1][7][1] <= 0 then -- voxel -8..-4 holds the water line
+		local w = waterOf(ch.SolidOccupancy, ch.LiquidOccupancy, 1, 1, 9, -32)
+		if w == nil then
 			dry += 1
+		else
+			worstWater = math.max(worstWater, math.abs(w - Island.WATER_Y))
 		end
 	end
 	for z = -930, 930, 40 do
@@ -189,7 +206,21 @@ local function verify(x0: number?, z0: number?): string
 		quay(x, 934)
 		quay(x, -934)
 	end
-	table.insert(lines, ("quay columns: bed off -14 by at most %.3f, %d without water"):format(worstBed, dry))
+	table.insert(lines, ("quay columns: bed off -14 by at most %.3f, %d without water, water off WATER_Y by at most %.3f"):format(worstBed, dry, worstWater))
+	-- 3b. the water surface (voxel rule for water: yb + 4 (solid + liquid), no rise) on WATER_Y in
+	-- the open sea, a gate channel, Paddock Bay, Glasswater Lagoon and Kestrel Gorge
+	local worstSea, missing = 0, 0
+	for _, at in { { 6000, 0 }, { -7000, 7000 }, { 300, 7600 }, { 1180, 0 }, { -1180, 400 }, { 1600, 1200 }, { 3400, -4300 }, { 5300, 2050 } } do
+		local x, z = math.floor(at[1] / 4) * 4 + 2, math.floor(at[2] / 4) * 4 + 2
+		local ch = T:ReadVoxelChannels(Region3.new(Vector3.new(x - 2, -32, z - 2), Vector3.new(x + 2, 4, z + 2)), 4, { "SolidOccupancy", "LiquidOccupancy" })
+		local w = waterOf(ch.SolidOccupancy, ch.LiquidOccupancy, 1, 1, 9, -32)
+		if w == nil then
+			missing += 1
+		else
+			worstSea = math.max(worstSea, math.abs(w - Island.WATER_Y))
+		end
+	end
+	table.insert(lines, ("water surface at 8 sea, channel, bay, lagoon and gorge points: off WATER_Y by at most %.3f, %d dry"):format(worstSea, missing))
 	-- 4. no terrain within 0.3 of a road top under the paved slabs
 	local pokes, cols = 0, 0
 	for _, path in RoadPath.all() do

@@ -133,9 +133,12 @@ and reaches 1 stud into the quay walls at |x| = 1040 and |z| = 932; quay walls g
   coplanar, no visible gap, nothing to fall into.
 - Keep solid voxels at least 1 voxel + 2 studs back from any part face they must not poke through,
   and check it with settled raycasts in the preview tool.
-- The current sea is probably about 2 studs higher than `WATER_Y` says: its top is set with
-  `FillBlock` at -3, and the same +2 likely applies to water. Worth one settled raycast check
-  (yacht waterlines, quay walls).
+- Water does **not** get the +2 (settled raycasts in Studio, 2026-11-17): a water `FillBlock`
+  topped at 0 reads 0.00, and liquid 0.25 / 0.5 / 0.75 over a full voxel reads yb + 1 / 2 / 3
+  (less 0.02). The water surface is yb + 4 (solid + liquid) of the topmost wet voxel; a sand voxel
+  half full with water 0.5 counts as full under the water above it. So water fills to `WATER_Y`
+  itself (`Island/Terrain`: liquid clamp((WATER_Y - yb) / 4, 0, 1)); island bakes up to version 3
+  filled to `WATER_Y - 2` and their sea read -5.02.
 - **Plot harbours:** `Trackside.harbour` moors superyachts on the sea just outside each plot's back
   fence (waterline -3, local z about 254..300, so world |z| about 934..1 010). The island must keep
   open water behind both plot rows (a bay or channel), or the harbours sit on dry land.
