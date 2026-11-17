@@ -51,4 +51,5 @@ An original F1-style Roblox tycoon (Rojo project, strict Luau, selene). Read the
 
 ## Checks (plain `luau`, repo root)
 `selene src` (0/0), `luau tools/test_physics.luau`, `tools/test_progress.luau`, `tools/check_tracks.luau`,
-`tools/check_circuit.luau`; economy `tools/sim.luau`. Lap-time tables are generated (see README).
+`tools/check_circuit.luau`, `tools/test_touch_look.luau`; economy `tools/sim.luau`. Lap-time tables are
+generated (see README).

@@ -22,9 +22,11 @@
 --           when let go.
 -- Touch:    steer buttons (or tilt), analog pedals, handbrake, gear +/-, camera, reset, exit, fly.
 --           Bikes: PEDAL / BRAKE only (no handbrake, no gear buttons) and GET OFF for exit.
---           A drag on the right half of the screen that does not start on a button looks around
---           like the mouse and eases back when the finger lifts (FreeLook). A button only takes a
---           touch that starts on it.
+--           A drag on the right half of the screen that does not start on or just beside a button
+--           looks around like the mouse once it has moved a few pixels, and eases back when the
+--           finger lifts (FreeLook). A button only takes a touch that starts on it (or, for a
+--           pedal, steer button or the handbrake, just beside it); a finger on one of those can
+--           slide onto another of them.
 -- Getting on a parked bike is VehicleService's "Ride" prompt (E / gamepad Y / tap).
 local ContextActionService = game:GetService("ContextActionService")
 local UserInputService = game:GetService("UserInputService")
@@ -149,6 +151,7 @@ local TOAST_OUT = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirectio
 local TOAST_SECONDS = 1.6
 
 local touchButtons: { [string]: TextButton } = {}
+local touchScale = 1 -- the touch layout's UIScale (layoutTouch)
 
 local IDLE_BG = Kit.Colors.Carbon
 local IDLE_T = 0.35
@@ -286,8 +289,11 @@ local function hookButton(b: TextButton)
 		local t = io.UserInputType
 		if t == Enum.UserInputType.Touch or t == Enum.UserInputType.MouseButton1 then
 			-- only a press that starts here: never the drag-look finger passing over (GET OFF and
-			-- EXIT sit on the drag-look half), and never a finger slid in from another button
-			local ok, prev = FreeLook.pressButton(freeLook, io, b.Name, io.UserInputState == Enum.UserInputState.Begin)
+			-- EXIT sit on the drag-look half) and never a finger slid in, except from one held
+			-- button onto another. FreeLook decides from what it has seen of the touch, not from
+			-- io.UserInputState: with deferred signals that is live and may already read Change or
+			-- End for a touch that moved or lifted in the frame it began.
+			local ok, prev = FreeLook.pressButton(freeLook, io, b.Name)
 			if prev then
 				setTouch(prev, false, nil)
 			end
@@ -303,22 +309,46 @@ local function inside(g: GuiObject, x: number, y: number): boolean
 	return x >= p.X and x <= p.X + size.X and y >= p.Y and y <= p.Y + size.Y
 end
 
-local THUMBSTICK_FRAMES = { "DynamicThumbstickFrame", "ThumbstickFrame" }
-
--- A touch that starts on a drive button, or on the default move thumbstick if it is on screen
--- (enable() turns the default touch controls off while driving), never drives the look. The
--- buttons are hit tested here as well as by gameProcessedEvent, since a button's InputBegan and
--- UserInputService.TouchStarted come in no fixed order. Absolute positions and touch positions
--- share one screen space (pedalAmount relies on it too).
-local function touchBlocked(x: number, y: number): boolean
+-- The visible drive button nearest (x, y), counting a touch up to FreeLook.GRAB_MARGIN (scaled
+-- with the layout) off its edge, or nil. A touch that starts there never drives the look, and
+-- just beside a held button it presses that button (FreeLook.touchStarted). Absolute positions
+-- and touch positions share one screen space (pedalAmount relies on it too).
+local function nearButton(x: number, y: number): string?
 	local ui = touchUI
-	if ui and ui.gui.Enabled then
-		for _, b in touchButtons do
-			if b.Visible and inside(b, x, y) then
-				return true
+	if not (ui and ui.gui.Enabled) then
+		return nil
+	end
+	local margin = FreeLook.GRAB_MARGIN * touchScale
+	local best, bestDistance = nil, math.huge
+	for id, b in touchButtons do
+		if b.Visible then
+			local p, size = b.AbsolutePosition, b.AbsoluteSize
+			local d = FreeLook.distance(x, y, p.X, p.Y, size.X, size.Y)
+			if d <= margin and d < bestDistance then
+				best, bestDistance = id, d
 			end
 		end
 	end
+	return best
+end
+
+-- The visible held button (FreeLook.SLIDE_BUTTONS) under (x, y), or nil: a finger pressing one
+-- that slides onto another presses that one instead.
+local function slideButtonAt(x: number, y: number): string?
+	for id in FreeLook.SLIDE_BUTTONS do
+		local b = touchButtons[id]
+		if b and b.Visible and inside(b, x, y) then
+			return id
+		end
+	end
+	return nil
+end
+
+local THUMBSTICK_FRAMES = { "DynamicThumbstickFrame", "ThumbstickFrame" }
+
+-- A touch that starts on the default move thumbstick, if it is on screen (enable() turns the
+-- default touch controls off while driving), never drives the look.
+local function onThumbstick(x: number, y: number): boolean
 	if not GuiService.TouchControlsEnabled then
 		return false
 	end
@@ -346,6 +376,7 @@ local function layoutTouch()
 	local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
 	-- design size 1280x720; phones land around 0.6
 	local k = math.clamp(math.min(vp.X / 1280, vp.Y / 720) * 1.15, 0.55, 1.25)
+	touchScale = k
 	for _, sc in ui.scales do
 		sc.Scale = k
 	end
@@ -756,6 +787,13 @@ function DriveInput.init()
 			releaseAllTouches()
 		end
 	end)
+	-- the Roblox menu (the top-left button) can swallow the key, button and touch ends the same way
+	GuiService.MenuOpened:Connect(function()
+		if enabled then
+			releaseHeld()
+			releaseAllTouches()
+		end
+	end)
 	UserInputService.TextBoxFocused:Connect(function()
 		if enabled then
 			releaseHeld()
@@ -781,20 +819,39 @@ function DriveInput.init()
 		end
 		FreeLook.touchEnded(freeLook, io) -- TouchEnded below does it too; either may come first
 	end)
-	-- touch drag-look: a finger that starts on the right half, not on a button or the thumbstick
+	-- touch drag-look: a finger that starts on the right half, not on or beside a button or on the
+	-- thumbstick. Every touch is noted, so FreeLook can tell a button's press from a slide-in.
 	UserInputService.TouchStarted:Connect(function(io: InputObject, processed: boolean)
 		if not enabled then
+			FreeLook.touchStartedOff(freeLook, io)
 			return
 		end
 		local cam = workspace.CurrentCamera
 		local width = if cam then cam.ViewportSize.X else 0
 		local p = io.Position
-		FreeLook.touchStarted(freeLook, io, p.X, p.Y, width, processed, touchBlocked(p.X, p.Y))
+		local near = if processed then nil else nearButton(p.X, p.Y)
+		local _, grabbed = FreeLook.touchStarted(freeLook, io, p.X, p.Y, width, processed, near, onThumbstick(p.X, p.Y))
+		if grabbed then
+			setTouch(grabbed, true, p) -- started just beside a held button
+		end
 	end)
 	UserInputService.TouchMoved:Connect(function(io: InputObject, _processed: boolean)
-		if enabled then
-			local p = io.Position
-			FreeLook.touchMoved(freeLook, io, p.X, p.Y)
+		local p = io.Position
+		FreeLook.touchMoved(freeLook, io, p.X, p.Y) -- every finger, also while not driving
+		if not enabled then
+			return
+		end
+		-- a finger on a held button that reaches another held button presses that one instead
+		local cur = FreeLook.buttonOf(freeLook, io)
+		if cur and FreeLook.SLIDE_BUTTONS[cur] then
+			local now = slideButtonAt(p.X, p.Y)
+			if now and now ~= cur then
+				local prev = FreeLook.slideTo(freeLook, io, now)
+				if prev then
+					setTouch(prev, false, nil)
+					setTouch(now, true, p)
+				end
+			end
 		end
 	end)
 	UserInputService.TouchEnded:Connect(function(io: InputObject, _processed: boolean)

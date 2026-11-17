@@ -123,7 +123,12 @@ round, the main stuff (plots, circuit, hub) unchanged in the centre.
   inside it; Circuit.luau / Decor.luau / Config/Circuit.luau belong to the stadium work.
 
 ## Known open items
-- Touch screens have no drag-look for the drive camera; the touch GET OFF button is untested.
+- Touch drag-look and the touch button routing (GET OFF, pedal slides, the grab margin round the
+  pedals) are checked only offline (`tools/test_touch_look.luau`), not on a device or in Studio's
+  device emulation. Still to check there: that touch positions and button AbsolutePositions share
+  one space on notched phones, what Roblox sends when a finger slides onto a button, the look
+  sensitivity and the 8 px look slop, the Roblox menu and focus loss releasing held buttons, and a
+  real GET OFF tap and Ride tap.
 - Garage container slot maxWidth 6 is smaller than the RentalKart (6.097).
 - Yard Lights: TrackLayers dressing reshuffled without a signature bump; price hand-set.
 - `src/client/UI/Kit.luau:434-435` sets TextWrapped = false after TextScaled = true, which clears TextScaled

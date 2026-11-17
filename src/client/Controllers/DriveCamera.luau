@@ -7,9 +7,9 @@
 -- The lens hangs on a boom that swings round a pivot over the car (about the driver's head):
 -- a right-mouse drag, a touch drag on the right half of the screen or the right stick swings it
 -- round and up or down at any time (free look, DriveInput and FreeLook), and once let go it eases
--- back to the rest view behind the car. Every vehicle shares this; the
--- rigs differ only in size (buildRig below). Cockpit and bumper views ride the car with lightly
--- smoothed pitch/roll and look around the same way. The default camera is restored on stop().
+-- back to the rest view behind the car. Every vehicle shares this; the rigs differ only in size
+-- (buildRig below). Cockpit and bumper views ride the car with lightly smoothed pitch/roll and
+-- look around the same way. The default camera is restored on stop().
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
