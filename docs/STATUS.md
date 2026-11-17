@@ -2,7 +2,7 @@
 
 Updated 2026-11-17. Newest first. A new chat should read this, then `CLAUDE.md`.
 
-## Final screenshot-review pass: committed, Studio check below
+## Final screenshot-review pass: committed (`1840779`), baked, not yet seen in Studio
 Fixes for the island and stadium findings of the last screenshot review (island P1 to P12, stadium P1, P2,
 P3, P7 and P9). Design: DESIGN.md "Emberfrost Island" (Terrain and generation, Mount Emberhold, Streaming
 and far view, Bridges) and "Grand Prix stadium" (Night lighting, What each structure carries).
@@ -57,6 +57,18 @@ and far view, Bridges) and "Grand Prix stadium" (Night lighting, What each struc
     (8.5 island average) under a load average of 4 to 7 from another job, and failed once at 11.5 under a
     load of 16 to 34 (HEAD timed the same under that load). The VERSION 5 ground benchmarks at most 7 %
     slower than before.
+- Studio (2026-11-17, committed code synced): the terrain is baked at version 5 in the Edit data model
+  (11,751 chunks in 119 s) and `_G.islandBake.verify()` passed every line (block worst 0.016, hub footprint
+  empty, quay beds at -14, water at `WATER_Y` within 0.020, 0 road slabs with terrain near the top,
+  `isBaked` true); `workspace.World` and `workspace.Island` were absent and the place was saved. About a
+  minute after Play started, Play was stopped and Studio was closed from outside this session (the log
+  shows StopPlaySolo, then the place and the main window closing normally; the Mac was in use). Studio was
+  not reopened, so none of these fixes has been screenshot-reviewed and nothing was measured in Play.
+- Next: in Studio, the screenshot review of this pass (volcano flanks, crater and pools, plume, the bridges
+  from 650 and more at Automatic quality, the Frostcrown Summit view by day and at dusk, the hub from
+  afar, the wing walls at sentinel_57, the lagoon edge, the gate plazas, the farm fields, Cinder Lands,
+  Harebell Vale, Saltback, the deep straits, the pit garages at dusk and night, the Chicane wall, the tyre
+  stack), and the client frame rate at Automatic quality.
 
 ## Committed
 - `50f11da` Emberfrost Island fixes from the Studio check: the sea fills to `WATER_Y` (bake version 4), the far
