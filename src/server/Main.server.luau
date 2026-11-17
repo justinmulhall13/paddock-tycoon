@@ -52,6 +52,14 @@ local function content(): Folder
 	return folder
 end
 
+-- 0. workspace.Vehicles first: the world build takes seconds and the client controllers wait for
+-- this folder from their first frame. VehicleService.init reuses it.
+if not workspace:FindFirstChild("Vehicles") then
+	local vehicles = Instance.new("Folder")
+	vehicles.Name = "Vehicles"
+	vehicles.Parent = workspace
+end
+
 -- 1. Remotes and collision groups
 call(Shared:WaitForChild("Net"), "Net", "init")
 call(Services, "Physics", "init")

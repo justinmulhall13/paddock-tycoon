@@ -47,6 +47,7 @@ local PIT_LIMIT = 80 / 1.6
 local PIT = Circuit.Pit
 local ASSIST_LEVELS = { "Full", "Standard", "Pro" }
 local HIT_POOL = 32 -- rotating Hit tables handed to the sim (no per-cast allocation)
+local MOUNT_WAIT = 5 -- seconds a vehicle still arriving (a first spawn after joining) gets for its wheel mounts
 
 -- Sim interface as specified in §6 (typed locally so a small drift in Builder A's exported
 -- types can't break this file).
@@ -82,6 +83,16 @@ DriveController.Changed = changedEvent.Event
 local current: Session? = nil
 local humanoid: Humanoid? = nil
 local enterToken = 0
+-- seated in a vehicle that arrived without its wheel mounts: try again when one turns up
+local mountRetry: RBXScriptConnection? = nil
+
+local function clearMountRetry()
+	local c = mountRetry
+	if c then
+		mountRetry = nil
+		c:Disconnect()
+	end
+end
 
 local settingsTable = { assists = "Standard", gearbox = "Auto", camera = "Chase" }
 local assistLevel = "Standard"
@@ -262,6 +273,27 @@ local function buildMounts(chassis: BasePart): { VehiclePhysics.Mount }
 		return (ORDER[x.name] or 99) < (ORDER[y.name] or 99)
 	end)
 	return mounts
+end
+
+local function countMounts(chassis: Instance): number
+	local n = 0
+	for _, a in chassis:GetChildren() do
+		if a:IsA("Attachment") and string.sub(a.Name, 1, 6) == "Mount_" then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- Mount_ attachments the server built (VehicleService stamps Mounts): 2 on a bike, 4 on a car.
+local function expectedMounts(model: Model): number
+	local n = model:GetAttribute("Mounts")
+	if type(n) == "number" and n >= 2 then
+		return n
+	end
+	local id = model:GetAttribute("VehicleId")
+	local ok, spec = pcall(VehicleSpecs.get, if type(id) == "string" then id else "")
+	return if ok and spec and spec.kind == "Bike" then 2 else 4
 end
 
 local function ownPlotPath(): TrackPath.Path?
@@ -785,6 +817,7 @@ end
 
 -- The humanoid's seat changed: start or stop driving.
 local function evaluate()
+	clearMountRetry()
 	local hum = humanoid
 	local seatPart = if hum then hum.SeatPart else nil
 	local s = current
@@ -818,11 +851,35 @@ local function evaluate()
 			warn("[DriveController] vehicle is missing Chassis/Force/Torque", model:GetFullName())
 			return
 		end
+		-- a vehicle still arriving (a first spawn just after joining) can show its seat before
+		-- all its wheel mounts: wait for as many as the server built
+		local ch = chassis :: BasePart
+		local want = expectedMounts(model)
+		local t0 = os.clock()
+		while countMounts(ch) < want and os.clock() - t0 < MOUNT_WAIT do
+			task.wait()
+			local h = humanoid
+			if token ~= enterToken or current ~= nil or not h or h.SeatPart ~= seat or h.Health <= 0 then
+				return
+			end
+		end
 		local h = humanoid
-		if not h or h.SeatPart ~= seat or h.Health <= 0 then
+		if token ~= enterToken or current ~= nil or not h or h.SeatPart ~= seat or h.Health <= 0 then
 			return
 		end
-		start(model, seat, chassis :: BasePart, force :: VectorForce, torque :: Torque)
+		if countMounts(ch) < 2 then
+			-- still short: start as soon as a mount arrives (the seat alone never re-runs this)
+			warn("[DriveController] vehicle has no wheel mounts yet", model:GetFullName())
+			clearMountRetry()
+			mountRetry = ch.ChildAdded:Connect(function(d: Instance)
+				local hh = humanoid
+				if d:IsA("Attachment") and string.sub(d.Name, 1, 6) == "Mount_" and current == nil and hh and hh.SeatPart == seat then
+					evaluate() -- clears this watcher first
+				end
+			end)
+			return
+		end
+		start(model, seat, ch, force :: VectorForce, torque :: Torque)
 	end)
 end
 
@@ -843,7 +900,8 @@ local function hideForeignPrompt(d: Instance)
 end
 
 local function watchPrompts()
-	local folder = workspace:WaitForChild("Vehicles")
+	-- a timeout keeps the 5 s "Infinite yield" warning quiet while the server boots
+	local folder = workspace:WaitForChild("Vehicles", math.huge) :: Instance
 	for _, d in folder:GetDescendants() do
 		hideForeignPrompt(d)
 	end
@@ -855,6 +913,7 @@ local function bindCharacter(char: Model?)
 		c:Disconnect()
 	end
 	table.clear(charConns)
+	clearMountRetry()
 	stop()
 	humanoid = nil
 	enterToken += 1

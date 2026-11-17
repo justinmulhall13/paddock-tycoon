@@ -51,6 +51,10 @@ local OWNER_RETURN_DELAY = 0.2
 local SIT_CHECK = 1.5 -- seconds after a spawn by which the driver must be seated
 local SIT_RETRY = 0.2 -- seconds between Sit attempts inside that window
 local EXIT_SEAT_WAIT = 0.5 -- seconds an exit waits for the driver's seat to clear before moving them
+local EXIT_BOX = Vector3.new(2.6, 4.6, 2.6) -- room a character needs at an exit spot (centred 3 up)
+local EXIT_RISE = 1 -- studs an exit floor may sit above the ground under the car (more = on top of something)
+local EXIT_LOW = 1.2 -- height above the car's ground of the low path ray to an exit spot (above any EXIT_RISE step)
+local EXIT_AIR = 1.5 -- studs the car's own ground (its pivot) may sit above the floor found under it
 local PARK_PROBE = 14 -- studs under a bike left mid-air or mid-lean searched for ground to stand it on
 local STREAM_RADIUS = 150 -- spawns farther than this from the character stream the target area first
 local STREAM_TIMEOUT = 6 -- seconds RequestStreamAroundAsync may wait
@@ -828,6 +832,20 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, B
 		prompt = pp
 	end
 
+	-- the model can reach a client in pieces (a first spawn just after joining), and the clients
+	-- read it once: these counts say when it has all arrived (DriveController, VehicleFX)
+	local joints, riders = 0, 0
+	for _, d in model:GetDescendants() do
+		if d:IsA("Motor6D") then
+			joints += 1
+		elseif d:IsA("Attachment") and string.sub(d.Name, 1, 5) == "Rider" then
+			riders += 1
+		end
+	end
+	model:SetAttribute("Mounts", #wheels)
+	model:SetAttribute("Joints", joints)
+	model:SetAttribute("RiderPoints", riders)
+
 	CollectionService:AddTag(model, "Vehicle")
 	return model, chassis, seat, prompt
 end
@@ -1460,6 +1478,69 @@ end
 
 -- ─────────────────────────────── remotes ───────────────────────────────
 
+-- Where a driver getting out stands (their HumanoidRootPart): the first clear spot left, right,
+-- behind or ahead of the car, then the same four further out. A spot needs floor about level
+-- with the ground under the car and room for a character, so the driver never lands on a garage
+-- display, a wall or anything else solid beside it, and the path from the car to the spot must be
+-- clear too (two level rays), so a driver parked against a wall is never put through it. Only what
+-- a character collides with counts (not cars, ghosts or the CarBarrier colliders they walk
+-- through). `fallback` (beside and above the car, as before) when nothing is clear, when the car
+-- has no ground under it, or when the floor found under it is well below the car's own ground (its
+-- pivot): the car is in the air (flying, jumping) or on a prop spatial queries can't see
+-- (CanQuery off, such as the dirt tabletop), whose top the old spot clears.
+-- Known limit: a CanQuery-off prop beside the car (Rock, Crate, GateBox, Scaffold, SignPost) is
+-- invisible to the floor ray and the room check, so a spot on one is not rejected.
+local function exitSpot(car: Car, look: Vector3, fallback: Vector3): Vector3
+	local exclude: { Instance } = { car.model }
+	for _, p in Players:GetPlayers() do
+		local c = p.Character
+		if c then
+			table.insert(exclude, c)
+		end
+	end
+	local ray = RaycastParams.new()
+	ray.FilterType = Enum.RaycastFilterType.Exclude
+	ray.FilterDescendantsInstances = exclude
+	ray.RespectCanCollide = true
+	ray.CollisionGroup = "Character"
+	ray.IgnoreWater = true
+	local pos = car.chassis.Position
+	local under = workspace:Raycast(pos + Vector3.new(0, 1, 0), Vector3.new(0, -12, 0), ray)
+	-- the model pivot is the ground under the car centre (build: chassis.PivotOffset)
+	if not under or car.model:GetPivot().Position.Y - under.Position.Y > EXIT_AIR then
+		return fallback
+	end
+	local groundY = under.Position.Y
+	local room = OverlapParams.new()
+	room.FilterType = Enum.RaycastFilterType.Exclude
+	room.FilterDescendantsInstances = exclude
+	room.RespectCanCollide = true
+	room.CollisionGroup = "Character"
+	local right = look:Cross(Vector3.yAxis)
+	local halfW, halfL = car.chassis.Size.X / 2, car.chassis.Size.Z / 2
+	local units = { -right, right, -look, look } -- left, right, behind, ahead
+	local halves = { halfW, halfW, halfL, halfL }
+	for _, extra in { 3, 6 } do
+		for i, u in units do
+			local p = pos + u * (halves[i] + extra)
+			local hit = workspace:Raycast(Vector3.new(p.X, groundY + 4, p.Z), Vector3.new(0, -8, 0), ray)
+			if hit and hit.Position.Y <= groundY + EXIT_RISE then
+				local stand = hit.Position + Vector3.new(0, 3, 0)
+				-- nothing solid between the car's centre line and the spot (a thin wall, a display)
+				local path = Vector3.new(stand.X - pos.X, 0, stand.Z - pos.Z)
+				if
+					not workspace:Raycast(Vector3.new(pos.X, stand.Y, pos.Z), path, ray)
+					and not workspace:Raycast(Vector3.new(pos.X, groundY + EXIT_LOW, pos.Z), path, ray)
+					and #workspace:GetPartBoundsInBox(CFrame.new(stand), EXIT_BOX, room) == 0
+				then
+					return stand
+				end
+			end
+		end
+	end
+	return fallback
+end
+
 local function exitRemote(player: Player)
 	if throttled(player, "exit", EXIT_COOLDOWN) then
 		return
@@ -1479,7 +1560,9 @@ local function exitRemote(player: Player)
 		look = Vector3.new(up.X, 0, up.Z)
 	end
 	look = if look.Magnitude > 1e-3 then look.Unit else Vector3.new(0, 0, -1)
-	local side = cf.Position - look:Cross(Vector3.yAxis) * (car.chassis.Size.X / 2 + 3) + Vector3.new(0, 2.5, 0)
+	-- measured now, while the car is still there
+	local left = cf.Position - look:Cross(Vector3.yAxis) * (car.chassis.Size.X / 2 + 3) + Vector3.new(0, 2.5, 0)
+	local side = exitSpot(car, look, left)
 	if car.mode == "Race" or car.vehicle.seat == "Bike" then
 		-- a race car waits REENTER_SECONDS for its driver; a bike stays parked (Ride prompt)
 		unseat(car.seat)

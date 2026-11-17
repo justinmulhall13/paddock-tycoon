@@ -52,6 +52,8 @@ local MAX_SPARK_RIGS = 3
 local MAX_POP_RIGS = 3
 local MAX_THRUSTERS = 4
 local VOICE_PERIOD = 0.2
+local SETUP_WAIT = 5 -- seconds a car still arriving (a first spawn after joining) gets to arrive whole
+local SETUP_POLL = 0.1
 
 local TEX_SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 local TEX_SPARK = "rbxasset://textures/particles/sparkles_main.dds"
@@ -626,22 +628,58 @@ local function readGeometry(body: Instance, bodyRoot: BasePart): RiderRig.Geomet
 	}
 end
 
+-- Everything setupCar reads once has arrived: every Mount_, every Motor6D (wheel joints, the
+-- body joint, a bike's crank and pedals) and a bike's rider points, as many as VehicleService
+-- built (it stamps Mounts / Joints / RiderPoints). A car can reach a client in pieces.
+local function arrived(model: Model, chassis: BasePart, bike: boolean): boolean
+	local mounts = 0
+	for _, a in chassis:GetChildren() do
+		if a:IsA("Attachment") and string.sub(a.Name, 1, 6) == "Mount_" then
+			mounts += 1
+		end
+	end
+	if mounts < attrNumber(model, "Mounts", if bike then 2 else 4) or not model:FindFirstChild("Wheels") then
+		return false
+	end
+	if bike and not model:FindFirstChild("Body") then
+		return false
+	end
+	local joints, riders = 0, 0
+	for _, d in model:GetDescendants() do
+		if d:IsA("Motor6D") then
+			joints += 1
+		elseif d:IsA("Attachment") and string.sub(d.Name, 1, 5) == "Rider" then
+			riders += 1
+		end
+	end
+	return joints >= attrNumber(model, "Joints", mounts + 1) and riders >= attrNumber(model, "RiderPoints", if bike then 4 else 0)
+end
+
 local function setupCar(model: Model)
 	local chassis = model:WaitForChild("Chassis", 10)
 	if not chassis or not chassis:IsA("BasePart") or not model.Parent or carByModel[model] then
 		pending[model] = nil
 		return
 	end
-	local wheelsFolder = model:WaitForChild("Wheels", 5)
-	if not pending[model] or not model.Parent then
-		return
-	end
-	pending[model] = nil
 	local id = model:GetAttribute("VehicleId")
 	local vid = if type(id) == "string" then id else ""
 	local cfg = Vehicles.ById[vid]
 	local okSpec, spec = pcall(VehicleSpecs.get, vid)
 	local sp: VehicleSpecs.Spec? = if okSpec then spec else nil
+	local bike = (sp ~= nil and sp.kind == "Bike") or (cfg ~= nil and cfg.class == "Bicycle")
+	-- the rest of the car, for up to SETUP_WAIT (then whatever is there, as before)
+	local t0 = os.clock()
+	while not arrived(model, chassis, bike) and os.clock() - t0 < SETUP_WAIT do
+		task.wait(SETUP_POLL)
+		if not pending[model] or not model.Parent then
+			return
+		end
+	end
+	if not pending[model] or not model.Parent then
+		return
+	end
+	pending[model] = nil
+	local wheelsFolder = model:FindFirstChild("Wheels")
 
 	local wheels: { Wheel } = {}
 	local frontZ, rearZ, nf, nr = 0, 0, 0, 0
@@ -698,13 +736,12 @@ local function setupCar(model: Model)
 
 	local team = model:GetAttribute("TeamId")
 	local t = if type(team) == "string" then Teams.ById[team] else nil
-	local bike = (sp ~= nil and sp.kind == "Bike") or (cfg ~= nil and cfg.class == "Bicycle")
 	local crankJoint: Motor6D? = nil
 	local pedals: { PedalJoint } = {}
 	local geom: RiderRig.Geometry? = nil
 	local crankRest, crankRadius = math.pi / 2, 0.42
 	if bike then
-		local body = model:FindFirstChild("Body") or model:WaitForChild("Body", 5)
+		local body = model:FindFirstChild("Body")
 		if body and bodyRoot and bodyRoot:IsA("BasePart") then
 			for _, d in body:GetDescendants() do
 				if d:IsA("Motor6D") then
@@ -1499,7 +1536,8 @@ function VehicleFX.init()
 	buildVoices()
 	buildFlashRigs()
 	task.spawn(function()
-		local folder = workspace:WaitForChild("Vehicles")
+		-- a timeout keeps the 5 s "Infinite yield" warning quiet while the server boots
+		local folder = workspace:WaitForChild("Vehicles", math.huge) :: Instance
 		local exclude: { Instance } = { folder }
 		castParams.FilterDescendantsInstances = exclude
 		folder.ChildAdded:Connect(addCar)

@@ -70,6 +70,7 @@ local RACE_DAY_MULT = (Shop.ProductByKey.RaceDay and Shop.ProductByKey.RaceDay.a
 local PIT_SUBSTEP = 0.05 -- seconds per step of an AI rival's pit run
 local AI_BOX_WAIT = 8 -- seconds an AI rival waits at its box for a busy crew before going without
 local ENV_STEP = 2 -- studs/s between samples of an AI rival's acceleration and braking envelope
+local RUN_OUT_YIELD = 200 -- race ticks of the AI run-out (runOutAI) between yields
 
 -- An AI rival's run through the pit lane, by race distance. Phases use the players' PitState
 -- names: "Lane" (in, braking for the limit and then its box), "Wait" (at the box, crew busy),
@@ -122,7 +123,9 @@ type Car = {
 	dnf: boolean,
 	left: boolean,
 	spawned: boolean,
-	gridPos: Vector3?,
+	slotPos: Vector3?, -- where the server placed the car on the grid (lap distance starts here)
+	jumpRef: Vector3?, -- the jump-start reference: the grid box, moved only by a server reset
+	jumpResetAt: any, -- the model's ResetAt at jumpRef (a server reset moves the reference)
 	jumped: boolean,
 	newRecord: boolean,
 	disqualified: boolean,
@@ -163,6 +166,7 @@ type Race = {
 	finishers: number,
 	fastest: { id: string, time: number }?,
 	standings: Races.Standings,
+	quiet: boolean, -- the AI run-out after the last player retired (runOutAI): no toasts, no crews
 }
 
 local path: TrackPath.Path
@@ -449,7 +453,9 @@ local function newCar(id: string, player: Player?, name: string, team: string, v
 		dnf = false,
 		left = false,
 		spawned = player == nil,
-		gridPos = nil,
+		slotPos = nil,
+		jumpRef = nil,
+		jumpResetAt = nil,
 		jumped = false,
 		newRecord = false,
 		disqualified = false,
@@ -545,9 +551,16 @@ local function finish(r: Race, car: Car, tc: number)
 		markDone(car)
 	end
 	if r.state == States.Racing then
-		r.finishBy = now() + Races.FINISH_GRACE
-		setState(States.Finishing)
-		notifyAll(("Chequered flag: %s crosses the line first"):format(car.name), "Gold")
+		if r.quiet then
+			-- the AI run-out (runOutAI) runs ahead of the clock, with nobody left to tell:
+			-- results() publishes the state
+			r.finishBy = tc + Races.FINISH_GRACE
+			r.state = States.Finishing
+		else
+			r.finishBy = now() + Races.FINISH_GRACE
+			setState(States.Finishing)
+			notifyAll(("Chequered flag: %s crosses the line first"):format(car.name), "Gold")
+		end
 	end
 end
 
@@ -824,8 +837,9 @@ local function startPit(r: Race, car: Car, d: number, at: number)
 		return -- the flag is out: this car finishes at the line instead
 	end
 	local bay = PitLane.bay(car.team)
-	-- the crew are out for a team-mate: try again next lap if there is one before the last
-	if not bay or PitService.busy(car.team, car.id) then
+	-- the crew are out for a team-mate: try again next lap if there is one before the last (the
+	-- quiet run-out has no crews: every stop goes ahead)
+	if not bay or (not r.quiet and PitService.busy(car.team, car.id)) then
 		if lap + 1 < r.laps then
 			car.pitLap = lap + 1
 		end
@@ -843,14 +857,17 @@ local function startPit(r: Race, car: Car, d: number, at: number)
 		exit = base + pitWindow.exit,
 		bay = bay,
 	}
-	PitService.ready(car.team, car.id, stopInfo(car, bay.box))
+	if not r.quiet then
+		PitService.ready(car.team, car.id, stopInfo(car, bay.box))
+	end
 end
 
 -- One AI pit run step of `dt` seconds from server time `t0`: in at the profile until it has to
 -- brake for the limit line, the limit to its box, the stop, then the limit to END LIMIT and the
 -- envelope back up to its profile. Returns the race distance and, when it got back on its profile
--- part-way through the step, the seconds of the step left over (0 otherwise).
-local function pitStep(car: Car, run: PitRun, t0: number, dt: number): (number, number)
+-- part-way through the step, the seconds of the step left over (0 otherwise). `quiet` (the AI
+-- run-out): no crew, the stop is served at once.
+local function pitStep(car: Car, run: PitRun, t0: number, dt: number, quiet: boolean): (number, number)
 	local profile = car.profile :: SpeedProfile.Profile
 	local env = envelopeFor(car.vehicle)
 	local n = math.max(1, math.ceil(dt / PIT_SUBSTEP - 1e-6))
@@ -888,7 +905,7 @@ local function pitStep(car: Car, run: PitRun, t0: number, dt: number): (number, 
 			end
 			run.d, run.v = d, v
 		elseif phase == "Wait" then
-			if PitService.begin(car.team, car.id, stopInfo(car, run.bay.box)) then
+			if quiet or PitService.begin(car.team, car.id, stopInfo(car, run.bay.box)) then
 				run.phase, run.at = "Service", tk
 			elseif tk - run.at > AI_BOX_WAIT then
 				run.phase, run.at = "Out", tk -- the crew are stuck with another car: go without
@@ -896,7 +913,9 @@ local function pitStep(car: Car, run: PitRun, t0: number, dt: number): (number, 
 		elseif phase == "Service" and tk - run.at >= Tyres.STOP_TIME then
 			car.traction = Tyres.FULL
 			car.pits += 1
-			PitService.done(car.team, car.id)
+			if not quiet then
+				PitService.done(car.team, car.id)
+			end
 			run.phase, run.at = "Out", tk
 		end
 	end
@@ -937,7 +956,7 @@ local function aiDistance(r: Race, car: Car, at: number): number
 	car.clockAt = at
 	local run = car.run
 	if run then
-		local d, rest = pitStep(car, run, at - dt, dt)
+		local d, rest = pitStep(car, run, at - dt, dt, r.quiet)
 		if car.run or rest <= 0 then
 			return d
 		end
@@ -1176,9 +1195,11 @@ local function allDone(r: Race): boolean
 	return true
 end
 
--- The race closes as soon as no player is still running. AI cars on track take the flag at the
--- moment their (deterministic) run would cross the line, if that falls inside the grace period,
--- so the results show them finished rather than frozen a few seconds short.
+-- The race closes as soon as no player is still running, so nobody is kept waiting. AI cars on
+-- track take the flag at the moment their (deterministic) run would cross the line, if that falls
+-- inside the grace period, so the results show them finished rather than frozen a few seconds
+-- short. When the last player retires before anyone has the flag, runOutAI first runs the AI field
+-- through the rest of the race.
 local function projectAI(r: Race)
 	local by = r.finishBy
 	if r.state ~= States.Finishing or not by then
@@ -1203,22 +1224,75 @@ local function projectAI(r: Race)
 	end
 end
 
+-- The last player retired (or left) while the race was still on: the AI field drives the rest of
+-- it out at once, tick by tick as the race tick would (wear, stops, the flag and the grace
+-- period), so the results show the race it would have run, not the field frozen part-way. Quiet:
+-- no toasts, no pit crews, no standings broadcast and no race tick meanwhile (r.quiet); the
+-- results then go out as usual. Stops at MAX_DURATION from lights out like the live race.
+local function runOutAI(r: Race)
+	local lo = r.lightsOut
+	if not lo then
+		return
+	end
+	r.quiet = true
+	PitService.reset() -- the crews go back in: the stops from here on are run without them
+	local stopAt = lo + Races.MAX_DURATION
+	local at = lo
+	for _, car in r.cars do
+		if not car.player and not car.finished and not car.dnf then
+			at = math.max(at, car.t.lastT)
+		end
+	end
+	local ticks = 0
+	while true do
+		at += TICK
+		local by = if r.state == States.Finishing then r.finishBy else nil
+		if at > stopAt or (by and at > by) then
+			break
+		end
+		local running = false
+		for _, car in r.cars do
+			if not car.player and not car.finished and not car.dnf then
+				trackAI(r, car, at)
+				running = running or not car.finished
+			end
+		end
+		if not running then
+			break
+		end
+		ticks += 1
+		if ticks % RUN_OUT_YIELD == 0 then
+			task.wait()
+		end
+	end
+end
+
 local function raceTick(r: Race, at: number)
-	-- Hold is only enforced by the driver's client, so the server measures from the spot each car
-	-- was placed on (spawnRacer), through the whole grid wait and the lights
+	-- Jump starts: Hold is only enforced by the driver's client, so the server measures from the
+	-- spot each car was placed on (spawnRacer), through the whole grid wait and the lights. The
+	-- only thing that legitimately moves a held car sideways is the server's own guard (a reset
+	-- to the centreline after it fell through unstreamed track, 8 studs from the box): that
+	-- stamps the model's ResetAt, and the reference moves with it instead of counting as a jump.
+	-- Lap distance still starts from the server's grid box (slotPos, lightsOut).
 	if r.state == States.Grid or r.state == States.Lights then
 		for _, car in r.cars do
 			local p = car.player
-			local gp = car.gridPos
-			if p and gp and not car.jumped and not car.dnf then
+			local ref = car.jumpRef
+			if p and ref and not car.jumped and not car.dnf then
 				local model = VehicleService.active(p)
 				local chassis = model and model.PrimaryPart
-				if chassis then
-					local d = chassis.Position - gp
-					if Vector3.new(d.X, 0, d.Z).Magnitude > Races.JUMP_START_DISTANCE then
-						car.jumped = true
-						car.penalty += Races.JUMP_START_PENALTY
-						notify(p, ("Jump start: %d second penalty"):format(Races.JUMP_START_PENALTY), "Bad")
+				if model and chassis then
+					local resetAt = model:GetAttribute("ResetAt")
+					if resetAt ~= car.jumpResetAt then
+						car.jumpResetAt = resetAt
+						car.jumpRef = chassis.Position
+					else
+						local d = chassis.Position - ref
+						if Vector3.new(d.X, 0, d.Z).Magnitude > Races.JUMP_START_DISTANCE then
+							car.jumped = true
+							car.penalty += Races.JUMP_START_PENALTY
+							notify(p, ("Jump start: %d second penalty"):format(Races.JUMP_START_PENALTY), "Bad")
+						end
 					end
 				end
 			end
@@ -1320,7 +1394,10 @@ local function spawnRacer(car: Car): boolean
 		car.sentWear = 0
 		car.sentCall = false
 		local chassis = model.PrimaryPart
-		car.gridPos = if chassis then chassis.Position else nil -- jump-start reference
+		car.slotPos = if chassis then chassis.Position else nil -- lap distance starts here (lightsOut)
+		-- the jump-start reference starts at the box too (raceTick), with the model's reset stamp
+		car.jumpRef = car.slotPos
+		car.jumpResetAt = model:GetAttribute("ResetAt")
 		return true
 	end
 	return false
@@ -1381,6 +1458,7 @@ local function buildGrid(id: number, event: Races.Event): Race?
 			fastest = nil,
 			cars = {},
 		},
+		quiet = false,
 	}
 	local usedTeams: { [string]: boolean } = {}
 	for i, e in list do
@@ -1482,7 +1560,9 @@ local function lightsOut(r: Race)
 			model:SetAttribute("Hold", false)
 			-- from where the server placed the car, not where the client has it now: a car moved
 			-- off the grid early shows as a jump on the first sample (lap void, no free distance)
-			startTracker(car.t, car.gridPos or CircuitPath.gridSlot(car.slot).Position, at)
+			startTracker(car.t, car.slotPos or CircuitPath.gridSlot(car.slot).Position, at)
+			-- a server reset on the grid (ResetAt) is not the driver's: it doesn't void lap 1
+			car.t.resetAt = model:GetAttribute("ResetAt")
 			-- lap 1 is timed from lights out (the run-up from the grid is part of it, as the
 			-- RaceHud lap clock shows it): the line just ahead of the grid is not a lap start
 			car.t.lapStart = at
@@ -1774,12 +1854,15 @@ local function runCycle()
 	end
 
 	setState(States.Lights)
+	-- a car spawnRacer couldn't take a reference for (no chassis yet) is measured from here on;
+	-- everyone else keeps the one from their grid box (raceTick)
 	for _, car in r.cars do
 		local p = car.player
-		if p and not car.gridPos then
+		if p and not car.jumpRef then
 			local model = VehicleService.active(p)
 			local chassis = model and model.PrimaryPart
-			car.gridPos = if chassis then chassis.Position else nil
+			car.jumpRef = if chassis then chassis.Position else nil
+			car.jumpResetAt = if model then model:GetAttribute("ResetAt") else nil
 		end
 	end
 	local t0 = now()
@@ -1801,6 +1884,9 @@ local function runCycle()
 		if at >= started + Races.MAX_DURATION or not playerRunning(r) then
 			break
 		end
+	end
+	if r.state == States.Racing and not playerRunning(r) and not allDone(r) then
+		runOutAI(r) -- the last player retired before the flag: the AI field finishes the race
 	end
 	projectAI(r)
 	results(r)
@@ -1913,7 +1999,8 @@ function RaceService.devRace(eventKey: string?, seconds: number?, force: boolean
 	return true, ("%s: lights in %d s"):format(if event then event.name else "Next race", math.floor(wait + 0.5))
 end
 
--- Studio, or an admin anywhere (DevHook / AdminService "wear"): sets the tyre wear (%) of `player`'s race car.
+-- Studio, or an admin anywhere (DevHook / AdminService "wear"): sets the tyre wear (%) of `player`'s race car
+-- (refused on a bike: bikes never wear).
 function RaceService.devWear(player: Player, pct: number, force: boolean?): (boolean, string)
 	if not RunService:IsStudio() and not force then
 		return false, "Studio only"
@@ -1922,6 +2009,9 @@ function RaceService.devWear(player: Player, pct: number, force: boolean?): (boo
 	local car = r and r.byPlayer[player]
 	if not r or not car or car.dnf or car.finished then
 		return false, "Not in a race"
+	end
+	if car.bike then
+		return false, "Bikes don't wear their tyres" -- Tyres.BIKE_WEAR: no traction to set
 	end
 	car.traction = math.clamp(Tyres.FULL - pct, Tyres.FLOOR, Tyres.FULL)
 	local model = VehicleService.active(player)
@@ -2015,7 +2105,8 @@ function RaceService.init()
 			task.wait(TICK)
 			local at = now()
 			local r = race
-			if r then
+			-- (not during the AI run-out, which drives the cars ahead of the clock: runOutAI)
+			if r and not r.quiet then
 				local okR, errR = pcall(raceTick, r, at)
 				if not okR then
 					warn("[RaceService] race: " .. tostring(errR))

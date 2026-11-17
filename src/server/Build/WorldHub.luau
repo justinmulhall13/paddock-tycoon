@@ -830,12 +830,13 @@ function WorldHub.lighting()
 	local rays = get("SunRaysEffect", "SunRays", Lighting) :: SunRaysEffect
 	rays.Intensity = 0.05
 	rays.Spread = 0.6
-	-- the default sky with a fuller star field and a larger moon, so the night reads as a clear,
-	-- moonlit one (Services/DayNight blends everything else between day, dusk and night)
+	-- the default sky with a fuller star field, so the night reads as a clear, moonlit one
+	-- (Services/DayNight blends everything else between day, dusk and night). The moon stays at
+	-- Roblox's default size: at 18 degrees it drew far too large.
 	local sky = (Lighting:FindFirstChildOfClass("Sky") or get("Sky", "Sky", Lighting)) :: Sky
 	sky.CelestialBodiesShown = true
 	sky.StarCount = 4000
-	sky.MoonAngularSize = 18
+	sky.MoonAngularSize = 11
 	local clouds = get("Clouds", "Clouds", workspace.Terrain) :: Clouds
 	clouds.Cover = 0.55
 	clouds.Density = 0.55

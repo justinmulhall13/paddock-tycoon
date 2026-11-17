@@ -19,6 +19,8 @@ local STRAIGHT_BARRIER = 5 -- track edge -> barrier on straights
 local LINE_W = 0.8
 local THICK = 1.0
 local PIT_HALF_SPAN = 150 -- pit lane runs local X -150..150 beside the main straight
+-- How far inboard of the barrier line each kind's track face sits; its collider's face goes there.
+local BARRIER_FACE: { [string]: number } = { armco = 0.23, hay = 1.1, foam = 1.3, tyre = 2.15 }
 
 type Analysis = {
 	n: number,
@@ -27,9 +29,11 @@ type Analysis = {
 	outside: { number }, -- +1/-1 side that is the outside of the bend
 	smooth: { number }, -- curvature averaged over five frames
 	grid: any,
+	hay: { [number]: number }?, -- Dirt Track: the barrier line round the berms (hayLine)
 }
 
 local analysisCache: { [any]: Analysis } = {}
+local hayLine: (ctx: Builder.Ctx, a: Analysis) -> { [number]: number } -- below bermShares
 
 local function analyze(ctx: Builder.Ctx): Analysis
 	local path = ctx.path
@@ -78,6 +82,9 @@ local function analyze(ctx: Builder.Ctx): Analysis
 	end
 	local a: Analysis = { n = n, corner = corner, weight = weight, outside = outside, smooth = smooth, grid = Placement.buildGrid(frames) }
 	analysisCache[path] = a
+	if path.track.surface == "Dirt" then
+		a.hay = hayLine(ctx, a) -- the only track with berms (surface)
+	end
 	return a
 end
 
@@ -177,7 +184,7 @@ end
 -- Loose dirt banked up round the outside of the hairpins (bends tighter than r 17), built in place
 -- of the verge there. BERM is its cross-section out from the dirt edge: {studs past the edge,
 -- height above the lawn} (the dirt is 0.6 up). It rises 0.04 to a broad crest a stud out, is loose
--- dirt to 3.8 out and runs down a grassed back to meet the lawn 9.4 out (its last point is
+-- dirt to 3.8 out and runs down a grassed back to meet the lawn 9.73 out (its last point is
 -- VERGE_SINK under the lawn, like the verge's). A bike leaves the ground where a fold turns it
 -- faster than its weight can follow (fold angle times speed too large), so every convex fold is
 -- under 0.07 rad and the back is under 7 degrees: a bike running wide over the crest at 22-30
@@ -224,6 +231,78 @@ local function bermShares(ctx: Builder.Ctx, a: Analysis): { number }
 		end
 	end
 	bermCache[path] = out
+	return out
+end
+
+-- Lawn between a berm's foot and the Hay Bale Barriers' track face, at the narrowest (half way
+-- along a barrier segment): a bike that runs wide over the crest lands on grass, with room to
+-- ride back before it reaches the bales.
+local BERM_LAWN = 2.5
+
+-- Inside a reserved structure spot (Folding Chairs, sponsor sign) grown by `pad`, or within
+-- `pad` of the buy pad on it (radius 4, at its centre).
+local function onSpot(ctx: Builder.Ctx, p: Vector3, pad: number): boolean
+	for _, key in { "chairs", "sign1" } do
+		local s = ctx.spots[key]
+		if s then
+			local q = s.cframe:PointToObjectSpace(p)
+			if math.abs(q.X) < s.length / 2 + pad and math.abs(q.Z) < s.depth / 2 + pad then
+				return true
+			end
+			if Vector3.new(q.X, 0, q.Z).Magnitude < 4 + pad then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Least room between the bales' back and a structure spot: their skew (up to 0.3 out) and a bit.
+-- Builder's bend bands keep the spots 2.5 past the plain hay line (hw + 5 + 7 * weight plus a
+-- bale), but round a berm the bales stand out past that line, up to hw + 15.9 with their skew, a
+-- few tenths beyond the bands; so the hay line itself never lets a bale reach a spot. (Stepping
+-- back the full 2.5 would cost the lawn behind the berm instead.)
+local SPOT_PAD = 0.6
+
+-- Per frame on the outside of a berm's bend: how far out from the centreline the barrier line
+-- stands so BERM_LAWN of lawn is left behind the foot (barrierOffset never brings it nearer than
+-- the plain line). A barrier segment is a chord to the frame after next, and round a hairpin it
+-- bows in by over a stud at the frame between, so each end clears its neighbours' berm too and
+-- stands out by the bow. Where that comes too near another bit of the lap (clear), or puts the
+-- bales' back (1.1 behind the line: they are 2.2 deep) within SPOT_PAD of a structure spot
+-- (onSpot), it steps back.
+function hayLine(ctx: Builder.Ctx, a: Analysis): { [number]: number }
+	local frames = ctx.path.frames
+	local n = a.n
+	local hw = ctx.path.track.width / 2
+	local share = bermShares(ctx, a)
+	local out: { [number]: number } = {}
+	for i = 1, n do
+		local side = a.outside[i]
+		local s = 0
+		for o = -1, 1 do
+			local k = ((i - 1 + o) % n) + 1
+			if a.outside[k] == side then
+				s = math.max(s, share[k])
+			end
+		end
+		if s > 0 then
+			local off = hw + VERGE_W + (BERM_FOOT - VERGE_W) * s + BERM_LAWN + BARRIER_FACE.hay
+			-- the bend turns acos(c) a frame round a radius r: a chord whose ends stand r + x out
+			-- from its centre passes (r + x) * c out half way, so x = (r + off) / c - r
+			local f = frames[i]
+			local c = math.min(f.forward:Dot(frames[(i % n) + 1].forward), f.forward:Dot(frames[((i - 2) % n) + 1].forward))
+			if c < 1 then
+				local r = ctx.path.spacing / math.acos(c)
+				off += (r + off) * (1 / c - 1)
+			end
+			while off > hw + STRAIGHT_BARRIER
+				and (not clear(ctx, a, i, side * off) or onSpot(ctx, f.position + f.right * side * (off + 1.1), SPOT_PAD)) do
+				off -= 0.25
+			end
+			out[i] = off
+		end
+	end
 	return out
 end
 
@@ -787,13 +866,16 @@ local function runoffBands(ctx: Builder.Ctx, m: Model, gravel: boolean)
 end
 
 -- Barrier line. Corner treatment = best of foam > tyre wall > hay; armco runs the whole lap.
+-- Round a Dirt Track berm it stands out past the berm's foot (hayLine).
 local function barrierOffset(a: Analysis, hw: number, i: number, side: number): number
-	local w = if side == a.outside[i] then a.weight[i] else 0
-	return hw + STRAIGHT_BARRIER + (KERB_W + RUNOFF_W - STRAIGHT_BARRIER + 0.5) * w
+	local outer = side == a.outside[i]
+	local w = if outer then a.weight[i] else 0
+	local off = hw + STRAIGHT_BARRIER + (KERB_W + RUNOFF_W - STRAIGHT_BARRIER + 0.5) * w
+	local hay = a.hay
+	local berm = if outer and hay then hay[i] else nil
+	return if berm then math.max(off, berm) else off
 end
 
--- How far inboard of the barrier line each kind's track face sits; its collider's face goes there.
-local BARRIER_FACE: { [string]: number } = { armco = 0.23, hay = 1.1, foam = 1.3, tyre = 2.15 }
 local RAMP_LEN = 4 -- studs of armco the wedge into a deeper corner barrier covers
 
 -- Invisible car stop whose track-side face runs q1 -> q2 (`out` points away from the track).
@@ -1126,24 +1208,6 @@ end
 -- Inside the Starter Yard and out of the paddock, `margin` studs in.
 local function inYard(l: Vector3, margin: number): boolean
 	return Land.inside(Land.forTrack(0), l.X, l.Z, margin) and l.Z > Builder.PADDOCK_Z + margin
-end
-
--- Inside a reserved structure spot (Folding Chairs, sponsor sign) grown by `pad`, or within
--- `pad` of the buy pad on it (radius 4, at its centre).
-local function onSpot(ctx: Builder.Ctx, p: Vector3, pad: number): boolean
-	for _, key in { "chairs", "sign1" } do
-		local s = ctx.spots[key]
-		if s then
-			local q = s.cframe:PointToObjectSpace(p)
-			if math.abs(q.X) < s.length / 2 + pad and math.abs(q.Z) < s.depth / 2 + pad then
-				return true
-			end
-			if Vector3.new(q.X, 0, q.Z).Magnitude < 4 + pad then
-				return true
-			end
-		end
-	end
-	return false
 end
 
 -- True when a prop of radius r at world point p would leave the yard, sit on the apron, a
@@ -1922,7 +1986,7 @@ Builder.register({
 	{
 		name = "DirtDressing",
 		signature = function(ctx)
-			return if ctx.tier == 0 then "v7" else nil
+			return if ctx.tier == 0 then "v8" else nil
 		end,
 		build = dirtDressing,
 	},
@@ -1951,7 +2015,7 @@ Builder.register({
 			if f == "0000" then
 				return nil
 			end
-			return tierSig(ctx) .. f .. Builder.flags(ctx.owned, { "t_pitlane", "t_fence", "t_nightrig" })
+			return tierSig(ctx) .. f .. Builder.flags(ctx.owned, { "t_pitlane", "t_fence", "t_nightrig" }) .. (if ctx.tier == 0 then "v2" else "")
 		end,
 		build = barriers,
 	},
