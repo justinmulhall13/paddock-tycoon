@@ -1572,7 +1572,9 @@ local function podium(parent: Instance, slabFront: number, H1: number, F: number
 	-- the glow strip's underside (H2 - 1.3): at the backdrop step 1 hides everything below 23.0 from
 	-- the pit wall (31, 5, -288) and the glow everything above 25.4, so only a row reaching no lower
 	-- than 23.0 shows whole from there (a second row, under it, was cut to HA and LTRIX); the grid
-	-- sees 20.9 to 25.0 from (31, 4.5, -315) and 21.1 to 25.1 from (31, 9, -298).
+	-- sees 20.9 to 25.0 from (31, 4.5, -315) and 21.1 to 25.1 from (31, 9, -298). The white field
+	-- ends at the foot of the tiles' band: below it the backdrop shows its grey (white down to the
+	-- deck stood blank behind the steps and read as a glowing panel at night).
 	local bdBottom, bdTop = deckTop - 0.1, H2 + 0.1
 	local bdZ = front + 4.5 + 0.5 + 0.2
 	local backdrop = P(parent, Vector3.new(pod.width - 0.4, bdTop - bdBottom, 0.4), CFrame.new(pod.x, (bdBottom + bdTop) / 2, bdZ), { Color = PIT_GREY, Material = SMOOTH, Name = "PodiumBackdrop" })
@@ -1583,7 +1585,8 @@ local function podium(parent: Instance, slabFront: number, H1: number, F: number
 		cell = 1.4,
 		top = bdTop - tilesTop,
 		hidden = tilesBottom - bdBottom,
-		keepPart = true, -- its back and edges in the building's grey; the canvas is white
+		keepPart = true, -- the building's grey under the tiles and on its back and edges
+		clearBelow = true,
 		maxDistance = 1000,
 	})
 	local base = deckTop - 0.1

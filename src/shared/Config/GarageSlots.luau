@@ -67,6 +67,9 @@ export type Slot = {
 	-- the name tag's centre stands at least this high above the floor (it is normally just over the
 	-- prompt), to clear the tag of the vehicle parked in front of it on the same sight line
 	labelY: number?,
+	-- the name tag stands this far toward the nose from the vehicle's centre (at most to half a
+	-- stud inside the nose), nearer the side it is read from
+	labelAhead: number?,
 }
 
 export type Rect = { x0: number, x1: number, z0: number, z1: number }
@@ -105,6 +108,7 @@ local function slot(key: string, kind: string, x: number, z: number, y: number, 
 		door = nil,
 		promptY = nil,
 		labelY = nil,
+		labelAhead = nil,
 	}
 	if extra then
 		s.maxLength = extra.maxLength
@@ -113,6 +117,7 @@ local function slot(key: string, kind: string, x: number, z: number, y: number, 
 		s.door = extra.door
 		s.promptY = extra.promptY
 		s.labelY = extra.labelY
+		s.labelAhead = extra.labelAhead
 	end
 	return s
 end
@@ -178,10 +183,16 @@ local CAMP_CARS: { Slot } = {
 	-- eyes near that height (first person at the doors, a low camera) the front tag covers the back
 	-- one. 6.25 over the floor (Y 6.75, 2 higher) parts the two cards on a 1080-pixel-tall screen from
 	-- every first-person eye at the doors and every default camera behind a player standing at X 50
-	-- to 60 (zoom 8 to 15, pitch 5 to 25 degrees); the whole card still shows under the door header
-	-- (Y 7.9) from eyes up to Y 7.9 at the doors and about 8.1 from 10 out (at its old height, up to
-	-- 8.0 at the doors and 9.7 from 18 out).
-	slot("containerBack", "Car", 24.65, -201.975, FC, -90, "tail", { 0, 0.25, 0.5, 0.75, 1 }, { home = { 38, -202 }, maxWidth = 6.2, labelY = 6.25 }),
+	-- to 60 (zoom 8 to 15, pitch 5 to 25 degrees). A camera above the door header's underside sees
+	-- the back of the container only low down, so no height clears both tags for every eye; the tag
+	-- stands 3 toward the nose (over the kart's front, 3 studs nearer the doors), which keeps it under
+	-- the header from more of the higher cameras and, being nearer, parts it further from the front
+	-- tag. Projected over the eyes above against the camp's built parts (cards 34 pixels tall, FOV
+	-- 70, the Shifter Kart at its slot and slid 6 forward), with the header's underside at Y 8.2
+	-- (Facility): both cards whole and apart in 80.1 % of 2232 cases at 1080 pixels (68.5 % centred
+	-- under the old header at 7.9) and 51.3 % at 720 (43.4 %), never overlapping at 1080; the
+	-- header or roof cuts the back card in 444 cases at 1080 (702).
+	slot("containerBack", "Car", 24.65, -201.975, FC, -90, "tail", { 0, 0.25, 0.5, 0.75, 1 }, { home = { 38, -202 }, maxWidth = 6.2, labelY = 6.25, labelAhead = 3 }),
 	slot("containerFront", "Car", 40, -201.5, FC, -90, "nose", { 0, -0.3, -0.6, 0.5, 1, 2, 3, 4, 6, 8, 10 }, { home = { 38, -202 }, maxWidth = 7.15 }),
 }
 

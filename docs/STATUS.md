@@ -25,9 +25,10 @@ Branch `island-roads` (worktree `~/Documents/pt-island-roads`), `Island.VERSION`
   and `IslandShape` only adds `designed` and `fillAt` and reshapes the cut cones past 120 out: the
   extra rise starts at 140 instead of 120 and grows faster), and
   the roads sitting on that ground (cuts, fills, cliffs, skirts, tees and crib walls all checked).
-  `cf2b113` merged `ab0cea6` (STATUS) and `54fc952` merged `0e954bb` and `ef31116`. Master's `2d0bf37`
-  (garage tag, podium backdrop) is not merged in yet; it touches no island file, but it changes hub
-  builders, so the hub's share of the gate circles (3,519 and 3,121) may move after the merge.
+  `cf2b113` merged `ab0cea6` (STATUS) and `54fc952` merged `0e954bb` and `ef31116`. The merge after
+  `1cda38a` brings in master's `2d0bf37` (garage tag, podium backdrop): it touches no island file, and
+  the gate circles are unchanged by it (6,371 and 5,327, the hub's share 3,519 and 3,121), so no refit
+  was needed for it.
 - **Repair round 2** (this commit), the review of `83b55ff`:
   - [medium, R1] `83b55ff` had refitted the roads fitted from control points under the new rules
     (fill over the designed ground at the kerbs, the longer level and straight ends), which moved them
@@ -131,7 +132,7 @@ Branch `island-roads` (worktree `~/Documents/pt-island-roads`), `Island.VERSION`
   `ladder_17`.
 
 **Next**
-1. Merge `island-roads` into master (with `2d0bf37` in), bake version 6 in Edit, and run the Studio
+1. Merge `island-roads` into master (master is in it to `2d0bf37`), bake version 6 in Edit, and run the Studio
    check plan in `docs/specs/island.md` section 11.
 2. Darker island nights; the rest of the final Studio pass below.
 

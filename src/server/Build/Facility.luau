@@ -262,8 +262,10 @@ local function container(ctx: Ctx, m: Model)
 	end
 	box(ctx, m, Vector3.new(t, CT_H, dep - 2 * t), CT_X0 + t / 2, CT_H / 2, cz, steel)
 	box(ctx, m, Vector3.new(len, t, dep), cx, CT_H + t / 2, cz, steel)
-	-- door header across the open end (the opening is 7.4 above the floor)
-	box(ctx, m, Vector3.new(0.5, 0.6, dep - 2 * t), CT_X1 - 0.25, CT_H - 0.3, cz, { Color = ribC, Material = Enum.Material.CorrodedMetal, Name = "Header" })
+	-- door header across the open end, as tall as the walls are thick (the opening is 7.7 above the
+	-- floor): a camera above its underside sees into the back of the container only below the line
+	-- past it, and 0.6 tall it cut the back kart's name tag from most cameras above Y 8
+	box(ctx, m, Vector3.new(0.5, t, dep - 2 * t), CT_X1 - 0.25, CT_H - t / 2, cz, { Color = ribC, Material = Enum.Material.CorrodedMetal, Name = "Header" })
 	-- corrugation ribs on both long sides
 	for i = CT_X0 + 1, CT_X1 - 1, 2 do
 		for _, z in { CT_Z0 - 0.125, CT_Z1 + 0.125 } do

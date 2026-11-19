@@ -994,6 +994,9 @@ export type WrapOpts = {
 	every: number?, -- lockup spacing in studs (wrap only)
 	name: string?, -- SurfaceGui name
 	cell: number?, -- step-and-repeat tile height in studs (default 1.6)
+	-- step-and-repeat: the white field stops at the band's foot, and the face below it (`hidden`)
+	-- shows the part (with keepPart, its own colour)
+	clearBelow: boolean?,
 	run: WrapRun?, -- wrap only: the face is one slice of a longer wall (see wrapImpl)
 	joined: boolean?, -- wrap only: the face continues a wrap of the same brand edge to edge
 }
@@ -1703,11 +1706,15 @@ end
 -- edges. A tile may give up to 5% of its width, out of its padding, to fit one more in a row. The brands run in reading order, so every one of them
 -- shows and no two neighbours match. Every tile holds its brand's simple lockup at 70% of the
 -- tile height, centred. A tile whose field barely stands off the white (lime, sunflower) gets an
--- outline in the brand's darkest colour, inside the gap between tiles.
+-- outline in the brand's darkest colour, inside the gap between tiles. With `clearBelow` the white
+-- field ends at the foot of the tiles' band and the face below shows the part.
 function Decor.stepRepeat(part: BasePart, face: Enum.NormalId, ids: { string }, opts: WrapOpts?): SurfaceGui
 	local o = opts or {}
 	repaint(part, WHITE, o)
-	local c = canvas(part, face, o, "StepRepeat", WHITE)
+	local c = canvas(part, face, o, "StepRepeat", if o.clearBelow then nil else WHITE)
+	if o.clearBelow then
+		rect(c.pen, 0, 0, c.W, c.bottom, WHITE).Name = "White"
+	end
 	local band = c.bottom - c.top
 	local th = math.floor((o.cell or 1.6) * c.pps + 0.5)
 	local gap = math.max(2, math.floor(0.16 * th + 0.5))

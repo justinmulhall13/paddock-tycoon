@@ -904,7 +904,9 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	if labelY then
 		labelUp = math.max(labelUp, labelY - SEAT_LIFT - p.h / 2)
 	end
-	labelAt.Position = Vector3.new(0, labelUp, 0)
+	-- the box's -Z is the nose (the template's nose points to -Z)
+	local ahead = math.clamp(pl.slot.labelAhead or 0, 0, math.max(0, p.l / 2 - 0.5))
+	labelAt.Position = Vector3.new(0, labelUp, -ahead)
 	labelAt.Parent = box
 	if d.locked then
 		showcaseLabel(labelAt)
