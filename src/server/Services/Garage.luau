@@ -1,8 +1,9 @@
 --!strict
--- Parked vehicles: every vehicle the owner has stands on their plot, where it belongs at the HQ's
--- current stage (Config/GarageSlots): bikes in the camp's bike rack, against the workshop's end
--- wall or along the factory's promenade wall; karts and cars in the container, the workshop bays
--- or on the factory lifts; anything left over in a tidy row by the HQ. Walking up to one shows
+-- Parked vehicles: every vehicle the owner has stands on their plot in its own fixed spot
+-- (Config/GarageSlots), the same spot at every HQ stage: each car in its bay of the garage row (the
+-- container or a carport at the camp, a lift in the workshop or a lean-to, a lift in its factory
+-- pit garage), each bike at its stand by the HQ's promenade face, the Aero-Formula on its plinth;
+-- a spot the built plot can't take sends its vehicle to a tidy row by the HQ. Walking up to one shows
 -- "Take to track" (E) and clicking it does the same: both call VehicleService.spawn, the path of
 -- the SpawnVehicle remote, which puts the owner on the start line in that vehicle.
 --
@@ -19,7 +20,7 @@
 -- Only the owner can use the displays: the client Controllers/GarageGate hides the prompt and the
 -- click for everyone else (and for the owner while seated), and the server checks again. Everyone
 -- sees them. The prompt keeps line of sight on, so it never shows through the HQ's walls; a slot
--- with something in the way of its approach (the bike rack's sign) raises the prompt over it.
+-- with something in the way of its approach (a bike stand's name plate) raises the prompt over it.
 --
 -- One copy of a vehicle on the plot at a time: a display is taken away while its vehicle is out
 -- (VehicleService.active: the owner's model in workspace.Vehicles, a race car or a parked bike
@@ -35,9 +36,9 @@
 -- across relayouts while those still pass and the built plot is the same one (every layer's
 -- Signature), so a layout taken against a half-built or older plot is never kept; the box and the
 -- label are only rebuilt when a vehicle moves. A layout that a vehicle pushed off a slot is done
--- again from scratch once that vehicle is removed. Without the Flying Car pass a locked
--- Aero-Formula takes the first free car slot after the owner's own vehicles that leaves every
--- doorway open, with a Robux card, and opens the pass purchase instead. Nothing runs per frame (a
+-- again from scratch once that vehicle is removed. A Robux car the owner doesn't have (the
+-- Aero-Formula, the Apex Hypercar) stands locked in its own spot with a Robux card, and using it
+-- opens its pass purchase instead. Nothing runs per frame (a
 -- parked bike is looked at once a second).
 --
 -- API: Garage.init()
@@ -67,8 +68,11 @@ local Garage = {}
 local FOLDER_NAME = "Garage" -- under each plot model, beside Layers and BuyPads
 local PROMPT_TAG = "GarageDisplayPrompt" -- client GarageGate shows these to the owner only
 local CLICK_TAG = "GarageDisplayClick"
-local SHOWCASE_VEHICLE = "AeroFormula"
-local SHOWCASE_PASS = "FlyingCar"
+-- the card on a locked Robux car, by pass key
+local SHOWCASE_TEXT: { [string]: { string } } = {
+	FlyingCar = { "FLYING CAR", "FLY ANYWHERE" },
+	Hypercar = { "HYPERCAR", "EXCLUSIVE CAR" },
+}
 local GOLD_LIVERY = Color3.fromHex("#D4AF37") -- VehicleService's Gold Livery primary
 
 local FALLBACK_DELAY = 1.5 -- an ownership change with no rebuild after it relays out after this
@@ -95,7 +99,6 @@ local SEAT_LIFT = 0.02 -- tyres stand this far above the floor (no shared faces)
 local CORNER_INSET = 0.35 -- floor rays at the box corners when a template has no tyres
 local INVISIBLE = 0.99 -- parts at least this transparent are not obstacles (zones, markers)
 local VEHICLE_ROOM = Vector3.new(1, 1, 1) -- a box goes solid once no vehicle is within half a stud of it
-local HOOP_TOP = Vector3.new(0.2, 0.2, 1.4) -- Build/Facility bikeRack: the top bar of each hoop
 
 -- Kit palette (client UI/Kit), repeated here because server code cannot require client modules
 local OUTLINE = Color3.fromRGB(20, 20, 30)
@@ -142,8 +145,6 @@ type Display = {
 	model: Model?,
 }
 
-type Rack = { layer: Instance, hoops: { number }, z: number }
-
 type PlotState = {
 	plot: Plots.Plot,
 	displays: { [string]: Display },
@@ -153,7 +154,6 @@ type PlotState = {
 	visQueued: boolean,
 	changedAt: number,
 	builtAt: number,
-	rack: Rack?,
 	blockers: { [Instance]: boolean }, -- vehicles that pushed the last layout off a slot
 }
 
@@ -184,9 +184,9 @@ local vehicleQuery = OverlapParams.new() -- workspace.Vehicles only, for boxes g
 vehicleQuery.FilterType = Enum.RaycastFilterType.Include
 vehicleQuery.MaxParts = 1
 local vehicleQueryFolder: Instance? = nil
-local livePrice: number? = nil -- the Flying Car pass in Robux, once MarketplaceService answers
-local priceBusy = false
-local priceWaiting: { TextLabel } = {}
+local livePrice: { [string]: number } = {} -- each Robux car's pass price, once MarketplaceService answers
+local priceBusy: { [string]: boolean } = {}
+local priceWaiting: { [string]: { TextLabel } } = {}
 
 local function notify(player: Player, text: string, kind: string)
 	Net.event("Notify"):FireClient(player, text, kind)
@@ -358,51 +358,6 @@ local function layoutFor(plot: Plots.Plot, tier: number, stage: number): Land.La
 	local l = Land.padLayout({ tier = tier, stage = stage, spots = spotRects(plot, tier) })
 	layouts[k] = l
 	return l
-end
-
-local function nearly(a: Vector3, b: Vector3): boolean
-	return (a - b).Magnitude < 0.05
-end
-
--- The camp's bike rack as built (hoop X positions and the rail's Z), read off the layer that
--- holds it and cached on that layer until it is rebuilt. Falls back to Config/GarageSlots.
-local function rackSlots(ps: PlotState, layers: Instance): { Slot }
-	local r = ps.rack
-	if not (r and r.layer.Parent == layers) then
-		r = nil
-		for _, layer in layers:GetChildren() do
-			if layer:FindFirstChild("BikeRack", true) then
-				local xs: { number } = {}
-				local zSum = 0
-				for _, d in layer:GetDescendants() do
-					if d:IsA("BasePart") and d.Name == "BikeRack" and nearly(d.Size, HOOP_TOP) then
-						local p = ps.plot.origin:PointToObjectSpace(d.Position)
-						table.insert(xs, math.floor(p.X * 100 + 0.5) / 100)
-						zSum += p.Z
-					end
-				end
-				if #xs >= 2 then
-					r = { layer = layer, hoops = xs, z = math.floor(zSum / #xs * 100 + 0.5) / 100 }
-				end
-				break
-			end
-		end
-		ps.rack = r
-	end
-	if r then
-		return GarageSlots.rack(r.hoops, r.z)
-	end
-	return GarageSlots.rack(GarageSlots.RACK_HOOPS, GarageSlots.RACK_Z)
-end
-
-local function ofKind(list: { Slot }, kind: string): { Slot }
-	local out: { Slot } = {}
-	for _, s in list do
-		if s.kind == kind then
-			table.insert(out, s)
-		end
-	end
-	return out
 end
 
 -- ─────────────────────────────── placement ───────────────────────────────
@@ -661,31 +616,33 @@ end
 
 -- The pass's live price once MarketplaceService has answered (asked once per server); the config
 -- price until then, and always for a 0 id (never sent to MarketplaceService).
-local function fetchPrice(label: TextLabel)
-	local pass = Shop.PassByKey[SHOWCASE_PASS]
+local function fetchPrice(label: TextLabel, key: string)
+	local pass = Shop.PassByKey[key]
 	if not pass or pass.id == 0 then
 		return
 	end
-	local known = livePrice
+	local known = livePrice[key]
 	if known then
 		label.Text = robuxRich(known)
 		return
 	end
-	table.insert(priceWaiting, label)
-	if priceBusy then
+	local list = priceWaiting[key] or {}
+	priceWaiting[key] = list
+	table.insert(list, label)
+	if priceBusy[key] then
 		return
 	end
-	priceBusy = true
+	priceBusy[key] = true
 	task.spawn(function()
 		local ok, info = pcall(function()
 			return MarketplaceService:GetProductInfoAsync(pass.id, Enum.InfoType.GamePass)
 		end)
-		priceBusy = false
+		priceBusy[key] = nil
 		local n = ok and type(info) == "table" and tonumber(info.PriceInRobux)
-		local waiting = priceWaiting
-		priceWaiting = {}
+		local waiting = priceWaiting[key] or {}
+		priceWaiting[key] = nil
 		if n then
-			livePrice = n
+			livePrice[key] = n
 			for _, l in waiting do
 				if l.Parent then
 					l.Text = robuxRich(n)
@@ -696,8 +653,9 @@ local function fetchPrice(label: TextLabel)
 end
 
 -- Robux-green card on the locked showcase, as on the Robux pads (BuyPads), bobbing (PadFX).
-local function showcaseLabel(anchor: Attachment): BillboardGui
-	local pass = Shop.PassByKey[SHOWCASE_PASS]
+local function showcaseLabel(anchor: Attachment, key: string): BillboardGui
+	local pass = Shop.PassByKey[key]
+	local words = SHOWCASE_TEXT[key] or { "ROBUX CAR", "EXCLUSIVE" }
 	local gui, card = billboard(anchor, 154, 84, "RobuxPadLabel")
 	gui:SetAttribute("BobAmplitude", 0.35)
 	gui:SetAttribute("BobPeriod", 1.6)
@@ -707,12 +665,12 @@ local function showcaseLabel(anchor: Attachment): BillboardGui
 	local title = text(card, "Title", TITLE_FONT, 21, WHITE)
 	title.Position = UDim2.fromOffset(6, 2)
 	title.Size = UDim2.new(1, -12, 0, 26)
-	title.Text = "FLYING CAR"
+	title.Text = words[1]
 	outline(title, 2, Enum.ApplyStrokeMode.Contextual) -- 21 px light text
 	local sub = text(card, "Sub", BODY_FONT, 14, WHITE)
 	sub.Position = UDim2.fromOffset(6, 27)
 	sub.Size = UDim2.new(1, -12, 0, 18)
-	sub.Text = "FLY ANYWHERE"
+	sub.Text = words[2]
 	local pill = Instance.new("Frame")
 	pill.Name = "PricePill"
 	pill.AnchorPoint = Vector2.new(0.5, 1)
@@ -726,7 +684,7 @@ local function showcaseLabel(anchor: Attachment): BillboardGui
 	price.Size = UDim2.fromScale(1, 1)
 	price.RichText = true
 	price.Text = robuxRich(if pass then pass.price else 0)
-	fetchPrice(price)
+	fetchPrice(price, key)
 	return gui
 end
 
@@ -767,14 +725,14 @@ local function settleSolid(box: BasePart)
 	box.CanCollide = true
 end
 
-local function promptShowcase(player: Player)
+local function promptShowcase(player: Player, key: string)
 	local now = os.clock()
 	local last = lastPrompt[player]
 	if last and now - last < PROMPT_GAP then
 		return
 	end
 	lastPrompt[player] = now
-	local pass = Shop.PassByKey[SHOWCASE_PASS]
+	local pass = Shop.PassByKey[key]
 	if not pass then
 		return
 	end
@@ -786,7 +744,7 @@ local function promptShowcase(player: Player)
 		MarketplaceService:PromptGamePassPurchase(player, pass.id)
 	end)
 	if not ok then
-		warn("[Garage] Flying Car prompt failed: " .. tostring(err))
+		warn(("[Garage] %s prompt failed: %s"):format(key, tostring(err)))
 		notify(player, "The shop could not open. Please try again.", "Bad")
 	end
 end
@@ -809,7 +767,7 @@ local function onUse(ps: PlotState, key: string, who: Player)
 		return
 	end
 	if d.locked then
-		promptShowcase(who)
+		promptShowcase(who, d.vehicle.pass or "")
 		return
 	end
 	local id = d.vehicle.id
@@ -910,7 +868,7 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	local ahead = math.clamp(pl.slot.labelAhead or 0, 0, math.max(0, p.l / 2 - 0.5))
 	labelAt.Position = Vector3.new(0, labelUp, -ahead)
 	labelAt.Parent = box
-	local label = if d.locked then showcaseLabel(labelAt) else nameLabel(labelAt, v.name)
+	local label = if d.locked then showcaseLabel(labelAt, v.pass or "") else nameLabel(labelAt, v.name)
 	if pl.slot.labelWhole then
 		-- client PadFX draws the card only whole (LabelSight); set before the model is parented
 		label:SetAttribute("ShowWhole", true)
@@ -937,7 +895,6 @@ local function clearAll(ps: PlotState)
 	end
 	ps.displays = {}
 	ps.layoutKey = ""
-	ps.rack = nil
 	ps.blockers = {}
 	local f = ps.plot.model:FindFirstChild(FOLDER_NAME)
 	if f then
@@ -991,34 +948,37 @@ local function relayout(ps: PlotState)
 	local layoutKey = builtKey(tier, stage, layers)
 	local c = makeCtx(plot, owner, s, layers)
 
-	-- what to park: every owned vehicle in ladder order, then the locked showcase
+	-- what to park: every owned vehicle in ladder order, then each Robux car not owned (locked)
 	local wants: { Want } = {}
+	local showcases: { Want } = {}
 	for _, v in Vehicles.List do
-		if owns(s, v) then
+		local mine = owns(s, v)
+		if mine or v.pass then
 			local p = prepare(v)
 			if p then
-				table.insert(wants, { key = v.id, vehicle = v, locked = false, prep = p })
+				if mine then
+					table.insert(wants, { key = v.id, vehicle = v, locked = false, prep = p })
+				else
+					table.insert(showcases, { key = "Showcase_" .. v.id, vehicle = v, locked = true, prep = p })
+				end
 			end
 		end
 	end
-	local showcase: Want? = nil
-	local aero = Vehicles.ById[SHOWCASE_VEHICLE]
-	if aero and not owns(s, aero) then
-		local p = prepare(aero)
-		if p then
-			showcase = { key = "Showcase_" .. aero.id, vehicle = aero, locked = true, prep = p }
-		end
-	end
 
-	-- where it can go: the garage slots for its kind, then the overflow row
-	local bikeSlots = if math.clamp(stage, 0, 2) == 0 then rackSlots(ps, layers) else ofKind(GarageSlots.forStage(stage), "Bike")
-	local carSlots = ofKind(GarageSlots.carsForStage(stage), "Car")
+	-- where it can go: its own spot (bay, stand or plinth), then the overflow row
+	local own: { [string]: { Slot } } = {}
 	local overflow = GarageSlots.overflow(stage)
 	local byKey: { [string]: Slot } = {}
-	for _, list in { bikeSlots, carSlots, overflow } do
-		for _, slot in list do
-			byKey[slot.key] = slot
+	for _, list in { wants, showcases } do
+		for _, w in list do
+			own[w.key] = GarageSlots.forVehicle(w.vehicle.id, stage)
+			for _, slot in own[w.key] do
+				byKey[slot.key] = slot
+			end
 		end
+	end
+	for _, slot in overflow do
+		byKey[slot.key] = slot
 	end
 
 	local result: { [string]: Placement } = {}
@@ -1040,8 +1000,7 @@ local function relayout(ps: PlotState)
 	local homeless: { string } = {}
 	for _, w in wants do
 		if not result[w.key] then
-			local own = if w.vehicle.seat == "Bike" then bikeSlots else carSlots
-			local pl = firstFit(c, { own, overflow }, w.prep)
+			local pl = firstFit(c, { own[w.key], overflow }, w.prep)
 			if pl then
 				take(c, pl)
 				result[w.key] = pl
@@ -1053,19 +1012,13 @@ local function relayout(ps: PlotState)
 	if #homeless > 0 then
 		warn(("[Garage] plot %d: no clean slot for %s"):format(plot.index, table.concat(homeless, ", ")))
 	end
-	-- 3. the showcase, only where it fits cleanly after the owner's own vehicles, and never across
-	-- a doorway (a locked car must not shut a workshop bay)
-	if showcase then
-		local open: { Slot } = {}
-		for _, slot in carSlots do
-			if not slot.door then
-				table.insert(open, slot)
-			end
-		end
-		local pl = firstFit(c, { open, overflow }, showcase.prep)
+	-- 3. the locked Robux cars, only in their own spots (never the overflow row)
+	for _, w in showcases do
+		local pl = firstFit(c, { own[w.key] }, w.prep)
 		if pl then
-			result[showcase.key] = pl
-			table.insert(wants, showcase)
+			take(c, pl)
+			result[w.key] = pl
+			table.insert(wants, w)
 		end
 	end
 	-- a vehicle in the way pushed something off its slot: lay out from scratch once it goes
@@ -1115,7 +1068,6 @@ local function stateOf(plot: Plots.Plot): PlotState
 		visQueued = false,
 		changedAt = 0,
 		builtAt = 0,
-		rack = nil,
 		blockers = {},
 	}
 	states[plot.index] = ps

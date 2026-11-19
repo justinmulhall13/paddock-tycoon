@@ -18,6 +18,7 @@
 -- fixed home where it belongs (track items by the track, shoes inside the trailer, bikes at the
 -- bike rack, land at the fence...) and the Robux pads sit by the spawn and along the walk to the HQ.
 local Catalog = require("./Catalog")
+local GarageSlots = require("./GarageSlots")
 local Tracks = require("./Tracks")
 
 export type Rect = { x0: number, x1: number, z0: number, z1: number }
@@ -184,51 +185,64 @@ Land.FLOOR_FACTORY = 0.4
 -- that share a home are a strict requirement chain, so only one of them is ever up at a time
 -- (t_junk -> t_startline -> t_kart, t_cones -> t_hay, bikes -> karts -> cars, ...).
 type Home = { number } -- {x, z, y}
-local FT, FC, FW, FF = Land.FLOOR_TRAILER, Land.FLOOR_CONTAINER, Land.FLOOR_WORKSHOP, Land.FLOOR_FACTORY
+local FT, FW, FF = Land.FLOOR_TRAILER, Land.FLOOR_WORKSHOP, Land.FLOOR_FACTORY
 
 local ROLE: { [string]: string } = {
 	shoes1 = "shoes",
 	shoes2 = "shoes",
 	shoes3 = "shoes",
-	v_RustyBike = "bike",
-	v_RoadBike = "bike",
 	a_driver1 = "driver",
 	a_driver2 = "driver",
 	t_crew = "crew",
 }
 
+-- Vehicles have no stage home: each car's pad stands in its own bay of the fixed garage row and
+-- each bike's on its own stand (Config/GarageSlots), at every stage (see vehicleHome below).
 local STAGE_HOMES: { [string]: { Home } } = {
-	-- stage 0: inside the trailer (shoe shelf, driver desk), kart outside the container's open end,
-	-- bikes at the rack. Stage 1: inside the workshop. Stage 2+: inside the factory, one per garage.
-	shoes = { { -48, -205, FT }, { -24, -197, FW }, { 51, -186, FF } },
-	driver = { { -29, -204, FT }, { -16, -186, FW }, { -17, -186, FF } },
-	bike = { { 34, -183, 0 }, { 44, -186, 0 }, { 17, -186, FF } },
-	vehicle = { { 60, -202, 0 }, { 16, -186, FW }, { 17, -186, FF } },
-	crew = { { 74, -180, 0 }, { 24, -197, FW }, { -51, -186, FF } },
-	-- facility kit
-	f_chair = { { 46, -175, 0 }, { 46, -175, 0 }, { 82, -176, 0 } },
-	f_lamp = { { 60, -184, 0 }, { 60, -180, 0 }, { 96, -184, 0 } },
-	f_tools = { { 45, -202, FC }, { -58, -176, 0 }, { -56, -213, FF } },
-	f_workshop = { { -8, -184, 0 }, { -8, -184, 0 }, { -8, -184, 0 } },
-	f_bay2 = { { -46, -184, 0 }, { -46, -184, 0 }, { -84, -184, 0 } },
-	f_emblem = { { -8, -197, FW }, { -8, -197, FW }, { -24, -213, FF } },
-	f_factory = { { 8, -197, FW }, { 8, -197, FW }, { 8, -197, FW } },
+	-- stage 0: inside the trailer (shoe shelf, driver desk). Stage 1: the workshop's back room.
+	-- Stage 2+: the factory hall, on the lines of the garage partitions so the walk from the
+	-- entrance and every bay's open back stays clear.
+	shoes = { { -48, -215, FT }, { -22, -206, FW }, { -56, -206, FF } },
+	driver = { { -29, -214, FT }, { -11, -206, FW }, { -42, -206, FF } },
+	crew = { { 76, -180, 0 }, { 19, -206, FW }, { -28, -206, FF } },
+	-- facility kit: the chairs and the lamp on the pit-side strip where they are built
+	f_chair = { { 38, -164, 0 }, { 38, -164, 0 }, { 82, -176, 0 } },
+	f_lamp = { { 52, -164, 0 }, { 52, -164, 0 }, { 96, -184, 0 } },
+	f_tools = { { 27, -211, 0 }, { -58, -164, 0 }, { -58, -164, 0 } }, -- under the camp gazebo
+	f_workshop = { { -6, -212, 0 }, { -6, -212, 0 }, { -6, -212, 0 } },
+	f_bay2 = { { -35, -205, 0 }, { -35, -205, 0 }, { -84, -184, 0 } }, -- behind the bay it builds
+	f_emblem = { { 8, -206, FW }, { 8, -206, FW }, { -14, -206, FF } },
+	f_factory = { { -16, -216, FW }, { -16, -216, FW }, { -16, -216, FW } },
 	-- the building itself: floor 2 -> glass -> floor 3 -> floor 4 -> sky lounge
 	f_lobby = { { 0, -243, 0 }, { 0, -243, 0 }, { 0, -243, 0 } },
-	f_floor2 = { { 24, -213, FF }, { 24, -213, FF }, { 24, -213, FF } },
-	f_glass = { { 24, -213, FF }, { 24, -213, FF }, { 24, -213, FF } },
-	f_floor3 = { { 24, -213, FF }, { 24, -213, FF }, { 24, -213, FF } },
-	f_floor4 = { { 24, -213, FF }, { 24, -213, FF }, { 24, -213, FF } },
-	f_skylounge = { { 24, -213, FF }, { 24, -213, FF }, { 24, -213, FF } },
-	f_ribbon = { { -40, -213, FF }, { -40, -213, FF }, { -40, -213, FF } },
-	f_hospitality = { { 40, -213, FF }, { 40, -213, FF }, { 40, -213, FF } },
-	f_helipad = { { 40, -213, FF }, { 40, -213, FF }, { 40, -213, FF } },
+	f_floor2 = { { 14, -206, FF }, { 14, -206, FF }, { 14, -206, FF } },
+	f_glass = { { 14, -206, FF }, { 14, -206, FF }, { 14, -206, FF } },
+	f_floor3 = { { 14, -206, FF }, { 14, -206, FF }, { 14, -206, FF } },
+	f_floor4 = { { 14, -206, FF }, { 14, -206, FF }, { 14, -206, FF } },
+	f_skylounge = { { 14, -206, FF }, { 14, -206, FF }, { 14, -206, FF } },
+	f_ribbon = { { 28, -206, FF }, { 28, -206, FF }, { 28, -206, FF } },
+	f_hospitality = { { -40, -220, FF }, { -40, -220, FF }, { -40, -220, FF } },
+	f_helipad = { { -40, -220, FF }, { -40, -220, FF }, { -40, -220, FF } },
 	f_lake = { { 0, -243, 0 }, { 0, -243, 0 }, { 0, -243, 0 } },
 	-- annexes: in front of (track side of) where each one is built
 	f_sim = { { 88, -192, 0 }, { 88, -192, 0 }, { 88, -192, 0 } },
 	f_windtunnel = { { 160, -182, 0 }, { 160, -182, 0 }, { 160, -182, 0 } },
 	f_museum = { { 258, -178, 0 }, { 258, -178, 0 }, { 258, -178, 0 } },
 }
+
+-- A vehicle's pad: in its bay (where the car will stand) or on its stand.
+local function vehicleHome(vehicle: string, stage: number): Spot?
+	local bay = GarageSlots.BayOf[vehicle]
+	if bay then
+		local built = GarageSlots.buildingBays(stage)[vehicle] == true
+		return { x = bay.x, z = GarageSlots.PAD_Z, y = if built then GarageSlots.padFloorY(stage) else 0 }
+	end
+	local st = GarageSlots.StandOf[vehicle]
+	if st then
+		return { x = st.x, z = GarageSlots.STAND_PAD_Z, y = 0 }
+	end
+	return nil
+end
 
 -- Track structures with a reserved spot: the pad stands on the spot itself (kept clear until the
 -- structure is bought, then the structure appears right there).
@@ -362,12 +376,13 @@ function Land.robuxHomes(tier: number, stage: number): { Spot }
 	local list: { Spot } = {}
 	if tier <= 2 then
 		table.insert(list, { x = -8, z = sz - 14, y = 0 })
+		-- (never inside the garage row, Z -200..-170: a bay can be built there at any stage)
 		if g == 1 then
-			for _, p in { { -8, -168 }, { -22, -180 }, { 10, -172 } } do
+			for _, p in { { -24, -164 }, { 20, -164 }, { -66, -208 } } do
 				table.insert(list, { x = p[1], z = p[2], y = 0 })
 			end
 		elseif g == 2 then
-			for _, p in { { 0, -165 }, { -42, -163 }, { 46, -194 } } do
+			for _, p in { { -24, -164 }, { 22, -164 }, { -40, -212 } } do
 				table.insert(list, { x = p[1], z = p[2], y = 0 })
 			end
 		else
@@ -400,21 +415,24 @@ function Land.keepOuts(tier: number, stage: number): { Rect }
 		rect(121, 199, -213, -187), -- wind tunnel
 		rect(220, 296, -227, -183), -- museum
 	}
+	-- the fixed garage row (a bay can stand anywhere on it at any stage), the bike stands and the
+	-- Aero-Formula's plinth
+	table.insert(out, rect(-71, 71, -201, -169))
+	table.insert(out, rect(21, 41, -237, -227))
+	local a = GarageSlots.AERO
+	table.insert(out, rect(a.x - a.d / 2 - 1, a.x + a.d / 2 + 1, -250, a.z + a.d / 2 + 1))
 	local g = stageGroup(stage)
 	if g == 1 then
-		table.insert(out, rect(-59, -21, -213, -195)) -- trailer
-		table.insert(out, rect(23, 53, -209, -195)) -- container
-		table.insert(out, rect(1, 17, -207, -193)) -- gazebo
-		table.insert(out, rect(26, 42, -191, -187)) -- bike rack
+		table.insert(out, rect(-59, -21, -223, -205)) -- trailer
+		table.insert(out, rect(19, 35, -217, -203)) -- gazebo (the tool station)
 	elseif g == 2 then
-		table.insert(out, rect(-33, 33, -205, -169)) -- workshop
-		table.insert(out, rect(-59, -33, -199, -169)) -- second bay
+		table.insert(out, rect(-29, 29, -223, -169)) -- workshop
 	else
 		table.insert(out, rect(-71, 71, -229, -169)) -- factory
 		table.insert(out, rect(-19, 19, -239, -228)) -- lobby
 		table.insert(out, rect(-67, -21, -248, -238)) -- reflecting pool
 		table.insert(out, rect(21, 67, -248, -238))
-		table.insert(out, rect(-97, -70, -199, -169)) -- second bay
+		table.insert(out, rect(-97, -70, -199, -169)) -- tyre store (the second bay's annex)
 	end
 	-- pit-side kit (chairs, lamp, tools)
 	table.insert(out, rect(32, 40, -170, -162))
@@ -565,7 +583,7 @@ local DIRT_POLES: { { number } } = {
 local PADDOCK_LOW: { { number } } = { { -36, -157, -36, -140 }, { 26, -158, 26, -140 }, { -102, -162, -102, -145 }, { 84, -160, 84, -140 } }
 local PADDOCK_HIGH: { { number } } = { { -102, -166, -102, -150 }, { 44.5, -164.5, 44.5, -150 }, { 88, -165.5, 88, -150 } }
 local GEN_LOW, GEN_HIGH = { 26, -162.5 }, { 92.5, -166 } -- the generator: by the east paddock pole
-local CAMP_POLE = { -12, -194, -40, -194 } -- between the trailer and the gazebo, while the camp stands
+local CAMP_POLE = { 6, -214, -20, -214 } -- behind the kart bays, between the trailer and the gazebo, while the camp stands
 local POLE_R, GEN_R = 1.2, 2.2 -- footprint radius: the post and its sandbags; the generator on its pallet
 
 Land.DirtLights = {} :: { DirtProp }
@@ -740,7 +758,13 @@ function Land.padLayout(input: LayoutInput): Layout
 				return { x = dirt[1], z = dirt[2], y = 0 }, true
 			end
 		end
-		local role = ROLE[it.id] or (if e.vehicle then "vehicle" else it.id)
+		if e.vehicle then
+			local vh = vehicleHome(e.vehicle, stage)
+			if vh then
+				return vh, true
+			end
+		end
+		local role = ROLE[it.id] or it.id
 		local h = STAGE_HOMES[role]
 		if h then
 			local p = h[g]

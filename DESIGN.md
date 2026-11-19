@@ -57,10 +57,10 @@ the centre, is `docs/specs/island.md`.
 3. Spend cash by **walking onto buy pads**, the classic tycoon button. Pads stand where each
    upgrade belongs, so buying means walking round the yard and into the buildings
    (`Config/Land.padLayout`): running shoes on the shelf inside the site trailer, the reserve
-   driver at the trailer desk, bikes by the bike rack, tools inside the container, the kart
-   outside its doors, pit-side kit by the gazebo, track pieces on their own trackside spots, the
-   next land at the edge of the land you own; later stages put them in the workshop and the
-   factory garages. On the Dirt Track the track and land pads are spread round the yard so the
+   driver at the trailer desk, each vehicle in its own garage bay or at its bike stand
+   (`Land.vehicleHome`, from `Config/GarageSlots`), tools under the gazebo, pit-side kit by the
+   track, track pieces on their own trackside spots, the next land at the edge of the land you
+   own; later stages put them in the workshop and the factory hall. On the Dirt Track the track and land pads are spread round the yard so the
    next one takes a walk to find (`Land.DIRT_HOMES`): Clear the Junk among the infield junk at
    (-34, -106), the start line and then the Kart Circuit by the spawn at (8, -145), the cones and
    then the hay out past the hairpins at (104, -62), the Back Field pad behind the S bends at
@@ -94,11 +94,23 @@ the centre, is `docs/specs/island.md`.
    item; the vault banks on its pad and AI drivers are hired on their pad in the HQ. Escape is left
    to the Roblox menu (close with the close button, gamepad B, a tap outside or HQ again).
    **Garage displays** (`Services/Garage`, slots in `Config/GarageSlots`). Every vehicle you own
-   stands on show in its place on your plot (bikes at the bike rack, cars in the workshop bays,
-   the Robux AeroFormula on its showcase) with its name floating above it. Its "Take to track"
-   prompt (E) or a click spawns it, and the display hides while you drive it (one copy at a time).
-   A bike you leave parked goes back to the rack once you are 40 studs away for 20 s. The prompts
-   show only for the plot's owner (`Controllers/GarageGate`).
+   stands on show in its own fixed spot on your plot (`GarageSlots.forVehicle`), the same spot
+   at every HQ stage, with its name floating above it. The **garage row** is ten bays 14 wide
+   along the HQ's track side (X -70..70, Z -200..-170, ladder order from the middle outward:
+   Rental Kart 7, Shifter Kart -7, then 21, -21, -35, 35, -49, 49, 63 and the Apex Hypercar at
+   -63). Later stages add bays round the earlier ones, never move them. What stands in a bay
+   depends on the stage: at the camp the Rental Kart's old shipping container and tarp carports
+   on pallet decks; in the workshop (its four middle bays) or a steel lean-to outside it a low
+   scissor lift (deck top 2.3); in the factory every bay is a pit garage with a raised scissor
+   lift (deck top 4.4), a name board under the bay beam and on the header, a tool chest, tyres
+   and a tool board. A lift is built only with its car, so no lift stands empty; until the car is
+   bought its buy pad stands in the bay. Bikes have stands in front of the HQ's promenade face
+   (X 25 and 36), the Aero-Formula a turntable plinth at (95, -238). A Robux car you don't own
+   (the Aero-Formula, the Apex Hypercar) stands locked in its spot with a Robux card that opens
+   its pass. A spot the built plot can't take sends its vehicle to the overflow row at Z -244.
+   Its "Take to track" prompt (E) or a click spawns it, and the display hides while you drive it
+   (one copy at a time). A bike you leave parked goes back to its stand once you are 40 studs
+   away for 20 s. The prompts show only for the plot's owner (`Controllers/GarageGate`).
    **Land.** A fresh plot owns only the 240 × 240 Starter Yard round the Dirt Track and the camp;
    the rest is wasteland (dead grass, weeds, rocks, an old wire fence, LAND FOR SALE boards with
    the name and price). Six land items in the Track branch move the team fence out:
@@ -540,9 +552,16 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   promenades to the infield over the track.
 - Each plot: a team fence round the land you own, wasteland beyond it, team HQ at the promenade
   edge, pit lane, track, trackside props. The HQ is walk-in at every stage: stage 0 is a camp
-  (a site trailer with a sofa, shoe shelf, driver desk and the Team Office cabinet; an open
-  shipping container with a workbench; a bike rack; a gazebo), stage 1 a hollow workshop with
-  open bays, stage 2+ a factory with a walk-in ground-floor hall and four open garages.
+  (a site trailer with a sofa, shoe shelf, driver desk and the Team Office cabinet; a tarp
+  gazebo with a folding table; the kart container and carports in the garage row), stage 1 a
+  walk-in steel workshop over the middle four bays (a roller-door opening per bay, a back room
+  with a workbench, a tyre store and a mezzanine office up a steel stair), stage 2+ a factory
+  with all ten pit garages, a walk-in build hall (telemetry desk, parts racks, engine bench) and
+  from stage 3 real upper floors: the Design Office, the Trophy Hall and the Esports Lounge, all
+  reached by one stair core at the hall's east end (treads with an invisible ramp the character
+  walks) that climbs to a bulkhead on the roof (hospitality deck, helipad, sky lounge). The
+  Second Garage Bay is the Formula 2's lean-to at stage 1 and a walk-in tyre store from the
+  factory on; the simulator room and the museum are walk-in glass halls with doors.
 - **The Dirt Track** (tier 0, id `DirtTrack`, so best laps from the old oval don't carry over)
   is a homemade backyard motocross track filling the 240 × 240 Starter Yard with 16 studs of
   run-off (`Land.DIRT_MARGIN`): 583 studs at width 14, 10 fillet vertices (`Config/Tracks`).

@@ -23,8 +23,26 @@ Updated 2026-11-19. Newest first. A new chat should read this, then `CLAUDE.md`.
 - Menu (`UI/TopBar`): 44 px buttons (were 56), free buttons first, no pulse or shine on the Robux
   buttons, Starter Pack popup after 10 minutes (was 90 s), no pulsing buy buttons in Offers.
 - Split off: the tycoon buildings (interiors, stairs, real cars on the lifts, a fixed garage bay
-  or bike stand per vehicle) run in their own session.
+  or bike stand per vehicle) run in their own session (see below).
 - Synced to Studio (7 scripts changed), StreamingIntegrityMode set to PauseOutsideLoadedArea on the place, saved. Next: the owner drives (new grip, no rubber banding); `_G.pauseLog` on the client shows any gameplay pauses.
+
+## Tycoon buildings: fixed garage bays, real interiors, stairs (2026-11-19, not yet seen in Studio)
+- Owner: "nothing inside the buildings and no stairs. Make the lifts have real cars and make
+  garages and bike stands for every car that stays in the same place even as you upgrade."
+- `Config/GarageSlots`: one fixed spot per vehicle at every stage (ten bays in a garage row
+  along the track side, two bike stands, the Aero-Formula's plinth); `Land.vehicleHome` puts each
+  vehicle's buy pad in its own spot. `Services/Garage` parks each vehicle in its spot (overflow
+  row if the built plot can't take it); both Robux cars stand locked in their spots with their
+  own cards and pass prompts.
+- `Build/Facility`: GarageRow layer (container and carports at the camp, scissor lifts in the
+  workshop and lean-tos, pit garages in the factory, a lift only with its car), BikeStands,
+  AeroPlinth. Workshop rebuilt over the middle four bays with a back room and a mezzanine office
+  up a stair; factory hall with all ten garages and furnishings; real upper floors (Design
+  Office, Trophy Hall, Esports Lounge) up a stair core to the roof; tyre store; walk-in sim room
+  and museum; helipad moved clear of the stair bulkhead.
+- Offline checks pass (selene 0/0, test_progress, test_physics, check_tracks, check_circuit,
+  test_touch_look, test_label_sight). Next: Studio review of every stage from all angles,
+  zscan2, a walk up every stair, then fixes.
 
 ## Steering wobble fixed, QUIT RACE (2026-11-19, synced to Studio and saved)
 - Owner: "impossible to drive still, there's negative handling". Cause: Standard's grip-limited
