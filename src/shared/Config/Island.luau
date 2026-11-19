@@ -715,10 +715,13 @@ Island.HairpinCore = 14
 -- warped end meets the through road's kerb line within 0.1 at both corners (17.5^2 / (2 * 1600)).
 Island.TeeCurve = { minR = 1600, margin = 4 }
 
--- Road ends: every road leaves a pad edge on at least `pad` studs that are both level and straight,
--- and a through road's kerb on at least `tee` (the radius-20 kerb-return flares plus 20); the trail
--- meets its through road with no flares and keeps a straight of `trail`. tools/island_fit.luau fits
--- the ends to it and tools/check_island.luau fails a shorter end.
+-- Road ends: a hand-designed alignment (the mountain roads) leaves a pad edge on at least `pad`
+-- studs that are both level and straight, and a through road's kerb on at least `tee` (the
+-- radius-20 kerb-return flares plus 20); tools/check_island.luau fails a shorter end. The roads
+-- fitted from control points keep the fit of Island.VERSION 5, baked and checked in Studio (the
+-- pad or kerb height held to a PVI 30 out, which the next vertical curve may reach into, and the
+-- stub fillet starting at least 8 from the end), and the check reports their shorter ends; `trail`
+-- is the straight the trail keeps where it meets its through roads.
 Island.RoadEnds = { pad = 30, tee = 40, trail = 8 }
 
 -- Road surface construction (roads builder; also the part model in tools/check_island.luau).
@@ -814,7 +817,7 @@ Island.Roads = {
 		from = { pad = "AW", edge = "S", offset = 0 },
 		to = { pad = "BW", edge = "W", offset = 40 },
 		points = {
-			{ x = -1795, z = 3150, r = 600 },
+			{ x = -1785, z = 3150, r = 600 },
 			{ x = -1930, z = 2960, r = 600 },
 			{ x = -2150, z = 2620, r = 700 },
 			{ x = -2360, z = 2200, r = 1200 },

@@ -5,6 +5,12 @@
 -- A road with a hand-designed alignment (the mountain roads) keeps its plan, profile and hairpins:
 -- only its ends are resolved and its level end heights snapped to the pad or through road.
 --
+-- The roads fitted from control points (the bridges, the ring, basin, coast and express roads and
+-- the trail) are fitted by the same rules as at Island.VERSION 5, the fit baked and checked in
+-- Studio, so this fitter prints them unchanged. The stricter rules of VERSION 6 (Island.RoadEnds,
+-- fill at the kerbs over the designed ground) are for the hand-designed alignments, which meet the
+-- end rule by design (tools/check_island.luau checks both).
+--
 --   luau --codegen tools/island_fit.luau > src/shared/Config/IslandRoads.luau
 --   luau --codegen tools/island_fit.luau -a report      (a fit report instead of the module)
 --
@@ -18,14 +24,6 @@ local REPORT = args[1] == "report"
 local W = Island.WATER_Y
 local STUB = 40 -- level straight where a road leaves a pad or a through road
 local LEVEL = 30 -- the first and last LEVEL studs of a stub carry the pad or junction height
--- Each end's level, straight run (Island.RoadEnds; tools/check_island.luau fails shorter ends): 30
--- at a pad edge, and at a tee the radius-20 kerb-return flare zone plus 20 more (40). The vertical
--- curve after the level PVI starts no nearer the end, and the stub fillet starts no nearer either.
--- A trail meets its through road with no flares or kerbs and keeps the short stub (8 straight).
-local PAD_END, TEE_END, TRAIL_END = Island.RoadEnds.pad, Island.RoadEnds.tee, Island.RoadEnds.trail
-local function endLevel(rec: { [string]: any }): number
-	return if rec.kind == "pad" then PAD_END else TEE_END
-end
 local DP_TOL = 1.0
 local SMOOTH = 100 -- ground target box filter half-width
 local MAX_FILL = 40 -- deeper fill than this over 40+ studs becomes a lifted structure
@@ -46,7 +44,7 @@ for _, s in Island.Stacks do
 	stackById[s.id] = s
 end
 
-type V = { x: number, z: number, r: number, y: number?, stack: string?, auto: boolean, hairpin: number?, lock: boolean?, stub: number?, straight: number? }
+type V = { x: number, z: number, r: number, y: number?, stack: string?, auto: boolean, hairpin: number?, lock: boolean?, stub: number? }
 
 -- ---------------------------------------------------------------------------------------------
 -- Stacks (switchbacks)
@@ -515,12 +513,23 @@ local finish: (
 	toRec: { [string]: any }
 ) -> ()
 
--- The fill a road is lifted for (IslandShape.fillAt, which tools/check_island.luau uses too): the
+-- The fill a road is lifted for. A fitted road's (the VERSION 5 rule): the centreline's fill over
+-- the island with no roads on it (IslandShape.sample with no road pieces), so the faces (as last
+-- generated: a change to Island.Faces needs a second fit), the pads and their cut and fill cones,
+-- the plazas and the hub count as ground. A hand-designed alignment's (IslandShape.fillAt): the
 -- larger of the centreline's and each kerb edge's fill over the designed ground, the natural ground
--- with only the faces graded in (IslandShape.designed: the faces as last generated, so a change to
--- Island.Faces needs a second fit). The pads, the plazas and the roads' own cut and fill cones are
--- made ground and do not count, so a road on a pad's fill cone or a sidehill embankment is measured
--- from the mountain under it. The zone is the natural ground's (lagoon, sea).
+-- with only the faces graded in, so a road on a pad's fill cone or a sidehill embankment is
+-- measured from the mountain under it. Returns the fill, the centreline's fill and the natural zone
+-- (lagoon, sea). tools/check_island.luau measures fill the same two ways.
+local function fillOf(design: Island.RoadDesign, fitted: RoadPath.Path, k: number): (number, number, number)
+	if design.alignment ~= nil then
+		return IslandShape.fillAt(fitted, fitted.ss[k])
+	end
+	local x, z = fitted.xs[k], fitted.zs[k]
+	local _, zone = IslandShape.natural(x, z)
+	local centre = fitted.ys[k] - 1.5 - IslandShape.sample(x, z, {})
+	return centre, centre, zone
+end
 
 -- Lifted structures: runs where that fill is over MAX_FILL, or the road crosses a gorge or the sea,
 -- extended while the centreline's fill is over 12 (where an abutment can stand) and at least 40
@@ -532,8 +541,10 @@ local function liftRuns(design: Island.RoadDesign, fitted: RoadPath.Path, struct
 	local wet = table.create(n, 0) -- 1 lagoon, 2 gorge or sea
 	local centres = table.create(n, 0)
 	for k = 1, n do
-		local fill, centre, zone = IslandShape.fillAt(fitted, fitted.ss[k])
-		local h = IslandShape.designed(fitted.xs[k], fitted.zs[k])
+		local fill, centre, zone = fillOf(design, fitted, k)
+		local h = if design.alignment ~= nil
+			then IslandShape.designed(fitted.xs[k], fitted.zs[k])
+			else IslandShape.sample(fitted.xs[k], fitted.zs[k], {})
 		centres[k] = centre
 		if zone == IslandShape.Zone.Lagoon then
 			wet[k] = 1
@@ -773,28 +784,25 @@ local function fitRoad(design: Island.RoadDesign)
 		table.insert(verts, { x = sx, z = sz, r = 0, y = sy, auto = false })
 		table.insert(verts, { x = ex, z = ez, r = 0, y = ey, auto = false })
 	else
-		-- stub length: room for a fillet of the class minR after the end's level, straight run
-		local function stubLen(px: number, pz: number, nx: number, nz: number, tx: number, tz: number, straight: number): number
+		-- stub length: room for a fillet of the class radius (hairpin minimum for mountain roads)
+		local function stubLen(px: number, pz: number, nx: number, nz: number, tx: number, tz: number): number
 			local dx, dz = tx - px, tz - pz
 			local d = math.sqrt(dx * dx + dz * dz)
 			local c = math.clamp((dx * nx + dz * nz) / d, -1, 1)
 			local th = math.acos(c)
-			return math.clamp(cls.minR * math.tan(th / 2) + straight + 4, STUB, 260)
-		end
-		local function endRun(rec: { [string]: any }): number
-			return if design.kind == "trail" then TRAIL_END elseif rec.kind == "pad" then PAD_END else TEE_END
+			local rmin = if design.class == "mountain" then 60 else cls.minR
+			return math.clamp(rmin * math.tan(th / 2) + 12, STUB, 260)
 		end
 		local first = mid[1] or { x = ex, z = ez }
 		local last = mid[#mid] or { x = sx, z = sz }
-		local q0, q1 = endRun(srec), endRun(erec)
-		local l0 = stubLen(sx, sz, snx, snz, first.x, first.z, q0)
-		local l1 = stubLen(ex, ez, enx, enz, last.x, last.z, q1)
+		local l0 = stubLen(sx, sz, snx, snz, first.x, first.z)
+		local l1 = stubLen(ex, ez, enx, enz, last.x, last.z)
 		table.insert(verts, { x = sx, z = sz, r = 0, y = sy, auto = false })
-		table.insert(verts, { x = sx + snx * l0, z = sz + snz * l0, r = -1, auto = true, stub = l0, straight = q0 })
+		table.insert(verts, { x = sx + snx * l0, z = sz + snz * l0, r = -1, auto = true, stub = l0 })
 		for _, v in mid do
 			table.insert(verts, v)
 		end
-		table.insert(verts, { x = ex + enx * l1, z = ez + enz * l1, r = -1, auto = true, stub = l1, straight = q1 })
+		table.insert(verts, { x = ex + enx * l1, z = ez + enz * l1, r = -1, auto = true, stub = l1 })
 		table.insert(verts, { x = ex, z = ez, r = 0, y = ey, auto = false })
 	end
 
@@ -813,12 +821,10 @@ local function fitRoad(design: Island.RoadDesign)
 	for i = 2, #verts - 1 do
 		if verts[i].r < 0 then
 			local _, th = tanLen(i, 1)
-			local room = (verts[i].stub or STUB) - (verts[i].straight or TRAIL_END)
+			local room = (verts[i].stub or STUB) - 8
 			local other = if i == 2 then i + 1 else i - 1
 			local otherT = if verts[other].r > 0 then tanLen(other, verts[other].r) else 0
-			-- the next fillet may want the whole leg: the stub keeps half its room at least (the
-			-- shrink below then shares the leg between the two), so it never ends in a kink
-			room = math.min(room, math.max(seg(verts[i], verts[other]) - otherT - 8, room / 2))
+			room = math.min(room, seg(verts[i], verts[other]) - otherT - 8)
 			local r = if th > 1e-4 then math.max(0, room) / math.tan(th / 2) else 0
 			verts[i].r = math.min(r, 2000)
 		end
@@ -908,62 +914,30 @@ local function fitRoad(design: Island.RoadDesign)
 			end
 			i += 1
 		end
-		-- the level ends: anchors at a0 and L - a1 carry the end heights; each moves out until the
-		-- vertical curve after it starts no nearer the end than the end's level run (PAD_END, TEE_END)
-		local a0, a1 = LEVEL, LEVEL
-		local need0, need1 = endLevel(fromRec), endLevel(toRec)
-		local tw = teeWindows(path, design.id)
-		for pass = 1, 6 do
-			local anchors: { Anchor } = {
-				{ s = 0, y = sy, lockedNext = true },
-				{ s = a0, y = sy, lockedNext = false },
-				{ s = L - a1, y = ey, lockedNext = true },
-				{ s = L, y = ey, lockedNext = false },
-			}
-			for i, v in verts do
-				if v.y ~= nil and i > 1 and i < #verts then
-					-- straight grade to the next vertex when both are fixed stack vertices
-					local nxt = verts[i + 1]
-					local locked = (v.stack ~= nil and nxt ~= nil and nxt.stack == v.stack and nxt.y ~= nil) or v.lock == true
-					table.insert(anchors, { s = vS[i], y = v.y :: number, lockedNext = locked })
-				end
-				if v.hairpin == 1 then
-					local r = v.r
-					local q = math.pi * r / 4
-					local y1, y2 = v.y :: number, verts[i + 1].y :: number
-					local half = (y2 - y1) / 2
-					table.insert(anchors, { s = vS[i] - q, y = y1 - half, lockedNext = true })
-					table.insert(anchors, { s = vS[i + 1] + q, y = y2 + half, lockedNext = true })
-				end
+		local anchors: { Anchor } = {
+			{ s = 0, y = sy, lockedNext = true },
+			{ s = LEVEL, y = sy, lockedNext = false },
+			{ s = L - LEVEL, y = ey, lockedNext = true },
+			{ s = L, y = ey, lockedNext = false },
+		}
+		for i, v in verts do
+			if v.y ~= nil and i > 1 and i < #verts then
+				-- straight grade to the next vertex when both are fixed stack vertices
+				local nxt = verts[i + 1]
+				local locked = (v.stack ~= nil and nxt ~= nil and nxt.stack == v.stack and nxt.y ~= nil) or v.lock == true
+				table.insert(anchors, { s = vS[i], y = v.y :: number, lockedNext = locked })
 			end
-			hairpins = {}
-			for i, v in verts do
-				if v.hairpin == 1 then
-					local q = math.pi * v.r / 4
-					table.insert(hairpins, { rnd(vS[i] - q), rnd(vS[i + 1] + q) })
-				end
-			end
-			profile = fitProfile(path, cls, anchors, design.kind == "trail", hairpins, tw)
-			if design.kind == "trail" then
-				break
-			end
-			local made = RoadPath.make({ id = design.id, name = design.name, class = design.class, kind = design.kind, plan = plan, profile = profile } :: any)
-			local m = #made.pvS
-			local lev0 = if math.abs(made.pvY[2] - made.pvY[1]) < 1e-6 then made.pvS[2] - made.pvL[2] / 2 else 0
-			local lev1 = if math.abs(made.pvY[m - 1] - made.pvY[m]) < 1e-6 then made.pvS[m] - made.pvS[m - 1] - made.pvL[m - 1] / 2 else 0
-			if lev0 >= need0 - 0.01 and lev1 >= need1 - 0.01 then
-				break
-			end
-			if lev0 < need0 - 0.01 then
-				a0 += need0 - lev0 + 0.5
-			end
-			if lev1 < need1 - 0.01 then
-				a1 += need1 - lev1 + 0.5
-			end
-			if pass == 6 then
-				note("  %s: level ends %.1f and %.1f (need %d and %d)", design.id, lev0, lev1, need0, need1)
+			if v.hairpin == 1 then
+				local r = v.r
+				local q = math.pi * r / 4
+				local y1, y2 = v.y :: number, verts[i + 1].y :: number
+				local half = (y2 - y1) / 2
+				table.insert(anchors, { s = vS[i] - q, y = y1 - half, lockedNext = true })
+				table.insert(anchors, { s = vS[i + 1] + q, y = y2 + half, lockedNext = true })
+				table.insert(hairpins, { rnd(vS[i] - q), rnd(vS[i + 1] + q) })
 			end
 		end
+		profile = fitProfile(path, cls, anchors, design.kind == "trail", hairpins, teeWindows(path, design.id))
 	end
 
 	-- the fitted path

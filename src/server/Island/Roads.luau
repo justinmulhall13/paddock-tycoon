@@ -96,6 +96,9 @@ local PARAPET_W, PARAPET_H = 1, 2.5
 local PARAPET_LIP = 0.05 -- viaduct parapet bottoms reach this far under the deck slab's bottom
 local GIRDER_TOP, GIRDER_T = 2.9, 6.1 -- girder top 0.1 inside the slab, bottom at deck - 9
 local ABUT = 6 -- abutment length under each viaduct end
+-- a guard rail that stops short of a viaduct's deck by this much or less runs on to the abutment
+-- and overlaps the parapet along the road by RAIL_OVERLAP
+local ABUT_REACH, RAIL_OVERLAP = 64, 4
 local WALL_E0, WALL_E1 = 6, 14 -- crib wall band beyond the kerb edge
 local SIGN_PPS = 20
 local SIGN_CLEAR = 8 -- signs stand at least this far beyond the verge
@@ -671,7 +674,9 @@ type Mouth = {
 }
 type BranchEnd = { atEnd: boolean, flare: boolean, through: Path, side: number }
 type Range = { s0: number, s1: number }
-type RailRun = { s0: number, s1: number, tight: { number } } -- tight: the 8-stud stations flagged tight
+-- tight: the 8-stud stations flagged tight; p0..p1 (default s0..s1): where its posts stand (a run
+-- that overlaps a viaduct's parapet keeps its posts off the span)
+type RailRun = { s0: number, s1: number, tight: { number }, p0: number?, p1: number? }
 -- a joint line: radial (u nil) or along u (plan unit, left) with lateral offsets scaled by lam; ov
 -- holds corners a neighbouring rectangle has squared ("a1", "k-1", "k1", "d-1", "d1": asphalt left
 -- edge, kerb outer edges, skirt outer edges), whose plan positions both segments share
@@ -1502,6 +1507,48 @@ local function runs(info: Info, yield: () -> ())
 				table.insert(out, { s0 = a, s1 = b, tight = r.tight })
 			end
 		end
+		-- at a viaduct's abutment, a run that stops short of the deck (by ABUT_REACH at most, with
+		-- nothing excluded between) runs on to the abutment line and RAIL_OVERLAP along the
+		-- parapet, its posts stopping at the line: no stretch beside the deck end is left with
+		-- neither the rail nor the parapet
+		for _, st in p.structures do
+			if st.kind == "viaduct" then
+				for _, e in { { st.s0, -1 }, { st.s1, 1 } } do
+					local se, dir = e[1], e[2] -- dir: the side of se the ground is on
+					local function tipOf(r: RailRun): number -- the run's end nearer the deck
+						return if dir < 0 then r.s1 else r.s0
+					end
+					local best: RailRun? = nil
+					local bestGap = ABUT_REACH
+					for _, r in out do
+						local gap = (tipOf(r) - se) * dir
+						if gap >= 0 and gap <= bestGap then
+							best, bestGap = r, gap
+						end
+					end
+					if best ~= nil then
+						local r = best :: RailRun
+						local tip = tipOf(r)
+						local clear = true
+						local s = se + dir
+						while (tip - s) * dir > 0 do
+							if excluded(info, s, side) then
+								clear = false
+								break
+							end
+							s += dir * 2
+						end
+						if clear then
+							if dir < 0 then
+								r.s1, r.p1 = math.min(L, se + RAIL_OVERLAP), se
+							else
+								r.s0, r.p0 = math.max(0, se - RAIL_OVERLAP), se
+							end
+						end
+					end
+				end
+			end
+		end
 		info.rails[side] = out
 	end
 end
@@ -2177,9 +2224,13 @@ local function rails(info: Info, yield: () -> ())
 			for _, d in boards do
 				post(d, true)
 			end
-			local n = math.max(1, math.floor(total / RB.railPost + 0.5))
+			-- posts from p0 to p1 along the beam (stations map near-linearly)
+			local span = math.max(r.s1 - r.s0, 1e-6)
+			local dA = total * ((r.p0 or r.s0) - r.s0) / span
+			local dB = total * ((r.p1 or r.s1) - r.s0) / span
+			local n = math.max(1, math.floor((dB - dA) / RB.railPost + 0.5))
 			for k = 0, n do
-				local d = total * k / n
+				local d = dA + (dB - dA) * k / n
 				local clear = true
 				for _, b in boards do
 					if math.abs(b - d) < 4 then

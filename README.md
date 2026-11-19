@@ -158,7 +158,7 @@ also passes under plain `luau`, where it scales its timing budgets by `Island.Bu
 The luau CLI cannot read files, so the two gameplay tests take the module's source as an argument.
 
 ```bash
-luau --codegen tools/check_island.luau     # acceptance check: road geometry (radii, tangency, grades, a GP-1 round the hairpins, level ends), junctions and tee curves, clearance between roads, terrain under the roads, fill without a viaduct, rails over falls, made-ground cliffs beside the verges, hub seam, bridges, walls, POIs, part and timing budgets (-a verbose for per-road tables and the calibration fits)
+luau --codegen tools/check_island.luau     # acceptance check: road geometry (radii, tangency, grades, a GP-1 round the hairpins, level ends on the mountain roads), junctions and tee curves, clearance between roads, terrain under the roads, fill without a viaduct, rails over falls, made-ground cliffs beside the verges, hub seam, bridges, walls, POIs, part and timing budgets (-a verbose for per-road tables and the calibration fits)
 luau --codegen tools/island_fit.luau > src/shared/Config/IslandRoads.luau   # refit the roads after editing Config/Island (bump Island.VERSION first)
 luau --codegen tools/dump_island.luau -a grid final 16 > grid.txt          # ground for map previews (also: -a grid natural 20, -a roads, -a meta)
 luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"   # free roam rules, resets, spawns, the flying-car handover and getting out on island terrain

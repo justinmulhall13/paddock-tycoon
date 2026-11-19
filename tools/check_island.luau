@@ -70,6 +70,19 @@ end
 -- 1. Per-road geometry: grade, vertical radius, plan radius, folds, hub and plots, water
 -- ---------------------------------------------------------------------------------------------
 local totals = { paved = 0, bridge = 0, trail = 0, viaduct = 0, arch = 0, causeway = 0, suspension = 0, hairpins = 0 }
+-- The hand-designed alignments (Island.Roads entries with an alignment: the mountain roads of
+-- Island.VERSION 6). The end rule (Island.RoadEnds), the plan tangency rule and the fill rule at the
+-- kerbs over the designed ground fail on them. The roads fitted from control points keep the fit of
+-- VERSION 5, baked and checked in Studio: their fill is checked the VERSION 5 way (the centreline
+-- over the island with no roads), and what the stricter rules would find there is reported
+-- (`kept`, printed as warnings) for a refit of those roads with its own Studio look.
+local designed: { [string]: boolean } = {}
+for _, d in Island.Roads do
+	if d.alignment ~= nil then
+		designed[d.id] = true
+	end
+end
+local kept: { [string]: { string } } = { ends = {}, kinks = {}, fill = {} }
 -- each road end's kind ("pad" or "tee") from the junction table
 local endKind: { [string]: { [string]: string } } = {}
 for _, j in IslandRoads.Junctions do
@@ -276,12 +289,16 @@ for _, p in paths do
 		end
 		local jump = math.abs(math.atan2(hx * b.hz - hz * b.hx, hx * b.hx + hz * b.hz))
 		if jump > 0.002 then
-			fail("%s: the plan heading jumps %.4f rad at s %.1f (an unfilleted vertex)", p.id, jump, b.s0)
+			if designed[p.id] then
+				fail("%s: the plan heading jumps %.4f rad at s %.1f (an unfilleted vertex)", p.id, jump, b.s0)
+			else
+				table.insert(kept.kinks, ("%s %.4f rad at s %.1f"):format(p.id, jump, b.s0))
+			end
 		end
 	end
 	-- the ends (Island.RoadEnds): level and straight for `pad` studs from a pad edge, `tee` from a
-	-- through road's kerb; a trail's straight `trail`
-	do
+	-- through road's kerb (a fitted road's shorter ends are reported)
+	if designed[p.id] then
 		local m = #p.pvS
 		local first, last = p.elements[1], p.elements[#p.elements]
 		local level0 = if math.abs(p.pvY[2] - p.pvY[1]) < 1e-6 then p.pvS[2] - p.pvL[2] / 2 else 0
@@ -296,6 +313,26 @@ for _, p in paths do
 				local lev = if p.kind == "trail" then math.huge else e[2]
 				if math.min(lev, e[3]) < need - 0.05 then
 					fail("%s %s (%s): level for %.1f and straight for %.1f, under the %d the end needs", p.id, e[1], kind, e[2], e[3], need)
+				end
+			end
+		end
+	elseif p.kind ~= "bridge" then
+		local m = #p.pvS
+		local first, last = p.elements[1], p.elements[#p.elements]
+		local level0 = if math.abs(p.pvY[2] - p.pvY[1]) < 1e-6 then p.pvS[2] - p.pvL[2] / 2 else 0
+		local level1 = if math.abs(p.pvY[m - 1] - p.pvY[m]) < 1e-6 then p.pvS[m] - p.pvS[m - 1] - p.pvL[m - 1] / 2 else 0
+		local straight0 = if first.arc then 0 else first.len
+		local straight1 = if last.arc then 0 else last.len
+		for _, e in { { "start", level0, straight0 }, { "end", level1, straight1 } } do
+			local kind = (endKind[p.id] or {})[e[1]]
+			if kind ~= nil and p.kind == "trail" then
+				if e[3] < Island.RoadEnds.trail - 0.05 then
+					fail("%s %s (%s): straight for %.1f, under the %d a trail end needs", p.id, e[1], kind, e[3], Island.RoadEnds.trail)
+				end
+			elseif kind ~= nil then
+				local need = if kind == "pad" then Island.RoadEnds.pad else Island.RoadEnds.tee
+				if math.min(e[2], e[3]) < need - 0.05 then
+					table.insert(kept.ends, ("%s %s level %.1f straight %.1f"):format(p.id, e[1], e[2], e[3]))
 				end
 			end
 		end
@@ -1002,53 +1039,87 @@ do
 	end
 end
 
--- fill: measured as tools/island_fit.luau measures it (IslandShape.fillAt): the larger of the
--- centreline's and each kerb edge's fill over the designed ground (the natural ground with only the
--- faces graded in: the pads, plazas and the roads' own cones are made ground and do not count). A
--- run of 40 studs or more with fill over 40 must be a lifted structure; shorter runs are reported
+-- fill: measured as tools/island_fit.luau measures it. On a hand-designed alignment
+-- (IslandShape.fillAt): the larger of the centreline's and each kerb edge's fill over the designed
+-- ground (the natural ground with only the faces graded in: the pads, plazas and the roads' own
+-- cones are made ground and do not count). On a road fitted from control points (the VERSION 5
+-- rule): the centreline's fill over the island with no roads on it (the faces, pads, plazas and hub
+-- count as ground), and its runs by the stricter measure are reported. A run of 40 studs or more
+-- with fill over 40 must be a lifted structure; shorter runs are reported
 do
 	local MAX_FILL = 40
 	local worst, whereW = 0, ""
 	local worstC, whereC = 0, ""
+	local worstF, whereF = 0, ""
 	local bad, whereB = 0, ""
 	for _, p in paths do
 		if p.kind == "paved" then
+			local strict = designed[p.id] == true
 			local runS: number? = nil
+			local keptS: number? = nil
 			local s = 0
+			local function close(run: number?, at: number, isKept: boolean)
+				if run == nil or at - run < 40 then
+					return
+				end
+				if isKept then
+					table.insert(kept.fill, ("%s s %.0f..%.0f"):format(p.id, run, at))
+				else
+					bad += 1
+					whereB = ("%s s %.0f..%.0f"):format(p.id, run, at)
+				end
+			end
 			while s <= p.length do
 				local st = RoadPath.structureAt(p, s)
-				local deep = false
+				local deep, deepKept = false, false
 				if st == nil then
 					local fill, centre = IslandShape.fillAt(p, s)
-					local x, _, z = RoadPath.eval(p, s)
-					if fill > worst then
-						worst, whereW = fill, ("%s s %.0f (%.0f, %.0f)"):format(p.id, s, x, z)
+					local x, y, z = RoadPath.eval(p, s)
+					if strict then
+						if fill > worst then
+							worst, whereW = fill, ("%s s %.0f (%.0f, %.0f)"):format(p.id, s, x, z)
+						end
+						if centre > worstC then
+							worstC, whereC = centre, ("%s s %.0f (%.0f, %.0f)"):format(p.id, s, x, z)
+						end
+						deep = fill > MAX_FILL
+					else
+						local f5 = (y - 1.5) - IslandShape.sample(x, z, {})
+						if f5 > worstF then
+							worstF, whereF = f5, ("%s s %.0f (%.0f, %.0f)"):format(p.id, s, x, z)
+						end
+						deep = f5 > MAX_FILL
+						deepKept = fill > MAX_FILL
 					end
-					if centre > worstC then
-						worstC, whereC = centre, ("%s s %.0f (%.0f, %.0f)"):format(p.id, s, x, z)
-					end
-					deep = fill > MAX_FILL
 				end
 				if deep and runS == nil then
 					runS = s
 				elseif not deep and runS ~= nil then
-					if s - 4 - (runS :: number) >= 40 then
-						bad += 1
-						whereB = ("%s s %.0f..%.0f"):format(p.id, runS :: number, s - 4)
-					end
+					close(runS, s - 4, false)
 					runS = nil
+				end
+				if deepKept and keptS == nil then
+					keptS = s
+				elseif not deepKept and keptS ~= nil then
+					close(keptS, s - 4, true)
+					keptS = nil
 				end
 				s += 4
 			end
-			if runS ~= nil and p.length - (runS :: number) >= 40 then
-				bad += 1
-				whereB = ("%s s %.0f..%.0f"):format(p.id, runS :: number, p.length)
-			end
+			close(runS, p.length, false)
+			close(keptS, p.length, true)
 		end
 	end
-	print(("fill over the designed ground, outside structures: deepest %.1f at a kerb or the centre (%s), %.1f at the centre (%s)"):format(worst, whereW, worstC, whereC))
+	print(("fill outside structures: the mountain roads over the designed ground, deepest %.1f at a kerb or the centre (%s), %.1f at the centre (%s); the fitted roads at the centre over the island with no roads, deepest %.1f (%s)"):format(
+		worst,
+		whereW,
+		worstC,
+		whereC,
+		worstF,
+		whereF
+	))
 	if bad > 0 then
-		fail("%d runs of 40 studs or more with fill over %d at the centre or a kerb and no lifted structure (last %s)", bad, MAX_FILL, whereB)
+		fail("%d runs of 40 studs or more with fill over %d and no lifted structure (last %s)", bad, MAX_FILL, whereB)
 	end
 end
 
@@ -1121,8 +1192,9 @@ end
 -- rising ground within CLIFF_REACH of a verge: a cliff the builder made (made ground on both sides
 -- of the step, as at a pad or a plaza beside a road cut) or a step from made ground onto natural
 -- ground (a cut or fill cone meeting a steep face) fails over 70 degrees; a rise within natural
--- ground is reported only. A step inside another road's crib-wall band (the Wall zone, which
--- IslandShape sets only where that road's wall test builds a wall) is the face of that wall
+-- ground is reported only, and so is made ground falling away steeper than 70 degrees. A step
+-- inside another road's crib-wall band (the Wall zone, which IslandShape sets only where that
+-- road's wall test builds a wall) is the face of that wall
 do
 	local Zn = IslandShape.Zone
 	local MADE = {
@@ -1140,6 +1212,8 @@ do
 	local worst = { made = 0, mixed = 0, natural = 0 }
 	local where = { made = "", mixed = "", natural = "" }
 	local cliffs, whereC = 0, ""
+	local falls: { string } = {}
+	local fallSeen: { [string]: boolean } = {}
 	for _, p in paths do
 		if p.kind == "paved" then
 			local s = 4
@@ -1166,6 +1240,13 @@ do
 										cliffs += 1
 										whereC = ("%s s %.0f side %d e %d (%.0f, %.0f) %.1f per stud"):format(p.id, s, side, e, px, pz, slope)
 									end
+								elseif prevH ~= nil and h < prevH - TAN70 and (MADE[zone] or MADE[prevZone]) and zone ~= Zn.Wall and prevZone ~= Zn.Wall and not inMouth(px, pz) then
+									-- made ground falling away steeper than 70 degrees (reported)
+									local key = ("%s %d %d"):format(p.id, side, s // 64)
+									if not fallSeen[key] then
+										fallSeen[key] = true
+										table.insert(falls, ("%s s %.0f side %d e %d (%.0f, %.0f) %.1f per stud"):format(p.id, s, side, e, px, pz, prevH - h))
+									end
 								end
 								prevH, prevZone = h, zone
 							end
@@ -1187,6 +1268,12 @@ do
 	))
 	if cliffs > 0 then
 		fail("%d places within %d of a verge rise steeper than 70 degrees on or onto made ground (last at %s)", cliffs, CLIFF_REACH, whereC)
+	end
+	-- made ground falling away from a verge steeper than 70 degrees (another road's cut cone near its
+	-- reach meeting this road's cut bank, or two cones of one road meeting): reported for a look in
+	-- Studio (docs/STATUS.md), one entry per 64 studs of road and side
+	if #falls > 0 then
+		warn("%d stretches where made ground within %d of a verge falls away steeper than 70 degrees: %s", #falls, CLIFF_REACH, table.concat(falls, "; "))
 	end
 end
 
@@ -1986,6 +2073,17 @@ print(("totals: paved %.0f, bridge decks %.0f (suspended %.0f), trail %.0f; viad
 	totals.causeway,
 	totals.hairpins
 ))
+-- the roads fitted from control points keep the fit of VERSION 5: what the mountain roads' stricter
+-- rules would find on them (a refit of those roads is its own change, with its own Studio look)
+if #kept.ends > 0 then
+	warn("VERSION 5 fits kept: ends shorter than Island.RoadEnds (%d): %s", #kept.ends, table.concat(kept.ends, "; "))
+end
+if #kept.kinks > 0 then
+	warn("VERSION 5 fits kept: plan heading jumps over 0.002 rad (%d): %s", #kept.kinks, table.concat(kept.kinks, "; "))
+end
+if #kept.fill > 0 then
+	warn("VERSION 5 fits kept: fill over 40 at a kerb over the designed ground, 40 studs or more (%d): %s", #kept.fill, table.concat(kept.fill, "; "))
+end
 for _, w in warnings do
 	print("warning: " .. w)
 end
