@@ -822,9 +822,11 @@ surface, kerbs, gravel, barrier lines, colliders and pit lane geometry are uncha
 The open world round the central complex: free roam up mountains, over a volcano and across two
 big suspension bridges, with sea all round. The build spec with every number is
 `docs/specs/island.md`; the research and the map previews are in `docs/research/island/`
-(`previews/map.png` shows the whole island). It is baked into the place and has been checked in
-Studio by numbers and by one screenshot review; the fixes from that review are not yet seen in
-Studio, and no one has driven it by keyboard (`docs/STATUS.md`).
+(`previews/map.png` shows the whole island as the first build had it, with the switchback stacks).
+Versions 4 and 5 were baked into the place and checked in Studio by numbers and by one screenshot
+review; the fixes from that review are not yet seen in Studio. VERSION 6 (the winding mountain
+roads below) is checked offline only: it has not been baked, seen or driven in Studio, and no one
+has driven the island by keyboard (`docs/STATUS.md`).
 
 **Hard rule: the centre does not change.** The plots, circuit, hub, lobby and promenades stay on
 their quays at Y = 0. No terrain is ever written inside |x| < 1,040 and |z| < 932. The harbour bed
@@ -861,7 +863,7 @@ and the yachts still float.
   crib wall copings sit on the block's own frame, and the footbridge glass rails stand 0.03 in from
   the deck edge, for the same reason. The one terrain road is the **Lava Track**, a
   slow 1,771-stud trail.
-- 16 roads, 101 km of paved road (101,075 studs). There are no dead ends: every road ends on a pad
+- 16 roads, 101 km of paved road (101,047 studs). There are no dead ends: every road ends on a pad
   or joins another road, and the only ends are the two lookouts.
 - **Classes** (`Island.RoadClasses`), with 12-stud lanes:
 
@@ -871,47 +873,57 @@ and the yachts still float.
   | express | Brightwater Road | 32 | 4 % | 4,000 / 1,800 |
   | coast | Sentinel Coast Road, Coast Road | 32 | 8 % | 1,600 / 600 |
   | basin | Ember Basin Road, Sunrise Road | 32 | 7 % | 800 / 400 |
-  | mountain | Frostcrown Road, Harebell Pass Road, Windward Ladder, Anvil Road, Anvil Climb, Crater Road | 28, 36 in hairpins | 11 % (the climbs hold 9.7 to 10.8 %), 4.7 % in hairpins | 450 / 240 |
+  | mountain | Frostcrown Road, Harebell Pass Road, Windward Ladder, Anvil Road, Anvil Climb, Crater Road | 28, 36 in hairpins | 11 % (the long legs hold 7.5 to 10.9 %), 4.5 % in hairpin cores (they hold 4.6 to 4.7) | 450 / 240 |
   | trail | Lava Track (terrain) | 20 | 12 % | 250 / 150 |
   | bridge | Windward Bridge, Emberline Bridge | 63 (4 lanes) | 3 % | 50,000 / 1,600 |
 
 - **Vertical curves** come from the driving model: a crest radius of at least 2v²/21.9 and a sag
   of at least v²/21.9 at the class design speed. A crest with a straight run-up of over 400 studs
-  gets a radius of at least 1,100 (53 of them), so an F1 or F2 car at full speed keeps its wheels
+  gets a radius of at least 1,100 (56 of them), so an F1 or F2 car at full speed keeps its wheels
   down. Next to a hairpin such a crest stays out of the hairpin (845 and 850 there, both on the
   Frostcrown Road), where a car is braking far below lift-off speed.
 - **Joints.** Road parts meet in butt joints. Inside a vertical curve a joint comes every fold·R
   (at least 4 studs), so the vertical fold at a joint is the class fold: 0.015 rad (ring, coast,
-  express, bridge) or 0.025 (the rest). Each asphalt strip is two exact triangles; where they would
+  express, bridge) or 0.025 (the rest). On a plan curve R is the one the inner kerb edge sees,
+  ((r - half) / r)² of the centreline's (0.55 at radius 60), and across a tee warp a joint also
+  comes every fold / twist per stud, so the twisted strips there fold by the class fold at most. Each asphalt strip is two exact triangles; where they would
   fold by more than the class fold (the helical twist of a graded curve, a tee warp) the strip is
   split across the road into up to 6 strips (`Island.RoadBuild`).
 - **Folds as built.** `tools/measure_island.luau` measures the fold across every edge between
-  asphalt faces in the built parts, and fails over 0.05. The largest per road: 0.015 to 0.016 on the
-  ring and coast roads, 0.022 to 0.025 on the basin roads and the Anvil Climb, and 0.039 to 0.047 on
-  the Windward Ladder, the Anvil Road, the Crater Road, Harebell Pass Road and the Frostcrown Road,
-  plus 0.040 on Brightwater Road (before the split strips: 0.061). Those edges sit at the tangent
+  asphalt faces in the built parts, and fails where a road folds by more than twice its class fold
+  (0.03 on the ring, coast and express roads, 0.05 on the rest). The largest per road: 0.015 to
+  0.017 on the ring and coast roads, 0.022 to 0.024 on the basin roads, 0.024 on Brightwater Road
+  (its tee on the Coast Road at -7.9 %; before the split strips the worst anywhere was 0.061), 0.029
+  on the Anvil Climb, 0.036 to 0.039 on the Crater Road, Harebell Pass Road, the Anvil Road and the
+  Windward Ladder, and 0.047 on the Frostcrown Road by hairpin 2. Those edges sit at the tangent
   points of graded tight curves and hairpins (there are no transition spirals, so the grade leaves
   a kink of grade·q / (r - q) at lateral offset q), where a vertical curve starts beside a plan
-  curve, and at the ends of tee warps on steep through roads (Brightwater Road's tee on the Coast
-  Road at -7.8 %). About 980 of the 31,800 edges are over their class fold.
+  curve, and at the ends of tee warps on steep through roads. 946 of the 32,490 edges are over
+  their class fold.
 - **Hairpin rule.** Every hairpin has a centreline radius of at least 41.5 (the eight are 41.5 to
-  47.7), so its inside edge (23.5 at radius 41.5) stays outside the GP-1's lock radius of 23.4. The
-  road widens to 36 through it, with 24-stud tapers, and grades ease to 4.7 %. Kerbs alternate white
-  and grey, and a chevron board and a guard rail stand on the outside. No junction sits on a
-  hairpin. Every other mountain curve is radius 60 or more.
+  47.7). The road widens to 36 through it, with 24-stud tapers, so at radius 41.5 the inside kerb
+  edge is 22.0 from the centre of the bend; a GP-1 at full lock (25 degrees) runs its inner rear
+  tyre on radius 20.5, so it can follow the inside kerb at about 23.6 degrees of lock. Hairpin cores
+  are graded 4.5 % (they hold 4.6 to 4.7; the check allows 5). Kerbs alternate white and grey, and a
+  chevron board and a guard rail stand on the outside. No junction sits on a hairpin. Every other
+  mountain curve is radius 60 or more (the tightest are the bends at the road ends and Harebell's
+  pass bend), and the plan heading never jumps between elements (`check_island` fails a jump over
+  0.002 rad).
 - **Winding mountain roads.** The six mountain roads are hand-designed alignments
   (`RoadDesign.alignment`) that wind round the mountains on long curved traverses, with 8 hairpins
-  in all (the first build climbed 8 switchback stacks with 52):
+  in all:
   - **Frostcrown Road**, one through road from the West Gate to Frostcrown Summit (11.4 km): two
     long legs up the ridge flank with one hairpin, north onto the straight over the saddle (level
     at 316, where Harebell Pass Road leaves), up the south arete, two curved traverses across the
-    east face with one hairpin, then the last two legs and the top hairpin on a graded terrace
+    east face (the second on the 1,472-stud Frostcrown East Face Viaduct into its hairpin), the
+    summit traverse (over the 424-stud Frostcrown Summit Viaduct), then the last two legs and the top
+    hairpin on a graded terrace
     (`Island.Faces`, FrostcrownTop) into the summit pad. The traverse below the summit passes 113
     to 131 from the pad's edge, so the pad's slopes meet its verge as graded ground, not a cliff.
-  - **Harebell Pass Road**, west off the Frostcrown Road at s 5,106 on the saddle straight, round
-    the radius-60 pass bend and down in one 3.3 km sweep round the ridge toe to the Coast Road at
+  - **Harebell Pass Road**, west off the Frostcrown Road at s 5,106 on the saddle straight, level
+    round the radius-60 pass bend, then down in one 3.3 km sweep round the ridge toe to the Coast Road at
     s 1,900 (3.8 km, no hairpins). Driftwood Cove is 1,900 up the Coast Road from its end.
-  - **Windward Ladder**, Frostcrown Summit down the north face in six curved traverses (0.7 to 2.2
+  - **Windward Ladder**, Frostcrown Summit down the north face in six curved traverses (0.7 to 2.0
     km) and five hairpins to the Sentinel Coast Road at s 6,800.
   - **Anvil Road**, Bayshore Road East over the north-east col (level at 184) and down the east
     flank to the Coast Road at s 17,580, no hairpins; the **Anvil Climb** leaves it at the col and
@@ -921,25 +933,34 @@ and the yachts still float.
     descends anticlockwise about 390 degrees to the south breach and the Coast Road. The threads
     stay 230 or more apart.
 
-  Sustained grades are 9.7 to 10.8 %, with no short pitch steeper.
+  The long legs hold 7.5 to 10.9 %, and no pitch is steeper than the class 11 %. Two different
+  roads within 10 of each other in height never pass with their verges under 40 apart (the
+  closest are the second hairpins of the Frostcrown Road and the Windward Ladder, 48.4 apart).
 - **Junctions.** A branch ends on the through road's kerb edge at its surface height, at a right
-  angle. Its last 80 studs twist from level to the through road's grade. Each mouth corner gets a
+  angle. Every road end is level and straight for at least 40 studs from a through road's kerb and
+  30 from a pad edge (`Island.RoadEnds`; the Lava Track keeps 8 straight). Its last 80 studs twist
+  from level to the through road's grade, and the through road's vertical curve over a mouth has a
+  radius of at least 1,600 (`Island.TeeCurve`). Each mouth corner gets a
   radius-20 kerb-return flare (26 corners). Every tee sits on a straight or on a through curve of
   radius 250 or more, so no mouth needs an edge fan along a curved kerb. Round each flare the
   terrain verge widens by up to 6 (in full within 12 of the flare's middle, fading out by 30), so
   the ground never comes up through a flare or buries its skirt.
 - **Guard rails.** A steel rail with an invisible CarBarrier collider behind it (characters walk
-  through) stands wherever the ground 6 or 10 studs out drops more than 4, on every hairpin
-  outside, and on the outside of every curve too tight for the design speed, with chevron boards
-  every 24. 16,323 studs in all.
+  through) stands wherever the ground 6 or 10 studs out drops more than 4, or further out falls
+  steeply (more than 25 at 40 out) or a long way (more than 80 at 100 out) (`RoadBuild.railFalls`:
+  a fill cone hides such a drop near the road), on every hairpin outside, and on the outside of
+  every curve too tight for the design speed, with chevron boards every 24. 25,870 studs in all
+  (6,621 of them on tight-curve and hairpin outsides).
 - **Crib walls.** Where one road's cut undercuts another road's verge, a Slate crib wall holds the
-  step (about 1,260 studs). Outside them, ground that roads and pads made never rises steeper than
-  70 degrees within 15 of a verge (the steepest is 65, a fill toe above the Frostcrown Road's east
-  traverse); `check_island` fails anything steeper and reports the natural cliffs (up to 83).
+  step (1,760 studs). Outside them (its own and the other roads'), ground that roads and pads made
+  never rises steeper than 70 degrees within 40 of a verge, and neither does a step from made
+  ground onto natural ground (the steepest are 58 and 54, both beside the Windward Ladder);
+  `check_island` fails anything steeper and reports the natural cliffs (up to 64).
 - **Signs.** Direction signs at the tees (2 on the through road and 1 on the branch), place signs
   on the pads and gates, region signs, and name plaques at both ends of every viaduct, causeway,
   bridge and the arch. FredokaOne, white on dark green or brown, every name in full. The Crater Road's turnoffs read Mount Emberhold
-  and the Anvil Road's read Anvil Brink (`Island.SignDestinations`).
+  and the Anvil Road's read Anvil Brink; Harebell Pass Road's read Harebell Pass at its Coast Road
+  end and Driftwood Cove at its Frostcrown Road end (`Island.SignDestinations`, a name per end).
 - **Loops.** The outer ring (Sentinel Coast Road, the Windward Bridge and the Coast Road) is
   37,779 studs: about 5 minutes in a GP-1 and 20 on the Rusty Roadster. The bay ring (both
   Bayshore roads and both bridges) is 19,130.
@@ -965,12 +986,14 @@ and the yachts still float.
 
 - **Kestrel Gorge Arch:** a concrete arch that carries the Coast Road 224 studs over a sheer
   gorge.
-- **Viaducts** wherever a road crosses water, or its fill would be over 40 for 40 studs or more,
-  measured over the island with no roads on it (the faces, pads, plazas and hub count as ground):
-  Paddock Bay (1,096), Stormhorn Ridge (672), Cinder Lands (968), Sentinel Coast (952) and
-  Frostcrown Highlands (904). The six mountain roads need none: their deepest fill is 37.5 (the
-  Frostcrown Road at s 7,868). The fitter adds viaducts to a designed alignment the same way, and
-  `check_island` fails any such fill left on the ground.
+- **Viaducts** wherever a road crosses water, or its fill would be over 40 for 40 studs or more.
+  Fill is measured over the designed ground (the natural ground with the faces graded in; pads,
+  plazas and the roads' own cones are made ground and do not count), at the centreline and at both
+  kerb edges, so a sidehill road's downhill embankment counts: Paddock Bay (648), Windward Strait
+  (544), Cinder Lands (760), Emberline Narrows (392), Sentinel Coast (952), Frostcrown Highlands
+  (904), and on the Frostcrown Road the Frostcrown East Face (1,472) and Frostcrown Summit (424)
+  viaducts. The fitter adds viaducts to a designed alignment the same way, and `check_island` fails
+  any such fill left on the ground (the deepest left is 40.0, at a kerb of Bayshore Road West).
   Box-girder decks, piers every 64, parapets and CarBarriers.
   Where an abutment's wing walls stand on sloping ground, each wall's top follows the ground behind
   it, 0.3 over it and capped under the deck (a block up to the lower end with a wedge on it);
@@ -1175,7 +1198,7 @@ and the yachts still float.
 ### Night
 - The island has 110 lights, none casting shadows: the gate plazas, pads, bridge decks and
   beacons, the lava causeway, the lava glow, the lighthouse, the lookouts and the pier.
-- Between them, the road centre-line dashes (4,255) and chevron bars (620) are tagged
+- Between them, the road centre-line dashes (4,235) and chevron bars (636) are tagged
   `NightNeon`, so they glow at night and mark the road.
 - **Headlights** (`IslandFX`, local only): at night your own car and the nearest other cars, up to
   4 within 350 studs, get a SpotLight (range 60) and a small glow on the nose, with no shadows.
@@ -1186,18 +1209,19 @@ holds a part model calibrated to the same counts (`tools/lib/island_cal.luau`).
 
 | Budget | Cap | Measured |
 |---|---|---|
-| Island parts | 75,000 | 63,437: Roads 47,233, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 857 |
-| Island parts in any 1,024-stud circle | 14,000 | 10,551: 9,694 at the Windward Ladder's windings under the summit (-3,584, 3,712), plus the 857 Persistent |
-| Gate circles, hub parts included | 14,000 | West Gate 6,255, East Gate 5,310 |
+| Island parts | 75,000 | 65,287: Roads 49,083, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 857 |
+| Island parts in any 1,024-stud circle | 14,000 | 11,213: 10,356 at the Windward Ladder's windings under the summit (-3,584, 3,328), plus the 857 Persistent |
+| Gate circles, hub parts included | 14,000 | West Gate 6,330, East Gate 5,337 |
 | Persistent parts | 900 | 857 |
 | Lights | 170, 40 per circle | 110, 26 |
-| SurfaceGuis | 140, 30 per circle | 123, 14 |
-| Dressing | 9,000, 1,500 per circle | 9,000, 867 (the offline scatter) |
-| Height function | 10 µs per column with native code | 6.6 µs island average, 8.3 on land chunks (check_island; master measured 8.5 under load and 4.2 unloaded before VERSION 5) |
+| SurfaceGuis | 140, 30 per circle | 130, 14 |
+| Dressing | 9,000, 1,500 per circle | 9,000, 1,088 (the offline scatter) |
+| Height function | 10 µs per column with native code | 3.8 µs island average, 4.8 on land chunks (check_island on a quiet machine; it is load-sensitive, and master measured 8.9 at load 6) |
 
 The hub and circuit add 11,580 parts. The terrain is about 311 million solid voxels. The part
-total has 11,563 to spare: the winding roads need 10,612 fewer road parts than master's switchback
-stacks (57,845), the split strips and the shorter joints in vertical curves included.
+total has 9,713 to spare: the winding roads need 8,762 fewer road parts than master's switchback
+stacks (57,845), with the split strips, the shorter joints in vertical curves and across tee
+warps, and the rails over steep falls.
 
 ### Code
 | Where | What |

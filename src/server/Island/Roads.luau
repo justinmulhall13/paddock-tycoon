@@ -640,11 +640,9 @@ local function nearestStation(p: Path, x: number, z: number): number
 	return project(p, x, z, bs)
 end
 
+-- the vertical radius the inner kerb edge sees (RoadPath.vCurveR)
 local function vCurveR(p: Path, s: number): number
-	local _, g0 = RoadPath.heightAt(p, math.max(0, s - 2))
-	local _, g1 = RoadPath.heightAt(p, math.min(p.length, s + 2))
-	local dg = math.abs(g1 - g0) / 4
-	return if dg > 1e-7 then 1 / dg else math.huge
+	return RoadPath.vCurveR(p, s, true)
 end
 
 local function inHairpin(p: Path, s: number): boolean
@@ -1035,7 +1033,8 @@ local function joints(info: Info, yieldFn: (() -> ())?)
 	uniq[#uniq] = L
 	-- the chord rule inside each interval: as few strips as the rule allows, spaced so each takes
 	-- an equal share of the need (integral of 1 / chord), so no strip is longer than the chord its
-	-- tightest stretch allows (plan sagitta, and fold * R inside vertical curves)
+	-- tightest stretch allows (plan sagitta, fold * R inside vertical curves with R the inner kerb
+	-- edge's, and fold / twist in tee warps)
 	local cls = info.cls
 	local function chordAt(s: number): number
 		local _, _, _, _, k = RoadPath.planAt(p, s)
@@ -1046,6 +1045,10 @@ local function joints(info: Info, yieldFn: (() -> ())?)
 		local Rv = vCurveR(p, s)
 		if Rv < math.huge then
 			chord = math.min(chord, math.max(RB.minVChord, cls.fold * Rv))
+		end
+		local tw = RoadPath.warpTwist(p, s)
+		if tw > 1e-9 then
+			chord = math.min(chord, math.max(RB.minVChord, cls.fold / tw))
 		end
 		return chord
 	end
@@ -1444,6 +1447,13 @@ local function runs(info: Info, yield: () -> ())
 				for _, e in { p.verge, 10 } do
 					local q = side * (t.half + e)
 					if IslandShape.height(t.x - t.tz * q, t.z + t.tx * q) < y - 4 then
+						f = 1
+					end
+				end
+				-- a tall fill or a steep fall further out (Island.RoadBuild.railFalls)
+				for _, d in RB.railFalls do
+					local q = side * (t.half + d[1])
+					if IslandShape.height(t.x - t.tz * q, t.z + t.tx * q) < y - d[2] then
 						f = 1
 					end
 				end
@@ -2567,8 +2577,11 @@ local function teeSigns(yield: () -> ())
 				continue
 			end
 			local atEnd = (bEnd :: BranchEnd).atEnd
-			-- where the branch goes: its far end, or its own sign name (Island.SignDestinations)
-			local branchDest = Island.SignDestinations[mo.branch.id] or endName(binfo, not atEnd)
+			-- where the branch goes: its far end, or its own sign name (Island.SignDestinations: one
+			-- name, or one for the tee the branch starts from and one for the tee it ends on)
+			local named = Island.SignDestinations[mo.branch.id]
+			local branchDest = if type(named) == "table" then (if atEnd then named.atEnd else named.atStart) else named
+			branchDest = branchDest or endName(binfo, not atEnd)
 			local fwd, back = endName(info, true), endName(info, false)
 			local sm = (mo.lo + mo.hi) / 2
 			-- on the through road, both approaches: right side of travel

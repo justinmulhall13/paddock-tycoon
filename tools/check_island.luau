@@ -11,6 +11,7 @@ local Island = require("../src/shared/Config/Island")
 local IslandRoads = require("../src/shared/Config/IslandRoads")
 local IslandShape = require("../src/shared/Island/IslandShape")
 local RoadPath = require("../src/shared/Island/RoadPath")
+local VehicleSpecs = require("../src/shared/Vehicle/VehicleSpecs")
 
 local args = { ... }
 local VERBOSE = args[1] == "verbose"
@@ -69,6 +70,18 @@ end
 -- 1. Per-road geometry: grade, vertical radius, plan radius, folds, hub and plots, water
 -- ---------------------------------------------------------------------------------------------
 local totals = { paved = 0, bridge = 0, trail = 0, viaduct = 0, arch = 0, causeway = 0, suspension = 0, hairpins = 0 }
+-- each road end's kind ("pad" or "tee") from the junction table
+local endKind: { [string]: { [string]: string } } = {}
+for _, j in IslandRoads.Junctions do
+	endKind[j.branch] = endKind[j.branch] or {}
+	endKind[j.branch][j.at] = j.kind
+end
+-- the GP-1's inner rear tyre edge at full lock, from the turn centre: the rear axle turns on
+-- wheelbase / tan(lock), the inner rear wheel half the rear track inside it, its tyre edge half the
+-- wheel width further in (VehicleSpecs lengths are in metres)
+local GP1 = VehicleSpecs.get("F1")
+local MPS = VehicleSpecs.METERS_PER_STUD
+local GP1_TYRE = GP1.wheelbase / MPS / math.tan(math.rad(GP1.steering.lockDeg)) - GP1.trackRear / MPS / 2 - GP1.wheelWidth / MPS / 2
 print(("%-14s %-9s %7s %6s %6s %7s %7s %7s %6s %6s %s"):format(
 	"road",
 	"class",
@@ -97,6 +110,8 @@ for _, p in paths do
 	local prevG: number? = nil
 	local ymin, ymax = math.huge, -math.huge
 	local kminR, kminS = math.huge, 0
+	local hminR, hminS = math.huge, 0 -- inside the hairpins and their width tapers
+	local ominR, ominS = math.huge, 0 -- everywhere else
 	local maxCut, maxFill = 0, 0
 	for k = 0, n do
 		local s = math.min(k * step, p.length)
@@ -122,6 +137,13 @@ for _, p in paths do
 			local r = 1 / math.abs(curv)
 			if r < kminR then
 				kminR, kminS = r, s
+			end
+			if inHairpin(p, s, -RoadPath.HAIRPIN_TAPER) then
+				if r < hminR then
+					hminR, hminS = r, s
+				end
+			elseif r < ominR then
+				ominR, ominS = r, s
 			end
 		end
 		-- the hub reset box and the plot footprints
@@ -221,10 +243,62 @@ for _, p in paths do
 			end
 		end
 	end
-	-- plan radius
-	local minR = cls.hairpinR or 45
-	if p.kind ~= "bridge" and kminR < minR - 0.5 then
-		fail("%s: plan radius %.1f at s %.0f is under the %.1f hairpin minimum", p.id, kminR, kminS, minR)
+	-- plan radius: the class hairpinR inside the declared hairpins (and their width tapers), the
+	-- class minR everywhere else (the fitter may shrink a fitted road's fillet to the room its legs
+	-- leave, by 1 % at most)
+	if p.kind ~= "bridge" then
+		local hr = cls.hairpinR or 45
+		if hminR < hr - 0.5 then
+			fail("%s: hairpin radius %.1f at s %.0f is under the class %.1f", p.id, hminR, hminS, hr)
+		end
+		if ominR < cls.minR * 0.99 then
+			fail("%s: plan radius %.1f at s %.0f outside the hairpins is under the class minR %.0f", p.id, ominR, ominS, cls.minR)
+		end
+	end
+	-- a GP-1 can follow the inside kerb of the tightest hairpin the class allows within its lock:
+	-- the widened surface's inner edge (kerb included), hairpinR - hairpinHalf from the centre, stays
+	-- outside the full-lock path of its inner rear tyre (GP1_TYRE)
+	if #p.hairpins > 0 then
+		local inner = (cls.hairpinR or 45) - p.hairpinHalf
+		if inner < GP1_TYRE then
+			fail("%s: the tightest hairpin's inside kerb edge at %.1f is inside the GP-1's full-lock inner rear tyre path at %.1f", p.id, inner, GP1_TYRE)
+		end
+	end
+	-- plan tangency: every element starts on the heading the one before it ends on (an unfilleted
+	-- vertex is a steering snap and a sliver crease in the built strips)
+	for i = 2, #p.elements do
+		local a, b = p.elements[i - 1], p.elements[i]
+		local hx, hz = a.hx, a.hz
+		if a.arc then
+			local phi = a.len / a.r * a.turn
+			local c, sn = math.cos(phi), math.sin(phi)
+			hx, hz = a.hx * c - a.hz * sn, a.hx * sn + a.hz * c
+		end
+		local jump = math.abs(math.atan2(hx * b.hz - hz * b.hx, hx * b.hx + hz * b.hz))
+		if jump > 0.002 then
+			fail("%s: the plan heading jumps %.4f rad at s %.1f (an unfilleted vertex)", p.id, jump, b.s0)
+		end
+	end
+	-- the ends (Island.RoadEnds): level and straight for `pad` studs from a pad edge, `tee` from a
+	-- through road's kerb; a trail's straight `trail`
+	do
+		local m = #p.pvS
+		local first, last = p.elements[1], p.elements[#p.elements]
+		local level0 = if math.abs(p.pvY[2] - p.pvY[1]) < 1e-6 then p.pvS[2] - p.pvL[2] / 2 else 0
+		local level1 = if math.abs(p.pvY[m - 1] - p.pvY[m]) < 1e-6 then p.pvS[m] - p.pvS[m - 1] - p.pvL[m - 1] / 2 else 0
+		local straight0 = if first.arc then 0 else first.len
+		local straight1 = if last.arc then 0 else last.len
+		for _, e in { { "start", level0, straight0 }, { "end", level1, straight1 } } do
+			local kind = (endKind[p.id] or {})[e[1]]
+			if kind ~= nil then
+				local RE = Island.RoadEnds
+				local need = if p.kind == "trail" then RE.trail elseif kind == "pad" then RE.pad else RE.tee
+				local lev = if p.kind == "trail" then math.huge else e[2]
+				if math.min(lev, e[3]) < need - 0.05 then
+					fail("%s %s (%s): level for %.1f and straight for %.1f, under the %d the end needs", p.id, e[1], kind, e[2], e[3], need)
+				end
+			end
+		end
 	end
 	print(("%-14s %-9s %7.0f %6.1f %6.0f %7.0f %7.0f %7.0f %6.0f %6.0f %4.0f..%-4.0f %s"):format(
 		p.id,
@@ -311,6 +385,23 @@ for _, j in IslandRoads.Junctions do
 		end
 		if math.abs(g) > 0.04 then
 			warn("tee %s on %s: through grade %.1f %% (branch end warped over 80 studs)", j.branch, j.road, g * 100)
+		end
+		-- a vertical curve on the through road over the mouth (the branch's kerb corners plus
+		-- TeeCurve.margin, along the through road) has TeeCurve.minR or more
+		do
+			local TC = Island.TeeCurve
+			local reach = branch.width / 2 + branch.kerb + TC.margin
+			local worstR, worstS = math.huge, j.s
+			for t = j.s - reach, j.s + reach, 1 do
+				local st = math.clamp(t, 0, road.length)
+				local R = RoadPath.vCurveR(road, st, false)
+				if R < worstR then
+					worstR, worstS = R, st
+				end
+			end
+			if worstR < TC.minR * 0.97 then
+				fail("tee %s on %s: the through road's vertical curve over the mouth is R %.0f at s %.0f (TeeCurve %d)", j.branch, j.road, worstR, worstS, TC.minR)
+			end
 		end
 	else
 		local pad = padById[j.pad]
@@ -911,12 +1002,14 @@ do
 	end
 end
 
--- fill: measured as tools/island_fit.luau measures it, over the island with no roads on it (the
--- faces, pads, plazas and hub count as ground). A run of 40 studs or more with fill over 40 must be
--- a lifted structure; shorter runs are reported
+-- fill: measured as tools/island_fit.luau measures it (IslandShape.fillAt): the larger of the
+-- centreline's and each kerb edge's fill over the designed ground (the natural ground with only the
+-- faces graded in: the pads, plazas and the roads' own cones are made ground and do not count). A
+-- run of 40 studs or more with fill over 40 must be a lifted structure; shorter runs are reported
 do
 	local MAX_FILL = 40
 	local worst, whereW = 0, ""
+	local worstC, whereC = 0, ""
 	local bad, whereB = 0, ""
 	for _, p in paths do
 		if p.kind == "paved" then
@@ -926,10 +1019,13 @@ do
 				local st = RoadPath.structureAt(p, s)
 				local deep = false
 				if st == nil then
-					local x, y, z = RoadPath.eval(p, s)
-					local fill = (y - 1.5) - IslandShape.sample(x, z, {})
+					local fill, centre = IslandShape.fillAt(p, s)
+					local x, _, z = RoadPath.eval(p, s)
 					if fill > worst then
 						worst, whereW = fill, ("%s s %.0f (%.0f, %.0f)"):format(p.id, s, x, z)
+					end
+					if centre > worstC then
+						worstC, whereC = centre, ("%s s %.0f (%.0f, %.0f)"):format(p.id, s, x, z)
 					end
 					deep = fill > MAX_FILL
 				end
@@ -950,15 +1046,83 @@ do
 			end
 		end
 	end
-	print(("fill over the island with no roads, outside structures: deepest %.1f at %s"):format(worst, whereW))
+	print(("fill over the designed ground, outside structures: deepest %.1f at a kerb or the centre (%s), %.1f at the centre (%s)"):format(worst, whereW, worstC, whereC))
 	if bad > 0 then
-		fail("%d runs of 40 studs or more with fill over %d and no lifted structure (last %s)", bad, MAX_FILL, whereB)
+		fail("%d runs of 40 studs or more with fill over %d at the centre or a kerb and no lifted structure (last %s)", bad, MAX_FILL, whereB)
 	end
 end
 
--- rising ground within 15 of a verge: a cliff the builder made (made ground on both sides of the
--- step, as at a pad or a plaza beside a road cut) fails over 70 degrees; a rise from made ground onto
--- natural ground, or within natural ground, is reported only
+-- clearance between different roads: where two roads within ROAD_DY of each other in height pass
+-- side by side (away from a tee joining them and from a pad both end on), their verge edges stay
+-- ROAD_GAP or more apart, so neither's verge, rails or cut and fill run into the other's
+do
+	local ROAD_GAP, ROAD_DY = 40, 10
+	local padOf: { [string]: Island.Pad } = {}
+	for _, pd in Island.Pads do
+		padOf[pd.id] = pd
+	end
+	local function joined(a: string, b: string, x: number, z: number): boolean
+		for _, j in IslandRoads.Junctions do
+			if j.kind == "tee" and ((j.branch == a and j.road == b) or (j.road == a and j.branch == b)) then
+				if (x - j.x) ^ 2 + (z - j.z) ^ 2 < 150 * 150 then
+					return true
+				end
+			end
+		end
+		for _, j in IslandRoads.Junctions do
+			if j.kind == "pad" and j.branch == a then
+				for _, k in IslandRoads.Junctions do
+					if k.kind == "pad" and k.branch == b and k.pad == j.pad then
+						local pd = padOf[j.pad]
+						local r = math.sqrt(pd.hx * pd.hx + pd.hz * pd.hz) + 150
+						if (x - pd.x) ^ 2 + (z - pd.z) ^ 2 < r * r then
+							return true
+						end
+					end
+				end
+			end
+		end
+		return false
+	end
+	local closest, whereC = math.huge, ""
+	local bad, whereB = 0, ""
+	for _, p in paths do
+		if p.kind == "paved" then
+			local s = 0
+			while s <= p.length do
+				local x, y, z = RoadPath.eval(p, s)
+				local hp = RoadPath.halfAt(p, s) + p.verge
+				for _, id in RoadPath.piecesNear(x, z, 120) do
+					local op, os, od = RoadPath.pieceNearest(id, x, z)
+					if op ~= nil and op ~= p and op.kind == "paved" then
+						local _, yo = RoadPath.eval(op, os)
+						if math.abs(y - yo) < ROAD_DY and not joined(p.id, op.id, x, z) then
+							local gap = od - hp - RoadPath.halfAt(op, os) - op.verge
+							if gap < closest then
+								closest, whereC = gap, ("%s s %.0f and %s s %.0f (%.0f, %.0f)"):format(p.id, s, op.id, os, x, z)
+							end
+							if gap < ROAD_GAP then
+								bad += 1
+								whereB = ("%s s %.0f and %s s %.0f, %.1f apart"):format(p.id, s, op.id, os, gap)
+							end
+						end
+					end
+				end
+				s += 4
+			end
+		end
+	end
+	print(("clearance between different roads within %d in height: closest verges %.1f apart (%s)"):format(ROAD_DY, closest, whereC))
+	if bad > 0 then
+		fail("%d places where two roads within %d in height pass with their verges under %d apart (last %s)", bad, ROAD_DY, ROAD_GAP, whereB)
+	end
+end
+
+-- rising ground within CLIFF_REACH of a verge: a cliff the builder made (made ground on both sides
+-- of the step, as at a pad or a plaza beside a road cut) or a step from made ground onto natural
+-- ground (a cut or fill cone meeting a steep face) fails over 70 degrees; a rise within natural
+-- ground is reported only. A step inside another road's crib-wall band (the Wall zone, which
+-- IslandShape sets only where that road's wall test builds a wall) is the face of that wall
 do
 	local Zn = IslandShape.Zone
 	local MADE = {
@@ -972,6 +1136,7 @@ do
 		[Zn.Trail] = true,
 	}
 	local TAN70 = math.tan(math.rad(70))
+	local CLIFF_REACH = 40
 	local worst = { made = 0, mixed = 0, natural = 0 }
 	local where = { made = "", mixed = "", natural = "" }
 	local cliffs, whereC = 0, ""
@@ -986,18 +1151,18 @@ do
 					for _, side in { -1, 1 } do
 						if not inRun(p.id, side, s) then
 							local prevH, prevZone = nil, nil
-							for e = 0, 15 do
+							for e = 0, CLIFF_REACH do
 								local q = side * (half + p.verge + e)
 								local px, pz = x - tz * q, z + tx * q
 								local h, zone = IslandShape.sample(px, pz)
-								if prevH ~= nil and h > prevH and not inMouth(px, pz) then
+								if prevH ~= nil and h > prevH and zone ~= Zn.Wall and prevZone ~= Zn.Wall and not inMouth(px, pz) then
 									local slope = h - prevH
 									local kind = if MADE[zone] and MADE[prevZone] then "made" elseif MADE[zone] or MADE[prevZone] then "mixed" else "natural"
 									if slope > worst[kind] then
 										worst[kind] = slope
 										where[kind] = ("%s s %.0f side %d e %d (%.0f, %.0f)"):format(p.id, s, side, e, px, pz)
 									end
-									if kind == "made" and slope > TAN70 then
+									if kind ~= "natural" and slope > TAN70 then
 										cliffs += 1
 										whereC = ("%s s %.0f side %d e %d (%.0f, %.0f) %.1f per stud"):format(p.id, s, side, e, px, pz, slope)
 									end
@@ -1011,7 +1176,8 @@ do
 			end
 		end
 	end
-	print(("rising ground within 15 of a verge outside crib walls: made %.0f degrees (%s), made onto natural %.0f (%s), natural %.0f (%s)"):format(
+	print(("rising ground within %d of a verge outside crib walls (its own and other roads'): made %.0f degrees (%s), made onto natural %.0f (%s), natural %.0f (%s)"):format(
+		CLIFF_REACH,
 		math.deg(math.atan(worst.made)),
 		where.made,
 		math.deg(math.atan(worst.mixed)),
@@ -1020,7 +1186,7 @@ do
 		where.natural
 	))
 	if cliffs > 0 then
-		fail("%d places within 15 of a verge rise steeper than 70 degrees on made ground (last at %s)", cliffs, whereC)
+		fail("%d places within %d of a verge rise steeper than 70 degrees on or onto made ground (last at %s)", cliffs, CLIFF_REACH, whereC)
 	end
 end
 
@@ -1138,20 +1304,32 @@ do
 	end
 end
 
--- direction sign names (Island.SignDestinations): each for a road that is a tee branch, and
--- written out in full (no abbreviations: words of two letters or more, no full stops)
-for id, name in Island.SignDestinations do
-	local branch = false
+-- direction sign names (Island.SignDestinations): each for a road that is a tee branch (a pair
+-- for a road that starts and ends at tees), and written out in full (no abbreviations: words of two
+-- letters or more, no full stops)
+for id, named in Island.SignDestinations do
+	local tees = {}
 	for _, j in RoadPath.data().Junctions do
 		if j.branch == id and j.kind == "tee" then
-			branch = true
+			tees[j.at] = true
 		end
 	end
-	if not branch then
-		fail("SignDestinations %s: not a road that branches off at a tee", id)
+	local names: { string } = {}
+	if type(named) == "table" then
+		if not (tees.start and tees["end"]) then
+			fail("SignDestinations %s: a pair of names for a road that does not start and end at tees", id)
+		end
+		names = { named.atStart, named.atEnd }
+	else
+		if next(tees) == nil then
+			fail("SignDestinations %s: not a road that branches off at a tee", id)
+		end
+		names = { named }
 	end
-	if string.find(name, "%.") or string.find(name, "%f[%w]%w%f[%W]") then
-		fail("SignDestinations %s: %q looks abbreviated", id, name)
+	for _, name in names do
+		if string.find(name, "%.") or string.find(name, "%f[%w]%w%f[%W]") then
+			fail("SignDestinations %s: %q looks abbreviated", id, name)
+		end
 	end
 end
 
@@ -1334,11 +1512,9 @@ local roadParts, roadRule, railStuds, tightStuds = 0, 0, 0, 0
 local ruleOf: { road: { [string]: number }, bridge: { [string]: number }, walls: number, pads: number, plazas: number, flares: number, armour: number } =
 	{ road = {}, bridge = {}, walls = 0, pads = 0, plazas = 0, flares = 0, armour = 0 }
 local RB = Island.RoadBuild
+-- the roads builder's chord rule: the vertical radius its inner kerb edge sees (RoadPath.vCurveR)
 local function vCurveR(p: RoadPath.Path, s: number): number
-	local _, g0 = RoadPath.heightAt(p, math.max(0, s - 2))
-	local _, g1 = RoadPath.heightAt(p, math.min(p.length, s + 2))
-	local dg = math.abs(g1 - g0) / 4
-	return if dg > 1e-7 then 1 / dg else math.huge
+	return RoadPath.vCurveR(p, s, true)
 end
 local unscaled: { string } = {}
 for _, p in paths do
@@ -1360,6 +1536,10 @@ for _, p in paths do
 			if Rv < math.huge then
 				chord = math.min(chord, math.max(RB.minVChord, cls.fold * Rv))
 			end
+			local tw = RoadPath.warpTwist(p, s)
+			if tw > 1e-9 then
+				chord = math.min(chord, math.max(RB.minVChord, cls.fold / tw))
+			end
 			chord = math.min(chord, p.length - s)
 			local curved = r < math.huge
 			local parts = 5 * (if curved then 3 else 1) + chord / 24
@@ -1374,6 +1554,12 @@ for _, p in paths do
 					for _, e in { p.verge, 10 } do
 						local q = side * (half + e)
 						if IslandShape.height(x - tz * q, z + tx * q) < y - 4 then
+							rail = true
+						end
+					end
+					for _, d in RB.railFalls do
+						local q = side * (half + d[1])
+						if IslandShape.height(x - tz * q, z + tx * q) < y - d[2] then
 							rail = true
 						end
 					end

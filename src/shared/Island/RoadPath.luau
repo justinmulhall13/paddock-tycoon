@@ -392,6 +392,20 @@ local function warpSlope(path: Path, s: number): number
 end
 RoadPath.warpSlope = warpSlope
 
+-- The twist of the tee warps at s (the change of cross slope per stud; the smoothstep peaks at 1.5 k
+-- over the warp length mid-warp): the roads builder keeps its strips under fold / twist long there.
+function RoadPath.warpTwist(path: Path, s: number): number
+	local tw = 0
+	for _, w in path.warps do
+		if s >= w.s0 and s <= w.s1 then
+			local L = w.s1 - w.s0
+			local t = (s - w.s0) / L
+			tw += math.abs(w.k) * 6 * t * (1 - t) / L
+		end
+	end
+	return tw
+end
+
 function RoadPath.surfaceY(path: Path, s: number, q: number): number
 	local y = profileEval(path.pvS, path.pvY, path.pvL, s)
 	if #path.warps > 0 then
@@ -604,6 +618,30 @@ local function halfAt(path: Path, s: number): number
 	return base + (path.hairpinHalf - base) * f
 end
 RoadPath.halfAt = halfAt
+
+-- The vertical curve radius at s from the grade change over 4 studs (math.huge on a constant
+-- grade), as the inner kerb edge sees it: on a plan curve of radius r that edge runs (r - half) / r
+-- as far as the centreline for the same rise, so its grade is r / (r - half) times the centreline's
+-- and its vertical curve that factor squared tighter (Island.RoadBuild.minVChord). Pass edge false
+-- for the centreline's own radius.
+function RoadPath.vCurveR(path: Path, s: number, edge: boolean): number
+	local _, g0 = profileEval(path.pvS, path.pvY, path.pvL, math.max(0, s - 2))
+	local _, g1 = profileEval(path.pvS, path.pvY, path.pvL, math.min(path.length, s + 2))
+	local dg = math.abs(g1 - g0) / 4
+	if dg <= 1e-7 then
+		return math.huge
+	end
+	local R = 1 / dg
+	if edge then
+		local _, _, _, _, k = planEval(path.elements, s)
+		if k ~= 0 then
+			local r = 1 / math.abs(k)
+			local f = math.max(r - halfAt(path, s), 0.2 * r) / r
+			R *= f * f
+		end
+	end
+	return R
+end
 
 function RoadPath.pieceNearest(id: number, x: number, z: number): (Path?, number, number, number, Structure?, number, number)
 	local pc = pieces[id]

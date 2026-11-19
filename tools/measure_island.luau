@@ -326,9 +326,10 @@ end
 -- 0.05 out, the facet on top there (if any, of the same road) is its neighbour, and the angle
 -- between their normals is the fold of the joint or crease between them. Reported per road (the
 -- largest, where, and how many edges fold by more than the class fold, Island.RoadClasses); fails
--- when any fold is over FOLD_CAP (DESIGN.md "Folds as built" and the island spec, section 3.7,
--- give the measured figures and why a few places exceed the class fold).
-local FOLD_CAP = 0.05
+-- when any fold is over FOLD_CAP times its class fold (0.03 on the ring, coast and express roads,
+-- 0.05 on the mountain and basin roads; DESIGN.md "Folds as built" and the island spec, section
+-- 3.7, give the measured figures and why a few places exceed the class fold).
+local FOLD_CAP = 2
 local RoadPath = REQ("src/shared/Island/RoadPath")
 local function facetOf(part: any): any
 	local k = { part.cf:GetComponents() }
@@ -494,7 +495,7 @@ for _, id in roadIds do
 		end
 	end
 	table.insert(foldRows, ("%s %.3f at %s (class %.3f; %d of %d edges over it)"):format(id, worst, worstAt, cls.fold, over, edges))
-	if worst > FOLD_CAP then
+	if worst > FOLD_CAP * cls.fold then
 		foldFails += 1
 	end
 	if worst > foldWorst then
@@ -504,7 +505,7 @@ end
 print(("asphalt folds as built (largest per road): %s"):format(table.concat(foldRows, "; ")))
 print(("largest asphalt fold: %.3f rad (%s)"):format(foldWorst, foldWorstAt))
 if foldFails > 0 then
-	fail("%d roads have an asphalt fold over %.3f rad (listed above)", foldFails, FOLD_CAP)
+	fail("%d roads have an asphalt fold over %d times their class fold (listed above)", foldFails, FOLD_CAP)
 end
 
 -- ---------------------------------------------------------------------------------------------
