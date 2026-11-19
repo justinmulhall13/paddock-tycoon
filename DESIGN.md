@@ -168,17 +168,18 @@ the centre, is `docs/specs/island.md`.
   AI lap in it can beat the retired player's fastest lap and so take the fastest-lap bonus from
   them.
 - **Tyres and traction** (`Config/Tyres`). Every race car's traction starts at 100% and wears
-  at the 10 Hz race tick, from distance and cornering load: 1.8% per 1,000 studs plus 13.7% per
-  1,000 studs per g of lateral load (capped at 5 g). On the Grand Prix circuit at 0.85 of the
-  ideal profile that is about 25% a lap on the Rental Kart, 29% on the Racing Kart and 30-31% in
-  a single-seater, so the tyres reach the floor during lap 2. Traction never falls below 50%.
+  at the 10 Hz race tick, from distance and cornering load: 0.72% per 1,000 studs plus 5.5% per
+  1,000 studs per g of lateral load (capped at 5 g; 0.4 of the old rate since 2026-11-19, the
+  owner found it went down too fast). On the Grand Prix circuit at 0.85 of the ideal profile that
+  is about 10% a lap on the Rental Kart, 12% on the Racing Kart and 12-13% in a single-seater, so a
+  Grand Prix ends at about 60-70%. Traction never falls below 50%.
   Bikes don't wear (no gauge, no call, no stop): a bike has to stay planted. Grip follows
   traction on a curve (`Tyres.grip`): close to new down to 75% traction, where the car keeps 90%
-  of its grip, then falling to 50% at the floor (45% on the Racing Kart, 40% on the Rental Kart:
+  of its grip, then falling to 60% at the floor (55% on the Racing Kart, 50% on the Rental Kart:
   karts lose less time per unit of grip, so theirs go further off for a stop to pay). The drive controller reads the car's `TyreGrip` attribute every frame and
   passes it to `Sim:setGripScale`, which scales the tyres' peak friction and the Full-assist
-  steering and yaw caps. Under 75% traction the team calls **BOX BOX** (`PitCall`) in races of 3 or
-  more laps only (not in a Sprint or the One-Lap Shootout), never on the final lap, and not once the leader has taken the flag.
+  steering and yaw caps. Under 75% traction the team calls **BOX BOX** (`PitCall`) in races of 4 or
+  more laps only (the Feature: not in a Sprint, a Grand Prix or the One-Lap Shootout), never on the final lap, and not once the leader has taken the flag.
 - **Pit stops.** Each team has one box in front of its garage on the pit lane and one crew of six
   mechanics in team colours (`Services/PitService`, drawn by `Controllers/PitCrew` on every
   client). Driving into the pit lane brings the crew out to your box; stopping in it (2 studs of
@@ -239,7 +240,18 @@ the centre, is `docs/specs/island.md`.
 - **Specs** are real-world-plausible (an F1-class car is ~800 kg, ~1000 hp, 8 gears, 4–5 g in
   fast corners; karts ~1.5–2 g; bikes ~1.7 g, the Rental Kart ~1.77 g), tuned so every car's top speed matches the ladder.
 - **Assists.** Full (traction control, ABS, stability, steering help, auto gearbox), Standard
-  (TC + ABS) or Pro (none). Gearbox Auto or Manual.
+  (TC + ABS + a grip-limited steering lock) or Pro (none). Gearbox Auto or Manual.
+- **Grip-limited lock** (Standard and Full, cars; 2026-11-19, the owner: an F1 car should take
+  corners hard). A held keyboard steer turns the wheels only to the kinematic angle for the
+  tyres' grip at that speed, downforce and worn tyres included (`latGrip`), plus a slip allowance
+  past the peak, and eases the lock back while the front tyres run past that allowance or the
+  rear steps out. The allowance (`spec.steering.slack`, from the ladder grip) is 0.9 peak slips on
+  the GP-1 Champion up to 1.4 on the Rental Kart, so the lower cars slide a little and the top
+  ones stay planted; Full holds 0.85. Open-wheelers have 8 % more lateral grip on the rear tyres
+  and karts 20 % (`tyre.rearBias`: wider rears), so the car does not spin under power in a bend.
+  Measured on a held full lock in Standard (`tools/test_physics.luau` checks it): the GP-1 holds 1.8-2.4 g from
+  90 to 190 km/h and the Champion 2.1-3.3 g with little skid (before: 0.9-1.6 g, sliding wide);
+  the karts slide and scrub speed but no longer spin. Pro is unchanged.
 - **Hill-hold** (`DriveController`, every mode, ground vehicles; added for the island's 10 %
   climbs). A car stopped on a slope (under 1 stud/s, ground more than 0.5 % off level, so an idle
   car holds on the 1.55 % gate plazas too) with no throttle holds on its brakes through the existing `hold` input; it lets go if it still slides

@@ -227,6 +227,10 @@ local BIKE_REAR_SLIP_GAIN = 2 -- lock eased per radian of rear slip beyond that
 -- turn-in at low speed outruns the bike's yaw and would scrub the front tyre
 local BIKE_FRONT_SLIP = 0.8
 local BIKE_FRONT_SLIP_GAIN = 2 -- bars eased back per radian of front slip beyond that
+local CAR_FULL_SLACK = 0.85 -- Full's grip-limited lock: front slip allowed, in peak slips
+local CAR_FRONT_SLIP_GAIN = 1 -- cars: lock eased back per radian of front slip past the allowed slip
+local CAR_REAR_SLIP = 0.2 -- cars: rear slip allowed past the front's, in peak slips
+local CAR_REAR_SLIP_GAIN = 2 -- cars: lock eased back per radian of rear slip past that
 -- Bikes: the rider's balance holds the yaw rate to the steering's kinematic rate: gain (1/s),
 -- largest correction (rad/s²), and the yaw-rate ceiling as a share of the tyre friction.
 local BIKE_YAW_GAIN, BIKE_YAW_ACCEL, BIKE_YAW_GRIP = 12, 40, 1.05
@@ -365,6 +369,7 @@ type SimData = {
 	lutS: { number }, -- d(lutX)/d(slip ratio) per unit peak, for the implicit wheel solve
 	mu: number,
 	gripScale: number, -- tyre wear: multiplies mu (Grand Prix traction, Config/Tyres; 1 = fresh)
+	rearMu: number, -- rear lateral grip over the front's (1 + tyre.rearBias: wider rears, a planted balance)
 	ls: number,
 	longGrip: number,
 	driveRadius: number,
@@ -392,6 +397,7 @@ type SimData = {
 	balance: number,
 	lockRad: number,
 	speedReduction: number,
+	steerSlack: number, -- Standard's grip-limited lock: slip allowed past the peak, in peak slips
 	vmax: number,
 	maxLean: number,
 	-- state
@@ -792,6 +798,7 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		lutS = lutS,
 		mu = tyre.mu,
 		gripScale = 1,
+		rearMu = 1 + (tyre.rearBias or 0),
 		ls = tyre.loadSensitivity,
 		longGrip = tyre.longGrip or 1,
 		driveRadius = if spec.drive == "AWD"
@@ -821,6 +828,7 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		balance = spec.aero.balance,
 		lockRad = math.rad(spec.steering.lockDeg),
 		speedReduction = spec.steering.speedReduction,
+		steerSlack = spec.steering.slack,
 		vmax = spec.vmax,
 		maxLean = math.rad(if spec.bike then spec.bike.maxLeanDeg else 0),
 		gear = 1,
@@ -907,6 +915,14 @@ function Sim.reset(self: Sim)
 end
 
 -- Full-throttle crank torque at engine speed w (rad/s), from the dense table.
+-- Lateral acceleration (m/s²) the tyres hold at forward speed vF (m/s) on asphalt: tyre mu, wear and
+-- the downforce at that speed, with the tyres' load sensitivity. The grip-limited steering lock and
+-- the stability assist aim at this, so a winged car can use its aero grip in fast bends.
+local function latGrip(self: Sim, vF: number): number
+	local ratio = 1 + 0.5 * RHO * self.clA * vF * vF / (self.mass * G)
+	return self.mu * self.gripScale * G * ratio ^ (1 - self.ls)
+end
+
 local function fullTorque(self: Sim, w: number): number
 	local idx = w * RAD_TO_RPM / self.torqueStep
 	if idx <= 0 then
@@ -1141,15 +1157,32 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 	local auto = self.bike or assists == "Full" or self.gearboxPref == "Auto"
 
 	-- steering: speed-sensitive lock in Full/Standard (spec §7; Pro steers the raw lock, except on
-	-- a bike), grip cap (worn tyres included) and counter-steer in Full, rate limited
+	-- a bike), a grip cap in both (downforce and worn tyres included: Full holds the tyres just past
+	-- their peak, Standard lets them run spec.steering.slack peak slips, more on the lower cars, so
+	-- a kart slides a little and a GP-1 stays planted), counter-steer in Full, rate limited
 	local speedFrac = if assists == "Pro" and not self.bike then 0 else math.clamp(abs(fwd) / self.vmax, 0, 1)
 	local lock = self.lockRad * (1 - self.speedReduction * speedFrac)
 	local target = steerIn * lock
-	if assists == "Full" and vF > 3 then
-		local cap = atan(self.wheelbaseM * self.mu * self.gripScale * G / (vF * vF)) + self.ap * 1.2
+	if assists ~= "Pro" and vF > 3 and not self.bike then
+		-- the kinematic angle for the tyres' grip at this speed plus the allowed slip, eased back
+		-- while the front tyres already run past that slip (once they wash out the car runs wide,
+		-- the kinematic angle shrinks and the tyres would only slide further)
+		local slack = if assists == "Full" then CAR_FULL_SLACK else self.steerSlack
+		local cap = atan(self.wheelbaseM * latGrip(self, vF) / (vF * vF)) + self.ap * slack
+		local frontExcess = abs(self.frontSlip) - slack * self.ap
+		if frontExcess > 0 then
+			cap = min(cap, abs(self.steerAngle) - frontExcess * CAR_FRONT_SLIP_GAIN)
+		end
+		-- and while the rear steps out: less lock, so the car stops rotating and the rear grips again
+		local rearExcess = abs(self.rearSlip) - (slack + CAR_REAR_SLIP) * self.ap
+		if rearExcess > 0 then
+			cap = min(cap, abs(self.steerAngle) - rearExcess * CAR_REAR_SLIP_GAIN)
+		end
 		if cap < lock then
 			target = steerIn * max(cap, math.rad(2))
 		end
+	end
+	if assists == "Full" and vF > 3 then
 		local excess = abs(self.rearSlip) - 0.8 * self.ap
 		if excess > 0 then
 			local cs = min(excess * 0.8, 0.35 * lock)
@@ -1470,8 +1503,9 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 			local f = w.fz
 			-- tyre peak force with load sensitivity and surface grip
 			local ratio = math.clamp(f / w.fz0, 0.1, 6)
-			w.d = self.mu * self.gripScale * w.d * ratio ^ -self.ls * f
-			w.dx = w.d * self.longGrip
+			local d = self.mu * self.gripScale * w.d * ratio ^ -self.ls * f
+			w.d = if w.front then d else d * self.rearMu
+			w.dx = d * self.longGrip
 			-- the tyre's normal load acts along the contact normal, at the wheel centre (so a
 			-- pitched or rolled chassis does not push itself sideways on flat ground)
 			local nx, ny, nz = w.nx, w.ny, w.nz
@@ -2117,7 +2151,7 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 		Tz += uz * tq
 	elseif assists == "Full" and grounded >= 2 and vF > 4 and not bike then
 		local rk = -vF * math.tan(steerAngle) / self.wheelbaseM
-		local rmax = 0.85 * self.mu * self.gripScale * G / vF
+		local rmax = 0.85 * latGrip(self, vF) / vF
 		rk = math.clamp(rk, -rmax, rmax)
 		local alphaCmd = math.clamp((rk - yawRate) * 3, -4, 4)
 		local tq = alphaCmd * M * self.iYawPM

@@ -675,7 +675,7 @@ local function syncTyres(r: Race, car: Car, model: Model)
 		model:SetAttribute("TyreGrip", Tyres.grip(Tyres.FULL - wear, car.bike, car.vehicle))
 	end
 	local call = car.traction < Tyres.BOX_CALL
-		and r.laps >= Tyres.AI_STOP_LAPS -- a stop pays from the 3-lap Grand Prix up
+		and r.laps >= Tyres.AI_STOP_LAPS -- a stop pays in the 4-lap Feature (Tyres.AI_STOP_LAPS)
 		and car.lap + 1 < r.laps
 		and r.state ~= States.Finishing
 		and car.pitState == nil

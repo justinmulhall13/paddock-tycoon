@@ -435,6 +435,36 @@ local function brakeRun(id: string, v0: number, assists: VehiclePhysics.Assist?)
 	return dist, rig.bad, absSeen
 end
 
+
+-- Held full lock at a steady speed in Standard, the way a keyboard steers (the grip-limited lock,
+-- VehiclePhysics): the mean lateral acceleration (g) from 1.5 to 3 s, the end speed and whether the
+-- car spun (its forward speed fell under 0.3 of its speed).
+local function heldLock(id: string, v0: number): (number, number, boolean)
+	local rig = makeRig(id, "Standard", nil, nil)
+	place(rig, 0, rig.cog, 0, 0)
+	local dt = 1 / 60
+	while horizontalSpeed(rig) < v0 and rig.time < 60 do
+		setInput(rig, 1, 0, 0)
+		frame(rig, dt)
+	end
+	local t0 = rig.time
+	local lat, n, spun = 0, 0, false
+	while rig.time < t0 + 3 do
+		local v = horizontalSpeed(rig)
+		setInput(rig, math.clamp(0.3 + (v0 - v) * 0.3, 0, 1), 0, 1)
+		frame(rig, dt)
+		if rig.time > t0 + 1.5 then
+			local b = rig.body
+			lat += math.abs((b.wx * b.r[2] + b.wy * b.r[5] + b.wz * b.r[8]) * v)
+			n += 1
+			if -(b.vx * b.r[3] + b.vz * b.r[9]) < 0.3 * v then
+				spun = true
+			end
+		end
+	end
+	return lat / math.max(n, 1) / G_STUDS, horizontalSpeed(rig), spun
+end
+
 -- Skidpad: pure-pursuit steering on a right-hand circle of radius R, speed ramped slowly until
 -- the car can no longer hold the line. Returns the best 1 s average of v²/r (studs/s²) while on
 -- the line, the speed at which it was reached and whether the car ran out of speed first.
@@ -1431,6 +1461,18 @@ for _, v in Vehicles.List do
 		check(id, res.latFast >= 2.0 and res.latFast <= 5.5, string.format("fast skidpad %.2f g (cars 2-5.5)", res.latFast))
 		if not flim then
 			check(id, math.abs(res.latFast / res.latFastEnv - 1) <= 0.12, string.format("envelope lateral %.2f g vs sim %.2f g at %.0f studs/s (R %.0f)", res.latFastEnv, res.latFast, fv, R))
+		end
+	end
+
+	-- 5b. held full lock (Standard) at 35, 55 and 75 % of vmax: no car or kart spins, and the
+	-- formula cars hold their grip (2026-11-19: the GP-1 used to slide wide at about 1.5 g)
+	if spec.kind ~= "Bike" and not spec.flight then
+		for _, f in { 0.35, 0.55, 0.75 } do
+			local g, vEnd, spun = heldLock(id, spec.vmax * f)
+			check(id, not spun, string.format("held full lock at %.0f%% vmax spun", f * 100))
+			if string.sub(id, 1, 2) == "F1" then
+				check(id, g >= 1.7 and vEnd >= 0.9 * spec.vmax * f, string.format("held full lock at %.0f%% vmax: %.2f g, %.0f of %.0f studs/s (want 1.7 g, 90 %%)", f * 100, g, vEnd, spec.vmax * f))
+			end
 		end
 	end
 

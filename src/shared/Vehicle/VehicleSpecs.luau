@@ -71,6 +71,7 @@ export type Tyre = {
 	rolling: number, -- rolling resistance coefficient on asphalt
 	relax: number?, -- relaxation length, m
 	longGrip: number?, -- longitudinal peak as a fraction of the lateral peak (friction ellipse, default 1)
+	rearBias: number?, -- extra lateral grip on the rear tyres (rear peak x (1 + b); wider rears, a planted balance)
 }
 export type Spec = {
 	id: string,
@@ -101,7 +102,9 @@ export type Spec = {
 		travel: number, -- m of bump (and of droop) from the rest pose
 		antiRoll: number, -- anti-roll bar rate as a fraction of the wheel rate
 	},
-	steering: { lockDeg: number, speedReduction: number }, -- lock at 0 km/h; fraction removed at vmax
+	-- lock at 0 km/h; fraction removed at vmax; slack: slip the Standard assist's grip-limited lock lets
+	-- the front tyres run past their peak, in peak slips (1.2 planted GP-1 Champion to 2 on the karts)
+	steering: { lockDeg: number, speedReduction: number, slack: number },
 	bike: { maxLeanDeg: number }?,
 	flight: { thrust: number, lift: number, maxSpeed: number, turnRate: number }?, -- N, N, m/s, rad/s
 	sound: { kind: string, idlePitch: number, redlinePitch: number },
@@ -470,6 +473,7 @@ local function build(p: Params): Spec
 			rolling = p.tyre.rolling,
 			relax = round((p.tyre.relax or 0.3) * k, 3),
 			longGrip = p.tyre.longGrip or 1,
+			rearBias = p.tyre.rearBias,
 		},
 		brakes = {
 			torque = math.floor(p.brakeG * m * G * (rF + rR) * 0.5 + 0.5),
@@ -486,6 +490,7 @@ local function build(p: Params): Spec
 		steering = {
 			lockDeg = h.steerLow,
 			speedReduction = round(1 - h.steerHigh / h.steerLow, 3),
+			slack = round(math.clamp(0.9 + (2.5 - h.grip) * 0.55, 0.9, 1.4), 3),
 		},
 		bike = if p.maxLeanDeg then { maxLeanDeg = p.maxLeanDeg } else nil,
 		flight = if p.flight
@@ -515,6 +520,7 @@ local BIKE_LONG: Pacejka = { B = 12, C = 1.6, E = 0 }
 local CROSSPLY_LAT: Pacejka = { B = 9, C = 1.4, E = 0 }
 local CROSSPLY_LONG: Pacejka = { B = 12, C = 1.6, E = 0.1 }
 
+local REAR_BIAS = 0.08 -- open-wheelers: wide rears (a planted balance under power)
 local function formula(id: string, power: number, mu: number, cdA: number, clA: number, brakeG: number): Params
 	-- shared open-wheel template; F4..F2 override geometry and engines below
 	return {
@@ -546,7 +552,7 @@ local function formula(id: string, power: number, mu: number, cdA: number, clA: 
 		gears = { count = 8, first = 0.31, final = 3.0, shiftTime = 0.03, up = 0.955, down = 0.6, reverse = 0.12 },
 		drive = "RWD",
 		diff = "Open",
-		tyre = { mu = mu, loadSensitivity = 0.12, lat = SLICK_LAT, long = SLICK_LONG, rolling = 0.013, relax = 0.3 },
+		tyre = { mu = mu, loadSensitivity = 0.12, lat = SLICK_LAT, long = SLICK_LONG, rolling = 0.013, relax = 0.3, rearBias = REAR_BIAS },
 		brakeG = brakeG,
 		bias = 0.57,
 		cdA = cdA,
@@ -680,7 +686,7 @@ local rentalKart: Params = {
 	drive = "RWD",
 	diff = "Locked",
 	-- grippier than both bikes so neither ever out-laps it (1.77 g), just under the Shifter Kart
-	tyre = { mu = 1.95, loadSensitivity = 0.08, lat = KART_LAT, long = KART_LONG, rolling = 0.02, relax = 0.12 },
+	tyre = { mu = 1.95, loadSensitivity = 0.08, lat = KART_LAT, long = KART_LONG, rolling = 0.02, relax = 0.12, rearBias = 0.2 },
 	brakeG = 1.4,
 	bias = 0.3, -- hydraulic brakes on all four wheels, rear-biased
 	cdA = 0.62,
@@ -720,7 +726,7 @@ local racingKart: Params = {
 	gears = { count = 6, first = 0.48, final = 6, shiftTime = 0.06, up = 0.955, down = 0.62, reverse = 0.2 },
 	drive = "RWD",
 	diff = "Locked",
-	tyre = { mu = 1.95, loadSensitivity = 0.08, lat = KART_LAT, long = KART_LONG, rolling = 0.018, relax = 0.12 },
+	tyre = { mu = 1.95, loadSensitivity = 0.08, lat = KART_LAT, long = KART_LONG, rolling = 0.018, relax = 0.12, rearBias = 0.2 },
 	brakeG = 1.5,
 	bias = 0.3,
 	cdA = 0.55,
@@ -866,6 +872,7 @@ do
 		rolling = 0.015,
 		relax = 0.4,
 		longGrip = 0.84,
+		rearBias = REAR_BIAS,
 	}
 	h76.bias = 0.6
 	h76.balance = 0.42
