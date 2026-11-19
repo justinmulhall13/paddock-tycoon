@@ -2,79 +2,111 @@
 
 Updated 2026-11-17. Newest first. A new chat should read this, then `CLAUDE.md`.
 
-## Final screenshot-review pass: committed (`1840779`), baked, not yet seen in Studio
-Fixes for the island and stadium findings of the last screenshot review (island P1 to P12, stadium P1, P2,
-P3, P7 and P9). Design: DESIGN.md "Emberfrost Island" (Terrain and generation, Mount Emberhold, Streaming
-and far view, Bridges) and "Grand Prix stadium" (Night lighting, What each structure carries).
-- Island ground, bake version 5 (`Island.VERSION`, `IslandRoads.VERSION` refitted):
-  - P1 scarps: the mountain, volcano and mesa fields join the land continuously (the blend width fades in
-    with the field, erosion from 0). A 4-stud scan of the natural ground found 293 jumps before and 1
-    after, the designed headland cliff at (2,204, 3,584). The volcano gully seam (west), the lava delta and
-    the islet rings ramp smoothly.
-  - P3 grass on the volcano: no Grass within Mount Emberhold's base radius (Basalt where steep, high or
-    near the shore, a Basalt and Ground mix elsewhere); the Anvil top is Sandstone and Ground. The green
-    patch on the Beacon Point beach was not found: that beach samples as Sand.
-  - P5 lava lake: `lakeFrac` 0.65 (radius 221, shelving from 187), CrackedLava crust patches and Basalt on
-    the crater floor instead of Slate, the ten pools as soft rim-and-core glows. `lavaAt` follows (221).
-  - P6 lagoon: the bed shelves over 36 studs at the edge.
-  - P11 empty regions: Cinder Lands basalt and ash patches, Harebell Vale outcrops and meadows, farm fields
-    on Brightwater Flats and Ember Basin, Saltback spurs (ridged wobble), mesa top roughness; the gate
-    plazas get gatehouse kiosks, planters with shrubs and 6 unlit lamps each. Groves only where the forest
-    noise is high (meadows and fields get lone trees).
-  - P12 milky straits: Mud on the sea and harbour bed under -14, WaterTransparency 0.3.
-- Island parts and look:
-  - P2 bridges at a distance: bridge silhouettes (with the truss as two girders) show from 450 of the
-    camera (`ShowBeyond`), not only past the streamed radius; coarser deck chords and merged cable segments
-    took the bridges from 6,338 to 5,600 parts.
-  - P4 plume: the built-in soft smoke texture on the plume and the heat haze, start transparency 0.55.
-  - P7 wing walls: sloped tops that follow the ground behind (block plus wedge).
-  - P9 summit haze: the client thins Density and Haze with camera height (`Island.HighAir`, Y 150 to 700,
-    to 0.62 and 0.36), over `BaseDensity` and `BaseHaze` attributes from WorldHub and DayNight; far
-    triangles take Snow, Rock or Basalt by height and slope.
-  - P10 hub from afar: the stand-in slab in the plots' grass colour, the circuit and paving as strips
-    inside the base slab, and the four grandstands as low-detail blocks (tagged silhouettes).
-  - Measured: 74,049 parts (cap 75,000; Roads 57,845, Bridges 5,600, Landmarks 9,747, Silhouettes 857),
-    Persistent 857 (900), lights 110, SurfaceGuis 137 (140), densest circle 12,736 (14,000). Sign boards
-    are found up to 200 studs from a tee now (the refitted ground rejected 4 spots at the old 100).
-- Stadium:
-  - P1 garages at night: the slab fill cut to Range 18 and Brightness 0.35, a small PointLight per bay
-    (Range 13, Brightness 0.55), darker garage walls (150, 154, 162) and floor (112, 114, 118). The circuit
-    now has 75 lights (69 before).
-  - P3 flood wash-out: grandstand roof banks at 4 (were 6), the Chicane bank at 3 (was 5).
-  - P2 FIZZILO: `Decor.wrap` run mode shifts every lockup clear of the joints where the barrier run changes
-    (`WrapRun.joints`, 0.3 studs, to the nearer side).
-  - P9 tyre stack: tyres 0.8 thick on a 0.9 step, each with a lighter rim disc.
-- Left, with why:
-  - [owner's call] Island P8, the stacked crib walls: tied to the switchback layout (see the owner's call on
-    the stacks under Emberfrost Island).
-  - [owner's call] Stadium P7, "KM/H" on the showroom plaque: the game uses km/h as its unit everywhere;
-    the owner decides whether it counts as an abbreviation.
-  - P2 not done in full: the truss, dash and lamp post parts are not merged (only the coarse runs and the
-    cables), and the 15 fps at Automatic quality is not re-measured.
-  - P11 not done in full: boulders come only from the material-driven dressing (rocks on Rock, Slate and
-    Basalt); no farm buildings or other new buildings (the part budget has 951 to spare).
-  - `check_island`'s height-function timing is load-sensitive: it read 10.7 microseconds per land column
-    (8.5 island average) under a load average of 4 to 7 from another job, and failed once at 11.5 under a
-    load of 16 to 34 (HEAD timed the same under that load). The VERSION 5 ground benchmarks at most 7 %
-    slower than before.
-- Studio (2026-11-17, committed code synced): the terrain is baked at version 5 in the Edit data model
-  (11,751 chunks in 119 s) and `_G.islandBake.verify()` passed every line (block worst 0.016, hub footprint
-  empty, quay beds at -14, water at `WATER_Y` within 0.020, 0 road slabs with terrain near the top,
-  `isBaked` true); `workspace.World` and `workspace.Island` were absent and the place was saved. About a
-  minute after Play started, Play was stopped and Studio was closed from outside this session (the log
-  shows StopPlaySolo, then the place and the main window closing normally; the Mac was in use). Studio was
-  not reopened, so none of these fixes has been screenshot-reviewed and nothing was measured in Play.
-- Next: in Studio, the screenshot review of this pass (volcano flanks, crater and pools, plume, the bridges
-  from 650 and more at Automatic quality, the Frostcrown Summit view by day and at dusk, the hub from
-  afar, the wing walls at sentinel_57, the lagoon edge, the gate plazas, the farm fields, Cinder Lands,
-  Harebell Vale, Saltback, the deep straits, the pit garages at dusk and night, the Chicane wall, the tyre
-  stack), and the client frame rate at Automatic quality.
+## Final Studio pass (2026-11-17): reviewed, fixed, the fixes not yet seen in Studio
+Four steps on master. Design: DESIGN.md "Emberfrost Island" and "Grand Prix stadium".
+1. Studio check of `50f11da` (sea at `WATER_Y`, far view, idle hold, z-fight fixes): all five pass and
+   nothing else needed changing in the builders. `8556e4b` records it and changes only comments and docs.
+   The numbers are under Emberfrost Island, "Studio check of the fixes".
+2. Screenshot review at `8556e4b`, committed code: 62 island shots (every region, both suspension bridges,
+   the Kestrel arch, the volcano, the hub seams, the far views, a night pass) and a stadium and UI pass.
+   Close up the two red bridges are the highlight, but the island as a whole did not yet read as a
+   massive mountainous open world. Findings: island P1 to P23, stadium P1 to P9.
+3. Repair `1840779` (STATUS in `c4f2578`): island P1 to P7 and P9 to P12, stadium P1, P2, P3 and P9 (list
+   below). The terrain is baked at version 5 in Edit (11,751 chunks in 119 s), `_G.islandBake.verify()`
+   passed and the place was saved. About a minute into Play, Studio was closed from outside the session,
+   so none of the repair has been screenshot-reviewed.
+4. Recheck: no Studio was running and the Mac was in use, so Studio was not reopened (no Play, no
+   screenshots). Checked offline in copies of `c4f2578` and `8556e4b` with the real height, material and
+   builder code. The ground fixes hold: no scarps, no grass on Mount Emberhold, the wider lava lake, the
+   shelving lagoon, Mud under the straits, no wing-wall staircase, furnished gate plazas. The saved place
+   is in order: bake version 5, checksum matching HEAD, HEAD's scripts, no World, Island or DevClock. It
+   found one regression and one fix that does nothing (below).
+- Checks on `c4f2578` (this commit is docs only): `selene src` 0/0, the five luau checks, `check_island`
+  (design warnings only; 8.9 microseconds per land column at load 6), `test_roam` 221 and
+  `test_island_build` 47 with 0 failures, `measure_island` 74,049 parts matching `island_cal`.
+
+**To fix next** (found by the recheck, offline only)
+- [high, regression from stadium P2] The Chicane wall's 13 FIZZLO lockups collapse onto 5 spots (0.33,
+  60.27, 69.69, 79.40 and 139.34 along the 146.5 run, three deep at four of them), and both curved
+  stretches (about x -511 to -461 and -436 to -387) have none. `Decor.wrap` shifts every lockup that
+  would cross a joint between faces that are not flush, and round the curve the angled chords meet every
+  7.8 studs. The TurnOne wall (one joint) is fine. `docs/specs/venue.md` section 10 still describes the old 11-stud cadence.
+- [medium] The Ember Basin farm fields never appear: no column in the field circle (radius 700 round
+  (0, -3,000)) reaches the field rule (56 % outside the natural-land zone, 29 % beach, the rest on or by
+  the volcano). Brightwater's fields do appear (up to 72 % of its circle).
+- [low] At the original fault (x -436.6) and the first curve joint (x -511.6) a moved lockup still
+  reaches 0.10 onto the next piece.
+- [low] sentinel_57: a 5 to 6 stud step where each wing wall meets the abutment's skirt block (x -5,396
+  and -5,339). It may be the intended step from the body to the wall.
+- [risk] The bridge silhouette's truss (two solid 12.9-tall girders) shows from 450 even where the real
+  truss renders (to about 540 at Automatic quality, the whole streamed radius at high quality), so a
+  solid plate may show through the lattice.
+- [low, older] The lava reset (radius 221) reaches past the lava surface (about 190): at radius 200 a
+  car resets on Basalt at 459.3. Before the repair it did the same at 150 on Slate.
+
+**Open from the review, not worked on** (low)
+- Island: P13 the tone seam where the far mesh takes over at about 1 km, and the straight FarSea edge
+  at night (the far mesh now takes Snow, Rock and Basalt colours; not seen); P14 thin dark lines on the
+  grass along 256-stud boundaries; P15 bright nights [owner's call]; P16 no visible lighthouse beam; P17
+  white heaps under the bridge towers; P18 the hairpin skirt edge 0.5 proud on snow; P19 dirt heaps at
+  the Kestrel arch abutments and a gorge only 70 deep; P20 a grey Asphalt-terrain fringe beyond the
+  kerbs; P21 the Windward main cable enters the anchorage's side face; P22 a white fringe along the top
+  of cut faces; P23 a checkerboard of shading on the gate plaza slabs.
+- Stadium: P4 from the pit lane the steps hide the podium backdrop's second row; P5 the podium deck hides
+  the top of the BLUE garage header from the main stand; P6 the RACE LOBBY gate posts cut the ends of the
+  main stand back banners; P8 the two karts' name tags stack when seen from the container mouth.
+- Island P2 in part: the truss, dash and lamp post parts are not merged, and the 15 fps at Automatic
+  quality (where the bridges were culled from about 540) is not re-measured. P11 in part: no boulders
+  beyond the material dressing and no buildings (951 parts to spare).
+- `check_island`'s timing budget is load-sensitive: 10.1 to 17.1 microseconds per column at load 7 to
+  14 on both `c4f2578` and `8556e4b`, so it is the machine, not the repair.
+
+**Owner's calls**
+- The winding mountain roads on branch `island-roads` (worktree `~/Documents/pt-island-roads`, tip
+  `c305b12`), not merged: the six mountain roads are hand-designed curved traverses with 8 hairpins
+  instead of 52, and the switchback stack faces are gone except the FrostcrownTop terrace, which would
+  also take away most of the island P8 crib walls. It has master's bake 5 ground merged in and is
+  `Island.VERSION` 6 (63,437 parts), so merging it needs a new bake.
+- Island P8, the stacked crib walls on the switchback flanks (see the branch above).
+- Stadium P7, "KM/H" on the APEX HYPERCAR plaque: the game uses km/h as its unit everywhere.
+
+**What the repair changed** (`1840779`; the detail is in DESIGN.md and the commit message)
+- Island, bake version 5: continuous mountain, volcano and mesa ground (a 4-stud scan found 293 jumps
+  before, and after only the designed headland cliff at (2,204, 3,584)); no Grass on Mount Emberhold; a
+  lava lake of radius 221 with crust patches and soft pools; the soft smoke plume; a shelving lagoon
+  bed; sloped wing walls; bridge silhouettes from 450 (bridges 6,338 to 5,600 parts); thinner haze with
+  camera height (`Island.HighAir`); far triangles in Snow, Rock and Basalt; a hub stand-in with circuit
+  strips and grandstands; region materials, farm fields, Saltback spurs and furnished gate plazas; Mud
+  under -14 and WaterTransparency 0.3.
+- Stadium: a faint slab fill and a small light per garage bay with darker garage greys (75 circuit
+  lights), roof banks at 4 and the Chicane at 3, lockups shifted off wall joints, tyres with seams and
+  rims.
+- Measured: 74,049 parts (cap 75,000; Roads 57,845, Bridges 5,600, Landmarks 9,747, Silhouettes 857),
+  Persistent 857 (900), lights 110, SurfaceGuis 137 (140), densest circle 12,736 (14,000).
+
+**Studio now**: closed. The saved place holds bake version 5 and HEAD's scripts, with no World, Island
+or DevClock.
+
+**Next**
+1. Fix the Chicane lockups so they keep about an 11-stud cadence round the curve, and the Ember Basin
+   fields (move the circle onto natural land, or drop it).
+2. In Studio: the screenshot review of the repair (volcano flanks, crater, pools and plume, the bridges
+   from 650 and more at Automatic quality, the Frostcrown Summit view by day and at dusk, the hub from
+   afar, sentinel_57's wing walls, the lagoon edge, the gate plazas, the farm fields, Cinder Lands,
+   Harebell Vale, Saltback, the deep straits, the pit garages at dusk and night, the Chicane wall, the
+   tyre stack) and the client frame rate at Automatic quality.
+3. The owner's calls above.
 
 ## Committed
+- "Docs: STATUS after the final Studio pass" (this file, and DESIGN.md and README.md where the pass made
+  them wrong).
+- `c4f2578` STATUS after the repair. `1840779` the repair of the screenshot review (see the final Studio
+  pass above).
+- `8556e4b` the Studio check of `50f11da`: comments and docs only (the `ROAM_WATER_OVER` comment, the
+  require timings, the Roads compile time, the 0.5 % hill-hold threshold in the spec).
 - `50f11da` Emberfrost Island fixes from the Studio check: the sea fills to `WATER_Y` (bake version 4), the far
   view probe walks the occupancy array by index, idle cars hold on grades over 0.5 %, the real z-fight pairs
-  are offset, and a frame between the builder requires. The commit after it records the Studio check of
-  those fixes (below), corrects comments and docs, and bakes nothing new.
+  are offset, and a frame between the builder requires.
 - `0fb088b` free roam says it is closed after a failed island build (VehicleService `roamClosed` answers
   `Island.RoamText.closed`; `test_roam` has no known gaps left).
 - `89418ec`, `8ea4022`, `688d15b`, `b8318ad` merge the stadium polish (`528ff44`), Kit text fitting
@@ -127,7 +159,8 @@ The owner said the stadium's sponsors "look like ass" (the track itself is fine)
     cap; use 12 pixels per stud); on plots, Trackside's BackBand, RoofFascia and PitWall label canvases run to
     1,922-2,396 px.
 - Next: Studio-check (with the screen unlocked) that wordmarks fill 0.95-1.0 of their boxes and that the
-  server measures text, the night look, and the open text items.
+  server measures text, and the open text items. The night look was reviewed at `8556e4b` and fixed in
+  `1840779` (see the final Studio pass); the fix is not yet seen.
 
 ## Round 4 fixes: merged into master
 - `21556ca` "Merge round 4 fixes into master". Parents: `73dac77` (the island) and `b9473f1` (the tip of
@@ -155,7 +188,7 @@ The owner said the stadium's sponsors "look like ass" (the track itself is fine)
   - Not checked: real keyboard driving, the pit arrow in a live render, the ResetAt jump-start branch,
     touch layouts, two players.
 
-## Emberfrost Island: committed, checked in Studio by numbers
+## Emberfrost Island: committed, checked in Studio by numbers and one screenshot review
 Owner's ask: a massive mountainous island for open driving up mountains, over volcanoes and over huge
 Golden-Gate-style suspension bridges, with sea all round and the plots, circuit and hub unchanged in the
 centre. Design: DESIGN.md "Emberfrost Island". Spec, with the Studio plan in section 13: `docs/specs/island.md`.
@@ -174,10 +207,10 @@ Research and map previews: `docs/research/island/`.
   `src/client/UI/Roam.luau`, `Controllers/IslandFX.luau` and `IslandFar.luau`. Tools: `check_island`,
   `test_roam`, `test_island_build`, `measure_island`, `tools/dev/bake_island.luau`.
 
-**Offline checks** (all pass on `50f11da` and the follow-up after it): `selene src` 0/0; the five luau
-checks; `luau --codegen tools/check_island.luau` (design warnings only); `test_roam` 221 checks and
-`test_island_build` 47 checks, 0 failures; `measure_island` matches `tools/lib/island_cal.luau` (74,444
-parts). The two tests take the module source as an argument:
+**Offline checks** (all pass on `c4f2578`): `selene src` 0/0; the five luau checks;
+`luau --codegen tools/check_island.luau` (design warnings only; its timing budget fails under heavy load);
+`test_roam` 221 checks and `test_island_build` 47 checks, 0 failures; `measure_island` matches
+`tools/lib/island_cal.luau` (74,049 parts). The two tests take the module source as an argument:
 `luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"` and
 `luau tools/test_island_build.luau -a "$(cat src/server/Island/IslandBuild.luau)"`.
 
@@ -211,10 +244,9 @@ unlocked for the first shots, then locked, so the rest is numbers)
   MicroProfiler before splitting anything further.
 
 **Still open**
-- Screenshot review of every region, bridge, pad and the seam with the centre, from all angles, by day and
-  by night. Needs the Mac screen unlocked. Also the skirt wedges, lights, headlights, silhouettes, IslandFX,
-  the far view's look, the raised water at the quays and yachts, and a look at the 0.02 kerb step and the
-  crib wall copings after `50f11da`.
+- Screenshot review: done at `8556e4b`, fixed in `1840779`, and the fixes need their own review (see the
+  final Studio pass). Not in that review: headlights, and close-ups of the 0.02 kerb step and the crib
+  wall copings.
 - A real keyboard drive test of every road class (bike, kart, F4, GP-1), the R key, the Grand Prix refusal
   while in Roam, and flight. Never while the owner is playing.
 - Phones: the busiest circle holds about 12,700 parts, where a phone holds about 10,000; the far view adds
@@ -225,12 +257,13 @@ unlocked for the first shots, then locked, so the rest is numbers)
   75 ms native compile is the one island cost left on a single frame.
 - Roads built 57,562 parts in Studio against 57,540 offline (the calibration); not looked into. The plan's 4
   to 5 minute bake is out of date (41 s).
-- [owner's call] The mountain climbs are stacks of near-identical hairpin legs. Keep them, or add sweeping
-  contour roads (radius 150 to 300 for half of each climb; needs a refit, a new bake and new budgets)?
-- The part budget is full (about 75,000) and the island looks empty: about 2,100 trees, 7 points of interest,
+- [owner's call] The mountain climbs are stacks of near-identical hairpin legs. The winding roads that
+  would replace them are built on branch `island-roads`, not merged (see the final Studio pass).
+- The part budget is full (74,049 of 75,000) and the island looks empty: about 2,100 trees, 7 points of interest,
   no buildings. Merging skirt and kerb strips on straights could free 10,000 to 15,000 parts.
 - One direction sign is missing (Ember Basin Road at the Lava Track turnoff) and no sign names a bridge.
-  Mount Emberhold's flank reads as a perfect brown disc with a hard edge at radius 1,450.
+  Mount Emberhold's flank read as a perfect brown disc with a hard edge at radius 1,450 (before the
+  repair's Basalt flanks; not seen since).
 - No map, minimap or waypoints; no island sounds; a character on foot can stand in the lava lake.
 - Small: `check_island` design warnings (a radius-89 tee, warped through grades at three tees, the Crown and
   Ladder faces); a stale bake with matching versions but a new checksum leaves the hub harbours dry for about
@@ -238,20 +271,24 @@ unlocked for the first shots, then locked, so the rest is numbers)
   `src/server/Build/Trackside.luau` line 1015 (the island quay is at z 932..934, not 592..594).
 
 **Next**
-1. With the screen unlocked: the screenshot review (`docs/specs/island.md` section 13).
+1. The fixes and the Studio review listed under the final Studio pass.
 2. The keyboard drive test, then phones.
-3. The owner's call on the switchback stacks.
+3. The owner's call on the `island-roads` branch.
 
 ## Known open items
-- Garage container car slots now clear the bench legs and take the Rental Kart (back) and the
-  Shifter Kart (front, past the tyres once the toolbox is in): checked offline against the camp
-  as built, not yet looked at in Studio.
+- Garage container car slots: seen in Studio at `8556e4b`. The Rental Kart (back) and the Shifter
+  Kart (front, 6 studs further forward once the tyres arrive) clear the bench legs, walls, tool chest
+  and tyre stack before and after the toolbox. Left: their name tags stack from the container mouth
+  (stadium P8).
 - Touch drag-look and the touch button routing (GET OFF, pedal slides, the grab margin round the
-  pedals) are checked only offline (`tools/test_touch_look.luau`), not on a device or in Studio's
-  device emulation. Still to check there: that touch positions and button AbsolutePositions share
+  pedals) are checked offline (`tools/test_touch_look.luau`); at `8556e4b` a live check of FreeLook in
+  the Play client confirmed drag-look, the ease back and the left-half exclusion. Studio's device
+  emulation could not be reached. Still to check on a device: that touch positions and button AbsolutePositions share
   one space on notched phones, what Roblox sends when a finger slides onto a button, the look
   sensitivity and the 8 px look slop, the Roblox menu and focus loss releasing held buttons, and a
   real GET OFF tap and Ride tap.
 - Yard Lights: TrackLayers dressing reshuffled without a signature bump; price hand-set.
-- Big screens and showroom plaques (WorldFX) now fit whole text sizes with `Kit.fitText` and carry the
-  dark text stroke at 18 px and up; not yet seen in Studio.
+- Big screens and showroom plaques (WorldFX) fit whole text sizes with `Kit.fitText` and carry the
+  dark text stroke at 18 px and up. Seen in Studio at `8556e4b`: never TextScaled, at least 14 px, and
+  whole at realistic worst cases (20-character names, the longest event lines); only an artificial
+  all-W 20-character name falls back to 14 px with an end ellipsis.
