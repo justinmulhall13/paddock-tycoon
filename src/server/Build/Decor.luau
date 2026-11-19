@@ -1000,9 +1000,13 @@ export type WrapOpts = {
 
 -- A slice of a run of faces joined end to end (a wall's pieces round a curve): `length` studs in
 -- all, `from` of them before this face's left edge (in the face's reading direction).
--- joints: studs along the run (in the same frame as from) where the next piece's face is not flush
--- with this one's (a lockup across one showed the nearer piece's end cap through its letters)
-export type WrapRun = { from: number, length: number, joints: { number }? }
+-- joints: the joints whose two faces do not read as one surface (one end proud of the other face,
+-- or a corner), each as a stretch of the run in the same frame as `from`, low end first: from
+-- where the later face starts to where the earlier one ends, as either face places them (round a
+-- corner the faces' frames differ), so a clearance kept in the run frame holds on both faces. A
+-- lockup across one showed the proud piece's end cap through its letters and the strokes there
+-- twice ("FIZZILO"); see Decor.runLayout.
+export type WrapRun = { from: number, length: number, joints: { { number } }? }
 
 export type TeamBandOpts = {
 	pps: number?,
@@ -1017,6 +1021,10 @@ export type TeamBandOpts = {
 	name: string?,
 	cell: number?,
 	text: string?,
+	-- stretches along the face (studs from its left edge, along Decor.faceAxes' right) to centre one
+	-- name in each, in place of the names spread evenly along the band (to keep them out from behind
+	-- something standing in front of the band)
+	segments: { { number } }?,
 }
 
 -- One SurfaceGui on `face` with a full-size field frame. W x H is the canvas in pixels; the
@@ -1236,6 +1244,145 @@ end
 
 -- ─────────────────────────────── painters ───────────────────────────────
 
+-- Least clear wall either side of a joint stretch (studs): the proud piece's lit end cap stays a
+-- seam in the field instead of a line through a letter.
+local JOINT_CLEAR = 0.3
+-- Least gap between two lockups once one has moved off a joint, as a share of the even layout's
+local RUN_SEP = 0.25
+
+-- A place a lockup may take on a run: the clear stretch, its left edge there, how far it moved
+type RunPlace = { seg: number, x: number, moved: number }
+
+-- Lockup left edges along a run `L` long for lockups `lw` wide (any one unit; wrapImpl passes
+-- pixels). Even pitch first: n = L // every lockups centred at (i - 0.5) x L / n, or one centred
+-- when none repeats but it fits in 86 % of the run. A lockup that would come within `gap` of a
+-- joint stretch (`joints`, see WrapRun) is nudged along the run to the nearer side of that joint,
+-- by the least that clears it and by at most half the pitch (the farther side when the nearer is
+-- out of reach). A neighbour gives way only as far as it must to keep RUN_SEP of the even gap
+-- between them, and where the stretch between two joints has no room for one more, the nudged
+-- lockup is left out (the other side tried first): a lockup never straddles a joint, and two
+-- never overlap. (The first version snapped each crossing lockup to the nearest clear spot without
+-- looking at the others, and the Chicane wall's 13 collapsed onto 5 spots, three deep, with 50
+-- studs bare between them.)
+function Decor.runLayout(L: number, lw: number, every: number, joints: { { number } }?, gap: number): { number }
+	local n = math.floor(L / every)
+	local nominal: { number } = {}
+	if n >= 1 then
+		for i = 1, n do
+			table.insert(nominal, (i - 0.5) * L / n - lw / 2)
+		end
+	elseif lw <= 0.86 * L then
+		table.insert(nominal, (L - lw) / 2)
+	end
+	if not joints or #joints == 0 or #nominal == 0 then
+		return nominal
+	end
+	-- the stretches a whole lockup may cover: the run less every joint stretch and its margin
+	local cuts: { { number } } = {}
+	for _, j in joints do
+		table.insert(cuts, { math.min(j[1], j[2]) - gap, math.max(j[1], j[2]) + gap })
+	end
+	table.sort(cuts, function(a, b)
+		return a[1] < b[1]
+	end)
+	local segs: { { number } } = {}
+	local lo = 0
+	for _, cut in cuts do
+		if cut[1] - lo >= lw then
+			table.insert(segs, { lo, cut[1] })
+		end
+		lo = math.max(lo, cut[2])
+	end
+	if L - lo >= lw then
+		table.insert(segs, { lo, L })
+	end
+	local pitch = if n >= 1 then L / n else L
+	local reach = pitch / 2
+	local step = lw + RUN_SEP * math.max(0, pitch - lw) -- least step between two left edges
+	-- each lockup's places, nearest first: where it is when that is clear, else the nearer then the
+	-- farther side of the joint it would cross, within reach
+	local places: { { RunPlace } } = {}
+	for i, x in nominal do
+		local opts: { RunPlace } = {}
+		local left, right = 0, 0
+		for k, s in segs do
+			if s[1] <= x then
+				left = k
+			elseif right == 0 then
+				right = k
+			end
+		end
+		if left > 0 then
+			local to = math.min(x, segs[left][2] - lw)
+			table.insert(opts, { seg = left, x = to, moved = x - to })
+		end
+		if right > 0 then
+			table.insert(opts, { seg = right, x = segs[right][1], moved = segs[right][1] - x })
+		end
+		table.sort(opts, function(a, b)
+			return a.moved < b.moved
+		end)
+		while #opts > 0 and opts[#opts].moved > reach do
+			table.remove(opts)
+		end
+		if opts[1] and opts[1].moved == 0 then
+			opts = { opts[1] }
+		end
+		places[i] = opts
+	end
+	local pick: { number } = table.create(#nominal, 1) -- option in use (past the last: left out)
+	for _ = 1, 3 * #nominal + 1 do
+		-- the lockups kept, in order along the run (a lockup's stretch never comes before the last one's)
+		local kept: { number } = {}
+		local lastSeg = 0
+		for i = 1, #nominal do
+			while places[i][pick[i]] and places[i][pick[i]].seg < lastSeg do
+				pick[i] += 1
+			end
+			local p = places[i][pick[i]]
+			if p then
+				table.insert(kept, i)
+				lastSeg = p.seg
+			end
+		end
+		-- make room: push right, then back left, as little as keeps `step` between them
+		local xs: { number } = {}
+		for k, i in kept do
+			local p = places[i][pick[i]]
+			xs[k] = if k > 1 then math.max(p.x, xs[k - 1] + step) else p.x
+		end
+		for k = #kept, 1, -1 do
+			local p = places[kept[k]][pick[kept[k]]]
+			local top = segs[p.seg][2] - lw
+			xs[k] = math.min(xs[k], top, if k < #kept then xs[k + 1] - step else math.huge)
+		end
+		-- the first lockup squeezed out of its stretch, if any
+		local bad = 0
+		for k, i in kept do
+			if xs[k] < segs[places[i][pick[i]].seg][1] - 1e-9 then
+				bad = k
+				break
+			end
+		end
+		if bad == 0 then
+			return xs
+		end
+		-- the nudged lockup nearest it tries its other side, else is left out
+		local best, bestD = kept[bad], math.huge
+		for k, i in kept do
+			if places[i][pick[i]].moved > 0 and math.abs(k - bad) < bestD then
+				best, bestD = i, math.abs(k - bad)
+			end
+		end
+		pick[best] += 1
+	end
+	return {}
+end
+
+-- Offline checks only (tools/test_wrap.luau): when set, every run wrap appends its layout here.
+export type RunRecord = { part: BasePart, face: Enum.NormalId, run: WrapRun, lw: number, every: number, at: { number } }
+Decor.runLog = nil :: { RunRecord }?
+
 -- Wall wrap: brand field, accent stripe on top, simple lockups 0.6 x band tall repeated along the
 -- face (spacing lockupW + clear, clear = max(1.5 band, 0.5 lockupW)). On low bands (walls, tyre
 -- belts) the lockup grows to MIN_WORD px while it fits in WRAP_FILL of the band under the stripe,
@@ -1253,7 +1400,8 @@ end
 -- laid out along the whole run by the same rule (n = run / spacing, centred at (i - 0.5) x run / n,
 -- so only whole lockups and half a gap or more at the run's ends) and each slice draws those that
 -- fall on it, cut at its edges by the canvas. The pieces of a wall round a curve (7.8 studs at
--- the chicane, too short for a lockup of their own) then carry the brand at one cadence.
+-- the chicane, too short for a lockup of their own) then carry the brand at one cadence. Joints
+-- whose faces do not read as one surface (`run.joints`) are kept clear (Decor.runLayout).
 local function wrapImpl(part: BasePart, face: Enum.NormalId, id: string, o: WrapOpts, full: boolean): SurfaceGui
 	local b = Decor.brand(id)
 	local k = inkOf(b, o.invert)
@@ -1271,54 +1419,28 @@ local function wrapImpl(part: BasePart, face: Enum.NormalId, id: string, o: Wrap
 		local every = if o.every then o.every * c.pps else lw + clear
 		local run = o.run
 		if run then
-			local L, from = run.length * c.pps, run.from * c.pps
-			local n = math.floor(L / every)
-			local at: { number } = {} -- lockup left edges along the run
-			if n >= 1 then
-				for i = 1, n do
-					table.insert(at, (i - 0.5) * L / n - lw / 2)
+			-- every piece of the run works out the same layout and draws the lockups that fall on it
+			local pps = c.pps
+			local joints: { { number } }? = nil
+			if run.joints then
+				local js: { { number } } = {}
+				for _, j in run.joints do
+					table.insert(js, { j[1] * pps, j[2] * pps })
 				end
-			elseif lw <= 0.86 * L then
-				table.insert(at, (L - lw) / 2)
+				joints = js
 			end
-			-- every piece snaps the same lockups clear of the joints that are not flush: to
-			-- whichever side needs the smaller shift and stays on the run, clear of the other joints
-			local joints = run.joints
-			if joints and #joints > 0 then
-				local gap = 0.3 * c.pps
-				local function crosses(x: number): boolean
-					for _, js in joints do
-						local J = js * c.pps
-						if J > x - gap and J < x + lw + gap then
-							return true
-						end
-					end
-					return false
+			local at = Decor.runLayout(run.length * pps, lw, every, joints, JOINT_CLEAR * pps)
+			local log = Decor.runLog
+			if log then
+				local studs: { number } = {}
+				for _, x in at do
+					table.insert(studs, x / pps)
 				end
-				for i, x in at do
-					if crosses(x) then
-						local best: number? = nil
-						for _, js in joints do
-							local J = js * c.pps
-							for _, cand in { J - lw - gap, J + gap } do
-								if cand >= 0 and cand + lw <= L and not crosses(cand) then
-									if best == nil or math.abs(cand - x) < math.abs((best :: number) - x) then
-										best = cand
-									end
-								end
-							end
-						end
-						if best then
-							at[i] = best
-						end
-					end
-				end
+				table.insert(log, { part = part, face = face, run = run, lw = lw / pps, every = every / pps, at = studs })
 			end
-			local xs: { number } = {}
+			local from = run.from * pps
 			for _, x in at do
-				table.insert(xs, x - from)
-			end
-			for _, x in xs do
+				x -= from
 				if x < c.W and x + lw > 0 then
 					lockup(c.pen, b, x, ly, lh, not full, o.invert, false, tag)
 				end
@@ -1524,12 +1646,24 @@ function Decor.teamBand(part: BasePart, face: Enum.NormalId, team: Teams.Team, o
 		end
 		local th = math.min(0.62 * band, maxTextH(Decor.FONT))
 		local inset = 0.6 * d
-		local n = math.max(1, math.floor(c.W / (24 * band)))
 		local str = o.text or string.upper(team.name)
-		for i = 1, n do
-			local x0 = (i - 1) * c.W / n + (if i == 1 then inset else 0)
-			local x1 = i * c.W / n - (if i == n then inset else 0)
-			text(c.pen, x0, cy - th / 2, x1 - x0, th, str, Decor.FONT, tc)
+		local stretches: { { number } } = {}
+		if o.segments then
+			for _, sg in o.segments do
+				table.insert(stretches, { sg[1] * c.pps, sg[2] * c.pps })
+			end
+		else
+			local n = math.max(1, math.floor(c.W / (24 * band)))
+			for i = 1, n do
+				table.insert(stretches, { (i - 1) * c.W / n, i * c.W / n })
+			end
+		end
+		-- clear of the end diamonds (a segment too short for the name's height is left bare)
+		for _, st in stretches do
+			local x0, x1 = math.max(st[1], inset), math.min(st[2], c.W - inset)
+			if not o.segments or x1 - x0 >= th then
+				text(c.pen, x0, cy - th / 2, x1 - x0, th, str, Decor.FONT, tc)
+			end
 		end
 	end
 	c.gui.Parent = part

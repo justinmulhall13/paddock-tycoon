@@ -897,8 +897,14 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	local labelAt = Instance.new("Attachment")
 	labelAt.Name = "LabelAnchor"
 	-- measured from the prompt anchor so the prompt never sits on the card (the showcase card is
-	-- taller and bobs)
-	labelAt.Position = Vector3.new(0, promptUp + (if d.locked then LABEL_UP + 1.6 else LABEL_UP + 0.8), 0)
+	-- taller and bobs), and raised to the slot's labelY above the floor when that is higher (the
+	-- container's back kart, whose tag would stack behind the front one's from the doors)
+	local labelUp = promptUp + (if d.locked then LABEL_UP + 1.6 else LABEL_UP + 0.8)
+	local labelY = pl.slot.labelY
+	if labelY then
+		labelUp = math.max(labelUp, labelY - SEAT_LIFT - p.h / 2)
+	end
+	labelAt.Position = Vector3.new(0, labelUp, 0)
 	labelAt.Parent = box
 	if d.locked then
 		showcaseLabel(labelAt)

@@ -493,7 +493,7 @@ local function specLine(v: Vehicles.Vehicle): string
 	if v.flying then
 		return kind .. "  •  FLIES ANYWHERE"
 	end
-	return string.format("%s  •  %d KM/H", kind, math.floor(v.vmax * Vehicles.DISPLAY_SPEED_SCALE + 0.5))
+	return string.format("%s  •  %d km/h", kind, math.floor(v.vmax * Vehicles.DISPLAY_SPEED_SCALE + 0.5))
 end
 
 local function buildPlaque(inst: BasePart)
