@@ -64,6 +64,9 @@ export type Slot = {
 	-- the prompt's anchor stands at least this high above the floor (it is normally just over the
 	-- vehicle), to see it over something between the slot and the side its owner walks up from
 	promptY: number?,
+	-- the name tag's centre stands at least this high above the floor (it is normally just over the
+	-- prompt), to clear the tag of the vehicle parked in front of it on the same sight line
+	labelY: number?,
 }
 
 export type Rect = { x0: number, x1: number, z0: number, z1: number }
@@ -101,6 +104,7 @@ local function slot(key: string, kind: string, x: number, z: number, y: number, 
 		home = nil,
 		door = nil,
 		promptY = nil,
+		labelY = nil,
 	}
 	if extra then
 		s.maxLength = extra.maxLength
@@ -108,6 +112,7 @@ local function slot(key: string, kind: string, x: number, z: number, y: number, 
 		s.home = extra.home
 		s.door = extra.door
 		s.promptY = extra.promptY
+		s.labelY = extra.labelY
 	end
 	return s
 end
@@ -168,7 +173,15 @@ local CAMP_CARS: { Slot } = {
 	-- X 35.7 at 7.2 wide while the toolbox pad stands, so it takes a car up to 7.15 (the Shifter
 	-- Kart is 7.03); once the tyres are in it slides out past them, where the container's whole
 	-- inner width (11.4) is clear.
-	slot("containerBack", "Car", 24.65, -201.975, FC, -90, "tail", { 0, 0.25, 0.5, 0.75, 1 }, { home = { 38, -202 }, maxWidth = 6.2 }),
+	-- Both stand on one line seen from the open end (Z -201.975 and -201.5), so the back one's name
+	-- tag stands higher. At the karts' height (1.52) a tag's centre is 4.24 over the floor, and from
+	-- eyes near that height (first person at the doors, a low camera) the front tag covers the back
+	-- one. 6.25 over the floor (Y 6.75, 2 higher) parts the two cards on a 1080-pixel-tall screen from
+	-- every first-person eye at the doors and every default camera behind a player standing at X 50
+	-- to 60 (zoom 8 to 15, pitch 5 to 25 degrees); the whole card still shows under the door header
+	-- (Y 7.9) from eyes up to Y 7.9 at the doors and about 8.1 from 10 out (at its old height, up to
+	-- 8.0 at the doors and 9.7 from 18 out).
+	slot("containerBack", "Car", 24.65, -201.975, FC, -90, "tail", { 0, 0.25, 0.5, 0.75, 1 }, { home = { 38, -202 }, maxWidth = 6.2, labelY = 6.25 }),
 	slot("containerFront", "Car", 40, -201.5, FC, -90, "nose", { 0, -0.3, -0.6, 0.5, 1, 2, 3, 4, 6, 8, 10 }, { home = { 38, -202 }, maxWidth = 7.15 }),
 }
 
