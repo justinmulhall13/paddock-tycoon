@@ -23,7 +23,7 @@ the centre, is `docs/specs/island.md`.
 | Pit stops | In the Grand Prix, tyre traction wears down as you race; stopping in your team's bay (an arrow points to it) brings out a crew who change the wheels in about 5 s |
 | HUD | Kept small and pushed to the screen edges: always visible, never in the way |
 | Passive income | Only after hiring **AI drivers (max 2)** who lap the track by themselves. Income per AI lap scales with the car, the track tier, **fans** and **sponsors**. Cash accrues into a **Team Vault** that the owner collects |
-| Time of day | Day–night cycle (18 min: ~13 day, ~5 night). Nights are moonlit and playable without lights; floodlights, the paddock's Yard Lights, neon and LED screens make them look good |
+| Time of day | Day–night cycle (18 min: ~13 day, ~5 night). Nights are dark and moonlit; headlights, floodlights, the paddock's Yard Lights, neon and LED screens carry them |
 
 ## Tooling
 - Code: Luau in a Rojo project (`src/`), synced into Studio with `rojo serve` + the Rojo plugin.
@@ -580,23 +580,15 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   running, and a failed check is retried after 10 s instead of being cached as "not a friend".
 - Lighting: Future-style realistic lighting, Atmosphere, Bloom, ColorCorrection, SunRays, Clouds.
   The server's `DayNight` runs the 18-minute cycle and blends Lighting between a day, a warm dusk
-  and a clear moonlit night look (Lighting replicates, so every client sees the same sky). The
-  night stays playable with no lights at all: a bright blue-grey outdoor ambient, moonlight
-  (`Lighting.Brightness`) and a small colour-grade lift for near-black surfaces such as bare
-  asphalt light the ground, tracks, buildings and players. Exposure is not raised for it, because
-  it scales every lamp too (night +0.25, cut from +0.5; day is -0.1, so night still sits 0.35 EV
-  above day and lifts the unlit night a little). The aim is about 40% of their daytime
-  brightness on screen (the bare track about 28%), measured from the same view once the light
-  grid has settled (25 seconds or more). That target is provisional until a Studio check: if the
-  outdoor ambient and the moon can't reach it, it is restated as what they do reach. The outdoor
-  ambient has a ceiling, because it also lights surfaces open to the sky that sit in shadow at
-  noon, and those should stay darker at night than at noon. Today's outdoor value
-  (136, 150, 196) sits above the strict bound for that, about (104, 106, 115) at the night
-  exposure (in linear light it is about 1.8 times the day's on red and 3.3 times on blue), so
-  whether noon-shade surfaces stay darker is unchecked and pending the same Studio check; if one
-  comes out brighter at night, outdoor is pulled back toward that bound. Outdoor is not raised
-  further: the moon is the lever for more unlit light. Covered areas (garages, under the stands) keep their earlier night level, which is
-  brighter than at noon there; whether to bring them under noon is still open. The dark blue sky
+  and a clear moonlit night look (Lighting replicates, so every client sees the same sky). Since
+  2026-11-19 the night is darker (the owner's call, island P15): a dim blue-grey outdoor ambient
+  (84, 92, 128), under the strict bound for noon-shade surfaces (about (104, 106, 115) at the night
+  exposure), moonlight (`Lighting.Brightness`) 1.1, a darker sky-occluded ambient and atmosphere and
+  a small colour-grade lift for near-black asphalt. The aim is about 20% of the daytime brightness
+  unlit (it was 40%), so headlights (every car at night, `IslandFX`), floodlights and the Yard
+  Lights carry the night. Exposure stays +0.25 (day -0.1), so every lamp is as bright as before.
+  Not yet seen in Studio.
+  Covered areas (garages, under the stands) are darker too. The dark blue sky
   with stars and a moon at the Roblox default size (`WorldHub` Sky), glowing lamps and neon still
   say night. Lights
   tagged `NightLight` and parts tagged `NightNeon` switch on with the workspace `Night` attribute.

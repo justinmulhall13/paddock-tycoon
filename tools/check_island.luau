@@ -1376,6 +1376,14 @@ do
 	if not IslandShape.lavaAt(V.x + 100, V.lake + 2.3, V.z) then
 		fail("lavaAt misses a bike on the lake")
 	end
+	-- the reset stops where the lava surface does: a car on the basalt shelf is not in lava
+	-- (2026-11-19: it reached radius 221 and reset cars on the shelf at radius 200)
+	for _, r in { 200, 210 } do
+		local gy = IslandShape.height(V.x + r, V.z)
+		if IslandShape.lavaAt(V.x + r, gy + 2.3, V.z) then
+			fail("lavaAt resets a car on the shelf at radius %d (ground %.1f)", r, gy)
+		end
+	end
 	for _, l in Island.CausewayLamps do
 		local _, s, d = RoadPath.nearest(l[1], l[2], 60)
 		local e = d - RoadPath.halfAt(cr, s)

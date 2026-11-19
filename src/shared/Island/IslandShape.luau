@@ -1226,11 +1226,26 @@ function IslandShape.isWater(x: number, z: number): boolean
 	return zone ~= Z.Hub and h < W - 1
 end
 
--- In the crater's lava lake: within the lake radius and below lake + 5 (a bike's chassis rides
--- about 2.3 over the ground; the causeway top is 12 over the lake, so nothing on it counts).
+-- In the crater's lava lake: where the ground is the lava surface (the crater floor's Lava zone:
+-- the shelf at the lake's edge no more than 0.5 over the lake, about radius 195; the basalt shelf
+-- beyond it is solid ground) and below lake + 5 (a bike's chassis rides about 2.3 over the ground;
+-- the causeway top is 12 over the lake, so nothing on it counts).
+local LAVA_EDGE = (function()
+	-- the inner radius fraction where the shelf rises past lake + 0.5 (ss = 0.125 there)
+	local lo, hi = V.lakeFrac - 0.1, V.lakeFrac
+	for _ = 1, 30 do
+		local mid = (lo + hi) / 2
+		if (V.floor - V.lake) * ss(V.lakeFrac - 0.1, V.lakeFrac, mid) <= 0.5 then
+			lo = mid
+		else
+			hi = mid
+		end
+	end
+	return lo * V.rimR
+end)()
 function IslandShape.lavaAt(x: number, y: number, z: number): boolean
 	local dx, dz = x - V.x, z - V.z
-	return dx * dx + dz * dz < (V.rimR * V.lakeFrac) ^ 2 and y < V.lake + 5
+	return dx * dx + dz * dz < LAVA_EDGE * LAVA_EDGE and y < V.lake + 5
 end
 
 -- ---------------------------------------------------------------------------------------------

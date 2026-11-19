@@ -2,6 +2,37 @@
 
 Updated 2026-11-19. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Roads merged, driving grip, island follow-ups, darker nights (2026-11-19, offline only)
+- **Merged** `island-roads` into master (`23f8b7e`, after `d4b7fdf` brought master's last two garage
+  and podium commits in). The worktree `~/Documents/pt-island-roads` is removed; the branch is kept.
+  The roads are `Island.VERSION` 6 (64,981 parts), so **the place needs a new terrain bake**.
+  Re-verified offline first: `selene` 0/0, the five luau checks, `test_label_sight`, `check_island`
+  (design warnings only), `test_roam` 221 and `test_island_build` 47 with 0 failures, `measure_island`
+  matching the calibration.
+- **Driving** (`e2582c6`, the owner: an F1 car should take corners hard, a worse car may skid a little;
+  the traction went down too fast). Standard gets a grip-limited steering lock that counts downforce
+  and eases off while the front washes out or the rear steps out; Full's cap and stability assist count
+  downforce too; open-wheelers get 8 % more rear lateral grip and karts 20 %. Held full lock in
+  Standard: GP-1 1.8-2.4 g from 90 to 190 km/h (was 0.9-1.6 g sliding wide), Champion 2.1-3.3 g, karts
+  slide but no longer spin (`test_physics` checks it). Tyre wear is 0.4 of the old rate (about
+  10-13 % a lap), grip floor 60 %, stops called only in the 4-lap Feature. Detail: DESIGN.md
+  "Grip-limited lock" and "Tyres and traction". Not driven on a keyboard yet.
+- **Island follow-ups**: Ember Basin farm fields moved onto flat land at (1,100, -3,780), radius 480,
+  so they now appear (bare-crop share in the circle 0.27 to 0.55); the lava reset stops where the lava
+  surface does (about radius 195, was 221; `check_island` checks the shelf at 200 and 210); the bridge
+  silhouette's solid truss girders show only past 560 at Automatic quality and past the streamed radius
+  at manual quality 8 and up, so no plate shows through the real lattice. `island_cal` refitted
+  (dressing moved with the fields).
+- **Darker nights** (owner's call, island P15): `DayNight` NIGHT_LOOK outdoor (84, 92, 128), moon 1.1,
+  darker ambient and atmosphere, exposure unchanged so lamps are as bright; aim about 20 % of noon
+  unlit. Not seen in Studio.
+- **Not done**: the Studio bake of version 6 and a screenshot review (owner said "not now" for Studio);
+  sentinel_57's wing-wall step (R4) and island lows P13-P23 need eyes in Studio; the CLAUDE.md km/h
+  note (units like km/h are allowed, owner's call) was not written: that edit was blocked by a
+  permission check.
+- The older lists below predate this: the Chicane lockups were fixed on master in `0e954bb`; the
+  `island-roads` call is settled (merged); stadium P7 (km/h) is settled (allowed).
+
 ## Winding mountain roads (2026-11-19): repair round 3 done, checked offline, ready to merge
 Branch `island-roads` (worktree `~/Documents/pt-island-roads`), `Island.VERSION` and
 `IslandRoads.VERSION` 6 (master is 5). Design: DESIGN.md "Roads"; build reference:

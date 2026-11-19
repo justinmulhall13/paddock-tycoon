@@ -31,8 +31,8 @@ button opens the garage, where you pick which of your vehicles to drive; Team an
 the Team Office kiosk inside your HQ.
 
 On a bike, E gets off and E (the bike's Ride prompt) gets back on; the rider leans with the bike
-and pedals. In Grand Prix races of 3 laps or more your car's tyres lose traction as you race: the team
-calls BOX BOX, and stopping in your team's bay on the pit lane brings out the crew, who change
+and pedals. In races your car's tyres slowly lose traction (about 10-13 % a lap); in the 4-lap
+Feature Race the team calls BOX BOX, and stopping in your team's bay on the pit lane brings out the crew, who change
 the wheels in 5 seconds.
 
 The Grand Prix circuit is dressed like a real stadium, with twelve invented sponsors and the race

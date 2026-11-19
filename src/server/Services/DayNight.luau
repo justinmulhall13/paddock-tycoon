@@ -8,7 +8,7 @@
 -- RATE times a second the server writes Lighting.ClockTime and blends Lighting (ambients,
 -- Brightness, ExposureCompensation, EnvironmentDiffuseScale, ColorShift_Top), Atmosphere,
 -- ColorCorrection ("Grade"), Bloom and SunRays between a day look (the values WorldHub.lighting()
--- set), a warm dusk look and a clear moonlit night look. The night stays playable without any
+-- set), a warm dusk look and a dark moonlit night look (darker since 2026-11-19; see NIGHT_LOOK). Before that it stayed playable without any
 -- lights: a bright blue-grey outdoor ambient and moonlight keep the ground, tracks, buildings and
 -- players readable (the target is about 40% of their daytime on-screen brightness; see NIGHT_LOOK),
 -- while the dark blue sky, the stars and the moon (WorldHub's Sky), glowing lamps and neon still
@@ -223,22 +223,26 @@ local DUSK_LOOK: Look = {
 -- ceiling, and in the round 4 shots the unlit dirt took the outdoor ambient's hue, so the moon
 -- added little at brightness 2. If moonlight at 3 still leaves it short, restate the target as what
 -- outdoor plus moon can reach. Never raise exposure for it.
+-- Darker since 2026-11-19 (the owner: darker island nights; headlights, floodlights and Yard Lights
+-- carry it): outdoor under the strict noon-shade bound, half the moon, a darker sky-occluded ambient
+-- and atmosphere, about half the unlit light of the first pass (the 40% target below is dropped;
+-- aim for about 20% unlit). Exposure is kept, so every lamp is as bright as before. Not yet seen in Studio.
 local NIGHT_LOOK: Look = {
-	ambient = rgb(80, 88, 120),
-	outdoor = rgb(136, 150, 196),
-	brightness = 2,
+	ambient = rgb(58, 64, 92),
+	outdoor = rgb(84, 92, 128),
+	brightness = 1.1,
 	exposure = 0.25,
-	envDiffuse = 0.3,
+	envDiffuse = 0.2,
 	colorShift = rgb(22, 28, 46),
 	atmDensity = 0.22,
 	atmOffset = 0.1,
-	atmColor = rgb(92, 108, 152),
-	atmDecay = rgb(50, 60, 96),
+	atmColor = rgb(54, 64, 100),
+	atmDecay = rgb(28, 36, 64),
 	atmGlare = 0,
 	atmHaze = 0.63,
 	ccSaturation = -0.06,
 	ccContrast = 0.02,
-	ccBrightness = 0.05,
+	ccBrightness = 0.02,
 	ccTint = rgb(222, 230, 255),
 	bloomIntensity = 0.9,
 	bloomThreshold = 1.2,

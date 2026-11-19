@@ -1274,7 +1274,11 @@ local function buildSilhouette(sil: Model, bc: BCtx)
 			local go = (T.top - 0.3 + -T.bottom + 0.3) / 2
 			for _, sd in { -1, 1 } do
 				local q = sd * (T.z0 + T.z1) / 2
-				emit(sil, CFrame.fromMatrix((pa + pb) / 2 + uy * go + Vector3.new(0, 0, q), ux, uy), Vector3.new(v.Magnitude - 0.6, gh, T.z1 - T.z0 - 0.6), steel)
+				local g = emit(sil, CFrame.fromMatrix((pa + pb) / 2 + uy * go + Vector3.new(0, 0, q), ux, uy), Vector3.new(v.Magnitude - 0.6, gh, T.z1 - T.z0 - 0.6), steel)
+				-- the solid girders show only where the real lattice is culled (IslandFX: past
+				-- TRUSS_SHOW_BEYOND at Automatic quality, past the streamed radius at high quality),
+				-- so no plate shows through the lattice
+				g:SetAttribute("TrussShade", true)
 			end
 		end
 	end

@@ -63,6 +63,8 @@ local LAVA_RANGE = 1400
 local LAVA_RATE = 0.1 -- seconds between flicker steps
 local SILHOUETTE_RATE = 0.5 -- seconds between silhouette distance passes
 local HIDE = Island.Streaming.silhouetteHide
+local TRUSS_SHOW_BEYOND = 560 -- past the real truss's cull at Automatic quality (about 540)
+local TRUSS_HIGH_QUALITY = 8 -- manual graphics quality from which the real lattice renders throughout
 local AIR = Island.HighAir
 local AIR_RATE = 0.1 -- seconds between atmosphere steps
 local HUB_X, HUB_Z = Island.Hub.resetHalfX, Island.Hub.resetHalfZ
@@ -401,7 +403,10 @@ type Spinner = { inst: PVInstance, base: CFrame, axis: Vector3, rate: number, an
 type Flicker = { light: Light, base: number, seed: number }
 -- near: a silhouette (the bridges') that shows from this far from the camera on, whatever the
 -- streamed radius (attribute ShowBeyond on the tagged model)
-type Shade = { part: BasePart, hidden: boolean, near: number? }
+-- truss: a bridge silhouette's solid truss girder (attribute TrussShade), which shows only where the
+-- real lattice is culled: past TRUSS_SHOW_BEYOND at Automatic or a low quality, and like a plain
+-- silhouette (past the streamed radius) at a high manual quality, where the lattice renders throughout
+type Shade = { part: BasePart, hidden: boolean, near: number?, truss: boolean }
 
 local spinners: { [Instance]: Spinner } = {}
 local flickers: { [Light]: Flicker } = {}
@@ -472,7 +477,8 @@ end
 
 local function addShadePart(p: Instance, near: number?)
 	if p:IsA("BasePart") and not shades[p] then
-		shades[p] = { part = p, hidden = false, near = near }
+		local truss = p:GetAttribute("TrussShade") == true
+		shades[p] = { part = p, hidden = false, near = if truss and near then TRUSS_SHOW_BEYOND else near, truss = truss }
 	end
 end
 
@@ -573,6 +579,8 @@ end
 local function stepShades(cam: Vector3)
 	local farR, farAt = IslandFar.hideRadius(), IslandFar.focus()
 	local useFar = farAt ~= nil
+	local q = UserSettings():GetService("UserGameSettings").SavedQualityLevel
+	local highQ = q ~= Enum.SavedQualitySetting.Automatic and q.Value >= TRUSS_HIGH_QUALITY
 	local at = if farAt then farAt else cam
 	local r2 = HIDE * HIDE
 	for part, sh in shades do
@@ -581,7 +589,9 @@ local function stepShades(cam: Vector3)
 		else
 			local d = part.Position - at
 			local hide
-			if sh.near then
+			if sh.truss and highQ then
+				hide = if useFar then d.Magnitude + part.Size.Magnitude / 2 < farR else d.X * d.X + d.Y * d.Y + d.Z * d.Z < r2
+			elseif sh.near then
 				local dc = part.Position - cam
 				hide = dc.X * dc.X + dc.Y * dc.Y + dc.Z * dc.Z < sh.near * sh.near
 			elseif useFar then

@@ -616,7 +616,7 @@ Island.Materials = {
 		-- farm fields (w x d, rotated rot, hedge as a fraction of the field) on the flat lowlands
 		fields = {
 			{ name = "Brightwater Flats", x = 3500, z = -500, r = 900, fade = 200, w = 150, d = 110, rot = 12, hedge = 0.05 },
-			{ name = "Ember Basin", x = 0, z = -3000, r = 700, fade = 200, w = 140, d = 100, rot = -8, hedge = 0.05 },
+			{ name = "Ember Basin", x = 1100, z = -3780, r = 480, fade = 150, w = 140, d = 100, rot = -8, hedge = 0.05 },
 		},
 	},
 }

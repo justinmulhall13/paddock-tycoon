@@ -55,18 +55,18 @@ local CAL = {
 	bridge = { windward = 1.085, emberline = 1.168, kestrel = 0.842 } :: { [string]: number },
 	landmarks = 747, -- landmark parts besides the dressing
 	silhouettes = 857, -- Persistent: they never stream out, so every circle holds them
-	dressingCircle = 1012, -- the densest 1024-stud circle of dressing
+	dressingCircle = 1048, -- the densest 1024-stud circle of dressing
 	landmarkCircle = 299, -- the densest 1024-stud circle of landmark parts (the Wind Farm, 3072, 640)
 	-- inside each gate circle: the dressing, and the hub's own parts (WorldHub)
-	gates = { { dressing = 626, world = 3519 }, { dressing = 46, world = 3121 } },
+	gates = { { dressing = 522, world = 3519 }, { dressing = 49, world = 3121 } },
 	-- what tools/measure_island.luau counted (circle: the densest 1024-stud circle of island parts,
 	-- the Persistent ones left out; gates: the island parts in the West and East Gate circles)
 	measured = {
 		total = 64981,
-		circle = 10417,
+		circle = 10404,
 		circleX = -3584,
 		circleZ = 3328,
-		gates = { 1995, 1349 },
+		gates = { 1891, 1352 },
 		by = {
 			armour = 332,
 			bridges = 5600,
