@@ -2,7 +2,7 @@
 
 Updated 2026-11-19. Newest first. A new chat should read this, then `CLAUDE.md`.
 
-## Steering wobble fixed, QUIT RACE (2026-11-19, offline; not yet synced to Studio)
+## Steering wobble fixed, QUIT RACE (2026-11-19, synced to Studio and saved)
 - Owner: "impossible to drive still, there's negative handling". Cause: Standard's grip-limited
   lock was fed from the tyres' lagged slip, so with W and full lock at speed the lock collapsed
   to 2 degrees and came back, over and over (F1 at 190 km/h: yaw rate swinging 0.84 to 0.15 rad/s).
@@ -14,8 +14,9 @@ Updated 2026-11-19. Newest first. A new chat should read this, then `CLAUDE.md`.
   physics tests pass, lap-time tables unchanged.
 - QUIT RACE: a red button under the lap panel on the grid and in the race (tap twice); the server
   (`LeaveRace`) retires you, removes the race car and sends you home.
-- Next: Studio was closed. Sync (`_G.sync()`) and save, then the owner drives it. Not checked in
-  Studio: the button's look, the pit gauge sitting under it, and the new steering on the keyboard.
+- Synced (5 scripts changed) and saved; the Edit datamodel reads the new slack (GP-1 1.51,
+  Champion 1.35, F4 1.83, Rental Kart 2.07). Next: the owner drives it. Not checked in Play: the
+  button's look, the pit gauge sitting under it, and the new steering on the keyboard.
 
 ## Studio pass of the merge (2026-11-19, the owner said go)
 - Baked `Island.VERSION` 6 in Edit (11,751 chunks in 42 s); `_G.islandBake.verify()` clean (surface
