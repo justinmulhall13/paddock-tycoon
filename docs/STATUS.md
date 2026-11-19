@@ -24,7 +24,7 @@ Updated 2026-11-19. Newest first. A new chat should read this, then `CLAUDE.md`.
   buttons, Starter Pack popup after 10 minutes (was 90 s), no pulsing buy buttons in Offers.
 - Split off: the tycoon buildings (interiors, stairs, real cars on the lifts, a fixed garage bay
   or bike stand per vehicle) run in their own session.
-- Next: stop Play, sync, set Workspace.StreamingIntegrityMode on the place, save; the owner drives.
+- Synced to Studio (7 scripts changed), StreamingIntegrityMode set to PauseOutsideLoadedArea on the place, saved. Next: the owner drives (new grip, no rubber banding); `_G.pauseLog` on the client shows any gameplay pauses.
 
 ## Steering wobble fixed, QUIT RACE (2026-11-19, synced to Studio and saved)
 - Owner: "impossible to drive still, there's negative handling". Cause: Standard's grip-limited
