@@ -821,12 +821,15 @@ local CONE_REACH = 205
 IslandShape.CONE_REACH = CONE_REACH
 -- Near the road both stay under 1.35 (53.5 degrees), so a cone face plus a band ramp stays under
 -- 60 degrees: cut 1 in 1 to 20 out, then 1 + 0.02 q up to 1.35 at 37.5; fill 1 in 2 to 20 out,
--- then 0.5 + 0.04 q up to 1.35 at 41.25. Past 120 out both steepen again (0.02 / 0.03 q^2) so
--- every cone meets the natural ground before CONE_REACH, even on the steepest mountain faces.
+-- then 0.5 + 0.04 q up to 1.35 at 41.25. Further out both steepen again so every cone meets the
+-- natural ground before CONE_REACH, even on the steepest mountain faces: the fill past 120 out
+-- (0.03 q^2), the cut past 140 (0.0417 q^2: 67 more at 180 out, 176 more at the reach).
+-- A cut cone stays under 60 degrees (1.7) to 140 out because the winding mountain roads put one
+-- road's verge 140 out from a road 190 below it, where the cone trims the upper road's fill.
 local function cutRise(e: number): number
 	local q = math.clamp(e - 20, 0, 17.5)
-	local f = math.max(0, e - 120)
-	return e + 0.01 * q * q + 0.35 * math.max(0, e - 37.5) + 0.02 * f * f
+	local f = math.max(0, e - 140)
+	return e + 0.01 * q * q + 0.35 * math.max(0, e - 37.5) + 0.0417 * f * f
 end
 local function fillDrop(e: number): number
 	local q = math.clamp(e - 20, 0, 21.25)
@@ -1159,6 +1162,36 @@ end
 
 function IslandShape.sample(x: number, z: number, pieces: { number }?): (number, number, number)
 	return sampleCore(x, z, pieces, true, true)
+end
+
+-- The designed ground a road's fill is measured from: the natural ground with only the planar faces
+-- (Island.Faces, as last generated into Config/IslandRoads) graded in, so the pads, the plazas and
+-- every road's cut and fill cones do not count as ground (a pad's fill cone is made ground, not a
+-- place a road may stand on without a structure). Returns h, the natural zone.
+function IslandShape.designed(x: number, z: number): (number, number)
+	roads()
+	local h, zone = IslandShape.natural(x, z)
+	return faceBlend(x, z, h), zone
+end
+
+-- The fill under road `path` at station s over the designed ground: the larger of the centreline's
+-- (its terrain sits 1.5 under the road top) and each kerb edge's (the slab edge's terrain over the
+-- designed ground there), so a sidehill road's downhill embankment counts, not only its centre.
+-- Returns fill, the centreline's own fill, and the natural zone at the centre.
+-- tools/island_fit.luau lifts runs of it over its MAX_FILL; tools/check_island.luau fails them.
+function IslandShape.fillAt(path: any, s: number): (number, number, number)
+	local RP = roads()
+	local x, y, z, tx, tz = RP.eval(path, s)
+	local g, zone = IslandShape.designed(x, z)
+	local centre = y - PAD_UNDER - g
+	local fill = centre
+	local half = RP.halfAt(path, s)
+	for _, side in { -1, 1 } do
+		local q = side * half
+		local ge = IslandShape.designed(x - tz * q, z + tx * q)
+		fill = math.max(fill, RP.surfaceY(path, s, q) - PAD_UNDER - ge)
+	end
+	return fill, centre, zone
 end
 
 -- The crib wall test beside road `path` at station s on side `side` (+1 left, -1 right): step is

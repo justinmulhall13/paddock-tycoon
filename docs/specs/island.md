@@ -1,207 +1,46 @@
-# Emberfrost Island: final build spec (revision 2)
+# Emberfrost Island: build spec (VERSION 6)
 
-Architect's spec for the open-world island around the central complex. Six builders work from this file and from four shared modules. Those modules are already written and pass the island check.
+The open world round the central complex, as built. This file matches the code at `Island.VERSION`
+and `IslandRoads.VERSION` 6: where it and the code disagree, the code is right and this file is out
+of date. The player-facing rules are in the "Emberfrost Island" section of `DESIGN.md`; this file is
+the build reference behind them (every number, every module and every check).
 
-> **As built (2026-11-17).** This is the spec the six builders worked from. The island was then built, integrated and fixed offline, then checked and fixed in Studio (`docs/STATUS.md`). Where the build differs from this file, the code and the "Emberfrost Island" section of `DESIGN.md` are right. The main differences:
-> - `Island.VERSION` and `IslandRoads.VERSION` are 5 (3: the tee-flare verge change; 4: the sea at `WATER_Y`; 5: the landforms join the ground with no scarps, the lagoon bed shelves, the lava lake is wider, and the materials have region character: see DESIGN.md "Terrain and generation").
-> - Parts are measured, not modelled: 74,049 against the 75,000 cap (spec estimate 62,455). `tools/measure_island.luau` builds them offline with the real builders; `check_island` §9 is calibrated to it (`tools/lib/island_cal.luau`).
-> - The Aero-Formula crosses between the paddocks and the island in the air (§6.5 said Plot mode keeps the world box).
-> - A far-view mesh (`Island/FarView`, `Controllers/IslandFar`) fills the view past the streamed terrain; silhouettes hide by the measured streamed radius, not a fixed 800.
-> - Night: road centre-line dashes and chevron bars glow, and nearby cars get local headlights.
-> - ROAM reads CLOSED when the build gave up (`IslandError`). Both refusal texts live in `Island.RoamText`.
-> - The Crater Road turnoff signs read Mount Emberhold (`Island.SignDestinations`).
-> - Skirt wedges that the terrain buries by at least 0.25 are left out (3 of them).
-> - `check_island` runs under plain `luau` too (timing budgets × `Budget.interpreterScale` 4.5); `--codegen` uses the native budgets.
->
-> Map and previews of the final offline build: `docs/research/island/previews/`.
+VERSION 6 replaced the first build's eight switchback stacks (52 hairpins) with six hand-designed
+mountain roads that wind round the mountains (8 hairpins), on master's VERSION 5 ground (the
+landforms join the land with no scarps, the lagoon bed shelves, the lava lake is wider, Saltback
+has spurs, and the materials have region character). Versions 4 and 5 were baked and checked in
+Studio (`docs/STATUS.md`); VERSION 6 has been built and checked offline only, and has not been
+baked, seen or driven in Studio yet.
 
 | What | Where |
 |---|---|
-| Authored data (outline, mountains, pads, road control points, bridges, regions, points of interest, pad layouts, budgets) | `src/shared/Config/Island.luau` (`VERSION` 2) |
-| Fitted roads (plans, profiles with fast-crest radii, structures, stack faces, junctions); generated, never hand-edited | `src/shared/Config/IslandRoads.luau` (`VERSION` 2) |
+| Authored data: outline, mountains, pads, road designs and control points, faces, bridges, regions, points of interest, pad layouts, budgets | `src/shared/Config/Island.luau` |
+| Fitted roads: plans, profiles with their own crest radii, structures, hairpins, faces, junctions. Generated, never edited by hand | `src/shared/Config/IslandRoads.luau` |
 | Height, zone and material function | `src/shared/Island/IslandShape.luau` |
 | Road centrelines, surfaces and queries | `src/shared/Island/RoadPath.luau` |
+| The far-view mesh | `src/shared/Island/FarView.luau` |
+| Builders and the boot task | `src/server/Island/` (`IslandBuild`, `Terrain`, `Roads`, `Bridges`, `Landmarks`) |
 | Fitter (writes IslandRoads) | `tools/island_fit.luau` |
 | Acceptance check | `tools/check_island.luau` |
+| Offline part build and measurement | `tools/measure_island.luau` (bundled by `tools/lib/islandbundle.py`), calibration `tools/lib/island_cal.luau` |
 | Dumps for previews | `tools/dump_island.luau` |
-| Map, rendered from the final offline build | `docs/research/island/previews/map.png` |
-| Elevation profile of every road | `docs/research/island/previews/profiles.png` |
+| Map and road profiles | `docs/research/island/previews/` (rendered from the first build, with the switchback stacks; not re-rendered since) |
 
-To regenerate and verify, from the repo root:
+To refit and verify, from the repo root:
 
 ```
-luau --codegen tools/island_fit.luau > IslandRoads.gen.luau   # then copy over src/shared/Config/IslandRoads.luau
-luau --codegen tools/check_island.luau                        # must print "island check passed"
-luau --codegen tools/dump_island.luau -a grid final 16 | meta | roads   # preview inputs
+luau --codegen tools/island_fit.luau > src/shared/Config/IslandRoads.luau   # -a report prints the fit report instead
+luau --codegen tools/check_island.luau                                      # must print "island check passed"
+python3 tools/lib/islandbundle.py tools/measure_island.luau && luau --codegen build/measure_island.luau
+luau --codegen tools/dump_island.luau -a grid final 16 | meta | roads          # preview inputs
 ```
 
-**State when this spec was written.**
-- `check_island` prints "island check passed" (6 warnings, all listed in §3.6 and §3.4).
-- Selene reports 0 errors and 0 warnings on every island file.
-- `test_physics`, `test_progress`, `check_tracks` and `check_circuit` still pass.
-- No protected file was touched: `Circuit.luau`, `Decor.luau`, `Config/Circuit.luau`, `WorldHub.luau`, `Trackside.luau`, README, DESIGN and docs are unchanged.
+Bump `Island.VERSION` before any change that moves the ground or the roads; the fitter copies it
+into `IslandRoads.VERSION` and the check fails when they differ. A change to `Island.Faces` needs a
+second fit, because the fitter measures fill over the faces as last generated.
 
-Coordinates are studs, with x east, z north and y up. Headings are degrees, with 0 = +x and 90 = +z. The central complex is untouched at Y = 0.
-
----
-
-## Revision: what changed since the first spec
-
-Every blocking issue from the review is fixed in the modules and covered by a check in `tools/check_island.luau`. Every improvement is done except contour sweepers, which are deferred (reason below).
-
-### Blocking issues
-
-1. **Hub quay seam.**
-   - The harbour bed is now a floor as well as a ceiling. It is exactly -14 within 14 of every hub quay face (`Hub.bedTop`, `bedFlat`), so the hub walls and every plot harbour quay (bottom -15) sink 1 into sand.
-   - Beyond that it falls to -24 by 74 out (smoothstep). After that it takes the natural bed if that is deeper, blended over 120.
-   - Columns stay Air only where the centre has |x| < 1,040 and |z| < 932 (`Hub.airX/airZ`, on voxel faces). The first column outside (centre 1,042 or 934) gets water and bed hidden half inside the wall parts, so the 2-stud air slot is gone.
-   - **Checked:** over the full hub perimeter (a 700 × 670 column grid), the bed is exactly -14 and water is present where the hub walls stand. Plot harbour quays at |z| 934..944 are also checked.
-2. **Plaza ledge and box steps.**
-   - The plaza quay face moved to |x| 1,328, a voxel face. The quay wall is now 8 thick (|x| 1,328..1,336) and goes down to -26. Terrain columns inside the wall take the bed in front of it, so every step renders inside the wall.
-   - The plaza ends get 8-thick end walls at |z| 560..568, out to `END_WALL_X` 1,516.5. Beyond them is a 6-stud shelf at deck - 0.7, then a pad-style cut cone, so the shore never stands over the end-wall tops.
-   - The water-box clamp now fades over 60 studs (`Hub.boxBlend`), measured to the open box edges and to the corner at (1,328, 568).
-   - **Checked:**
-     - the steepest step between neighbouring columns in the seam zone is 1.98 per 4 studs;
-     - ground outside the end walls stays at least 0.3 under the deck;
-     - the walls reach 1 under the lowest ground they stand on.
-3. **Bridges could not be built without clipping.** Re-dimensioned (§4):
-   - Legs are 24 along the deck and 15 to 16 across it. In the deck section the leg inner faces are at 34.5, and the roadway slab (|z| ≤ 33) passes between them.
-   - The truss, service strip and walkway stop at the legs' x faces. The walkway goes round the outside of each leg (bump-out to |z| 57.5).
-   - Piers are 40 × 110 and cover both legs.
-   - Anchorages stand wholly outside the barrier line (|z| 34..62), and the walkway passes through a portal in them. The road is level over each anchorage.
-   - Struts are listed per section and span exactly between the leg inner faces: 68 to 72 long.
-   - **Checked:** the leg inner face against the slab, deck band inside one section, struts inside a section and at least 25 clear of the road, the pier covering the legs, the anchorage outside the barrier, the cable landing above the portal, side-span cable monotone, and every suspender at least 6 long.
-4. **CarBarrier convention.** It is a collision group, not a name or tag. The rule now reads: `CollisionGroup = "CarBarrier"`, `Name = "Collider"`, Transparency 1, CanQuery false, CanCollide true, anchored (§3.7, §8 tags table). This group does not collide with Character, so walkers pass through barriers and footbridge gaps.
-5. **Water reset.** A non-flying Roam chassis with y < `WATER_Y` + 2 = -1 over `IslandShape.isWater(x, z)` for 1.0 s is reset. Nothing drivable is lower than 4 (the pier deck): plazas are at 5 to 8 and the lowest road is at 6. The old trigger (y < -7 for 1 s, anywhere outside the hub) stays as a backup (§6.4).
-6. **Client flight ceiling.** gameplay-client now owns the change: `DriveController` line 670 passes `flightCeiling = Island.FLIGHT_CEILING` (1,200) when the vehicle model's `Mode` attribute is `"Roam"`, and `World.FLIGHT_CEILING` otherwise (§6.5, §9).
-7. **Terrain ignored the tee warps.**
-   - New `RoadPath.surfaceY(path, s, q)` includes the twist, and `RoadPath.warpSlope(path, s)` gives the cross slope.
-   - `pieceNearest` returns the surface at the kerb-clamped lateral offset (its 7th return is the signed offset q).
-   - `IslandShape.sample` uses it for slabs, verges, cones and the trail.
-   - A through road's vertical curve that covers a tee mouth now has R ≥ 1,600 (`Island.TeeCurve`), so the level branch end meets the kerb line within 0.1 at both corners.
-   - **Checked:** at the kerb corners (lip ≤ 0.1), along the warp (cross slope ≤ 0.08), and under the slab at 5 lateral offsets (hairpin-widened edges, warps included) and along the verge. The trail ends meet the through road's surface within 0.25.
-8. **Mountain crests launched F1 and F2 cars.**
-   - The fitter now gives every crest with a straight run-up over 400 studs (no plan curve under r 150 and no hairpin) a radius of at least 1,100 (`Island.FastCrest`). It writes that radius into the PVI as {s, y, R}.
-   - A fast crest whose curve would reach a hairpin's core (14 inside its ends, `Island.HairpinCore`) takes the largest radius that stays out of it, never under the class crest. A car that must make an r 45 hairpin within 100 studs is braking far below lift-off speed there.
-   - 38 crests are fast. All five crests the review named now have R ≥ 1,100.
-
-### Improvements
-
-- **Part budget model.** `check_island` §9 now models the roads builder's rules exactly:
-  - chords from `Island.RoadBuild` (sagitta 0.18, so 8.05-stud chords in r 45 hairpins);
-  - the class fold rule in vertical curves;
-  - 5 strips per segment, with wedges on curves;
-  - dashes;
-  - rails wherever the fall is over 4 within 10, on hairpin outsides and on tight-curve outsides;
-  - viaducts, crib walls, flares, pads, plazas, footbridges and signs.
-
-  Result: 62,455 parts against a cap of 75,000, and a worst 1,024-stud circle of 9,987 against 14,000 (§10). The gate circles hold the hub too. The island adds about 3,000 parts there (996 road and wall parts, about 260 plaza parts and dressing) to what a hub client already streams.
-- **Generation timing.**
-  - Measured on whole 128-stud chunks: 7.5 µs per column island average, about 53 s on the CLI with codegen, about 105 s on a server. The worst chunk is 40.3 ms and the worst 33-column row 1.12 ms.
-  - The runtime fallback now:
-    - runs in 8 ms slices with row-level yields;
-    - does the ±2,048 square first;
-    - runs `Terrain:Clear()` first;
-    - stamps an `IslandChecksum` of `sample()` at 64 fixed points.
-  - The bake is 4 to 5 minutes, because Edit has no native code (§7).
-- **Stack walls.**
-  - Cut and fill cones are capped at a slope of 1.35 (53.5°) near the road, and steepen again past 120 out so every cone meets the ground before `CONE_REACH`.
-  - Where another road's cut takes the ground below a road's own fill line, an 8-stud retaining band either ramps the difference (up to 2) or steps it inside a Slate crib wall. The rule is shared by the terrain and the roads builder through `IslandShape.wallAt` (§2.2, §3.7).
-  - The check now covers steepness: within 12 of any verge, outside wall runs, the steepest graded fall is 56°. That covers 14,248 studs of crib wall, about 1,517 parts. Two natural faces over 60° (not made by any road) start within 12 of a verge. Faces rising away from a verge (cuts up to the next leg) reach 84°. They are reported, not failed, because they rise away from the car and are Rock.
-  - Cone ends were also checked: no step remains where a cone ends.
-- **Contour sweepers: deferred.** They would replace half of each climb on Crown, Ladder, Anvil Descent and the crater stacks with r 150 to 300 sweepers.
-  - That realigns 4 roads and 5 faces, and moves every junction, wall run, POI rectangle and budget number downstream, just when six builders need a frozen layout.
-  - The stacks are what the owner's "drive forever up mountains" asks for, they pass every driving check, and the crib walls now hide the steepest terrace steps.
-  - A later version can add sweepers by editing `Island.Roads` and refitting. No builder hard-codes a station except through `RoadPath`.
-- **Hill-hold.** gameplay-client, in `DriveController`, through the existing `input.hold` (§6.7).
-- **Fold rule.** Each class now carries `fold` (0.015 for ring, coast, express and bridge; 0.025 otherwise). Inside a vertical curve the chord is at most max(8, fold·R). The check uses the same rule.
-- **Skirt and verge.** The verge terrain now follows the skirt: 0.3 under it for 3 studs (`vergeDepth`), rising to bury the skirt's tip by 4 out, then top - 0.7 (`VERGE_UNDER`) to the verge edge. The check requires terrain at least 0.2 under the skirt line.
-- **Client init cost.** `IslandShape.init(yield?)` builds the coast grids with a yield between rows. Clients call it from a task and gate every query on `IslandShape.ready()`. The safety net runs at most at 10 Hz and calls `RoadPath.nearest` only when every wheel cast misses (§6.7).
-- **`lavaAt`.** It now uses y < lake + 5 (463). The causeway road is level at 470 for |z + 4,650| ≤ 210 (locked anchors), so nothing on it counts.
-- **Driftwood Pier.** It now starts on the beach at x -5,636 (deck 4, ground 2.0 to 2.7) and runs 200 west to a 30 × 36 end platform over at least 8 of water (`Island.Pier`). The check verifies the root, abutment and platform depth.
-- **Plume.** It moved to (-490, -4,610), 90 off the causeway and at least 40 clear of it. The emitter part is CanCollide false and CanQuery false. It uses only a built-in `Smoke` and a `ParticleEmitter` with its default texture, with no asset ids (§5.1). As built: the emitter uses the built-in soft smoke texture `rbxasset://textures/particles/smoke_main.dds` (still no uploaded asset); the default particle is a hard sparkle star.
-- **Footbridges.** Fully specified: a 1.2 WoodPlanks deck, two steel girders, 5 pile bents (6 spans of 47.67), Concrete piles to the bed - 4, glass rails and bollards (`Island.Footbridges`). The check verifies the bents. A rail and CarBarrier run along the plaza quay and the end walls, with gaps only at the footbridge mouths, which have bollards and CarBarriers (§1.4).
-- **Ownership overlaps.**
-  - Each structure builder owns its own name plaques.
-  - bridges owns the whole bridge roads and the Kestrel arch, deck included.
-  - roads owns the crater causeway road, its rails and its lamps (`Island.CausewayLamps`).
-  - landmarks owns the POIs, the plume and the lava lights (`Island.LavaLights`).
-  - Shared pads are split into owned rectangles (`Island.PadLayouts`).
-  - Each builder makes its own Persistent silhouettes.
-  - `Roads.pieceModel` is gone, so no builder depends on another's build.
-- **Design speeds against radii.** `design` is now stated as the vertical design speed (crest and sag). Plan curves tighter than design²/21.9 (ring 657, coast 552, basin 370, express 895, mountain 224) get an outside guard rail with a CarBarrier and chevron boards every 24. That is 11,893 studs, hairpin outsides included. The stated design speeds stay, because the barrier catches a car that overcooks a curve.
-- **Trees.** Dressing is now 9,000 parts, with at most 1,500 in any 1,024 circle (§5.2).
-- **Silhouettes.**
-  - Each cell is built from 4 wedges (2 triangles) between vertex heights. A vertex is the final ground minus 12, and the check pushes vertices down until every triangle interior stays at least 2 under the ground.
-  - Runtime-built models cannot use `ModelLevelOfDetail` StreamingMesh, since that mesh is generated at publish time, so towers keep hand-built silhouettes (§5.3).
-- **Art-deco towers.** Specified: fluted legs (pilasters and 1-deep flutes), setback bands at every section step, stepped strut fascias and saddle housings (§4).
-- **Small items:**
-  - `Streaming.requestRadius` is renamed `requestTimeout` (6 s).
-  - `MAP_FLOOR` is -60, below the -46 bed.
-  - Viaduct clearance is 15, so terrain stays 6 under the girder bottom at deck - 9.
-  - `isWater` is false in the hub.
-  - Server resets that stream run in their own task.
-  - When all bays are taken, the player's own gate is tried first, then the other, then the spawn is refused with "All spawn bays are busy. Try again in a few seconds."
-  - The Kestrel arch springing (`Island.KestrelArch`) and the causeway lamp positions are given.
-  - Tee mouths get r 20 corner flares (`RoadPath.flares`).
-
-### Other changes made while fixing
-
-- **Hairpin widening tapers.** It tapers over 24 studs (`RoadPath.halfAt`) instead of stepping, so the kerb line has no jog.
-- **Lava Track.** Its start moved up with the Ember Basin Road's refitted profile: y 24..57 (was 14..58).
-- **Cinder Lands Viaduct.** The refit lengthened it to s 136..1,104 (968). The fitter lifts any stretch with fill over 40.
-- **Version bump.** `Island.VERSION` and `IslandRoads.VERSION` are now both 2, so any old bake is regenerated.
-
----
-
-## 0. Base design and what was grafted
-
-The two source designs are in `docs/research/island/`: design-vista is `design-landmark-first.md` and design-drive is `design-driver-first.md`.
-
-### 0.1 Base: design-vista (landmark-first)
-
-It is the better island to look at and to drive to:
-- One C-shaped island wraps **Paddock Bay**, so the hub is surrounded by water and every horizon has a landmark.
-- **North:** the bay opens through the **Windward Strait**, under the flagship **Windward Bridge**.
-- **South:** it narrows to the **Emberline Narrows**, under the **Emberline Bridge**, with **Mount Emberhold** (volcano) right behind it.
-- **West:** the **Frostcrown Highlands** rise to about 986.
-- **East:** a sandstone mesa, **The Anvil**, sits under **Stormhorn Ridge**.
-- 52 hairpins in 8 switchback stacks give the "drive forever up the mountain" feel. Each hairpin has a centreline radius of 45, with the inside edge at 27, above the GP-1 lock radius of 23.4.
-
-### 0.2 Grafted from design-drive, and why
-
-1. **Every road is part-built.**
-   - The driving audit measured terrain ripple of ±0.14 to ±0.27, which throws bikes and karts into the air 30 to 46 % of the time and bottoms out F-cars.
-   - 108,158 studs are paved parts. Only the 1,771-stud Lava Track is a terrain trail, and it is slow by design.
-2. **Cars never enter the hub.** Roam starts on two part-built **gate plazas** on the channel shores. Walkers cross to them on four footbridges between the existing quay bollards.
-3. **Free-roam rules:**
-   - a `Roam` vehicle mode;
-   - nearest-road resets from `RoadPath`;
-   - a water reset;
-   - a hub reset box;
-   - ROAM waits for `IslandReady`;
-   - `RequestStreamAroundAsync` before spawns and far resets.
-4. **Bake plus runtime fallback.** Terrain is baked into the place and stamped. If the stamp does not match, the server regenerates it in time slices.
-5. **An outer ring with no dead ends:** Sentinel Coast Road + Windward Bridge + Coast Road make 37,779 studs. Every minor road joins a parent at the parent's surface height on its kerb edge.
-6. **Guard-rail discipline and vertical-curve limits:**
-   - CarBarrier colliders behind every rail;
-   - crest R ≥ 2v²/21.9 and sag R ≥ v²/21.9;
-   - fast crests R ≥ 1,100.
-
-### 0.3 Not grafted
-
-- **Drive's tunnel.** It risks z-fighting and streaming holes, and the passes already cross every ridge.
-- **Drive's 125-radius U-bends.** They need a huge face per climb. Contour sweepers are deferred (see Revision).
-- **Drive's ring-plus-fjord outline.** Vista's C-shape puts the main stuff in the centre with water all round, as asked.
-
-### 0.4 Changes against vista's numbers (first spec, kept)
-
-- The Larkspur pass pad was removed. The pass road is one road, and the Frostcrown Road tees off it.
-- The summit pad is rotated 18.8° to line up with the Crown stack's last leg. The Ladder starts 110 off its north edge.
-- Stack heights come from the arc length actually driven.
-- The Anvil Descent exit is at (5,000, -60).
-- The gate plazas end at |z| ≤ 560. The Bayshore is straight at |x| 1,540 and level at 8.0 for |z| ≤ 580.
-- Names are invented: "Larkspur" became **Harebell** and "Whitehorn" became **Palehorn**. There are no real places, brands or abbreviations.
+Coordinates are studs, with x east, z north and y up. Headings are degrees, with 0 = +x and 90 = +z.
+The central complex is untouched at Y = 0.
 
 ---
 
@@ -209,9 +48,9 @@ It is the better island to look at and to drive to:
 
 ### 1.1 Size, outline and sea
 
-- **Outline.** `Island.Land` is a 78-point clockwise polygon.
-  - It is Chaikin-smoothed 3 times, then given ±60 of coast noise (fbm, scale 900).
-  - The noise is pinned to zero within 400 to 700 of the bridge headlands and the Driftwood pad, and within 900 of the hub water box.
+- **Outline.** `Island.Land` is a 78-point clockwise polygon, Chaikin-smoothed 3 times, then given
+  ±60 of coast noise (fbm, scale 900). The noise is pinned to zero within 400 to 700 of the bridge
+  headlands and the Driftwood pad, and within 900 of the hub water box.
 - **Extent.** Main island x -5,800..5,750, z -6,100..5,100. Islets reach x ±6,760 and z -6,870.
 - **Land.** 80.3 M stud² above the water.
 
@@ -223,26 +62,31 @@ It is the better island to look at and to drive to:
 | 400–600 | 4.3 |
 | 600–986 | 1.3 |
 
-- **Sea.**
-  - Water surface `WATER_Y` -3. Water fills |x|, |z| ≤ `SEA_HALF` 8,192.
-  - The bed is -3 at the shore, -24 within 220 and -46 by 1,400 out, flat beyond. `MAP_FLOOR` is -60.
-  - Six islets: Gull Rock (in the bay, 34 high), Sentinel Stack (150), Little Sentinel (95), Petrel Isle (120), Cinder Skerry (70), Northwind Rock (80).
-- **Water cuts.**
-  - **Kestrel Gorge:** a sheer-walled inlet, 28-wide walls, bed -9..-27. Crossed by the Kestrel Gorge Arch.
-  - **Glasswater Lagoon:** shallow, bed -9. Crossed by the Glasswater Causeway at y 6.
+- **Sea.** Water surface `WATER_Y` -3; water fills |x|, |z| ≤ `SEA_HALF` 8,192. The bed is -3 at the
+  shore, -24 within 220 and -46 by 1,400 out, flat beyond. `MAP_FLOOR` is -60.
+- **Islets:** Gull Rock (in the bay, 34 high), Sentinel Stack (150), Little Sentinel (95), Petrel
+  Isle (120), Cinder Skerry (70), Northwind Rock (80).
+- **Water cuts.** **Kestrel Gorge**, a sheer-walled inlet (28-wide walls, bed -9..-27), crossed by
+  the Kestrel Gorge Arch. **Glasswater Lagoon**, shallow (bed -9), crossed by the Glasswater
+  Causeway at y 6.
 
 ### 1.2 Regions
 
-There are 22 named regions. The nearest seed wins, with distance divided by the region's scale. "Open Sea" is returned more than 400 off the coast and more than 1,500 (scaled) from every seed. Use `IslandShape.regionAt(x, z)`.
+22 named regions (`Island.Regions`, `IslandShape.regionAt(x, z)`). The nearest seed wins, with
+distance divided by the region's scale. "Open Sea" is returned more than 400 off the coast and more
+than 1,500 (scaled) from every seed.
 
 - **Bay waters:** Paddock Bay, Windward Strait, Emberline Narrows, Ember Basin.
-- **West:** Frostcrown Highlands, Palehorn Wilds, Harebell Vale, Harebell Pass, Driftwood Cove, Sentinel Coast, Cinder Lands.
+- **West:** Frostcrown Highlands, Palehorn Wilds, Harebell Vale, Harebell Pass, Driftwood Cove,
+  Sentinel Coast, Cinder Lands.
 - **South:** Mount Emberhold, Lava Coast.
-- **East:** The Anvil, Stormhorn Ridge, Northwind Coast, Kestrel Downs, Brightwater Flats, Saltback Hills, Sunrise Hill, Glasswater Lagoon, Beacon Point.
+- **East:** The Anvil, Stormhorn Ridge, Northwind Coast, Kestrel Downs, Brightwater Flats, Saltback
+  Hills, Sunrise Hill, Glasswater Lagoon, Beacon Point.
 
 ### 1.3 Mountains and landforms
 
-**Peaks.** Each follows h·(1 - d/r)^p. The two tallest fields merge by a smooth max (k 40 to 60). Measured summits:
+**Peaks** (`Island.Peaks`) follow h·(1 - d/r)^p; the two tallest fields merge by a smooth max (k 40
+to 60). Measured summits:
 
 | Peak | Summit | Peak | Summit |
 |---|---|---|---|
@@ -254,76 +98,82 @@ There are 22 named regions. The nearest seed wins, with distance divided by the 
 | Sunrise Hill | 192 | Kestrel Downs | 189 |
 | Ash Cone | 167 | Smoke Cone | 117 |
 
-**Ridges.** Eight spines of {x, z, h} with flank exponents link the peaks into massifs:
-- Frostcrown to Palehorn, and Frostcrown to Glimmer Peak;
-- Frostcrown South Ridge, down to Harebell Pass;
-- Harebell Pass to Cairn Ridge;
-- Palehorn South;
-- Windward Spur;
-- Stormhorn to Gale Point;
-- Stormhorn South-East.
+**Ridges** (`Island.Ridges`): eight spines of {x, z, h} with flank exponents link the peaks into
+massifs: Frostcrown to Palehorn, Frostcrown to Glimmer Peak, the Frostcrown South Ridge down to
+Harebell Pass, Harebell Pass to Cairn Ridge, Palehorn South, the Windward Spur, Stormhorn to Gale
+Point, and Stormhorn South-East.
 
-**Erosion.** Ridged noise (scale 1,100, 5 octaves, depth 0.35) carves gullies below 1,000.
+**Erosion** (`Island.Erosion`): ridged noise (scale 1,100, 5 octaves, depth 0.35) carves gullies
+below 1,000.
 
-**Table lands.**
-- Four bridge headlands: the Windward pair at 88 and the Emberline pair at 77.
-- Harebell Hollow: top 120, with a 200 limestone cliff.
+**Table lands** (`Island.Tables`): the four bridge headlands (the Windward pair at 88, the Emberline
+pair at 77) and Harebell Hollow (top 120, a 200 limestone cliff).
 
-**Mount Emberhold (volcano).**
-- Centre (-400, -4,650), rim 560 at radius 340, base radius 1,450, 13 gullies.
-- Crater floor 462. A CrackedLava lake at 458 fills the inner half (radius 170). As built (VERSION 5): the inner 65 % (radius 221), flat to about 187 and shelving up to the floor.
-- Notches: north at 478 and the south breach at 474.
-- The Crater Road crosses the lake level at 470 for |z + 4,650| ≤ 210, on a basalt embankment 26 wide each side with 1:2 sides.
-- A plume vent sits at (-490, -4,610). Its smoke rises to about 1,150.
+**Mount Emberhold** (`Island.Volcano`): centre (-400, -4,650), rim 560 at radius 340, base radius
+1,450, 13 gullies, crater floor 462 and a CrackedLava lake at 458 filling the inner 221 (`lakeFrac`
+0.65: flat to about 187, shelving up to the floor over the last 34), with ten soft Neon pools. Notches:
+north at 478, the south breach at 474. The Crater Road crosses the lake level at 470 for
+|z + 4,650| ≤ 210 on a basalt embankment. The plume vent is at (-490, -4,610).
 
-**The Anvil (mesa).** Centre (3,400, 1,050), semi-axes 900 × 620, rotated -10°. Top 400 with a slight dish, sandstone cliffs 130 tall, a 170 apron.
+**The Anvil** (`Island.Mesa`): centre (3,400, 1,050), semi-axes 900 × 620, rotated -10°. Top 400
+with a slight dish, sandstone cliffs 130 tall, a 170 apron.
 
 ### 1.4 The seam with the central complex (hard rule: nothing there changes)
 
-**Air.**
-- Column centres with |x| < 1,040 and |z| < 932 (`Island.Hub.airX/airZ`, the quay walls' inner faces, both on voxel faces) are Air (`IslandShape.inHub`, zone Hub).
-- Terrain is never written there. The generator's `Terrain:Clear()` removes the old WorldHub sea.
-- The quay walls, lawn, plots, buy pads, tracks and circuit are not touched.
+**Air.** Column centres with |x| < 1,040 and |z| < 932 (`Island.Hub.airX/airZ`, the quay walls'
+inner faces, both on voxel faces) are Air (`IslandShape.inHub`, zone Hub). Terrain is never written
+there; `Terrain:Clear()` removes the old WorldHub sea. The quay walls, lawn, plots, buy pads, tracks
+and circuit are not touched.
 
 **Harbour bed** (`IslandShape.boxBed`):
-- It is exactly -14 within 14 of the hub quay faces (|x| 1,042 or |z| 934, rounded at the corners). That is both a floor and a ceiling, so the hub's quay walls (bottom -15) and every owned plot's Harbour quay (|z| 934..944, bottom -15) sink 1 into sand.
-- The first column outside the Air (centre 1,042 or 934) gets water from -3 down to -14 and sand under it, half inside the wall part. No air slot opens at the quay face.
-- From 14 out the bed falls to -24 by 74 out (smoothstep), then blends to the natural bed if that is deeper over 120.
-- The harbours behind the plot rows (|z| 934..1,000) are water from -3 to -14 at the quay, deepening outward. The yachts (bottoms -5.34) and fireworks are unaffected.
+- exactly -14 within 14 of the hub quay faces (|x| 1,042 or |z| 934, rounded at the corners): a
+  floor and a ceiling, so the hub quay walls (bottom -15) and every plot's Harbour quay (|z|
+  934..944, bottom -15) sink 1 into sand;
+- the first column outside the Air (centre 1,042 or 934) gets water from -3 down to -14 and sand
+  under it, half inside the wall part, so no air slot opens at the quay face;
+- from 14 out it falls to -24 by 74 out (smoothstep), then blends over 120 to the natural bed where
+  that is deeper. The yachts (bottoms -5.34) and fireworks are unaffected.
 
-**Water box** (|x| < 1,328, |z| < 1,300): the ground is clamped to the harbour bed.
-- The clamp fades out over the last 60 studs inside the box's open edges: |z| = 1,300, and |x| = 1,328 beyond the plaza end walls, measured to the corner at (1,328, 568).
-- No step in the bed is steeper than 2 per 4 studs (measured 1.98).
+**Water box** (|x| < 1,328, |z| < 1,300): the ground is clamped to the harbour bed, fading out over
+the last 60 studs inside the box's open edges (|z| = 1,300, and |x| = 1,328 beyond the plaza end
+walls, measured to the corner at (1,328, 568)). No step in the bed is steeper than 2 per 4 studs
+(measured 1.98).
 
-**Gate plazas (West Gate and East Gate),** `Island.Gates`.
-- **Deck.** Part-built at |x| 1,328..1,522, |z| ≤ 560.
-  - The top is 5.0 at the quay edge and 8.0 at the Bayshore edge (a 1.55 % cross-fall).
-  - The slab is 3 thick, built as 64 × 64 Concrete tiles (colour 150,150,156) with a darker 2-wide border.
-  - Terrain sits 1.5 under the deck top.
-- **Quay wall.** Slate, 8 thick, at |x| 1,328..1,336 under the deck edge, from the deck top down to -26.
-- **End walls.** At |z| 560..568, from |x| 1,328 to `END_WALL_X` 1,516.5, where the Bayshore's kerb and skirt begin. Same top and bottom.
-  - Terrain columns inside a wall footprint take the ground in front of the wall, capped at deck - 1.5. Every step to the deck therefore renders inside a wall.
-- **Beyond the end walls.** A 6-stud shelf with its cap at deck - 0.7, then a cut cone (`cutRise`). The ground there never rises over the end-wall top. The check measures at least 0.3 under the deck.
-- **Quay rail.** A steel guard rail runs on the wall top along the whole quay edge (|x| 1,328.5..1,330.1) and along both end walls (|z| 561..562.6). Posts are every 16 with a beam, and a CarBarrier stands behind it (1.6 × 5).
-  - The rail stops only at the two footbridge mouths (z 470..486 and -490..-474).
-  - Each mouth has 3 Concrete bollards with 3-wide gaps and a CarBarrier in each gap. Walkers pass; vehicles do not.
-- **Bayshore seam.** The plaza meets the Bayshore's inner surfaced edge at |x| 1,522 in a butt joint. The Bayshore's kerb on that side is omitted for |z| ≤ 560. The Bayshore is straight at |x| 1,540 and level at 8.0 for |z| ≤ 580 (checked within 0.01).
-- **Spawn bays.** Eight per gate at |x| 1,470, z ±20, ±60, ±100, ±140. Each is 60 long with a painted outline (flush decal parts 0.05 proud, never coplanar), and faces the Bayshore.
-- **Gate assignment.** Plots 1 and 4 use West Gate, plots 3 and 6 use East Gate. Plots 2 and 5 (`MIDDLE_PLOTS`) take the first free bay, West Gate first.
-- **Exits.** The Harebell Pass Road leaves the West Gate straight inland at z = 0, and the Brightwater Road leaves the East Gate.
+**Gate plazas** (`Island.Gates`: West Gate and East Gate).
+- **Deck.** Part-built at |x| 1,328..1,522, |z| ≤ 560. Top 5.0 at the quay edge and 8.0 at the
+  Bayshore edge (a 1.55 % cross-fall). A 3-thick slab of 64 × 64 Concrete tiles (150, 150, 156) with
+  a darker 2-wide border. Terrain sits 1.5 under the deck top.
+- **Quay wall.** Slate, 8 thick, at |x| 1,328..1,336, from the deck top down to -26.
+- **End walls.** At |z| 560..568, from |x| 1,328 to `IslandShape.END_WALL_X` 1,516.5 (where the
+  Bayshore's kerb and skirt begin), same top and bottom. Terrain columns inside a wall take the
+  ground in front of it, capped at deck - 1.5, so every step renders inside a wall.
+- **Beyond the end walls** a 6-stud shelf with its cap at deck - 0.7, then a cut cone; the ground
+  never rises over the end-wall top (checked: at least 0.3 under the deck).
+- **Quay rail.** A steel guard rail on the wall top along the whole quay edge and both end walls,
+  posts every 16 with a beam and a CarBarrier behind it (1.6 × 5). It stops only at the two
+  footbridge mouths (z 470..486 and -490..-474), each closed to vehicles by 3 Concrete bollards with
+  3-wide gaps and a CarBarrier in each gap.
+- **Bayshore seam.** The plaza meets the Bayshore's inner surfaced edge at |x| 1,522 in a butt
+  joint; the Bayshore's kerb on that side is left out for |z| ≤ 560. The Bayshore is straight at
+  |x| 1,540 and level at 8.0 for |z| ≤ 580 (checked within 0.01).
+- **Spawn bays.** Eight per gate at |x| 1,470, z ±20, ±60, ±100, ±140, 60 long with a painted
+  outline (flush parts 0.05 proud), facing the Bayshore.
+- **Gate assignment.** Plots 1 and 4 use West Gate, plots 3 and 6 East Gate; plots 2 and 5
+  (`MIDDLE_PLOTS`) take the first free bay, West Gate first.
+- **Exits.** The Frostcrown Road leaves the West Gate straight inland at z = 0; the Brightwater Road
+  leaves the East Gate.
 
-**Footbridges (walkers only),** `Island.Footbridges`. Four spans, at (sign, z) = (-1, 478), (-1, -482), (1, 478), (1, -482).
+**Footbridges** (walkers only, `Island.Footbridges`): four spans at (sign, z) = (-1, 478), (-1, -482),
+(1, 478), (1, -482).
 
 | Element | Spec |
 |---|---|
-| Length and ramp | From x ±1,042 (a butt joint to the hub quay cap's outer face, deck 0.0) to ±1,328 (a butt joint to the plaza quay face, deck 5.0): 286 long, a 1.75 % ramp |
-| Deck | 16 wide, WoodPlanks 1.2 thick (top on the deck line) |
+| Length and ramp | From x ±1,042 (butt joint to the hub quay cap, deck 0.0) to ±1,328 (butt joint to the plaza quay face, deck 5.0): 286 long, a 1.75 % ramp |
+| Deck | 16 wide, WoodPlanks 1.2 thick |
 | Girders | Two steel girders, 1.6 × 2.4, at dz ±6.4 under the deck |
-| Bents | 5 pile bents at equal spacing (6 spans of 47.67). Each has a 1.6 cap and two Concrete cylinder piles (diameter 2.4) at dz ±6.4, down to the bed - 4 (`IslandShape.height` at the pile) |
-| Rails | Glass, 4 tall, CanCollide true |
-| Landings | Between the existing quay bollards at z 458/498 and -462/-502. Nothing at the hub end is modified |
-
-**Unchanged:** `WorldHub.sea` is replaced by the island sea (§7). Plot land, buy pads, tracks, the circuit, `World.Lobby` and every promenade object are untouched.
+| Bents | 5 pile bents, 6 spans of 47.67. Each has a 1.6 cap and two Concrete cylinder piles (diameter 2.4) at dz ±6.4, down to the bed - 4 |
+| Rails | Glass, 4 tall, 0.03 in from the deck edge |
+| Landings | Between the existing quay bollards at z 458/498 and -462/-502; nothing at the hub end is modified |
 
 ---
 
@@ -332,70 +182,85 @@ There are 22 named regions. The nearest seed wins, with distance divided by the 
 ### 2.1 `IslandShape.natural(x, z)`: the land before roads
 
 Returns h, zone and landSD. Layers, in order:
-
-1. **Coast signed distance.**
-   - A polygon SDF on a 32-stud grid, capped at 1,600, plus the pinned coast noise.
-   - The gorge and lagoon have their own 8- and 16-stud grids.
-   - Beyond 1,400 out it returns only the sea bed and islets.
-2. **Sea bed.** -3, then -24 by 220 and -46 by 1,400.
-3. **Lowland** (inland of -300):
-   - a beach rising 0..9 over 150;
-   - hinterland at 30 ± 26 (fbm, scale 1,400), phased in from 90 to 1,100 inland;
-   - cliff coasts (+55 where low-frequency noise is over 0.15, within 70 of the shore).
-4. **Mountains:** peaks and ridges by smooth max, then erosion. Faded out at the coast.
-5. **Volcano** and **mesa**, each merged by smooth max (k 40), then the **table lands**.
+1. **Coast signed distance:** a polygon SDF on a 32-stud grid, capped at 1,600, plus the pinned coast
+   noise; the gorge and lagoon have their own 8- and 16-stud grids. Beyond 1,400 out it returns only
+   the sea bed and islets.
+2. **Sea bed:** -3, then -24 by 220 and -46 by 1,400.
+3. **Lowland** (inland of -300): a beach rising 0..9 over 150; hinterland at 30 ± 26 (fbm, scale
+   1,400) phased in from 90 to 1,100 inland; cliff coasts (+55 where low-frequency noise is over
+   0.15, within 70 of the shore).
+4. **Mountains:** peaks and ridges by smooth max, then erosion, faded out at the coast.
+5. **Volcano** and **mesa**, each by smooth max (k 40), then the **table lands**.
 6. **Shoreline blend** over the last 90.
 7. **Gorge** and **lagoon**.
 8. **Islets.**
 
-Zones: Land, Sea, Headland, Volcano, Crater, Lava, MesaTop, MesaCliff, Gorge, Lagoon, Islet.
+Zones: Land, Sea, Headland, Volcano, Crater, Lava, MesaTop, MesaCliff, Gorge, Lagoon, Islet. Noise is
+`math.noise` scaled by 0.78, seeded from `Island.SEED` 7341: deterministic everywhere, the CLI
+included.
 
-Noise is `math.noise` scaled by `NOISE_K` 0.78, seeded from `Island.SEED` 7341. It is deterministic everywhere, the CLI included.
+### 2.2 `IslandShape.sample(x, z, pieces?)`: the final ground
 
-### 2.2 `IslandShape.sample(x, z, pieces?)`: the final ground the generator writes
-
-Returns h, zone and landSD. Layers, in order:
+Returns h, zone and landSD. `pieces` is the list of 64-stud road pieces to consider (nil: the ones
+near the point); an empty list gives the island with no roads on it, which is the ground the fitter
+and the check measure fill from (§3.2). Layers, in order:
 
 1. **Hub Air** (zone Hub), §1.4.
 2. `natural()`.
 3. **Water box:** `boxBed` (zone Harbour where under -3.5).
-4. **Gate plaza** (a deck column returns at once):
-   - **deck:** top - 1.5 (zone Plaza);
-   - **quay wall footprint:** min(the bed 2 in front of the quay, top - 1.5);
-   - **end-wall footprint:** min(the ground 2 outside the end wall, top - 1.5).
-5. **Stack faces** (`IslandRoads.Faces`). Inside a stack's rectangle plus a 24 margin, the ground is the stack's planar face. The blend outside widens with |face - ground|: max(150, 1.2·gap), capped at 300.
-6. **Plaza-end shelf:** a cut cap at deck - 0.7 for 6 studs beyond each end wall, then deck - 0.7 + cutRise(e - 6).
-7. **Pads**, honouring rotation:
-   - inside, top - 1.5 (zone Plaza);
-   - in the 6-stud verge, top - vergeDepth(e);
-   - beyond, cut and fill cones from top - 0.7.
-8. **Roads**, for every 64-stud piece whose box is within `CUT_REACH` + 40 (220). Only the nearest station of each piece counts, and only if the point is not past the piece's road end. The surface y at each point is `RoadPath.pieceNearest`'s y: the road top at the kerb-clamped lateral offset, tee warps included.
-   - **Lifted structures** (suspension, viaduct, arch) only cut. The ground stays under y - clearance (bridges 25, viaducts and the arch 15, causeway 0), opening by 0.8 per stud past half + 20, plus 0.01·q² past half + 60.
-   - **Paved roads.**
-     - Inside the kerb edge (`RoadPath.halfAt`: width/2 + kerb, widened to the hairpin half with 24-stud tapers), the ground is y - 1.5 (zone Road).
-     - In the 6-stud verge, y - vergeDepth(e) (zone Verge).
-     - Beyond, cones from y - 0.7.
-   - **The trail** is terrain at the trail surface itself (zone Trail), with its verge at the same height.
+4. **Gate plaza** (a deck column returns at once): deck top - 1.5 (zone Plaza); under the quay wall
+   min(the bed 2 in front of the quay, top - 1.5); under an end wall min(the ground 2 outside it,
+   top - 1.5).
+5. **Faces** (`IslandRoads.Faces`, from `Island.Faces`). Inside a face's rectangle plus a 24 margin
+   the ground is the face's plane; the blend outside widens with |plane - ground|: max(150,
+   1.2·gap), capped at 300.
+6. **Plaza-end shelf:** a cut cap at deck - 0.7 for 6 studs beyond each end wall, then
+   deck - 0.7 + cutRise(e - 6).
+7. **Pads**, honouring rotation: inside, top - 1.5 (zone Plaza); in the 6-stud verge,
+   top - vergeDepth(e); beyond, cut and fill cones from top - 0.7.
+8. **Roads**, for every 64-stud piece whose box is within `CUT_REACH` + 40 (220). Only the nearest
+   station of each piece counts, and only if the point is not past the piece's road end. The road
+   surface at each point is `RoadPath.pieceNearest`'s y: the top at the kerb-clamped lateral offset,
+   tee warps included.
+   - **Lifted structures** (suspension, viaduct, arch) only cut: the ground stays under
+     y - clearance (bridges 25, viaducts and the arch 15), opening by 0.8 per stud past half + 20,
+     plus 0.01·q² with q the distance past half + 60.
+   - **Paved roads:** inside the kerb edge (`RoadPath.halfAt`: width/2 + kerb, widened to the
+     hairpin half with 24-stud tapers) the ground is y - 1.5 (zone Road); in the 6-stud verge
+     y - vergeDepth(e) (zone Verge); beyond, cones from y - 0.7. Round each tee flare the verge and
+     its cones widen by up to 6 (in full within 12 of the flare's middle chord, fading out by 30).
+   - **The trail** is terrain at the trail surface (zone Trail), with its verge at the same height.
 9. **Cones.**
-   - cutRise(e) = e + 0.01·clamp(e-20, 0, 17.5)² + 0.35·max(0, e-37.5) + 0.02·max(0, e-120)²
-   - fillDrop(e) = 0.5·e + 0.02·clamp(e-20, 0, 21.25)² + 0.85·max(0, e-41.25) + 0.03·max(0, e-120)²
-   - Near the road both are capped at a slope of 1.35 (53.5°). Cut is 1:1 to 20 out, reaching 1.35 at 37.5. Fill is 1:2 to 20 out, reaching 1.35 at 41.25. Past 120 out both steepen again, so every cone meets the ground before `CONE_REACH` 205. That is inside every piece search, so no cone switches off at a search or chunk boundary (checked: 0 steps).
-   - Cut caps at t + cutRise(e); fill floors at t - fillDrop(e). Here t is the verge terrain (y - 0.7) and e the distance past the verge edge.
-10. **Resolution.**
-    - A hard constraint wins, nearest centreline first (a pad interior beats any road). Zones Road, Verge, Trail, Plaza.
-    - Otherwise the fill floor, then the cut cap. Zones Fill or Cut (more than 2 off natural), or Bridge under a lifted deck.
-11. **Retaining-wall band** (`Island.Walls` = {band 8, ramp 2, capAbove 0.6, footBelow 2}).
-    - It applies within 8 outside a paved road's verge edge (u = 0..8), where the ground left by other roads' cuts is below this road's own fill line F = t - fillDrop(u).
-    - The decision is `IslandShape.wallAt(path, s, side)` at the column's own station: step = t - fillDrop(6) - ground at u = 6 (sampled without the band). A wall is needed if step > 2.
-    - **Wall:** h = F for u ≤ 4, and the ground beyond stays low. The step renders inside the crib wall the roads builder puts in the band (zone Wall, Slate).
-    - **No wall:** h += (F - h)·(1 - u/8), a ramp of at most 2 over 8 (zone Verge).
+   - cutRise(e) = e + 0.01·clamp(e - 20, 0, 17.5)² + 0.35·max(0, e - 37.5) + 0.0417·max(0, e - 140)²
+   - fillDrop(e) = 0.5·e + 0.02·clamp(e - 20, 0, 21.25)² + 0.85·max(0, e - 41.25) + 0.03·max(0, e - 120)²
+   - Near the road both are capped at a slope of 1.35 (53.5°): cut is 1:1 to 20 out and reaches 1.35
+     at 37.5; fill is 1:2 to 20 out and reaches 1.35 at 41.25. Past 140 (cut) and 120 (fill) they
+     steepen again, so every cone meets the ground before `CONE_REACH` 205, inside every piece
+     search (checked: no step where a cone ends).
+   - Cut caps at t + cutRise(e); fill floors at t - fillDrop(e), with t the verge terrain (y - 0.7)
+     and e the distance past the verge edge.
+   - `vergeDepth(e)`: 0.3 under the skirt wedge for 3 studs, rising to bury the skirt's tip by 4
+     out, then `VERGE_UNDER` 0.7 to the verge edge.
+10. **Resolution.** A hard constraint wins, nearest centreline first (a pad interior beats any road):
+    zones Road, Verge, Trail, Plaza. Otherwise the fill floor, then the cut cap: zones Fill or Cut
+    (more than 2 off natural), or Bridge under a lifted deck.
+11. **Retaining-wall band** (`Island.Walls` = {band 8, ramp 2, capAbove 0.6, footBelow 2}). Within 8
+    outside a paved road's verge edge (u = 0..8), where the ground other roads' cuts left is below
+    this road's own fill line F = t - fillDrop(u): `IslandShape.wallAt(path, s, side)` at the
+    column's own station takes step = t - fillDrop(6) - ground at u = 6 (sampled without the band).
+    Over 2 a wall is needed: h = F for u ≤ 4 and the ground beyond stays low, so the step renders
+    inside the crib wall the roads builder puts in the band (zone Wall, Slate). Otherwise
+    h += (F - h)·(1 - u/8), a ramp of at most 2 over 8 (zone Verge).
 
 ### 2.3 Voxel rule
 
-- Voxels are 4 studs. Column centres sit at 4k + 2, voxel faces at 4k.
-- Occupancy is clamp((h - 2 - yBottom) / 4, 0, 1), so the smooth surface lands on h.
-- Solid from `BEDROCK_Y` -64. Water from the surface to -3 wherever h < -3, outside the Air.
-- Under every part slab, terrain sits 1.5 under the slab top (mid-slab). It is never coplanar with a part face and never above one. Under kerbs and skirts, terrain stays at least 0.2 under the skirt line. Worst-case voxel error is ±0.3.
+- Voxels are 4 studs; column centres sit at 4k + 2, voxel faces at 4k.
+- Solid terrain renders 2 over a full voxel's fill, so a column of height h fills to h - 2
+  (occupancy clamp((h - 2 - yBottom) / 4, 0, 1)). Water renders at its fill, so the sea, harbours,
+  gate channels, lagoon and gorge fill to `WATER_Y` itself.
+- Solid from `BEDROCK_Y` -64. Water from the bed to -3 wherever h < -3, outside the Air.
+- Under every part slab, terrain sits 1.5 under the slab top: never coplanar with a part face and
+  never above one. Under kerbs and skirts it stays at least 0.2 under the skirt line.
 
 ### 2.4 Materials: `IslandShape.material(zone, h, slopeDeg, x, z, landSD)`
 
@@ -409,59 +274,90 @@ Returns h, zone and landSD. Layers, in order:
 | Volcano | Basalt above 34° or above 250, else Ground |
 | MesaCliff / MesaTop | Sandstone / Sandstone above 30°, else Ground |
 | Headland | Limestone above 36°, else Grass |
-| Sea, Harbour, Lagoon | Sand |
+| Sea, Harbour, Lagoon | Sand; Mud on the bed deeper than `mudBelow` -14 |
 | Gorge | Rock above 45°, else Sand |
 | Fill above 33° | Rock above 540, else Ground |
 | Islet | Rock above 30°, else Grass |
-| Natural land, cuts, verges | Rock (Basalt within 1,600 of the volcano) above 42°, or cuts above 30° |
-| | Snow above 720 ± 40 (noise) below 38° |
-| | Slate above 540 |
-| | Sand (Basalt near the volcano) within 170 of the coast, below 6 and under 20° |
-| | Ground near the volcano below 60 |
-| | LeafyGrass where forest noise > 0.12 |
-| | Grass otherwise |
+| Natural land, cuts, verges | Rock (Basalt within 1,600 of the volcano) above 42°, or cuts above 30°; Snow above 720 ± 40 (noise) below 38°; Slate above 540; Sand (Basalt near the volcano) within 170 of the coast, below 6 and under 20°; Ground near the volcano below 60; LeafyGrass where forest noise > 0.12; Grass otherwise |
 
-Land share at a 16-stud sample: Grass 50.7 %, LeafyGrass 20.3 %, Ground 10.2 %, Rock 6.5 %, Asphalt (hidden) 5.2 %, Sand 3.4 %, Basalt 1.7 %, Slate 0.9 %, Sandstone 0.7 %, Limestone 0.3 %, Snow 0.2 %, CrackedLava 0.1 %.
+Region character on natural ground (`Island.Materials.regions`): no grass on Mount Emberhold
+(Basalt where steep, high or near the shore, Basalt and Ground elsewhere; CrackedLava crust patches
+on the crater floor), Sandstone and Ground on the Anvil top, basalt and ash patches in the Cinder
+Lands, rock outcrops on knolls and long LeafyGrass meadows in Harebell Vale, and farm fields with
+hedges on Brightwater Flats and Ember Basin. The dressing follows the materials.
 
-The terrain builder computes slope from the 4 neighbouring column heights at ±4.
+The terrain builder computes slope from the 4 neighbouring column heights at ±4. Colours are
+`Island.MaterialColors`, applied by `WorldHub.lighting` and saved by the bake.
 
 ### 2.5 What the check guarantees (`tools/check_island.luau`)
 
-1. **Geometry:** grade, plan radius, crest and sag R at every PVI, fast crests, hairpin grades, folds, no water without a structure, map edge.
-2. **Junctions:**
-   - heights agree;
-   - tee kerb corners within 0.1;
-   - warp slope ≤ 0.08;
-   - no junction on a hairpin.
-3. **Terrain:**
-   - against road slabs at 5 lateral offsets via `surfaceY` and `halfAt`: 0 pokes above top - 0.3 and 0 gaps below top - 3;
-   - verges at least 0.2 under the skirt line;
-   - tee flares: terrain ≤ the through surface - 0.2.
-4. **Hub seam:**
-   - Air in the footprint, the bed exactly -14 at the quay faces;
-   - harbours;
-   - plaza quay and end-wall columns, and the ground outside the end walls;
-   - wall bottoms below the lowest ground;
-   - steps ≤ 6 (worst 1.98);
-   - the Bayshore edge;
-   - footbridge bents.
-5. **Bridges:**
-   - piers in at least 8 of water and covering the legs;
-   - clearance, the cable over the road, the deck band in one section, leg inner faces, the truss and bump-out;
-   - struts inside a section and at least 25 off the road;
-   - housing, anchorage, portal and cable landing, a level road under the anchorage, the side cable monotone, suspenders ≥ 6.
-6. **Faces:** reports how far each stack face moves the ground.
-7. **Retaining walls and edges:**
-   - crib wall runs cover every Wall column, and no graded fall over 60° lies within 12 of a verge outside a run;
-   - cone ends have no step;
-   - trail ends meet the through roads within 0.25;
-   - lava causeway checks.
-8. **POIs:**
-   - pad rectangles inside their pads, not overlapping, and non-roads rectangles 12 clear of road mouths;
-   - signs at least 8 clear of the verge;
-   - the plume in Lava and at least 40 clear of the road;
-   - the lighthouse plinth rim, the pier depths, turbines on the mesa top and the arch springing.
-9. **Budgets:** the part model and per-circle count, and chunk timing. It fails if the average exceeds `heightMicros` or one row of the worst chunk exceeds half a slice.
+`luau --codegen tools/check_island.luau` exits 1 on any failure; `-a verbose` adds per-road tables
+and the calibration fits. It also passes under plain `luau`, with its timing budgets scaled by
+`Island.Budget.interpreterScale` 4.5.
+
+1. **Per-road geometry:** grade against the class (the hairpin grade in hairpin cores, 14 inside
+   each end), plan radius (the class `hairpinR` 41.5 inside the hairpins and their tapers, `minR`
+   everywhere else), the plan heading continuous between elements (a jump over 0.002 rad fails on
+   the mountain roads; on the version 5 fits it is reported: Bayshore Road East 0.02 at s 40),
+   a GP-1 round the tightest hairpin the class allows (the inside kerb edge, `hairpinR` -
+   `hairpinHalf`, outside the inner rear tyre's full-lock radius from `VehicleSpecs`), crest and sag
+   radius at every PVI, fast crests and their hairpin cap, level and straight ends
+   (`Island.RoadEnds` on the mountain roads and the Lava Track's straight; the 14 shorter ends of
+   the version 5 fits are reported), no ground over water without a structure, the hub box, plot
+   footprints, map
+   edge. **Vertical folds:** the sharpest vertical curve on each road, taken at the inner kerb edge
+   (`RoadPath.vCurveR`), and the fold of the builder's joints in it (chord max(`minVChord`, fold·R),
+   and under fold / twist across a tee warp) stay within the class fold. The fold across a twisted
+   strip is measured on the built parts instead (§3.7, §11).
+2. **Junctions:** tee ends on the through road's kerb at its height, level at the joint, and pad
+   ends at pad height; tee kerb corners within 0.1; warp cross slope ≤ 0.08 with no jump; the
+   through road's vertical curve over each mouth (the branch's half and kerb plus the margin, either
+   side) at least 0.97 of `TeeCurve.minR`. Warnings: a through radius under 250 at a tee (a hairpin,
+   or a bend whose mouth would need an edge fan) and a through grade over 4 % (the branch end is
+   warped); the current build has no radius warning.
+   **Clearance:** two different roads within 10 of each other in height, away from a tee joining
+   them (150) and a pad both end on, keep their verge edges 40 or more apart (closest 48.4, the
+   Frostcrown Road at s 9,336 and the Windward Ladder at s 1,832).
+3. **Terrain against part ground:** under road slabs at 5 lateral offsets via `surfaceY` and
+   `halfAt` (0 pokes above top - 0.3, 0 gaps below top - 3), verges at least 0.2 under the skirt
+   line, tee flares at least 0.2 under the through surface.
+4. **Hub seam:** Air in the footprint, the bed exactly -14 at the quay faces, harbours, plaza quay
+   and end-wall columns, the ground outside the end walls, wall bottoms below the lowest ground,
+   steps ≤ 6 (worst 1.98), the Bayshore edge, footbridge bents.
+5. **Bridges:** piers in at least 8 of water and covering the legs; clearance, the cable over the
+   road, the deck band in one section, leg inner faces, truss and bump-out; struts inside a section
+   and at least 25 off the road; housing, anchorage, portal and cable landing, a level road over the
+   anchorage, the side cable monotone, suspenders ≥ 6.
+6. **Faces:** how far each face moves the natural ground (a warning over 160).
+7. **Walls and edges:**
+   - crib wall runs cover every Wall column; no graded fall steeper than 60° within 12 of a verge
+     outside a run;
+   - **fill with no lifted structure:** over 40 for no run of 40 studs or more outside a
+     structure. On the mountain roads the fill is what `IslandShape.fillAt` measures (the larger of
+     the centreline's and both kerb edges' fill over the designed ground: the natural ground with
+     the faces graded in, the pads, plazas and road cones left out; deepest left 32.0, the Frostcrown
+     Road at s 10,740). On the roads fitted from control points it is the version 5 measure, the
+     centreline over the island with no roads (`IslandShape.sample(x, z, {})`; deepest left 38.2,
+     Ember Basin Road at s 6,428), and the `fillAt` runs over 40 are reported (one: Bayshore Road
+     West s 348..428);
+   - **made-ground cliffs:** within 40 of a verge, outside crib wall runs (this road's, and the Wall
+     zone of another road's), tee mouths and lifted structures, ground that roads and pads made
+     (zones Road, Verge, Plaza, Cut, Fill, Wall, Bridge, Trail) never rises steeper than 70° across
+     a 1-stud step on it or from it onto natural ground (steepest 58° and 54°); natural cliffs are
+     reported only (up to 64°), and so is made ground that falls away steeper than 70° within 40 of
+     a verge (4 stretches, all on the Frostcrown Road: s 9,324 and 9,348 on its left in hairpin 2,
+     s 10,844 on its left in the top hairpin, where the Windward Ladder's cut cone falls about 52 at
+     70° to 75° below a ridge the road's own cut bank makes, and s 11,380 on its right beside the
+     summit pad);
+   - cone ends have no step; trail ends meet their through roads within 0.25; the lava causeway.
+8. **Points of interest:** pad rectangles inside their pads and not overlapping, non-road
+   rectangles 12 clear of road mouths, signs at least 8 clear of a verge, the plume in Lava and at
+   least 40 clear of the road, the lighthouse plinth, the pier depths, turbines on the mesa top, the
+   arch springing.
+9. **Budgets:** the part model (the roads builder's rules, scaled by `tools/lib/island_cal.luau`),
+   the densest 1,024-stud circle and the gate circles, held against the larger of the model and the
+   measured build; a warning when a scale is more than 1 % off the measured build; chunk timing (the
+   island average under `heightMicros`, one row of the worst chunk under half a slice).
 
 ---
 
@@ -475,146 +371,192 @@ The terrain builder computes slope from the 4 neighbouring column heights at ±4
 | express (Brightwater) | 32 | 2 × 12 | 1.5 | 6 | 140 | 4 % | 4,000 | 1,800 | 1,500 | 0.015 |
 | coast | 32 | 2 × 12 | 1.5 | 6 | 110 | 8 % | 1,600 | 600 | 500 | 0.015 |
 | basin | 32 | 2 × 12 | 1.5 | 6 | 90 | 7 % | 800 | 400 | 250 | 0.025 |
-| mountain | 28 (36 in hairpins) | 2 × 12 | 1.5 | 6 | 70 | 10 % legs, 4.5 % hairpins | 450 | 240 | 45 | 0.025 |
+| mountain | 28 (36 in hairpins) | 2 × 12 | 1.5 | 6 | 70 | 11 %, 4.5 % in hairpins | 450 | 240 | 60 (hairpins 41.5) | 0.025 |
 | trail (Lava Track) | 20, terrain | 1 | 0 | 4 | 45 | 12 % | 250 | 150 | 200 | 0.025 |
 | bridge deck | 63 roadway | 4 × 12 + shoulders | 0 (barriers) | 0 | 140 | 3 % | 50,000 | 1,600 | straight | 0.015 |
 
-Rules, from the driving model (g_eff 21.9):
-- **Crest R** ≥ 2v²/21.9, and ≥ 1,600 where v ≥ 100.
-- **Fast crests** (`Island.FastCrest`):
-  - R ≥ 1,100 wherever the run-up on either side is over 400 studs with no plan curve under r 150 and no hairpin;
-  - capped to stay out of hairpin cores (`HairpinCore` 14), never under the class crest.
-- **Sag R** ≥ v²/21.9.
-- **Tee mouths:** a vertical curve covering a mouth has R ≥ 1,600 (`TeeCurve`).
-- **Plan curves:** `design` is the vertical design speed. A plan curve tighter than design²/21.9 gets an outside guard rail with a CarBarrier and chevron boards every 24.
-- **Hairpins:** centreline 45, inside edge 27 > the GP-1 lock radius of 23.4.
-- **Folds:** chord ≤ max(8, fold·R) inside vertical curves.
+Rules, from the driving model (effective gravity 21.9):
+- **Crest R** ≥ 2v²/21.9, and ≥ 1,600 where v ≥ 100. **Sag R** ≥ v²/21.9.
+- **Fast crests** (`Island.FastCrest` = {crestR 1,100, runUp 400, runUpR 150}): R ≥ 1,100 wherever
+  the run-up on either side is over 400 studs with no plan curve under r 150 and no hairpin. A fast
+  crest whose curve would reach a hairpin core (`HairpinCore` 14 inside its ends) takes the largest
+  radius that stays out, never under the class crest: 2·gap / |grade change|. 54 crests are fast;
+  two are capped (845 and 850, both on the Frostcrown Road beside hairpins).
+- **Tee mouths:** a through road's vertical curve that covers a mouth (the branch's kerb corners
+  plus `TeeCurve.margin` 4) has R ≥ 1,600 (`Island.TeeCurve`), so the level branch end meets the
+  kerb line within 0.1 at both corners.
+- **Plan curves:** `design` is the vertical design speed. A plan curve tighter than design²/21.9
+  (ring 657, coast 552, basin 370, express 895, mountain 224) gets an outside guard rail with a
+  CarBarrier and chevron boards every 24. Outside the hairpins no mountain curve is under r 60.
+- **Hairpins:** centreline radius at least 41.5 (`hairpinR`; the eight are 41.5 to 47.7), widened to
+  a 36 surface with 24-stud tapers, so at radius 41.5 the inside kerb edge is r - 19.5 = 22.0 from
+  the centre. A GP-1 (wheelbase 10.93 studs, rear track 4.71, tyres 1.12 wide, lock 25°) runs its
+  inner rear tyre edge on radius 20.5 at full lock (rear axle 23.4), so it follows the inside kerb
+  at 23.6° of lock. A wider hairpin would fold its strips more at the arc ends. The hairpin cores
+  are designed at 4.5 % and hold 4.6 to 4.7 % (the check allows 5 % there).
 
 ### 3.2 How a road is made (fitter, then RoadPath)
 
-**Plan.** Straight legs between authored vertices, each rounded by a circular fillet of radius r.
-- A stack expands to legs and hairpins. A hairpin is two 90° fillets of radius spacing/2.
-- Fillets too big for their legs shrink in proportion, and the fitter reports them.
+`tools/island_fit.luau` reads `Island.Roads` in order (a tee may only join a road listed above it)
+and writes `Config/IslandRoads`. `RoadPath` turns each fitted road into a sampled path.
 
-**Ends.**
-- **Pad end:** the road leaves perpendicular to the pad edge. The first and last 30 studs are level at the pad top.
-- **Tee end:** the road ends on the through road's kerb edge at the through road's surface height. It leaves perpendicular with a level stub 40 to 260 long.
+**Plan.** Straight legs between vertices, each rounded by a circular fillet of radius r. Fillets
+too big for their legs shrink in proportion and the fitter reports them; overlapping fillets are an
+error. There are no transition spirals.
 
-**Profile.**
-- PVIs joined by straight grades, with a parabolic vertical curve at each interior PVI.
-- A PVI may carry its own radius ({s, y, R}: fast crests and tee curves). Curve lengths share each gap in proportion to need (`RoadPath.curveLengths`) and never overlap.
+**Profile.** PVIs joined by straight grades with a parabolic vertical curve at each interior PVI. A
+PVI may carry its own radius ({s, y, R}: fast crests and tee curves). Curve lengths share each gap
+in proportion to need (`RoadPath.curveLengths`) and never overlap.
 
-**Fitter anchors:** ends and stubs; vertex y anchors (locked grades where marked); stack heights from the arc length actually driven; hairpin start and end anchors at exactly 4.5 %.
+**Ends** (`Island.RoadEnds` = {pad 30, tee 40, trail 8}).
+- **Pad end:** the road leaves square to the pad edge, level and straight at the pad top for its
+  first or last 30.
+- **Tee end:** the road ends on the through road's kerb edge (within 0.5) at the through road's
+  surface height, square to it, level and straight for at least 40 (the radius-20 flares plus 20).
+- Both hold on the mountain roads (hand-designed alignments, which meet them by design). The roads
+  fitted from control points keep the fit of VERSION 5, baked and checked in Studio: the pad or kerb
+  height held to a PVI 30 out (the next vertical curve may reach into it) and the stub fillet
+  starting at least 8 from the end. 14 of their ends are shorter than
+  the rule (the shortest: Bayshore Road West's end level for 1.3, Brightwater Road's start level
+  for 0 and straight for 8), and `check_island` reports them. The Lava Track keeps 8 straight and
+  no level stub.
+- **Tee warps:** the last 80 studs of a branch twist from level to the through road's grade along
+  its kerb line (`RoadPath.warpSlope`, cross slope at most 0.08); `RoadPath.surfaceY` includes the
+  twist.
 
-**Free intervals** follow box-smoothed ground (+1.5, and at least W + 9) inside a grade envelope at 98.5 % of the class maximum. Water gaps shorter than 900 are bridged level. Douglas-Peucker (tolerance 1.0) adds PVIs, and a removal loop drops PVIs whose curves cannot fit.
+**Two kinds of design.**
+- **Control-point roads** (bridges, the ring, coast, basin and express roads, the Lava Track):
+  `points` with fillet radii and y anchors ("locked" means a straight grade to the next anchor). The
+  free intervals follow box-smoothed ground (+1.5, and at least `WATER_Y` + 9) inside a grade
+  envelope at 98.5 % of the class maximum; water gaps under 900 are bridged level; Douglas-Peucker
+  (tolerance 1.0) adds PVIs and a removal loop drops PVIs whose curves cannot fit; fast crests get
+  their radius.
+- **Designed alignments** (`RoadDesign.alignment`, the six mountain roads): the plan {x, z, r}, the
+  profile {s, y[, R]} and the hairpins {s0, s1} are taken as given. Only the level end heights are
+  snapped to the pad or through road they meet (iterated until no end moves, since a tee's height
+  depends on the through road it meets). Structures the design gives are kept.
 
-**Structures** come from per-sample ground, including the stack faces:
-- a **lift** where fill is over 40 or the road is over water;
-- extended while fill is over 12, and at least 40 long;
-- an **arch** if wet and under 320, a **causeway** in the lagoon, otherwise a **viaduct**.
+**Structures.** On every paved road, a **lift** where the fill (below) is over 40 (`MAX_FILL`), or
+the road crosses a gorge or the sea; each run is extended while the fill is
+over 12, kept when at least 40 long, and merged with a neighbour less than 60 away. A wet run under
+320 becomes an **arch**, any other a **viaduct**, named after the nearest region; lagoon runs become
+the **causeway** (terrain, with armour). On a designed alignment the same rule adds structures
+outside the design's own, and the fill is `IslandShape.fillAt`: the larger of the centreline's and
+both kerb edges' fill over the designed ground (`IslandShape.designed`, the natural ground with the
+faces graded in), so a sidehill road's downhill embankment counts. On the roads fitted from control
+points the fill is VERSION 5's, the centreline over the island with no roads, so the fitter prints
+their VERSION 5 fit unchanged. The Frostcrown Road's design
+declares its two viaducts (East Face s 7,792..9,264 and Summit s 9,800..10,224); outside them the
+deepest fill on the mountain roads is 32.0 (the Frostcrown Road at s 10,740).
 
-**Tee warps.** The last 80 studs of a branch twist from level to the through road's grade along its kerb edge (`RoadPath.warpSlope`). `surfaceY` includes the twist.
+**Samples.** Every 8 studs (`RoadPath.STEP`). Pieces are 64 studs (8 samples) on a 256-stud spatial
+grid.
 
-**Samples.** Every 8 studs (`RoadPath.STEP`). Pieces are 64 studs (8 samples) on a 256-stud spatial grid.
+### 3.3 Every road
 
-### 3.3 Every road: authored control points
+Order as in `Island.Roads`. Control-point tuples are (x, z, fillet r, y anchor).
 
-Exactly as in `Island.Roads`. Vertex tuples are (x, z, fillet r, y anchor). "Locked" means a straight grade to the next anchor.
-
-| Road (id) | Class / kind | From | To | Authored points |
+| Road (id) | Class / kind | From | To | Design |
 |---|---|---|---|---|
 | Windward Bridge (`windward`) | bridge | pad AW E edge | pad AE W edge | straight; deck 90 at the ends, level for 150 at each end (over the anchorages), 106 PVI mid |
 | Emberline Bridge (`emberline`) | bridge | pad BW E edge | pad BE W edge | straight; deck 79 at the ends, level for 150, 90 PVI mid |
 | Bayshore Road West (`bayshore_w`) | ring | pad AW S edge | pad BW W edge, offset 40 | (-1785, 3150, r600); (-1930, 2960, r600); (-2150, 2620, r700); (-2360, 2200, r1200); (-2330, 1800, r1200); (-2150, 1360, r1100); (-1850, 1000, r800); (-1540, 760, r350, y 8, locked); (-1540, -760, r450, y 8); (-1960, -1300, r850); (-1990, -1850, r550); (-1720, -2310, r300) |
 | Bayshore Road East (`bayshore_e`) | ring | pad AE S edge | pad BE E edge, offset 40 | (1785, 3150, r600); (2000, 3000, r600); (2300, 2680, r700); (2430, 2250, r1200); (2340, 1850, r1200); (2080, 1360, r1100); (1780, 990, r800); (1540, 760, r350, y 8, locked); (1540, -760, r450, y 8); (2000, -1350, r850); (1990, -1900, r550); (1720, -2310, r300) |
 | Ember Basin Road (`ember_basin`) | basin | pad BW W edge, offset -50 | pad BE E edge, offset -50 | (-1700, -2420, r250); (-1980, -2740, r450); (-2160, -3150, r275); (-1780, -3420, r600); (-1000, -3470, r1500); (-400, -3420, r2000); (300, -3450, r1500); (1000, -3470, r1200); (1720, -3360, r600); (2120, -3000, r300); (2040, -2640, r390); (1700, -2420, r250) |
-| Harebell Pass Road (`harebell`) | mountain | tee on bayshore_w at (-1540, 0) (West Gate) | pad DC E edge | (-1950, 40, r700); (-2500, 60, r1200); (-2950, -120, r500); stack HarebellEast; (-3880, 110, r90); stack HarebellWest; (-4700, -480, r200); (-4850, -800, r500); (-5200, -900, r500) |
-| Frostcrown Road (`frostcrown`) | mountain | tee on harebell at (-3790, 80) | pad SUMMIT W edge | (-3960, 600, r900); (-3920, 1150, r1200); (-3810, 1650, r900); (-3504, 2028, r200); stack Crown |
-| Windward Ladder (`ladder`) | mountain | pad SUMMIT N edge | tee on bayshore_w at (-1786, 3200) | stack Ladder; (-2112, 3200, r140) |
-| Anvil Road (`anvil`) | mountain | tee on bayshore_e at (2340, 1850) | pad BRINK E edge | (2700, 1880, r600); (3300, 1890, r900); (3900, 1820, r700); (4357, 1801, r200); stack Anvil; (4150, 1150, r300); (3600, 1150, r500); (3000, 1060, r500) |
 | Sentinel Coast Road (`sentinel`) | coast | pad DC N edge | pad AW N edge | (-5480, -500, r800); (-5560, 0, r1500); (-5420, 1100, r1500); (-5500, 2200, r1500); (-5260, 3200, r1200); (-4800, 4000, r1200); (-4200, 4560, r1200); (-3500, 4880, r1200); (-2600, 4900, r1200); (-1950, 4650, r900); (-1600, 4250, r800); (-1780, 3800, r500) |
 | Coast Road (`coast`) | coast | pad DC S edge | pad AE N edge | (-5450, -1500, r1200); (-5100, -2350, r1500); (-4550, -3250, r1200); (-3850, -3950, r1200); (-3050, -4550, r1200); (-2300, -5050, r1000); (-1500, -5560, r1200); (-300, -5880, r1500); (300, -5850, r1000); (1200, -5450, r1200); (2100, -4950, r1200); (2700, -4600, r800); (3100, -4380, r600, y 6); (3500, -4330, r1500, y 6); (3950, -4290, r800, y 6); (4500, -3900, r1200); (5000, -3200, r1500); (5320, -2300, r1500); (5450, -1300, r1500); (5300, -400, r1500); (5300, 600, r1500); (5250, 1500, r1200); (5330, 1850, r600); (5330, 2300, r600); (5300, 2900, r800); (5150, 3350, r600); (4800, 3850, r700); (4400, 4250, r900); (3900, 4450, r1200); (3300, 4600, r1500); (2700, 4650, r1500); (2100, 4600, r900); (1700, 4250, r600); (1780, 3800, r500) |
+| Frostcrown Road (`frostcrown`) | mountain, alignment | tee on bayshore_w at (-1559.5, 0) (West Gate) | pad SUMMIT W edge | 42 vertices (r 41.54 to 2,500), 27 PVIs, 3 hairpins, 2 viaducts: west from the West Gate, two long legs up the ridge flank with hairpin 1 (s 3,368..3,528), north onto the straight over the saddle (level at 316 for s 5,036..5,156, where Harebell Pass Road leaves), up the south arete, two curved traverses across the east face (the second on the East Face Viaduct, s 7,792..9,264) with hairpin 2 (s 9,229..9,378), then the summit traverse (the Summit Viaduct, s 9,800..10,224), which passes 113 to 131 from the pad's edge, and the last two legs with the top hairpin (s 10,731..10,875) on the FrostcrownTop face into the pad |
+| Harebell Pass Road (`harebell`) | mountain, alignment | tee on frostcrown at (-3882.1, 1.2) | tee on coast at (-4848.3, -2728.2) | 20 vertices (r 60 to 2,500), 8 PVIs, no hairpins: west off the saddle straight, level from the tee round the radius-60 pass bend (to s 120), then one 3.3 km sweep round the ridge toe down to the Coast Road (Driftwood Cove is 1,900 up the coast) |
+| Windward Ladder (`ladder`) | mountain, alignment | pad SUMMIT N edge | tee on sentinel at (-3266.1, 4867.6) | 44 vertices (r 42.64 to 2,500), 14 PVIs, 5 hairpins: down the north face in six curved traverses (0.7 to 2.0 km), the last leg 100 out from the Sentinel kerb onto the tee stub on a radius of 60 |
+| Anvil Road (`anvil`) | mountain, alignment | tee on bayshore_e at (2349.3, 1846.6) | tee on coast at (5281.9, 601.9) | 12 vertices (r 75 to 900), 9 PVIs, no hairpins: from the bay up to the north-east col (level at 184, where the Anvil Climb leaves) and down the east flank |
+| Anvil Climb (`anvil_climb`) | mountain, alignment | tee on anvil at (4293.6, 1762.6) | pad BRINK E edge | 12 vertices (r 68.8 to 700), 8 PVIs, no hairpins: round the east flank and across the mesa top |
 | Brightwater Road (`brightwater`) | express | tee on bayshore_e at (1540, 0) (East Gate) | tee on coast at (5300, -400) | (2200, -20, r3000); (3000, -300, r3000); (3800, -460, r3000); (4600, -430, r2000) |
-| Anvil Descent (`anvil_descent`) | mountain | tee on anvil at (3900, 1150) | tee on coast at (5300, 300) | (3920, 700, r200); (4160, 450, r150); stack AnvilDescent; (5000, -60, r250) |
-| Crater Road (`crater`) | mountain | tee on ember_basin at (-400, -3420) | tee on coast at (300, -5850) | stack CraterNorth; (-400, -4440, y 470, locked); (-400, -4650, y 470, locked); (-400, -4860, y 470); stack CraterSouth; (80, -5700, r200) |
+| Crater Road (`crater`) | mountain, alignment | tee on ember_basin at (-399.6, -3441.5) | tee on coast at (292.0, -5816.2) | 43 vertices (r 60 to 958), 23 PVIs, no hairpins: a double spiral, the north thread one full clockwise turn to the north notch, the causeway level at 470 for \|z + 4,650\| ≤ 210, the south thread about 390° anticlockwise to the south breach; the threads stay 230 or more apart |
 | Sunrise Road (`sunrise`) | basin | tee on ember_basin at (1350, -3440) | tee on coast at (2300, -4830) | (1400, -3900, r600); (1900, -4400, r600) |
 | Lava Track (`lava_track`) | trail (terrain) | tee on ember_basin at (-2160, -3150) | tee on coast at (-3050, -4550) | (-2600, -3500, r400); (-2850, -3800, r300) |
 
-**Fitted result** (`IslandRoads`, check output):
+**Fitted result** (`check_island` output). Cut and fill are against natural ground, so they include
+the faces and the pads' cones.
 
 | Road | Length | Max grade | y range | Smallest plan R | Smallest crest / sag R | Max cut / fill | Structures |
 |---|---|---|---|---|---|---|---|
-| Windward Bridge | 3,400 | 1.0 % | 90..103.3 | straight | 50,000 / 1,600 | 0 / 41 | suspension s 140..3,260 |
-| Emberline Bridge | 2,400 | 1.0 % | 79..87.3 | straight | 50,000 / 1,600 | 0 / 0 | suspension s 140..2,260 |
+| Windward Bridge | 3,400 | 1.0 % | 90..103 | straight | 50,000 / 1,600 | 0 / 41 | suspension s 140..3,260 |
+| Emberline Bridge | 2,400 | 1.0 % | 79..87 | straight | 50,000 / 1,600 | 0 / 0 | suspension s 140..2,260 |
 | Bayshore Road West | 6,625 | 6.3 % | 8..92 | 300 | 1,600 / 700 | 33 / 37 | Paddock Bay Viaduct s 5,392..6,488 |
 | Bayshore Road East | 6,705 | 6.9 % | 6..90 | 300 | 1,600 / 700 | 38 / 35 | Stormhorn Ridge Viaduct s 104..776 |
 | Ember Basin Road | 6,610 | 6.9 % | 9..79 | 250 | 1,100 / 400 | 4 / 38 | Cinder Lands Viaduct s 136..1,104 |
-| Harebell Pass Road | 9,412 | 10.0 % | 8..345 | 47 | 450 / 240 | 57 / 92 | none |
-| Frostcrown Road | 7,444 | 10.0 % | 336..826 | 45 | 450 / 240 | 179 / 221 | none |
-| Windward Ladder | 8,593 | 10.0 % | 88..826 | 48 | 450 / 240 | 130 / 145 | none |
-| Anvil Road | 6,414 | 10.0 % | 18..405 | 45 | 450 / 240 | 83 / 54 | The Anvil Viaduct s 4,744..4,808 |
-| Sentinel Coast Road | 9,330 | 7.9 % | 9..118 | 500 | 1,600 / 600 | 43 / 26 | Sentinel Coast Viaduct s 3,616..4,528; Frostcrown Highlands Viaduct s 8,208..9,112 |
-| Coast Road | 25,049 | 7.9 % | 6..90 | 499 | 1,600 / 600 | 25 / 34 | Glasswater Causeway s 11,048..12,312; Kestrel Gorge Arch s 18,920..19,144 |
-| Brightwater Road | 3,782 | 3.4 % | 8..46 | 1,593 | 4,000 / 1,780 | 2 / 24 | none |
-| Anvil Descent | 5,345 | 10.0 % | 14..398 | 45 | 450 / 240 | 27 / 110 | Anvil Descent Viaduct s 696..888 |
-| Crater Road | 11,115 | 10.0 % | 38..477 | 45 | 450 / 240 | 54 / 66 | none (the lava causeway is an embankment, §1.3) |
+| Sentinel Coast Road | 9,330 | 7.9 % | 10..118 | 500 | 1,600 / 600 | 44 / 26 | Sentinel Coast Viaduct s 3,616..4,568; Frostcrown Highlands Viaduct s 8,208..9,112 |
+| Coast Road | 25,049 | 7.9 % | 6..90 | 499 | 1,600 / 600 | 27 / 34 | Glasswater Causeway s 11,048..12,312; Kestrel Gorge Arch s 18,920..19,144 |
+| Frostcrown Road | 11,390 | 10.8 % | 8..826 | 41.5 | 845 / 600 | 136 / 225 | Frostcrown East Face Viaduct s 7,792..9,264; Frostcrown Summit Viaduct s 9,800..10,224 |
+| Harebell Pass Road | 3,775 | 9.8 % | 8..316 | 60 | 1,100 / 600 | 30 / 17 | none |
+| Windward Ladder | 8,464 | 10.9 % | 30..826 | 42.6 | 450 / 600 | 62 / 37 | none |
+| Anvil Road | 3,630 | 10.4 % | 17..184 | 75 | 1,100 / 240 | 67 / 14 | none |
+| Anvil Climb | 3,263 | 9.8 % | 184..398 | 69 | 1,100 / 240 | 49 / 12 | none |
+| Brightwater Road | 3,782 | 3.4 % | 8..46 | 1,593 | 4,000 / 1,780 | 2 / 23 | none |
+| Crater Road | 10,691 | 10.7 % | 38..477 | 60 | 450 / 240 | 42 / 11 | none (the lava causeway is an embankment, §1.3) |
 | Sunrise Road | 1,733 | 6.0 % | 8..42 | 265 | 1,100 / 400 | 2 / 1 | none |
 | Lava Track | 1,771 | 6.8 % | 24..57 | 205 | 1,100 / 150 | 4 / 10 | none |
 
-The cut and fill figures are where the stack faces and cones meet natural ground. Faces are listed in §3.4.
+The Frostcrown Road's 225 of fill and 136 of cut are on its viaducts and the FrostcrownTop face
+(§3.4), where the natural ground lies 220 under the top hairpin. Outside the structures the deepest
+fill on the mountain roads over the designed ground (`IslandShape.fillAt`, centre or kerb) is 32.0
+(the Frostcrown Road at s 10,740); on the roads fitted from control points, at the centre over the
+island with no roads, 38.2 (Ember Basin Road at s 6,428). The deepest cuts over the designed ground
+are 82.0 (the Frostcrown Road on the south arete, s 5,900), 71.8 (the Windward Ladder in its third
+hairpin, s 2,992) and 66.6 (the Anvil Road, s 1,604).
 
-**Totals.**
-- Paved 108,158; bridge decks 5,800 (suspended 5,240); trail 1,771.
-- Viaducts 4,808; arch 224; causeway 1,264; 52 hairpins; 38 fast crests.
+**Hairpins** (8; the core grade is the steepest 14 inside the ends): Frostcrown Road
+s 3,368..3,528 (r 47.7, 4.7 %), s 9,229..9,378 (r 41.5, 4.6 %) and s 10,731..10,875 (r 43.7,
+4.7 %); Windward Ladder s 888..1,032 (r 42.8, 4.7 %), s 1,779..1,931 (r 42.6, 4.7 %),
+s 2,948..3,092 (r 42.8, 4.7 %), s 4,548..4,692 (r 42.7, 4.7 %) and s 6,292..6,444 (r 45.0, 4.7 %).
 
-**Loops.** At a flat-out average of 75 % of vmax:
+**Totals.** Paved 101,047; bridge decks 5,800 (suspended 5,240); trail 1,771. Viaducts 6,488, arch
+224, causeway 1,264. 8 hairpins; 54 fast crests.
 
-| Loop | Route | Length | GP-1 | Rusty bike |
+**Loops**, at a flat-out average of 75 % of top speed:
+
+| Loop | Route | Length | GP-1 | Rusty Roadster |
 |---|---|---|---|---|
-| Outer ring | Sentinel Coast + Windward Bridge + Coast | 37,779 | about 5 min | about 20 min |
-| Bay ring | Bayshore West + Emberline Bridge + Bayshore East + Windward Bridge | 19,130 | about 2.7 min | about 10 min |
-| Summit loop | West Gate, Harebell Pass, Frostcrown Road, Windward Ladder, Bayshore West | about 27,000 | | |
+| Outer ring | Sentinel Coast Road + Windward Bridge + Coast Road | 37,779 | about 5 min | about 20 min |
+| Bay ring | Bayshore Road West + Emberline Bridge + Bayshore Road East + Windward Bridge | 19,130 | about 2.7 min | about 10 min |
+| Summit loop | West Gate, Frostcrown Road to the summit, Windward Ladder, Sentinel Coast Road east, Bayshore Road West | about 26,200 | | |
 
-### 3.4 Switchback stacks (`Island.Stacks`)
+### 3.4 Faces (`Island.Faces`)
 
-| Stack | First leg start (x, z, y) | Heading | Steps to | Legs × length | Spacing (hairpin r) | Direction | First / last leg | Entry / exit fillet |
-|---|---|---|---|---|---|---|---|---|
-| Harebell East (`HarebellEast`) | (-3271.83, -141.42, 69.62) | -114.39 | right | 6 × 407.56 | 94 (47) | climbs | 1 / 1 | 80 / 70 |
-| Harebell West (`HarebellWest`) | (-3904.94, -79.65, 345) | -116.65 | right | 5 × 453.11 | 125 (62.5) | descends | 1 / 1 | 90 / 70 |
-| Crown (`Crown`) | (-3424.22, 2187.53, 375.08) | 18.83 | left | 9 × 444.58 | 90 (45) | climbs | 1 / 1 | 80 / 70 |
-| Windward Ladder (`Ladder`) | (-3152.67, 3156.83, 824.5) | 101.12 | right | 12 × 541.02 | 95.45 (47.7) | descends | 1 / 1 | 90 / 70 |
-| Crater North (`CraterNorth`) | (-400, -3530, 38) | 0 | right | 9 × 480 | 90 (45) | climbs | 0.5 / 0.5 | 45 / 110 |
-| Crater South (`CraterSouth`) | (-400, -5050, 472) | 180 | left | 8 × 520 | 90 (45) | descends | 0.5 / 1 | 90 / 70 |
-| Anvil (`Anvil`) | (4416.92, 1700.88, 174.47) | -49.52 | right | 5 × 431.3 | 90 (45) | climbs | 1 / 1 | 80 / 70 |
-| Anvil Descent (`AnvilDescent`) | (4285.36, 390.31, 400) | 47.12 | right | 6 × 498.95 | 90 (45) | descends | 1 / 1 | 80 / 70 |
+A face is a planar stretch of ground under a road: u along the heading from (x0, z0), v to its left;
+inside u0..u1 by 0..W the ground is y0 + (y1 - y0)·v/W, blended out as in §2.2. The fitter writes
+each to `IslandRoads.Faces` (with its unit vectors, margin 24 and blend 150).
 
-**Faces.** Each stack sits on a planar face written into the terrain:
+| Face | Origin | Heading | u | W | y0..y1 | Moves natural ground by |
+|---|---|---|---|---|---|---|
+| FrostcrownTop (Frostcrown Top Terrace) | (-3627.53, 2783.82) | 18.827 | -45..489.58 | 90 | 753.05..803.87 | +211 / -142 |
 
-| Face | Raises / lowers natural ground by up to |
-|---|---|
-| Crown | +211 / -181 |
-| Ladder | +166 / -95 |
-| AnvilDescent | +112 / -21 |
-| HarebellEast | +75 / -15 |
-| others | 62 or less |
+It is the top band of the first build's Crown stack face, kept under the Frostcrown Road's last two
+legs and its top hairpin: it fills the slot west of the summit under the hairpin and cuts the arete
+east of it. The check warns that it moves the ground by more than 160; that is the designed terrace.
 
-Between legs, the cones are capped at 53.5° and the retaining band adds crib walls where one leg's cut undercuts the next leg's verge (§2.2). The check warns about the two faces over 160. They are deliberate graded terraces.
+`Island.Stacks` is empty. The fitter still expands a switchback stack (`RoadPoint.stack`: legs at
+the class grade, hairpins as two 90° fillets of radius spacing/2, each stack on its own face), but
+no road uses one.
 
 ### 3.5 Pads (`Island.Pads`)
 
-All pads are part-built, 3-thick slabs, level at the top y. Every pad has `depot = true`: it is a fallback reset point (§6.4).
+All pads are part-built 3-thick slabs, level at the top y. Every pad has `depot = true`: it is a
+fallback reset point (§6.4).
 
-| Pad | Name | Centre | Half size | Top | Rotation | Role |
+| Pad | Name | Centre | Half size | Top | Rotation | Roads |
 |---|---|---|---|---|---|---|
-| AW | Windward West Plaza | (-1780, 3500) | 80 × 60 | 90 | 0 | bridge, Bayshore and Sentinel ends |
-| AE | Windward East Plaza | (1780, 3500) | 80 × 60 | 90 | 0 | bridge, Bayshore and Coast ends |
-| BW | Emberline West Plaza | (-1300, -2350) | 100 × 80 | 79 | 0 | bridge, Bayshore and Ember Basin |
-| BE | Emberline East Plaza | (1300, -2350) | 100 × 80 | 79 | 0 | bridge, Bayshore and Ember Basin |
-| DC | Driftwood Cove | (-5480, -900) | 70 × 70 | 16 | 0 | Harebell, Sentinel and Coast ends |
-| SUMMIT | Frostcrown Summit | (-3117.67, 3052.25) | 60 × 50 | 826 | 18.8 | Frostcrown Road and Ladder; lookout |
-| BRINK | Anvil Brink | (2640, 1010) | 60 × 50 | 398 | 0 | end of the Anvil Road; lookout |
+| AW | Windward West Plaza | (-1780, 3500) | 80 × 60 | 90 | 0 | windward, bayshore_w, sentinel |
+| AE | Windward East Plaza | (1780, 3500) | 80 × 60 | 90 | 0 | windward, bayshore_e, coast |
+| BW | Emberline West Plaza | (-1300, -2350) | 100 × 80 | 79 | 0 | emberline, bayshore_w, ember_basin |
+| BE | Emberline East Plaza | (1300, -2350) | 100 × 80 | 79 | 0 | emberline, bayshore_e, ember_basin |
+| DC | Driftwood Cove | (-5480, -900) | 70 × 70 | 16 | 0 | sentinel, coast |
+| SUMMIT | Frostcrown Summit | (-3117.67, 3052.25) | 60 × 50 | 826 | 18.8 | frostcrown (W edge), ladder (N edge); lookout |
+| BRINK | Anvil Brink | (2640, 1010) | 60 × 50 | 398 | 0 | anvil_climb (E edge); lookout |
 
-**Pad layouts** (`Island.PadLayouts`). Rectangles are in pad coordinates: u along the pad's rotated x axis, v along its z axis, from the centre. Inside a rectangle its owner builds everything (rails, CarBarriers, lamps, signs). The rest of every pad belongs to roads.
+**Pad layouts** (`Island.PadLayouts`). Rectangles in pad coordinates (u along the pad's rotated x
+axis, v along its z axis, from the centre). Inside one, its owner builds everything; the rest of
+every pad is the roads builder's.
 
 | Pad | Owner | Use | u | v |
 |---|---|---|---|---|
@@ -624,123 +566,202 @@ All pads are part-built, 3-thick slabs, level at the top y. Every pad has `depot
 | BRINK | roads | 8 parking bays | -24..48 | 12..36 |
 | DC | roads | 8 parking bays | -48..48 | -10..14 |
 
-### 3.6 Junctions
+### 3.6 Junctions (`IslandRoads.Junctions`)
 
 **Rules.**
-1. Every road end is a **pad end** or a **tee**. There are no dead ends: BRINK and SUMMIT are destinations, and every other end joins the network.
-2. **At a tee**, the branch ends exactly on the through road's kerb edge at the through road's surface height, and leaves perpendicular.
-   - The through road's kerb on that side is omitted over the mouth.
-   - The mouth is filled with fan quads from the branch's end edge to the through road's edge.
-3. **Flares.** Each mouth corner gets a kerb-return fillet of r 20 (`RoadPath.flares()`; trails get none).
-   - In the through road's coordinates a flare covers stations s + dir·a (a 0..20) and lateral offsets side·(half + b), with 0 ≤ b ≤ `flareWidth(20, a)`.
-   - Its top is `RoadPath.surfaceY` of the through road. Each is built from 5 parts (wedge fan plus kerb arc).
-   - 24 corners in all.
-4. **Warps.** The branch's last 80 studs twist from level to the through road's grade along the kerb line (`RoadPath.surfaceY`, `warpSlope`), with folds ≤ 0.025. The through road's vertical curve over the mouth has R ≥ 1,600, so both corners agree within 0.1.
-5. **No junction on a hairpin** (checked).
+1. Every road end is a pad end or a tee. There are no dead ends: SUMMIT and BRINK are destinations,
+   and every other end joins the network.
+2. At a tee the branch ends exactly on the through road's kerb edge at its surface height, square to
+   it. The through road's kerb is left out over the mouth, and the mouth is filled with fan quads
+   from the branch's end edge to the through road's edge.
+3. **Flares.** Each mouth corner gets a kerb-return fillet of r 20 (`RoadPath.flares()`; the trail
+   gets none): 26 corners. In the through road's coordinates a flare covers stations s + dir·a
+   (a 0..20) and lateral offsets side·(half + b) with 0 ≤ b ≤ `flareWidth(20, a)`, its top on the
+   through road's `surfaceY`.
+4. **Warps.** The branch's last 80 studs twist from level to the through road's grade; the through
+   road's vertical curve over the mouth has R ≥ 1,600.
+5. No junction on a hairpin: every tee is on a straight or a through curve of radius 250 or more, so
+   no mouth needs an edge fan along a curved kerb (the check warns otherwise).
 
-**The tees:**
+**The tees** (side: left is +1, right -1, facing the through road's direction on the plan drawn
+with +z up, the tools' convention; to a driver in the game, whose right is heading x Up, side +1
+is on the right):
 
 | Branch end | Joins | At (x, z, y) |
 |---|---|---|
-| harebell start | bayshore_w right kerb, s 3,845 | (-1559.5, 0, 8.0) |
-| frostcrown start | harebell right kerb, s 4,971 | (-3787.2, 95.8, 345.0) |
-| ladder end | bayshore_w right kerb, s 238 | (-1819.9, 3209.0, 88.3) |
-| anvil start | bayshore_e left kerb, s 1,801 | (2349.3, 1846.6, 18.1) |
-| brightwater start | bayshore_e left kerb, s 3,906 | (1559.5, 0, 8.0) |
-| brightwater end | coast left kerb, s 16,578 | (5287.7, -401.0, 45.1) |
-| anvil_descent start | anvil left kerb, s 5,203 | (3900, 1134.5, 397.9) |
-| anvil_descent end | coast left kerb, s 17,278 | (5282.5, 300, 14.4) |
-| crater start | ember_basin right kerb, s 2,931 | (-399.6, -3441.5, 37.8) |
+| frostcrown start | bayshore_w right kerb, s 3,845 | (-1559.5, 0, 8.0) |
+| harebell start | frostcrown left kerb, s 5,106 | (-3882.1, 1.2, 316.0) |
+| harebell end | coast left kerb, s 1,900 | (-4848.3, -2728.2, 7.8) |
+| ladder end | sentinel right kerb, s 6,800 | (-3266.1, 4867.6, 29.8) |
+| anvil start | bayshore_e left kerb, s 1,801 | (2349.3, 1846.6, 16.9) |
+| anvil end | coast left kerb, s 17,580 | (5281.9, 601.9, 28.6) |
+| anvil_climb start | anvil right kerb, s 1,965 | (4293.6, 1762.6, 184.5) |
+| brightwater start | bayshore_e left kerb, s 3,907 | (1559.5, 0, 8.0) |
+| brightwater end | coast left kerb, s 16,578 | (5287.7, -401.0, 44.8) |
+| crater start | ember_basin right kerb, s 2,931 | (-399.6, -3441.5, 37.9) |
 | crater end | coast left kerb, s 8,173 | (292.0, -5816.2, 53.2) |
 | sunrise start | ember_basin right kerb, s 4,682 | (1349.1, -3434.4, 10.1) |
-| sunrise end | coast left kerb, s 10,419 | (2292.6, -4817.4, 7.6) |
+| sunrise end | coast left kerb, s 10,419 | (2292.6, -4817.4, 8.3) |
 | lava_track start | ember_basin right kerb, s 1,127 | (-2099.9, -3134.1, 24.2) |
 | lava_track end | coast left kerb, s 4,489 | (-3039.6, -4535.3, 39.3) |
 
-**Warnings the check keeps** (by design):
-- frostcrown on harebell: the through radius is 89, so build the edge fan along the curved kerb line;
-- brightwater on coast (-7.8 %), lava_track on ember_basin (-5.0 %) and lava_track on coast (-5.7 %) are warped.
+**Warnings the check keeps** (by design): the branch end is warped where the through grade is over
+4 %: anvil on coast (6.9 %), brightwater on coast (-7.9 %), lava_track on ember_basin (-5.0 %) and
+lava_track on coast (-5.7 %). The Anvil Road's tee on the Coast Road at s 17,580 is new in this
+version and stays on the 6.9 % climb: the joint is flush (steps of 0.01 or less), and moving it to
+a stretch of 4 % or less would move the Anvil Road's alignment. It also warns that FrostcrownTop moves the ground by more than 160
+(§3.4), about the 4 stretches of made ground that fall away steeper than 70° (§2.5, item 7), and
+about three things the version 5 fits keep as baked: 14 ends shorter than `Island.RoadEnds`,
+Bayshore Road East's 0.02 rad heading jump at s 40, and Bayshore Road West's kerb fill over 40 at
+s 348..428.
 
-The pad ends are listed in `IslandRoads.Junctions`:
-- AW: windward, bayshore_w, sentinel;
-- AE: windward, bayshore_e, coast;
-- BW and BE: emberline, Bayshore, Ember Basin;
-- DC: harebell, sentinel, coast;
-- SUMMIT: frostcrown, ladder;
-- BRINK: anvil.
+### 3.7 Part construction rules (roads builder; the bridges builder for the bridge roads)
 
-### 3.7 Part construction rules (roads builder; bridges for the bridge roads)
+**Surface.** Strips between joint stations, on radial joint lines.
+- **Chord** = clamp(√(8·`sagitta`·r), `minChord` 8, `maxChord` 64) with sagitta 0.18: 8.05 at r 45,
+  20.8 at r 300, 64 on straights. Inside a vertical curve it is at most max(`minVChord` 4, fold·R),
+  and that holds for half a chord past each end of the curve, so every vertical fold at a joint is
+  within the class fold (6 studs at the mountain sag radius of 240). R is the vertical radius the
+  inner kerb edge sees (`RoadPath.vCurveR`): on a plan arc of radius r it is the centreline's times
+  ((r - half) / r)², 0.55 at r 60. Across a tee warp the chord is also at most
+  max(`minVChord`, fold / twist), with twist the warp's change of cross slope per stud
+  (`RoadPath.warpTwist`). Plan element starts are joints.
+- **Strips.** Inside a plain arc, rectangles (one Part a strip) alternate with trapezoids. Every
+  corner is on `RoadPath.surfaceY`; a strip's far corners may move by up to 0.045 to keep it one
+  plane, past that it is two exact triangles (wedges). Where those two triangles would fold by more
+  than the class fold (a graded curve's helical twist, a tee warp), the strip is split across the
+  road into n = clamp(⌈crease / (0.8·fold)⌉, 1, `maxSplit` 6) strips, every corner exact
+  (`RoadBuild.splitFold` 0.8).
+- **Joints.** Butt joints, no overlap and no coplanar faces.
+- **Slab:** 3 thick, Asphalt (52, 54, 58), `RoadPath.halfAt(path, s)` each side.
+- **Kerbs:** 1.5-wide concrete strips 0.02 under the asphalt top (flush to the eye; truly flush tops
+  flickered), white and grey every 8 in hairpins only.
+- **Skirt:** a 4-wide wedge outside each kerb, from top - 0.05 down to top - 1.0. Wedges the terrain
+  buries by at least 0.25 under the lower triangulation are left out (1 in the current build).
+- **Markings:** a dashed centre line, 0.5 × 12 every 24, 0.05 proud, CanCollide and CanQuery false,
+  tagged `NightNeon`.
+- **Hairpins:** widened on the inside to a 36 surface, with a chevron board on the outside.
 
-**Surface.** Planar quads between stations.
+**Folds as built** (`tools/measure_island.luau`, across every edge between asphalt faces, at a
+quarter, half and three quarters of each edge). The largest per road:
 
-- **Chord** = clamp(√(8 · 0.18 · r_plan), 8, 64): 8.05 at r 45, 20.8 at r 300, 64 on straights. Inside a vertical curve it is at most max(8, fold·R) (`Island.RoadBuild`, the class `fold`).
-- **Joints.** Quads meet on bisector planes in butt joints, with no overlap and no coplanar faces. Every fold is ≤ the class fold.
-- **Top.** The surface at lateral offset q is `RoadPath.surfaceY(path, s, q)`, which includes the warps.
-- **Slab:** 3 thick, Asphalt, colour 52,54,58. The width is `RoadPath.halfAt(path, s)` each side: the hairpin widening tapers over 24 studs.
-- **Kerbs:** 1.5-wide flush concrete strips (top = road top). They alternate white and grey every 8 in hairpins only.
-- **Skirt:** a 4-wide wedge outside each kerb, from top - 0.05 down to top - 1.0. The terrain follows 0.3 under it (§2.2).
-- **Markings:** a dashed centre line, 0.5 × 12 every 24, 0.05 proud, CanCollide false, CanQuery false.
-- **Hairpins:** widened on the inside to a 36 surface, with a white-red chevron board on the outside.
+| Road | Class fold | Largest fold | Edges over the class fold |
+|---|---|---|---|
+| Bayshore Road West, East | 0.015 | 0.015, 0.015 | 0 of 1,517, 0 of 1,612 |
+| Sentinel Coast Road, Coast Road | 0.015 | 0.015, 0.015 | 0 of 1,898, 0 of 4,107 |
+| Brightwater Road | 0.015 | 0.017 (its coast tee warp) | 97 of 712 |
+| Ember Basin Road, Sunrise Road | 0.025 | 0.024, 0.022 | 0 of 1,662, 0 of 338 |
+| Anvil Climb | 0.025 | 0.029 | 18 of 1,272 |
+| Harebell Pass Road | 0.025 | 0.036 | 6 of 1,434 |
+| Crater Road | 0.025 | 0.036 | 51 of 4,808 |
+| Anvil Road | 0.025 | 0.037 | 18 of 1,296 |
+| Windward Ladder | 0.025 | 0.039 at (-3613, 3137) | 519 of 6,672 |
+| Frostcrown Road | 0.025 | 0.047 at (-3039, 3573), by hairpin 2 | 232 of 4,879 |
+
+The measure fails where a road folds by more than twice its class fold (`FOLD_CAP` 2: 0.03 on the
+ring, coast and express roads, 0.05 on the rest; before the split strips the worst was 0.061). What is left over the
+class fold sits at the tangent points of graded tight curves and hairpins (with no transition
+spirals the grade leaves a kink of grade·q / (r - q) at lateral offset q), where a vertical curve
+starts beside a plan curve, and at the ends of tee warps on steep through roads.
 
 **Rails and barriers.**
-- A visual steel guard rail (posts every 16, plus a beam per segment) goes:
-  - wherever the ground 6 or 10 out from the kerb is more than 4 under the road;
-  - on every hairpin outside;
-  - on the outside of every plan curve tighter than design²/21.9, with chevron boards every 24 there.
-- Behind every rail is an invisible barrier: a Part named `"Collider"`, `CollisionGroup = "CarBarrier"`, 1.6 thick and 5 tall, Transparency 1, CanQuery false, CanCollide true, CanTouch false, anchored. This is the Circuit's convention (`Physics.luau` makes CarBarrier and Character non-colliding, and `DriveController` drops CarBarrier wheel hits).
-- Modelled length: 26,192 studs.
+- A steel guard rail (posts every 16, a beam per segment) wherever the ground 6 or 10 out from the
+  kerb is more than 4 under the road, or more than 25 under it 40 out or 80 under it 100 out
+  (`RoadBuild.railFalls`: a fall steeper than about 1 in 1.3 beyond the verge, or a tall one, which
+  the fill cone hides near the road), on every hairpin outside, and on the outside of every plan
+  curve tighter than design²/21.9 (with chevron boards every 24): 26,359 studs (6,275 of them on
+  tight-curve and hairpin outsides). Viaducts carry parapets instead. A run that stops 64 or less
+  short of a viaduct's deck, with nothing excluded between (a tee mouth, a pad), runs on to the
+  abutment line and `RAIL_OVERLAP` 4 along the parapet, its posts stopping at the line (`RailRun`
+  p0..p1). Over its last `RAIL_TURN` 12 before the line it turns in, beam and CarBarrier together,
+  from 4.5 beyond the kerb edge to the parapet's outer face (inner faces 0.02 outside it, the
+  CarBarrier overlapping the parapet's own by 0.58), so no lane is left between rail and parapet
+  onto the abutment's shoulder: the 13 railed viaduct ends (the Cinder Lands Viaduct's east end on
+  the right opens into the Lava Track's mouth, where the run stops 58 short by design). The Kestrel
+  Gorge Arch is the bridges builder's and is not covered: the Coast Road's rails stop 8 short of its
+  south end and 24 short of its north end.
+- **Pad edges** take the same rule: where the ground 6 or 10 out from a pad edge is more than 4
+  under the pad, or falls by `railFalls` further out, the pad gets the same rail (beam, CarBarrier
+  and posts, inner faces 4.5 out) along the edge and round its outside corners, sampled every 4 and
+  joined as on the roads, except across a mouth (to the road's rail line) or where a landmarks
+  rectangle holds the edge. As built: the Frostcrown Summit's south and east edges with 8 to 13 onto
+  the west and north edges (261 studs; the ground falls 18 to 26 within 10 there and 64 to 139 at
+  40 to 100 out), and Anvil Brink's south west corner beside the lookout platform's CarBarrier
+  (22 studs; 102 under at 100 out).
+- Behind every rail an invisible barrier: a Part named "Collider", `CollisionGroup = "CarBarrier"`,
+  1.6 thick and 5 tall, Transparency 1, CanQuery false, CanCollide true, CanTouch false, anchored
+  (the Circuit's convention: `Physics.luau` makes CarBarrier and Character non-colliding, and
+  `DriveController` drops CarBarrier wheel hits).
 
-**Crib walls** (`Island.Walls`, `IslandShape.wallAt`).
-- **Where.** Sample `wallAt(path, s, side)` every 8 studs on both sides of every paved road, except on lifted structures and inside a tee mouth (branch half + kerb + 20 either side of the mouth).
-- **Runs.** Where it returns needed, form runs, extend each 8 past both ends, and merge runs less than 24 apart.
-- **Build.** Over each run, a Slate wall in the 8-stud band outside the verge edge:
-  - back face on the verge edge, front face 8 out;
-  - top = the wall-top return (verge terrain + 0.6);
-  - foot = the foot return (ground - 2);
-  - one block per 8-stud station step following the road's plan, plus a 1-thick coping.
-- **Totals:** 14,248 studs of runs, about 1,517 parts (VERSION 5: 14,152 studs, about 1,503 parts).
+**Crib walls** (`Island.Walls`, `IslandShape.wallAt`). Sampled every 8 studs on both sides of every
+paved road, except on lifted structures and inside a tee mouth (branch half + kerb + 20 either side).
+Runs are extended 8 past both ends and merged when less than 24 apart. Over each run a Slate wall
+fills the 8-stud band outside the verge edge (back face on the verge edge, face 8 out, top = verge
+terrain + 0.6, foot = ground - 2), one block per station step plus a coping: 1,544 studs, 256 parts
+as built.
 
-**Viaducts.**
-- A deck the road width + 2, 3 thick, with a box girder 6 deep under it (girder bottom at deck - 9).
-- Piers every 64: 2 columns 4 × 4 and a cap. Feet go 4 into the terrain.
-- Parapets 2.5 tall plus a CarBarrier. Terrain stays at least 15 under the deck, 6 under the girder.
+**Viaducts.** A deck the road width + 2, 3 thick, a box girder 6 deep under it (girder bottom at
+deck - 9), piers every 64 (2 columns 4 × 4 and a cap, feet 4 into the terrain), parapets 2.5 tall
+reaching 0.05 under the deck slab, plus a CarBarrier. Terrain stays at least 15 under the deck.
 
 **Causeways.**
-- **Glasswater** (y 6): the terrain embankment from `sample` carries the road slab, with rock armour of 6 to 10 parts per 64 each side and rails both sides.
-- **Lava causeway** (Crater Road, |z + 4,650| ≤ 210): rails and CarBarriers both sides. Eight lamp posts (`Island.CausewayLamps`, 5 out from the kerb, alternating sides, in the rail line) carry one PointLight each.
+- **Glasswater** (y 6): the terrain embankment carries the road slab, with rock armour (6 to 10
+  parts per 64 each side) and rails both sides.
+- **Lava causeway** (Crater Road, |z + 4,650| ≤ 210): rails and CarBarriers both sides, 8 lamp posts
+  (`Island.CausewayLamps`, 5 out from the kerb, alternating sides) with one PointLight each.
 
-**Pieces and streaming.**
-- Every 64-stud piece is one Model, `ModelStreamingMode = Atomic`, named `<roadId>_<pieceIndex>`, under `workspace.Island.Roads.<roadId>`.
-- Everything is anchored, and markings and kerbs have CastShadow false.
+**Pieces and streaming.** Every 64-stud piece is one Model, `ModelStreamingMode = Atomic`, named
+`<roadId>_<pieceIndex>`, under `workspace.Island.Roads.<roadId>`. Everything is anchored; markings
+and kerbs have CastShadow false.
 
-**Pads and gate plazas.**
-- Same slab rules. Edges carry the kerb, except where a road joins.
-- Plazas follow §1.4, including the quay walls, end walls, quay rail and bay outlines.
+**Pads and gate plazas.** The same slab rules; pad edges carry the kerb except where a road joins.
+Plazas as in §1.4.
 
 ### 3.8 Signs and furniture (roads)
 
-All signs follow the house rules:
-- original names and no abbreviations;
-- FredokaOne, white text on dark green (directions) or dark brown (places), at least 14 px at 50 px per stud;
-- arrows drawn with rotated Frames.
-
-Content:
-- **Direction signs at every tee:** 2 on the through road plus 1 on the branch, naming the next destination. 42 in all.
-- **Place signs:**
-  - every pad's name (7);
-  - each gate ("West Gate", subtitle "Free roam starts here");
-  - region boundary signs, about 30.
-- **Structure name plaques** at both ends of every viaduct and causeway (18). Bridge and arch plaques belong to bridges.
-- **Furniture:**
-  - lamps on the gate plazas (8 each) and pads (4 each);
-  - chevron boards;
-  - parking bays painted on pads, in the roads rectangles.
+Original names, no abbreviations; FredokaOne, white on dark green (directions) or dark brown
+(places), at least 14 px at 50 px per stud; arrows drawn with rotated Frames.
+- **Direction signs at every tee:** 2 on the through road and 1 on the branch. A turnoff names the
+  place its branch leads to, or its `Island.SignDestinations` name (one name, or one for each end:
+  `{ atStart, atEnd }`): the Crater Road's turnoffs read Mount Emberhold, the Anvil Road's read
+  Anvil Brink, and Harebell Pass Road's read Driftwood Cove on the Frostcrown Road and Harebell Pass
+  on the Coast Road. Each stands on the right of travel, 70 before the tee (searched back to 200),
+  its board's inner edge 8 past the verge. The road's lateral +1, (-tz, tx), is heading x Up, the
+  right of a driver going +s (the tools call it the plan's left, with +z drawn up), so on a through
+  road the board stands on side `travel`, and the turn arrow is 90 (right) when the branch's side
+  is the side of travel, else -90; on a branch the through road's +s end is a right turn when the
+  through tangent points to the right of the branch's heading. Where the right has no clear spot
+  the sign stands on the left: 4 of 39 (Ember Basin Road s 3,001, from the east to the Crater Road
+  turnoff; the Sentinel Coast Road s 6,870, from the east to the Windward Ladder turnoff; the
+  Frostcrown Road s 5,036, going up to the Harebell turnoff; the Anvil Road s 30, its own sign at
+  Bayshore Road East). Six of the 45 have no clear spot on either side and are not built: on the
+  through road, the Anvil Road toward Bayshore Road East at the Anvil Climb turnoff and Ember Basin
+  Road eastbound at the Lava Track turnoff; on the branch, the Anvil Road at its Coast Road end, the
+  Anvil Climb at its start, the Crater Road at its Ember Basin Road start and the Windward Ladder at
+  its Sentinel Coast Road end. `measure_island` checks every arrow and side on the boards as built
+  (reader heading -LookVector, right = heading x Up) and fails a wrong arrow or more than 4 boards
+  on the left.
+- **Place signs** on every pad and gate ("West Gate", "Free roam starts here"), and region signs:
+  one each way where a road crosses a region boundary, 30 before it on the right of travel, none
+  where the right has no clear spot (47 stand; a fallback to the left would add 9 and take the
+  SurfaceGuis to 136 of 140).
+- **Structure name plaques** at both ends of every viaduct and causeway (bridge and arch plaques are
+  the bridges builder's).
+- **Furniture:** lamps on the gate plazas (8 each) and pads (4 each), chevron boards, parking bays.
+  Each gate plaza also has a gatehouse kiosk either side of the gate sign, 10 planters with shrubs
+  behind the bays and 6 more (unlit) lamp posts.
+- As built: 113 SurfaceGui signs and 36 lights from the roads builder; 284 sign parts (SignPost,
+  SignBoard, Plaque).
 
 ---
 
-## 4. Bridges (exact; bridges builder)
+## 4. Bridges (bridges builder)
 
-Both are Golden-Gate-style suspension bridges: red-orange paint, stepped art-deco towers with portal struts, two main cables, vertical suspenders and a stiffening truss. They are original designs, and no dimension or name copies a real bridge. All numbers are in `Island.Bridges` and `Island.BridgeDeck`. bridges builds the whole bridge road (s 0..length, approach slabs included) and butt-joins the pads.
+Two Golden-Gate-style suspension bridges, original designs in red-orange paint: stepped art-deco
+towers with portal struts, two main cables, vertical suspenders and a stiffening truss. No dimension
+or name copies a real bridge. All numbers are in `Island.Bridges` and `Island.BridgeDeck`. The
+bridges builder builds the whole bridge road (s 0..length, approach slabs included) and butt-joins
+the pads.
 
 | | Windward Bridge | Emberline Bridge |
 |---|---|---|
@@ -752,7 +773,7 @@ Both are Golden-Gate-style suspension bridges: red-orange paint, stepped art-dec
 | Tower top (housing top) | 346 | 264 |
 | Legs and cable planes | z = axis ± 42 | same |
 | Leg sections {y0, y1, along x, across z} | {8,80,24,16} {80,160,22,15} {160,222,20,14} {222,282,18,13} {282,334,16,12} | {8,66,24,16} {66,128,22,15} {128,172,20,14} {172,216,18,13} {216,250,16,12} |
-| Deck section (contains the deck band) | 2 (road 95.7 at the towers; band 83..102) | 2 (road 82.7; band 70..89) |
+| Deck section | 2 (road 95.7 at the towers; band 83..102) | 2 (road 82.7; band 70..89) |
 | Portal struts {y0, y1, section} | {56,68,1} {146,156,2} {212,220,3} {270,278,4} {322,330,5} | {40,52,1} {114,124,2} {160,168,3} {204,212,4} {238,246,5} |
 | Strut length (between inner faces) | 68, 69, 70, 71, 72 | same |
 | Saddle housing | y 334..346, 18 × 14 | y 250..264, 18 × 14 |
@@ -760,12 +781,12 @@ Both are Golden-Gate-style suspension bridges: red-orange paint, stepped art-dec
 | Main-span sag | 224 (1 : 8.9; low point 114) | 159 (1 : 8.8; low point 98) |
 | Deck profile | 90 at the ends, level for 150, crest to 103.3 at midspan (R 50,000) | 79, level 150, crest to 87.3 |
 | Truss clearance over the water at midspan | 94.3 | 78.3 |
-| Cable low point over the road | 10.7 | 10.7 |
+| Shortest side suspender | 24.4 | 26.3 |
 | Paint (RGB) | 214, 74, 44 | 168, 52, 40 |
 
-**Deck cross-section** (`Island.BridgeDeck`). Values are |z| from the axis; y is relative to the deck road top.
+**Deck cross-section** (`Island.BridgeDeck`; |z| from the axis, y from the deck road top):
 
-| Element | |z| | y |
+| Element | \|z\| | y |
 |---|---|---|
 | Roadway (4 lanes of 12 + shoulders) | 0..31.5 | top 0 |
 | Slab, 3 thick; passes between the legs | 0..33 | 0..-3 |
@@ -775,201 +796,158 @@ Both are Golden-Gate-style suspension bridges: red-orange paint, stepped art-dec
 | Floor beams every 20 | under the slab | 7 deep, 2 wide |
 | Walkway; goes round each leg | 43..51 | top +0.5, 1.5 thick |
 | Walkway rail | 51..51.5 | 4 tall |
-| Bump-out round each leg | walkway swings out to 57.5 | 10-stud aprons each side of the leg |
+| Bump-out round each leg | walkway out to 57.5 | 10-stud aprons each side of the leg |
 
-**Clearances at the towers.** Leg inner faces in the deck section are at 42 - 15/2 = 34.5, at least the slab half + 1. Nothing but the slab passes between the legs.
-
-**Piers.** One caisson under both legs of a tower: 40 along x by 110 across, top 8, with a 2 cap. It stands in at least 8 of water (checked).
-
-**Anchorages.**
-- One block per cable plane: |x| from anchorX to anchorX + 100 (inside the level road), |z - axis| 34..62.
-- It rises from 2 into the terrain to deck road + 20.
-- The walkway passes through a portal (|z| 43..51, 9.5 tall).
-- The cable enters the front face at deck road + 16, above the portal.
-- The road over each anchorage is level.
-
-**Cable geometry.**
-- **Main span:** y = saddle - sag·(1 - (x/towerX)²) for |x| ≤ towerX.
-- **Side spans:** the same curvature (y'' = 8·sag/(2·towerX)²) through the saddle and through (anchorX, deck road + 16). It falls monotonically to the anchorage (checked).
-- **Main cable:** diameter 3.5, built as straight segments every 40 that end exactly at the band points. Cable bands are 4.2.
-- **Suspenders** hang from the cable to the truss top every 40, in the main and side spans. The shortest is 24.4 (Windward) and 26.3 (Emberline).
-- Cables, suspenders and lamps are CanCollide false, CanQuery false, CastShadow false.
-
-**Art-deco towers.**
-- **Legs.** Each leg section is:
-  - a core of (w - 2) × (d - 2);
-  - 4 corner pilasters, 2 × 2;
-  - one 2-wide centre pilaster on each of the three faces that do not face the other leg.
-
-  That leaves 1-deep vertical flutes between the pilasters. The inner face is plain, so struts butt flat against it. Pilasters stop 2 under the section top.
-- **Setback bands.** A band (w + 1) × (d + 1) × 2 tops every section: the setback step.
-- **Struts.** Each strut is a beam (along x: section width - 2·`strutInset`, recessed 2 each side) with two stepped fascias on each x face: 0.5 proud, heights h - 2 and h - 4.
-- **Saddle housings** sit on the leg tops, with a stepped cap.
-- **Beacons.** A red Neon beacon with a PointLight tops each housing.
-- No two faces are coplanar: every band overhangs its pilasters by 0.5, and pilasters stop under bands.
-
-**Deck sections.** Each 200-long section is one Atomic model:
-- slab, 4 lane strips with dashed lines, barriers + CarBarriers, service strip and lamps;
-- truss (4 chords, verticals and diagonals every 20 per side), floor beams;
-- walkways and rails.
-
-Sections meet in butt joints on the vertical curve. The fold at each joint is under 0.0005.
-
-**Plaques** (bridges): name plaques at both ends of each bridge and of the arch.
-
-**Parts** (modelled): about 5,066 for both bridges and the arch.
-
-**Kestrel Gorge Arch** (`Island.KestrelArch`, bridges).
-- **Position.** Coast Road s 18,920..19,144, heading +z at x 5,330, deck road 67 to 68.
-- **Ribs.** Two concrete ribs at x 5,318 and 5,342, each 4 wide and 5 deep.
-  - They spring at y 8 from skewback blocks (8 × 12 × 16, sunk 10 into the gorge walls).
-  - Springing z: 1,943.0 to 2,151.0 (west rib) and 1,941.5 to 2,152.0 (east rib).
-  - They rise to a crown 6 under the deck road.
-- **Spandrels.** Columns every 16 carry the deck.
-- **Deck.** bridges builds the arch deck (slab, parapets, CarBarriers) between s 18,920 and 19,144, butt-joined to the roads builder's Coast Road at both stations, with the top on `RoadPath.surfaceY`.
-- About 260 parts.
-
-**Other structures** (roads, §3.7):
-- Paddock Bay Viaduct (1,096);
-- Stormhorn Ridge Viaduct (672);
-- Cinder Lands Viaduct (968);
-- Sentinel Coast Viaduct (912);
-- Frostcrown Highlands Viaduct (904);
-- The Anvil Viaduct (64);
-- Anvil Descent Viaduct (192);
-- Glasswater Causeway (1,264).
+- **Towers.** Leg inner faces in the deck section are at 42 - 15/2 = 34.5; nothing but the slab
+  passes between the legs. Each leg section is a core of (w - 2) × (d - 2) with 4 corner pilasters
+  (2 × 2) and a 2-wide centre pilaster on each face that does not face the other leg, leaving 1-deep
+  flutes; pilasters stop 2 under the section top. A setback band (w + 1) × (d + 1) × 2 tops every
+  section. Struts are beams recessed 2 each side with two stepped fascias on each x face. Saddle
+  housings with a stepped cap sit on the leg tops, each with a red Neon beacon and a PointLight. No
+  two faces are coplanar.
+- **Piers.** One caisson under both legs of a tower: 40 along x by 110 across, top 8, a 2 cap, in at
+  least 8 of water.
+- **Anchorages.** One block per cable plane, |x| from anchorX to anchorX + 100, |z - axis| 34..62,
+  from 2 into the terrain to deck road + 20, with a walkway portal (|z| 43..51, 9.5 tall). The cable
+  enters the front face at deck road + 16; the road over each anchorage is level.
+- **Cables.** Main span y = saddle - sag·(1 - (x/towerX)²); side spans with the same curvature
+  through the saddle and (anchorX, deck road + 16), falling monotonically to the anchorage. Main
+  cable diameter 3.5 in straight segments every 40, cable bands 4.2, suspenders every 40 to the
+  truss top. Cables, suspenders and lamps are CanCollide false, CanQuery false, CastShadow false.
+- **Deck sections.** 200 long, each one Atomic model (slab, lane strips and dashes, barriers and
+  CarBarriers, service strip and lamps, truss, floor beams, walkways and rails), meeting in butt
+  joints with folds under 0.0005.
+- **Kestrel Gorge Arch** (`Island.KestrelArch`). Coast Road s 18,920..19,144, heading +z at x 5,330,
+  deck road 67 to 68. Two concrete ribs (4 wide, 5 deep) at x 5,318 and 5,342 spring at y 8 from
+  skewback blocks (8 × 12 × 16, sunk 10 into the gorge walls) at z 1,943.0..2,151.0 (west rib) and
+  1,941.5..2,152.0 (east rib), and rise to a crown 6 under the deck road; spandrel columns every 16.
+  The bridges builder builds its deck, butt-joined to the Coast Road at both stations.
+- **Plaques** at both ends of each bridge and of the arch.
+- The deck's long runs (barriers, strip, truss chords, walkways, rails, edge lines) are cut into
+  chords up to 100 long that sag at most 0.025 under the vertical curve, and each main cable segment
+  spans two suspender intervals where its chord passes within 0.4 of the skipped node.
+- As built: 5,600 parts (Windward 3,048, Emberline 2,333, the arch 219), 62 lights, 6 signs.
 
 ---
 
 ## 5. Landmarks and dressing (landmarks builder)
 
-### 5.1 Points of interest (`Island.POIs`; every POI's owner is landmarks)
+### 5.1 Points of interest (`Island.POIs`)
 
-Heights come from `IslandShape.height`, or the pad top on pads. Structure name plaques are not POIs: they belong to roads or bridges (§3.8, §4).
+Heights come from `IslandShape.height`, or the pad top on pads.
 
-| Id | At (x, z) | What to build |
+| Id | At (x, z) | What |
 |---|---|---|
-| FrostcrownLookout | (-3072.0, 3036.1), in the SUMMIT landmarks rectangle | A 40-tall timber and stone lookout tower (24 × 24) with stairs, a railed top, a railed yard (rail + CarBarrier) and a name board. About 120 parts. |
-| HarebellPassSign | (-3880, 110) | A large carved place board at least 8 clear of the verge. |
-| DriftwoodPier | root (-5636, -900) | `Island.Pier`: deck top 4, 12 wide, from x -5,636 to -5,836, then a 30 × 36 end platform (x -5,836..-5,866, z -918..-882). Piles 1.2 thick every 16 along both deck edges, from the bed - 4 to the deck. A stone abutment (x -5,640..-5,636) sunk to -2. 3 bollards with 3-wide gaps across the root. 2 moored boats. About 150 parts. |
-| LavaPlume | (-490, -4610) | A Persistent model `PlumeVent` holding one invisible anchored part (CanCollide false, CanQuery false, CanTouch false) at y 466. It carries a `ParticleEmitter` with the default texture (Rate 6, Lifetime 18..22, Speed 32..38, Size 40 to 160, grey ColorSequence, LightEmission 0) and a built-in `Smoke` (Size 60, RiseVelocity 20, Opacity 0.3). The smoke rises to about 1,150. No asset ids. |
-| (lava glow) | `Island.LavaLights` | 6 PointLights (orange, Range 60, Brightness 2, Shadows off) in invisible anchored parts at y 461, on a radius-110 ring round the crater centre, each at least 60 off the causeway. Tagged `IslandLava`. |
-| AnvilBrink | (2592, 1010), in the BRINK landmarks rectangle | A lookout platform with a west-edge railing and its CarBarrier, 2 viewers and a name board facing the hub. |
-| WindFarm | `Island.Turbines` (8) | Turbines on the mesa top, at least 40 clear of roads. Tower 70 (4 tapering parts), a nacelle, and a 3-blade rotor model tagged `IslandRotor` (attribute Rpm 12). About 30 parts each. |
-| BeaconLighthouse | (4700, -3720) | A stone plinth (radius 14, top 4) on the Beacon Point beach, a 60-tall white and red tower and a keeper's hut. The lamp housing is tagged `IslandBeam`: a SpotLight plus a Neon lens the client rotates. About 150 parts. |
-| GullRock | (620, 2250) | A terrain islet; 3 seabird posts. |
-| BrightwaterStraight | (2300, 0) | A place sign "Brightwater Straight", at least 8 clear of the verge. |
+| FrostcrownLookout | (-3072.0, 3036.1), SUMMIT landmarks rectangle | A 40-tall timber and stone lookout tower (24 × 24) with stairs, a railed top, a railed yard (rail + CarBarrier) and a name board |
+| HarebellPassSign | (-3910, 150) | A large carved place board "Harebell Pass", at least 8 clear of the verge |
+| DriftwoodPier | root (-5636, -900) | `Island.Pier`: deck top 4, 12 wide, x -5,636 to -5,836, then a 30 × 36 end platform; piles 1.2 thick every 16 from the bed - 4; a stone abutment sunk to -2; 3 bollards across the root; 2 moored boats |
+| LavaPlume | (-490, -4610) | A Persistent model `PlumeVent` with one invisible anchored part at y 466 carrying a `ParticleEmitter` with the built-in soft smoke texture (`rbxasset://textures/particles/smoke_main.dds`) and a built-in `Smoke`. The smoke rises to about 1,150. No uploaded asset |
+| (lava glow) | `Island.LavaLights` | 6 orange PointLights (Range 60, no shadows) at y 461 on a radius-110 ring round the crater centre, each at least 60 off the causeway, tagged `IslandLava` |
+| AnvilBrink | (2592, 1010), BRINK landmarks rectangle | A lookout platform with a west-edge railing and its CarBarrier, 2 viewers and a name board |
+| WindFarm | `Island.Turbines` (8) | Turbines on the mesa top, at least 40 clear of roads; rotors tagged `IslandRotor` (attribute Rpm 12) |
+| BeaconLighthouse | (4700, -3720) | A stone plinth (radius 14, top 4) on the Beacon Point beach, a 60-tall white and red tower and a keeper's hut; the lamp housing is tagged `IslandBeam` |
+| GullRock | (620, 2250) | A terrain islet with 3 seabird posts |
+| BrightwaterStraight | (2300, 0) | A place sign "Brightwater Straight", at least 8 clear of the verge |
 
 ### 5.2 Dressing
 
-- **Trees.** Part-built (a trunk cylinder plus 2 or 3 ball or cone canopies, 3 to 4 parts).
-  - Only on Grass or LeafyGrass, slope under 30°, above 6.
-  - More than 12 outside any road corridor (half + verge + 12), pad, plaza or crib wall.
-  - Clustered by the forest noise, placed with `Random.new(Island.SEED)`.
-- **Rocks.** Boulders of 1 to 3 parts on Rock and Slate.
-- **Budget:** 9,000 parts (about 2,300 trees and 600 rocks), at most 1,500 in any 1,024 circle.
-- **Grounding:** every dressing part sits 0.5 into the ground at its lowest corner, measured from `IslandShape.height` at 4 corners. Nothing floats.
-- **Streaming:** dressing goes in Atomic models of one 256 cell each, under `workspace.Island.Landmarks.Dressing`.
+- **Trees** (a trunk cylinder plus 2 or 3 canopies) only on Grass or LeafyGrass under 30° and above
+  6, more than 12 outside any road corridor, pad, plaza or crib wall, clear of every viaduct and arch
+  end, clustered by the forest noise and placed with `Random.new(Island.SEED)`. **Rocks** of 1 to 3
+  parts on Rock and Slate. About 2,100 trees in all.
+- 9,000 parts, at most 1,500 in any 1,024 circle (827 measured, the offline scatter). Every part sits
+  0.5 into the ground at its lowest corner.
+- Atomic models of one 256 cell each, under `workspace.Island.Landmarks.Dressing`.
 
-### 5.3 Persistent silhouettes (far view under streaming)
+### 5.3 Persistent silhouettes
 
-Terrain and parts beyond the streaming radius are not on a phone. Runtime-built models cannot use `ModelLevelOfDetail` StreamingMesh, because those meshes are made at publish time. So each builder makes its own `Persistent` low-part silhouettes under `workspace.Island.Silhouettes`.
+Runtime-built models cannot use `ModelLevelOfDetail` StreamingMesh, so each builder makes its own
+`Persistent` low-part silhouettes under `workspace.Island.Silhouettes`: the four massifs (Frostcrown,
+Mount Emberhold, Stormhorn Ridge, The Anvil) as sheets of 256 cells, each cell 2 triangles of 2
+wedges with vertices under the final ground (lowered until every triangle interior stays at least 2
+under it), the plume vent, and each bridge's towers, cables and deck (the truss as two girders; it
+shows from `ShowBeyond` 450 of the camera on). 857 parts (cap 900), tagged
+`IslandSilhouette`, CanCollide, CanQuery and CastShadow false. The client hides them where its own
+terrain has streamed in (the far view's probed radius) and, until that is measured, within
+`Island.Streaming.silhouetteHide` 800 of the camera.
 
-| Builder | Silhouette | Cells or parts |
-|---|---|---|
-| landmarks | Frostcrown massif | 8 × 8 cells of 256 (256 wedges) |
-| landmarks | Mount Emberhold | 6 × 6 (144) |
-| landmarks | Stormhorn Ridge | 8 × 4 (128) |
-| landmarks | The Anvil | 6 × 4 (96) |
-| landmarks | Plume vent | 1 |
-| bridges | Each bridge: towers (5 boxes per leg) and main cables (8 segments per span) | about 40 |
+### 5.4 Far view
 
-**Terrain silhouettes.**
-- Each 256 cell is 2 triangles of 2 wedges each (4 wedges).
-- A vertex height is the lowest final ground within 32 of the vertex, minus 12.
-- Each triangle's interior is sampled at 16 points. Where the triangle stands within 2 of the ground, its vertices are lowered by the excess, repeated until clear.
-- They are coloured by material: snow above 720, Basalt on the volcano, Sandstone on the mesa.
-
-**Rules.**
-- At most 900 parts.
-- Tagged `IslandSilhouette`, CanCollide false, CanQuery false, CastShadow false.
-- The client hides any silhouette part within `Island.Streaming.silhouetteHide` 800 of the camera.
-- Being under the real ground, they never z-fight with loaded terrain.
+The server computes a coarse 256-stud mesh of the island once (`Island/FarView`, 1.5 s offline) and
+publishes it as `ReplicatedStorage.IslandFar` (a 27,617-character StringValue). The client
+(`Controllers/IslandFar`) builds it locally as wedges in the terrain colours, with far sea tiles 5
+under the water (`Island.FarView`) and a stand-in slab for the hub, and shows each cell only where
+its own terrain has streamed out, probing with `Terrain:ReadVoxels` every 0.5 s within 3,000. The
+mesh lies under the real ground and sea everywhere.
 
 ---
 
 ## 6. Free roam
 
+The player-facing rules are in DESIGN.md "Free roam"; the code is `Services/VehicleService`
+(Roam mode), `UI/Roam`, `Controllers/DriveController` and `Controllers/IslandFX`.
+
 ### 6.1 Modes
 
-`VehicleService.Mode` gains `"Roam"`. The existing modes are unchanged:
-- **Plot:** the player's own track; the Aero-Formula in the world box round the hub.
-- **Race:** the Grand Prix.
-
-`Laps` counts Mode "Plot" only, and `RaceHud` shows no clock off the own plot, so neither changes. `VehicleService` already sets the model's `Mode` attribute.
+`VehicleService.Mode` is "Plot", "Race" or "Roam". `Laps` counts Plot only and `RaceHud` shows no
+clock off the own plot. Roam earns no lap or race cash; plot income and playtime rewards keep
+running.
 
 ### 6.2 Entry
 
-**The ROAM side button** (`TopBar.registerButton("ROAM", "Car", cb)`).
-- It opens a picker of owned vehicles, the last driven first, and invokes `RoamVehicle(vehicleId)`.
-- While `workspace:GetAttribute("IslandReady")` is not true, it reads "The island is still forming: 64 %" (from `IslandProgress`) and does nothing.
-
-**Server `VehicleService.spawnRoam`** checks, in order:
-1. a throttle of 1.5 s;
-2. `canUse(player, v, true)`;
-3. not registered in, or driving, a Grand Prix;
-4. the island is ready.
-
-It then:
-- picks the gate (`IslandShape.gateForPlot`; middle plots and players with no plot take West Gate first);
-- picks the first bay with no vehicle within 20, trying the other gate if every bay at the first is taken;
-- if all 16 bays are taken, returns false with "All spawn bays are busy. Try again in a few seconds.";
-- calls `player:RequestStreamAroundAsync(bay, Island.Streaming.requestTimeout)`;
-- builds the car at the bay (`IslandShape.gateBay` gives x, y, z and heading) with Mode "Roam", and seats the driver.
-
-**On foot.** The footbridges let walkers reach the plazas and walk anywhere. Characters are never bounded.
+- **ROAM** (`UI/Roam`, side menu after PADDOCK) opens the FREE ROAM picker and invokes
+  `RoamVehicle(vehicleId)`. While `IslandReady` is not set it reads "The island is still forming:
+  64 %" (from `IslandProgress`); if the build gave up (`IslandError` without `IslandReady`) it reads
+  CLOSED. Both texts are in `Island.RoamText`.
+- **`VehicleService.spawnRoam`** checks a 1.5 s throttle, `canUse`, that the player is not entered in
+  or driving a Grand Prix, and that the island is ready. It picks the gate (`IslandShape.gateForPlot`),
+  the first bay with no vehicle within 20 (then the other gate; with all 16 taken, "All spawn bays
+  are busy. Try again in a few seconds."), streams the bay in (`RequestStreamAroundAsync`,
+  `Island.Streaming.requestTimeout` 6 s), builds the car at `IslandShape.gateBay` with Mode "Roam" and
+  seats the driver.
+- **On foot** the footbridges reach the plazas; characters are never bounded.
 
 ### 6.3 Leaving
 
-- **Exiting a Roam vehicle** parks it with a Drive prompt (E) for its owner. It is removed when the owner spawns anything else, leaves, or is away for 120 s.
-- **PADDOCK** (`GoToPlot`) calls `endRoam` and teleports home.
-- **GO TO RACE** works as now.
-- **Season change:** removes Roam cars as it does Plot cars.
+Getting out parks the car with a Drive prompt (E) on a clear spot beside it; it is removed when its
+owner spawns anything else, goes home, leaves, or stays more than 60 away for 120 s. PADDOCK
+(`GoToPlot`) calls `endRoam` and goes home. A new season removes Roam cars like plot cars.
 
 ### 6.4 Resets
 
-**Client (R key, D-pad down, RESET button, flip recovery):** the `resetTarget` Roam branch.
-- Uses `RoadPath.nearest(x, z, 600)`. The car goes to `RoadPath.surfaceY` + `RESET_HEIGHT`, facing whichever tangent is closer to its heading.
-- With no road within 600: the nearest pad (all pads are depots) at top + 3. If that is over 3,000 away, the player's gate bay.
+**Client** (R, D-pad down, RESET, flip recovery): `RoadPath.nearest(x, z, 600)`, onto
+`RoadPath.surfaceY` + the reset height on the player's side of the centre line, facing whichever
+tangent is closer to the heading. With no road within 600: the nearest pad within 3,000 (all are
+depots), 3 over its top; failing that, the gate bay.
 
-**Server guard (4 Hz), Roam:**
+**Server guard** (4 Hz) for Roam cars:
 
 | Rule | Trigger | Action |
 |---|---|---|
-| Out of bounds | \|x\| or \|z\| > `MAP_HALF` 7,400, or y < `MAP_FLOOR` -60 | Nearest road within 600, else nearest depot pad |
-| Hub box | Any Roam vehicle, flying included, inside \|x\| < 1,328 and \|z\| < 1,300 at any y | Back to its gate bay. This keeps every Roam car out of the plot footprints, whose door rules have no height limit |
-| Water | Non-flying chassis with y < `WATER_Y` + 2 = -1 and `IslandShape.isWater(x, z)` (false in the hub) for 1.0 s | Nearest road. Backup: y < `WATER_Y` - 4 = -7 anywhere outside the hub for 1.0 s, same reset |
-| Lava | `IslandShape.lavaAt(chassis position)`: within radius 170 (as built: 221) of the crater centre and y < 463 | Immediate reset to the nearest Crater Road station on the causeway |
-| Speed | vmax × 1.35 + 20 with strikes | For Roam, measured on the horizontal component of velocity and movement only, so long falls never strike |
+| Hub box | inside \|x\| < 1,328 and \|z\| < 1,300 at any height (the flying car excepted: §6.5) | back to its gate bay |
+| Water | a ground car's chassis under `WATER_Y` + 4 over `IslandShape.isWater` ground for 1 s; backup under `WATER_Y` - 4 anywhere outside the hub | nearest road |
+| Lava | `IslandShape.lavaAt`: within 221 of the crater centre and under 463 | the causeway at once |
+| Map edge | \|x\| or \|z\| over `MAP_HALF` 7,400, or under `MAP_FLOOR` -60 | nearest road, else nearest pad |
+| Speed | over 1.35 × top speed + 20, with strikes | measured on horizontal speed only |
 
-Any server reset that moves a car more than `Streaming.farReset` 512 runs in its own task (`task.spawn`), never inside the guard loop:
-1. it calls `RequestStreamAroundAsync(target, requestTimeout)`;
-2. then it pivots the car.
-
-The guard skips that car while the task runs.
+A reset that moves a car more than `Streaming.farReset` 512 runs in its own task: it streams the
+target in first, then pivots the car.
 
 ### 6.5 Flight
 
-- A Roam Aero-Formula flies inside |x|, |z| ≤ `FLIGHT_HALF` 7,000 and y ≤ `FLIGHT_CEILING` 1,200 (absolute). The highest ground is 986, the tower tops 346 and the plume about 1,150.
-- **Server.** Leaving the box clamps the car back inside. `clampedWorld` for Roam is terrain-aware: y = max(`IslandShape.height(x, z)` + 10, min(y, 1,200)).
-- **Client** (gameplay-client, `DriveController` line 670): `opts.flightCeiling = if model:GetAttribute("Mode") == "Roam" then Island.FLIGHT_CEILING else World.FLIGHT_CEILING`.
-- Plot mode keeps `World.FLIGHT_CEILING` and the world box. `VehiclePhysics.DEFAULT_CEILING` stays 420, so `test_physics` keeps passing.
+- A Roam Aero-Formula flies inside |x|, |z| ≤ `FLIGHT_HALF` 7,000, under `FLIGHT_CEILING` 1,200 and
+  at least 10 over the ground or the sea. The highest ground is 986, tower tops 346, the plume about
+  1,150.
+- **Handover.** A plot flyer may cross the hub box under 440; past it, under 1,200, it becomes a Roam
+  car and keeps flying, its driver and its network owner. A Roam flyer that comes back over the
+  paddocks under 420 becomes a plot car again; higher up it is put back just outside the hub box.
+  While free roam is closed, or the player is in the Grand Prix, it is turned back.
+- The client takes its ceiling from the model's `Mode` attribute (1,200 in Roam, 420 on plots).
+  `VehiclePhysics.DEFAULT_CEILING` stays 420.
 
 ### 6.6 Streaming
 
-Workspace properties, set in the place by the bake and mirrored in `default.project.json`:
-
-| Property | Value |
+| Workspace property (set by the bake, mirrored in `default.project.json`) | Value |
 |---|---|
 | `StreamingEnabled` | true |
 | `StreamingMinRadius` | 256 (`Island.Streaming.minRadius`) |
@@ -977,440 +955,411 @@ Workspace properties, set in the place by the bake and mirrored in `default.proj
 | `StreamOutBehavior` | Opportunistic |
 | `StreamingIntegrityMode` | MinimumRadiusPause |
 
-- A GP-1 at 160 studs/s has 1.6 s inside the minimum radius. Pausing happens only if the client really outruns it.
-- **Model streaming:** road pieces, deck sections, towers, landmarks and dressing cells are `Atomic`; silhouettes and the plume vent are `Persistent`; the player's own vehicle stays `PersistentPerPlayer`.
+Road pieces, deck sections, towers, landmarks and dressing cells are Atomic; silhouettes and the
+plume vent Persistent; the player's own car PersistentPerPlayer.
 
-### 6.7 Client driving additions (gameplay-client, DriveController, Roam only unless stated)
+### 6.7 Client driving additions
 
-**Startup.**
-- `IslandFX.init` spawns a task that calls `IslandShape.init(function() task.wait() end)`.
-- Nothing calls `height`, `isWater` or `regionAt` until `IslandShape.ready()`.
-
-**Safety net** (Roam, at most 10 Hz, only once `ready()`).
-- It applies when every wheel cast misses within rest + 2 and the chassis is under `IslandShape.height(x, z) - 2`.
-- It then calls `RoadPath.nearest(x, z, 40)` and lifts the car to the higher of the two (road via `surfaceY`) plus its rest height, zeroing vertical velocity.
-- This covers a streaming hole. `RoadPath.nearest` runs only in that case (about 290 µs interpreted).
-
-**Hill-hold** (every mode, ground vehicles).
-- Conditions:
-  - forward speed under 1 stud/s;
-  - at least 2 wheels in contact;
-  - the contact normal more than 0.5 % off vertical (as built; 2 % let an idle car creep down the 1.55 % gate plazas);
-  - no throttle.
-- Then `DriveController` sets `input.hold = true`: full brakes and drive cut, through the existing input. The car stays put on a 10 % leg.
-- **Reverse only on a fresh press.** A brake held continuously since the car was moving keeps `hold` and is not passed on as brake. Releasing and pressing again at a standstill passes the brake through, and `VehiclePhysics` selects reverse after 0.3 s as today.
-- `VehiclePhysics` is not changed.
-
-**Region strip** (IslandFX): `IslandShape.regionAt` at 4 Hz, with a banner on change.
-
-### 6.8 Cash
-
-- Roam earns no lap or race cash, so the economy stays as tuned.
-- Passive plot income and playtime rewards keep running.
-- No new currency.
+- **Startup.** `IslandFX.init` calls `IslandShape.init` with a yield between rows in a task; nothing
+  queries `height`, `isWater` or `regionAt` until `IslandShape.ready()`.
+- **Safety net** (Roam, at most 10 Hz): when every wheel cast misses and the chassis is under the
+  island ground, the car is lifted to the higher of the ground and `RoadPath.nearest(x, z, 40)`'s
+  surface, plus its rest height.
+- **Hill-hold** (every mode, ground vehicles): under 1 stud/s forward, at least 2 wheels down, the
+  contact normal more than 0.5 % off vertical and no throttle: `input.hold` (full brakes, drive cut).
+  Reverse only on a fresh brake press at a standstill.
+- **Region banner** (`IslandFX`): `regionAt` at 4 Hz, NOW ENTERING on change.
+- **Night** (`IslandFX`): own and nearby cars (up to 4 within 350) get a local SpotLight and a nose
+  glow.
 
 ---
 
-## 7. Generation architecture, timing and boot order
+## 7. Generation, timing and boot order
 
-### 7.1 What is generated where
+### 7.1 What is built where
 
-| Thing | How | When |
+| Thing | Module | When |
 |---|---|---|
-| Terrain (land, sea bed, water) | `Island/Terrain` from `IslandShape.sample` | Baked into the place. The runtime fallback runs only when the stamp differs. |
-| Roads, pads, plazas, quay walls, crib walls, footbridges, viaducts, causeways, signs | `Island/Roads` | Every server start |
+| Terrain (land, sea bed, water) | `Island/Terrain` from `IslandShape.sample` | Baked into the place; the runtime fallback runs only when the stamp differs |
+| Roads, pads, plazas, quay and end walls, crib walls, footbridges, viaducts, causeways, rails, flares, signs, lamps | `Island/Roads` | Every server start |
 | Bridge roads, both suspension bridges, the Kestrel arch, their silhouettes | `Island/Bridges` | Every server start |
 | POIs, lava lights, plume, wind farm, lighthouse, pier, dressing, mountain silhouettes | `Island/Landmarks` | Every server start |
+| The far-view mesh | `Island/FarView` (shared) | Once, after the parts |
 
-**Instance layout.** `workspace.Island` (Model) holds Roads, Bridges, Landmarks and Silhouettes. Silhouettes is `ModelStreamingMode = Persistent`; the others are non-atomic containers.
-- As with `workspace.World`, delete `workspace.Island` in Edit before Play.
-- Terrain is not in it.
-
-**Folder.** The modules live in `src/server/Island/`, not `src/server/Build/`, so PlotBuild never loads them as plot layers.
+`workspace.Island` holds Roads, Bridges, Landmarks and Silhouettes (Persistent). Delete it in Edit
+before Play or saving, as with `workspace.World`. The modules live in `src/server/Island/`, not
+`src/server/Build/`, so PlotBuild never loads them.
 
 ### 7.2 Terrain generator
 
-**Stamp** (on `workspace.Terrain`):
-- `IslandVersion = Island.VERSION`;
-- `IslandRoadsVersion = IslandRoads.VERSION`;
-- `IslandChecksum`: 64 heights joined with "," at %.1f. Each is `IslandShape.sample` at 4 stations per road (s = (k + 0.5)/4 × length, k = 0..3, for all 16 roads), 10 studs beyond the left verge edge, with y clamped to at least -100. That costs about 3 ms.
-
-`Terrain.isBaked()` is true only if all three match.
-
-**Clear first.** The bake and the fallback both start with `workspace.Terrain:Clear()`, which also removes the old WorldHub sea slab.
-
-**Chunks.** 128 × 128 studs (32 × 32 columns). Order:
-1. land chunks inside |x|, |z| ≤ 2,048 by distance from the hub;
-2. the rest by distance;
-3. the open sea.
-
-**Per chunk:**
-- candidate pieces once (`RoadPath.piecesIn(chunk, CUT_REACH + 40)`);
-- sample 33 × 33 (with a border for slope) **one row at a time, yielding between rows** when the slice is used up;
-- build the voxel arrays one row at a time, also yielding;
-- `FillBlock` solid from -64 up to the chunk's minimum height - 8;
-- write [min - 8, max + 4] with `WriteVoxels`, split into y-slabs of at most 65,536 voxels each (about 2 ms each);
-- water where h < -3, outside the Air.
-
-**Open sea** beyond 1,400 off the land: `FillBlock` water from the bed to -3 and Sand under it, in 512 tiles.
-
-**Bake** (`tools/dev/bake_island.luau`, run in Edit through the sync loader). It:
-1. clears;
-2. generates everything with no slices;
-3. sets the streaming properties;
-4. stamps.
-
-The owner then saves.
-
-**Runtime fallback** (stamp differs):
-- `Terrain.generate(Island.Budget.sliceMs = 8)` runs in a server task with row-level yields. No Heartbeat runs more than 8 ms of island work.
-- Progress goes to `workspace:SetAttribute("IslandProgress", 0..1)`.
+- **Stamp** on `workspace.Terrain`: `IslandVersion`, `IslandRoadsVersion` and `IslandChecksum` (64
+  `sample` heights at %.1f: 4 stations on each of the 16 roads, 10 beyond the left verge edge).
+  `Terrain.isBaked()` is true only when all three match. The checksum does not sample everywhere,
+  which is why every ground change bumps the version.
+- **Clear first:** the bake and the fallback both start with `Terrain:Clear()`.
+- **Chunks:** 128 × 128 (32 × 32 columns): land chunks inside ±2,048 by distance from the hub, then
+  the rest, then the open sea. Per chunk the candidate pieces once (`RoadPath.piecesIn`), 33 × 33
+  samples one row at a time (yielding between rows when a slice is used up), `FillBlock` solid from
+  -64 up to the chunk's minimum - 8, then `WriteVoxels` over [min - 8, max + 4] in y-slabs of at most
+  65,536 voxels, water where h < -3 outside the Air. The open sea beyond 1,400 off the land is
+  `FillBlock` water and Sand in 512 tiles.
+- **Bake** (`tools/dev/bake_island.luau`, Edit, through the sync loader): clears, writes every chunk,
+  sets the streaming properties and the terrain colours, and stamps. About 4 to 5 minutes (Edit has
+  no native code). Then save.
+- **Runtime fallback:** a flat sea at once, then `Terrain.generate(Island.Budget.sliceMs = 8)` in a
+  server task, the ±2,048 square first, `IslandProgress` 0 to 1. ROAM stays closed until it is done.
+  Only the bake stamps.
 
 ### 7.3 Timing
 
-Measured with the CLI and `--codegen`. Servers are about 2× slower.
+Measured with the CLI and `--codegen`; servers are about 2 × slower.
 
-| Item | Measured or estimated |
+| Item | Measured |
 |---|---|
-| Height function | 7.5 µs per column island average. Average land chunk 9.5 ms; worst chunk 40.3 ms (Crown stack); worst 33-column row 1.12 ms |
-| Columns | 6.07 M (land + 300 margin at 4 studs) |
-| Height evaluation | 53 s here, about 105 s on a server |
-| Voxel writes | about 245 M solid voxels, mostly by `FillBlock`; the `WriteVoxels` band is about 40 M voxels, an estimated 20 to 40 s on a server |
-| Fallback CPU | about 125 to 145 s on a server (`Budget.generationSeconds` 180) |
-| Fallback wall time | 8 ms per Heartbeat (about 48 % of a 60 Hz frame) gives about 4.5 to 5 min. The ±2,048 square is done in about 25 s. Players play the hub meanwhile, and ROAM waits for `IslandReady` |
-| Bake | Edit-mode scripts loaded through the sync loader get no native code: about 28 µs per column, about 170 s of heights plus writes, so 4 to 5 min on the owner's Mac |
-| Parts | about 62,000 instances at roughly 15 µs each is about 1 s of CPU. Built in 8 ms slices, nearest the hub first; ready within about 10 s of start |
+| Height function | 3.8 µs per column island average; a sample of 39 land chunks averages 5.2 ms (4.8 µs per column); worst chunk 22.7 ms (the Ladder's north face), 0.69 ms per 33-column row |
+| Columns | 6.07 M (land + 300 margin at 4 studs): 29 s of height evaluation here |
+| Fallback wall time | 8 ms per Heartbeat: about 3 to 8 minutes of server time |
+| Parts | offline, the three builders in 7.0 s (Roads 7.0 s, Bridges 1.7 s, Landmarks 6.0 s, in parallel slices), the far view 1.5 s; the island is ready about 9 s after the build starts on a baked place (offline) |
 
 ### 7.4 Boot order (`Main.server.luau`)
 
-```
-Net.init, Physics.init
-WorldHub.build              -- hub, promenades, circuit (unchanged)
-WorldHub.lighting           -- island atmosphere values (terrain builder edits this section only)
-DayNight.init
-WorldHub.sea                -- now delegates to Terrain.ensureSea() (no-op when baked)
-IslandBuild.start           -- NEW, non-blocking (one task)
-Plots.init ... PlayerData.init (unchanged)
-```
+`WorldHub.build`, `WorldHub.lighting`, `DayNight.init`, `WorldHub.sea` (delegates to
+`Terrain.ensureSea()`, a no-op when baked), then `IslandBuild.start()`, non-blocking, and the rest
+of the services. `IslandBuild.start` spawns one task: it creates `workspace.Island`, runs
+`IslandShape.init` over frames, requires each builder on a frame of its own (each compiles native
+code; Roads about 75 ms on a server), runs Roads, Bridges and Landmarks interleaved in 8 ms slices
+(shares 0.55, 0.07 and 0.38, nearest the hub first), generates the terrain if it is not baked, computes
+the far view and sets `IslandReady`. A Roads failure keeps ROAM closed (`IslandError` says why); a
+Bridges or Landmarks failure only warns. The hub runs whatever happens.
 
-`IslandBuild.start` spawns one task:
-1. Create `workspace.Island` and its four children.
-2. Run `Roads.build`, `Bridges.build` and `Landmarks.build` interleaved in 8 ms slices, nearest the hub first.
-3. If not baked: `Terrain.generate(8)`, which clears first, then the ±2,048 square, then the rest, then stamps nothing (only the bake stamps).
-4. `workspace:SetAttribute("IslandReady", true)`.
+### 7.5 Lighting and sea
 
-Any builder error is caught and warned, and the hub still runs.
-
-### 7.5 Lighting and sea (terrain builder; WorldHub sea and lighting sections only)
-
-- `WorldHub.sea()` keeps its signature `(): boolean` and contract. It delegates to `Terrain.ensureSea()`.
-- **Lighting**, so mountains 5 km away read:
-  - Atmosphere Density 0.3 → 0.26, Haze 1.4 → 1.1, Offset 0.2 → 0.25. The Color and Decay tints stay.
-  - Clouds Cover stays 0.55.
-  - `Services/DayNight.luau` dusk and night atmosphere numbers scale by the same ratios: dusk density 0.36 → 0.31, haze 2.2 → 1.7; night 0.26 → 0.22, haze 0.8 → 0.63.
-- **Water** (WaterColor 22,112,132, Reflectance 0.7, Transparency 0.45, WaveSize 0.12, WaveSpeed 8) stays. As built: Transparency 0.3, so the deep straits read dark over the Mud bed.
-- Re-read `WorldHub.luau` before every edit, and never revert anyone else's change.
+- `WorldHub.sea()` keeps its signature and delegates to `Terrain.ensureSea()`.
+- Atmosphere: density 0.3 to 0.26, haze 1.4 to 1.1, offset 0.2 to 0.25; DayNight's dusk and night
+  atmosphere scale by the same ratios (dusk density 0.31 and haze 1.7, night 0.22 and 0.63). Clouds
+  are unchanged. WaterTransparency is 0.3 (was 0.45), so the deep straits read dark over the Mud bed.
+- High air (`Island.HighAir`, client `IslandFX`): Atmosphere Density and Haze fall to 0.62 and 0.36
+  of the ground values from camera Y 150 to Y 700, so the summits look out over a clear island.
 
 ---
 
 ## 8. Module layout and APIs
 
-### 8.1 Shared (exist now; `src/shared`)
+### 8.1 Shared (`src/shared`)
 
 ```lua
--- Config/Island.luau (pure data; owner: roads)
-Island.VERSION = 2; Island.NAME = "Emberfrost Island"; Island.SEED = 7341
+-- Config/Island.luau (pure data)
+Island.VERSION = 6; Island.NAME = "Emberfrost Island"; Island.SEED = 7341
 Island.WATER_Y = -3; SEA_HALF = 8192; MAP_HALF = 7400; MAP_FLOOR = -60; FLIGHT_HALF = 7000
 Island.FLIGHT_CEILING = 1200; BEDROCK_Y = -64; VOXEL = 4
-Island.Hub, Gates, MIDDLE_PLOTS, Footbridges, Land, WaterCuts, Coast, Peaks, Ridges, Erosion, Tables,
-Island.Volcano, Mesa, Islets, Materials, Pads, RoadClasses, FastCrest, HairpinCore, TeeCurve, RoadBuild,
-Island.Walls, Stacks, Roads, BridgeDeck, Bridges, Regions, POIs, Pier, CausewayLamps, LavaLights,
-Island.KestrelArch, PadLayouts, Turbines, Streaming, Budget
-export type Peak, Ridge, TableLand, Islet, Region, Pad, RoadEnd, RoadPoint, RoadDesign, RoadClass, Stack,
-    BridgeDeck, SuspensionBridge, POI, PadRect
+Island.Hub, Gates, MIDDLE_PLOTS, RoamText, Footbridges, Land, WaterCuts, Coast, Peaks, Ridges, Erosion,
+Island.Tables, Volcano, Mesa, Islets, Materials, MaterialColors, FarView, Pads, RoadClasses, FastCrest,
+Island.HairpinCore, TeeCurve, RoadEnds, RoadBuild, Walls, Stacks, Faces, Roads, SignDestinations, BridgeDeck,
+Island.Bridges, Regions, POIs, Pier, CausewayLamps, LavaLights, KestrelArch, PadLayouts, Turbines,
+Island.HighAir, Island.Streaming, Budget
+Island.RoadEnds = { pad = 30, tee = 40, trail = 8 }
+Island.RoadBuild = { sagitta = 0.18, maxChord = 64, minChord = 8, minVChord = 4, maxSplit = 6,
+    splitFold = 0.8, skirt = 4, skirtDrop = 0.95, flare = 20, railPost = 16,
+    railFalls = { { 40, 25 }, { 100, 80 } } }
+Island.SignDestinations: { [roadId]: string | { atStart: string, atEnd: string } }
+export type Peak, Ridge, TableLand, Islet, Region, Pad, RoadEnd, RoadPoint, Alignment, RoadDesign,
+    RoadClass, Stack, Face, BridgeDeck, SuspensionBridge, POI, PadRect
+export type Alignment = { plan: { { number } },     -- {x, z, r}
+    profile: { { number } },                         -- {s, y} or {s, y, R}
+    hairpins: { { number } },                        -- {s0, s1}
+    structures: { { any } }? }                       -- {kind, s0, s1, name}; the fitter adds lifts
 
--- Config/IslandRoads.luau (generated by tools/island_fit.luau; owner: roads)
-IslandRoads.VERSION: number
-IslandRoads.Roads: { { id: string, name: string, class: string, kind: string, plan: { { number } },
-    profile: { { number } },  -- {s, y} or {s, y, R}
+-- Config/IslandRoads.luau (generated by tools/island_fit.luau)
+IslandRoads.VERSION = 6
+IslandRoads.Roads: { { id, name, class, kind, plan: { { number } }, profile: { { number } },
     structures: { { any } }, hairpins: { { number } }, from: any, to: any } }
-IslandRoads.Faces: { { stack: string, ox: number, oz: number, ux: number, uz: number, vx: number, vz: number,
-    u0: number, u1: number, W: number, y0: number, y1: number, margin: number, blend: number } }
+IslandRoads.Faces: { { stack: string, ox, oz, ux, uz, vx, vz, u0, u1, W, y0, y1, margin, blend } }
 IslandRoads.Junctions: { { [string]: any } }  -- pad ends and tees {road, s, side, branch, at, x, z, y}
 
--- Island/IslandShape.luau (owner: terrain)
-IslandShape.Zone: { [string]: number }  -- Land 0, Hub 1, Road 2, Verge 3, Trail 4, Volcano 5, Crater 6, Lava 7,
-    -- MesaTop 8, MesaCliff 9, Headland 10, Plaza 11, Sea 12, Harbour 13, Lagoon 14, Gorge 15, Cut 16,
-    -- Fill 17, Islet 18, Bridge 19, Wall 20
+-- Island/IslandShape.luau
+IslandShape.Zone  -- Land 0, Hub 1, Road 2, Verge 3, Trail 4, Volcano 5, Crater 6, Lava 7, MesaTop 8,
+    -- MesaCliff 9, Headland 10, Plaza 11, Sea 12, Harbour 13, Lagoon 14, Gorge 15, Cut 16, Fill 17,
+    -- Islet 18, Bridge 19, Wall 20
 IslandShape.PAD_UNDER = 1.5; VERGE_UNDER = 0.7; CUT_REACH = 180; CONE_REACH = 205; FILL_SLOPE = 0.5
 IslandShape.END_WALL_X = 1516.5
 IslandShape.init(yield: (() -> ())?): ()
 IslandShape.ready(): boolean
 IslandShape.outline(): { { number } }
-IslandShape.landSD(x: number, z: number): number
-IslandShape.natural(x: number, z: number): (number, number, number)              -- h, zone, landSD
-IslandShape.sample(x: number, z: number, pieces: { number }?): (number, number, number)
-IslandShape.height(x: number, z: number): number
-IslandShape.wallAt(path: any, s: number, side: number): (boolean, number, number, number) -- needed, top, foot, step
-IslandShape.boxBed(ax: number, az: number, nat: number): number
-IslandShape.plazaTop(x: number, z: number): number?
-IslandShape.vergeDepth(e: number): number
-IslandShape.cutRise(e: number): number
-IslandShape.fillDrop(e: number): number
-IslandShape.isWater(x: number, z: number): boolean                               -- never in the hub
-IslandShape.lavaAt(x: number, y: number, z: number): boolean                     -- r < rimR * lakeFrac (221), y < 463
-IslandShape.inHub(x: number, z: number): boolean
-IslandShape.material(zone: number, h: number, slope: number, x: number, z: number, d: number): string
-IslandShape.regionAt(x: number, z: number): Island.Region
-IslandShape.gateBay(g: number, b: number): (number, number, number, number)       -- x, y, z, headingDeg
-IslandShape.gateForPlot(plotIndex: number): number?
+IslandShape.landSD(x, z): number
+IslandShape.natural(x, z): (number, number, number)                -- h, zone, landSD
+IslandShape.sample(x, z, pieces: { number }?): (number, number, number)  -- {} = no roads
+IslandShape.height(x, z): number
+IslandShape.designed(x, z): (number, number)                       -- natural with the faces graded in: h, zone
+IslandShape.fillAt(path, s): (number, number, number)              -- fill (centre or kerb), centre fill, zone
+IslandShape.wallAt(path, s, side): (boolean, number, number, number) -- needed, top, foot, step
+IslandShape.boxBed(ax, az, nat): number
+IslandShape.plazaTop(x, z): number?
+IslandShape.vergeDepth(e): number
+IslandShape.cutRise(e): number
+IslandShape.fillDrop(e): number
+IslandShape.isWater(x, z): boolean                                 -- never in the hub
+IslandShape.lavaAt(x, y, z): boolean                               -- r < rimR * lakeFrac (221), y < 463
+IslandShape.inHub(x, z): boolean
+IslandShape.material(zone, h, slope, x, z, d): string
+IslandShape.regionAt(x, z): Island.Region
+IslandShape.gateBay(g, b): (number, number, number, number)        -- x, y, z, headingDeg
+IslandShape.gateForPlot(plotIndex): number?
 
--- Island/RoadPath.luau (owner: roads)
+-- Island/RoadPath.luau
 RoadPath.STEP = 8; RoadPath.HAIRPIN_TAPER = 24
 RoadPath.data(): any
-RoadPath.make(def: RoadPath.RoadDef): RoadPath.Path
-RoadPath.curveLengths(pvS: { number }, pvY: { number }, crestR: number, sagR: number, pvR: { number }?)
-    : ({ number }, { number }, { number })                                        -- lengths, needs, radii
-RoadPath.all(): { RoadPath.Path }
-RoadPath.get(id: string): RoadPath.Path?
-RoadPath.eval(path: Path, s: number): (number, number, number, number, number, number, number) -- x, y, z, tx, tz, grade, curvature
-RoadPath.planAt(path: Path, s: number): (number, number, number, number, number)               -- x, z, tx, tz, curvature
-RoadPath.heightAt(path: Path, s: number): (number, number)                                     -- centreline y, grade
-RoadPath.surfaceY(path: Path, s: number, q: number): number                                   -- top at lateral q (left +), warps included
-RoadPath.warpSlope(path: Path, s: number): number                                             -- dy/dq from tee warps
-RoadPath.halfAt(path: Path, s: number): number                                                -- kerb edge to centre
-RoadPath.flares(): { RoadPath.Flare }
-RoadPath.flareWidth(r: number, a: number): number
-RoadPath.structureAt(path: Path, s: number): RoadPath.Structure?
-RoadPath.sideAt(path: Path, s: number, x: number, z: number): number                           -- +1 left, -1 right
-RoadPath.piecesIn(x0: number, z0: number, x1: number, z1: number, margin: number): { number }
-RoadPath.piecesNear(x: number, z: number, radius: number): { number }
-RoadPath.pieceNearest(id: number, x: number, z: number)
-    : (Path?, number, number, number, Structure?, number, number)  -- path, s, dist, y (surface at clamped q), structure, half, q
-RoadPath.nearest(x: number, z: number, maxDist: number): (Path?, number, number, number)       -- path, s, dist, y
-export type Structure = { kind: string, s0: number, s1: number, name: string, clearance: number, lift: boolean }
-export type Flare = { road: Path, branch: Path, side: number, s: number, dir: number, r: number, x: number, z: number }
+RoadPath.make(def: RoadDef): Path
+RoadPath.curveLengths(pvS, pvY, crestR, sagR, pvR?): ({ number }, { number }, { number })  -- lengths, needs, radii
+RoadPath.all(): { Path }
+RoadPath.get(id): Path?
+RoadPath.eval(path, s): (x, y, z, tx, tz, grade, curvature)
+RoadPath.planAt(path, s): (x, z, tx, tz, curvature)
+RoadPath.heightAt(path, s): (y, grade)
+RoadPath.surfaceY(path, s, q): number          -- top at lateral q (left +), warps included
+RoadPath.warpSlope(path, s): number            -- dy/dq from tee warps
+RoadPath.warpTwist(path, s): number            -- change of that cross slope per stud
+RoadPath.halfAt(path, s): number               -- kerb edge to centre
+RoadPath.vCurveR(path, s, edge): number        -- vertical radius; at the inner kerb edge if edge
+RoadPath.flares(): { Flare }
+RoadPath.flareWidth(r, a): number
+RoadPath.structureAt(path, s): Structure?
+RoadPath.sideAt(path, s, x, z): number         -- +1 left, -1 right
+RoadPath.piecesIn(x0, z0, x1, z1, margin): { number }
+RoadPath.piecesNear(x, z, radius): { number }
+RoadPath.pieceNearest(id, x, z): (Path?, s, dist, y, Structure?, half, q)
+RoadPath.nearest(x, z, maxDist): (Path?, s, dist, y)
+export type Structure = { kind, s0, s1, name, clearance, lift }
+export type Flare = { road, branch, side, s, dir, r, x, z }
 export type Path = { id, name, class, kind, width, kerb, verge, design, crestR, sagR, hairpinHalf, length,
     elements, vertexS, pvS, pvY, pvL, pvR, structures, warps, hairpins, n, xs, zs, ys, ss }
+
+-- Island/FarView.luau
+FarView.CELL, HALF, N, SEA_Y, MATERIALS
+FarView.compute(yield?): Data; encode(data): string; decode(s): Data?
+FarView.vertex(data, i, j); drawn(data, ci, cj): boolean; heightAt(data, x, z): number?
 ```
 
-### 8.2 Server (new; `src/server/Island/`)
+### 8.2 Server (`src/server/Island/`)
 
 ```lua
--- Island/Terrain.luau (terrain)
-Terrain.CHUNK: number                                        -- 128
-Terrain.checksum(): string                                   -- 64 sample() heights (see section 7.2)
-Terrain.isBaked(): boolean                                   -- IslandVersion, IslandRoadsVersion, IslandChecksum all match
-Terrain.clear(): ()                                          -- workspace.Terrain:Clear()
-Terrain.ensureSea(): boolean                                 -- open-sea water + bed if not baked; true if written
-Terrain.chunks(): { Vector2 }                                -- land chunk origins: inside +-2048 first, then hub-outward
-Terrain.writeChunk(origin: Vector2, sliceMs: number?): ()    -- yields between rows when sliceMs is given
-Terrain.generate(sliceMs: number, onProgress: ((done: number, total: number) -> ())?): () -- clears first; yields
-Terrain.stamp(): ()                                          -- bake only: the three attributes
+Terrain.CHUNK (128), Terrain.OPEN_BED, Terrain.MATERIAL_COLORS
+Terrain.chunks(step?): { Vector2 }             -- inside +-2048 first, then hub-outward
+Terrain.writeChunk(origin: Vector2, sliceMs: number?)
+Terrain.clear(); Terrain.ensureSea(): boolean; Terrain.applyColors()
+Terrain.generate(sliceMs, onProgress?)         -- clears first; yields
+Terrain.checksum(): string; Terrain.isBaked(): boolean; Terrain.stamp()
 
--- Island/Roads.luau (roads)
-Roads.build(parent: Instance, sliceMs: number): Model        -- "Roads": paved roads, pads, plazas, quay and end walls,
-                                                             --   crib walls, footbridges, viaducts, causeways, rails,
-                                                             --   CarBarriers, flares, signs, plaques, lamps
+Roads.build(parent, sliceMs): Model            -- "Roads"
+Bridges.build(parent, silhouettes, sliceMs): Model
+Landmarks.build(parent, silhouettes, sliceMs): Model
 
--- Island/Bridges.luau (bridges)
-Bridges.build(parent: Instance, silhouettes: Instance, sliceMs: number): Model -- "Bridges": both bridge roads and
-                                                             --   bridges, the Kestrel arch; silhouettes into `silhouettes`
-
--- Island/Landmarks.luau (landmarks)
-Landmarks.build(parent: Instance, silhouettes: Instance, sliceMs: number): Model -- "Landmarks": POIs, plume, lava lights,
-                                                             --   wind farm, lighthouse, pier, dressing; mountain silhouettes
-
--- Island/IslandBuild.luau (gameplay-server)
-IslandBuild.start(): ()                                      -- non-blocking (section 7.4)
-IslandBuild.ready(): boolean
-IslandBuild.whenReady(): ()                                  -- yields until IslandReady
-IslandBuild.progress(): number                               -- 0..1
+IslandBuild.start(); IslandBuild.ready(): boolean; IslandBuild.whenReady(); IslandBuild.progress(): number
 ```
 
-### 8.3 Existing services (gameplay-server edits)
+### 8.3 Services and client
 
-```lua
--- Services/VehicleService.luau
-export type Mode = "Plot" | "Race" | "Roam"
-VehicleService.spawnRoam(player: Player, vehicleId: any): (boolean, string?)   -- Remote "RoamVehicle"
-VehicleService.endRoam(player: Player): ()                                       -- despawn the Roam car (GoToPlot)
-VehicleService.roamCar(player: Player): Model?
--- guard Roam branch (section 6.4), flight box and terrain-aware clampedWorld (section 6.5),
--- exit prompt (E) for Roam cars, season removal, flightRemote allows Roam
--- Net.luau: RemoteFunction "RoamVehicle" -- (vehicleId: string) -> (ok: boolean, msg: string?)
-```
+- `Services/VehicleService.luau`: Mode "Roam", `spawnRoam(player, vehicleId)` (Remote
+  `RoamVehicle`), `endRoam(player)`, `roamCar(player)`, the guard's Roam branch, the flight box, the
+  terrain-aware clamp, the Aero-Formula handover, the exit prompt and the closed answer
+  (`Island.RoamText.closed`).
+- `Services/Lobby.luau`: GoToPlot calls `endRoam`.
+- `UI/Roam.luau`: the ROAM button and the FREE ROAM picker.
+- `Controllers/IslandFX.luau`: region banner, rotors, lighthouse beam, lava flicker, silhouette
+  hiding, headlights. `Controllers/IslandFar.luau`: the far view.
+- `Controllers/DriveController.luau`: the Roam reset, the flight ceiling, the safety net, hill-hold.
 
-### 8.4 Client (gameplay-client)
-
-```lua
--- UI/Roam.luau (new): Roam.init(): ()   registers ROAM on TopBar, the picker, progress text (UI/Kit look)
--- Controllers/IslandFX.luau (new): IslandFX.init(): ()
---   IslandShape.init(yield) in a task; region strip (4 Hz); rotors (IslandRotor, Rpm);
---   lighthouse beam (IslandBeam); lava glow flicker (IslandLava); silhouette hide (IslandSilhouette, 800)
--- Controllers/DriveController.luau: resetTarget() Roam branch; line 670 flight ceiling for Roam;
---   safety net (Roam, 10 Hz); hill-hold (section 6.7)
-```
-
-**Tags and attributes between builders:**
+**Tags and attributes:**
 
 | Name | Kind | Set by | Meaning |
 |---|---|---|---|
-| `IslandRotor` | tag, with attribute `Rpm` | landmarks | a rotor the client spins |
+| `IslandRotor` (attribute `Rpm`) | tag | landmarks | a rotor the client spins |
 | `IslandBeam` | tag | landmarks | the lighthouse lamp the client rotates |
-| `IslandSilhouette` | tag | landmarks, bridges | a part the client hides near the camera |
-| `IslandLava` | tag | landmarks | a lava glow PointLight the client flickers |
-| `CarBarrier` | **CollisionGroup** (Part named `"Collider"`, Transparency 1, CanQuery false, CanCollide true, anchored) | roads, bridges, landmarks | an invisible vehicle collider; characters pass through |
-| `NightLight`, `NightNeon` | tags (existing DayNight) | roads, bridges, landmarks | lamps and Neon lit at night |
-| `IslandReady`, `IslandProgress` | workspace attributes | gameplay-server | island build state |
-| `IslandVersion`, `IslandRoadsVersion`, `IslandChecksum` | Terrain attributes | terrain | the bake stamp |
+| `IslandSilhouette` | tag | landmarks, bridges | a part the client hides near the player |
+| `IslandLava` | tag | landmarks | a lava PointLight the client flickers |
+| `CarBarrier` | CollisionGroup (Part "Collider", Transparency 1, CanQuery false, CanCollide true, anchored) | roads, bridges, landmarks | an invisible vehicle collider; characters pass through |
+| `NightLight`, `NightNeon` | tags (DayNight) | roads, bridges, landmarks | lamps and Neon lit at night |
+| `IslandReady`, `IslandProgress`, `IslandError` | workspace attributes | IslandBuild | build state |
+| `IslandVersion`, `IslandRoadsVersion`, `IslandChecksum` | Terrain attributes | Terrain (bake) | the bake stamp |
+
+### 8.4 Tools
+
+| Tool | What |
+|---|---|
+| `tools/island_fit.luau` | Fits `Island.Roads` into `Config/IslandRoads` (`-a report` for the fit notes) |
+| `tools/check_island.luau` | The acceptance check (§2.5) |
+| `tools/measure_island.luau` | Builds every island part offline with the real builders under a mocked Roblox; counts them by group, road, bridge, circle and gate against `Island.Budget` and `tools/lib/island_cal.luau`; measures the asphalt folds as built (fails where a road folds by more than twice its class fold); checks every direction sign's arrows and every road sign's side on the boards as built, and a CarBarrier over every fall beside a road or pad edge; fails when the build no longer matches `CAL.measured` and prints the block to paste |
+| `tools/lib/island_cal.luau` | The part model's calibration: scales per road, class and group, and the last measured counts |
+| `tools/dump_island.luau` | Grids, roads and metadata for the map previews |
+| `tools/test_roam.luau`, `tools/test_island_build.luau` | Free roam rules; the boot task |
+| `tools/dev/bake_island.luau` | The Edit-mode bake |
 
 ---
 
-## 9. Ownership (every file has exactly one owner)
+## 9. Budgets
 
-**terrain**
-- `src/shared/Island/IslandShape.luau`: height, zone and material. Tune only with the check passing; any change that moves the ground bumps `Island.VERSION` (through roads).
-- `src/server/Island/Terrain.luau` (new): the generator, sea, clear, checksum and stamp.
-- `tools/dev/bake_island.luau` (new): the Edit-mode bake. Also sets the streaming properties.
-- `src/server/Build/WorldHub.luau`: **only** the `sea()` and `lighting()` sections.
-- `src/server/Services/DayNight.luau`: **only** the dusk and night Atmosphere numbers (§7.5).
+Set in `Island.Budget`; measured by `tools/measure_island.luau` and modelled by `check_island`.
 
-**roads**
-- `src/shared/Config/Island.luau`: only roads edits it. Other builders send requests. Any change bumps `VERSION`, refits and passes the check.
-- `src/shared/Config/IslandRoads.luau` (generated).
-- `src/shared/Island/RoadPath.luau`.
-- `tools/island_fit.luau`, `tools/check_island.luau`, `tools/dump_island.luau`.
-- `src/server/Island/Roads.luau` (new). It builds:
-  - every paved road;
-  - pads (outside landmarks rectangles) and gate plazas, with their quay walls, end walls and quay rails;
-  - crib walls, footbridges, viaducts, the Glasswater and lava causeways and the causeway lamps;
-  - rails and CarBarriers, flares, markings;
-  - direction, place and region signs, viaduct and causeway plaques, lamps.
-
-**bridges**
-- `src/server/Island/Bridges.luau` (new). It builds:
-  - the Windward and Emberline bridge roads end to end, and both suspension bridges;
-  - the Kestrel Gorge Arch with its deck;
-  - their plaques, lamps and beacons, and the bridge silhouettes.
-
-**landmarks**
-- `src/server/Island/Landmarks.luau` (new). It builds:
-  - every `Island.POIs` entry and the landmarks rectangles of `Island.PadLayouts`;
-  - the pier, the plume vent, the lava lights, the wind farm and the lighthouse;
-  - dressing and the mountain silhouettes.
-
-**gameplay-server**
-- `src/server/Island/IslandBuild.luau` (new).
-- `src/server/Main.server.luau`: the `IslandBuild.start` call.
-- `src/server/Services/VehicleService.luau`: Roam mode, spawnRoam, endRoam, the guard, flight and clamp.
-- `src/shared/Net/Net.luau`: `RoamVehicle`.
-- `src/server/Services/Lobby.luau`: GoToPlot calls `endRoam`.
-- `default.project.json`: the Workspace streaming properties.
-
-**gameplay-client**
-- `src/client/UI/Roam.luau` (new).
-- `src/client/Controllers/IslandFX.luau` (new).
-- `src/client/Controllers/DriveController.luau`: the Roam reset, the flight ceiling, the safety net and hill-hold.
-- `src/client/Main.client.luau`: the two new LATER entries, after TopBar and WorldFX.
-
-**Nobody touches:**
-- `src/server/Build/Circuit.luau`, `src/server/Build/Decor.luau`, `src/shared/Config/Circuit.luau`;
-- `Trackside.luau` and every other file in `src/server/Build` (apart from the WorldHub sections above);
-- `src/shared/Vehicle/*` (hill-hold uses the existing `hold` input);
-- README.md, DESIGN.md, `docs/` (the doc notes are in §12);
-- `tools/bundle.py`.
-
----
-
-## 10. Budgets
-
-All are set in `Island.Budget` and modelled or measured by `check_island`.
-
-| Budget | Limit | Planned or measured |
+| Budget | Limit | Measured |
 |---|---|---|
-| Parts, island total | 75,000 | 62,455 = roads 46,089 (surfaces, rails and viaducts 42,899; crib walls 1,517; pads 221; plazas 512; footbridges 400; flares 120; signs 420) + bridges and arch 5,066 + landmarks 1,400 + dressing 9,000 + silhouettes 900 |
-| Parts in any 1,024-stud circle | 14,000 | worst 7,887 road, wall and bridge parts at (-2,672, 2,960) (the Crown and Ladder stacks) + 1,500 dressing + 600 landmarks = 9,987 |
-| Gate circles | | island about 3,000 (996 road and wall parts + about 260 plaza + dressing), on top of what a hub client already holds (World about 10,400, of which the circuit is 8,972 parts and 472 SurfaceGuis, plus the nearest plots) |
-| Persistent parts | 900 | about 705 (terrain silhouettes 624, bridges 80, plume vent 1) |
-| SurfaceGuis | 140 total, 30 per circle | about 111: tee signs 42, pad names 7, gates 2, plaques 22, region signs about 30, POI boards 8 |
-| Lights (Shadows off) | 170 total, 40 per circle | about 110: bridge beacons 8, bridge deck lamps 54 (one Light per 200 per side, Neon heads elsewhere), gate plazas 16, pads 12, causeway 8, lava 6, lighthouse 2, lookouts 2, pier 2 |
-| Dressing | 9,000, 1,500 per circle | |
-| Terrain | 4-stud columns | 80.3 M stud² of land; about 245 M solid voxels; open-sea water to ±8,192 by `FillBlock` |
-| Generation | 180 s server CPU (fallback); 8 ms slices; ±2,048 within 20 s of CPU | 53 s of heights here (about 105 s on a server) + 20 to 40 s of writes; about 4.5 to 5 min of wall time; the bake 4 to 5 min |
-| Parts build | ready within about 10 s of start | about 1 s of CPU in 8 ms slices |
-| Client memory, island share | 160 MB | terrain inside 1,024 (3.3 M stud²) 10 to 20 MB + up to 14,000 parts about 25 MB + silhouettes about 1 MB + IslandShape grids and RoadPath data about 4 MB: about 50 MB |
-| Server memory | | whole terrain 250 to 450 MB + 62,000 parts |
-| Place file | | about 20 to 25 MB with baked terrain |
-| Height function speed | island average ≤ 10 µs per column on the CLI; worst row ≤ 4 ms | 7.5 µs; worst row 1.12 ms |
+| Island parts | 75,000 (check margin 300) | 64,981: Roads 48,777 (segments 46,632, walls 256, pads 400, plazas 572, footbridges 80, flares 197, armour 332, signs 284, other 24), Bridges 5,600, Landmarks 9,747 (dressing 9,000), Silhouettes 857 |
+| Island parts in any 1,024-stud circle | 14,000 | 10,417 at (-3,584, 3,328), the Windward Ladder's windings under the summit, + 857 Persistent = 11,274 |
+| Gate circles, hub included | 14,000 | West Gate 1,995 island + 857 + hub 3,519 = 6,371; East Gate 1,349 + 857 + 3,121 = 5,327 |
+| Persistent parts | 900 | 857 |
+| Lights (no shadows) | 170, 40 per circle | 110, 26 |
+| SurfaceGuis | 140, 30 per circle | 127, 13 |
+| Dressing | 9,000, 1,500 per circle | 9,000, 1,012 |
+| Height function | island average ≤ 10 µs per column with native code | 3.8 µs (4.8 on land chunks; load-sensitive) |
+| Generation (fallback) | 180 s of server CPU; 8 ms slices; the ±2,048 square within 20 s | about 3 to 8 minutes of wall time |
+| Client memory, island share | 160 MB | estimated about 50 MB at the target radius |
 
-**Phones.**
-- A phone at the target radius holds at most about 10,000 island parts, about 30 SurfaceGuis and 40 lights, 10 to 20 MB of terrain, and about 700 Persistent silhouette parts.
-- `IslandShape.init` takes about 1 s interpreted on a desktop and 2 to 4 s on a phone, spread over frames by the yield, so nothing freezes.
-
----
-
-## 11. Verification each builder owes
-
-- **roads:**
-  - `luau --codegen tools/check_island.luau` passes after any data change, and selene is clean;
-  - screenshot review of every pad, tee (flares), hairpin, crib wall, viaduct end, gate plaza (quay, end walls, rails, bays) and footbridge from 4 angles: no z-fighting (`tools/dev/zscan2.luau`), no gaps, nothing floating.
-- **terrain:**
-  - in Edit, compare a 2 × 2 km block of written terrain against `IslandShape.sample` (ReadVoxels, surface within ±0.5);
-  - the hub stays Air;
-  - the bed at the hub walls and harbour quays is -14;
-  - no terrain above any road slab;
-  - `isBaked` is false after any `IslandShape` change.
-- **bridges and landmarks:** the same 4-angle review with `zscan2` clean. bridges reviews the legs against the deck, struts, piers, anchorage portals and walkway bump-outs.
-- **gameplay:**
-  - drive every road once in each class (bike, kart, F4, GP-1), including the fast crests at full speed and hill-hold on a 10 % leg;
-  - ROAM from both gates and with all bays taken;
-  - the water, lava and hub resets;
-  - a Roam flight from the summit pad;
-  - streaming on a phone emulator at the target radius, and the chase camera on steep downhill legs;
-  - never while the owner is playing.
+Segment parts by road: anvil 1,621, anvil_climb 1,597, bayshore_e 3,087, bayshore_w 2,965,
+brightwater 915, coast 7,360, crater 6,438, ember_basin 2,793, frostcrown 6,268, harebell 2,168,
+ladder 7,435, sentinel 3,395, sunrise 590. They include the split strips, the shorter joints in
+vertical curves and across tee warps, the rails over steep falls and the rail turns at the viaduct
+ends (the pad rails count with the pads: 34 parts). The winding roads take 9,068 fewer road parts
+than master's switchback stacks (57,845). The hub and circuit add 11,580 parts.
 
 ---
 
-## 12. Doc notes (for whoever updates README and DESIGN; not edited here)
+## 10. Verification
 
-- **DESIGN, World:**
-  - the central complex sits in Paddock Bay at the centre of Emberfrost Island;
-  - roads and classes (fast crests, hairpins, crib walls);
-  - bridges and regions;
-  - the free-roam mode, its resets (water at -1 over water, the hub box, lava, nearest road) and all bays busy;
-  - the Roam flight box and ceiling;
-  - hill-hold;
-  - the streaming settings;
-  - the terrain bake and its three-attribute stamp;
-  - the locked driving decision: all roads are part-built and the terrain is a bed only;
-  - the lighting change.
-- **README:**
-  - the ROAM button and the gates;
-  - how to bake the island (`tools/dev/bake_island.luau` in Edit, then save; about 4 to 5 min);
-  - "delete `workspace.Island` before Play";
-  - the island tools (`island_fit`, `check_island`, `dump_island`);
-  - boot time with and without a bake (0 s against about 5 min before ROAM opens).
-- **STATUS:** island architecture revision 2 done; six builders next.
-- **Stale comment:** `src/server/Build/Trackside.luau` around line 994 to 1015 says "world z 592..594". The quay is at 932..934 now. No builder owns Trackside, so leave it to the docs pass.
+- **Every change:** `selene src` (0 errors, 0 warnings); `luau --codegen tools/check_island.luau`
+  passes; `tools/measure_island.luau` matches `tools/lib/island_cal.luau` (paste its block and refit
+  the scales `check_island -a verbose` names); `test_roam`, `test_island_build`, `test_physics`,
+  `test_progress`, `check_tracks`, `check_circuit` and `test_touch_look` pass.
+- **Ground or road change:** bump `Island.VERSION`, refit, check twice if `Island.Faces` changed,
+  re-render the previews, and bake again before shipping.
+- **Builds:** every model is screenshot-reviewed from all angles before shipping: no z-fighting
+  (`tools/dev/zscan2.luau`), gaps, floating or clipping.
+- **Gameplay** (never while the owner is playing): drive every road class with a bike, a kart, an F4
+  and a GP-1, the fast crests at full speed, hill-hold on a 10 % leg, ROAM from both gates and with
+  all bays taken, the water, lava and hub resets, a flight from the summit pad, streaming at a phone
+  radius.
 
 ---
 
-## 13. Studio check plan (after the offline build)
+## 11. Studio check plan
 
-Written after the integration and fix passes, with the numbers of the final offline build. Nothing below has been run yet.
+For VERSION 6 after a fresh bake. Nothing below has been run on VERSION 6.
 
-0. **Before you start.** The owner must say Studio is free: never move their character or run drive tests while they play. Screenshots need the Mac screen unlocked (a locked screen gives no render). Open `build/PaddockTycoon.rbxlx` with File > Open from File and get the Studio id from `list_roblox_studios`. `HttpService.HttpEnabled` and `Workspace.StreamingEnabled` must be true.
-1. **Sync.** Serve the repo (`python3 -m http.server 34999 --bind 127.0.0.1 --directory ~/Documents/paddock-tycoon`), run `python3 tools/bundle.py`, then in Edit: `local H=game:GetService('HttpService'); H.HttpEnabled=true; loadstring(H:GetAsync('http://127.0.0.1:34999/tools/sync.luau'))(); return _G.sync()`. Confirm that `ReplicatedStorage.Shared.Island.FarView`, the client Controllers `IslandFar` and `IslandFX`, and `ServerScriptService.Server.Island` (IslandBuild, Roads, Bridges, Landmarks, Terrain) exist.
-2. **Bake in Edit.** `loadstring(H:GetAsync('http://127.0.0.1:34999/tools/dev/bake_island.luau'))(); return _G.islandBake.start()`. Poll `return _G.islandBake.status()` about every 30 s until it says done: about 4 to 5 minutes and about 10,200 chunks. Then `return _G.islandBake.verify()`: every line must pass and `isBaked` must be true. `workspace.Terrain:GetAttribute('IslandChecksum')` must be set, and Workspace must read StreamingTargetRadius 1024, StreamingMinRadius 256, Opportunistic.
-3. **Save.** Delete `workspace.World` and `workspace.Island` in Edit if they exist, then `save_place`. From the repo root, `grep -c IslandChecksum build/PaddockTycoon.rbxlx` must be 1 or more.
-4. **Play.** The server output must show `[IslandBuild] parts in ~11 s, far view in ~2 s, terrain baked, Roads 57,845 parts 36 lights 123 signs, Bridges 5,600 parts 62 lights 6 signs, Landmarks 9,747 parts 12 lights 8 signs, Silhouettes 857 parts`, then "island ready". It must not show the "not baked" warning. Server: `IslandReady` true, `IslandError` nil, `ReplicatedStorage.IslandFar` a StringValue with 27,617 characters. Client: `workspace.IslandFarView` with about 4,800 FarLand, 2 FarHub and 64 to 190 FarSea children.
-5. **Camera for screenshots.** Streaming follows the character, so before each shot, on the server: `local p=game.Players:GetPlayers()[1]; p.Character.HumanoidRootPart.Anchored=true; p.Character:PivotTo(CFrame.new(tx,ty+6,tz)); p:RequestStreamAroundAsync(Vector3.new(cx,cy,cz))`, then wait 3 s. On the client: `local RS=game:GetService('RunService'); local cam=workspace.CurrentCamera; RS:UnbindFromRenderStep('Shot'); cam.CameraType=Enum.CameraType.Scriptable; RS:BindToRenderStep('Shot', Enum.RenderPriority.Last.Value+50, function() cam.CFrame=CFrame.lookAt(Vector3.new(cx,cy,cz), Vector3.new(tx,ty,tz)) end)`, then `screen_capture`. Afterwards unbind, set CameraType to Custom and unanchor. Set the time with the admin `/time day`, `/time night` (also dusk and dawn).
-6. **Regions by day** (camera, then look-at point). Windward Strait (420,127,3700) to (0,9,3700). Emberline Narrows (420,127,-2100) to (0,9,-2100). Ember Basin (420,127,-3000) to (0,9,-3000). Frostcrown Highlands (-2890,851,2936) to (-3100,733,3300). Palehorn Wilds (-5164,624,2010) to (-4800,506,1800). Harebell Vale (-2997,168,497) to (-2700,50,200). Harebell Pass (-4160,410,364) to (-3950,292,0). Driftwood Cove (-5559,144,-494) to (-5450,26,-900). Cinder Lands (-4120,159,-3000) to (-3700,38,-3000). Mount Emberhold (-400,598,-4230) to (-400,480,-4650). Lava Coast (-697,159,-6197) to (-400,41,-5900). The Anvil (3610,530,1414) to (3400,412,1050). Stormhorn Ridge (3280,567,3500) to (3700,449,3500). Northwind Coast (3497,143,4997) to (3200,25,4700). Kestrel Downs (5520,127,2050) to (5100,9,2050). Brightwater Flats (3136,172,-290) to (3500,54,-500). Saltback Hills (4597,272,-2297) to (4300,154,-2000). Sunrise Hill (2670,319,-3800) to (2250,201,-3800). Glasswater Lagoon (3770,134,-4350) to (3350,16,-4350). Beacon Point (4947,134,-3403) to (4650,16,-3700). Sentinel Coast (-5709,142,3006) to (-5600,24,2600).
-7. **Bridges and the seam,** by day and again at night. Windward mid-span (0,170,2850) to (0,140,3500). Windward west tower (-1350,112,3400) to (-1000,220,3500). Emberline mid-span (0,140,-1750) to (0,110,-2350). Emberline east tower (1050,100,-2250) to (700,170,-2350). Kestrel Gorge Arch (5640,40,2047) to (5330,22,2047). Seam west channel (-1185,70,-980) to (-1185,4,0). Seam east channel (1185,70,980) to (1185,4,0). Seam north shore (0,140,1700) to (0,6,940). West Gate plaza (-1130,65,0) to (-1430,17,0). East Gate plaza (1430,65,300) to (1430,17,0).
-8. **Pads and points of interest.** Windward West Plaza (-1480,168,3500) to (-1780,100,3500). Emberline West Plaza (-1000,158,-2350) to (-1300,90,-2350). Frostcrown Summit (-2818,904,3052) to (-3118,836,3052). Anvil Brink (2930,476,1088) to (2640,408,1010). Lava causeway (-400,548,-4350) to (-400,480,-4650). Glasswater Causeway (3764,74,-4337) to (3444,16,-4337). Driftwood Pier (-5926,59,-822) to (-5636,11,-900). Beacon Lighthouse (5000,80,-3720) to (4700,12,-3720). Wind farm (3847,518,1347) to (3600,410,1100). Review each from all angles for z-fighting, gaps, floating and clipping. **Skirt wedges:** from 8 studs away at a low angle, look for flicker at the five that lie close to the ground: frostcrown_79 (-3126,621,2694), crater_117 (-661,323,-5297), harebell_43 (-3378,156,-92), crater_138 (-661,206,-5477) and ladder_96 (x -2485, z 3840). Check for a gap where the 3 wedges were left out as buried: crater_5 (x -159, z -3553), crater_64 (x -159, z -4093) and crater_128 (-140,266,-5387). Also look at the places the road seam check flagged (STATUS lists them).
-9. **Night.** After `/time night`, stand by the Harebell Pass hairpins (-3950,292,0) and the Crater Road switchbacks (-400,300,-5300). The centre-line dashes and chevron bars should glow and the bridge lamps be on. A Roam car you drive should show headlights (for cars within 350 studs, at most 4). `/time day` turns them off and the dashes go back to plain white.
-10. **Far view.** Stand on the Frostcrown Summit pad (-3118,830,3052), camera (-2950,900,2980) looking at (1000,0,-2000). Past about 1 km you should see FarLand wedges in terrain colours, the FarHub slab and the FarSea, with no void and no mountain silhouettes over nothing. Fly an Aero-Formula to (-1500,1100,-1500) and look at (0,0,-4650): the volcano and coast should show as the far mesh where the terrain has streamed out. For a phone radius, set Workspace.StreamingTargetRadius to 256 in Edit, play, repeat, then **restore 1024 before any save**. Read the client part count and frame time at the summit (MicroProfiler or Stats).
-11. **Z-fighting scan** on the server in Play: `_G.zsRoot = workspace.Island; _G.zsCap = 4000; loadstring(H:GetAsync('http://127.0.0.1:34999/tools/dev/zscan2.luau'))()` (needs HttpEnabled in the Play server). Expect 0 pairs that differ in colour or material, or list them.
-12. **Drive test** with a Roam car. ROAM from plot 1 to the West Gate plaza (-1430,17,0). Harebell Pass Road west across Harebell Vale, up the Harebell Pass hairpins (-3950,292,0), down to Driftwood Cove (-5450,26,-900), south on the Coast Road through Cinder Lands to the Lava Coast (-400,41,-5900). Climb the Crater Road switchbacks to the lava causeway (-400,480,-4650) and go down the north side to Ember Basin. Cross the Emberline Bridge from (-1300,90,-2350) to (1300,90,-2350), then Sunrise Hill (2250,201,-3800), the Glasswater Causeway (3444,16,-4337) and Beacon Point. North on the Coast Road to the Brightwater straight (2300,0), up the Anvil switchbacks to Anvil Brink (2640,398,1010), back to the Coast Road over the Kestrel Gorge Arch (5330,22,2047), along the Northwind Coast to the Windward East Plaza (1780,100,3500). Cross the Windward Bridge to the west plaza (-1780,100,3500), climb the Frostcrown switchbacks to the summit (-3118,826,3052), come down through Harebell to the West Gate and press PADDOCK. Watch for launches at joins, crests and bridge ends, traps, guard rails holding on hairpins, hill-hold on a 10 % leg, and water and lava resets landing on a road. Test the water reset with a car that floats (the margin is tight, see STATUS).
-13. **Aero-Formula handover.** From your own plot, take off and fly west past x -1,328 at about 300 high. Expect "Free roam! Fly anywhere on the island. PADDOCK takes you home", Mode "Roam", and a ceiling of 1,200 (climb to about 1,100). Fly back over the paddocks above 420: you are put back just outside the hub box with "Come in under 420 to fly over the paddocks". Come in under 420: the car becomes a Plot car again and can land on your plot. Repeat entered in a race (`/race GrandPrix 0`): crossing out is refused with the Grand Prix reason.
+0. **Before you start.** The owner must say Studio is free: never move their character or run drive
+   tests while they play. Screenshots need the Mac screen unlocked. Open `build/PaddockTycoon.rbxlx`
+   with File > Open from File and get the Studio id from `list_roblox_studios`. `HttpService.HttpEnabled`
+   and `Workspace.StreamingEnabled` must be true.
+1. **Sync.** Serve the repo (`python3 -m http.server 34999 --bind 127.0.0.1 --directory ~/Documents/paddock-tycoon`),
+   run `python3 tools/bundle.py`, then in Edit: `local H=game:GetService('HttpService'); H.HttpEnabled=true; loadstring(H:GetAsync('http://127.0.0.1:34999/tools/sync.luau'))(); return _G.sync()`.
+2. **Bake in Edit.** `loadstring(H:GetAsync('http://127.0.0.1:34999/tools/dev/bake_island.luau'))(); return _G.islandBake.start()`.
+   Poll `return _G.islandBake.status()` about every 30 s until done (4 to 5 minutes), then
+   `return _G.islandBake.verify()`: every line must pass, `isBaked` true, `IslandVersion` 6.
+3. **Save.** Delete `workspace.World` and `workspace.Island` in Edit, then `save_place`.
+   `grep -c IslandChecksum build/PaddockTycoon.rbxlx` must be 1 or more.
+4. **Play.** The server output must show `[IslandBuild] parts in ...`, `terrain baked`, `Roads 48,777
+   parts 36 lights 113 signs`, `Bridges 5,600 parts 62 lights 6 signs`, `Landmarks 9,747 parts 12
+   lights 8 signs`, `Silhouettes 857 parts`, then "island ready", and no "not baked" warning.
+   `IslandReady` true, `IslandError` nil, `ReplicatedStorage.IslandFar` set.
+5. **Camera for screenshots.** Before each shot, on the server: anchor the character, pivot it to the
+   target and `RequestStreamAroundAsync(camera)`, wait 3 s; on the client bind a RenderStep at
+   `Enum.RenderPriority.Last.Value + 50` that sets a Scriptable camera, then `screen_capture`;
+   afterwards unbind, set CameraType to Custom and unanchor. Set the time with `/time day` or
+   `/time night`.
+6. **The new mountain roads**, by day (camera, then look-at point):
+   - Frostcrown Road hairpin 1 (-4000,280,-1450) to (-4154,186,-1592);
+   - the saddle and the Harebell Pass Road turnoff (-3700,400,150) to (-3880,316,0), and the pass
+     bend (-4150,380,120) to (-3975,311,-19);
+   - the east traverse and the fill toe above it (-2650,640,2700) to (-2816,557,2805);
+   - hairpin 2 (-2850,720,3700) to (-3014,644,3612), where the East Face Viaduct ends 35 studs into
+     the hairpin (s 9,264; the hairpin starts at 9,229): the deck, parapets and abutment in the
+     widening, and the chevron board and rail beyond it;
+   - the summit traverse under the pad, where the cliff was (-2780,800,2880) to (-2938,713,2955),
+     and from the pad looking down (-3060,836,3010) to (-2938,713,2955);
+   - the top hairpin on the terrace (-3550,850,2700) to (-3691,775,2810);
+   - Windward Ladder hairpin 1 (-3450,800,3000) to (-3584,730,3092) and hairpin 4 (-2900,460,3900)
+     to (-3042,389,3999);
+   - the Crater Road south thread (-600,350,-3900) to (-731,271,-4015); the Anvil col (4150,260,1700)
+     to (4298,184,1778);
+   - the Harebell Pass Road turnoff signs: Driftwood Cove on the Frostcrown Road (the sign for
+     drivers coming down stands at s 5,336, 230 before the turnoff, on their right; the one for
+     drivers going up at s 5,036 stands on their left, the turnoff's side), Harebell Pass on the Coast
+     Road at s 1,900;
+   - every direction sign's arrows and side (they all pointed the wrong way, and most stood on the
+     driver's left, before this version; `measure_island` now checks them on the boards as built):
+     the West Gate turnoff on Bayshore Road West (-1540,20,-120) to (-1540,10,0), where the sign for
+     drivers heading north stands west of the road and its Frostcrown Summit arrow points right; the
+     4 boards still on the left (Ember Basin Road s 3,001 (-329,40,-3381), the Sentinel Coast Road
+     s 6,870 (-3198,32,4929), the Frostcrown Road s 5,036 (-3832,320,-73), the Anvil Road s 30
+     (2392,20,1874)); the region signs, which moved to the right of travel (47);
+   - the guard rails on the Frostcrown Summit pad's south and east edges and round its corners
+     (camera (-3000,860,2950) looking at (-3100,828,3000)), and the short rail at Anvil Brink's south
+     west corner beside the lookout platform's barrier (2560,420,940) to (2578,400,958);
+   - the rails the fall rule added (`RoadBuild.railFalls`), for example the summit traverse beyond
+     its viaduct, s 9,732..10,324 on its left;
+   - the made ground that falls away steeper than 70° (`check_island` reports 4 stretches): the left
+     of the top hairpin, camera (-3632,800,2813) looking at (-3761,725,2898), where the Frostcrown
+     Road's cut bank makes a ridge about 28 high 30 out from the verge and the Windward Ladder's cut
+     cone falls about 52 at 70° to 75° below it (s 10,844, left); the step on the left of hairpin 2
+     at (-2994,640,3571) (s 9,324..9,348); the fall on the right of the last leg beside the summit
+     pad at (-3165,796,2974) (s 11,380). Decide whether the ground needs softening;
+   - the guard rails that run on to a viaduct's abutment, turned in over their last 12 to the
+     parapet's outer face, and 4 along its parapet: the East Face Viaduct's start (s 7,792,
+     (-3295,502,2522)), the Stormhorn Ridge Viaduct's end (Bayshore Road East s 776, (2193,67,2831))
+     and the Sentinel Coast Viaduct's end (s 4,568, (-5030,27,3647)): the turn, the beam end against
+     the parapet, the last post on the abutment line, the posts in the turn on the kerb's outer edge,
+     no z-fighting and no beam standing clear of the deck edge;
+   - the version 5 fits kept as baked: Bayshore Road East's 0.02 rad heading jump at s 40
+     (1780,90,3400) and Bayshore Road West's kerb fill over 40 at s 348..428 (-1857,87,3065);
+   - the ground beside the fitted roads where version 6 moved it (the roads themselves are version
+     5's, entry for entry, but the old stack faces and tee sites went and new tees came): the Coast
+     Road's north side at s 6,976..7,896, under the old Crater South stack face (up to 9 higher 12
+     out, 24 at 24 out, 41 at 40 out), camera (-437,110,-5920) looking at (-437,55,-5790); Ember
+     Basin Road's south side at s 2,480..3,376, under the old Crater North stack face (9, 20 and 37
+     higher), camera (-403,100,-3350) looking at (-403,40,-3480); the Sentinel Coast Road's south
+     side at s 6,080..6,856, the new Windward Ladder tee (7 lower 12 out, 24 at 40, 44 at 80), camera
+     (-3593,100,4920) looking at (-3593,36,4790); Bayshore Road West at s 192..312, the old Windward
+     Ladder tee, now gone (13 higher 40 out, 27 at 80), camera (-1880,150,3190) looking at
+     (-1805,88,3190); Bayshore Road East at s 1,760..1,840, the Anvil Road tee, camera
+     (2250,80,1854) looking at (2331,17,1854). The roads builder's newer rules also changed those
+     roads' parts: the Sentinel Coast Road has about 356 more studs of guard rail (fall rule),
+     Brightwater Road 117 more segment parts (split strips), the Coast and Sentinel Coast roads about
+     89 more each;
+   Look for z-fighting, gaps between asphalt strips (the split strips on graded curves and tee
+   warps), terrain through the road, floating skirts and steps at joints.
+7. **Regions, bridges and the seam** (unchanged from VERSION 4): Windward mid-span (0,170,2850) to
+   (0,140,3500); Emberline mid-span (0,140,-1750) to (0,110,-2350); Kestrel Gorge Arch (5640,40,2047)
+   to (5330,22,2047), and its ends, where the Coast Road's rails stop 8 short of the south end
+   (5330,67,1935) and 24 short of the north end (5330,68,2159); seam west channel (-1185,70,-980) to (-1185,4,0); West Gate plaza
+   (-1130,65,0) to (-1430,17,0); East Gate plaza (1430,65,300) to (1430,17,0).
+8. **Pads and points of interest.** Frostcrown Summit (-2818,904,3052) to (-3118,836,3052); Anvil
+   Brink (2930,476,1088) to (2640,408,1010); lava causeway (-400,548,-4350) to (-400,480,-4650);
+   Glasswater Causeway (3764,74,-4337) to (3444,16,-4337); Driftwood Pier (-5926,59,-822) to
+   (-5636,11,-900); Beacon Lighthouse (5000,80,-3720) to (4700,12,-3720); wind farm (3847,518,1347)
+   to (3600,410,1100). The one skirt wedge left out as buried is `ladder_17` at (-3603, 729, 3136):
+   check for a gap there.
+9. **Night.** `/time night` by the Frostcrown Road's hairpin 1 (-4154,186,-1592) and the Crater Road
+   (-731,271,-4015): centre-line dashes and chevron bars glow, bridge lamps on, headlights on a Roam
+   car. `/time day` turns them off.
+10. **Far view.** From the summit pad (-3118,830,3052), camera (-2950,900,2980) looking at
+    (1000,0,-2000): FarLand wedges in terrain colours past about 1 km, the FarHub slab and the
+    FarSea, no void. For a phone radius set StreamingTargetRadius 256 in Edit, play, repeat, and
+    restore 1024 before any save.
+11. **Z-fighting scan** on the server in Play: `_G.zsRoot = workspace.Island; _G.zsCap = 4000; loadstring(H:GetAsync('http://127.0.0.1:34999/tools/dev/zscan2.luau'))()`.
+    Expect 0 pairs that differ in colour or material.
+12. **Drive test** with a Roam car. ROAM from plot 1 to the West Gate (-1430,17,0). The Frostcrown
+    Road west and up the ridge flank, round hairpin 1 (-4154,186,-1592), north onto the saddle
+    (-3867,316,0); left onto Harebell Pass Road, round the pass bend and down the sweep to the Coast
+    Road (-4848,8,-2728). North 1,900 to Driftwood Cove (-5480,16,-900), back south on the Coast
+    Road through Cinder Lands to the Lava Coast, up the Crater Road's south thread to the lava
+    causeway (-400,470,-4650) and down the north thread to Ember Basin Road. Cross the Emberline
+    Bridge, then Sunrise Road, the Glasswater Causeway and Beacon Point; north on the Coast Road to
+    the Anvil Road turnoff (5282,30,602), up to the col (4298,184,1778) and the Anvil Climb to Anvil
+    Brink (2640,398,1010), back down and along the Coast Road over the Kestrel Gorge Arch and the
+    Northwind Coast to the Windward East Plaza (1780,90,3500). Cross the Windward Bridge, take the
+    Sentinel Coast Road west to the Windward Ladder (-3266,30,4868), climb its five hairpins to the
+    summit (-3118,826,3052), come down the Frostcrown Road past the summit traverse and its three
+    hairpins to the West Gate, and press PADDOCK. Watch for launches at joins, crests and bridge
+    ends, guard rails holding on hairpins, hill-hold on a 10 % leg, and water and lava resets
+    landing on a road.
+13. **Aero-Formula handover.** From your own plot, fly west past x -1,328 at about 300: "Free roam!
+    Fly anywhere on the island. PADDOCK takes you home", Mode "Roam", ceiling 1,200. Fly back over
+    the paddocks above 420: put back outside the hub box with "Come in under 420 to fly over the
+    paddocks". Under 420 it becomes a Plot car again. Entered in a race (`/race GrandPrix 0`),
+    crossing out is refused with the Grand Prix reason.

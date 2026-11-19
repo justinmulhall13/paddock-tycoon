@@ -21,10 +21,16 @@
 --   * lights and SurfaceGuis, in all and per circle;
 --   * the skirt wedges the roads builder left out as buried (Roads SKIRT_BURIED): each must lie
 --     wholly under the ground whichever diagonal the engine meshes a terrain cell with (the two
---     triangulations of the 4-stud column heights bracket the bilinear surface).
+--     triangulations of the 4-stud column heights bracket the bilinear surface);
+--   * the asphalt folds as built;
+--   * the direction and region signs as built: every turn arrow points the way its road goes and
+--     every board stands on its reader's right (the reader heads -LookVector; right = heading x Up);
+--   * a CarBarrier over every fall beside a road or a pad edge (the rail rule, RoadBuild.railFalls).
 -- Fails (exit status 1) when a count is over its Island.Budget cap, when the part total comes within
--- CAL.margin of the cap, when a left-out skirt wedge rises above the lower triangulation, or when
--- any count differs from CAL.measured: a builder or Config/Island change moved it. Then refit the
+-- CAL.margin of the cap, when a left-out skirt wedge rises above the lower triangulation, when a
+-- road folds by more than FOLD_CAP times its class fold, on a wrong sign arrow or more than
+-- SIGN_LEFT_MAX boards on the left, on a fall with no CarBarrier, or when any count differs from
+-- CAL.measured: a builder or Config/Island change moved it. Then refit the
 -- scales in tools/lib/island_cal.luau (CAL.measured.by lists the measured groups; check_island -a
 -- verbose prints the rule counts per road) and paste the block printed here as CAL.measured.
 --
@@ -126,6 +132,9 @@ local function addCell(map: Cells, x: number, z: number)
 	map[key] = (map[key] or 0) + 1
 end
 local lights, guis = 0, 0
+local asphalt: { [string]: { any } } = {} -- the asphalt parts ("Road") of each road, for the folds
+local signBoards: { { part: any, road: string } } = {} -- sign boards in the road models, for the sign check
+local colliders: { [string]: { any } } = {} -- CarBarrier colliders by road model (and pad), for the rail check
 
 local function walk(node: any, chain: { string }, persist: boolean)
 	for _, c in rawget(node, "_kids") do
@@ -159,8 +168,28 @@ local function walk(node: any, chain: { string }, persist: boolean)
 				local site = SITE[chain[2] or ""]
 				local g = site or GROUP[name] or "other"
 				roadGroups[g] = (roadGroups[g] or 0) + 1
+				if name == "SignBoard" and site == nil and chain[2] ~= nil then
+					table.insert(signBoards, { part = c, road = chain[2] })
+				end
+				if name == "Collider" then
+					local key = if site == "pads" then "pad:" .. (chain[3] or "") else chain[2] or ""
+					local list = colliders[key]
+					if list == nil then
+						list = {}
+						colliders[key] = list
+					end
+					table.insert(list, c)
+				end
 				if g == "segments" then
 					byRoad[chain[2]] = (byRoad[chain[2]] or 0) + 1
+					if name == "Road" then
+						local list = asphalt[chain[2]]
+						if list == nil then
+							list = {}
+							asphalt[chain[2]] = list
+						end
+						table.insert(list, { wedge = cls == "WedgePart", size = c.Size, cf = c.CFrame })
+					end
 				elseif g == "other" then
 					other[name] = (other[name] or 0) + 1
 				end
@@ -307,6 +336,554 @@ if #dropped > 0 then
 	end
 else
 	print("skirt wedges left out as buried: 0")
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- folds between the asphalt parts as built
+-- ---------------------------------------------------------------------------------------------
+-- Each asphalt part's top face (a Part's upward face, a wedge's triangular side face that points
+-- up) is a facet. Across every facet edge, at a quarter, half and three quarters of its length and
+-- 0.05 out, the facet on top there (if any, of the same road) is its neighbour, and the angle
+-- between their normals is the fold of the joint or crease between them. Reported per road (the
+-- largest, where, and how many edges fold by more than the class fold, Island.RoadClasses); fails
+-- when any fold is over FOLD_CAP times its class fold (0.03 on the ring, coast and express roads,
+-- 0.05 on the mountain and basin roads; DESIGN.md "Folds as built" and the island spec, section
+-- 3.7, give the measured figures and why a few places exceed the class fold).
+local FOLD_CAP = 2
+local RoadPath = REQ("src/shared/Island/RoadPath")
+local function facetOf(part: any): any
+	local k = { part.cf:GetComponents() }
+	local px, py, pz = k[1], k[2], k[3]
+	local hx, hy, hz = part.size.X / 2, part.size.Y / 2, part.size.Z / 2
+	local function W(lx: number, ly: number, lz: number): { number }
+		return {
+			px + k[4] * lx + k[5] * ly + k[6] * lz,
+			py + k[7] * lx + k[8] * ly + k[9] * lz,
+			pz + k[10] * lx + k[11] * ly + k[12] * lz,
+		}
+	end
+	local pts, n
+	if part.wedge then
+		local sx = if k[7] >= 0 then hx else -hx
+		pts = { W(sx, -hy, -hz), W(sx, -hy, hz), W(sx, hy, hz) }
+		local sg = if k[7] >= 0 then 1 else -1
+		n = { k[4] * sg, k[7] * sg, k[10] * sg }
+	else
+		-- the face whose normal points most nearly up
+		local best, axis, sg = -2, 1, 1
+		for a = 1, 3 do
+			local ny = k[6 + a]
+			for _, sgn in { 1, -1 } do
+				if ny * sgn > best then
+					best, axis, sg = ny * sgn, a, sgn
+				end
+			end
+		end
+		local h = { hx, hy, hz }
+		local function L(u: number, v: number): { number }
+			local l = { 0, 0, 0 }
+			l[axis] = sg * h[axis]
+			local o1, o2 = axis % 3 + 1, (axis + 1) % 3 + 1
+			l[o1], l[o2] = u * h[o1], v * h[o2]
+			return W(l[1], l[2], l[3])
+		end
+		pts = { L(-1, -1), L(1, -1), L(1, 1), L(-1, 1) }
+		n = { k[3 + axis] * sg, k[6 + axis] * sg, k[9 + axis] * sg }
+	end
+	local x0, x1, z0, z1 = math.huge, -math.huge, math.huge, -math.huge
+	for _, q in pts do
+		x0, x1 = math.min(x0, q[1]), math.max(x1, q[1])
+		z0, z1 = math.min(z0, q[3]), math.max(z1, q[3])
+	end
+	return { pts = pts, n = n, x0 = x0, x1 = x1, z0 = z0, z1 = z1 }
+end
+-- the facet's height over (x, z) if (x, z) lies inside its plan outline (edges included), else nil
+local function facetY(f: any, x: number, z: number): number?
+	if x < f.x0 - 1e-6 or x > f.x1 + 1e-6 or z < f.z0 - 1e-6 or z > f.z1 + 1e-6 then
+		return nil
+	end
+	local pts = f.pts
+	local m = #pts
+	local sgn = 0
+	for i = 1, m do
+		local a, b = pts[i], pts[i % m + 1]
+		local cr = (b[1] - a[1]) * (z - a[3]) - (b[3] - a[3]) * (x - a[1])
+		if math.abs(cr) > 1e-7 then
+			local c = if cr > 0 then 1 else -1
+			if sgn == 0 then
+				sgn = c
+			elseif c ~= sgn then
+				return nil
+			end
+		end
+	end
+	local n, a = f.n, pts[1]
+	if math.abs(n[2]) < 1e-9 then
+		return nil
+	end
+	return a[2] - (n[1] * (x - a[1]) + n[3] * (z - a[3])) / n[2]
+end
+local FCELL = 8
+local foldRows: { string } = {}
+local foldFails = 0
+local foldWorst, foldWorstAt = 0, "-"
+local roadIds: { string } = {}
+for id in asphalt do
+	table.insert(roadIds, id)
+end
+table.sort(roadIds)
+for _, id in roadIds do
+	local path = RoadPath.get(id)
+	if path == nil or path.kind ~= "paved" then
+		continue
+	end
+	local cls = Island.RoadClasses[path.class]
+	local grid: { [number]: { any } } = {}
+	for _, part in asphalt[id] do
+		local f = facetOf(part)
+		for i = math.floor(f.x0 / FCELL), math.floor(f.x1 / FCELL) do
+			for j = math.floor(f.z0 / FCELL), math.floor(f.z1 / FCELL) do
+				local key = (i + 4096) * 8192 + (j + 4096)
+				local list = grid[key]
+				if list == nil then
+					list = {}
+					grid[key] = list
+				end
+				table.insert(list, f)
+			end
+		end
+	end
+	local function top(x: number, z: number): any
+		local list = grid[(math.floor(x / FCELL) + 4096) * 8192 + (math.floor(z / FCELL) + 4096)]
+		if list == nil then
+			return nil
+		end
+		local best, by = nil, -math.huge
+		for _, f in list do
+			local y = facetY(f, x, z)
+			if y ~= nil and y > by then
+				best, by = f, y
+			end
+		end
+		return best
+	end
+	local function angle(a: any, b: any): number
+		local n1, n2 = a.n, b.n
+		local d = n1[1] * n2[1] + n1[2] * n2[2] + n1[3] * n2[3]
+		local l = math.sqrt(n1[1] ^ 2 + n1[2] ^ 2 + n1[3] ^ 2) * math.sqrt(n2[1] ^ 2 + n2[2] ^ 2 + n2[3] ^ 2)
+		return math.acos(math.clamp(d / l, -1, 1))
+	end
+	local worst, worstAt = 0, "-"
+	local over, edges = 0, 0
+	for _, part in asphalt[id] do
+		local f = facetOf(part)
+		local pts = f.pts
+		local m = #pts
+		-- the centroid in plan, to step outward across each edge
+		local cx, cz = 0, 0
+		for _, v in pts do
+			cx += v[1] / m
+			cz += v[3] / m
+		end
+		for i = 1, m do
+			local a, b = pts[i], pts[i % m + 1]
+			local ex, ez = b[1] - a[1], b[3] - a[3]
+			local el = math.sqrt(ex * ex + ez * ez)
+			if el > 0.2 then
+				local nx, nz = ez / el, -ex / el
+				local mx, mz = (a[1] + b[1]) / 2, (a[3] + b[3]) / 2
+				if (mx - cx) * nx + (mz - cz) * nz < 0 then
+					nx, nz = -nx, -nz
+				end
+				local fl = 0
+				for _, t in { 0.25, 0.5, 0.75 } do
+					local x = a[1] + ex * t + nx * 0.05
+					local z = a[3] + ez * t + nz * 0.05
+					local o = top(x, z)
+					if o ~= nil and o ~= f then
+						fl = math.max(fl, angle(f, o))
+					end
+				end
+				edges += 1
+				if fl > cls.fold + 1e-4 then
+					over += 1
+				end
+				if fl > worst then
+					worst, worstAt = fl, ("(%.0f, %.0f)"):format(mx, mz)
+				end
+			end
+		end
+	end
+	table.insert(foldRows, ("%s %.3f at %s (class %.3f; %d of %d edges over it)"):format(id, worst, worstAt, cls.fold, over, edges))
+	if worst > FOLD_CAP * cls.fold then
+		foldFails += 1
+	end
+	if worst > foldWorst then
+		foldWorst, foldWorstAt = worst, ("%s at %s"):format(id, worstAt)
+	end
+end
+print(("asphalt folds as built (largest per road): %s"):format(table.concat(foldRows, "; ")))
+print(("largest asphalt fold: %.3f rad (%s)"):format(foldWorst, foldWorstAt))
+if foldFails > 0 then
+	fail("%d roads have an asphalt fold over %d times their class fold (listed above)", foldFails, FOLD_CAP)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- direction and region signs as built: their arrows and the side of the road they stand on
+-- ---------------------------------------------------------------------------------------------
+-- A board's front face (its LookVector, where its SurfaceGui is) faces its reader, so the reader
+-- heads -LookVector and their right is that heading x Up. A direction sign with one ahead arrow (0)
+-- stands on a through road: it belongs to the nearest tee ahead of its reader, and its turn arrow
+-- (90 right, -90 left) must point to the side the branch leaves on (the branch 60 in from its end,
+-- from the tee point). One with two turn arrows stands on a branch by the tee it ends on: each
+-- line naming one end of the through road must point the way the through road runs to it there.
+-- Region signs ("Now entering") are checked for their side only. Fails on a wrong arrow, a sign
+-- with no tee, and a board on the reader's left beyond SIGN_LEFT_MAX (the builder's fallback where
+-- the right of travel has no clear spot; each is listed).
+local SIGN_LEFT_MAX = 4
+local roadDefs: { [string]: any } = {}
+for _, d in IslandRoads.Roads do
+	roadDefs[d.id] = d
+end
+local function endName(p: any, atEnd: boolean): string
+	local rec = if atEnd then roadDefs[p.id].to else roadDefs[p.id].from
+	if rec.kind == "pad" then
+		for _, pd in Island.Pads do
+			if pd.id == rec.pad then
+				return pd.name
+			end
+		end
+	end
+	local x, z = RoadPath.planAt(p, if atEnd then p.length else 0)
+	for _, g in Island.Gates do
+		if math.abs(x - g.sign * 1540) < 120 and math.abs(z) < 120 then
+			return g.name
+		end
+	end
+	local through = RoadPath.get(rec.road)
+	return if through then through.name else p.name
+end
+local function nearestS(p: any, x: number, z: number): number
+	local best, bs = math.huge, 0
+	local s = 0
+	while s <= p.length do
+		local px, pz = RoadPath.planAt(p, s)
+		local d = (px - x) ^ 2 + (pz - z) ^ 2
+		if d < best then
+			best, bs = d, s
+		end
+		s += 4
+	end
+	for _ = 1, 8 do
+		local px, pz, tx, tz = RoadPath.planAt(p, bs)
+		bs = math.clamp(bs + (x - px) * tx + (z - pz) * tz, 0, p.length)
+	end
+	return bs
+end
+local function signLines(board: any): { { text: string, arrow: number? } }
+	local out = {}
+	for _, g in rawget(board, "_kids") do
+		if rawget(g, "_class") == "SurfaceGui" then
+			local pending: number? = nil
+			for _, c in rawget(g, "_kids") do
+				local cls = rawget(c, "_class")
+				if cls == "Frame" then
+					pending = c.Rotation
+				elseif cls == "TextLabel" then
+					table.insert(out, { text = c.Text, arrow = pending })
+					pending = nil
+				end
+			end
+		end
+	end
+	return out
+end
+local signCount = { through = 0, branch = 0, region = 0 }
+local wrongArrows: { string } = {}
+local leftBoards: { string } = {}
+for _, sb in signBoards do
+	local p = RoadPath.get(sb.road)
+	if p == nil then
+		continue
+	end
+	local lines = signLines(sb.part)
+	local turns, aheads = 0, 0
+	for _, l in lines do
+		if l.arrow == 0 then
+			aheads += 1
+		elseif l.arrow ~= nil then
+			turns += 1
+		end
+	end
+	local kind = if turns == 1 and aheads == 1
+		then "through"
+		elseif turns == 2 and aheads == 0 then "branch"
+		elseif #lines > 0 and lines[1].text == "Now entering" then "region"
+		else nil
+	if kind == nil then
+		continue
+	end
+	signCount[kind] += 1
+	local cf = sb.part.CFrame
+	local pos = cf.Position
+	local lv = cf.LookVector
+	local hl = math.sqrt(lv.X * lv.X + lv.Z * lv.Z)
+	local hx, hz = -lv.X / hl, -lv.Z / hl -- the reader's heading
+	local rx, rz = -hz, hx -- heading x Up: the reader's right
+	local s = nearestS(p, pos.X, pos.Z)
+	local cx, cz, tx, tz = RoadPath.planAt(p, s)
+	local travel = if hx * tx + hz * tz > 0 then 1 else -1
+	local where = ("%s sign on %s s %.0f at (%.1f, %.1f)"):format(kind, p.id, s, pos.X, pos.Z)
+	if (pos.X - cx) * rx + (pos.Z - cz) * rz < 0 then
+		table.insert(leftBoards, where)
+	end
+	if kind == "through" then
+		local best, bj = math.huge, nil
+		for _, j in IslandRoads.Junctions do
+			if j.kind == "tee" and j.road == p.id then
+				local d = (j.s - s) * travel
+				if d > 0 and d < best then
+					best, bj = d, j
+				end
+			end
+		end
+		if bj == nil or best > 400 then
+			table.insert(wrongArrows, where .. ": no tee ahead of its reader within 400")
+			continue
+		end
+		local br = RoadPath.get(bj.branch) :: any
+		local bx, bz = RoadPath.planAt(br, if bj.at == "end" then br.length - 60 else 60)
+		local want = if (bx - bj.x) * rx + (bz - bj.z) * rz > 0 then 90 else -90
+		for _, l in lines do
+			if l.arrow ~= nil and l.arrow ~= 0 and l.arrow ~= want then
+				table.insert(wrongArrows, ("%s: %s arrow %d, the %s leaves to the %s"):format(where, l.text, l.arrow, bj.branch, if want > 0 then "right" else "left"))
+			end
+		end
+	elseif kind == "branch" then
+		local atEnd = s > p.length / 2
+		local bj = nil
+		for _, j in IslandRoads.Junctions do
+			if j.kind == "tee" and j.branch == p.id and (j.at == "end") == atEnd then
+				bj = j
+			end
+		end
+		if bj == nil or travel ~= (if atEnd then 1 else -1) then
+			table.insert(wrongArrows, where .. ": not facing drivers coming up to a tee on its own road")
+			continue
+		end
+		local th = RoadPath.get(bj.road) :: any
+		local _, _, ttx, ttz = RoadPath.planAt(th, bj.s)
+		local plusRight = ttx * rx + ttz * rz > 0
+		local fwd, back = endName(th, true), endName(th, false)
+		for _, l in lines do
+			local want = if l.text == fwd then (if plusRight then 90 else -90) elseif l.text == back then (if plusRight then -90 else 90) else nil
+			if want == nil or l.arrow ~= want then
+				table.insert(wrongArrows, ("%s: %s arrow %s, want %s"):format(where, l.text, tostring(l.arrow), tostring(want)))
+			end
+		end
+	end
+end
+print(("signs as built: %d through-road and %d branch direction signs, %d region signs; %d wrong arrows; %d boards on the reader's left%s"):format(
+	signCount.through,
+	signCount.branch,
+	signCount.region,
+	#wrongArrows,
+	#leftBoards,
+	if #leftBoards > 0 then " (" .. table.concat(leftBoards, "; ") .. ")" else ""
+))
+if #wrongArrows > 0 then
+	fail("%d direction sign arrows point the wrong way: %s", #wrongArrows, table.concat(wrongArrows, "; "))
+end
+if #leftBoards > SIGN_LEFT_MAX then
+	fail("%d sign boards stand on their reader's left (at most %d)", #leftBoards, SIGN_LEFT_MAX)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- CarBarriers over the falls beside the roads and pads, as built
+-- ---------------------------------------------------------------------------------------------
+-- Every 8 studs on each side of every paved road, and every 4 along every pad edge, where the
+-- ground 6 or 10 out is more than 4 under the kerb edge or further out falls by more than
+-- RoadBuild.railFalls (the rail rule), a CarBarrier collider of that road or pad must stand within
+-- 6 of the kerb edge (a band from the edge to 6 out, 1 to 3 over the kerb edge, inside a collider
+-- grown by 0.25). Left out: lifted structures (their parapets), tee mouths and branch ends (the
+-- flares, out to the branch half + 26 + 4), pad ends, the gate plazas, the landmarks rectangles'
+-- pad edges and the pad mouths. Fails on any uncovered fall.
+local RBc = Island.RoadBuild
+local function inCollider(c: any, x: number, y: number, z: number): boolean
+	local cf, sz = c.CFrame, c.Size
+	local d = Vector3.new(x, y, z) - cf.Position
+	local r, u, l = cf.RightVector, cf.UpVector, cf.LookVector
+	return math.abs(d:Dot(r)) <= sz.X / 2 + 0.25 and math.abs(d:Dot(u)) <= sz.Y / 2 + 0.25 and math.abs(d:Dot(l)) <= sz.Z / 2 + 0.25
+end
+local function gridOf(list: { any }): { [number]: { any } }
+	local g: { [number]: { any } } = {}
+	for _, c in list do
+		local p = c.CFrame.Position
+		local key = (math.floor(p.X / 64) + 1000) * 10000 + (math.floor(p.Z / 64) + 1000)
+		g[key] = g[key] or {}
+		table.insert(g[key], c)
+	end
+	return g
+end
+local function covered(g: { [number]: { any } }, x: number, y: number, z: number): boolean
+	local i0, k0 = math.floor(x / 64), math.floor(z / 64)
+	for i = i0 - 1, i0 + 1 do
+		for k = k0 - 1, k0 + 1 do
+			for _, c in g[(i + 1000) * 10000 + (k + 1000)] or {} do
+				if inCollider(c, x, y, z) then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+-- (x, z) the centre (a pad edge point: half 0), (nx, nz) the outward unit normal; sampled as the
+-- builders do, at x + n * (half + e): IslandShape.height has hairline cracks on the station lines
+-- of piece ends beside a lifted span (no terrain column lies in one), which another rounding of
+-- the same point can find
+local function falls(x: number, z: number, half: number, nx: number, nz: number, y: number, verge: number): boolean
+	for _, e in { verge, 10 } do
+		if IslandShape.height(x + nx * (half + e), z + nz * (half + e)) < y - 4 then
+			return true
+		end
+	end
+	for _, d in RBc.railFalls do
+		if IslandShape.height(x + nx * (half + d[1]), z + nz * (half + d[1])) < y - d[2] then
+			return true
+		end
+	end
+	return false
+end
+local function bandCovered(g: { [number]: { any } }, x0: number, z0: number, nx: number, nz: number, y: number): boolean
+	for e = 0.5, 6, 0.5 do
+		for _, dy in { 1, 2, 3 } do
+			if covered(g, x0 + nx * e, y + dy, z0 + nz * e) then
+				return true
+			end
+		end
+	end
+	return false
+end
+local uncovered: { string } = {}
+local fallStations = 0
+for _, p in RoadPath.all() do
+	if p.kind ~= "paved" then
+		continue
+	end
+	local g = gridOf(colliders[p.id] or {})
+	local def = roadDefs[p.id]
+	for _, side in { -1, 1 } do
+		local s = 0
+		while s <= p.length do
+			local skip = false
+			local st = RoadPath.structureAt(p, s)
+			if st ~= nil and st.lift then
+				skip = true
+			end
+			for _, j in IslandRoads.Junctions do
+				if j.kind == "tee" then
+					local br = RoadPath.get(j.branch) :: any
+					local reach = br.width / 2 + br.kerb + RBc.flare + 10
+					if j.road == p.id and j.side == side and math.abs(s - j.s) <= reach then
+						skip = true
+					end
+					if j.branch == p.id and ((j.at == "end" and s > p.length - RBc.flare - 10) or (j.at == "start" and s < RBc.flare + 10)) then
+						skip = true
+					end
+				end
+			end
+			if (def.from.kind == "pad" and s < 8) or (def.to.kind == "pad" and s > p.length - 8) then
+				skip = true
+			end
+			local x, z, tx, tz = RoadPath.planAt(p, s)
+			for _, gt in Island.Gates do
+				if (p.id == "bayshore_w" or p.id == "bayshore_e") and math.abs(z) <= gt.halfZ + 16 and math.abs(x - gt.sign * 1540) < 200 then
+					-- the side whose kerb edge points at the hub
+					if -tz * side * -gt.sign > 0 then
+						skip = true
+					end
+				end
+			end
+			if not skip then
+				local half = RoadPath.halfAt(p, s)
+				local nx, nz = -tz * side, tx * side
+				local y = RoadPath.heightAt(p, s) + RoadPath.warpSlope(p, s) * side * half
+				local x0, z0 = x + nx * half, z + nz * half
+				if falls(x, z, half, nx, nz, y, p.verge) then
+					fallStations += 1
+					if not bandCovered(g, x0, z0, nx, nz, y) then
+						table.insert(uncovered, ("%s s %.0f side %d (%.0f, %.0f)"):format(p.id, s, side, x0, z0))
+					end
+				end
+			end
+			s += 8
+		end
+	end
+end
+local padFalls = 0
+for _, pd in Island.Pads do
+	local g = gridOf(colliders["pad:" .. pd.id] or {})
+	local a = math.rad(pd.rot or 0)
+	local ux, uz = math.cos(a), math.sin(a)
+	local vx, vz = -uz, ux
+	local holes = {}
+	for _, r in (Island.PadLayouts[pd.id] or {}) :: { any } do
+		if r.owner == "landmarks" then
+			table.insert(holes, r)
+		end
+	end
+	local pm = {}
+	for _, j in IslandRoads.Junctions do
+		if j.kind == "pad" and j.pad == pd.id then
+			local br = RoadPath.get(j.branch) :: any
+			local bx, bz = RoadPath.planAt(br, if j.at == "end" then br.length else 0)
+			local ru, rv = (bx - pd.x) * ux + (bz - pd.z) * uz, -(bx - pd.x) * uz + (bz - pd.z) * ux
+			local w = if br.kind == "bridge" then (Island.BridgeDeck.slabHalf or 33) else RoadPath.halfAt(br, if j.at == "end" then br.length else 0)
+			table.insert(pm, { edge = j.edge, off = if j.edge == "N" or j.edge == "S" then ru else rv, w = w })
+		end
+	end
+	for _, e in { { "N", 0, 1 }, { "S", 0, -1 }, { "E", 1, 0 }, { "W", -1, 0 } } do
+		local id, du, dv = e[1], e[2], e[3]
+		local len = if du ~= 0 then pd.hz else pd.hx
+		for t = -len + 2, len - 2, 4 do
+			local u0 = if du ~= 0 then du * pd.hx else t
+			local v0 = if du ~= 0 then t else dv * pd.hz
+			local skip = false
+			for _, mo in pm do
+				if mo.edge == id and math.abs(t - mo.off) < mo.w + 8 then
+					skip = true
+				end
+			end
+			for _, h in holes do
+				local near = (id == "N" and h.v1 >= pd.hz - 1.5) or (id == "S" and h.v0 <= -pd.hz + 1.5) or (id == "E" and h.u1 >= pd.hx - 1.5) or (id == "W" and h.u0 <= -pd.hx + 1.5)
+				local lo, hi = if du ~= 0 then h.v0 else h.u0, if du ~= 0 then h.v1 else h.u1
+				if near and t >= lo - 8 and t <= hi + 8 then
+					skip = true
+				end
+			end
+			if not skip then
+				local x0 = pd.x + ux * u0 + vx * v0
+				local z0 = pd.z + uz * u0 + vz * v0
+				local nx, nz = ux * du + vx * dv, uz * du + vz * dv
+				if falls(x0, z0, 0, nx, nz, pd.y, 6) then
+					padFalls += 1
+					if not bandCovered(g, x0, z0, nx, nz, pd.y) then
+						table.insert(uncovered, ("pad %s %s edge at %.0f (%.0f, %.0f)"):format(pd.id, id, t, x0, z0))
+					end
+				end
+			end
+		end
+	end
+end
+print(("CarBarriers over falls: %d road stations and %d pad-edge samples fall away; %d uncovered%s"):format(
+	fallStations,
+	padFalls,
+	#uncovered,
+	if #uncovered > 0 then " (" .. table.concat(uncovered, "; ", 1, math.min(#uncovered, 40)) .. ")" else ""
+))
+if #uncovered > 0 then
+	fail("%d falls beside a road or pad edge have no CarBarrier (listed above)", #uncovered)
 end
 
 -- ---------------------------------------------------------------------------------------------

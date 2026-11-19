@@ -44,7 +44,7 @@ building and a motorhome for each team in the paddock, all built in code, and 75
 the whole lap lit at night.
 
 Round the paddocks lies **Emberfrost Island**, an open world for free driving: a C-shaped island
-wrapped round the bay the hub sits in, with 108 km of roads up switchback mountain climbs, over a
+wrapped round the bay the hub sits in, with 101 km of roads winding up mountain climbs, over a
 volcano with a lava lake and across two big suspension bridges, and sea all round. The ground has a
 character by region: black basalt on the volcano, a sandstone mesa, ash fields in the Cinder Lands,
 rock outcrops and meadows in Harebell Vale, farm fields on the flats and snow on the peaks. The ROAM
@@ -52,8 +52,9 @@ button in the side menu opens a picker of your cars and puts the one you choose 
 your gate plaza on the bay shore; PADDOCK takes you home. The Aero-Formula can fly out from your
 plot to the island and back. Roam earns no lap or race cash. The island's terrain should be baked
 into the place in Studio (see below); the roads, bridges and landmarks are built in code at every
-server start. It has been checked in Studio by numbers and by one screenshot review; the fixes
-from that review are not yet seen in Studio (see `docs/STATUS.md`).
+server start. Versions 4 and 5 were checked in Studio by numbers and by one screenshot review, and
+the fixes from that review are not yet seen in Studio; VERSION 6, with the winding mountain roads (8
+hairpins), is checked offline only and needs a new bake (see `docs/STATUS.md`).
 
 The UI follows the usual Roblox simulator look, kept compact and tight to the screen edges: a
 cash counter, a left-hand column of chunky buttons with Robux offers on it, a timed Starter Pack,
@@ -157,12 +158,12 @@ also passes under plain `luau`, where it scales its timing budgets by `Island.Bu
 The luau CLI cannot read files, so the two gameplay tests take the module's source as an argument.
 
 ```bash
-luau --codegen tools/check_island.luau     # acceptance check: road geometry, junctions, terrain under the roads, hub seam, bridges, walls, POIs, part and timing budgets (-a verbose for per-road tables)
+luau --codegen tools/check_island.luau     # acceptance check: road geometry (radii, tangency, grades, a GP-1 round the hairpins, level ends on the mountain roads), junctions and tee curves, clearance between roads, terrain under the roads, fill without a viaduct, made-ground cliffs beside the verges, hub seam, bridges, walls, POIs, part and timing budgets (-a verbose for per-road tables and the calibration fits)
 luau --codegen tools/island_fit.luau > src/shared/Config/IslandRoads.luau   # refit the roads after editing Config/Island (bump Island.VERSION first)
 luau --codegen tools/dump_island.luau -a grid final 16 > grid.txt          # ground for map previews (also: -a grid natural 20, -a roads, -a meta)
 luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"   # free roam rules, resets, spawns, the flying-car handover and getting out on island terrain
 luau tools/test_island_build.luau -a "$(cat src/server/Island/IslandBuild.luau)" # the island boot task: slices, failures, IslandReady / IslandError
-python3 tools/lib/islandbundle.py tools/measure_island.luau && luau --codegen build/measure_island.luau   # builds every island part offline (mocked Roblox, about 15 s) and counts them against the budgets
+python3 tools/lib/islandbundle.py tools/measure_island.luau && luau --codegen build/measure_island.luau   # builds every island part offline (mocked Roblox, about 12 s), counts them against the budgets and tools/lib/island_cal.luau, measures the asphalt folds as built (fails where a road folds by more than twice its class fold), checks a CarBarrier over every fall beside a road or pad edge, and checks every direction sign's arrows and every road sign's side of the road from the boards as built
 ```
 
 In Studio, `tools/dev/bake_island.luau` bakes the island terrain (see Studio above).

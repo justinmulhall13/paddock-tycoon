@@ -1,6 +1,209 @@
 # Development status
 
-Updated 2026-11-17. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-11-19. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## Winding mountain roads (2026-11-19): repair round 3 done, checked offline, ready to merge
+Branch `island-roads` (worktree `~/Documents/pt-island-roads`), `Island.VERSION` and
+`IslandRoads.VERSION` 6 (master is 5). Design: DESIGN.md "Roads"; build reference:
+`docs/specs/island.md` section 3.
+- **What it is.** The six mountain roads are hand-designed curved traverses with 8 hairpins in all
+  (Frostcrown Road r 47.7, 41.5 and 43.7; Windward Ladder r 42.8, 42.6, 42.8, 42.7 and 45.0), widened
+  to 36 with 24-stud tapers, hairpin cores designed at 4.5 % (they hold 4.6 to 4.7; the check allows
+  5), every other mountain curve radius 60 or more. 16 roads, 101 km paved (101,047 studs) plus the
+  Lava Track. Frostcrown Road 11,390 (West Gate tee on Bayshore Road West at s 3,845 to the summit pad;
+  Frostcrown East Face Viaduct s 7,792..9,264 and Frostcrown Summit Viaduct s 9,800..10,224), Harebell
+  Pass Road 3,775 (Frostcrown Road s 5,106 to the Coast Road s 1,900), Windward Ladder 8,464 (summit pad
+  to the Sentinel Coast Road s 6,800), Anvil Road 3,630 (Bayshore Road East s 1,801 to the Coast Road
+  s 17,580), Anvil Climb 3,263 (Anvil Road s 1,965 to Anvil Brink), Crater Road 10,691 (Ember Basin
+  Road s 2,931 to the Coast Road s 8,173). The ten roads fitted from control points (the two bridges,
+  Bayshore Road West and East, Ember Basin Road, the Sentinel Coast Road, the Coast Road, Brightwater
+  Road, Sunrise Road and the Lava Track) are master's VERSION 5 fit, entry for entry. The switchback
+  stack faces are gone except the FrostcrownTop terrace.
+- **Merges.** `c305b12` merged master's bake 5 ground (`1840779`): a clean union, with the continuous
+  ground, region materials, bridge and hub far views and high-air haze all kept (rechecked this
+  round: outside the island road files the branch differs from master only by master's newest commit,
+  and `IslandShape` only adds `designed` and `fillAt` and reshapes the cut cones past 120 out: the
+  extra rise starts at 140 instead of 120 and grows faster), and
+  the roads sitting on that ground (cuts, fills, cliffs, skirts, tees and crib walls all checked).
+  `cf2b113` merged `ab0cea6` (STATUS) and `54fc952` merged `0e954bb` and `ef31116`. The merge after
+  `1cda38a` brings in master's `2d0bf37` (garage tag, podium backdrop): it touches no island file, and
+  the gate circles are unchanged by it (6,371 and 5,327, the hub's share 3,519 and 3,121), so no refit
+  was needed for it.
+- **Repair round 3** (this commit), the review of `1cda38a`:
+  - [medium, G1] every turn arrow on the tee direction signs pointed the wrong way, and most boards
+    stood on the driver's left (master had the same fault). The roads' lateral +1, (-tz, tx), is
+    heading x Up, the right of a driver going +s (the tools call it the plan's left, with +z drawn
+    up); `teeSigns` took it as the left. Now a through road's board stands on side `travel` and its
+    turn arrow is 90 when the branch is on that side, else -90; a branch's board stands on side
+    `travel` and the through road's +s end is a right turn when the through tangent points to the
+    right of the branch's heading. Region signs ("Now entering") had the same fault: they now stand
+    on the right too, with no fallback to the left (47 stand, one more than before; a fallback would
+    add 9 and take the SurfaceGuis to 136 of 140). `measure_island` now checks every sign on the
+    boards as built (reader heading -LookVector, right = heading x Up; the turn arrow against the side
+    the branch leaves on, or the side the through road runs to each named end): 28 through-road and 11
+    branch signs, 0 wrong arrows (on `1cda38a` it finds all 50 arrows wrong and 77 boards on the
+    left); 4 direction signs stand on the left where the right has no clear spot (Ember Basin Road
+    s 3,001 and the Sentinel Coast Road s 6,870 from the east, the Frostcrown Road s 5,036 going up,
+    the Anvil Road s 30), and it fails more than 4. The check is in `measure_island`, not
+    `test_island_build`, which runs stub builders and builds no signs.
+  - [low, G2] the rail run on to a viaduct's abutment now turns in over its last 12 (`RAIL_TURN`),
+    beam and CarBarrier together, from 4.5 beyond the kerb edge to the parapet's outer face (inner
+    faces 0.02 outside it; the CarBarrier overlaps the parapet's own by 0.58), then runs 4 along the
+    parapet as before. A probe driving every lateral offset from the parapet to 6 out past each
+    railed viaduct end finds all 13 closed (all 14 open on `1cda38a`); the 14th, the Cinder Lands
+    Viaduct's east end on the right, opens into the Lava Track's mouth.
+  - [low, G7] pad edges the ground falls away from get the roads' rail by the roads' rule (`pad` in
+    `Roads.luau`: beam, CarBarrier and posts round the outside corners, none across a mouth or where
+    a landmarks rectangle holds the edge): the Frostcrown Summit's south and east edges with the
+    corners into its west and north edges (261 studs; the ground falls 18 to 26 within 10 and 64 to
+    139 at 40 to 100 out), and Anvil Brink's south west corner beside the lookout platform (22 studs).
+  - [low, I5] README claimed `check_island` checks "rails over falls"; it only counts them in the
+    part model. `measure_island` now checks a CarBarrier over every fall beside a road (every 8, both
+    sides) or a pad edge (every 4) on the parts as built: 849 road stations and 56 pad-edge samples,
+    0 uncovered (the 56 summit samples were uncovered on `1cda38a`). README says so. On the way it
+    found hairline cracks in `IslandShape.height` (master's code): on the station line of a piece end
+    beside a lifted span, a point that projects exactly onto it can be claimed by neither piece and
+    gets the cones' ground (about 20 lower, under 0.01 wide). No terrain column centre lies in one
+    (scanned within 160 of every lifted end), so the bake is unaffected; the checks sample as the
+    builders do.
+  - [low, G9] the Anvil Road's new tee on the Coast Road at s 17,580 stays on the 6.9 % climb (the
+    joint is flush; moving it would move the Anvil Road): the spec says so beside the warning.
+  - [low, I3] the Studio look list (spec section 11, item 6, and below) now has the ground beside the
+    fitted roads that VERSION 6 moved: the ground, not the roads (they are VERSION 5's), moved beside
+    the Coast Road's north side at s 6,976..7,896 (the old Crater South stack face, up to 41 higher
+    40 out), Ember Basin Road's south side at s 2,480..3,376 (the old Crater North face, up to 37
+    higher), the Sentinel Coast Road at s 6,080..6,856 (the new Windward Ladder tee, up to 44 lower 80
+    out), Bayshore Road West at s 192..312 (the old Ladder tee, gone, up to 27 higher) and Bayshore
+    Road East at s 1,760..1,840 (the Anvil Road tee); and the newer builder rules' extra parts on
+    those Studio-checked roads (the Sentinel Coast Road's 356 more studs of rail, Brightwater Road's
+    split strips).
+  - [low, I1] master's `2d0bf37` is merged in (`97f93fd`), with STATUS saying so.
+  - Comments: the lateral convention is spelled out where it misled (`Roads.luau` `at`, `column`).
+  - Calibration refit: `pads` 1.810 (the pad rails), the road scales of Bayshore Road East, Ember
+    Basin Road, the Frostcrown Road and the Sentinel Coast Road and the class scales a little (the
+    rail turns), signs 284; DESIGN.md, `docs/specs/island.md` and README.md brought to this round.
+  - Carried, no change (G10): the three VERSION 5 departures kept on the fitted roads, the Kestrel
+    Gorge Arch's rail gaps, the GP-1's inner rear tyre at about 20.5 from the hairpin centre against
+    the kerb's inner edge at 22.0 at r 41.5 (within lock), and the map previews, which still show the
+    first build (they were rendered by a script that is not in the repo, and no image library is
+    installed here).
+- **Repair round 2** (`1cda38a`), the review of `83b55ff`:
+  - [medium, R1] `83b55ff` had refitted the roads fitted from control points under the new rules
+    (fill over the designed ground at the kerbs, the longer level and straight ends), which moved them
+    off the fit baked and checked in Studio at VERSION 5, and did not say so. They are pinned back:
+    `tools/island_fit.luau` fits them by VERSION 5's rules again (fill at the centreline over the
+    island with no roads, VERSION 5's stubs), and its output is master's entry for every one of them.
+    The new rules stay on the mountain alignments, which meet them by design. Figures back at master's
+    (the `83b55ff` figure in brackets): Bayshore Road West's first point (-1785, 3150, r 600), 6,625
+    long (6,624), 6.3 % (6.9), crest 1,600 (1,576), Paddock Bay Viaduct s 5,392..6,488 (5,832..6,480);
+    Bayshore Road East 6,705 (6,706), fill 35 (32), Stormhorn Ridge Viaduct s 104..776 (a "Windward
+    Strait Viaduct" s 104..648); Ember Basin Road fill 38 (11), Cinder Lands Viaduct s 136..1,104
+    (136..896) and no Emberline Narrows Viaduct (s 6,080..6,472); Brightwater Road 3.4 % (3.9),
+    smallest radius 1,593 (1,514), sag 1,780 (1,800); Sunrise Road 1,733 (1,734), 6.0 % (6.4), radius
+    265 (249); the Lava Track's start at y 24.2 (14.4); viaducts 6,488 in all (6,096); 54 fast crests
+    (56); the Frostcrown Road's tee on Bayshore Road West at s 3,845 (3,844). `check_island` fails the
+    strict rules on the mountain roads only and reports what the VERSION 5 fits keep: 14 ends shorter
+    than `Island.RoadEnds` (the shortest: Bayshore Road West's end level for 1.3, Brightwater Road's
+    start level for 0 and straight for 8), Bayshore Road East's 0.02 rad heading jump at s 40, and an
+    80-stud run of kerb fill over 40 over the designed ground on Bayshore Road West (s 348..428; the
+    VERSION 5 measure, at the centre over the island with no roads, finds no run over 40 there).
+    Deepest fill left: 38.2 at the centre of Ember Basin Road (s 6,428) on the fitted roads, 32.0 at a
+    kerb of the Frostcrown Road (s 10,740) on the mountain roads. Their rows in `check_island`'s road
+    table (length, grade, radii, cut, fill, heights) are the same as master's own `check_island` run;
+    master's spec table had three stale cells (Sentinel Coast Road cut 43 and lowest point 9, Coast
+    Road cut 25, Brightwater Road fill 24), which this spec does not copy.
+  - [low, R3] a guard rail that stops 64 or less short of a viaduct's deck, with no tee mouth or pad
+    between, now runs on to the abutment line and 4 along the parapet, its posts stopping at the line
+    (`Roads.luau`: `ABUT_REACH`, `RAIL_OVERLAP`, `RailRun` p0..p1). Checked offline on the built
+    parts at all 28 viaduct end sides: 13 railed approaches now meet the deck; the Cinder Lands
+    Viaduct's east end on the right stops at the Lava Track's mouth (58 short, by design); the other
+    14 have no rail because the ground 10 out falls less than 4 there (one sample of 4.2, 14 past the
+    Sentinel Coast Viaduct's start). The Kestrel Gorge Arch (the bridges builder's) is not covered:
+    the Coast Road's rails stop 8 short of its south end and 24 short of its north end, where the
+    ground 10 out falls less than 4. The part model does not count the overlap; the road scales carry
+    it.
+  - [low, b] the made ridge on the Frostcrown Road's top hairpin (s 10,848..10,864, near (-3,713,
+    2,898)) is reported, not softened: the cliff rule now also reports made ground that falls away
+    steeper than 70 degrees within 40 of a verge. Four stretches, all on the Frostcrown Road: s 10,844
+    on the left (-3,735, 2,881), where its cut bank rises about 28 to a ridge 30 out and the Windward
+    Ladder's cut cone falls about 52 at 70 to 75 degrees beyond it toward that road's third hairpin
+    243 below; s 9,324 and 9,348 on the left in hairpin 2 (-2,994, 3,569), a step about 5 high; s 11,380
+    on the right beside the summit pad (-3,165, 2,974), about 28 high. All four are on the Studio look
+    list; softening would change the VERSION 6 ground and need a refit, so it waits for the look.
+  - Calibration refit (`tools/lib/island_cal.luau`) to the measured build, and the docs (DESIGN.md,
+    `docs/specs/island.md`, README.md, this section) brought to these roads.
+- **The repair of the second review** (`83b55ff`), as it stands after this round:
+  - fill over 40 for 40 studs or more becomes a structure: on the mountain roads measured over the
+    designed ground (natural ground with the faces graded in) at the centreline and both kerbs
+    (`IslandShape.fillAt`), so the Frostcrown Road carries its fills on the East Face and Summit
+    viaducts; on the fitted roads at the centreline over the island with no roads (VERSION 5).
+  - a guard rail also stands where the ground beyond the verge falls more than 25 at 40 out or more
+    than 80 at 100 out (`RoadBuild.railFalls`): 26,359 studs of rail, 6,275 of them on tight-curve and
+    hairpin outsides (16,414 at the review).
+  - joints in vertical curves use the inner kerb edge's vertical radius and stay under fold / twist
+    across tee warps; `measure_island` fails a road over twice its class fold. Largest fold 0.047
+    (Frostcrown Road, hairpin 2); 941 of 32,207 edges over their class fold.
+  - Harebell Pass Road is level from its tee round the pass bend to s 120; every mountain road end is
+    level and straight for 40 at a tee and 30 at a pad (`Island.RoadEnds`).
+  - the plan kinks on the mountain roads are gone (the Crater Road's bend after the sag on its stub
+    line, the Anvil Road's end vertex in line with its tee stub) and `check_island` fails a mountain
+    road heading jump over 0.002 rad.
+  - the Anvil col's two crests stand apart (s 1,855 and 2,075, R 1,600 over the Anvil Climb mouth),
+    and `TeeCurve` applies at every mouth.
+  - the Windward Ladder's second hairpin moved 8 west; the Frostcrown Road's hairpin 2 clears it by
+    48.4 verge to verge, and `check_island` fails two roads within 10 in height under 40 apart.
+  - the hairpin radius stays 41.5 by decision: a GP-1 follows the inside kerb at 23.6 of its 25
+    degrees of lock (checked from `VehicleSpecs`); mountain `minR` is 60 outside the hairpins.
+  - Harebell's turnoffs name places (`Island.SignDestinations` takes a name per end): Driftwood Cove
+    on the Frostcrown Road (the sign for drivers coming down stands at s 5,336), Harebell Pass on the
+    Coast Road.
+  - the made-ground cliff rule looks 40 out and fails a step from made ground onto natural ground
+    (steepest 58 and 54 degrees), and now reports falls as well (above).
+  - night: 4,236 centre-line dashes and 614 chevron bars are tagged NightNeon.
+- **Checks at this commit:** `selene src` 0/0; `test_physics`, `test_progress`, `check_tracks`,
+  `check_circuit`, `test_touch_look` and `test_wrap` (bundled, 66,994 checks) pass; `check_island`
+  passes with warnings only (warped tees anvil and brightwater on the Coast Road and the Lava Track on
+  both its tees; FrostcrownTop moves the ground by more than 160; the 4 falling stretches; the three
+  kept VERSION 5 departures; 6.7 microseconds per column island average, 8.4 on land chunks at a
+  load of about 7 (at 17 it measured 10.4 and failed: load-sensitive; the cap is 10, and a quiet
+  machine measured 3.8 and 4.8);
+  `test_roam` 221 and `test_island_build` 47 with 0 failures; `island_fit` is at its fixed point (its
+  output is `IslandRoads.luau` byte for byte); `measure_island` passes: 64,981 parts (cap 75,000:
+  Roads 48,777, Bridges 5,600, Landmarks 9,747, Silhouettes 857), densest circle 10,417 + 857 = 11,274
+  (14,000), gate circles 6,371 and 5,327, SurfaceGuis 127 (140), lights 110 (170), crib walls 1,544
+  studs (256 parts), signs and rails as above, matching `island_cal`.
+- **Not done:** nothing at VERSION 6 has been baked, seen or driven in Studio; the map previews still
+  show the first build. No "Now entering Harebell Pass" region sign: on the sidehill roads the right
+  of travel has no clear spot (cut bank or fall); the Harebell Pass name board stands by the saddle
+  and the Coast Road turnoff names the pass. Six of the 45 direction signs (3 at each of 15 tees)
+  have no clear spot on either side (a cut bank or a fall, a structure or another road) and are not
+  built, as before this round: on the through road, the Anvil Road toward Bayshore Road East at
+  the Anvil Climb turnoff and Ember Basin Road eastbound at the Lava Track turnoff; on the branch,
+  the Anvil Road at its Coast Road end, the Anvil Climb at its start, the Crater Road at its Ember
+  Basin Road start and the Windward Ladder at its Sentinel Coast Road end.
+- **Owner's decisions** (2026-11-19): merge the winding roads into master once they pass (they pass
+  offline; the merge needs a bake at version 6); keep km/h (the plaque now reads km/h, `ef31116`);
+  darker island nights (not done: master work, not part of this branch). Island P8, the stacked crib
+  walls, is settled by the roads: 1,544 studs of crib wall remain, none on a stack.
+- **To look at in Studio after the bake** (spec section 11): the four falling made-ground stretches on
+  the Frostcrown Road (the top hairpin's left at (-3,735, 2,881) above all); the rails that now run
+  on to a viaduct's abutment, turned in to the parapet, and along it (the turn, the beam end against
+  the parapet, the last post on the abutment line); every direction sign's arrows and side, the 4
+  boards still on the left and the region signs on their new side; the pad rails on the Frostcrown
+  Summit and at Anvil Brink's corner; the ground beside the fitted roads that VERSION 6 moved (the
+  Coast Road north of s 6,976..7,896, Ember Basin Road south of s 2,480..3,376, the Sentinel Coast Road
+  at the new Ladder tee, Bayshore Road West at the old one, Bayshore Road East at the Anvil Road tee); the Kestrel Gorge Arch's rail gaps (8 at the south end, 24 at the north); the
+  VERSION 5 fits kept as baked (Bayshore Road East's heading jump at s 40, Bayshore Road West's kerb
+  fill at s 348..428); the East Face Viaduct ending 35 into hairpin 2 (deck, parapets and abutment in
+  the widening, the chevron and rail after it); the rails over steep falls (the summit traverse
+  beyond its viaduct); the Harebell signs; the folds at hairpin tangent points (0.047 by hairpin 2,
+  0.039 on the Ladder); the summit traverse and the FrostcrownTop terrace; the buried skirt wedge at
+  `ladder_17`.
+
+**Next**
+1. Merge `island-roads` into master (master is in it to `2d0bf37`), bake version 6 in Edit, and run the Studio
+   check plan in `docs/specs/island.md` section 11.
+2. Darker island nights; the rest of the final Studio pass below.
 
 ## Final Studio pass (2026-11-17): reviewed, fixed, the fixes not yet seen in Studio
 Four steps on master. Design: DESIGN.md "Emberfrost Island" and "Grand Prix stadium".
@@ -61,14 +264,10 @@ Four steps on master. Design: DESIGN.md "Emberfrost Island" and "Grand Prix stad
 - `check_island`'s timing budget is load-sensitive: 10.1 to 17.1 microseconds per column at load 7 to
   14 on both `c4f2578` and `8556e4b`, so it is the machine, not the repair.
 
-**Owner's calls**
-- The winding mountain roads on branch `island-roads` (worktree `~/Documents/pt-island-roads`, tip
-  `c305b12`), not merged: the six mountain roads are hand-designed curved traverses with 8 hairpins
-  instead of 52, and the switchback stack faces are gone except the FrostcrownTop terrace, which would
-  also take away most of the island P8 crib walls. It has master's bake 5 ground merged in and is
-  `Island.VERSION` 6 (63,437 parts), so merging it needs a new bake.
-- Island P8, the stacked crib walls on the switchback flanks (see the branch above).
-- Stadium P7, "KM/H" on the APEX HYPERCAR plaque: the game uses km/h as its unit everywhere.
+**Owner's calls** (decided 2026-11-19, see the winding mountain roads above)
+- The winding mountain roads: merge once they pass (they now pass offline at VERSION 6).
+- Island P8, the stacked crib walls: settled by the winding roads.
+- Stadium P7: the APEX HYPERCAR plaque reads km/h (`ef31116` on master).
 
 **What the repair changed** (`1840779`; the detail is in DESIGN.md and the commit message)
 - Island, bake version 5: continuous mountain, volcano and mesa ground (a 4-stud scan found 293 jumps
@@ -197,12 +396,14 @@ Research and map previews: `docs/research/island/`.
 **What it is**
 - A C-shaped island round Paddock Bay: 80.3 million square studs, 22 regions, the Frostcrown Highlands,
   Mount Emberhold (a volcano with a lava lake and a causeway), The Anvil mesa, six islets, sea to ±8,192.
-- 16 roads (108 km) plus the Lava Track; 52 hairpins; two gate plazas with 16 spawn bays; the Windward and
-  Emberline suspension bridges, the Kestrel Gorge Arch, 7 viaducts and the Glasswater Causeway; landmarks
-  and 857 Persistent silhouettes.
+- 16 roads (101 km) plus the Lava Track; 8 hairpins on the winding mountain roads (VERSION 6, branch
+  `island-roads`); two gate plazas with 16 spawn bays; the Windward and Emberline suspension bridges,
+  the Kestrel Gorge Arch, 8 viaducts and the Glasswater Causeway; landmarks and 857 Persistent
+  silhouettes.
 - Free roam: the ROAM button (CLOSED if the build gave up), gate spawns, resets, flight to 1,200, the
-  Aero-Formula handover, PADDOCK home. A terrain bake with its stamp (`IslandVersion` 5, `IslandRoadsVersion`
-  5, `IslandChecksum`), a runtime fallback, streaming settings and a far view.
+  Aero-Formula handover, PADDOCK home. A terrain bake with its stamp (`IslandVersion`, `IslandRoadsVersion`,
+  `IslandChecksum`; the place holds bake 5, and VERSION 6 needs a new bake), a runtime fallback,
+  streaming settings and a far view.
 - Code: `src/shared/Config/Island.luau`, `IslandRoads.luau`, `src/shared/Island/`, `src/server/Island/`,
   `src/client/UI/Roam.luau`, `Controllers/IslandFX.luau` and `IslandFar.luau`. Tools: `check_island`,
   `test_roam`, `test_island_build`, `measure_island`, `tools/dev/bake_island.luau`.
@@ -249,7 +450,7 @@ unlocked for the first shots, then locked, so the rest is numbers)
   wall copings.
 - A real keyboard drive test of every road class (bike, kart, F4, GP-1), the R key, the Grand Prix refusal
   while in Roam, and flight. Never while the owner is playing.
-- Phones: the busiest circle holds about 12,700 parts, where a phone holds about 10,000; the far view adds
+- Phones: the busiest circle holds about 11,200 parts at VERSION 6 (12,700 at VERSION 5), where a phone holds about 10,000; the far view adds
   about 5,000 local parts; the 256 streaming radius, the ROAM picker on touch, `IslandShape.init` time,
   memory and place size are not measured.
 - Server frames at the build start: two frames over 100 ms in Studio, neither mostly island work (see the
@@ -257,23 +458,23 @@ unlocked for the first shots, then locked, so the rest is numbers)
   75 ms native compile is the one island cost left on a single frame.
 - Roads built 57,562 parts in Studio against 57,540 offline (the calibration); not looked into. The plan's 4
   to 5 minute bake is out of date (41 s).
-- [owner's call] The mountain climbs are stacks of near-identical hairpin legs. The winding roads that
-  would replace them are built on branch `island-roads`, not merged (see the final Studio pass).
-- The part budget is full (74,049 of 75,000) and the island looks empty: about 2,100 trees, 7 points of interest,
-  no buildings. Merging skirt and kerb strips on straights could free 10,000 to 15,000 parts.
+- Settled 2026-11-19: the winding mountain roads replace the switchback stacks (see the top section).
+- Parts: 65,287 of 75,000 at VERSION 6 (74,049 at master's VERSION 5), and the island looks empty:
+  about 2,100 trees, 7 points of interest, no buildings. Merging skirt and kerb strips on straights
+  could free 10,000 to 15,000 parts.
 - One direction sign is missing (Ember Basin Road at the Lava Track turnoff) and no sign names a bridge.
   Mount Emberhold's flank read as a perfect brown disc with a hard edge at radius 1,450 (before the
   repair's Basalt flanks; not seen since).
 - No map, minimap or waypoints; no island sounds; a character on foot can stand in the lava lake.
-- Small: `check_island` design warnings (a radius-89 tee, warped through grades at three tees, the Crown and
-  Ladder faces); a stale bake with matching versions but a new checksum leaves the hub harbours dry for about
+- Small: `check_island` design warnings (warped through grades at three tees on the Coast Road, the
+  FrostcrownTop face); a stale bake with matching versions but a new checksum leaves the hub harbours dry for about
   25 s; footbridge ends step 2.9 onto quay bollards; not tried with more than one player; a stale comment in
   `src/server/Build/Trackside.luau` line 1015 (the island quay is at z 932..934, not 592..594).
 
 **Next**
 1. The fixes and the Studio review listed under the final Studio pass.
 2. The keyboard drive test, then phones.
-3. The owner's call on the `island-roads` branch.
+3. Merge `island-roads` and bake version 6 (see the top section).
 
 ## Known open items
 - Garage container car slots: seen in Studio at `8556e4b`. The Rental Kart (back) and the Shifter
