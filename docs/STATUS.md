@@ -2,6 +2,23 @@
 
 Updated 2026-11-19. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Studio pass of the merge (2026-11-19, the owner said go)
+- Baked `Island.VERSION` 6 in Edit (11,751 chunks in 42 s); `_G.islandBake.verify()` clean (surface
+  worst 0.016, dry hub, quays and water on WATER_Y, no terrain under road slabs). Saved with no World,
+  Island or DevClock. In Play the island built 65,037 parts in 9.1 s with a clean console.
+- Seen in Play (screenshots, Studio at quality 10): the Ember Basin fields now show; the crater lava
+  stops 150-170 either side of the causeway, matching the reset; a Frostcrown hairpin by day and at
+  night (dark, road and markings readable); the stadium at night (floodlights carry it).
+- Found and fixed: at high quality a silhouette truss girder (hundreds of studs long, hidden by its
+  centre distance) showed as a solid red plate beside the real lattice. IslandFX now hides truss
+  girders by their nearest point, and Bridges builds them in pieces of at most 300 studs so a far span
+  keeps its stand-in (Silhouettes 885, Persistent 885 of 900; `island_cal` refitted). Re-shot: lattice
+  clean, no plate.
+- Live check: the client loads the new grip (F1 slack 1.01, rearBias 0.08) and tyre values. Not done:
+  a keyboard drive (left for the owner), Automatic-quality shots, sentinel_57's wing walls, P13 (the
+  far mesh's straight edge still shows over the sea at the horizon).
+- Low, noticed: the Sand crop in farm fields reads as pale snow-white patches from the air.
+
 ## Roads merged, driving grip, island follow-ups, darker nights (2026-11-19, offline only)
 - **Merged** `island-roads` into master (`23f8b7e`, after `d4b7fdf` brought master's last two garage
   and podium commits in). The worktree `~/Documents/pt-island-roads` is removed; the branch is kept.

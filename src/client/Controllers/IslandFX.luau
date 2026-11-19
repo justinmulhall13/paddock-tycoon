@@ -576,6 +576,14 @@ end
 -- probed radius: a phone that holds only 256 studs keeps the silhouettes from there on); until
 -- the far view has measured it, within HIDE of the camera. Silhouettes lie under the real ground,
 -- so the rule only saves drawing them where they cannot be seen.
+-- distance from p to the nearest point of a part's box
+local function nearest(part: BasePart, p: Vector3): number
+	local q = part.CFrame:PointToObjectSpace(p)
+	local h = part.Size / 2
+	local c = Vector3.new(math.clamp(q.X, -h.X, h.X), math.clamp(q.Y, -h.Y, h.Y), math.clamp(q.Z, -h.Z, h.Z))
+	return (q - c).Magnitude
+end
+
 local function stepShades(cam: Vector3)
 	local farR, farAt = IslandFar.hideRadius(), IslandFar.focus()
 	local useFar = farAt ~= nil
@@ -589,8 +597,14 @@ local function stepShades(cam: Vector3)
 		else
 			local d = part.Position - at
 			local hide
-			if sh.truss and highQ then
-				hide = if useFar then d.Magnitude + part.Size.Magnitude / 2 < farR else d.X * d.X + d.Y * d.Y + d.Z * d.Z < r2
+			if sh.truss then
+				-- a girder runs hundreds of studs: hide it once its nearest point is where the real
+				-- lattice draws (centre distances left a long girder's near end showing as a plate)
+				if highQ then
+					hide = nearest(part, at) < (if useFar then farR else HIDE)
+				else
+					hide = nearest(part, cam) < (sh.near or TRUSS_SHOW_BEYOND)
+				end
 			elseif sh.near then
 				local dc = part.Position - cam
 				hide = dc.X * dc.X + dc.Y * dc.Y + dc.Z * dc.Z < sh.near * sh.near

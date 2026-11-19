@@ -23,7 +23,7 @@
 -- a corner of Anvil Brink), standing direction and region signs on the right of travel, and
 -- leaving out only the skirt wedges buried SKIRT_BURIED (0.25) under the lower triangulation of the
 -- terrain; the roads fitted from control points keep their VERSION 5 fit: 64,981 island parts
--- (Roads 48,777, Bridges 5,600, Landmarks 9,747 of which 9,000 dressing, Silhouettes 857). The
+-- (Roads 48,777, Bridges 5,600, Landmarks 9,747 of which 9,000 dressing, Silhouettes 885). The
 -- split strips and the rail turns are not in the rule counts: the road scales carry them, and the
 -- pad scale the pad rails. The mock's Random is not Roblox's: the dressing circles are the mock's
 -- scatter, not a real server's.
@@ -54,7 +54,7 @@ local CAL = {
 	signs = 284, -- direction, region and structure signs and plaques beside the roads (SignPost, SignBoard, Plaque)
 	bridge = { windward = 1.085, emberline = 1.168, kestrel = 0.842 } :: { [string]: number },
 	landmarks = 747, -- landmark parts besides the dressing
-	silhouettes = 857, -- Persistent: they never stream out, so every circle holds them
+	silhouettes = 885, -- Persistent: they never stream out, so every circle holds them
 	dressingCircle = 1048, -- the densest 1024-stud circle of dressing
 	landmarkCircle = 299, -- the densest 1024-stud circle of landmark parts (the Wind Farm, 3072, 640)
 	-- inside each gate circle: the dressing, and the hub's own parts (WorldHub)
@@ -62,7 +62,7 @@ local CAL = {
 	-- what tools/measure_island.luau counted (circle: the densest 1024-stud circle of island parts,
 	-- the Persistent ones left out; gates: the island parts in the West and East Gate circles)
 	measured = {
-		total = 64981,
+		total = 65009,
 		circle = 10404,
 		circleX = -3584,
 		circleZ = 3328,
@@ -79,7 +79,7 @@ local CAL = {
 			plazas = 572,
 			roads = 48777,
 			segments = 46632,
-			silhouettes = 857,
+			silhouettes = 885,
 			walls = 256,
 		} :: { [string]: number },
 		roads = {
