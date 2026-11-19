@@ -994,9 +994,9 @@ export type WrapOpts = {
 	every: number?, -- lockup spacing in studs (wrap only)
 	name: string?, -- SurfaceGui name
 	cell: number?, -- step-and-repeat tile height in studs (default 1.6)
-	-- step-and-repeat: the white field stops at the band's foot, and the face below it (`hidden`)
-	-- shows the part (with keepPart, its own colour)
-	clearBelow: boolean?,
+	-- step-and-repeat: the face below the band's foot (`hidden`) is a field in this colour instead
+	-- of white (still canvas, so it takes the canvases' night look)
+	below: Color3?,
 	run: WrapRun?, -- wrap only: the face is one slice of a longer wall (see wrapImpl)
 	joined: boolean?, -- wrap only: the face continues a wrap of the same brand edge to edge
 }
@@ -1706,14 +1706,17 @@ end
 -- edges. A tile may give up to 5% of its width, out of its padding, to fit one more in a row. The brands run in reading order, so every one of them
 -- shows and no two neighbours match. Every tile holds its brand's simple lockup at 70% of the
 -- tile height, centred. A tile whose field barely stands off the white (lime, sunflower) gets an
--- outline in the brand's darkest colour, inside the gap between tiles. With `clearBelow` the white
--- field ends at the foot of the tiles' band and the face below shows the part.
+-- outline in the brand's darkest colour, inside the gap between tiles. With `below` the face under
+-- the tiles' band (`hidden`) is a field in that colour: canvas like the white, so at night it dims
+-- with the canvases rather than taking the world's lights as a bare part does.
 function Decor.stepRepeat(part: BasePart, face: Enum.NormalId, ids: { string }, opts: WrapOpts?): SurfaceGui
 	local o = opts or {}
 	repaint(part, WHITE, o)
-	local c = canvas(part, face, o, "StepRepeat", if o.clearBelow then nil else WHITE)
-	if o.clearBelow then
-		rect(c.pen, 0, 0, c.W, c.bottom, WHITE).Name = "White"
+	local c = canvas(part, face, o, "StepRepeat", WHITE)
+	local below = o.below
+	if below and c.bottom < c.H then
+		-- to a pixel past the foot of the face (the gui clips it), so no white shows under it
+		rect(c.pen, 0, c.bottom, c.W, c.H + 1, below).Name = "Below"
 	end
 	local band = c.bottom - c.top
 	local th = math.floor((o.cell or 1.6) * c.pps + 0.5)
