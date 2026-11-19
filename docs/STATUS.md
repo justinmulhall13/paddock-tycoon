@@ -2,6 +2,21 @@
 
 Updated 2026-11-19. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Steering wobble fixed, QUIT RACE (2026-11-19, offline; not yet synced to Studio)
+- Owner: "impossible to drive still, there's negative handling". Cause: Standard's grip-limited
+  lock was fed from the tyres' lagged slip, so with W and full lock at speed the lock collapsed
+  to 2 degrees and came back, over and over (F1 at 190 km/h: yaw rate swinging 0.84 to 0.15 rad/s).
+  Now the lock points the front tyres a slip allowance past the front axle's actual direction of
+  travel (no lag), plus Standard stability control that damps only oversteer (not karts), and
+  friction-circle traction control on Full and Standard. Slack refitted (1.35 to 2.1). F1 front
+  tyres now hold their peak through a held bend; the car straightens cleanly on release.
+  New check in `test_physics` (flat-out held lock, yaw steadiness at least 70 %: old 37 %); all
+  physics tests pass, lap-time tables unchanged.
+- QUIT RACE: a red button under the lap panel on the grid and in the race (tap twice); the server
+  (`LeaveRace`) retires you, removes the race car and sends you home.
+- Next: Studio was closed. Sync (`_G.sync()`) and save, then the owner drives it. Not checked in
+  Studio: the button's look, the pit gauge sitting under it, and the new steering on the keyboard.
+
 ## Studio pass of the merge (2026-11-19, the owner said go)
 - Baked `Island.VERSION` 6 in Edit (11,751 chunks in 42 s); `_G.islandBake.verify()` clean (surface
   worst 0.016, dry hub, quays and water on WATER_Y, no terrain under road slabs). Saved with no World,

@@ -490,7 +490,7 @@ local function build(p: Params): Spec
 		steering = {
 			lockDeg = h.steerLow,
 			speedReduction = round(1 - h.steerHigh / h.steerLow, 3),
-			slack = round(math.clamp(0.9 + (2.5 - h.grip) * 0.55, 0.9, 1.4), 3),
+			slack = round(math.clamp(1.35 + (2.5 - h.grip) * 0.8, 1.35, 2.1), 3),
 		},
 		bike = if p.maxLeanDeg then { maxLeanDeg = p.maxLeanDeg } else nil,
 		flight = if p.flight

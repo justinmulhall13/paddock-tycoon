@@ -439,7 +439,9 @@ end
 -- Held full lock at a steady speed in Standard, the way a keyboard steers (the grip-limited lock,
 -- VehiclePhysics): the mean lateral acceleration (g) from 1.5 to 3 s, the end speed and whether the
 -- car spun (its forward speed fell under 0.3 of its speed).
-local function heldLock(id: string, v0: number): (number, number, boolean)
+-- With fullThrottle, the driver just holds W through the bend (the keyboard way) and the 4th
+-- return is the steadiness: the lowest yaw rate over the mean in the last 1.5 s (1 = steady).
+local function heldLock(id: string, v0: number, fullThrottle: boolean?): (number, number, boolean, number)
 	local rig = makeRig(id, "Standard", nil, nil)
 	place(rig, 0, rig.cog, 0, 0)
 	local dt = 1 / 60
@@ -449,20 +451,24 @@ local function heldLock(id: string, v0: number): (number, number, boolean)
 	end
 	local t0 = rig.time
 	local lat, n, spun = 0, 0, false
+	local yawSum, yawMin = 0, math.huge
 	while rig.time < t0 + 3 do
 		local v = horizontalSpeed(rig)
-		setInput(rig, math.clamp(0.3 + (v0 - v) * 0.3, 0, 1), 0, 1)
+		setInput(rig, if fullThrottle then 1 else math.clamp(0.3 + (v0 - v) * 0.3, 0, 1), 0, 1)
 		frame(rig, dt)
 		if rig.time > t0 + 1.5 then
 			local b = rig.body
-			lat += math.abs((b.wx * b.r[2] + b.wy * b.r[5] + b.wz * b.r[8]) * v)
+			local yaw = math.abs(b.wx * b.r[2] + b.wy * b.r[5] + b.wz * b.r[8])
+			lat += yaw * v
+			yawSum += yaw
+			yawMin = math.min(yawMin, yaw)
 			n += 1
 			if -(b.vx * b.r[3] + b.vz * b.r[9]) < 0.3 * v then
 				spun = true
 			end
 		end
 	end
-	return lat / math.max(n, 1) / G_STUDS, horizontalSpeed(rig), spun
+	return lat / math.max(n, 1) / G_STUDS, horizontalSpeed(rig), spun, yawMin / math.max(yawSum / math.max(n, 1), 1e-6)
 end
 
 -- Skidpad: pure-pursuit steering on a right-hand circle of radius R, speed ramped slowly until
@@ -1472,6 +1478,13 @@ for _, v in Vehicles.List do
 			check(id, not spun, string.format("held full lock at %.0f%% vmax spun", f * 100))
 			if string.sub(id, 1, 2) == "F1" then
 				check(id, g >= 1.7 and vEnd >= 0.9 * spec.vmax * f, string.format("held full lock at %.0f%% vmax: %.2f g, %.0f of %.0f studs/s (want 1.7 g, 90 %%)", f * 100, g, vEnd, spec.vmax * f))
+			end
+			-- holding W through it: no spin, and a steady turn (the old slip-fed lock collapsed and
+			-- gave back the steering over and over, a yaw wobble)
+			local _, _, spunW, steady = heldLock(id, spec.vmax * f, true)
+			check(id, not spunW, string.format("held full lock and full throttle at %.0f%% vmax spun", f * 100))
+			if spec.kind ~= "Kart" then
+				check(id, steady >= 0.7, string.format("held full lock and full throttle at %.0f%% vmax: yaw dips to %.0f%% of its mean (want 70 %%)", f * 100, steady * 100))
 			end
 		end
 	end

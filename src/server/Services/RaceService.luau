@@ -1957,6 +1957,19 @@ local function leaveRace(player: Player): (boolean, string?)
 	if throttled(player, "join", JOIN_COOLDOWN) then
 		return false, "One moment"
 	end
+	-- on the grid or racing: QUIT RACE retires the driver, removes the race car and sends them home
+	local r = race
+	local car = r and r.byPlayer[player]
+	if r and car and not car.dnf and not car.finished and r.state ~= States.Results then
+		retire(car, "You retired from the race")
+		markDone(car) -- no "get back in" countdown for the car going away
+		local model = VehicleService.active(player)
+		if model and model:GetAttribute("Mode") == "Race" then
+			VehicleService.despawn(player)
+		end
+		sendHome(player)
+		return true, nil
+	end
 	if not entered[player] then
 		return false, "You're not entered"
 	end

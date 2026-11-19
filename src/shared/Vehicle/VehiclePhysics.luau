@@ -228,9 +228,8 @@ local BIKE_REAR_SLIP_GAIN = 2 -- lock eased per radian of rear slip beyond that
 local BIKE_FRONT_SLIP = 0.8
 local BIKE_FRONT_SLIP_GAIN = 2 -- bars eased back per radian of front slip beyond that
 local CAR_FULL_SLACK = 0.85 -- Full's grip-limited lock: front slip allowed, in peak slips
-local CAR_FRONT_SLIP_GAIN = 1 -- cars: lock eased back per radian of front slip past the allowed slip
-local CAR_REAR_SLIP = 0.2 -- cars: rear slip allowed past the front's, in peak slips
-local CAR_REAR_SLIP_GAIN = 2 -- cars: lock eased back per radian of rear slip past that
+local CAR_STD_YAW_GAIN = 4 -- Standard's stability control: yaw accel (rad/s²) per rad/s of oversteer
+local CAR_STD_YAW_ACCEL = 5 -- and its cap (rad/s²)
 -- Bikes: the rider's balance holds the yaw rate to the steering's kinematic rate: gain (1/s),
 -- largest correction (rad/s²), and the yaw-rate ceiling as a share of the tyre friction.
 local BIKE_YAW_GAIN, BIKE_YAW_ACCEL, BIKE_YAW_GRIP = 12, 40, 1.05
@@ -346,6 +345,7 @@ type SimData = {
 	iPitchPM: number,
 	iYawPM: number, -- inertia per unit mass, studs² (for Roblox torques)
 	wheelbaseM: number,
+	frontArmM: number, -- m, CoM to the front axle
 	frontAxleY: number,
 	frontAxleZ: number,
 	rearAxleY: number,
@@ -775,6 +775,7 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		iPitchPM = iPitchPM,
 		iYawPM = iYawPM,
 		wheelbaseM = wheelbaseM,
+		frontArmM = wheelbaseM * (1 - spec.weightFront),
 		frontAxleY = yF,
 		frontAxleZ = zF,
 		rearAxleY = yR,
@@ -1164,22 +1165,16 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 	local lock = self.lockRad * (1 - self.speedReduction * speedFrac)
 	local target = steerIn * lock
 	if assists ~= "Pro" and vF > 3 and not self.bike then
-		-- the kinematic angle for the tyres' grip at this speed plus the allowed slip, eased back
-		-- while the front tyres already run past that slip (once they wash out the car runs wide,
-		-- the kinematic angle shrinks and the tyres would only slide further)
+		-- the front wheels point the allowed slip past the way the front axle is actually moving
+		-- (from the body's own motion, so no tyre lag: a cap fed from the lagged tyre slip fought
+		-- the chassis and set up a yaw wobble). Full lock then always means the front tyres at their
+		-- grip, however the car is balanced; the rear is held by the stability assist below
 		local slack = if assists == "Full" then CAR_FULL_SLACK else self.steerSlack
-		local cap = atan(self.wheelbaseM * latGrip(self, vF) / (vF * vF)) + self.ap * slack
-		local frontExcess = abs(self.frontSlip) - slack * self.ap
-		if frontExcess > 0 then
-			cap = min(cap, abs(self.steerAngle) - frontExcess * CAR_FRONT_SLIP_GAIN)
-		end
-		-- and while the rear steps out: less lock, so the car stops rotating and the rear grips again
-		local rearExcess = abs(self.rearSlip) - (slack + CAR_REAR_SLIP) * self.ap
-		if rearExcess > 0 then
-			cap = min(cap, abs(self.steerAngle) - rearExcess * CAR_REAR_SLIP_GAIN)
-		end
+		local dir = if steerIn >= 0 then 1 else -1
+		local thetaF = atan((vLat - yawRate * self.frontArmM) / vF) -- right +
+		local cap = max(dir * thetaF + self.ap * slack, math.rad(1))
 		if cap < lock then
-			target = steerIn * max(cap, math.rad(2))
+			target = steerIn * cap
 		end
 	end
 	if assists == "Full" and vF > 3 then
@@ -1618,8 +1613,9 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 			local w = wheels[i]
 			if w.driven and w.contact then
 				local c = w.dx * w.radius
-				if self.bike and w.d > 0 then
+				if (self.bike or assists ~= "Pro") and w.d > 0 then
 					-- friction ellipse: only what the cornering force leaves is there for drive
+					-- (bikes, and cars on Full or Standard: cornering traction control)
 					local u = abs(w.fy) / w.d
 					c *= sqrt(max(0.1, 1 - u * u))
 				end
@@ -2158,6 +2154,22 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 		Tx += ux * tq
 		Ty += uy * tq
 		Tz += uz * tq
+	elseif assists == "Standard" and grounded >= 2 and vF > 4 and not bike and not self.kartJack then
+		-- stability control: only yaw past the kinematic rate (oversteer, a snap back after the
+		-- wheel straightens) is damped, so the car turns as hard as its tyres let it but the rear
+		-- never swings it round. Karts go without (their solid axle slides a little, and the
+		-- lower cars' larger slack lets them run wide a little)
+		local rk = -vF * math.tan(steerAngle) / self.wheelbaseM
+		local rmax = latGrip(self, vF) / vF
+		rk = math.clamp(rk, -rmax, rmax)
+		local over = yawRate - rk
+		if over * yawRate > 0 and abs(yawRate) > abs(rk) then
+			local alphaCmd = math.clamp(-over * CAR_STD_YAW_GAIN, -CAR_STD_YAW_ACCEL, CAR_STD_YAW_ACCEL)
+			local tq = alphaCmd * M * self.iYawPM
+			Tx += ux * tq
+			Ty += uy * tq
+			Tz += uz * tq
+		end
 	end
 
 	-- 6. bike roll stabiliser: hold the chassis upright about its forward axis

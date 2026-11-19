@@ -242,16 +242,23 @@ the centre, is `docs/specs/island.md`.
 - **Assists.** Full (traction control, ABS, stability, steering help, auto gearbox), Standard
   (TC + ABS + a grip-limited steering lock) or Pro (none). Gearbox Auto or Manual.
 - **Grip-limited lock** (Standard and Full, cars; 2026-11-19, the owner: an F1 car should take
-  corners hard). A held keyboard steer turns the wheels only to the kinematic angle for the
-  tyres' grip at that speed, downforce and worn tyres included (`latGrip`), plus a slip allowance
-  past the peak, and eases the lock back while the front tyres run past that allowance or the
-  rear steps out. The allowance (`spec.steering.slack`, from the ladder grip) is 0.9 peak slips on
-  the GP-1 Champion up to 1.4 on the Rental Kart, so the lower cars slide a little and the top
-  ones stay planted; Full holds 0.85. Open-wheelers have 8 % more lateral grip on the rear tyres
-  and karts 20 % (`tyre.rearBias`: wider rears), so the car does not spin under power in a bend.
-  Measured on a held full lock in Standard (`tools/test_physics.luau` checks it): the GP-1 holds 1.8-2.4 g from
-  90 to 190 km/h and the Champion 2.1-3.3 g with little skid (before: 0.9-1.6 g, sliding wide);
-  the karts slide and scrub speed but no longer spin. Pro is unchanged.
+  corners hard; same day, "negative handling": the first version fed the cap from the tyres'
+  lagged slip, so holding the lock made the car give the steering back over and over, a yaw
+  wobble). A held keyboard steer points the front wheels a slip allowance past the way the front
+  axle is actually moving (worked out from the body's own motion, not the tyres', so there is no
+  lag): full lock always means the front tyres at their grip, however the car is balanced or
+  how fast it goes. The allowance (`spec.steering.slack`, from the ladder grip, in nominal peak
+  slips; the loaded outside tyre peaks later, so about 1.5 is the real peak) is 1.35 on the GP-1
+  Champion and 1.51 on the GP-1, rising to 2.1 on the Rental Kart, so the lower cars run a little
+  wide; Full holds 0.85. **Stability control** (Standard, cars except karts): yaw past the
+  kinematic rate (oversteer, or a snap back after the wheel straightens) is damped
+  (`CAR_STD_YAW_*`), so the rear never swings the car round; karts slide a little. Traction
+  control on Full and Standard reads the friction circle (only what cornering leaves is there for
+  drive), as on the bikes. Open-wheelers have 8 % more lateral grip on the rear tyres and karts
+  20 % (`tyre.rearBias`). `tools/test_physics.luau` holds full lock at 35/55/75 % of top speed,
+  once at a steady speed and once flat out on W: no spin, the GP-1 family holds at least 1.7 g,
+  and flat out the yaw rate never dips under 70 % of its mean (the old lock dipped to 37 %).
+  Pro is unchanged.
 - **Hill-hold** (`DriveController`, every mode, ground vehicles; added for the island's 10 %
   climbs). A car stopped on a slope (under 1 stud/s, ground more than 0.5 % off level, so an idle
   car holds on the 1.55 % gate plazas too) with no throttle holds on its brakes through the existing `hold` input; it lets go if it still slides
@@ -409,7 +416,9 @@ the centre, is `docs/specs/island.md`.
   and from one minute out the 480 × 80 registration banner with GO TO RACE (CHANGE CAR once
   entered). The **car picker** lists your ground cars
   fastest first (name, class, top speed; SELECTED or SUGGESTED), a tap enters or switches car,
-  WITHDRAW leaves; it closes when entries close. Then start lights, the timing tower (top left,
+  WITHDRAW leaves; it closes when entries close. On the grid and in the race a red QUIT RACE under
+  the lap panel (tap, then TAP AGAIN TO QUIT within 3 s) retires you, removes the race car and
+  sends you home (`LeaveRace`). Then start lights, the timing tower (top left,
   level with the lap panel, 246 px wide with 24 px rows), the 360 × 72 lap panel at the top
   centre (lap, current, last delta, best, purple flash on a race-fastest lap; its 20 px sector
   strip shows on plot laps and is dropped in a race) and the results card. On touch

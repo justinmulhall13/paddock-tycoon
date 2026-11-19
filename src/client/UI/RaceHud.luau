@@ -588,6 +588,7 @@ type Ui = {
 	results: ResultsUi,
 	toast: ToastUi,
 	picker: PickerUi,
+	quit: TextButton,
 }
 
 local ui: Ui? = nil
@@ -2993,6 +2994,50 @@ local function decideLapMode(s: string): string?
 	return nil
 end
 
+-- QUIT RACE (on the grid or racing, still running): the first tap arms it, a second within
+-- QUIT_ARM seconds retires you (the server removes the race car and sends you home).
+local QUIT_ARM = 3
+local quitArmedUntil = 0
+local quitBusy = false
+
+local function onQuit()
+	local now = os.clock()
+	if quitBusy or now < buttonReadyAt then
+		return
+	end
+	if now > quitArmedUntil then
+		quitArmedUntil = now + QUIT_ARM
+		local u = ui
+		if u then
+			u.quit.Text = "TAP AGAIN TO QUIT"
+		end
+		return
+	end
+	quitArmedUntil = 0
+	quitBusy = true
+	buttonReadyAt = now + BUTTON_COOLDOWN
+	task.spawn(function()
+		local ok, msg = invoke("LeaveRace")
+		quitBusy = false
+		if not ok and msg then
+			tagOverride = { text = msg, color = C.Yellow, untilAt = os.clock() + 3 }
+		end
+	end)
+end
+
+local function refreshQuit(u: Ui, s: string, mine: boolean)
+	local me = race.me
+	local running = mine and me ~= nil and me.finished ~= true and me.dnf ~= true
+	local on = running and (s == Races.States.Grid or s == Races.States.Lights or isRacing(s))
+	u.quit.Visible = on
+	if not on then
+		quitArmedUntil = 0
+	end
+	if os.clock() > quitArmedUntil and u.quit.Text ~= "QUIT RACE" then
+		u.quit.Text = "QUIT RACE"
+	end
+end
+
 local function refresh()
 	local u = ui
 	if not u then
@@ -3006,6 +3051,7 @@ local function refresh()
 	refreshBanner(u, s, now)
 	refreshChip(u, s, now, mine)
 	refreshLights(u, s, mine)
+	refreshQuit(u, s, mine)
 	refreshTower(u, s)
 	if s == Races.States.Open and shownState[u.results.root] then
 		hideResults()
@@ -3165,6 +3211,18 @@ local function build(): Ui
 	local results = Build.results(gui, stripes, scales, hideResults, buyRaceDay)
 	local toast = Build.toast(gui, scales)
 	local picker = Build.picker(gui, stripes, closePicker, onWithdraw, buyRaceDay)
+	local quit = Kit.button({
+		Name = "QuitRace",
+		Text = "QUIT RACE",
+		Size = UDim2.fromOffset(200, 44),
+		Color = C.Red,
+		TextSize = 18,
+		Radius = 12,
+		LayoutOrder = 3,
+		OnClick = onQuit,
+		Parent = stack,
+	})
+	quit.Visible = false
 
 	gui.Parent = player:WaitForChild("PlayerGui")
 	return {
@@ -3181,6 +3239,7 @@ local function build(): Ui
 		results = results,
 		toast = toast,
 		picker = picker,
+		quit = quit,
 	}
 end
 
