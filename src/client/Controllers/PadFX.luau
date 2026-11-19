@@ -7,12 +7,20 @@
 --     BobAmplitude (studs) and BobPeriod (seconds) set the motion
 --   * no label draws under the TopBar side menu (left edge): a label whose box on screen overlaps
 --     the menu's frame hides until the camera moves it clear
+--   * a label with the ShowWhole attribute (Services/Garage: the karts' cards in the stage-0
+--     container) draws only whole (LabelSight): every SIGHT_EVERY seconds rays from the camera
+--     test it at its distance's size and then at each smaller step down to MIN_SCALE, and it draws
+--     at the largest size no solid part in front of it and no nearer drawn label cuts, or hides
+--     (on a phone a card is a far larger share of the screen, and at full size the container's
+--     walls cut both karts' cards)
 -- Client side, so the motion is smooth and costs no network traffic.
 --
 -- API: PadFX.init()
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+
+local LabelSight = require(script.Parent.LabelSight)
 
 local PadFX = {}
 
@@ -23,11 +31,17 @@ local FULL_AT = 30 -- studs: closer than this a label draws at full size
 local MIN_SCALE = 0.65 -- the smallest size (text stays legible: the 13 px price lines draw at 8.5+ px)
 local STEPS = 8 -- scale is rounded to 1/STEPS, so text re-rasterises only at a few sizes
 local MENU_MARGIN = 6 -- screen px kept between a label and the side menu
+local SIGHT_EVERY = 0.05 -- seconds between the show-whole checks
+local SEE_THROUGH = 0.5 -- a part at least this transparent hides nothing (the displays' hitboxes)
+local CARD_STANDOFF = 0.02 -- studs: a sight ray stops this short of the card
+local SKIP_RESET = 5 -- seconds a see-through part or a character stays left out of the rays
 
 local player = Players.LocalPlayer
 
 type Entry = {
 	clear: boolean, -- false while the label is hidden for overlapping the side menu
+	whole: boolean, -- false while a show-whole label is hidden for being cut
+	showWhole: boolean,
 	phase: number,
 	bob: boolean,
 	w: number,
@@ -35,6 +49,11 @@ type Entry = {
 	card: Frame?,
 	scale: UIScale?,
 	k: number,
+	cap: number, -- a show-whole label's largest scale for now (the size its last check chose)
+	-- this frame: where it draws (its offset included), its distance, whether it is in reach
+	pos: Vector3,
+	d: number,
+	inReach: boolean,
 }
 
 local labels: { [BillboardGui]: Entry } = {}
@@ -47,6 +66,9 @@ local function add(inst: Instance)
 	local w, h = gui.Size.X.Offset, gui.Size.Y.Offset
 	local e: Entry = {
 		clear = true,
+		whole = true,
+		-- set by the server before the label's model is parented, so it arrives with the label
+		showWhole = gui:GetAttribute("ShowWhole") == true,
 		phase = math.random() * 2 * math.pi,
 		bob = CollectionService:HasTag(gui, BOB_TAG),
 		w = w,
@@ -54,6 +76,10 @@ local function add(inst: Instance)
 		card = nil,
 		scale = nil,
 		k = 1,
+		cap = 1,
+		pos = Vector3.zero,
+		d = math.huge,
+		inReach = false,
 	}
 	local card = gui:FindFirstChild("Card")
 	if card and card:IsA("Frame") and w > 0 and h > 0 then
@@ -143,6 +169,143 @@ local function stepScale(d: number): number
 	return math.max(MIN_SCALE, math.floor(k * STEPS + 0.5) / STEPS)
 end
 
+local function applyScale(gui: BillboardGui, e: Entry, k: number)
+	local sc, card = e.scale, e.card
+	if not (sc and card) or k == e.k then
+		return
+	end
+	e.k = k
+	gui.Size = UDim2.fromOffset(math.floor(e.w * k + 0.5), math.floor(e.h * k + 0.5))
+	card.Position = UDim2.fromOffset(math.floor(3 * k + 0.5), math.floor(3 * k + 0.5))
+	sc.Scale = k
+end
+
+-- Sight rays for show-whole labels: they leave out see-through parts and characters (each found
+-- on the way is added to the filter, which is emptied every SKIP_RESET seconds, so a part that
+-- turns solid is seen again).
+local sightParams = RaycastParams.new()
+sightParams.FilterType = Enum.RaycastFilterType.Exclude
+sightParams.IgnoreWater = true
+local skipped: { Instance } = {}
+local skippedAt = 0
+local sightAt = 0
+
+local function characterOf(inst: Instance): Model?
+	local m = inst:FindFirstAncestorWhichIsA("Model")
+	if m and m:FindFirstChildOfClass("Humanoid") then
+		return m
+	end
+	return nil
+end
+
+-- Whether a solid part stands between the camera (at `eye`) and the card plane (depth `z` along
+-- the camera's look) at viewport pixel (x, y). The ray's length is measured from its own origin,
+-- wherever along the ray the camera puts it.
+local function blockedAt(cam: Camera, eye: Vector3, look: Vector3, z: number, x: number, y: number): boolean
+	local ray = cam:ViewportPointToRay(x, y, 0)
+	local origin, dir = ray.Origin, ray.Direction
+	local along = dir:Dot(look)
+	if along <= 1e-3 then
+		return false
+	end
+	local len = (z - (origin - eye):Dot(look)) / along - CARD_STANDOFF
+	if len <= 0 then
+		return false
+	end
+	for _ = 1, 4 do
+		local hit = workspace:Raycast(origin, dir * len, sightParams)
+		if not hit then
+			return false
+		end
+		local inst = hit.Instance
+		local who = characterOf(inst)
+		if not who and not (inst:IsA("BasePart") and inst.Transparency >= SEE_THROUGH) then
+			return true
+		end
+		table.insert(skipped, who or inst)
+		sightParams.FilterDescendantsInstances = skipped
+	end
+	return false
+end
+
+-- A w x h box (pixels) on screen round the viewport point `p`.
+local function boxAt(p: Vector3, w: number, h: number): LabelSight.Box
+	return { x0 = p.X - w / 2, y0 = p.Y - h / 2, x1 = p.X + w / 2, y1 = p.Y + h / 2 }
+end
+
+-- Every show-whole label in reach, nearest first: drawn at the largest size from its distance's
+-- step down to MIN_SCALE that no solid part cuts and no drawn label nearer the camera overlaps,
+-- or hidden. A size larger than the one it draws at (or any size while hidden) must be clear by
+-- LabelSight.MARGIN, so it does not flicker between sizes.
+local function checkSight(cam: Camera)
+	local now = os.clock()
+	if now - skippedAt > SKIP_RESET then
+		skippedAt = now
+		table.clear(skipped)
+		sightParams.FilterDescendantsInstances = skipped
+	end
+	local eye = cam.CFrame.Position
+	local look = cam.CFrame.LookVector
+	local list: { BillboardGui } = {}
+	for gui, e in labels do
+		if e.showWhole and e.inReach then
+			table.insert(list, gui)
+		end
+	end
+	if #list == 0 then
+		return
+	end
+	table.sort(list, function(a, b)
+		return labels[a].d < labels[b].d
+	end)
+	for _, gui in list do
+		local e = labels[gui]
+		local p = cam:WorldToViewportPoint(e.pos)
+		if p.Z <= 0 then
+			continue
+		end
+		local nearer: { LabelSight.Box } = {}
+		for other, o in labels do
+			if other ~= gui and o.inReach and o.d < e.d and o.clear and o.whole then
+				local q = cam:WorldToViewportPoint(o.pos)
+				if q.Z > 0 then
+					table.insert(nearer, boxAt(q, other.Size.X.Offset, other.Size.Y.Offset))
+				end
+			end
+		end
+		local z = (e.pos - eye):Dot(look)
+		local function blocked(x: number, y: number): boolean
+			return blockedAt(cam, eye, look, z, x, y)
+		end
+		local pick: number? = nil
+		if e.scale then
+			local k = stepScale(e.d)
+			while true do
+				local box = boxAt(p, math.floor(e.w * k + 0.5), math.floor(e.h * k + 0.5))
+				if LabelSight.decide(e.whole and k <= e.k, box, nearer, blocked) then
+					pick = k
+					break
+				end
+				if k <= MIN_SCALE then
+					break
+				end
+				k = math.max(MIN_SCALE, math.floor(k * STEPS - 1e-6) / STEPS)
+			end
+		elseif LabelSight.decide(e.whole, boxAt(p, gui.Size.X.Offset, gui.Size.Y.Offset), nearer, blocked) then
+			pick = e.k
+		end
+		if pick then
+			e.cap = pick
+			applyScale(gui, e, pick)
+		end
+		local whole = pick ~= nil
+		if whole ~= e.whole then
+			e.whole = whole
+			gui.Enabled = e.clear and whole
+		end
+	end
+end
+
 function PadFX.init()
 	for _, tag in TAGS do
 		for _, inst in CollectionService:GetTagged(tag) do
@@ -160,6 +323,7 @@ function PadFX.init()
 		local t = os.clock()
 		readMenu()
 		for gui, e in labels do
+			e.inReach = false
 			if not gui.Parent then
 				labels[gui] = nil
 				continue
@@ -172,28 +336,29 @@ function PadFX.init()
 			if d > gui.MaxDistance + 10 then
 				continue
 			end
-			local sc = e.scale
-			local card = e.card
-			if sc and card then
-				local k = stepScale(d)
-				if k ~= e.k then
-					e.k = k
-					gui.Size = UDim2.fromOffset(math.floor(e.w * k + 0.5), math.floor(e.h * k + 0.5))
-					card.Position = UDim2.fromOffset(math.floor(3 * k + 0.5), math.floor(3 * k + 0.5))
-					sc.Scale = k
-				end
+			e.d = d
+			e.inReach = d <= gui.MaxDistance
+			local k = stepScale(d)
+			if e.showWhole then
+				k = math.min(k, e.cap)
 			end
+			applyScale(gui, e, k)
 			-- StudsOffset (the bob) is along the camera's axes
-			local clear = not underMenu(cam, gui, pos + cam.CFrame:VectorToWorldSpace(gui.StudsOffset))
+			e.pos = pos + cam.CFrame:VectorToWorldSpace(gui.StudsOffset)
+			local clear = not underMenu(cam, gui, e.pos)
 			if clear ~= e.clear then
 				e.clear = clear
-				gui.Enabled = clear
+				gui.Enabled = clear and e.whole
 			end
 			if e.bob and d < BOB_RANGE then
 				local amp = tonumber(gui:GetAttribute("BobAmplitude")) or 0.35
 				local period = math.max(tonumber(gui:GetAttribute("BobPeriod")) or 1.6, 0.2)
 				gui.StudsOffset = Vector3.new(0, amp * math.sin(t * 2 * math.pi / period + e.phase), 0)
 			end
+		end
+		if t - sightAt >= SIGHT_EVERY then
+			sightAt = t
+			checkSight(cam)
 		end
 	end)
 end

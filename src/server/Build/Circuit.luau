@@ -1573,8 +1573,11 @@ local function podium(parent: Instance, slabFront: number, H1: number, F: number
 	-- the pit wall (31, 5, -288) and the glow everything above 25.4, so only a row reaching no lower
 	-- than 23.0 shows whole from there (a second row, under it, was cut to HA and LTRIX); the grid
 	-- sees 20.9 to 25.0 from (31, 4.5, -315) and 21.1 to 25.1 from (31, 9, -298). The white field
-	-- ends at the foot of the tiles' band: below it the backdrop shows its grey (white down to the
-	-- deck stood blank behind the steps and read as a glowing panel at night).
+	-- ends at the foot of the tiles' band (white down to the deck stood blank behind the steps).
+	-- Below it the face is a canvas field in the garages' darker grey, not the bare part: the
+	-- world's lights take the pit building's bare greys to near white at night (see PIT_GREY), while
+	-- a canvas dims to the canvases' night look with the step faces and the white above it, and
+	-- the darker grey keeps the light steps standing off it by day.
 	local bdBottom, bdTop = deckTop - 0.1, H2 + 0.1
 	local bdZ = front + 4.5 + 0.5 + 0.2
 	local backdrop = P(parent, Vector3.new(pod.width - 0.4, bdTop - bdBottom, 0.4), CFrame.new(pod.x, (bdBottom + bdTop) / 2, bdZ), { Color = PIT_GREY, Material = SMOOTH, Name = "PodiumBackdrop" })
@@ -1585,8 +1588,8 @@ local function podium(parent: Instance, slabFront: number, H1: number, F: number
 		cell = 1.4,
 		top = bdTop - tilesTop,
 		hidden = tilesBottom - bdBottom,
-		keepPart = true, -- the building's grey under the tiles and on its back and edges
-		clearBelow = true,
+		keepPart = true, -- the building's grey on its back and edges
+		below = GARAGE_GREY,
 		maxDistance = 1000,
 	})
 	local base = deckTop - 0.1

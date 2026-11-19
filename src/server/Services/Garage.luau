@@ -641,17 +641,18 @@ local function billboard(anchor: Attachment, w: number, h: number, tag: string):
 end
 
 -- White card with the vehicle's name.
-local function nameLabel(anchor: Attachment, name: string)
+local function nameLabel(anchor: Attachment, name: string): BillboardGui
 	local caps = string.upper(name)
 	local textW = TextService:GetTextSize(caps, NAME_SIZE, Enum.Font.FredokaOne, Vector2.new(1000, 100)).X
 	local w = 2 * math.ceil((textW + 30) / 2)
-	local _, card = billboard(anchor, w, NAME_H, "PadLabel")
+	local gui, card = billboard(anchor, w, NAME_H, "PadLabel")
 	card.BackgroundColor3 = WHITE
 	corner(card, 12)
 	outline(card, 2, Enum.ApplyStrokeMode.Border)
 	local t = text(card, "Name", TITLE_FONT, NAME_SIZE, INK)
 	t.Size = UDim2.fromScale(1, 1)
 	t.Text = caps
+	return gui
 end
 
 local function robuxRich(price: number): string
@@ -695,7 +696,7 @@ local function fetchPrice(label: TextLabel)
 end
 
 -- Robux-green card on the locked showcase, as on the Robux pads (BuyPads), bobbing (PadFX).
-local function showcaseLabel(anchor: Attachment)
+local function showcaseLabel(anchor: Attachment): BillboardGui
 	local pass = Shop.PassByKey[SHOWCASE_PASS]
 	local gui, card = billboard(anchor, 154, 84, "RobuxPadLabel")
 	gui:SetAttribute("BobAmplitude", 0.35)
@@ -726,6 +727,7 @@ local function showcaseLabel(anchor: Attachment)
 	price.RichText = true
 	price.Text = robuxRich(if pass then pass.price else 0)
 	fetchPrice(price)
+	return gui
 end
 
 -- Is any player's root, or any vehicle, inside (or right next to) a box?
@@ -908,10 +910,10 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	local ahead = math.clamp(pl.slot.labelAhead or 0, 0, math.max(0, p.l / 2 - 0.5))
 	labelAt.Position = Vector3.new(0, labelUp, -ahead)
 	labelAt.Parent = box
-	if d.locked then
-		showcaseLabel(labelAt)
-	else
-		nameLabel(labelAt, v.name)
+	local label = if d.locked then showcaseLabel(labelAt) else nameLabel(labelAt, v.name)
+	if pl.slot.labelWhole then
+		-- client PadFX draws the card only whole (LabelSight); set before the model is parented
+		label:SetAttribute("ShowWhole", true)
 	end
 
 	model.Parent = folderOf(plot)
