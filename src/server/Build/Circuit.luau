@@ -818,6 +818,34 @@ end
 -- and a / b that run's ends.
 type WallSlice = { piece: Part, face: Enum.NormalId, brand: string, hidden: number, top: number, s0: number, s1: number, ri: number, a: Vector3, b: Vector3 }
 
+-- Whether two overlapping wall pieces' track faces read as one surface at their joint: they turn
+-- by JOINT_TURN or less and neither piece's end stands more than JOINT_PROUD in front of the other's
+-- face (where one does, its lit end cap shows). On the inside of a bend the ends tuck behind each
+-- other's faces; on the outside they stand proud by up to 0.15 x sin(turn), 0.016 at the Chicane's
+-- 6-degree chords. Turn One's 35-degree corner is a joint either way: a lockup would fold over it.
+local JOINT_TURN = math.rad(10)
+local JOINT_PROUD = 0.05
+local function flushJoint(p: WallSlice, q: WallSlice): boolean
+	local function face(sl: WallSlice): (Vector3, Vector3)
+		local cf = sl.piece.CFrame
+		local n = if sl.face == Enum.NormalId.Left then -cf.RightVector else cf.RightVector
+		return cf.Position + n * (sl.piece.Size.X / 2), n
+	end
+	local cp, np = face(p)
+	local cq, nq = face(q)
+	if np:Dot(nq) < math.cos(JOINT_TURN) then
+		return false
+	end
+	-- each piece's end towards the other, on its face, against the other's face plane
+	local function proud(a: WallSlice, ca: Vector3, cb: Vector3, nb: Vector3, other: WallSlice): number
+		local look = a.piece.CFrame.LookVector
+		local half = look * (a.piece.Size.Z / 2)
+		local toward = if (ca + half - other.piece.Position).Magnitude < (ca - half - other.piece.Position).Magnitude then half else -half
+		return (ca + toward - cb):Dot(nb)
+	end
+	return proud(p, cp, cq, nq, q) <= JOINT_PROUD and proud(q, cq, cp, np, p) <= JOINT_PROUD
+end
+
 -- Walls in front of a grandstand: every unbroken stretch (pieces of one brand joined end to end)
 -- takes one wrap laid out along its whole length, each piece drawing its share (Decor.wrap's
 -- `run`), so the lockups keep one cadence over the joints. Round a curve the pieces are the
@@ -848,26 +876,44 @@ local function standWalls(slices: { WallSlice }, total: number)
 			return
 		end
 		local sA, sB = group[1].s0, group[#group].s1
-		-- where the barrier run (and with it the variant, so the face offset) changes, the faces
-		-- are not flush: Decor.wrap keeps the lockups clear of those joints
-		local joints: { number } = {}
+		local L = sB - sA
+		-- the joints whose faces do not read as one surface: Decor.wrap keeps the lockups clear of
+		-- them. Each piece draws the run on its own face line (run position s at the face's centre
+		-- plus look x (s - mid)); round a corner the two lines place one run position up to 0.43
+		-- apart (Turn One), so a joint is the run stretch from where the later piece's face starts
+		-- to where the earlier one's ends, as either face places them. A clearance kept in the run
+		-- frame then holds on both faces (a lockup cleared by the overlap alone still reached 0.10
+		-- onto the angled neighbour's face).
+		local function line(sl: WallSlice): (Vector3, Vector3, number)
+			local cf = sl.piece.CFrame
+			local nrm = if sl.face == Enum.NormalId.Left then -cf.RightVector else cf.RightVector
+			return cf.Position + nrm * (sl.piece.Size.X / 2), cf.LookVector, sl.s0 - sA + sl.piece.Size.Z / 2
+		end
+		local joints: { { number } } = {}
 		for i = 2, #group do
-			if group[i].ri ~= group[i - 1].ri then
-				table.insert(joints, group[i].s0 - sA)
+			local p, q = group[i - 1], group[i]
+			if q.s0 < p.s1 and not flushJoint(p, q) then
+				local cp, lp, mp = line(p)
+				local cq, lq, mq = line(q)
+				local pEnd = cp + lp * (p.piece.Size.Z / 2)
+				local qStart = cq - lq * (q.piece.Size.Z / 2)
+				local lo = math.min(q.s0 - sA, mp + (qStart - cp):Dot(lp))
+				local hi = math.max(p.s1 - sA, mq + (pEnd - cq):Dot(lq))
+				table.insert(joints, { lo, hi })
 			end
 		end
 		for _, sl in group do
 			local right = Decor.faceAxes(sl.piece, sl.face)
 			local forward = right:Dot(sl.piece.CFrame.LookVector) > 0
-			local js: { number } = {}
+			local js: { { number } } = {}
 			for _, j in joints do
-				table.insert(js, if forward then j else (sB - sA) - j)
+				table.insert(js, if forward then j else { L - j[2], L - j[1] })
 			end
 			Decor.wrap(sl.piece, sl.face, sl.brand, {
 				hidden = sl.hidden,
 				top = sl.top,
 				pps = WALL_PPS,
-				run = { from = if forward then sl.s0 - sA else sB - sl.s1, length = sB - sA, joints = js },
+				run = { from = if forward then sl.s0 - sA else sB - sl.s1, length = L, joints = js },
 			})
 		end
 		table.clear(group)
@@ -1026,7 +1072,9 @@ local function barriers(parent: Model, colliders: Model)
 				end
 				if r.kind == "wall" then
 					-- every face of a variant sits 0.1 off the next variant's (the art rule): track
-					-- face at 0 / -0.1 / -0.2, back at 1.2 / 1.3 / 1.4, top 3.0 / 3.1 / 3.2
+					-- face at 0 / -0.1 / -0.2, back at 1.2 / 1.3 / 1.4, top 3.0 / 3.1 / 3.2 (in
+					-- front of a grandstand the track face stays at 0 and the back at 1.2 / 1.4 / 1.6:
+					-- see below; neighbouring runs always meet at an angle, so those faces cross)
 					local front, th, h = -0.1 * v, 1.2 + 0.2 * v, 3 + 0.1 * v
 					local foot = -0.32 - 0.1 * v -- buried; the bottoms differ too (and from the slabs')
 					-- the canvases' band stops at 3.0 on every variant (the 0.1 / 0.2 above it is plain
@@ -1039,11 +1087,30 @@ local function barriers(parent: Model, colliders: Model)
 					-- dots; the bare brand-colour part read darker than the wraps by day and brighter
 					-- and bluer under the floods). In front of a grandstand the pieces wait for
 					-- standWalls, which wraps each stretch as one.
+					local pieces = longBox(parent, r.p1, r.p2, out, front + th / 2, (h + foot) / 2, th, h - foot, 0.15, wallProps, WRAP_PIECE)
+					local inFront: { boolean } = {}
+					local anyFront = false
+					for i, piece in pieces do
+						inFront[i] = standFront(piece.Position)
+						anyFront = anyFront or inFront[i]
+					end
+					-- A run in front of a grandstand keeps its track face on the barrier line
+					-- whatever its variant (back, top and foot still step). Its stretch is wrapped as
+					-- one, so neighbouring runs draw the same canvas where they overlap; with the
+					-- face 0.1 or 0.2 proud of its neighbour's, every joint round the Chicane curve
+					-- showed the proud piece's lit end cap through the letters and the strokes there
+					-- twice ("FIZZILO"). Flush, the ends of the curve's runs tuck behind each other's
+					-- faces (the track face is on the inside of the bend) and the joint is a crease.
+					if anyFront and front ~= 0 then
+						for _, piece in pieces do
+							piece.CFrame += out * -front
+						end
+					end
 					local s0 = sRun - 0.15
-					for _, piece in longBox(parent, r.p1, r.p2, out, front + th / 2, (h + foot) / 2, th, h - foot, 0.15, wallProps, WRAP_PIECE) do
+					for i, piece in pieces do
 						local brand = zoneBrand(dAt(piece))
 						local face = trackFace(piece, out)
-						if standFront(piece.Position) then
+						if inFront[i] then
 							table.insert(slices, {
 								piece = piece,
 								face = face,
@@ -1464,10 +1531,10 @@ end
 -- hid it from the pit wall (31, 5, -288) right up to the roof and cut its first row from the grid
 -- (31, 4.5, -315): the farther a backdrop stands behind the steps, the higher step 1's top reaches
 -- on it. From below, the roof's fascia and its glow strip hide what is above the glow's underside.
--- Five brands for the backdrop's two rows of 3 and 2 tiles, so each shows once. NOVAFUEL's lockup
--- is the widest (7.7 lockup heights against ZEPHYRA's 6.6) and would set a tile too wide for three
--- in a row on the deck-wide backdrop.
-local PODIUM_WALL = { "solvanta", "stratova", "zephyra", "halcyra", "voltrix" }
+-- Three brands for the backdrop's one row of 3 tiles, so each shows once. NOVAFUEL's lockup is the
+-- widest (7.7 lockup heights against ZEPHYRA's 6.6) and would set a tile too wide for three in a
+-- row on the deck-wide backdrop.
+local PODIUM_WALL = { "solvanta", "stratova", "zephyra" }
 -- Light greys, not white. In the night renders the pit building's walls, canopy and glazed floor
 -- and the podium steps read near-white (steps (206, 215, 237) at night against (129, 176, 207) by
 -- day, garage walls 208 against 68), blue-tinted, so most likely lit by the night sky and exposure
@@ -1501,15 +1568,16 @@ local function podium(parent: Instance, slabFront: number, H1: number, F: number
 		end
 	end
 	-- backdrop: front face 0.5 behind the steps, from 0.1 into the deck to 0.1 into the roof, its
-	-- ends inside the side panes. Its two rows of tiles (1.4 tall, 0.2 apart) run from the glow
-	-- strip's underside (H2 - 1.3) down 3.2: at the backdrop the top row clears step 1 from the pit
-	-- wall (31, 5, -288; step 1 hides it below 23.0 there and the glow above 25.4), and both rows clear
-	-- it from the grid ((31, 4.5, -315) sees 20.9 to 25.0, (31, 9, -298) 21.1 to 25.1).
+	-- ends inside the side panes. Its one row of tiles (1.4 tall, centred in a 1.6 band) hangs from
+	-- the glow strip's underside (H2 - 1.3): at the backdrop step 1 hides everything below 23.0 from
+	-- the pit wall (31, 5, -288) and the glow everything above 25.4, so only a row reaching no lower
+	-- than 23.0 shows whole from there (a second row, under it, was cut to HA and LTRIX); the grid
+	-- sees 20.9 to 25.0 from (31, 4.5, -315) and 21.1 to 25.1 from (31, 9, -298).
 	local bdBottom, bdTop = deckTop - 0.1, H2 + 0.1
 	local bdZ = front + 4.5 + 0.5 + 0.2
 	local backdrop = P(parent, Vector3.new(pod.width - 0.4, bdTop - bdBottom, 0.4), CFrame.new(pod.x, (bdBottom + bdTop) / 2, bdZ), { Color = PIT_GREY, Material = SMOOTH, Name = "PodiumBackdrop" })
 	local tilesTop = H2 - 1.3
-	local tilesBottom = tilesTop - 3.2
+	local tilesBottom = tilesTop - 1.6
 	Decor.stepRepeat(backdrop, Enum.NormalId.Front, PODIUM_WALL, {
 		pps = 20,
 		cell = 1.4,
@@ -1633,6 +1701,39 @@ local function motorhomes(parent: Instance, x0: number, bay: number)
 	end
 end
 
+-- The podium deck stands on the slab lip in front of the garage header under it and, from the main
+-- stand's upper rows, hides the header's top along the deck's width (x 19..43), the shadow shifted
+-- up to about 16 along it seen from the stand's ends; a single centred name was behind it. That
+-- header carries its team's name twice instead, centred in the stretches clear of the deck with 4 to
+-- spare each side (in the header's face frame, studs from its left edge): rays from every 20 studs
+-- of the main stand (x -110 to 270), every row, seated and standing, find at least one of them clear
+-- of the deck from every seat and both from the stand's middle (x -10 to 70). Any other header: nil
+-- (the usual names along the band).
+local function clearOfPodium(header: BasePart): { { number } }?
+	local pod = Circuit.Podium
+	local x0, x1 = pod.x - pod.width / 2 - 4, pod.x + pod.width / 2 + 4
+	local lx, rx = header.Position.X - header.Size.X / 2, header.Position.X + header.Size.X / 2
+	if rx <= x0 or lx >= x1 then
+		return nil
+	end
+	local right, _, w = Decor.faceAxes(header, Enum.NormalId.Front)
+	local left = header.Position - right * (w / 2)
+	local function u(x: number): number
+		return (Vector3.new(x, header.Position.Y, header.Position.Z) - left):Dot(right)
+	end
+	local out: { { number } } = {}
+	for _, st in { { lx, x0 }, { x1, rx } } do
+		if st[2] - st[1] >= 6 then
+			local a, b = u(st[1]), u(st[2])
+			table.insert(out, { math.min(a, b), math.max(a, b) })
+		end
+	end
+	table.sort(out, function(p, q)
+		return p[1] < q[1]
+	end)
+	return out
+end
+
 local function pitBuilding(parent: Model)
 	local x0 = LANE.garageX0
 	local bay = LANE.garageBay
@@ -1669,7 +1770,7 @@ local function pitBuilding(parent: Model)
 		-- header over the opening between the walls, team band toward the lane; 0.2 proud of the
 		-- wall fronts
 		local header = P(parent, Vector3.new(rx - lx, 2.6, 1.2), CFrame.new((lx + rx) / 2, H1 - 1.3, zf + 0.4), { Color = col, Material = SMOOTH, Name = "GarageHeader" })
-		Decor.teamBand(header, Enum.NormalId.Front, team, { pps = 16, maxDistance = 1000 })
+		Decor.teamBand(header, Enum.NormalId.Front, team, { pps = 16, maxDistance = 1000, segments = clearOfPodium(header) })
 		-- back panel inside the bay with the team band
 		local panel = P(parent, Vector3.new(rx - lx - 0.8, 9, 0.3), CFrame.new(bx, SY + 5.5, zb - BACK_T - 0.15), { Color = col, Material = SMOOTH, Name = "GaragePanel" })
 		Decor.teamBand(panel, Enum.NormalId.Front, team, { pps = 10, maxDistance = 1000 })

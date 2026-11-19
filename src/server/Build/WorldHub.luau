@@ -270,19 +270,32 @@ local function roundPlanter(m: Model, pos: Vector3, rng: Random)
 end
 
 -- ─────────────────────────────── race lobby ───────────────────────────────
--- World.Lobby: the spawn pad on the south promenade, a GRAND PRIX arch over the opening in the
--- promenade wall and a paved viewing terrace in the gap between the main grandstands, right
--- behind the starting grid. Every session starts on the pad (the SpawnLocation sits on it).
+-- World.Lobby: the spawn pad on the south promenade, an opening in the promenade wall, a GRAND
+-- PRIX sign beam across the gap between the two main grandstands and a paved viewing terrace in
+-- that gap, right behind the starting grid. Every session starts on the pad (the SpawnLocation
+-- sits on it).
+-- The beam spans the gap at the stands' back line, its ends in the stands' end walls, with no
+-- posts. As an arch on two pillars over the promenade wall's opening, 6.8 in front of the stands'
+-- back banners, the pillars stood between the promenade and the banners' ends from almost
+-- everywhere on it (MAIN GRANDSTAN and VAFUEL from the pad); pillars at the stands' back line
+-- would stand in front of the end walls' banners instead (from 30 of 63 promenade eyes). Behind
+-- the back banners' plane, and above the end walls' lettering (to 14), no sight line from the
+-- promenade to either crosses the beam.
 local LOBBY = World.Lobby
-local LOBBY_PILLAR = 2.4
-local LOBBY_PILLAR_X = { LOBBY.x - 30, LOBBY.x + 30 } -- -170 / -110: just outside the stand end walls
+local LOBBY_DEPTH = 2.4 -- the beam's depth
+local LOBBY_CUT_X = { LOBBY.x - 30, LOBBY.x + 30 } -- -170 / -110: the promenade wall's opening, in line with the stands' ends
 local LOBBY_WALL_Z = -(PROM_IN + 0.5) -- the promenade wall's centre line
+-- the stand end walls' faces on the gap (Circuit's stand(): 0.6 thick past MainWest's end at -170
+-- and MainEast's at -110); the beam's ends stand 0.1 into them
+local LOBBY_END_X = { -169.4, -110.6 }
+-- the beam's front face: 0.3 behind the stands' back banners (their back face at -373.7) and 0.1
+-- in front of the end walls' ends (-373.3), so no face of the beam shares a plane with theirs
+local LOBBY_ARCH_Z = -373.4 + LOBBY_DEPTH / 2
 local LOBBY_BEAM_Y = 14.3 -- underside of the arch beam
 local LOBBY_TERRACE = { x0 = -169.2, x1 = -110.8, z0 = -380, z1 = -341.4 } -- stand end walls / barrier back, inset 0.2
 local PAD_TOP = WALK_Y + 0.3
 
 local function raceLobby(m: Model)
-	local dark = { Color = INK, Material = SMOOTH, Name = "LobbyPillar" }
 	-- viewing terrace: 0.1 proud of the turf and the promenade paving it meets
 	local t = LOBBY_TERRACE
 	P(m, Vector3.new(t.x1 - t.x0, 0.2, t.z1 - t.z0 + 0), CFrame.new((t.x0 + t.x1) / 2, WALK_Y, (t.z0 + t.z1) / 2), {
@@ -295,26 +308,22 @@ local function raceLobby(m: Model)
 		bench(m, CFrame.lookAt(p, p + Vector3.zAxis)) -- sitters face the grid
 	end
 
-	-- arch: two pillars over the wall cut, a beam with the sign, a team-colour band beneath it
-	for _, x in LOBBY_PILLAR_X do
-		P(m, Vector3.new(LOBBY_PILLAR, LOBBY_BEAM_Y - WALK_Y, LOBBY_PILLAR), CFrame.new(x, (WALK_Y + LOBBY_BEAM_Y) / 2, LOBBY_WALL_Z), dark)
-	end
-	local span = LOBBY_PILLAR_X[2] - LOBBY_PILLAR_X[1] + LOBBY_PILLAR
-	local beam = P(m, Vector3.new(span, 4.2, LOBBY_PILLAR), CFrame.new(LOBBY.x, LOBBY_BEAM_Y + 2.1, LOBBY_WALL_Z), {
+	-- the sign beam between the end walls, a team-colour band beneath it
+	local x0, x1 = LOBBY_END_X[1] - 0.1, LOBBY_END_X[2] + 0.1
+	local beam = P(m, Vector3.new(x1 - x0, 4.2, LOBBY_DEPTH), CFrame.new((x0 + x1) / 2, LOBBY_BEAM_Y + 2.1, LOBBY_ARCH_Z), {
 		Color = INK,
 		Material = SMOOTH,
 		Name = "LobbyBeam",
 	})
 	Decor.label(beam, Enum.NormalId.Back, "GRAND PRIX", WHITE, { pps = 16, glow = true, name = "LobbySign" })
 	Decor.label(beam, Enum.NormalId.Front, "RACE LOBBY", WHITE, { pps = 16, glow = true, name = "LobbySign" })
-	local inner = LOBBY_PILLAR_X[2] - LOBBY_PILLAR_X[1] - LOBBY_PILLAR -- between the pillars' inner faces
-	local w = inner / #Teams.List
+	local w = (x1 - x0) / #Teams.List
 	for i, team in Teams.List do
-		local x = LOBBY_PILLAR_X[1] + LOBBY_PILLAR / 2 + (i - 0.5) * w
+		local x = x0 + (i - 0.5) * w
 		-- dark team colours (navy Blue, deep Green) would read as black in neon: lift the value,
 		-- keep the hue
 		local h, sat, v = Color3.fromHex(team.primary):ToHSV()
-		P(m, Vector3.new(w, 0.5, LOBBY_PILLAR + 0.2), CFrame.new(x, LOBBY_BEAM_Y - 0.25, LOBBY_WALL_Z), {
+		P(m, Vector3.new(w, 0.5, LOBBY_DEPTH + 0.2), CFrame.new(x, LOBBY_BEAM_Y - 0.25, LOBBY_ARCH_Z), {
 			Color = Color3.fromHSV(h, sat, math.max(v, 0.55)),
 			Material = Enum.Material.Neon,
 			Name = "LobbyBand",
@@ -407,15 +416,19 @@ local function promenades(m: Model, rng: Random)
 			P(m, Vector3.new(36, 0.2, depth - 0.4), CFrame.new(dx, WALK_Y, sz * midZ), apron)
 		end
 		-- low wall along the circuit edge; it opens for the footbridge stairs and, on the south
-		-- side, under the race lobby arch (the cut ends are buried in the arch pillars)
+		-- side, onto the race lobby terrace (the cut ends are buried in two low piers)
 		local cuts = { -ISLAND_X }
 		for _, bx in bridges do
 			table.insert(cuts, bx - Circuit.BRIDGE_WIDTH / 2 - 1)
 			table.insert(cuts, bx + Circuit.BRIDGE_WIDTH / 2 + 1)
 		end
 		if sz == -1 then
-			table.insert(cuts, LOBBY_PILLAR_X[1])
-			table.insert(cuts, LOBBY_PILLAR_X[2])
+			for _, x in LOBBY_CUT_X do
+				table.insert(cuts, x)
+				-- wider, deeper and taller than the wall and its coping, its foot 0.1 into the paving;
+				-- at 2.1 it stays under every sight line from the promenade to the stands' banners
+				P(m, Vector3.new(1.6, 1.9, 1.8), CFrame.new(x, WALK_Y - 0.1 + 0.95, LOBBY_WALL_Z), { Color = STONE_DARK, Material = Enum.Material.Slate, Name = "LobbyPier" })
+			end
 		end
 		table.insert(cuts, ISLAND_X)
 		table.sort(cuts)
