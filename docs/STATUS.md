@@ -2,6 +2,30 @@
 
 Updated 2026-11-19. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Super grip, rubber banding, small QUIT RACE, calmer menu (2026-11-19, offline; Play was running)
+- Owner: "skidding too much still... just make it super grippy, no skidding unless I press the
+  handbrake"; "camera glitching, rubber banding when I drive fast"; QUIT RACE top right and
+  smaller; tycoon buttons too big and the Robux too in your face.
+- Grip (DESIGN "Assisted grip"): Full and Standard cars get 1.3x lateral tyre force, capped under
+  the rollover limit (karts keep real tyres: 1.3x tipped them). The lock now clamps instead of
+  scaling (a part-way stick steered less than asked) and holds the front at 0.85 of peak slip;
+  TC holds the driven tyres' combined slip under 0.85 (the inside rear spun up). Held full lock
+  flat out: skid 0.00 on GP-1/F4/Hypercar, GP-1 2.0-3.3 g, Champion up to 4.2 g. Handbrake still
+  slides. New test: no skid at held lock. Lap times regenerated (formula cars about 9 % faster);
+  `tools/sim` plot maxed 4.47 h to 4.21 h (not retuned).
+- Rubber banding: in Studio Play the client ran at 15 fps (67 ms frames, 120k instances, 6 GB;
+  Studio may have been in the background) and streaming was MinimumRadiusPause, which pauses a
+  car at the edge of the loaded area. Now PauseOutsideLoadedArea (default.project.json and
+  `tools/dev/bake_island.luau`; set it on the saved place too) plus server `streamAhead` for fast
+  cars. Not confirmed in Play: a pause logger (`_G.pauseLog`) was put on the client but no drive
+  happened while it ran.
+- QUIT RACE: 140 x 32, top right under the next-race pill, CONFIRM QUIT on the first tap.
+- Menu (`UI/TopBar`): 44 px buttons (were 56), free buttons first, no pulse or shine on the Robux
+  buttons, Starter Pack popup after 10 minutes (was 90 s), no pulsing buy buttons in Offers.
+- Split off: the tycoon buildings (interiors, stairs, real cars on the lifts, a fixed garage bay
+  or bike stand per vehicle) run in their own session.
+- Next: stop Play, sync, set Workspace.StreamingIntegrityMode on the place, save; the owner drives.
+
 ## Steering wobble fixed, QUIT RACE (2026-11-19, synced to Studio and saved)
 - Owner: "impossible to drive still, there's negative handling". Cause: Standard's grip-limited
   lock was fed from the tyres' lagged slip, so with W and full lock at speed the lock collapsed

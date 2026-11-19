@@ -147,6 +147,7 @@ type Car = {
 	charConn: RBXScriptConnection?,
 	vacantSince: number?,
 	strikes: number,
+	streamAt: number?, -- when streamAhead last asked (os.clock)
 	strikePos: Vector3?, -- where the current run of speed strikes began
 	lastPos: Vector3?,
 	lastCheck: number,
@@ -1877,12 +1878,40 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 	keepOwner(car, occ)
 end
 
+-- A fast car streams the world ahead of it in, so the driver never reaches the edge of the
+-- loaded area (2026-11-19, the owner: "rubber banding" at speed, the streaming pause).
+local STREAM_AHEAD_SPEED = 60 -- studs/s
+local STREAM_AHEAD_TIME = 2.5 -- s of travel ahead
+local STREAM_AHEAD_EVERY = 0.75 -- s between requests per car
+local function streamAhead(car: Car, occ: Humanoid?)
+	if not occ or not workspace.StreamingEnabled then
+		return
+	end
+	local v = car.chassis.AssemblyLinearVelocity
+	if v.Magnitude < STREAM_AHEAD_SPEED then
+		return
+	end
+	local t = os.clock()
+	if car.streamAt and t - car.streamAt < STREAM_AHEAD_EVERY then
+		return
+	end
+	car.streamAt = t
+	local player = car.player
+	local at = car.chassis.Position + v * STREAM_AHEAD_TIME
+	task.spawn(function()
+		pcall(function()
+			player:RequestStreamAroundAsync(at, 2)
+		end)
+	end)
+end
+
 -- 4 Hz per car: bounds for the mode, speed, ownership, dead drivers.
 local function guardCar(car: Car, now: number)
 	if car.destroyed or car.chassis.Anchored or not car.model.Parent then
 		return
 	end
 	local occ = car.seat.Occupant
+	streamAhead(car, occ)
 	if occ and occ.Health <= 0 then
 		unseat(car.seat)
 		return

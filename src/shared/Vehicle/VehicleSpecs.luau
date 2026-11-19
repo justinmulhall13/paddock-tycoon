@@ -123,6 +123,16 @@ VehicleSpecs.OFFROAD_RESISTANCE = 0.12
 VehicleSpecs.TRACTION_USE = 0.96 -- TC holds the driven tyres just past peak slip
 VehicleSpecs.BRAKE_USE = 0.93 -- ABS cycles around peak slip
 VehicleSpecs.LATERAL_USE = 0.94 -- steady cornering never has both axles exactly at peak
+-- Full and Standard cars get arcade grip (2026-11-19, the owner: "super grippy, no skidding unless
+-- I press the handbrake"): the lateral tyre force is ASSIST_LAT_GRIP times the real tyre's, but
+-- never past ASSIST_ROLL of the static rollover limit (half track over CoG height), so a narrow,
+-- tall kart keeps its real tyres and never tips over. Pro and bikes keep the real tyres. The
+-- envelope (AI pace, lap-time tables, the economy) uses the assisted grip, like Standard.
+VehicleSpecs.ASSIST_LAT_GRIP = 1.3
+VehicleSpecs.ASSIST_ROLL = 0.85
+-- Standard's grip-limited lock lets the front tyres run this share of their peak slip: just under
+-- where they squeal and mark (VehiclePhysics skid from 0.9), so a held lock never skids
+local STEER_SLACK = 0.85
 -- Share of the tyres' slip-angle drag a steady bend costs (VehicleSpecs.bendDrag). A leaned bike
 -- corners partly on camber, so its tyres drag less for the same cornering force; both shares
 -- were measured against the vehicle physics on a circle (full throttle at a held radius).
@@ -490,7 +500,7 @@ local function build(p: Params): Spec
 		steering = {
 			lockDeg = h.steerLow,
 			speedReduction = round(1 - h.steerHigh / h.steerLow, 3),
-			slack = round(math.clamp(1.35 + (2.5 - h.grip) * 0.8, 1.35, 2.1), 3),
+			slack = STEER_SLACK,
 		},
 		bike = if p.maxLeanDeg then { maxLeanDeg = p.maxLeanDeg } else nil,
 		flight = if p.flight
@@ -961,6 +971,7 @@ type Env = {
 	shareF: number, -- roll stiffness share of the front axle
 	tF: number,
 	tR: number,
+	assist: number, -- VehicleSpecs.assistGrip: the Standard lateral grip factor
 	overall: { number },
 	band: { number }, -- m/s of road speed each gear covers in the auto box (upshift to upshift)
 	eff: number,
@@ -1014,6 +1025,7 @@ local function env(id: string): Env
 		shareF = if rollF + rollR > 0 then rollF / (rollF + rollR) else 0.5,
 		tF = spec.trackFront,
 		tR = spec.trackRear,
+		assist = VehicleSpecs.assistGrip(spec),
 		overall = overall,
 		band = band,
 		eff = spec.gearbox.efficiency or VehicleSpecs.DRIVELINE_EFFICIENCY,
@@ -1174,7 +1186,7 @@ local function lateralMs(e: Env, vms: number): number
 		local trR = if e.nR > 1 then moment * (1 - e.shareF) / e.tR else 0
 		local gF = axleGrip(spec, e.nF, fzF, e.fz0F, trF)
 		local gR = axleGrip(spec, e.nR, fzR, e.fz0R, trR)
-		local aNew = math.min(gF / (m * e.wf), gR / (m * (1 - e.wf))) * VehicleSpecs.LATERAL_USE
+		local aNew = math.min(gF / (m * e.wf), gR / (m * (1 - e.wf))) * VehicleSpecs.LATERAL_USE * e.assist
 		a = if i == 1 then aNew else (a + aNew) * 0.5
 	end
 	return a
@@ -1185,6 +1197,14 @@ end
 -- deceleration (positive), lateral the steady-state cornering limit. `drag` is the surface's
 -- rolling drag multiplier (VehicleSpecs.SURFACE_DRAG; 1 = asphalt): loose ground adds rolling
 -- resistance, which costs acceleration and adds a little braking.
+function VehicleSpecs.assistGrip(spec: Spec): number
+	if spec.kind == "Bike" then
+		return 1
+	end
+	local roll = VehicleSpecs.ASSIST_ROLL * spec.trackFront / (2 * spec.cogHeight) / spec.tyre.mu
+	return math.clamp(roll, 1, VehicleSpecs.ASSIST_LAT_GRIP)
+end
+
 function VehicleSpecs.envelope(id: string, speed: number, drag: number?): (number, number, number)
 	local e = env(id)
 	local vms = math.max(0, speed) * S

@@ -236,6 +236,7 @@ local BIKE_YAW_GAIN, BIKE_YAW_ACCEL, BIKE_YAW_GRIP = 12, 40, 1.05
 -- Bikes: traction control and ABS act on the combined (cornering + drive/brake) slip from this
 -- share of the peak.
 local BIKE_TC_RHO, BIKE_ABS_RHO = 0.9, 0.9
+local CAR_TC_RHO = 0.85
 -- Bikes: the rider's brakes, at every assist level (feed-forward, so the rear never locks at the
 -- start of a stop). Each tyre brakes on at most this share of what its cornering force leaves
 -- (friction ellipse), and the total braking never moves so much load off the rear (the braking
@@ -368,6 +369,8 @@ type SimData = {
 	lutY: { number },
 	lutS: { number }, -- d(lutX)/d(slip ratio) per unit peak, for the implicit wheel solve
 	mu: number,
+	assistGrip: number, -- VehicleSpecs.assistGrip: Full and Standard lateral grip factor
+	latAssist: number, -- lateral grip factor of the assists (ASSIST_LAT_GRIP on Full and Standard cars)
 	gripScale: number, -- tyre wear: multiplies mu (Grand Prix traction, Config/Tyres; 1 = fresh)
 	rearMu: number, -- rear lateral grip over the front's (1 + tyre.rearBias: wider rears, a planted balance)
 	ls: number,
@@ -799,6 +802,8 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		lutS = lutS,
 		mu = tyre.mu,
 		gripScale = 1,
+		latAssist = 1,
+		assistGrip = VehicleSpecs.assistGrip(spec),
 		rearMu = 1 + (tyre.rearBias or 0),
 		ls = tyre.loadSensitivity,
 		longGrip = tyre.longGrip or 1,
@@ -869,6 +874,9 @@ function Sim.setAssists(self: Sim, level: Assist)
 		l = "Pro"
 	end
 	self.assists = l
+	-- assisted cars (Full, Standard) get the arcade grip (VehicleSpecs.ASSIST_LAT_GRIP); Pro and
+	-- bikes keep the real tyres
+	self.latAssist = if l ~= "Pro" and not self.bike then self.assistGrip else 1
 end
 
 -- Tyre wear: the share of the tyres' fresh grip left (Grand Prix traction, Config/Tyres).
@@ -921,7 +929,7 @@ end
 -- the stability assist aim at this, so a winged car can use its aero grip in fast bends.
 local function latGrip(self: Sim, vF: number): number
 	local ratio = 1 + 0.5 * RHO * self.clA * vF * vF / (self.mass * G)
-	return self.mu * self.gripScale * G * ratio ^ (1 - self.ls)
+	return self.mu * self.gripScale * self.latAssist * G * ratio ^ (1 - self.ls)
 end
 
 local function fullTorque(self: Sim, w: number): number
@@ -1174,7 +1182,8 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 		local thetaF = atan((vLat - yawRate * self.frontArmM) / vF) -- right +
 		local cap = max(dir * thetaF + self.ap * slack, math.rad(1))
 		if cap < lock then
-			target = steerIn * cap
+			-- a clamp, not a scale: a part-way stick still steers what it asks for
+			target = math.clamp(target, -cap, cap)
 		end
 	end
 	if assists == "Full" and vF > 3 then
@@ -1499,7 +1508,7 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 			-- tyre peak force with load sensitivity and surface grip
 			local ratio = math.clamp(f / w.fz0, 0.1, 6)
 			local d = self.mu * self.gripScale * w.d * ratio ^ -self.ls * f
-			w.d = if w.front then d else d * self.rearMu
+			w.d = (if w.front then d else d * self.rearMu) * self.latAssist
 			w.dx = d * self.longGrip
 			-- the tyre's normal load acts along the contact normal, at the wheel centre (so a
 			-- pitched or rolled chassis does not push itself sideways on flat ground)
@@ -1604,8 +1613,10 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 	-- feedback loop trims to hold the driven tyres just under peak slip
 	local tcMod = self.tcMod
 	local tcSlip = self.kp * (if assists == "Full" then 0.95 else 1.05)
-	-- bikes: the drive slip is read as the combined slip, scaled so TC acts from BIKE_TC_RHO
-	local bikeTc: number? = if self.bike then tcSlip / BIKE_TC_RHO else nil
+	-- bikes, and cars on Full or Standard: the drive slip is read as the combined slip, scaled so
+	-- TC acts from BIKE_TC_RHO (cars CAR_TC_RHO: under where the tyre squeals, so the unloaded
+	-- inside rear never spins up out of a bend)
+	local bikeTc: number? = if self.bike then tcSlip / BIKE_TC_RHO elseif assists ~= "Pro" then tcSlip / CAR_TC_RHO else nil
 	local tcCap = math.huge
 	if tcOn then
 		local capLocked, capOpen = 0, math.huge
@@ -2075,7 +2086,10 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 			t.slipAngle = slipA
 			-- a nearly unloaded tyre scrubbing (a kart's jacked inside rear on its solid axle) makes
 			-- no squeal or marks: the skid fades out under 40 % of the tyre's static load
-			local skid = (w.rho - 0.9) / 0.8 * min(1, w.fz / (0.4 * w.fz0))
+			-- a kart's solid axle scrubs the inside rear through every bend: only its cornering
+			-- slip squeals and marks
+			local rhoFx = if self.lockedDiff and w.driven then abs(slipA) * self.invAp else w.rho
+			local skid = (rhoFx - 0.9) / 0.8 * min(1, w.fz / (0.4 * w.fz0))
 			t.skid = if skid <= 0 then 0 elseif skid >= 1 then 1 else skid
 		else
 			t.contact = false
@@ -2154,7 +2168,7 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 		Tx += ux * tq
 		Ty += uy * tq
 		Tz += uz * tq
-	elseif assists == "Standard" and grounded >= 2 and vF > 4 and not bike and not self.kartJack then
+	elseif assists == "Standard" and grounded >= 2 and vF > 4 and not bike and not self.kartJack and not handbrake then
 		-- stability control: only yaw past the kinematic rate (oversteer, a snap back after the
 		-- wheel straightens) is damped, so the car turns as hard as its tyres let it but the rear
 		-- never swings it round. Karts go without (their solid axle slides a little, and the

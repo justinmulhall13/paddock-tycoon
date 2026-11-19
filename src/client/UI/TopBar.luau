@@ -7,8 +7,8 @@
 --     and the season chip (Season 2 on) straddling its top edge.
 --   * 2X BOOST pill under it: sells the 15-minute 2x boost (Robux pill); while a boost runs it
 --     turns green and counts down. Clicking it always offers the boost (it stacks).
---   * Side menu: two narrow columns of 56 px Kit.iconButtons with their captions in small dark
---     tags. SHOP (the Robux store, always pulsing), the headline Robux offers (2X CASH, VIP, FLY
+--   * Side menu: two narrow columns of 44 px Kit.iconButtons with their captions in small dark
+--     tags. The free buttons first (PADDOCK, HQ, REWARDS), then SHOP and the Robux offers (2X CASH, VIP, FLY
 --     CAR: a Robux price pill on top, hidden once owned), the buttons other modules register
 --     (PADDOCK, HQ, REWARDS) and Offers' timed STARTER button.
 --   * Drawn at whole-number scale (Kit.hudScale: crisp text, 14 px captions). The columns sit
@@ -71,9 +71,9 @@ local L = {
 	CASH_H = 52,
 	GAP = 6,
 	BOOST_H = 30,
-	BTN = 56,
+	BTN = 44, -- 2026-11-19, the owner: the menu buttons were too big (56)
 	BTN_X = 8, -- the first column sits this far in, so a wide caption tag stays on screen
-	MIN_PITCH = 70, -- column pitch floor (button plus 14)
+	MIN_PITCH = 58, -- column pitch floor (button plus 14)
 	PAIR_GAP = 4, -- clearance between neighbouring caption tags and price pills
 	PILL_H = 22,
 	TAG_H = 18, -- Kit.iconButton's caption tag at 14 px
@@ -92,16 +92,17 @@ local TAG_HANG = L.TAG_H // 2 -- a caption tag straddles its button's bottom edg
 local DISPLAY_ORDER = 6 -- above DriveHud (4) and RaceHud (3), under every panel
 local TICK = 0.25
 
--- Robux first (the store, the timed pack, the headline passes), then the free buttons.
+-- The free buttons first, then the store and the Robux offers (2026-11-19, the owner: the Robux
+-- was too in your face).
 local ORDER: { [string]: number } = {
-	SHOP = 0,
-	STARTER = 1,
-	["2X CASH"] = 2,
-	VIP = 3,
-	["FLY CAR"] = 4,
-	PADDOCK = 10,
-	HQ = 11,
-	REWARDS = 12,
+	PADDOCK = 0,
+	HQ = 1,
+	REWARDS = 2,
+	SHOP = 10,
+	STARTER = 11,
+	["2X CASH"] = 12,
+	VIP = 13,
+	["FLY CAR"] = 14,
 }
 TopBar.ORDER = ORDER
 
@@ -119,7 +120,6 @@ local BUILTIN_OFFERS: { Builtin } = {
 	{ name = "FLY CAR", item = "FlyingCar", icon = "car", color = C.Red },
 }
 local BOOST_ITEM = "Boost15"
-local PILL_STAGGER = 0.6 -- seconds between the offer pills' shine sweeps (a wave down the menu)
 
 local SLIDE = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 local POP = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
@@ -669,7 +669,6 @@ local function build(): Ui
 		ZIndex = 3,
 		Attention = "none",
 	})
-	Kit.attention(boost, "shine", { Delay = 1.2 })
 
 	-- Side-menu grid (scrolls only when the screen is too short for it) ------------------------
 	local grid = Instance.new("ScrollingFrame")
@@ -1211,10 +1210,6 @@ local function newEntry(key: string, label: string, color: Color3, icon: string?
 	table.insert(entries, entry)
 	byKey[key] = entry
 	ib.button.Parent = u.grid
-	if pill then
-		-- offer pills shine one after another down the menu
-		Kit.attention(pill.root, "shine", { Color = C.RobuxBright, Delay = (order % 6) * PILL_STAGGER })
-	end
 	return entry
 end
 
@@ -1230,15 +1225,8 @@ function TopBar.registerButton(name: string, icon: string?, callback: () -> ()):
 		relayout(false)
 		return existing.ib.button
 	end
-	local isShop = key == "SHOP"
-	local attention: Kit.AttentionKind? = nil
-	if isShop then
-		attention = "pulse" -- the Robux store always breathes
-	end
-	local e = newEntry(key, key, NAV_COLOR[key] or C.Blue, icon, callback, ORDER[key] or (20 + #entries), nil, attention)
-	if isShop then
-		Kit.attention(e.ib.button, "shine", { Delay = 0.4 })
-	end
+	-- no pulsing or shine on the Robux buttons (2026-11-19, the owner: too in your face)
+	local e = newEntry(key, key, NAV_COLOR[key] or C.Blue, icon, callback, ORDER[key] or (20 + #entries), nil, nil)
 	relayout(true)
 	return e.ib.button
 end

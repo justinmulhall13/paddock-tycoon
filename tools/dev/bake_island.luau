@@ -51,7 +51,7 @@ local function setStreaming(Island: any): string
 	set("StreamingMinRadius", Island.Streaming.minRadius)
 	set("StreamingTargetRadius", Island.Streaming.targetRadius)
 	set("StreamOutBehavior", Enum.StreamOutBehavior.Opportunistic)
-	set("StreamingIntegrityMode", Enum.StreamingIntegrityMode.MinimumRadiusPause)
+	set("StreamingIntegrityMode", Enum.StreamingIntegrityMode.PauseOutsideLoadedArea) -- not MinimumRadiusPause: a fast car hit the edge and froze (rubber banding)
 	return table.concat(out, ", ")
 end
 

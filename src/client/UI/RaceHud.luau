@@ -2994,8 +2994,9 @@ local function decideLapMode(s: string): string?
 	return nil
 end
 
--- QUIT RACE (on the grid or racing, still running): the first tap arms it, a second within
--- QUIT_ARM seconds retires you (the server removes the race car and sends you home).
+-- QUIT RACE (top right, on the grid or racing, still running): the first tap arms it (CONFIRM
+-- QUIT), a second within QUIT_ARM seconds retires you (the server removes the race car and sends
+-- you home).
 local QUIT_ARM = 3
 local quitArmedUntil = 0
 local quitBusy = false
@@ -3009,7 +3010,7 @@ local function onQuit()
 		quitArmedUntil = now + QUIT_ARM
 		local u = ui
 		if u then
-			u.quit.Text = "TAP AGAIN TO QUIT"
+			u.quit.Text = "CONFIRM QUIT"
 		end
 		return
 	end
@@ -3211,16 +3212,18 @@ local function build(): Ui
 	local results = Build.results(gui, stripes, scales, hideResults, buyRaceDay)
 	local toast = Build.toast(gui, scales)
 	local picker = Build.picker(gui, stripes, closePicker, onWithdraw, buyRaceDay)
+	-- top right, under the next-race pill (it rides the pill's holder and scale)
 	local quit = Kit.button({
 		Name = "QuitRace",
 		Text = "QUIT RACE",
-		Size = UDim2.fromOffset(200, 44),
+		Size = UDim2.fromOffset(140, 32),
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 0, 1, 10),
 		Color = C.Red,
-		TextSize = 18,
-		Radius = 12,
-		LayoutOrder = 3,
+		TextSize = 14,
+		Radius = 8,
 		OnClick = onQuit,
-		Parent = stack,
+		Parent = chip.holder,
 	})
 	quit.Visible = false
 

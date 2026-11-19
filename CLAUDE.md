@@ -12,7 +12,8 @@ An original F1-style Roblox tycoon (Rojo project, strict Luau, selene). Read the
   drivers, places are invented; no real brands or look-alikes. Open-world references (e.g. Jailbreak) are
   for feel only, never copied.
 - UI: normal Roblox simulator look (`UI/Kit`: FredokaOne, chunky buttons, solid fills, dark outlines, crisp
-  whole-pixel text, at least 14 px), pushed to the screen edges, Robux pushed hard. No abbreviations and no
+  whole-pixel text, at least 14 px), pushed to the screen edges, Robux on offer but not in your face (2026-11-19: no pulsing or shine on the
+  menu, small buttons). No abbreviations and no
   emoji in visible text.
 - Tier-0 Starter Yard looks poor and janky; spawn right by the Dirt Track start line; the Dirt Track racing
   line stays flat (no jumps on it).

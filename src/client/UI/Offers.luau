@@ -1,7 +1,7 @@
 --!strict
 -- Timed Robux offers and cash nudges.
 --
---   * STARTER PACK popup: about 90 s after the first Sync (once a paddock is claimed, and only
+--   * STARTER PACK popup: about 10 minutes after the first Sync (once a paddock is claimed, and only
 --     while no other panel is open, the player is on foot and not in a race), a pink LIMITED
 --     window offers the Starter Pack (Config/Shop "StarterPack": a cash bundle plus 2x cash) with
 --     a real countdown. It shows once per session and closes with the X, the backdrop or
@@ -45,7 +45,7 @@ local C = Kit.Colors
 local PANEL_NAME = "Offer" -- shared LocalPlayer attribute "OpenPanel"
 local STARTER_KEY = "StarterPack"
 local STARTER_BUTTON = "STARTER" -- TopBar side-menu key (TopBar.ORDER places it after SHOP)
-local STARTER_DELAY = 90 -- seconds after the first Sync before the popup may show
+local STARTER_DELAY = 600 -- seconds after the first Sync before the popup may show (was 90: too pushy)
 local STARTER_SECONDS = 15 * 60 -- the offer's real countdown
 local WAIT_STEP = 2 -- seconds between checks while the popup waits for a quiet moment
 
@@ -312,7 +312,6 @@ local function buildPopup(gui: ScreenGui): Popup
 		Parent = body,
 	})
 	buy.Selectable = true
-	Kit.attention(buy, "pulse", { Color = C.RobuxBright })
 
 	return {
 		backdrop = backdrop,
@@ -395,7 +394,6 @@ local function buildCard(gui: ScreenGui): Card
 		end,
 		Parent = root,
 	})
-	Kit.attention(buy, "pulse", { Color = C.RobuxBright })
 	return { root = root, scale = scale, title = title, line = line, buy = buy }
 end
 

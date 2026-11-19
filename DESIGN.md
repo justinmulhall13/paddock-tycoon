@@ -241,24 +241,27 @@ the centre, is `docs/specs/island.md`.
   fast corners; karts ~1.5–2 g; bikes ~1.7 g, the Rental Kart ~1.77 g), tuned so every car's top speed matches the ladder.
 - **Assists.** Full (traction control, ABS, stability, steering help, auto gearbox), Standard
   (TC + ABS + a grip-limited steering lock) or Pro (none). Gearbox Auto or Manual.
-- **Grip-limited lock** (Standard and Full, cars; 2026-11-19, the owner: an F1 car should take
-  corners hard; same day, "negative handling": the first version fed the cap from the tyres'
-  lagged slip, so holding the lock made the car give the steering back over and over, a yaw
-  wobble). A held keyboard steer points the front wheels a slip allowance past the way the front
-  axle is actually moving (worked out from the body's own motion, not the tyres', so there is no
-  lag): full lock always means the front tyres at their grip, however the car is balanced or
-  how fast it goes. The allowance (`spec.steering.slack`, from the ladder grip, in nominal peak
-  slips; the loaded outside tyre peaks later, so about 1.5 is the real peak) is 1.35 on the GP-1
-  Champion and 1.51 on the GP-1, rising to 2.1 on the Rental Kart, so the lower cars run a little
-  wide; Full holds 0.85. **Stability control** (Standard, cars except karts): yaw past the
-  kinematic rate (oversteer, or a snap back after the wheel straightens) is damped
-  (`CAR_STD_YAW_*`), so the rear never swings the car round; karts slide a little. Traction
-  control on Full and Standard reads the friction circle (only what cornering leaves is there for
-  drive), as on the bikes. Open-wheelers have 8 % more lateral grip on the rear tyres and karts
-  20 % (`tyre.rearBias`). `tools/test_physics.luau` holds full lock at 35/55/75 % of top speed,
-  once at a steady speed and once flat out on W: no spin, the GP-1 family holds at least 1.7 g,
-  and flat out the yaw rate never dips under 70 % of its mean (the old lock dipped to 37 %).
-  Pro is unchanged.
+- **Assisted grip** (Full and Standard, cars; 2026-11-19, the owner: "super grippy, no skidding
+  unless I press the handbrake"). The lateral tyre force is `ASSIST_LAT_GRIP` (1.3) times the
+  real tyre's, capped at 85 % of the static rollover limit (half track over CoG height), so the
+  narrow karts keep their real tyres and never tip over (`VehicleSpecs.assistGrip`). The
+  envelope uses it too, so AI pace, the lap-time tables and the economy match. Pro and bikes keep
+  the real tyres.
+- **Grip-limited lock** (Standard and Full, cars). The front wheels point a slip allowance past
+  the way the front axle is actually moving (from the body's own motion, so no tyre lag; the
+  first version fed the cap from the lagged tyre slip and wobbled). It clamps the lock, so a
+  part-way stick still steers what it asks for. Standard's allowance is 0.85 of the peak slip
+  (`spec.steering.slack`), just under where a tyre squeals and marks (0.9), so a held lock never
+  skids; Full holds 0.85 too. **Stability control** (Standard, cars except karts, off while the
+  handbrake is held): yaw past the kinematic rate is damped (`CAR_STD_YAW_*`). **Traction
+  control** on Full and Standard reads the friction circle and the driven tyres' combined slip,
+  holding it under 0.85 of the peak (`CAR_TC_RHO`), so the unloaded inside rear never spins up out
+  of a bend. A kart's solid axle scrubbing its inside rear makes no squeal or marks. The handbrake
+  still slides the car (GP-1 rear slip about 38 degrees on a flick at 40 % of top speed).
+  Open-wheelers have 8 % more lateral grip on the rear tyres and karts 20 % (`tyre.rearBias`).
+  `tools/test_physics.luau` holds full lock at 35/55/75 % of top speed, at a steady speed and flat
+  out on W: no spin, the GP-1 family at least 1.7 g (measured 2.3-4.0 g) keeping 85 % of its speed,
+  a steady yaw rate, and no skid (at most 0.15). Pro is unchanged.
 - **Hill-hold** (`DriveController`, every mode, ground vehicles; added for the island's 10 %
   climbs). A car stopped on a slope (under 1 stud/s, ground more than 0.5 % off level, so an idle
   car holds on the 1.55 % gate plazas too) with no throttle holds on its brakes through the existing `hold` input; it lets go if it still slides
@@ -408,17 +411,19 @@ the centre, is `docs/specs/island.md`.
   gamepad input, hidden on touch).
 - **Side menu** (top left, `UI/TopBar`, 8 px from the edge under the Roblox top bar): a 176 × 52
   cash panel with the team and season chips on its top edge, +$/s and a +$x float, a 30 px 2X
-  BOOST pill (Robux), then up to 3 columns of 56 px square buttons with dark caption tags, count
-  badges and green Robux price pills: SHOP (pulsing), the STARTER countdown while the offer
-  runs, 2X CASH / VIP / FLY CAR (each hides once owned), then PADDOCK, ROAM, HQ and REWARDS. It keeps
+  BOOST pill (Robux), then up to 3 columns of 44 px square buttons with dark caption tags, count
+  badges and green Robux price pills: PADDOCK, HQ and REWARDS first, then SHOP, the STARTER
+  countdown while the offer runs, 2X CASH / VIP / FLY CAR (each hides once owned) and ROAM. No
+  pulsing or shine on the Robux buttons, and the Starter Pack popup waits 10 minutes, not 90 s
+  (2026-11-19, the owner: the buttons were too big and the Robux too in your face). It keeps
   the bottom 40% of the screen clear for the on-foot thumbstick and scrolls instead.
 - **Race HUD:** a next-race pill top right (34 px tall, as wide as its text, at most 300 px),
   and from one minute out the 480 × 80 registration banner with GO TO RACE (CHANGE CAR once
   entered). The **car picker** lists your ground cars
   fastest first (name, class, top speed; SELECTED or SUGGESTED), a tap enters or switches car,
-  WITHDRAW leaves; it closes when entries close. On the grid and in the race a red QUIT RACE under
-  the lap panel (tap, then TAP AGAIN TO QUIT within 3 s) retires you, removes the race car and
-  sends you home (`LeaveRace`). Then start lights, the timing tower (top left,
+  WITHDRAW leaves; it closes when entries close. On the grid and in the race a small red QUIT RACE
+  (140 × 32) top right under the next-race pill (tap, then CONFIRM QUIT within 3 s) retires you,
+  removes the race car and sends you home (`LeaveRace`). Then start lights, the timing tower (top left,
   level with the lap panel, 246 px wide with 24 px rows), the 360 × 72 lap panel at the top
   centre (lap, current, last delta, best, purple flash on a race-fastest lap; its 20 px sector
   strip shows on plot laps and is dropped in a race) and the results card. On touch
@@ -498,7 +503,7 @@ fails if a tier-0 lap drifts outside 0.97-1.08 of it. `Progress.incomeRate`,
 | GP-1 | 69:21 |
 | Season 1 complete | 96:16 |
 | Seasons 2 / 3 / 4 | 64 / 54 / 52 min |
-| Plot maxed | ~4.51 h |
+| Plot maxed | ~4.51 h (4.21 h in `tools/sim` after the assisted grip, 2026-11-19: faster laps) |
 
 Cash comes mainly from racing. A win pays 40 minutes of the driver's own income (2nd 27 min,
 3rd 20 min, down to 7.5 min for any finisher), plus the fastest-lap and lap-record bonuses. The
@@ -1215,7 +1220,9 @@ and the yachts still float.
 ### Streaming and far view
 - Workspace streaming (in `default.project.json`, and set by the bake): StreamingEnabled,
   StreamingMinRadius 256, StreamingTargetRadius 1,024, StreamOutBehavior Opportunistic,
-  StreamingIntegrityMode MinimumRadiusPause. Road pieces (64 studs each), bridge deck sections,
+  StreamingIntegrityMode PauseOutsideLoadedArea (it was MinimumRadiusPause, which froze a fast
+  car at the edge of the loaded area: the owner's "rubber banding"; VehicleService also asks to
+  stream 2.5 s of travel ahead of any car over 60 studs/s, `streamAhead`). Road pieces (64 studs each), bridge deck sections,
   towers, landmarks and dressing cells stream as Atomic models; the player's own car stays
   PersistentPerPlayer.
 - **Silhouettes:** 857 Persistent low-part shapes (the four massifs, the bridge towers, cables

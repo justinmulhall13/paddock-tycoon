@@ -46,7 +46,7 @@
         "StreamingMinRadius": 256,
         "StreamingTargetRadius": 1024,
         "StreamOutBehavior": "Opportunistic",
-        "StreamingIntegrityMode": "MinimumRadiusPause"
+        "StreamingIntegrityMode": "PauseOutsideLoadedArea"
       },
       "Content": {
         "$className": "Folder",
