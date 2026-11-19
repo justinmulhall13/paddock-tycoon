@@ -956,10 +956,18 @@ and the yachts still float.
   a fill cone hides such a drop near the road), on every hairpin outside, and on the outside of
   every curve too tight for the design speed, with chevron boards every 24. 26,359 studs in all
   (6,275 of them on tight-curve and hairpin outsides). A rail that stops short of a viaduct's deck
-  (by 64 or less, with no tee mouth or pad between) runs on to the abutment and 4 along the
-  parapet, its posts stopping at the abutment line, so a railed approach leaves no gap at the deck
-  end. The Kestrel Gorge Arch, built by the bridges builder, is not covered: its rails stop 8 short
-  at the south end and 24 at the north end, where the ground 10 out falls less than 4.
+  (by 64 or less, with no tee mouth or pad between) runs on to the abutment, turning in over its
+  last 12 so that at the abutment line its beam and CarBarrier stand against the parapet's outer
+  face, and runs 4 along the parapet, its posts stopping at the abutment line: a railed approach
+  leaves no lane between rail and parapet onto the abutment's shoulder (13 railed viaduct ends;
+  the Cinder Lands Viaduct's east end on the right opens into the Lava Track's mouth). The
+  Kestrel Gorge Arch, built by the bridges builder, is not covered: its rails stop 8 short at the
+  south end and 24 at the north end, where the ground 10 out falls less than 4. A pad edge the
+  ground falls away from by the same rule gets the same rail round its outside corners, except
+  across a mouth or where a landmarks rectangle holds the edge: the Frostcrown Summit's south and
+  east edges (with the corners into its west and north edges, 261 studs) and Anvil Brink's south
+  west corner beside the lookout platform (22). `measure_island` checks every fall beside a road
+  or pad edge against the CarBarriers as built.
 - **Crib walls.** Where one road's cut undercuts another road's verge, a Slate crib wall holds the
   step (1,544 studs). Outside them (its own and the other roads'), ground that roads and pads made
   never rises steeper than 70 degrees within 40 of a verge, and neither does a step from made
@@ -974,8 +982,16 @@ and the yachts still float.
   list; the ground is not softened yet.
 - **Signs.** Direction signs at the tees (2 on the through road and 1 on the branch), place signs
   on the pads and gates, region signs, and name plaques at both ends of every viaduct, causeway,
-  bridge and the arch. FredokaOne, white on dark green or brown, every name in full. The Crater Road's turnoffs read Mount Emberhold
-  and the Anvil Road's read Anvil Brink; Harebell Pass Road's read Harebell Pass at its Coast Road
+  bridge and the arch. FredokaOne, white on dark green or brown, every name in full. Direction and
+  region signs stand on the right of travel (the road's lateral +1, (-tz, tx), is heading x Up: a
+  driver's right going +s) and their turn arrows point the way the road goes; where the right has
+  no clear spot a direction sign stands on the left (4 of 39: the Crater Road turnoff on Ember Basin
+  Road from the east, the Windward Ladder turnoff on the Sentinel Coast Road from the east and the
+  Harebell turnoff on the Frostcrown Road going up, each on the side the branch leaves on, and the
+  Anvil Road's own sign at Bayshore Road East) and a region sign is left out (47 stand). Six of the
+  45 direction signs have no clear spot on either side and are not built (spec 3.8).
+  `measure_island` checks every arrow and side from the boards as built. The Crater Road's
+  turnoffs read Mount Emberhold and the Anvil Road's read Anvil Brink; Harebell Pass Road's read Harebell Pass at its Coast Road
   end and Driftwood Cove at its Frostcrown Road end (`Island.SignDestinations`, a name per end).
 - **Loops.** The outer ring (Sentinel Coast Road, the Windward Bridge and the Coast Road) is
   37,779 studs: about 5 minutes in a GP-1 and 20 on the Rusty Roadster. The bay ring (both
@@ -1228,19 +1244,20 @@ holds a part model calibrated to the same counts (`tools/lib/island_cal.luau`).
 
 | Budget | Cap | Measured |
 |---|---|---|
-| Island parts | 75,000 | 64,907: Roads 48,703, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 857 |
-| Island parts in any 1,024-stud circle | 14,000 | 11,232: 10,375 at the Windward Ladder's windings under the summit (-3,584, 3,328), plus the 857 Persistent |
+| Island parts | 75,000 | 64,981: Roads 48,777, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 857 |
+| Island parts in any 1,024-stud circle | 14,000 | 11,274: 10,417 at the Windward Ladder's windings under the summit (-3,584, 3,328), plus the 857 Persistent |
 | Gate circles, hub parts included | 14,000 | West Gate 6,371, East Gate 5,327 |
 | Persistent parts | 900 | 857 |
 | Lights | 170, 40 per circle | 110, 26 |
-| SurfaceGuis | 140, 30 per circle | 126, 14 |
+| SurfaceGuis | 140, 30 per circle | 127, 13 |
 | Dressing | 9,000, 1,500 per circle | 9,000, 1,012 (the offline scatter) |
 | Height function | 10 µs per column with native code | 3.8 µs island average, 4.8 on land chunks (check_island on a quiet machine; it is load-sensitive, and master measured 8.9 at load 6) |
 
 The hub and circuit add 11,580 parts. The terrain is about 311 million solid voxels. The part
-total has 10,093 to spare: the winding roads need 9,142 fewer road parts than master's switchback
+total has 10,019 to spare: the winding roads need 9,068 fewer road parts than master's switchback
 stacks (57,845), with the split strips, the shorter joints in vertical curves and across tee
-warps, and the rails over steep falls.
+warps, the rails over steep falls and on the falling pad edges, and the rails turned in at the
+viaduct ends.
 
 ### Code
 | Where | What |

@@ -583,7 +583,9 @@ every pad is the roads builder's.
 5. No junction on a hairpin: every tee is on a straight or a through curve of radius 250 or more, so
    no mouth needs an edge fan along a curved kerb (the check warns otherwise).
 
-**The tees** (side: left is +1, right -1, facing the through road's direction):
+**The tees** (side: left is +1, right -1, facing the through road's direction on the plan drawn
+with +z up, the tools' convention; to a driver in the game, whose right is heading x Up, side +1
+is on the right):
 
 | Branch end | Joins | At (x, z, y) |
 |---|---|---|
@@ -605,7 +607,9 @@ every pad is the roads builder's.
 
 **Warnings the check keeps** (by design): the branch end is warped where the through grade is over
 4 %: anvil on coast (6.9 %), brightwater on coast (-7.9 %), lava_track on ember_basin (-5.0 %) and
-lava_track on coast (-5.7 %). It also warns that FrostcrownTop moves the ground by more than 160
+lava_track on coast (-5.7 %). The Anvil Road's tee on the Coast Road at s 17,580 is new in this
+version and stays on the 6.9 % climb: the joint is flush (steps of 0.01 or less), and moving it to
+a stretch of 4 % or less would move the Anvil Road's alignment. It also warns that FrostcrownTop moves the ground by more than 160
 (§3.4), about the 4 stretches of made ground that fall away steeper than 70° (§2.5, item 7), and
 about three things the version 5 fits keep as baked: 14 ends shorter than `Island.RoadEnds`,
 Bayshore Road East's 0.02 rad heading jump at s 40, and Bayshore Road West's kerb fill over 40 at
@@ -669,8 +673,21 @@ starts beside a plan curve, and at the ends of tee warps on steep through roads.
   tight-curve and hairpin outsides). Viaducts carry parapets instead. A run that stops 64 or less
   short of a viaduct's deck, with nothing excluded between (a tee mouth, a pad), runs on to the
   abutment line and `RAIL_OVERLAP` 4 along the parapet, its posts stopping at the line (`RailRun`
-  p0..p1). The Kestrel Gorge Arch is the bridges builder's and is not covered: the Coast Road's
-  rails stop 8 short of its south end and 24 short of its north end.
+  p0..p1). Over its last `RAIL_TURN` 12 before the line it turns in, beam and CarBarrier together,
+  from 4.5 beyond the kerb edge to the parapet's outer face (inner faces 0.02 outside it, the
+  CarBarrier overlapping the parapet's own by 0.58), so no lane is left between rail and parapet
+  onto the abutment's shoulder: the 13 railed viaduct ends (the Cinder Lands Viaduct's east end on
+  the right opens into the Lava Track's mouth, where the run stops 58 short by design). The Kestrel
+  Gorge Arch is the bridges builder's and is not covered: the Coast Road's rails stop 8 short of its
+  south end and 24 short of its north end.
+- **Pad edges** take the same rule: where the ground 6 or 10 out from a pad edge is more than 4
+  under the pad, or falls by `railFalls` further out, the pad gets the same rail (beam, CarBarrier
+  and posts, inner faces 4.5 out) along the edge and round its outside corners, sampled every 4 and
+  joined as on the roads, except across a mouth (to the road's rail line) or where a landmarks
+  rectangle holds the edge. As built: the Frostcrown Summit's south and east edges with 8 to 13 onto
+  the west and north edges (261 studs; the ground falls 18 to 26 within 10 there and 64 to 139 at
+  40 to 100 out), and Anvil Brink's south west corner beside the lookout platform's CarBarrier
+  (22 studs; 102 under at 100 out).
 - Behind every rail an invisible barrier: a Part named "Collider", `CollisionGroup = "CarBarrier"`,
   1.6 thick and 5 tall, Transparency 1, CanQuery false, CanCollide true, CanTouch false, anchored
   (the Circuit's convention: `Physics.luau` makes CarBarrier and Character non-colliding, and
@@ -708,14 +725,32 @@ Original names, no abbreviations; FredokaOne, white on dark green (directions) o
   place its branch leads to, or its `Island.SignDestinations` name (one name, or one for each end:
   `{ atStart, atEnd }`): the Crater Road's turnoffs read Mount Emberhold, the Anvil Road's read
   Anvil Brink, and Harebell Pass Road's read Driftwood Cove on the Frostcrown Road and Harebell Pass
-  on the Coast Road.
-- **Place signs** on every pad and gate ("West Gate", "Free roam starts here"), and region signs.
+  on the Coast Road. Each stands on the right of travel, 70 before the tee (searched back to 200),
+  its board's inner edge 8 past the verge. The road's lateral +1, (-tz, tx), is heading x Up, the
+  right of a driver going +s (the tools call it the plan's left, with +z drawn up), so on a through
+  road the board stands on side `travel`, and the turn arrow is 90 (right) when the branch's side
+  is the side of travel, else -90; on a branch the through road's +s end is a right turn when the
+  through tangent points to the right of the branch's heading. Where the right has no clear spot
+  the sign stands on the left: 4 of 39 (Ember Basin Road s 3,001, from the east to the Crater Road
+  turnoff; the Sentinel Coast Road s 6,870, from the east to the Windward Ladder turnoff; the
+  Frostcrown Road s 5,036, going up to the Harebell turnoff; the Anvil Road s 30, its own sign at
+  Bayshore Road East). Six of the 45 have no clear spot on either side and are not built: on the
+  through road, the Anvil Road toward Bayshore Road East at the Anvil Climb turnoff and Ember Basin
+  Road eastbound at the Lava Track turnoff; on the branch, the Anvil Road at its Coast Road end, the
+  Anvil Climb at its start, the Crater Road at its Ember Basin Road start and the Windward Ladder at
+  its Sentinel Coast Road end. `measure_island` checks every arrow and side on the boards as built
+  (reader heading -LookVector, right = heading x Up) and fails a wrong arrow or more than 4 boards
+  on the left.
+- **Place signs** on every pad and gate ("West Gate", "Free roam starts here"), and region signs:
+  one each way where a road crosses a region boundary, 30 before it on the right of travel, none
+  where the right has no clear spot (47 stand; a fallback to the left would add 9 and take the
+  SurfaceGuis to 136 of 140).
 - **Structure name plaques** at both ends of every viaduct and causeway (bridge and arch plaques are
   the bridges builder's).
 - **Furniture:** lamps on the gate plazas (8 each) and pads (4 each), chevron boards, parking bays.
   Each gate plaza also has a gatehouse kiosk either side of the gate sign, 10 planters with shrubs
   behind the bays and 6 more (unlit) lamp posts.
-- As built: 112 SurfaceGui signs and 36 lights from the roads builder; 281 sign parts (SignPost,
+- As built: 113 SurfaceGui signs and 36 lights from the roads builder; 284 sign parts (SignPost,
   SignBoard, Plaque).
 
 ---
@@ -1152,7 +1187,7 @@ IslandBuild.start(); IslandBuild.ready(): boolean; IslandBuild.whenReady(); Isla
 |---|---|
 | `tools/island_fit.luau` | Fits `Island.Roads` into `Config/IslandRoads` (`-a report` for the fit notes) |
 | `tools/check_island.luau` | The acceptance check (§2.5) |
-| `tools/measure_island.luau` | Builds every island part offline with the real builders under a mocked Roblox; counts them by group, road, bridge, circle and gate against `Island.Budget` and `tools/lib/island_cal.luau`; measures the asphalt folds as built (fails where a road folds by more than twice its class fold); fails when the build no longer matches `CAL.measured` and prints the block to paste |
+| `tools/measure_island.luau` | Builds every island part offline with the real builders under a mocked Roblox; counts them by group, road, bridge, circle and gate against `Island.Budget` and `tools/lib/island_cal.luau`; measures the asphalt folds as built (fails where a road folds by more than twice its class fold); checks every direction sign's arrows and every road sign's side on the boards as built, and a CarBarrier over every fall beside a road or pad edge; fails when the build no longer matches `CAL.measured` and prints the block to paste |
 | `tools/lib/island_cal.luau` | The part model's calibration: scales per road, class and group, and the last measured counts |
 | `tools/dump_island.luau` | Grids, roads and metadata for the map previews |
 | `tools/test_roam.luau`, `tools/test_island_build.luau` | Free roam rules; the boot task |
@@ -1166,22 +1201,23 @@ Set in `Island.Budget`; measured by `tools/measure_island.luau` and modelled by 
 
 | Budget | Limit | Measured |
 |---|---|---|
-| Island parts | 75,000 (check margin 300) | 64,907: Roads 48,703 (segments 46,595, walls 256, pads 366, plazas 572, footbridges 80, flares 197, armour 332, signs 281, other 24), Bridges 5,600, Landmarks 9,747 (dressing 9,000), Silhouettes 857 |
-| Island parts in any 1,024-stud circle | 14,000 | 10,375 at (-3,584, 3,328), the Windward Ladder's windings under the summit, + 857 Persistent = 11,232 |
+| Island parts | 75,000 (check margin 300) | 64,981: Roads 48,777 (segments 46,632, walls 256, pads 400, plazas 572, footbridges 80, flares 197, armour 332, signs 284, other 24), Bridges 5,600, Landmarks 9,747 (dressing 9,000), Silhouettes 857 |
+| Island parts in any 1,024-stud circle | 14,000 | 10,417 at (-3,584, 3,328), the Windward Ladder's windings under the summit, + 857 Persistent = 11,274 |
 | Gate circles, hub included | 14,000 | West Gate 1,995 island + 857 + hub 3,519 = 6,371; East Gate 1,349 + 857 + 3,121 = 5,327 |
 | Persistent parts | 900 | 857 |
 | Lights (no shadows) | 170, 40 per circle | 110, 26 |
-| SurfaceGuis | 140, 30 per circle | 126, 14 |
+| SurfaceGuis | 140, 30 per circle | 127, 13 |
 | Dressing | 9,000, 1,500 per circle | 9,000, 1,012 |
 | Height function | island average ≤ 10 µs per column with native code | 3.8 µs (4.8 on land chunks; load-sensitive) |
 | Generation (fallback) | 180 s of server CPU; 8 ms slices; the ±2,048 square within 20 s | about 3 to 8 minutes of wall time |
 | Client memory, island share | 160 MB | estimated about 50 MB at the target radius |
 
-Segment parts by road: anvil 1,621, anvil_climb 1,597, bayshore_e 3,077, bayshore_w 2,965,
-brightwater 915, coast 7,360, crater 6,439, ember_basin 2,791, frostcrown 6,254, harebell 2,168,
-ladder 7,435, sentinel 3,383, sunrise 590. They include the split strips, the shorter joints in
-vertical curves and across tee warps, and the rails over steep falls. The winding roads take 9,142
-fewer road parts than master's switchback stacks (57,845). The hub and circuit add 11,580 parts.
+Segment parts by road: anvil 1,621, anvil_climb 1,597, bayshore_e 3,087, bayshore_w 2,965,
+brightwater 915, coast 7,360, crater 6,438, ember_basin 2,793, frostcrown 6,268, harebell 2,168,
+ladder 7,435, sentinel 3,395, sunrise 590. They include the split strips, the shorter joints in
+vertical curves and across tee warps, the rails over steep falls and the rail turns at the viaduct
+ends (the pad rails count with the pads: 34 parts). The winding roads take 9,068 fewer road parts
+than master's switchback stacks (57,845). The hub and circuit add 11,580 parts.
 
 ---
 
@@ -1217,8 +1253,8 @@ For VERSION 6 after a fresh bake. Nothing below has been run on VERSION 6.
    `return _G.islandBake.verify()`: every line must pass, `isBaked` true, `IslandVersion` 6.
 3. **Save.** Delete `workspace.World` and `workspace.Island` in Edit, then `save_place`.
    `grep -c IslandChecksum build/PaddockTycoon.rbxlx` must be 1 or more.
-4. **Play.** The server output must show `[IslandBuild] parts in ...`, `terrain baked`, `Roads 48,703
-   parts 36 lights 112 signs`, `Bridges 5,600 parts 62 lights 6 signs`, `Landmarks 9,747 parts 12
+4. **Play.** The server output must show `[IslandBuild] parts in ...`, `terrain baked`, `Roads 48,777
+   parts 36 lights 113 signs`, `Bridges 5,600 parts 62 lights 6 signs`, `Landmarks 9,747 parts 12
    lights 8 signs`, `Silhouettes 857 parts`, then "island ready", and no "not baked" warning.
    `IslandReady` true, `IslandError` nil, `ReplicatedStorage.IslandFar` set.
 5. **Camera for screenshots.** Before each shot, on the server: anchor the character, pivot it to the
@@ -1242,8 +1278,19 @@ For VERSION 6 after a fresh bake. Nothing below has been run on VERSION 6.
    - the Crater Road south thread (-600,350,-3900) to (-731,271,-4015); the Anvil col (4150,260,1700)
      to (4298,184,1778);
    - the Harebell Pass Road turnoff signs: Driftwood Cove on the Frostcrown Road (the sign for
-     drivers coming down stands at s 5,336, 230 before the turnoff and on their left), Harebell Pass
-     on the Coast Road at s 1,900;
+     drivers coming down stands at s 5,336, 230 before the turnoff, on their right; the one for
+     drivers going up at s 5,036 stands on their left, the turnoff's side), Harebell Pass on the Coast
+     Road at s 1,900;
+   - every direction sign's arrows and side (they all pointed the wrong way, and most stood on the
+     driver's left, before this version; `measure_island` now checks them on the boards as built):
+     the West Gate turnoff on Bayshore Road West (-1540,20,-120) to (-1540,10,0), where the sign for
+     drivers heading north stands west of the road and its Frostcrown Summit arrow points right; the
+     4 boards still on the left (Ember Basin Road s 3,001 (-329,40,-3381), the Sentinel Coast Road
+     s 6,870 (-3198,32,4929), the Frostcrown Road s 5,036 (-3832,320,-73), the Anvil Road s 30
+     (2392,20,1874)); the region signs, which moved to the right of travel (47);
+   - the guard rails on the Frostcrown Summit pad's south and east edges and round its corners
+     (camera (-3000,860,2950) looking at (-3100,828,3000)), and the short rail at Anvil Brink's south
+     west corner beside the lookout platform's barrier (2560,420,940) to (2578,400,958);
    - the rails the fall rule added (`RoadBuild.railFalls`), for example the summit traverse beyond
      its viaduct, s 9,732..10,324 on its left;
    - the made ground that falls away steeper than 70° (`check_island` reports 4 stretches): the left
@@ -1252,13 +1299,28 @@ For VERSION 6 after a fresh bake. Nothing below has been run on VERSION 6.
      cone falls about 52 at 70° to 75° below it (s 10,844, left); the step on the left of hairpin 2
      at (-2994,640,3571) (s 9,324..9,348); the fall on the right of the last leg beside the summit
      pad at (-3165,796,2974) (s 11,380). Decide whether the ground needs softening;
-   - the guard rails that run on to a viaduct's abutment and 4 along its parapet: the East Face
-     Viaduct's start (s 7,792, (-3295,502,2522)), the Stormhorn Ridge Viaduct's end (Bayshore Road
-     East s 776, (2193,67,2831)) and the Sentinel Coast Viaduct's end (s 4,568, (-5030,27,3647)):
-     the beam end beside the parapet, the last post on the abutment line, no z-fighting and no beam
-     standing clear of the deck edge;
+   - the guard rails that run on to a viaduct's abutment, turned in over their last 12 to the
+     parapet's outer face, and 4 along its parapet: the East Face Viaduct's start (s 7,792,
+     (-3295,502,2522)), the Stormhorn Ridge Viaduct's end (Bayshore Road East s 776, (2193,67,2831))
+     and the Sentinel Coast Viaduct's end (s 4,568, (-5030,27,3647)): the turn, the beam end against
+     the parapet, the last post on the abutment line, the posts in the turn on the kerb's outer edge,
+     no z-fighting and no beam standing clear of the deck edge;
    - the version 5 fits kept as baked: Bayshore Road East's 0.02 rad heading jump at s 40
-     (1780,90,3400) and Bayshore Road West's kerb fill over 40 at s 348..428 (-1857,87,3065).
+     (1780,90,3400) and Bayshore Road West's kerb fill over 40 at s 348..428 (-1857,87,3065);
+   - the ground beside the fitted roads where version 6 moved it (the roads themselves are version
+     5's, entry for entry, but the old stack faces and tee sites went and new tees came): the Coast
+     Road's north side at s 6,976..7,896, under the old Crater South stack face (up to 9 higher 12
+     out, 24 at 24 out, 41 at 40 out), camera (-437,110,-5920) looking at (-437,55,-5790); Ember
+     Basin Road's south side at s 2,480..3,376, under the old Crater North stack face (9, 20 and 37
+     higher), camera (-403,100,-3350) looking at (-403,40,-3480); the Sentinel Coast Road's south
+     side at s 6,080..6,856, the new Windward Ladder tee (7 lower 12 out, 24 at 40, 44 at 80), camera
+     (-3593,100,4920) looking at (-3593,36,4790); Bayshore Road West at s 192..312, the old Windward
+     Ladder tee, now gone (13 higher 40 out, 27 at 80), camera (-1880,150,3190) looking at
+     (-1805,88,3190); Bayshore Road East at s 1,760..1,840, the Anvil Road tee, camera
+     (2250,80,1854) looking at (2331,17,1854). The roads builder's newer rules also changed those
+     roads' parts: the Sentinel Coast Road has about 356 more studs of guard rail (fall rule),
+     Brightwater Road 117 more segment parts (split strips), the Coast and Sentinel Coast roads about
+     89 more each;
    Look for z-fighting, gaps between asphalt strips (the split strips on graded curves and tee
    warps), terrain through the road, floating skirts and steps at joints.
 7. **Regions, bridges and the seam** (unchanged from VERSION 4): Windward mid-span (0,170,2850) to

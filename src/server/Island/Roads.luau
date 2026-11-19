@@ -15,16 +15,19 @@
 --   Footbridges  the four walkers' spans from the hub quay cap (x 1042, deck 0) to the plaza quay
 --                face (x 1328, deck 5): WoodPlanks deck, 2 steel girders, 5 pile bents, glass rails
 --   Pads         the seven pads outside their landmarks rectangles: asphalt slab, kerb ring and
---                skirt (open at road mouths), skirt corners, parking bays, 4 lamps, the name sign
+--                skirt (open at road mouths), skirt corners, guard rails with their CarBarrier where
+--                the ground falls away from an edge, parking bays, 4 lamps, the name sign
 --   <roadId>     every paved road in pieces <roadId>_<k> (stations 64 (k - 1) .. 64 k):
 --                asphalt slab, flush kerbs (white and grey in hairpins), skirt wedges, the dashed
 --                centre line; tee mouths (kerb gap filled with asphalt fans) and r 20 corner flares;
 --                guard rails with their CarBarrier where the ground falls away, on hairpin and
---                tight-curve outsides (with chevron boards) and on both causeways; crib walls
+--                tight-curve outsides (with chevron boards) and on both causeways, turned in to
+--                the parapet where one runs on to a viaduct's abutment; crib walls
 --                (IslandShape.wallAt); viaducts (deck, parapets, box girder, piers, abutments);
 --                Glasswater rock armour; the lava causeway lamps; direction, region and structure
 --                signs (a turnoff names where the branch ends, or its Island.SignDestinations name:
---                the Crater Road's say Mount Emberhold). The centre-line dashes and the chevron
+--                the Crater Road's say Mount Emberhold; direction and region signs on the right of
+--                travel). The centre-line dashes and the chevron
 --                bars carry the NightNeon tag, so at night (Controllers/DayNight) they glow and
 --                show the way between the lamps.
 --
@@ -91,7 +94,7 @@ local FLARE_R = RB.flare -- 20
 local DASH, DASH_EVERY, DASH_W, DASH_PROUD, DASH_T = 12, 24, 0.5, 0.05, 0.2
 local POST_E, POST_W, POST_TOP = 5, 0.4, 2.6 -- guard rail posts: centre beyond the kerb edge
 local BEAM_E, BEAM_W, BEAM_H, BEAM_Y = 4.65, 0.3, 0.9, 1.95 -- beam centre (inner face 4.5)
-local BAR_E, BAR_W, BAR_H, BAR_Y = 5.3, 1.6, 5, 2.0 -- CarBarrier centre (inner face 4.5)
+local BAR_W, BAR_H, BAR_Y = 1.6, 5, 2.0 -- CarBarrier: its inner face on the beam's (4.5 out, centre 5.3)
 local PARAPET_W, PARAPET_H = 1, 2.5
 local PARAPET_LIP = 0.05 -- viaduct parapet bottoms reach this far under the deck slab's bottom
 local GIRDER_TOP, GIRDER_T = 2.9, 6.1 -- girder top 0.1 inside the slab, bottom at deck - 9
@@ -99,6 +102,10 @@ local ABUT = 6 -- abutment length under each viaduct end
 -- a guard rail that stops short of a viaduct's deck by this much or less runs on to the abutment
 -- and overlaps the parapet along the road by RAIL_OVERLAP
 local ABUT_REACH, RAIL_OVERLAP = 64, 4
+-- ...and over its last RAIL_TURN before the abutment line turns in, beam and CarBarrier together,
+-- until their inner faces stand 0.02 outside the parapet's outer face (PARAPET_W past the asphalt
+-- edge; the parapet's own CarBarrier reaches 1.6 past it): no lane is left between rail and parapet
+local RAIL_TURN = 12
 local WALL_E0, WALL_E1 = 6, 14 -- crib wall band beyond the kerb edge
 local SIGN_PPS = 20
 local SIGN_CLEAR = 8 -- signs stand at least this far beyond the verge
@@ -439,7 +446,7 @@ local function column(m: Instance, x: number, z: number, tx: number, tz: number,
 		return nil
 	end
 	local c = V(x, (y0 + y1) / 2, z)
-	-- local X across (left normal), Z along -t: right-handed with Y up
+	-- local X across (the lateral +1, (-tz, tx): heading x Up), Z along -t: right-handed with Y up
 	return Geometry.part(m, V(w, y1 - y0, d), CFrame.fromMatrix(c, V(-tz, 0, tx), UP, V(-tx, 0, -tz)), props)
 end
 
@@ -608,7 +615,9 @@ local function sta(p: Path, s: number): Sta
 	return { s = s, x = x, z = z, tx = tx, tz = tz, y = y, w = RoadPath.warpSlope(p, s), half = RoadPath.halfAt(p, s), k = k }
 end
 
--- the point at lateral offset q (left +) on the road surface at q, raised dy
+-- the point at lateral offset q on the road surface at q, raised dy. The lateral +1, (-tz, tx), is
+-- the plan's left with +z drawn up (the island tools' convention) and, as heading x Up, the right
+-- of a driver going +s: signs and arrows meant for drivers take it as the right.
 local function at(t: Sta, q: number, dy: number): Vector3
 	return V(t.x - t.tz * q, t.y + t.w * q + dy, t.z + t.tx * q)
 end
@@ -2132,12 +2141,46 @@ end
 
 local function rails(info: Info, yield: () -> ())
 	local p = info.path
+	-- inner faces beyond the kerb edge: 4.5 along the road, and at a viaduct's abutment line just
+	-- outside the parapet (PARAPET_W past the asphalt edge, 0.02 clear)
+	local IN_ROAD = BEAM_E - BEAM_W / 2
+	local IN_END = PARAPET_W + 0.02 - p.kerb
 	for _, side in { -1, 1 } do
 		for _, r in info.rails[side] do
-			-- the beam follows the road's own joints (the kerb line's polyline), mitred at each
+			-- how far the rail has turned in toward a viaduct's parapet at station s (0 along the road,
+			-- 1 from the abutment line on along the parapet): a straight turn over RAIL_TURN
+			local function turned(s: number): number
+				local f = 0
+				if r.p1 ~= nil then
+					local se = r.p1 :: number
+					f = math.max(f, math.clamp((s - (se - RAIL_TURN)) / RAIL_TURN, 0, 1))
+				end
+				if r.p0 ~= nil then
+					local se = r.p0 :: number
+					f = math.max(f, math.clamp((se + RAIL_TURN - s) / RAIL_TURN, 0, 1))
+				end
+				return f
+			end
+			-- the beam follows the road's own joints (the kerb line's polyline), mitred at each, with
+			-- cuts where a turn in starts and at the abutment line
 			local cuts: { number } = { r.s0 }
+			local extra: { number } = {}
+			if r.p1 ~= nil then
+				table.insert(extra, math.max(r.s0, (r.p1 :: number) - RAIL_TURN))
+				table.insert(extra, r.p1 :: number)
+			end
+			if r.p0 ~= nil then
+				table.insert(extra, r.p0 :: number)
+				table.insert(extra, math.min(r.s1, (r.p0 :: number) + RAIL_TURN))
+			end
 			for _, s in info.joints do
 				if s > r.s0 + 0.5 and s < r.s1 - 0.5 then
+					table.insert(extra, s)
+				end
+			end
+			table.sort(extra)
+			for _, s in extra do
+				if s > cuts[#cuts] + 0.5 and s < r.s1 - 0.5 then
 					table.insert(cuts, s)
 				end
 			end
@@ -2146,8 +2189,9 @@ local function rails(info: Info, yield: () -> ())
 			local bars: { Vector3 } = {}
 			for i, s in cuts do
 				local t = sta(p, s)
-				pts[i] = railPoint(t, side, BEAM_E, BEAM_Y)
-				bars[i] = railPoint(t, side, BAR_E, BAR_Y)
+				local inner = IN_ROAD + (IN_END - IN_ROAD) * turned(s)
+				pts[i] = railPoint(t, side, inner + BEAM_W / 2, BEAM_Y)
+				bars[i] = railPoint(t, side, inner + BAR_W / 2, BAR_Y)
 			end
 			local function ext(j: number): number
 				if j <= 1 or j >= #cuts then
@@ -2635,10 +2679,11 @@ local function teeSigns(yield: () -> ())
 			branchDest = branchDest or endName(binfo, not atEnd)
 			local fwd, back = endName(info, true), endName(info, false)
 			local sm = (mo.lo + mo.hi) / 2
-			-- on the through road, both approaches: right side of travel
+			-- on the through road, both approaches: right side of travel (the lateral +1, (-tz, tx),
+			-- is heading x Up, the right of a driver going +s), the left where the right has no spot
 			for _, travel in { 1, -1 } do
 				local sSign = sm - travel * 70
-				local side = -travel -- right of travel
+				local side = travel -- right of travel
 				local w = 22
 				local c, ts = findSpot(info, sSign, side, w, -travel)
 				if c == nil then
@@ -2647,8 +2692,8 @@ local function teeSigns(yield: () -> ())
 				if c and ts then
 					local cc, tt = c :: Vector3, ts :: Sta
 					local facing = V(-tt.tx * travel, 0, -tt.tz * travel)
-					-- the branch is on side mo.side; for travel +1 left is +1
-					local turn = if mo.side * travel > 0 then -90 else 90
+					-- the branch is on side mo.side: on the driver's right when that is the side of travel
+					local turn = if mo.side * travel > 0 then 90 else -90
 					local lines: { SignLine } = {
 						{ text = branchDest, arrow = turn },
 						{ text = if travel > 0 then fwd else back, arrow = 0 },
@@ -2666,21 +2711,22 @@ local function teeSigns(yield: () -> ())
 			local b = mo.branch
 			local travel = if atEnd then 1 else -1
 			local sSign = if atEnd then b.length - 70 else 70
-			local c, ts = findSpot(binfo, sSign, -travel, 22, -travel)
+			local c, ts = findSpot(binfo, sSign, travel, 22, -travel)
 			if c == nil then
-				c, ts = findSpot(binfo, sSign, travel, 22, -travel)
+				c, ts = findSpot(binfo, sSign, -travel, 22, -travel)
 			end
 			if c and ts then
 				local cc, tt = c :: Vector3, ts :: Sta
 				local dx, dz = tt.tx * travel, tt.tz * travel
 				local facing = V(-dx, 0, -dz)
 				local bt = sta(t, sm)
-				-- through +s is a left turn when it points to the left of the branch's travel
-				local leftX, leftZ = -dz, dx
-				local plusLeft = bt.tx * leftX + bt.tz * leftZ > 0
+				-- through +s is a right turn when it points to the right of the branch's travel
+				-- ((-dz, dx), heading x Up)
+				local rightX, rightZ = -dz, dx
+				local plusRight = bt.tx * rightX + bt.tz * rightZ > 0
 				local lines: { SignLine } = {
-					{ text = fwd, arrow = if plusLeft then -90 else 90 },
-					{ text = back, arrow = if plusLeft then 90 else -90 },
+					{ text = fwd, arrow = if plusRight then 90 else -90 },
+					{ text = back, arrow = if plusRight then -90 else 90 },
 				}
 				table.insert(signJobs, {
 					info = binfo,
@@ -2711,10 +2757,12 @@ local function regionSigns(yield: () -> ())
 			if r.scale > 0 then
 				if prev ~= nil and r.id ~= (prev :: any).id then
 					local from, to = prev :: Island.Region, r
-					-- one sign each way, on the right of travel, naming the region ahead
+					-- one sign each way, on the right of travel (the side of travel), naming the region
+					-- ahead; none where the right has no clear spot (a fallback to the left would add 9
+					-- signs and take the SurfaceGuis to 136 of 140)
 					for _, travel in { 1, -1 } do
 						local name = if travel > 0 then to.name else from.name
-						local c, ts = findSpot(info, s - travel * 30, -travel, 18, -travel)
+						local c, ts = findSpot(info, s - travel * 30, travel, 18, -travel)
 						if c and ts then
 							local cc, tt = c :: Vector3, ts :: Sta
 							local facing = V(-tt.tx * travel, 0, -tt.tz * travel)
@@ -3161,6 +3209,168 @@ local function pad(root: Instance, pd: Island.Pad)
 		local D = P(su * (hx + SKIRT_W), sv * (hz + SKIRT_W), -SKIRT_TOP - SKIRT_DROP - SKIRT_CORNER_SINK)
 		Geometry.triangle(m, O, Au, D, SKIRT_T, SKIRT)
 		Geometry.triangle(m, O, D, Av, SKIRT_T, SKIRT)
+	end
+	-- guard rails where the ground falls away from an edge, by the roads' rule (the ground 6 or 10
+	-- out more than 4 under the pad, or more than RoadBuild.railFalls[i][2] under it further out):
+	-- beam, CarBarrier and posts as on the roads (inner faces 4.5 out), turned round the outside
+	-- corners. None across a mouth (the road brings its own rail up to the pad edge) or where a
+	-- landmarks rectangle holds the edge (its owner builds the barrier there).
+	do
+		-- the perimeter anticlockwise in (u, v) from the S W corner: start, direction, outward normal
+		local sides = {
+			{ id = "S", u = -hx, v = -hz, du = 1, dv = 0, len = 2 * hx },
+			{ id = "E", u = hx, v = -hz, du = 0, dv = 1, len = 2 * hz },
+			{ id = "N", u = hx, v = hz, du = -1, dv = 0, len = 2 * hx },
+			{ id = "W", u = -hx, v = hz, du = 0, dv = -1, len = 2 * hz },
+		}
+		local starts: { number } = {}
+		local total = 0
+		for i, sd in sides do
+			starts[i] = total
+			total += sd.len
+		end
+		local STEP = 4
+		local N = math.floor(total / STEP + 0.5)
+		local function sideAt(t: number): (number, number)
+			t %= total
+			for i = #sides, 1, -1 do
+				if t >= starts[i] - 1e-6 then
+					return i, t - starts[i]
+				end
+			end
+			return 1, t
+		end
+		-- (u, v) at perimeter position t, e out from the edge
+		local function lineAt(t: number, e: number): (number, number)
+			local i, d = sideAt(t)
+			local sd = sides[i]
+			return sd.u + sd.du * d + sd.dv * e, sd.v + sd.dv * d - sd.du * e
+		end
+		local flags: { boolean } = {}
+		local out: { boolean } = {}
+		for k = 0, N - 1 do
+			local t = k * STEP
+			local i, d = sideAt(t)
+			local sd = sides[i]
+			local onEdge = if sd.id == "N" or sd.id == "S" then sd.u + sd.du * d else sd.v + sd.dv * d
+			local ex = false
+			for _, mo in mouths do
+				if mo.edge == sd.id and math.abs(onEdge - mo.off) < mo.w + BEAM_E - BEAM_W / 2 then
+					ex = true
+				end
+			end
+			for _, gp in holeGaps(edges[({ N = 1, S = 2, E = 3, W = 4 })[sd.id]], K) do
+				if onEdge > gp[1] and onEdge < gp[2] then
+					ex = true
+				end
+			end
+			local f = false
+			if not ex then
+				local function under(e: number, drop: number): boolean
+					local u, v = lineAt(t, e)
+					local x = pd.x + ux * u + vx * v
+					local z = pd.z + uz * u + vz * v
+					return IslandShape.height(x, z) < Y - drop
+				end
+				f = under(6, 4) or under(10, 4)
+				for _, fd in RB.railFalls do
+					f = f or under(fd[1], fd[2])
+				end
+			end
+			flags[k] = f
+			out[k] = ex
+		end
+		-- runs round the loop, from a sample with no rail (gaps of 24 or less closed, 8 added at both
+		-- ends but never into a mouth)
+		local i0 = 0
+		for k = 0, N - 1 do
+			if not flags[k] then
+				i0 = k
+				break
+			end
+		end
+		local runs: { { number } } = {}
+		for j = 0, N - 1 do
+			local k = (i0 + j) % N
+			if flags[k] then
+				local last = runs[#runs]
+				if last ~= nil and j - last[2] <= 24 / STEP then
+					last[2] = j
+				else
+					table.insert(runs, { j, j })
+				end
+			end
+		end
+		for _, rn in runs do
+			local a, b = rn[1], rn[2]
+			for _ = 1, 8 / STEP do
+				if not out[(i0 + a - 1) % N] then
+					a -= 1
+				end
+				if not out[(i0 + b + 1) % N] then
+					b += 1
+				end
+			end
+			local ta, tb = (i0 + a) * STEP, (i0 + b) * STEP
+			-- the rail line (inner face 4.5 out) with a point at every outside corner it turns
+			local function poly(e: number): { Vector3 }
+				local q: { Vector3 } = {}
+				local u, v = lineAt(ta, e)
+				table.insert(q, P(u, v, 0))
+				for m2 = 0, 2 do
+					for i = 1, #sides do
+						local c = starts[i] + m2 * total
+						if c > ta + 1e-6 and c < tb - 1e-6 then
+							local prev = sides[(i - 2) % #sides + 1]
+							local sd = sides[i]
+							-- the outside corner: out along both edges' normals
+							local cu = sd.u + prev.dv * e + sd.dv * e
+							local cv = sd.v - prev.du * e - sd.du * e
+							table.insert(q, P(cu, cv, 0))
+						end
+					end
+				end
+				u, v = lineAt(tb, e)
+				table.insert(q, P(u, v, 0))
+				return q
+			end
+			if tb - ta >= 4 then
+				local inner = BEAM_E - BEAM_W / 2
+				local beamPts = poly(inner + BEAM_W / 2)
+				local barPts = poly(inner + BAR_W / 2)
+				local mitre = BEAM_W / 2 + 0.005
+				for k = 1, #beamPts - 1 do
+					beam(m, beamPts[k] + UP * BEAM_Y, beamPts[k + 1] + UP * BEAM_Y, BEAM_W, BEAM_H, if k > 1 then mitre else 0, if k < #beamPts - 1 then mitre else 0, RAIL)
+				end
+				for k = 1, #barPts - 1 do
+					local a2, b2 = barPts[k] + UP * BAR_Y, barPts[k + 1] + UP * BAR_Y
+					local n = math.max(1, math.ceil((b2 - a2).Magnitude / 64))
+					for c = 0, n - 1 do
+						local ca, cb = a2:Lerp(b2, c / n), a2:Lerp(b2, (c + 1) / n)
+						local ea = if c == 0 and k > 1 then BAR_W / 2 + 0.3 else 0.3
+						local eb = if c == n - 1 and k < #barPts - 1 then BAR_W / 2 + 0.3 else 0.3
+						beam(m, ca, cb, BAR_W, BAR_H, ea, eb, COLLIDER)
+					end
+				end
+				-- posts every railPost along the beam, 0.35 outside it
+				local cum: { number } = { 0 }
+				for k = 2, #beamPts do
+					cum[k] = cum[k - 1] + flatLen(beamPts[k] - beamPts[k - 1])
+				end
+				local len = cum[#cum]
+				local np = math.max(1, math.floor(len / RB.railPost + 0.5))
+				for k = 0, np do
+					local c, dir = along(beamPts, cum, len * k / np)
+					local nrm = V(dir.Z, 0, -dir.X)
+					if (c - P(0, 0, 0)):Dot(nrm) < 0 then
+						nrm = -nrm -- outward, away from the pad's centre
+					end
+					local base = c + nrm * (POST_E - BEAM_E)
+					local g = IslandShape.height(base.X, base.Z)
+					column(m, base.X, base.Z, dir.X, dir.Z, math.min(Y - 2, g - 1.2), Y + POST_TOP, POST_W, POST_W, POST)
+				end
+			end
+		end
 	end
 	-- parking bays: 12-wide separators along v, a back line along u at v1
 	for _, r in bays do
