@@ -255,6 +255,21 @@ the centre, is `docs/specs/island.md`.
   starts inside the road falls through to the ground below. Every 0.5 s a car that is upright
   and nearly still (< 3 studs/s) checks its chassis height over the road and lifts itself back
   to ride height if it sits more than 0.25 studs low (a spawn whose wheels landed underground).
+- **Hitch-safe suspension** (2026-11-20, the owner: "rubber bandy... it glitches when I drive
+  fast", seen as the picture stuttering). Measured in Studio Play on the plot, in free roam and in a
+  Grand Prix at up to 160 studs/s: the driver always owns the car, streaming never pauses it and
+  no server code moves it. The stutter was long frames (up to 246 ms; Roblox then simulates at
+  most 1/15 s in that frame), and each one also bounced the car: the suspension's frame-rate
+  stability cap (`STAB_K`) scaled the whole spring, so on a long frame the static compression
+  that holds a fast car up against its downforce lost most of its force, the car sank and then
+  bounced (a GP-1 at 2.7 studs/s vertical and 0.26 rad/s pitch after four 1/15 s frames). Now the
+  cap acts on the spring's swing about a compression tracked over 0.25 s (`XREF_TAU`), and the
+  static part takes the cap of a frame time tracked over 1 s (`DT_SLOW_TAU`): a short hitch keeps
+  the full support (GP-1 0.34 studs/s, 0.05 rad/s), a lasting low frame rate is capped as before,
+  and at a steady frame rate nothing changes (every `test_physics` number is the same).
+  `test_physics` checks every vehicle through such a hitch at 75 % of vmax. In Studio (GP-1 at
+  146 studs/s, four 70 ms frames injected) the old code bounced at 2.48 studs/s and 0.56 rad/s, the
+  new code 0.77 and 0.05.
 - **Specs** are real-world-plausible (an F1-class car is ~800 kg, ~1000 hp, 8 gears, 4–5 g in
   fast corners; karts ~1.5–2 g; bikes ~1.5 g, the Rental Kart ~1.77 g), tuned so every car's top speed matches the ladder.
 - **Assists.** Full (traction control, ABS, stability, steering help, auto gearbox), Standard
@@ -1349,7 +1364,8 @@ and the yachts still float.
   StreamingMinRadius 256, StreamingTargetRadius 1,024, StreamOutBehavior Opportunistic,
   StreamingIntegrityMode PauseOutsideLoadedArea (it was MinimumRadiusPause, which froze a fast
   car at the edge of the loaded area: the owner's "rubber banding"; VehicleService also asks to
-  stream 2.5 s of travel ahead of any car over 60 studs/s, `streamAhead`). Road pieces (64 studs each), bridge deck sections,
+  stream 2.5 s of travel ahead of any car over 60 studs/s, `streamAhead`; measured 2026-11-20: no
+  pauses at 160 studs/s, see **Hitch-safe suspension**). Road pieces (64 studs each), bridge deck sections,
   towers, landmarks and dressing cells stream as Atomic models; the player's own car stays
   PersistentPerPlayer.
 - **Silhouettes:** 857 Persistent low-part shapes (the four massifs, the bridge towers, cables

@@ -2,6 +2,29 @@
 
 Updated 2026-11-20. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Smoother driving at speed: hitch-safe suspension (2026-11-20, verified in Studio)
+- Owner: "less rubber bandy, it glitches when I drive fast"; what they see is the picture
+  stuttering, not the car jumping back.
+- Measured in Studio Play (Plot, Roam over the West car bridge, a Grand Prix lap): the client
+  always owns its car (ReceiveAge 0), streaming never pauses gameplay, the server never moves or
+  re-owns the car, the safety net never fires, and the physics clock matches wall time. So it is
+  not network rubber banding. The owner's own drive ran 54.6 fps mean with 182 of 5,499 frames
+  over 25 ms (worst 246 ms); a long frame advances physics by at most 1/15 s.
+- Cause: on those long frames the suspension stability cap (`STAB_K`) scaled the whole spring,
+  so at speed, where downforce holds the springs well compressed, the car lost its support for a
+  few frames, sank and bounced: the jolt on top of each stutter.
+- Fix (`VehiclePhysics`): the cap now applies only to the spring's swing about a slowly tracked
+  compression (`XREF_TAU` 0.25 s); the static part uses the cap of a slowly tracked frame time
+  (`DT_SLOW_TAU` 1 s). Steady frame rates behave exactly as before; a lasting low frame rate is
+  still capped. New `test_physics` check: four 1/15 s frames at 75 % of top speed.
+- Studio A/B (GP-1 at 146 studs/s on the promenade road, four 70 ms frames injected): old code
+  bounced at 2.48 studs/s and rocked 0.56 rad/s; new code 0.77 and 0.05. The owner's later
+  drive held a steady 60 fps ("Smooth this time"), so the stutter itself varies with Studio load.
+- Left: the long frames themselves come from rendering (Heartbeat scripts 1-2 ms); this Mac was
+  swapping hard during the session (7.2 of 8 GB swap used, disk 96% full), a likely source; if stutter
+  remains on weaker machines, profile render cost along the promenade (IslandFar tile rebuilds).
+  Logger for future checks: `tools/dev/drive_log.luau`.
+
 ## Tier 0 is a 300-stud dirt oval; frictionless car barriers (2026-11-20, reviewed in Studio)
 - Owner: the first track was too long; since you start out running and biking it should be an
   oval like an Olympic running track that "gets funkier as they progress"; "make sure that the cars

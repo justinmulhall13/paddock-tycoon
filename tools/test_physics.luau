@@ -21,7 +21,8 @@
 -- a 60-stud skidpad, a fast skidpad near 70 % vmax (cars), envelope agreement for all of those,
 -- then Hold, reverse, manual box, neutral -> auto, rpm on downshifts, steering sign, a gravel
 -- trap, and slalom/brake stress at 30, 144 and jittery frame rates plus 20 fps on VehicleService's
--- chassis box (bikes: the chassis must stay upright); AeroFormula also flies. The script errors
+-- chassis box (bikes: the chassis must stay upright), a hitch at 75 % vmax (four 1/15 s frames: no
+-- bounce or pitch after it); AeroFormula also flies. The script errors
 -- (non-zero exit) when any check fails.
 local Shim = require("./lib/rbxshim")
 local VehicleSpecs = require("../src/shared/Vehicle/VehicleSpecs")
@@ -472,6 +473,31 @@ local function heldLock(id: string, v0: number, fullThrottle: boolean?): (number
 		end
 	end
 	return lat / math.max(n, 1) / G_STUDS, horizontalSpeed(rig), spun, yawMin / math.max(yawSum / math.max(n, 1), 1e-6), skidMax
+end
+
+-- Hitch: flat out on a straight at 75 % of vmax at 60 fps, then four frames of 1/15 s (the
+-- longest step Roblox simulates in one frame, as a Studio hitch logs it) and back to 60 fps.
+-- Returns the worst vertical speed (studs/s) and pitch/roll rate (rad/s) in the second after.
+-- Scaling the whole spring by the stability cap made a GP-1 bounce at 3 studs/s after a hitch.
+local function hitchRun(id: string): (number, number, string?)
+	local rig = makeRig(id)
+	place(rig, 0, rig.cog, 0, 0, rig.spec.vmax * 0.75)
+	local peakVy, peakW = 0, 0
+	for i = 1, 60 * 4 do
+		setInput(rig, 1, 0, 0)
+		frame(rig, if i >= 120 and i < 124 then 1 / 15 else 1 / 60)
+		if i >= 120 and i < 180 then
+			local b = rig.body
+			peakVy = math.max(peakVy, math.abs(b.vy))
+			-- pitch and roll: the angular velocity off the body's up axis
+			local up = b.wx * b.r[2] + b.wy * b.r[5] + b.wz * b.r[8]
+			peakW = math.max(peakW, math.sqrt(math.max(0, b.wx * b.wx + b.wy * b.wy + b.wz * b.wz - up * up)))
+		end
+		if rig.bad then
+			break
+		end
+	end
+	return peakVy, peakW, rig.bad
 end
 
 -- Skidpad: pure-pursuit steering on a right-hand circle of radius R, speed ramped slowly until
@@ -1286,6 +1312,7 @@ local BEND_RADII = { 12, 15, 20, 25, 29 }
 local SKID_MARK = 0.4
 local totalStep, totalSteps, worstStep = 0, 0, 0
 local behaviourNotes: { string } = {}
+local hitchNotes: { string } = {} -- id |vy|/pitch-roll after four 1/15 s frames
 
 for _, v in Vehicles.List do
 	local id = v.id
@@ -1497,7 +1524,19 @@ for _, v in Vehicles.List do
 		end
 	end
 
-	-- 6. behaviour checks and stress at 30/144 fps
+	-- 6. a hitch at speed (four 1/15 s frames) must not bounce or pitch the car
+	if mode ~= "quick" then
+		local vy, w, bad = hitchRun(id)
+		check(id, bad == nil, string.format("hitch: %s", tostring(bad)))
+		check(id, vy <= 1.0, string.format("hitch: bounced at %.2f studs/s", vy))
+		check(id, w <= 0.15, string.format("hitch: pitched or rolled at %.2f rad/s", w))
+		if TRACE then
+			print(string.format("%s hitch: |vy| %.2f studs/s, pitch/roll %.3f rad/s", id, vy, w))
+		end
+		table.insert(hitchNotes, string.format("%s %.2f/%.3f", id, vy, w))
+	end
+
+	-- 7. behaviour checks and stress at 30/144 fps
 	if mode ~= "quick" then
 		for _, n in behaviour(id) do
 			table.insert(behaviourNotes, id .. ": " .. n)
@@ -1598,6 +1637,9 @@ for id, t in dirtLaps do
 end
 for _, n in behaviourNotes do
 	print(n)
+end
+if #hitchNotes > 0 then
+	print("hitch at 75 % vmax (four 1/15 s frames), |vy| studs/s / pitch-roll rad/s: " .. table.concat(hitchNotes, ", "))
 end
 -- the runs on foot beside it, reported but not checked (a sprint's speed comes from the shoes,
 -- Progress.SPRINT_MULT and the FootPace cap, outside the vehicle model): a NOTE names every sprint

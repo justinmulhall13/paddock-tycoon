@@ -161,7 +161,7 @@ Vehicles are built in code by `src/shared/Vehicle/BodyKit.luau` and published to
 luau tools/sim.luau              # economy pacing: milestone times for a typical player
 luau tools/calibrate.luau | python3 tools/apply_prices.py   # regenerate catalog prices (land prices are hand-tuned: check the diff)
 luau tools/test_progress.luau    # progression, land and buy-pad placement checks
-luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability, bike skid, tier-0 lap drift)
+luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability, bike skid, hitch at speed, tier-0 lap drift)
 luau tools/check_tracks.luau     # plot layouts (self-overlap, radii) and the Dirt Track pace (bikes beat every sprint)
 luau tools/test_touch_look.luau  # drive free-look: touch drag-look, mouse ease-back and touch button routing (mocked input)
 luau tools/test_breakables.luau  # breakable props: speed lost by prop and car weight, the server's hit checks, the agreed timings
@@ -196,6 +196,8 @@ luau build/gen_tyres.luau > src/shared/Config/TyrePace.luau      # Grand Prix la
 In Studio, `tools/dev/zscan2.luau` scans a model (`_G.zsRoot`) for z-fighting faces. It skips
 faces buried inside another opaque block (`_G.zsHidden = true` lists them too) and reports the
 buried count; `tools/dev/preview_world.luau` and `preview_owned.luau` build the world and a plot
-at any stage in Edit mode to scan.
+at any stage in Edit mode to scan. `tools/dev/drive_log.luau` holds a client and a server logger to
+paste into Play while someone drives: it flags the car leaving its driver's ownership, streaming
+pauses, position jumps and long frames (how the 2026-11-20 rubber-banding report was traced).
 
 Re-run the sim after changing Tracks, Vehicles, Catalog, Economy or Races.

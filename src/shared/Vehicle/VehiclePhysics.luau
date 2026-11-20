@@ -192,6 +192,13 @@ local V_RELAX = 2 -- m/s floor for the relaxation speed
 local CAST_MARGIN = 0.5 -- cast starts this many wheel radii above full bump
 local STAB_K = 1.6 -- (omega dt)^2 limit for the stiffest suspension mode
 local STAB_C = 1.3 -- damping limit, in units of modal mass / dt
+-- The stiffness cap scales only the spring's swing about XREF: a compression tracked over this
+-- time constant. Scaling the whole spring dropped the static support on a long frame (a 1/15 s
+-- hitch at speed, where downforce holds the springs well compressed), so the car sank and bounced.
+-- The static part uses the cap of a slowly tracked frame time, so a short hitch (a few frames
+-- of up to 1/15 s) keeps the full support while a lasting low frame rate is capped as before.
+local XREF_TAU = 0.25 -- s
+local DT_SLOW_TAU = 1.0 -- s
 local BUMP_START = 0.75 -- fraction of travel where the bump stop begins
 local DEFAULT_CEILING = 420
 local FLIGHT_SIDE_GAIN = 2.5 -- 1/s: horizontal sideslip damping while flying
@@ -284,6 +291,8 @@ type Wheel = {
 	-- per frame
 	contact: boolean,
 	compRate: number,
+	xRef: number, -- slow-tracked spring compression (SI): the stability cap acts only around it
+	refLive: boolean, -- xRef holds a value from this contact
 	fz: number,
 	d: number, -- mu * Fz (lateral peak)
 	dx: number, -- longitudinal peak (d * tyre.longGrip, friction ellipse)
@@ -411,6 +420,7 @@ type SimData = {
 	clutchLocked: boolean,
 	we: number,
 	limiterCut: boolean,
+	dtSlow: number, -- frame time tracked over DT_SLOW_TAU (0 = no frame yet): sets the static spring's cap
 	revTimer: number,
 	steerAngle: number,
 	tcMod: number,
@@ -637,6 +647,8 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 			offset = 0,
 			contact = false,
 			compRate = 0,
+			xRef = 0,
+			refLive = false,
 			fz = 0,
 			d = 0,
 			dx = 0,
@@ -844,6 +856,7 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		clutchLocked = false,
 		we = eng.idleRpm * RPM_TO_RAD,
 		limiterCut = false,
+		dtSlow = 0,
 		revTimer = 0,
 		steerAngle = 0,
 		tcMod = 1,
@@ -905,6 +918,7 @@ function Sim.reset(self: Sim)
 		w.fxAcc = 0
 		w.fyAcc = 0
 		w.contact = false
+		w.refLive = false
 	end
 	self.gear = 1
 	self.shiftTimer = 0
@@ -1413,6 +1427,7 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 		end
 		w.contact = contact
 		if not contact then
+			w.refLive = false
 			w.fz = 0
 			w.d = 0
 			w.dx = 0
@@ -1424,6 +1439,14 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 
 	-- suspension forces (SI) with preload, predictive damping and a frame-rate stability cap
 	local dt2 = dt * dt
+	local dtSlow = self.dtSlow
+	if dtSlow <= 0 then
+		dtSlow = dt
+	else
+		dtSlow += (dt - dtSlow) * min(1, dt / DT_SLOW_TAU)
+	end
+	self.dtSlow = dtSlow
+	local dtSlow2 = dtSlow * dtSlow
 	local bikeEarly = self.bike
 	for i = 1, nW do
 		local w = wheels[i]
@@ -1449,12 +1472,28 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 			if kTot > kLim then
 				sK = kLim / kTot
 			end
+			local sKs = 1 -- the cap at the slow frame time (never looser than now's: dtSlow <= dt in a hitch)
+			local kLimS = STAB_K * w.mStab / dtSlow2
+			if kTot > kLimS then
+				sKs = kLimS / kTot
+			end
+			if sKs < sK then
+				sKs = sK
+			end
 			local cMax = STAB_C * w.mStab / dt - sK * kTot * dt * 0.5
 			local c = w.c
 			if c > cMax then
 				c = max(cMax, 0)
 			end
-			local f = w.fz0 + sK * (k * x + bumpF + (k + bumpK) * xd * dt * 0.5) + c * xd
+			if not w.refLive then
+				w.xRef = x
+				w.refLive = true
+			end
+			local xRef = w.xRef
+			-- sKs * k * xRef + sK * k * (x - xRef): the static support at the slow frame time's cap,
+			-- the swing about it at this frame's
+			local f = w.fz0 + (sKs - sK) * k * xRef + sK * (k * x + bumpF + (k + bumpK) * xd * dt * 0.5) + c * xd
+			w.xRef = xRef + (x - xRef) * min(1, dt / XREF_TAU)
 			if partner and partner.contact then
 				local px = partner.offset * S
 				f += sK * karb * ((x - px) + (xd - partner.compRate) * dt * 0.5)
