@@ -37,7 +37,6 @@ local LATER: { Entry } = {
 	{ name = "Notify", path = { "UI", "Notify" } },
 	{ name = "TopBar", path = { "UI", "TopBar" } }, -- before the panels that register buttons on it
 	{ name = "Lobby", path = { "UI", "Lobby" } }, -- claim screen + PADDOCK button: up first on join
-	{ name = "Roam", path = { "UI", "Roam" } }, -- ROAM button + free-roam car picker (island spec §6.2), after PADDOCK
 	{ name = "Tablet", path = { "UI", "Tablet" } },
 	{ name = "Shop", path = { "UI", "Shop" } },
 	{ name = "Offers", path = { "UI", "Offers" } }, -- after Shop and TopBar: timed Robux offers and cash nudges

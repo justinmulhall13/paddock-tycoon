@@ -49,7 +49,7 @@ World.FLIGHT_CEILING = 420 -- flying car height limit above ground
 -- spawn faces the circuit (+Z). The paved viewing terrace in the gap reaches the catch fence.
 World.Lobby = {
 	x = -140, -- centre line of the gap between the MainWest and MainEast stands
-	spawnZ = -404, -- spawn pad centre (mid promenade)
+	spawnZ = -365, -- spawn pad centre: on the viewing terrace, off the promenade road
 	gapX0 = -168, -- terrace / arch span between the stand end walls
 	gapX1 = -112,
 	terraceZ0 = -378, -- terrace: from the promenade wall opening ...
@@ -59,6 +59,20 @@ World.Lobby = {
 	boxX1 = -80,
 	boxZ0 = -430,
 	boxZ1 = -344,
+}
+
+-- The promenade roads (Build/WorldHub): a two-lane road down each promenade, |z| ROAD_IN..ROAD_OUT,
+-- flush with the paving (top y), from quay to quay. Cars leave a paddock through its gate onto it,
+-- and at each end it runs on over a car bridge (Config/Island CarBridges) to a gate plaza and the
+-- island roads. Sidewalks: the circuit side |z| 380..393 (benches, footbridge stair feet), the
+-- fence side |z| 421..430 (lamps, hedges, door aprons).
+World.PaddockRoad = {
+	z = 407, -- centre line |z|
+	inner = 393, -- circuit-side edge |z|
+	outer = 421, -- fence-side edge |z|
+	lane = 12,
+	halfX = 1040, -- the promenades end at the quay walls
+	y = 0.3, -- road top (the promenade paving top)
 }
 
 -- Owner door: the gap in each plot's fence on the promenade side.

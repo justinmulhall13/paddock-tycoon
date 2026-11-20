@@ -16,7 +16,7 @@ local SaveStore = require(script.Parent.SaveStore)
 
 local PlayerData = {}
 
-PlayerData.VERSION = 2 -- 2: Grand Prix update (race stats, race boosts, driving settings; drops removed)
+PlayerData.VERSION = 3 -- 2: Grand Prix update (race stats, race boosts, driving settings; drops removed); 3: the Owner Door became an item
 
 PlayerData.DEFAULT = {
 	version = PlayerData.VERSION,
@@ -117,6 +117,11 @@ local function migrate(data: { [string]: any })
 	data.raceBoosts = math.max(0, math.floor(data.raceBoosts))
 	if data.version < 2 then
 		data.stats.drops = nil -- random drops were removed in the Grand Prix update
+	end
+	if data.version < 3 and next(data.owned) ~= nil then
+		-- the laser door was free before it became the Owner Door item: a team that had started
+		-- keeps it (and its Locked / Friends / Open setting)
+		data.owned.f_door = true
 	end
 	-- a GP best under the server's lap floor was saved before the floor existed (a faked lap): it
 	-- would block every real personal best and set the AI rivals to their fastest, so drop it

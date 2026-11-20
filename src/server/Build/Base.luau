@@ -364,8 +364,89 @@ local function fence(ctx: Builder.Ctx, m: Model)
 	end
 end
 
+-- ─────────────────────────────── the gate ───────────────────────────────
+-- Before the Owner Door (f_door) is bought the gap in the fence is a rusty farm gate anyone walks
+-- or drives through: two leaning timber posts, the one leaf left hanging open into the yard off
+-- the east post (the other is long gone), a chain on the west post and a hand-painted board.
+-- The gap between the posts stays the full DOOR_W, so a car drives straight through.
+local function rustyGate(ctx: Builder.Ctx, m: Model)
+	local rng = Random.new(ctx.plotIndex * 131)
+	local z = -HALF_Z + 0.5
+	local postP: Geometry.PartProps = { Color = OLD_WOOD, Material = Enum.Material.Wood, Name = "GatePost" }
+	local rust: Geometry.PartProps = { Color = Palette.Rust, Material = Enum.Material.CorrodedMetal, Name = "GateRail" }
+	local postH = 6.5
+	for _, sx in { -1, 1 } do
+		local x = DOOR_X + sx * (DOOR_W / 2 + 0.6)
+		-- each post leans a little outward, its foot 0.6 into the ground
+		local cf = ctx.CF(x, 0, z) * CFrame.Angles(math.rad(rng:NextNumber(-2, 2)), 0, math.rad(sx * rng:NextNumber(2, 4)))
+		Geometry.part(m, Vector3.new(0.9, postH + 0.6, 0.9), cf * CFrame.new(0, (postH - 0.6) / 2, 0), postP)
+	end
+	-- the leaf: hinged on the east post, swung about 95 degrees into the yard, its free end
+	-- sagged onto the grass
+	local L = DOOR_W / 2 - 0.6
+	local hinge = ctx.CF(DOOR_X + DOOR_W / 2 - 0.2, 0, z + 0.6, -95) * CFrame.Angles(0, 0, math.rad(-3))
+	local function bar(x0: number, y0: number, x1: number, y1: number, th: number)
+		local a, b = Vector3.new(x0, y0, 0), Vector3.new(x1, y1, 0)
+		local len = (b - a).Magnitude
+		local mid = (a + b) / 2
+		local ang = math.atan2(b.Y - a.Y, b.X - a.X)
+		Geometry.part(m, Vector3.new(len, th, th), hinge * CFrame.new(-mid.X, mid.Y, 0) * CFrame.Angles(0, 0, -ang), rust)
+	end
+	for _, y in { 0.7, 2.0, 3.3 } do
+		bar(0, y + 0.25, L, y - 0.35, 0.22)
+	end
+	bar(0.1, 0.4, 0.1, 3.7, 0.24) -- hinge stile
+	bar(L - 0.1, 0.3, L - 0.1, 3.0, 0.24) -- free stile, resting on the grass
+	bar(0.2, 3.5, L - 0.3, 0.6, 0.18) -- diagonal brace
+	-- a rusty chain dangling from the west post's latch
+	local wx = DOOR_X - DOOR_W / 2 - 0.6
+	for k = 0, 4 do
+		Geometry.part(m, Vector3.new(0.18, 0.45, 0.18), ctx.CF(wx + 0.6, 2.9 - k * 0.42, z - 0.1) * CFrame.Angles(0, 0, math.rad(if k % 2 == 0 then 8 else -8)), {
+			Color = Palette.RustDark,
+			Material = Enum.Material.CorrodedMetal,
+			CanCollide = false,
+			Name = "Chain",
+		})
+	end
+	-- hand-painted board nailed to the west post, facing the promenade
+	local board = Geometry.part(m, Vector3.new(7, 1.6, 0.2), ctx.CF(wx - 3.9, 4.6, z - 0.6) * CFrame.Angles(0, 0, math.rad(-4)), {
+		Color = Palette.Plywood,
+		Material = Enum.Material.WoodPlanks,
+		Name = "GateBoard",
+	})
+	Decor.label(board, Enum.NormalId.Front, string.upper(ctx.team.name) .. " TEAM", Color3.fromRGB(30, 28, 26), { font = Decor.MARKER, pps = 24 })
+end
+
+-- ─────────────────────────────── driveway ───────────────────────────────
+-- The way out for cars (Land.driveway): worn gravel at the camp, asphalt from the workshop on, 0.08
+-- proud of the paddock ground and stopping short of the lawn edge (Builder.PADDOCK_Z).
+local function driveway(ctx: Builder.Ctx, m: Model)
+	local own = Land.rect(ctx.derived.land)
+	local stage = ctx.derived.facilityStage
+	local props: Geometry.PartProps = if stage == 0
+		then { Color = Palette.DirtDark, Material = Enum.Material.Pebble, CanCollide = true, Name = "Driveway" }
+		else { Color = Palette.Asphalt, Material = Enum.Material.Asphalt, CanCollide = true, Name = "Driveway" }
+	local zEnd = Builder.PADDOCK_Z - 0.6
+	for _, r in Land.driveway(ctx.tier, stage) do
+		-- (the throat's fill stops at Z -201, where the corridor by the garage row starts)
+		local z1 = math.min(r.z1, zEnd)
+		if r.x0 == -113 and r.x1 == -77 then
+			z1 = math.min(z1, -201)
+		end
+		local x0, x1 = math.max(r.x0, own.x0 + 1), math.min(r.x1, own.x1 - 1)
+		local z0 = math.max(r.z0, -HALF_Z + 1)
+		if x1 - x0 > 1 and z1 - z0 > 1 then
+			Geometry.part(m, Vector3.new(x1 - x0, 0.16, z1 - z0), ctx.CF((x0 + x1) / 2, 0, (z0 + z1) / 2), props)
+		end
+	end
+end
+
 -- ─────────────────────────────── owner door ───────────────────────────────
 local function door(ctx: Builder.Ctx, m: Model)
+	if not ctx.owned.f_door then
+		rustyGate(ctx, m)
+		return
+	end
 	local z = -HALF_Z + 0.5
 	local pillarH = 16
 	for _, sx in { -1, 1 } do
@@ -481,10 +562,18 @@ Builder.register({
 	},
 	{
 		name = "Door",
-		signature = function()
-			return "v3"
+		signature = function(ctx)
+			return if ctx.owned.f_door then "v3" else "rusty v1"
 		end,
 		build = door,
+	},
+	{
+		name = "Driveway",
+		signature = function(ctx)
+			local stage = ctx.derived.facilityStage
+			return ("L%d g%d t%s v1"):format(ctx.derived.land, math.min(stage, 2), tostring(ctx.tier >= 1))
+		end,
+		build = driveway,
 	},
 	{
 		name = "SpawnMark",

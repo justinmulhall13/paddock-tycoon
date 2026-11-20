@@ -29,6 +29,7 @@ local PLAZA_Z = Circuit.Plaza.z1 -- 90
 local WALK_Y = 0.3 -- promenade paving top (level with the circuit turf)
 local PY = 0.5 -- infield plaza paving top
 local PATH_Y = 0.4 -- infield footpaths
+local LAWN_Y = -0.2 -- the island lawn's top (the quay strips beside the outer paddocks)
 WorldHub.WATER_Y = -3
 WorldHub.ISLAND_X = ISLAND_X
 WorldHub.ISLAND_Z = ISLAND_Z
@@ -384,36 +385,101 @@ local function raceLobby(m: Model)
 end
 
 -- ─────────────────────────────── promenades ───────────────────────────────
+-- Each promenade carries the paddock road (World.PaddockRoad) down its middle, flush with the paving:
+-- the circuit-side sidewalk (the low wall, benches, the footbridge stair feet), the road (asphalt,
+-- edge lines, a dashed centre line, zebra crossings at the stair feet and the race lobby) and the
+-- fence-side sidewalk (lamps with team banners, hedges, the paved aprons at the paddock gates). The
+-- road runs out over the quay at both ends onto the car bridges (Island Roads). The palms and the
+-- food trucks stand on the quay strips beside the outer paddocks.
+local ROAD = World.PaddockRoad
+local ASPHALT = { Color = Palette.Asphalt, Material = Enum.Material.Asphalt, Name = "PaddockRoad" }
+local PAINT = { Color = WHITE, Material = SMOOTH, CanCollide = false, CanQuery = false, CastShadow = false, Name = "RoadPaint" }
+
+-- 1D intervals [a, b] minus a list of gaps {lo, hi}
+local function cutRuns(a: number, b: number, gaps: { { number } }): { { number } }
+	local out: { { number } } = { { a, b } }
+	for _, gp in gaps do
+		local nxt: { { number } } = {}
+		for _, iv in out do
+			if gp[2] <= iv[1] or gp[1] >= iv[2] then
+				table.insert(nxt, iv)
+			else
+				if gp[1] > iv[1] then
+					table.insert(nxt, { iv[1], gp[1] })
+				end
+				if gp[2] < iv[2] then
+					table.insert(nxt, { gp[2], iv[2] })
+				end
+			end
+		end
+		out = nxt
+	end
+	return out
+end
+
 local function promenades(m: Model, rng: Random)
-	local depth = ROW_EDGE - PROM_IN
-	local midZ = (ROW_EDGE + PROM_IN) / 2
 	local paver = { Color = PAVER, Material = Enum.Material.Pavement, Name = "Promenade" }
 	local band = { Color = STONE_DARK, Material = Enum.Material.Slate, Name = "PaverBand" }
 	local apron = { Color = PLAZA_STONE, Material = Enum.Material.Pavement, Name = "DoorApron" }
 	local hedge = { Color = Color3.fromRGB(52, 98, 44), Material = Enum.Material.Grass, Name = "Hedge" }
 	local wallProps = { Color = Color3.fromRGB(214, 212, 206), Material = Enum.Material.Concrete, Name = "PromenadeWall" }
 	local coping = { Color = STONE_DARK, Material = Enum.Material.Slate, Name = "PromenadeCoping" }
-	local trucks = { { -330, 1 }, { 690, 1 }, { -690, -1 }, { 560, -1 } }
-	local function nearTruck(x: number, sz: number, pad: number): boolean
-		for _, t in trucks do
-			if t[2] == sz and math.abs(x - t[1]) < pad then
-				return true
-			end
-		end
-		return false
-	end
+	local fenceDepth = ROW_EDGE - ROAD.outer
+	local fenceMid = (ROW_EDGE + ROAD.outer) / 2
 	local k = 0
 	for _, sz in { 1, -1 } do
 		local doors, bridges = DOORS[sz], BRIDGE_X[sz]
-		-- paving: the whole band between the circuit and the plot fences, in two parts (one
-		-- would pass the 2048-stud part limit), split at x = 40 clear of the lawn/turf/quay seams
+		-- paving and road: three bands between the circuit and the plot fences, each in two parts
+		-- (one would pass the 2048-stud part limit), split at x = 40 clear of the lawn/turf/quay seams
 		for _, r in { { -ISLAND_X, 40 }, { 40, ISLAND_X } } do
-			P(m, Vector3.new(r[2] - r[1], 1, depth), CFrame.new((r[1] + r[2]) / 2, WALK_Y - 0.5, sz * midZ), paver)
+			local cx, lx = (r[1] + r[2]) / 2, r[2] - r[1]
+			P(m, Vector3.new(lx, 1, ROAD.inner - PROM_IN), CFrame.new(cx, WALK_Y - 0.5, sz * (PROM_IN + ROAD.inner) / 2), paver)
+			P(m, Vector3.new(lx, 1, ROAD.outer - ROAD.inner), CFrame.new(cx, WALK_Y - 0.5, sz * ROAD.z), ASPHALT)
+			P(m, Vector3.new(lx, 1, fenceDepth), CFrame.new(cx, WALK_Y - 0.5, sz * fenceMid), paver)
 		end
-		-- a paved apron in front of every owner door, 0.1 proud of the paving and inset 0.2 from
-		-- its edges
+		-- zebra crossings: at the footbridge stair feet and, on the south side, the race lobby
+		local crossings: { number } = {}
+		for _, bx in bridges do
+			table.insert(crossings, bx)
+		end
+		if sz == -1 then
+			table.insert(crossings, World.Lobby.x)
+		end
+		local ZW = 12 -- crossing width along the road
+		local gaps: { { number } } = {}
+		for _, cx in crossings do
+			table.insert(gaps, { cx - ZW / 2 - 1, cx + ZW / 2 + 1 })
+			for zb = ROAD.inner + 2, ROAD.outer - 3, 4 do
+				P(m, Vector3.new(ZW, 0.04, 2), CFrame.new(cx, WALK_Y + 0.02, sz * (zb + 1)), PAINT)
+			end
+		end
+		-- edge lines 1 in from each road edge, and the dashed centre line, broken at the crossings
+		for _, ez in { ROAD.inner + 1.2, ROAD.outer - 1.2 } do
+			for _, run in cutRuns(-ISLAND_X, ISLAND_X, gaps) do
+				local a, b = run[1], run[2]
+				-- (the 2048 part limit again: in pieces of at most 1000)
+				local n = math.ceil((b - a) / 1000)
+				for q = 0, n - 1 do
+					local qa, qb = a + (b - a) * q / n, a + (b - a) * (q + 1) / n
+					P(m, Vector3.new(qb - qa, 0.04, 0.4), CFrame.new((qa + qb) / 2, WALK_Y + 0.02, sz * ez), PAINT)
+				end
+			end
+		end
+		for x = -ISLAND_X + 4, ISLAND_X - 10, 14 do
+			local clear = true
+			for _, gp in gaps do
+				if x + 6 > gp[1] and x < gp[2] then
+					clear = false
+				end
+			end
+			if clear then
+				P(m, Vector3.new(6, 0.04, 0.4), CFrame.new(x + 3, WALK_Y + 0.02, sz * ROAD.z), PAINT)
+			end
+		end
+		-- a paved apron in front of every paddock gate on the fence-side sidewalk, 0.1 proud of the
+		-- paving and inset 0.2 from its edges
 		for _, dx in doors do
-			P(m, Vector3.new(36, 0.2, depth - 0.4), CFrame.new(dx, WALK_Y, sz * midZ), apron)
+			P(m, Vector3.new(36, 0.2, fenceDepth - 0.4), CFrame.new(dx, WALK_Y, sz * fenceMid), apron)
 		end
 		-- low wall along the circuit edge; it opens for the footbridge stairs and, on the south
 		-- side, onto the race lobby terrace (the cut ends are buried in two low piers)
@@ -438,12 +504,12 @@ local function promenades(m: Model, rng: Random)
 			P(m, Vector3.new(b - a, 1.2, 1), CFrame.new((a + b) / 2, WALK_Y + 0.6, wz), wallProps)
 			P(m, Vector3.new(b - a, 0.25, 1.4), CFrame.new((a + b) / 2, WALK_Y + 1.325, wz), coping)
 		end
-		-- lamps with team banners along the fence side, granite bands across the paving under
-		-- them, hedges between them (gaps at the doors), benches facing the circuit
+		-- lamps with team banners along the fence side, granite bands across that sidewalk under
+		-- them, hedges between them (gaps at the gates), benches facing the circuit
 		for x = -ISLAND_X + 30, ISLAND_X - 30, 60 do
 			local doorHere = near(doors, x, 24)
 			if not doorHere then
-				P(m, Vector3.new(2, 0.2, depth - 0.4), CFrame.new(x, WALK_Y, sz * midZ), band)
+				P(m, Vector3.new(2, 0.2, fenceDepth - 0.4), CFrame.new(x, WALK_Y, sz * fenceMid), band)
 				k += 1
 				lamp(m, Vector3.new(x, WALK_Y + 0.1, sz * (ROW_EDGE - 5)), Vector3.new(0, 0, -sz), Teams.List[k % #Teams.List + 1])
 			end
@@ -453,47 +519,53 @@ local function promenades(m: Model, rng: Random)
 			end
 			local bx = x + 30
 			local lobbyHere = sz == -1 and math.abs(bx - World.Lobby.x) < 40
-			if not lobbyHere and bx < ISLAND_X - 10 and not near(doors, bx, 26) and not near(bridges, bx, 12) and not nearTruck(bx, sz, 22) then
+			if not lobbyHere and bx < ISLAND_X - 10 and not near(doors, bx, 26) and not near(bridges, bx, 12) then
 				local p = Vector3.new(bx, WALK_Y, sz * (PROM_IN + 6.5))
 				bench(m, CFrame.lookAt(p, p + Vector3.new(0, 0, -sz)))
 			end
 		end
-		-- palms in round planters down the middle of the promenade
-		for x = -ISLAND_X + 80, ISLAND_X - 80, 140 do
-			local lobbyHere = sz == -1 and math.abs(x - World.Lobby.x) < 40
-			if not lobbyHere and not near(doors, x, 30) and not near(bridges, x, 16) and not nearTruck(x, sz, 26) then
-				roundPlanter(m, Vector3.new(x, WALK_Y, sz * (midZ - 3)), rng)
-			end
-		end
 		task.wait()
 	end
-	-- food trucks with a couple of cafe tables each, hatches facing the circuit
-	for i, t in trucks do
-		local x, sz = t[1], t[2]
-		local sp = Decor.sponsor(i * 3)
-		local p = Vector3.new(x, WALK_Y, sz * (ROW_EDGE - 16))
-		foodTruck(m, CFrame.lookAt(p, p + Vector3.new(0, 0, -sz)), sp)
-		for _, dx in { -7, 7 } do
-			cafeTable(m, Vector3.new(x + dx, WALK_Y, sz * (ROW_EDGE - 30)), sp[2])
+	-- on the quay strips beside the outer paddocks (|x| 1000..1040): palms in round planters, and
+	-- the food trucks with a couple of cafe tables each, hatches facing the paddocks
+	local stripX = (World.PLOT_SIZE_X * 1.5 + World.PLOT_GAP + ISLAND_X) / 2 -- 1020
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			for _, az in { 700, 840 } do
+				roundPlanter(m, Vector3.new(sx * stripX, LAWN_Y, sz * az), rng)
+			end
 		end
 	end
-	-- sea railings where the promenades and the circuit band meet the east and west quays
+	local trucks = { { -1, 600 }, { 1, 560 }, { -1, -560 }, { 1, -600 } }
+	for i, t in trucks do
+		local sx, z = t[1], t[2]
+		local sp = Decor.sponsor(i * 3)
+		local p = Vector3.new(sx * (ISLAND_X - 10), LAWN_Y, z)
+		-- hatch (local -Z) toward the paddocks, length along the quay
+		foodTruck(m, CFrame.lookAt(p, p + Vector3.new(-sx, 0, 0)), sp)
+		for _, dz in { -7, 7 } do
+			cafeTable(m, Vector3.new(sx * (stripX - 8), LAWN_Y, z + dz), sp[2])
+		end
+	end
+	-- sea railings where the promenades and the circuit band meet the east and west quays, open
+	-- across the car bridges' mouths
 	local rail = { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "QuayRail" }
 	local glass = { Color = Color3.fromRGB(150, 196, 220), Material = Enum.Material.Glass, Transparency = 0.5, CanCollide = false, Name = "QuayGlass" }
+	local mouthHalf = 17 -- Config/Island CarBridges.width / 2
 	for _, sx in { -1, 1 } do
 		local x = sx * (ISLAND_X + 1)
-		local len = 2 * ROW_EDGE
-		P(m, Vector3.new(0.4, 0.3, len), CFrame.new(x, 3.45, 0), rail)
-		P(m, Vector3.new(0.3, 0.25, len), CFrame.new(x, 0.125, 0), rail)
-		P(m, Vector3.new(0.12, 3.05, len - 0.4), CFrame.new(x, 1.775, 0), glass)
-		local posts = math.floor(len / 40)
-		for j = 0, posts do
-			-- posts sunk into the quay cap and capped 0.15 above the top rail
-			P(m, Vector3.new(0.5, 4.05, 0.5), CFrame.new(x, 1.725, -ROW_EDGE + j * len / posts), rail)
-		end
-		for _, z in { -(PROM_IN + 25), PROM_IN + 25 } do
-			local p = Vector3.new(sx * (ISLAND_X - 5), WALK_Y, z)
-			bench(m, CFrame.lookAt(p, p + Vector3.new(sx, 0, 0)))
+		for _, run in cutRuns(-ROW_EDGE, ROW_EDGE, { { -ROAD.z - mouthHalf, -ROAD.z + mouthHalf }, { ROAD.z - mouthHalf, ROAD.z + mouthHalf } }) do
+			local a, b = run[1], run[2]
+			local len = b - a
+			local cz = (a + b) / 2
+			P(m, Vector3.new(0.4, 0.3, len), CFrame.new(x, 3.45, cz), rail)
+			P(m, Vector3.new(0.3, 0.25, len), CFrame.new(x, 0.125, cz), rail)
+			P(m, Vector3.new(0.12, 3.05, len - 0.4), CFrame.new(x, 1.775, cz), glass)
+			local posts = math.max(1, math.floor(len / 40 + 0.5))
+			for j = 0, posts do
+				-- posts sunk into the quay cap and capped 0.15 above the top rail
+				P(m, Vector3.new(0.5, 4.05, 0.5), CFrame.new(x, 1.725, a + 0.25 + j * (len - 0.5) / posts), rail)
+			end
 		end
 	end
 end

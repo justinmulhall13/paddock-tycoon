@@ -48,7 +48,7 @@ local CAL = {
 	class = { ring = 1.092, basin = 1.133, mountain = 1.309, coast = 1.156, express = 1.055 } :: { [string]: number },
 	walls = 1.169, -- CribWall, Coping and Pilaster per rule count
 	pads = 1.810, -- pad parts outside the landmark rectangles per rule count (with the rails on falling edges)
-	plazas = 1.117, -- the two gate plazas per rule count
+	plazas = 1.242, -- the two gate plazas per rule count
 	flare = 7.577, -- Flare and Mouth parts per tee mouth corner flare
 	armour = 16.600, -- Armour rocks per 64 studs of causeway (6 to 10 a side)
 	signs = 284, -- direction, region and structure signs and plaques beside the roads (SignPost, SignBoard, Plaque)
@@ -58,15 +58,15 @@ local CAL = {
 	dressingCircle = 1048, -- the densest 1024-stud circle of dressing
 	landmarkCircle = 299, -- the densest 1024-stud circle of landmark parts (the Wind Farm, 3072, 640)
 	-- inside each gate circle: the dressing, and the hub's own parts (WorldHub)
-	gates = { { dressing = 522, world = 3519 }, { dressing = 49, world = 3121 } },
+	gates = { { dressing = 522, world = 3546 }, { dressing = 49, world = 3210 } },
 	-- what tools/measure_island.luau counted (circle: the densest 1024-stud circle of island parts,
 	-- the Persistent ones left out; gates: the island parts in the West and East Gate circles)
 	measured = {
-		total = 65009,
+		total = 65281,
 		circle = 10404,
 		circleX = -3584,
 		circleZ = 3328,
-		gates = { 1891, 1352 },
+		gates = { 2027, 1488 },
 		by = {
 			armour = 332,
 			bridges = 5600,
@@ -74,15 +74,16 @@ local CAL = {
 			flares = 197,
 			footbridges = 80,
 			landmarks = 9747,
-			other = 24,
+			other = 220,
 			pads = 400,
-			plazas = 572,
-			roads = 48777,
-			segments = 46632,
+			plazas = 636,
+			roads = 49049,
+			segments = 46644,
 			silhouettes = 885,
 			walls = 256,
 		} :: { [string]: number },
 		roads = {
+			CarBridges = 12,
 			anvil = 1621,
 			anvil_climb = 1597,
 			bayshore_e = 3087,

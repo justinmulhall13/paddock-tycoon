@@ -219,12 +219,13 @@ Island.Hub = {
 	waterHalfX = 1328, -- open-water box: |x| < waterHalfX (the plaza quay face), |z| < waterHalfZ
 	waterHalfZ = 1300,
 	boxBlend = 60, -- the box clamp fades out over the last boxBlend studs inside its edge
-	resetHalfX = 1328, -- a Roam ground vehicle inside this box (any Y) is returned to its gate
+	resetHalfX = 1328, -- the hub box: a Roam ground car reset inside it goes to the paddock road
 	resetHalfZ = 1300,
 	noisePin = 900, -- coast noise fades to zero within this distance of the water box
 }
 
--- Gate plazas: part-built decks on the bay shore east and west of the hub, where ROAM spawns.
+-- Gate plazas: part-built decks on the bay shore east and west of the hub, where the paddock
+-- roads (over the car bridges) meet the Bayshore roads.
 -- Deck |x| quayX..kerbX, |z| <= halfZ. An 8-thick Slate quay wall runs under the deck edge along
 -- |x| quayX..quayX + wall (all |z| <= halfZ + wall) and returns along both ends |z| halfZ..halfZ + wall
 -- out to kerbX; wall tops at the deck top, bottoms at wallBottom. Terrain columns inside the wall
@@ -268,9 +269,8 @@ Island.Gates = {
 }
 Island.MIDDLE_PLOTS = { 2, 5 } -- take the first free bay, West Gate first, then East Gate
 
--- Why free roam is shut: one place for the words of the ROAM button (UI/Roam) and of the server's
--- refusals (VehicleService roamClosed), so the two cannot drift apart. forming takes the whole
--- percent of workspace IslandProgress while IslandReady is not true; closed is for a build that
+-- Why free roam is shut: the words of the server's refusals and toasts (VehicleService
+-- roamClosed). forming takes the whole percent of workspace IslandProgress while IslandReady is not true; closed is for a build that
 -- gave up (workspace IslandError set while IslandReady is not true).
 Island.RoamText = table.freeze({
 	forming = "The island is still forming: %d %%",
@@ -294,6 +294,27 @@ Island.Footbridges = {
 	rail = 4, -- glass rail height (CanCollide true for walkers)
 	spans = { { -1, 478 }, { -1, -482 }, { 1, 478 }, { 1, -482 } }, -- {sign, centre z}
 	bollards = 3, -- bollards across each plaza mouth, gaps 3 wide; CarBarrier in each gap
+}
+
+-- Car bridges: the promenade roads (Config/World PaddockRoad) run on over the channels to the gate
+-- plazas, one bridge per promenade end, on the promenade road's centre line. x from the hub quay
+-- wall's inner face (1040, the promenade road's end, deck top 0.3) over the quay cap to the plaza
+-- quay face (1328, butt joint to the plaza's quay wall top, deck 5.0): a 1.6 % ramp. The plaza quay
+-- rail opens across each bridge's mouth, with no bollards.
+Island.CarBridges = {
+	width = 34, -- deck: the 28-stud road and a 3-stud kerb strip each side, rails on the edges
+	road = 28,
+	z = 407,
+	yHub = 0.3,
+	yGate = 5.0,
+	xHub = 1040,
+	xGate = 1328,
+	deck = 1.6, -- deck slab thickness (top = deck line)
+	girder = { w = 2, h = 3, z = 11 }, -- three steel girders under the deck at dz 0, +-11
+	bents = 5, -- pile bents between the ends: 6 equal spans of 48
+	pileD = 3, -- three Concrete cylinder piles per bent under the girders, down to the bed - 4
+	capH = 2,
+	spans = { { -1, 407 }, { -1, -407 }, { 1, 407 }, { 1, -407 } }, -- {sign, centre z}
 }
 
 -- ---------------------------------------------------------------------------------------------

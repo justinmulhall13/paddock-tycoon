@@ -1718,6 +1718,23 @@ local footParts = #FB.spans * footOne
 for _, sp in FB.spans do
 	addPt(sp[1] * (FB.xHub + FB.xGate) / 2, sp[2], footOne)
 end
+-- the car bridges (Roads carBridge): the deck and two kerb strips (counted with the segments, by
+-- model name), then the edge lines, the centre dashes, two glass rails with steel caps, three
+-- girders, and per pile bent a cap and three piles (the measured "other" group)
+local CBR = Island.CarBridges
+local cbDashes = 0
+do
+	local a = CBR.xHub + 4
+	while a + 6 <= CBR.xGate - 2 do
+		cbDashes += 1
+		a += 14
+	end
+end
+local cbSegOne, cbOtherOne = 3, 2 + cbDashes + 4 + 3 + CBR.bents * 4
+local carBridgeParts = #CBR.spans * (cbSegOne + cbOtherOne)
+for _, sp in CBR.spans do
+	addPt(sp[1] * (CBR.xHub + CBR.xGate) / 2, sp[2], cbSegOne + cbOtherOne)
+end
 local flareParts = 0
 for _, f in RoadPath.flares() do
 	addPt(f.x, f.z, CAL.flare)
@@ -1744,7 +1761,7 @@ for _, l in Island.CausewayLamps do
 	addPt(l[1], l[2], 3)
 end
 local signParts = CAL.signs
-local roadsTotal = roadParts + wallsTotal + padParts + plazaParts + footParts + flareParts + armourParts + lampParts + signParts
+local roadsTotal = roadParts + wallsTotal + padParts + plazaParts + footParts + carBridgeParts + flareParts + armourParts + lampParts + signParts
 -- bridges (bridges builder): per 200-stud deck section 112 parts (slab, barriers, strips, 4 truss
 -- chords, verticals and diagonals every 20 per side, 10 floor beams, walkways, rails and posts every
 -- 20, lane dashes, CarBarriers); suspenders and cable bands every suspenderStep per cable plane;
@@ -1943,8 +1960,9 @@ do
 	for id, scale in CAL.bridge do
 		fit("bridge." .. id, scale, M.bridges[id], ruleOf.bridge[id])
 	end
-	if M.by.footbridges ~= footParts or M.by.other ~= lampParts then
-		table.insert(misfit, ("footbridges %d and causeway lamps %d by the rules, measured %s and %s"):format(footParts, lampParts, tostring(M.by.footbridges), tostring(M.by.other)))
+	local otherParts = lampParts + #CBR.spans * cbOtherOne
+	if M.by.footbridges ~= footParts or M.by.other ~= otherParts or M.roads.CarBridges ~= #CBR.spans * cbSegOne then
+		table.insert(misfit, ("footbridges %d, causeway lamps and car bridges %d, car bridge decks %d by the rules, measured %s, %s and %s"):format(footParts, otherParts, #CBR.spans * cbSegOne, tostring(M.by.footbridges), tostring(M.by.other), tostring(M.roads.CarBridges)))
 	end
 	if #misfit > 0 then
 		warn("budget: CAL scales off the measured build by more than %.0f %%: %s; refit them in tools/lib/island_cal.luau (luau --codegen tools/check_island.luau -a verbose lists the fits)", CAL.fit * 100, table.concat(misfit, ", "))

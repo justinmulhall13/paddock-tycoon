@@ -56,10 +56,11 @@ Round the paddocks lies **Emberfrost Island**, an open world for free driving: a
 wrapped round the bay the hub sits in, with 101 km of roads winding up mountain climbs, over a
 volcano with a lava lake and across two big suspension bridges, and sea all round. The ground has a
 character by region: black basalt on the volcano, a sandstone mesa, ash fields in the Cinder Lands,
-rock outcrops and meadows in Harebell Vale, farm fields on the flats and snow on the peaks. The ROAM
-button in the side menu opens a picker of your cars and puts the one you choose on a spawn bay at
-your gate plaza on the bay shore; PADDOCK takes you home. The Aero-Formula can fly out from your
-plot to the island and back. Roam earns no lap or race cash. The island's terrain should be baked
+rock outcrops and meadows in Harebell Vale, farm fields on the flats and snow on the peaks. There is no
+free-roam button: drive out of your paddock gate onto the promenade road, along it and over a car
+bridge to the gate plaza, and you are on the island roads (your car switches to free roam by
+itself, and back when you drive home). PADDOCK takes you home. The flying car can fly out and back
+under one 1,200 ceiling. Roam earns no lap or race cash. The island's terrain should be baked
 into the place in Studio (see below); the roads, bridges and landmarks are built in code at every
 server start. Versions 4 and 5 were checked in Studio by numbers and by one screenshot review, and
 the fixes from that review are not yet seen in Studio; VERSION 6, with the winding mountain roads (8
@@ -109,8 +110,8 @@ In Studio:
   `workspace.World` and `workspace.Island` and save the place. The bake also sets the Workspace
   streaming properties and stamps `workspace.Terrain` (`IslandVersion`, `IslandRoadsVersion`,
   `IslandChecksum`). A place without a matching stamp still runs: the server generates the
-  terrain itself, which takes about 3 to 8 minutes of server time, and ROAM stays closed until it
-  is done.
+  terrain itself, which takes about 3 to 8 minutes of server time, and free roam stays closed
+  until it is done (cars stay on their plots).
 - Delete `workspace.Island` (like `workspace.World`) in Edit before Play: the server builds it.
 - Saves and global leaderboards need a published place with API access; without it the game runs
   without saving and the boards show in-server data.
@@ -170,7 +171,7 @@ The luau CLI cannot read files, so the two gameplay tests take the module's sour
 luau --codegen tools/check_island.luau     # acceptance check: road geometry (radii, tangency, grades, a GP-1 round the hairpins, level ends on the mountain roads), junctions and tee curves, clearance between roads, terrain under the roads, fill without a viaduct, made-ground cliffs beside the verges, hub seam, bridges, walls, POIs, part and timing budgets (-a verbose for per-road tables and the calibration fits)
 luau --codegen tools/island_fit.luau > src/shared/Config/IslandRoads.luau   # refit the roads after editing Config/Island (bump Island.VERSION first)
 luau --codegen tools/dump_island.luau -a grid final 16 > grid.txt          # ground for map previews (also: -a grid natural 20, -a roads, -a meta)
-luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"   # free roam rules, resets, spawns, the flying-car handover and getting out on island terrain
+luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"   # free roam rules, the Plot / Roam handover at the plot box, paddock-road resets, spawns and getting out on island terrain
 luau tools/test_island_build.luau -a "$(cat src/server/Island/IslandBuild.luau)" # the island boot task: slices, failures, IslandReady / IslandError
 python3 tools/lib/islandbundle.py tools/measure_island.luau && luau --codegen build/measure_island.luau   # builds every island part offline (mocked Roblox, about 12 s), counts them against the budgets and tools/lib/island_cal.luau, measures the asphalt folds as built (fails where a road folds by more than twice its class fold), checks a CarBarrier over every fall beside a road or pad edge, and checks every direction sign's arrows and every road sign's side of the road from the boards as built
 ```

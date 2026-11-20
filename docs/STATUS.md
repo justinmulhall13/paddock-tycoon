@@ -1,6 +1,37 @@
 # Development status
 
-Updated 2026-11-19. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-11-20. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## One connected world: drive out of the paddock onto the island, no ROAM button (2026-11-20, offline)
+- Owner: "I want to be able to get in my car on the paddock drive out of the area I own and drive
+  forever it shouldn't be a button for free roam the map should just connect". Design agreed with
+  the owner (notes: side-session-notes `seamless-world-design.md`); DESIGN "Free roam" rewritten.
+- `VehicleService`: a Plot car turns into a Roam car by itself when it leaves its owner's plot box
+  (and back when it comes home), keeping its speed, driver and network owner; no gate bays, no
+  `RoamVehicle` remote, no `UI/Roam`. Calling a car off your plot builds it on the nearest road
+  within 200 (paddock roads included). Ground cars on the circuit zone go to the promenade road;
+  the channel beside a car bridge resets onto the bridge. While free roam is shut (island
+  forming, failed build, Grand Prix) a ground car is sent back to its track with the reason.
+- Flight: one 1,200 ceiling everywhere (own plot included) while roam is open; 420 otherwise.
+  `DriveController` checks it at 10 Hz; hub resets go to the paddock road's right-hand lane.
+- World: `WorldHub` promenades now carry a two-lane road (|z| 393..421, `World.PaddockRoad`) with
+  lines and zebra crossings; palms and food trucks moved to the quay strips; the lobby pad onto
+  the viewing terrace (z -365). `Roads` builds four **car bridges** (`Island.CarBridges`) from the
+  promenade ends to the gate plazas, opens the plaza rail at their mouths and paints the lane on
+  to the Bayshore; the gate sign reads "The island roads start here".
+- Paddock: the **Owner Door** is a purchase now (Facility, $400). Before it a rusty open gate
+  (`Base.rustyGate`), open to everyone; after, visitors' cars follow Locked / Friends / Open.
+  Saves that own anything get it free (PlayerData version 3). A `Driveway` layer
+  (`Land.driveway`) runs from the gate to the apron; the factory now needs the West Lot (the
+  tyre store closes the eastern route). The Dirt Track's broken picket fence moved off it.
+- Checks: selene 0/0; test_roam rewritten (220 checks, 0 failures); test_progress, check_tracks,
+  check_circuit, test_physics, test_touch_look, test_label_sight, test_island_build, sim pass.
+  measure_island passes with the new counts (65,281 parts, cap 75,000; `island_cal` refit:
+  plazas 1.242, car bridges 52 parts each), and check_island models the car bridges.
+- Not done: the Studio review (promenade road, bridges, plaza lane, rusty gate and Owner Door,
+  driveways at each stage, terrace pad, quay strips, a drive from the paddock to the island) waits
+  for the owner's go. Proposed separately: the flying car as a drive/fly hybrid (wheels turn into
+  rotors).
 
 ## Super grip, rubber banding, small QUIT RACE, calmer menu (2026-11-19, offline; Play was running)
 - Owner: "skidding too much still... just make it super grippy, no skidding unless I press the

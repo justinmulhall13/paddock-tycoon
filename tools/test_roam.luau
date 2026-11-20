@@ -7,8 +7,8 @@
 -- workspace, task scheduler and clock) and a test hook appended before its final return that
 -- exposes the locals driven here; requires the REAL island modules (Config/Island,
 -- Island/IslandShape, Island/RoadPath) and Vehicles/VehicleSpecs. Part 1 checks the pure rules in
--- VehicleService.Roam against real island points; part 2 drives the real guardCar, spawnRoam,
--- endRoam, exit and flight code paths on fake cars. Errors (exit status 1) when any check fails.
+-- VehicleService.Roam against real island points; part 2 drives the real guardCar (the Plot / Roam
+-- handover at the plot box, no ROAM button), spawn, endRoam, exit and flight code paths on fake cars. Errors (exit status 1) when any check fails.
 local Shim = require("./lib/rbxshim")
 local Island = require("../src/shared/Config/Island")
 local IslandShape = require("../src/shared/Island/IslandShape")
@@ -30,8 +30,8 @@ local function vehicleServiceSource(): string
 		print('usage (repo root): luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"')
 		error("no VehicleService source on the command line (it must end with '" .. TAIL .. "')", 0)
 	end
-	local hook = "VehicleService.__t = { guardCar = guardCar, active = active, bayHolds = bayHolds, "
-		.. "bayTaken = bayTaken, onVacant = onVacant, exitRemote = exitRemote, "
+	local hook = "VehicleService.__t = { guardCar = guardCar, active = active, "
+		.. "onVacant = onVacant, exitRemote = exitRemote, "
 		.. "flightRemote = flightRemote, resetCar = resetCar }\n"
 	return string.sub(text, 1, #text - #TAIL) .. hook .. TAIL .. "\n"
 end
@@ -205,7 +205,11 @@ end
 local plotsList: { any } = {}
 for i = 1, 6 do
 	local spot = World.Plots[i]
-	plotsList[i] = { index = i, team = { id = "T" .. i, primary = "#ff0000", secondary = "#00ff00", accent = "#0000ff" }, origin = CFrame.new(spot.x, 0, spot.z) }
+	plotsList[i] = {
+		index = i,
+		team = { id = "T" .. i, primary = "#ff0000", secondary = "#00ff00", accent = "#0000ff" },
+		origin = CFrame.new(spot.x, 0, spot.z) * CFrame.Angles(0, math.rad(spot.yaw), 0),
+	}
 end
 local stubs: { [string]: any } = {
 	["Shared.Config.Vehicles"] = Vehicles,
@@ -222,10 +226,21 @@ local stubs: { [string]: any } = {
 	["Shared.Config.Teams"] = { ById = {} },
 	["Shared.Config.Races"] = { REENTER_SECONDS = 20 },
 	["Shared.Vehicle.BodyKit"] = {},
-	["Shared.Track.TrackPath"] = {},
+	["Shared.Track.TrackPath"] = {
+		-- a stand-in track: ten frames at the plot origin (plotGrid only needs a frame to stand on)
+		get = function(origin: any): any
+			local frames = {}
+			for k = 1, 10 do
+				frames[k] = { position = origin.Position, right = Vector3.new(1, 0, 0), forward = Vector3.new(0, 0, 1) }
+			end
+			return { frames = frames, track = { width = 20 } }
+		end,
+	},
 	["Shared.Track.CircuitPath"] = {
-		contains = function(): boolean
-			return false
+		-- a stand-in circuit: the asphalt inside |x| 900, |z| 330, grown by the margin
+		contains = function(pos: any, margin: number?): boolean
+			local m = margin or 0
+			return math.abs(pos.X) <= 900 + m and math.abs(pos.Z) <= 330 + m
 		end,
 		SURFACE_Y = 0,
 	},
@@ -255,8 +270,11 @@ local stubs: { [string]: any } = {
 		of = function(p: any): any
 			return if p.plotIndex then plotsList[p.plotIndex] else nil
 		end,
-		contains = function(): boolean
-			return false
+		-- the real rule (Services/Plots): the plot-local box, 640 x 500, shrunk by margin
+		contains = function(plot: any, pos: any, margin: number?): boolean
+			local l = plot.origin:PointToObjectSpace(pos)
+			local m = margin or 0
+			return math.abs(l.X) <= World.PLOT_SIZE_X / 2 - m and l.Z >= -World.PLOT_SIZE_Z / 2 + m and l.Z <= World.PLOT_SIZE_Z / 2 - m
 		end,
 	},
 }
@@ -337,31 +355,6 @@ end
 ------------------------------------------------------------------------------------------------
 print("-- part 1: pure rules (VehicleService.Roam) against the real island")
 check(Island.Gates[1].id == "WestGate" and Island.Gates[2].id == "EastGate", "gate order in data")
-local function order(i: number?, first: number?): string
-	return table.concat(R.gateOrder(i, first), ",")
-end
-check(order(1) == "1,2" and order(4) == "1,2", "plots 1 and 4 use West Gate first: %s %s", order(1), order(4))
-check(order(3) == "2,1" and order(6) == "2,1", "plots 3 and 6 use East Gate first: %s %s", order(3), order(6))
-check(order(2) == "1,2" and order(5) == "1,2" and order(nil) == "1,2", "middle plots and no plot: West first")
-check(order(1, 2) == "2,1", "an explicit first gate wins: %s", order(1, 2))
-
-local g, b = R.pickBay({ 1, 2 }, function()
-	return false
-end)
-check(g == 1 and b == 1, "first free bay is gate 1 bay 1 (%s %s)", tostring(g), tostring(b))
-g, b = R.pickBay({ 1, 2 }, function(gi: number, bi: number): boolean
-	return gi == 1 and bi <= 3
-end)
-check(g == 1 and b == 4, "skips taken bays (%s %s)", tostring(g), tostring(b))
-g, b = R.pickBay({ 1, 2 }, function(gi: number): boolean
-	return gi == 1
-end)
-check(g == 2 and b == 1, "other gate when the first is full (%s %s)", tostring(g), tostring(b))
-g, b = R.pickBay({ 2, 1 }, function()
-	return true
-end)
-check(g == nil and b == nil, "all 16 bays busy gives nil")
-
 for gi = 1, 2 do
 	for bi = 1, 8 do
 		local cf = R.bayCFrame(gi, bi)
@@ -379,9 +372,27 @@ check(not R.inHubBox(1328, 0) and not R.inHubBox(0, 1300) and not R.inHubBox(-14
 
 -- rule
 local st: any = {}
-check(R.rule(st, 500, 300, 200, true, 0) == "hub", "flying over the hub at 300: hub")
-check(R.rule(st, 1200, 5, 0, false, 0) == "hub", "in the channel: hub")
-check(R.rule(st, -1000, 2000, 900, true, 0) == "hub", "any height: hub")
+check(R.rule(st, 500, 300, 200, true, 0) == nil, "flying over the circuit at 300: nothing (the guard lifts it off)")
+check(R.rule(st, -1000, 1100, 900, true, 0) == nil, "flying over the paddocks at 1100: nothing")
+check(R.rule(st, 0, 1, 0, false, 0) == "circuit", "a ground car on the Grand Prix circuit: circuit")
+check(R.rule(st, 900, 1, -370, false, 0) == "circuit", "inside the promenade wall: circuit")
+check(R.rule(st, 0, 1, 385, false, 0) == nil, "on the circuit-side sidewalk: nothing")
+check(R.rule(st, -500, 1, -407, false, 0) == nil, "on the promenade road: nothing")
+check(R.rule(st, 1000, 1, 700, false, 0) == nil, "on the quay strip beside the plots: nothing")
+check(R.rule(st, 500, 1, 700, false, 0) == nil, "in another team's paddock: nothing (the door rule is Plots')")
+st = {}
+local dry = true
+for k = 0, 8 do
+	if R.rule(st, 1200, 0.5, 407, false, k * 0.25) ~= nil or st.wetSince ~= nil then
+		dry = false
+	end
+end
+check(dry, "low on a car bridge over the channel: never wet")
+check(IslandShape.isWater(1200, 450), "fixture: the channel beside the car bridge is water")
+st = {}
+R.rule(st, 1200, -2, 450, false, 0)
+check(R.rule(st, 1200, -2, 450, false, 1.0) == "water", "off the bridge into the channel for 1 s: water")
+st = {}
 check(R.rule(st, 1470, 7, 20, false, 0) == nil, "on a bay: nothing")
 check(R.rule(st, -1450, 9, 700, false, 0) == nil, "on the Bayshore: nothing")
 check(R.rule(st, 7500, 10, 0, false, 0) == "bounds", "past MAP_HALF: bounds")
@@ -417,8 +428,37 @@ check(not IslandShape.isWater(-1450, 700), "fixture: (-1450, 700) is land")
 check(R.rule(st, -1450, -2, 700, false, 0) == nil and st.wetSince == nil, "under -1 over land is not wet")
 R.rule(st, -1450, -8, 700, false, 0)
 check(R.rule(st, -1450, -8, 700, false, 1.0) == "water", "backup: under -7 anywhere for 1 s")
-check(not IslandShape.isWater(1200, 0) or true, "isWater in the channel is allowed (the hub box rule comes first)")
 check(not IslandShape.isWater(0, 0) and not IslandShape.isWater(500, 700), "isWater is false in the hub")
+
+-- the paddock roads (Config/World PaddockRoad, Config/Island CarBridges)
+local ROAD = World.PaddockRoad
+check(R.onPaddockRoad(0, 407) and R.onPaddockRoad(-1500, -407) and R.onPaddockRoad(1200, 390), "on the paddock roads")
+check(not R.onPaddockRoad(0, 430) and not R.onPaddockRoad(1530, 407) and not R.onPaddockRoad(0, 0), "off the paddock roads")
+local ht = R.hubTarget(500, 300, 1, 0)
+check(near(ht.Position.X, 500, 1e-6) and near(ht.Position.Z, ROAD.z + ROAD.lane / 2, 1e-6) and near(ht.Position.Y, ROAD.y + 2, 1e-6), "hub target: the north road's right-hand lane, 2 over it (%s)", tostring(ht.Position))
+check(ht.LookVector.X > 0.99, "hub target faces the heading (+x)")
+ht = R.hubTarget(500, -600, -1, 0)
+check(near(ht.Position.Z, -ROAD.z - ROAD.lane / 2, 1e-6) and ht.LookVector.X < -0.99, "hub target: the south road, heading -x, its right-hand lane (%s)", tostring(ht.Position))
+local CB = Island.CarBridges
+ht = R.hubTarget(1184, 407, 1, 0)
+check(near(ht.Position.Y, CB.yHub + (CB.yGate - CB.yHub) * (1184 - CB.xHub) / (CB.xGate - CB.xHub) + 2, 1e-6), "hub target on a car bridge: 2 over its deck (%.2f)", ht.Position.Y)
+ht = R.hubTarget(1425, -407, 1, 0)
+local G1 = Island.Gates[1]
+check(near(ht.Position.Y, G1.yQuay + (G1.yKerb - G1.yQuay) * (1425 - G1.quayX) / (G1.kerbX - G1.quayX) + 2, 1e-6), "hub target across a plaza: 2 over the deck (%.2f)", ht.Position.Y)
+ht = R.hubTarget(1600, 407, 1, 0)
+check(near(ht.Position.X, G1.kerbX - ROAD.lane, 1e-6), "hub target stays on the plaza, short of the Bayshore (%.1f)", ht.Position.X)
+local rt = R.resetTarget(1200, 450, 0, 1)
+check(near(rt.Position.X, 1200, 1e-6) and near(rt.Position.Z, ROAD.z + ROAD.lane / 2, 1e-6), "a reset in the channel: the car bridge beside it (%s)", tostring(rt.Position))
+local sp = R.spawnTarget(0, 395, 0, -1, 200)
+check(sp ~= nil and near(sp.Position.Z, ROAD.z + ROAD.lane / 2, 1e-6) and near(sp.Position.X, 0, 1e-6), "calling a car on the promenade: the road beside you (%s)", tostring(sp and sp.Position))
+sp = R.spawnTarget(-1450, 700, 0, 1, 200)
+local spPath: any, spD: number = nil, math.huge
+if sp then
+	local _s
+	spPath, _s, spD = RoadPath.nearest(sp.Position.X, sp.Position.Z, 2)
+end
+check(sp ~= nil and spPath ~= nil and spD < 0.5, "calling a car beside the Bayshore: on the Bayshore (%s)", tostring(sp and sp.Position))
+check(R.spawnTarget(0, 1800, 1, 0, 200) == nil, "calling a car far from any road: nil")
 
 -- road and depot targets
 local function tangentAt(cf: any): (any, number, number)
@@ -480,7 +520,7 @@ check(near(fc.Position.Y, Island.WATER_Y + 10, 1e-6), "over the sea: 10 over the
 check(Island.FLIGHT_CEILING > 986 + 100, "ceiling clears the highest peak (986) by over 100")
 
 ------------------------------------------------------------------------------------------------
-print("-- part 2: guardCar, spawnRoam, endRoam, exit, flight on fake cars")
+print("-- part 2: guardCar, spawn, endRoam, exit, flight on fake cars")
 workspaceMock:SetAttribute("IslandReady", true)
 workspaceMock:SetAttribute("IslandProgress", 1)
 
@@ -552,105 +592,122 @@ local function lastNote(player: any): string?
 	return nil
 end
 
--- a. hub box, near: back to a bay of its own gate
-local pa = newPlayer("A", 3)
-local car = newCar(pa, "F1", v3(1250, 5, 0), v3(1, 0, 0), 2, 3)
-T.guardCar(car, clock)
-local pv = car.model.pivots[1]
-check(pv ~= nil, "hub: car reset")
-if pv then
-	check(near(pv.Position.X, 1470, 1e-6) and near(pv.Position.Z, -140, 1e-6), "hub: first free bay of its gate (East bay 1) (%s)", tostring(pv.Position))
-end
-check(car.chassis.Anchored == true and car.chassis.owner == nil, "hub: held by the server for the hand-back")
-check(#pa.streams == 0, "hub: near reset does not stream")
-check((lastNote(pa) or ""):find("Back to the gate") ~= nil, "hub: message (%s)", tostring(lastNote(pa)))
-advance(0.3)
-check(car.chassis.Anchored == false and car.chassis.owner == pa, "hub: handed back to the driver after the delay")
-drop(car)
-
--- b. hub box, flying under the plot ceiling with a plot: the Aero-Formula turns back into a Plot car
-local pb = newPlayer("B", 1)
-car = newCar(pb, "AeroFormula", v3(-900, 300, 600), v3(0, 0, 1), 1, 2)
-car.model:SetAttribute("Flying", true)
-T.guardCar(car, clock)
-check(car.mode == "Plot" and car.model:GetAttribute("Mode") == "Plot", "hub, flying under the plot ceiling: a Plot car again (%s)", tostring(car.mode))
-check(#car.model.pivots == 0 and #pb.streams == 0 and car.resetting == false and car.chassis.Anchored == false, "hub handover: not moved, not frozen, no streaming")
-check(car.model:GetAttribute("Flying") == true and car.gate == nil and car.bay == nil, "hub handover: still flying, gate and bay cleared")
-check(car.chassis.owner == pb, "hub handover: the driver keeps network ownership")
-T.guardCar(car, clock + 0.25) -- now the plot guard: over the quays (in the hub box, past the world box) it may fly
-check(car.mode == "Plot" and #car.model.pivots == 0, "hub handover: the plot guard lets it fly over the quays")
-drop(car)
-
--- b2. hub box, flying above the plot ceiling: put back just outside the box, streaming first (far)
-local pb2 = newPlayer("B2", 1)
-pb2.streamYield = true
-car = newCar(pb2, "AeroFormula", v3(-200, 600, 0), v3(1, 0, 0), 1, 2)
-car.model:SetAttribute("Flying", true)
-T.guardCar(car, clock)
-check(car.resetting == true and car.chassis.Anchored == true and #car.model.pivots == 0, "far hub reset: frozen, streaming, not moved yet")
-check(#pb2.streams == 1 and pb2.streams[1].timeout == Island.Streaming.requestTimeout, "far hub reset: RequestStreamAroundAsync with requestTimeout")
-if pb2.streams[1] then
-	local sp = pb2.streams[1].pos
-	check(near(sp.X, -(Island.Hub.resetHalfX + 24), 1e-6) and near(sp.Y, 600, 1e-6) and near(sp.Z, 0, 1e-6), "high over the hub: just outside the hub box, same height (%s)", tostring(sp))
-end
-T.guardCar(car, clock + 0.25)
-check(#pb2.streams == 1 and #car.model.pivots == 0, "guard skips a car while its reset streams")
-advance(0.6)
-check(car.resetting == false and #car.model.pivots == 1, "far hub reset: moved after streaming")
-check(car.mode == "Roam" and car.model:GetAttribute("Flying") == true, "high hub reset: still a flying Roam car")
-check((lastNote(pb2) or ""):find("Come in under 420") ~= nil, "high hub reset message (%s)", tostring(lastNote(pb2)))
-local pv2 = car.model.pivots[1]
-if pv2 then
-	check(pv2.LookVector.X < -0.99, "high hub reset faces away from the hub (%s)", tostring(pv2.LookVector))
-end
-advance(0.3)
-check(car.chassis.Anchored == false and car.chassis.owner == pb2, "far hub reset: handed back")
-drop(car)
-
--- b3. a Plot Aero-Formula that flies past the hub box becomes a Roam car (free roam open)
-local function plotFlyer(player: any, pos: any): any
-	local c = newCar(player, "AeroFormula", pos, v3(1, 0, 0), nil, nil)
+local function plotCar(player: any, vehicleId: string, pos: any, look: any): any
+	local c = newCar(player, vehicleId, pos, look, nil, nil)
 	c.mode = "Plot"
 	c.model:SetAttribute("Mode", "Plot")
+	return c
+end
+local function plotFlyer(player: any, pos: any): any
+	local c = plotCar(player, "AeroFormula", pos, v3(1, 0, 0))
 	c.model:SetAttribute("Flying", true)
 	return c
 end
-local pr = newPlayer("R", 3)
-car = plotFlyer(pr, v3(1500, 200, 0))
+
+-- a. a Plot car drives out of its paddock's gate onto the promenade road: a Roam car, not moved
+local pa = newPlayer("A", 2)
+local car = plotCar(pa, "F1", v3(-95, 1, 440), v3(0, 0, -1))
 T.guardCar(car, clock)
-check(car.mode == "Roam" and car.model:GetAttribute("Mode") == "Roam", "plot flyer past the hub box: a Roam car (%s)", tostring(car.mode))
-check(car.gate == R.gateOrder(3)[1] and car.gate == 2 and car.bay == nil, "plot flyer handover: gate from its plot (East Gate for plot 3), no bay (%s)", tostring(car.gate))
-check(car.prompt ~= nil and car.prompt.ActionText == "Drive" and car.prompt.Parent == car.seat, "plot flyer handover: a Drive prompt on the seat")
-check(#car.model.pivots == 0 and car.chassis.Anchored == false and car.chassis.owner == pr, "plot flyer handover: not moved, not frozen, driver keeps ownership")
-check((lastNote(pr) or ""):find("Free roam!") ~= nil, "plot flyer handover toast (%s)", tostring(lastNote(pr)))
-T.guardCar(car, clock + 0.25)
-check(car.mode == "Roam" and #car.model.pivots == 0, "plot flyer handover: the roam guard lets it fly on")
--- back over the paddocks under the plot ceiling, then out again within 20 s: one toast only
-car.chassis.Position = v3(1250, 200, 0)
-T.guardCar(car, clock + 0.5)
-check(car.mode == "Plot" and #car.model.pivots == 0, "back over the quays: Plot again")
+check(car.mode == "Plot" and #car.model.pivots == 0, "out: on its own plot, a Plot car")
+car.chassis.Position = v3(-95, 1, 425)
+T.guardCar(car, clock + 10)
+check(car.mode == "Roam" and car.model:GetAttribute("Mode") == "Roam", "out: through the gate, a Roam car (%s)", tostring(car.mode))
+check(car.prompt ~= nil and car.prompt.ActionText == "Drive" and car.prompt.Parent == car.seat, "out: a Drive prompt on the seat")
+check(#car.model.pivots == 0 and car.chassis.Anchored == false and car.chassis.owner == pa, "out: not moved, not frozen, the driver keeps ownership")
+check((lastNote(pa) or ""):find("Free roam! Drive") ~= nil, "out: the toast (%s)", tostring(lastNote(pa)))
+-- down the promenade road, over the car bridge and across the plaza: nothing stops it
+local run = { v3(-600, 1, 413), v3(-1100, 1, 413), v3(-1200, 4, 413), v3(-1300, 6, 413), v3(-1450, 8.5, 413), v3(-1560, 9, 413) }
+for k, p in run do
+	car.chassis.Position = p
+	T.guardCar(car, clock + 10 + 10 * k)
+end
+check(car.mode == "Roam" and #car.model.pivots == 0, "out: down the promenade road, over the car bridge, onto the Bayshore")
+-- home again: a Plot car; out again within 20 s: no second toast
+car.chassis.Position = v3(-95, 1, 445)
+T.guardCar(car, clock + 100)
+check(car.mode == "Plot" and #car.model.pivots == 0, "home: a Plot car again, not moved")
 local before = #notes
-car.chassis.Position = v3(1500, 200, 0)
-T.guardCar(car, clock + 0.75)
+car.chassis.Position = v3(-95, 1, 420)
+T.guardCar(car, clock + 110)
 check(car.mode == "Roam" and #notes == before and car.prompt.ActionText == "Drive", "out again within 20 s: Roam, no second toast, prompt kept")
 drop(car)
 
--- b4. the same while free roam is closed or the player is in a Grand Prix: pulled back, with why
+-- b. a Roam ground car on the Grand Prix circuit: back on the promenade road
+local pb = newPlayer("B", 1)
+car = newCar(pb, "F1", v3(200, 1, 300), v3(1, 0, 0), nil, nil)
+T.guardCar(car, clock)
+local pv = car.model.pivots[1]
+check(pv ~= nil and near(pv.Position.X, 200, 1e-6) and near(pv.Position.Z, 413, 1e-6), "circuit: onto the promenade road's right-hand lane (%s)", tostring(pv and pv.Position))
+check((lastNote(pb) or ""):find("circuit is closed") ~= nil, "circuit: message (%s)", tostring(lastNote(pb)))
+check(#pb.streams == 0, "circuit: a near reset does not stream")
+advance(0.3)
+check(car.chassis.Anchored == false and car.chassis.owner == pb, "circuit: handed back after the delay")
+drop(car)
+
+-- b2. off a car bridge into the channel: 1 s, then back on the bridge
+car = newCar(pb, "F1", v3(1200, -2, 450), v3(1, 0, 0), nil, nil)
+local t0 = clock
+for k = 0, 3 do
+	T.guardCar(car, t0 + k * 0.25)
+end
+check(#car.model.pivots == 0, "channel: no reset before 1 s")
+T.guardCar(car, t0 + 1.0)
+pv = car.model.pivots[1]
+local bridgeY = CB.yHub + (CB.yGate - CB.yHub) * (1200 - CB.xHub) / (CB.xGate - CB.xHub)
+check(pv ~= nil and near(pv.Position.X, 1200, 1e-6) and near(pv.Position.Z, 413, 1e-6) and near(pv.Position.Y, bridgeY + 2, 1e-6), "channel: onto the car bridge, 2 over its deck (%s)", tostring(pv and pv.Position))
+check((lastNote(pb) or ""):find("Splash") ~= nil, "channel: message")
+advance(0.3)
+drop(car)
+
+-- c0. the flying car over its own plot: one ceiling (1200) everywhere while free roam is open
+local pr = newPlayer("R", 2)
+car = plotFlyer(pr, v3(0, 1000, 680))
+T.guardCar(car, clock)
+check(car.mode == "Plot" and #car.model.pivots == 0, "flyer over its own plot at 1000: fine")
+car.chassis.Position = v3(0, 1300, 680)
+T.guardCar(car, clock + 10)
+pv = car.model.pivots[1]
+check(pv ~= nil and near(pv.Position.Y, Island.FLIGHT_CEILING, 1e-6), "flyer over its own plot at 1300: clamped to the 1200 ceiling (%s)", tostring(pv and pv.Position))
+advance(0.3)
+drop(car)
+-- out over the promenade, over another team's paddock (Roam), home again (Plot)
+car = plotFlyer(pr, v3(0, 200, 400))
+T.guardCar(car, clock)
+check(car.mode == "Roam" and #car.model.pivots == 0 and car.model:GetAttribute("Flying") == true, "flyer off its plot: a flying Roam car, not moved")
+check((lastNote(pr) or ""):find("Free roam! Fly") ~= nil, "flyer handover toast (%s)", tostring(lastNote(pr)))
+car.chassis.Position = v3(680, 300, 680)
+T.guardCar(car, clock + 10)
+check(car.mode == "Roam" and #car.model.pivots == 0, "flyer over another team's paddock: nothing")
+car.chassis.Position = v3(0, 300, 680)
+T.guardCar(car, clock + 20)
+check(car.mode == "Plot" and #car.model.pivots == 0, "flyer home: a Plot car again")
+drop(car)
+
+-- c1. free roam shut: a ground car leaving its plot goes back to its track; the flyer keeps the
+-- old world box and plot ceiling, and is told why when it is pulled back
 workspaceMock:SetAttribute("IslandReady", false)
 local pr2 = newPlayer("R2", 4)
+car = plotCar(pr2, "F1", v3(-585, 1, -440), v3(0, 0, 1))
+T.guardCar(car, clock)
+check(car.mode == "Plot" and #car.model.pivots == 0, "south plot 4: on its own plot (the gate at world x -585)")
+car.chassis.Position = v3(-585, 1, -425)
+T.guardCar(car, clock + 10)
+pv = car.model.pivots[1]
+check(car.mode == "Plot" and pv ~= nil and near(pv.Position.X, -680, 5) and near(pv.Position.Z, -680, 5), "roam shut: back to its track (%s)", tostring(pv and pv.Position))
+check((lastNote(pr2) or ""):find("still forming") ~= nil, "roam shut message (%s)", tostring(lastNote(pr2)))
+advance(0.3)
+drop(car)
+car = plotFlyer(pr2, v3(0, 200, -400))
+T.guardCar(car, clock)
+check(car.mode == "Plot" and #car.model.pivots == 0, "roam shut: the flyer over the promenade stays a Plot car, not moved")
+drop(car)
 car = plotFlyer(pr2, v3(1500, 200, 0))
 T.guardCar(car, clock)
-check(car.mode == "Plot" and #car.model.pivots == 1 and math.abs(car.model.pivots[1].Position.X) <= World.WORLD_HALF_X, "roam closed: pulled back into the world box (%s)", tostring(car.model.pivots[1] and car.model.pivots[1].Position))
-check((lastNote(pr2) or ""):find("still forming") ~= nil, "roam closed message (%s)", tostring(lastNote(pr2)))
+check(car.mode == "Plot" and #car.model.pivots == 1 and math.abs(car.model.pivots[1].Position.X) <= World.WORLD_HALF_X, "roam shut: pulled back into the world box (%s)", tostring(car.model.pivots[1] and car.model.pivots[1].Position))
+check((lastNote(pr2) or ""):find("still forming") ~= nil, "roam shut: the flyer is told why (%s)", tostring(lastNote(pr2)))
 advance(0.3)
 drop(car)
-car = plotFlyer(pr2, v3(1250, 200, 0))
-T.guardCar(car, clock)
-check(car.mode == "Plot" and #car.model.pivots == 1 and (lastNote(pr2) or ""):find("still forming") ~= nil, "roam closed: not over the quays either")
-advance(0.3)
-drop(car)
--- the build gave up (IslandError set, IslandReady never true): pulled back, and told free roam is
--- closed (Config/Island RoamText.closed, the ROAM button's words), not that the island is forming
+-- the build gave up (IslandError set, IslandReady never true): told free roam is closed
 workspaceMock:SetAttribute("IslandError", "Missing: Roads")
 car = plotFlyer(pr2, v3(1500, 200, 0))
 T.guardCar(car, clock)
@@ -661,16 +718,16 @@ drop(car)
 workspaceMock:SetAttribute("IslandError", nil)
 workspaceMock:SetAttribute("IslandReady", true)
 pr2:SetAttribute("RaceEntered", "GrandPrix")
-car = plotFlyer(pr2, v3(1500, 200, 0))
+car = plotCar(pr2, "F1", v3(-585, 1, -425), v3(0, 0, 1))
 T.guardCar(car, clock)
-check(car.mode == "Plot" and #car.model.pivots == 1 and (lastNote(pr2) or ""):find("Grand Prix") ~= nil, "entered in the Grand Prix: pulled back (%s)", tostring(lastNote(pr2)))
+check(car.mode == "Plot" and #car.model.pivots == 1 and (lastNote(pr2) or ""):find("Grand Prix") ~= nil, "entered in the Grand Prix: back to its track (%s)", tostring(lastNote(pr2)))
 pr2:SetAttribute("RaceEntered", nil)
 advance(0.3)
 drop(car)
 -- c. water: 1 s in the water, then the nearest road
 local pc = newPlayer("C", 2)
 car = newCar(pc, "F4", v3(1600, -2, 1200), v3(0, 0, 1), 1, nil)
-local t0 = clock
+t0 = clock
 for k = 0, 3 do
 	T.guardCar(car, t0 + k * 0.25)
 end
@@ -793,95 +850,55 @@ T.guardCar(car, clock)
 check(#car.model.pivots == 0, "parked car in the hub box is not moved by the guard")
 drop(car)
 
--- j. spawnRoam checks
-local pj = newPlayer("J", 1)
+-- j. calling a car away from the player's own plot (no ROAM button)
+local pj = newPlayer("J", 1, v3(0, 3, 395))
 workspaceMock:SetAttribute("IslandReady", false)
 workspaceMock:SetAttribute("IslandProgress", 0.6449)
-local ok, msg = VS.spawnRoam(pj, "F1")
-check(not ok and msg == Island.RoamText.forming:format(64), "not ready: %s (RoamText.forming, as the ROAM button)", tostring(msg))
+local ok, msg = VS.spawn(pj, "F1")
+check(not ok and msg == Island.RoamText.forming:format(64), "not ready: %s (RoamText.forming)", tostring(msg))
 workspaceMock:SetAttribute("IslandError", "Missing: Roads")
 advance(2)
-ok, msg = VS.spawnRoam(pj, "F1")
-check(not ok, "failed build: ROAM refused")
-check(msg == Island.RoamText.closed, "failed build: ROAM refusal says '%s', not RoamText.closed", tostring(msg))
+ok, msg = VS.spawn(pj, "F1")
+check(not ok and msg == Island.RoamText.closed, "failed build: the refusal says '%s', not RoamText.closed", tostring(msg))
+advance(2)
+ok, msg = VS.spawn(pj, "AeroFormula")
+check(msg ~= Island.RoamText.closed, "failed build: the flying car still takes off over the paddocks (%s)", tostring(msg))
 workspaceMock:SetAttribute("IslandError", nil)
 workspaceMock:SetAttribute("IslandReady", true)
 advance(2)
-ok, msg = VS.spawnRoam(pj, 42)
+ok, msg = VS.spawn(pj, 42)
 check(not ok and msg == "Bad vehicle", "bad id")
-ok, msg = VS.spawnRoam(pj, "NoSuchCar")
+ok, msg = VS.spawn(pj, "NoSuchCar")
 check(not ok and msg == "Bad vehicle", "unknown vehicle")
 advance(2)
 pj:SetAttribute("RaceEntered", 7)
-ok, msg = VS.spawnRoam(pj, "F1")
+ok, msg = VS.spawn(pj, "F1")
 check(not ok and (msg or ""):find("Grand Prix") ~= nil, "entered in the Grand Prix: %s", tostring(msg))
 pj:SetAttribute("RaceEntered", nil)
-ok, msg = VS.spawnRoam(pj, "F1")
-check(not ok and msg == "One moment", "throttle 1.5 s: %s", tostring(msg))
+ok, msg = VS.spawn(pj, "F1")
+check(not ok and msg == "One moment", "throttle: %s", tostring(msg))
 advance(2)
 session(pj).data.owned.vehicle_F1 = nil
-ok, msg = VS.spawnRoam(pj, "F1")
+ok, msg = VS.spawn(pj, "F1")
 check(not ok and (msg or ""):find("own") ~= nil, "not owned: %s", tostring(msg))
 session(pj).data.owned.vehicle_F1 = true
 advance(2)
--- all 16 bays busy
-local fillers = {}
-for gi = 1, 2 do
-	for bi = 1, 8 do
-		local x, y, z = IslandShape.gateBay(gi, bi)
-		local fp = newPlayer("fill" .. gi .. bi, nil)
-		table.insert(fillers, newCar(fp, "F4", v3(x + 5, y + 1, z + 5), v3(1, 0, 0), gi, bi))
-	end
-end
-ok, msg = VS.spawnRoam(pj, "F1")
-check(not ok and msg == "All spawn bays are busy. Try again in a few seconds.", "all bays busy: %s", tostring(msg))
-for _, fc2 in fillers do
-	drop(fc2)
-end
+-- on the promenade: built on the road beside the player (build() needs real Instances, so the
+-- offline spawn ends in place()'s protected build: reaching it is the check)
+ok, msg = VS.spawn(pj, "F1")
+check(not ok and msg == "Couldn't spawn the car", "on the promenade: the car is built on the road (%s)", tostring(msg))
 advance(2)
--- bay holds while a spawn streams: two players of the West Gate get bays 1 and 2
-local pk = newPlayer("K", 4, v3(-200, 3, 500))
-pj.root.Position = v3(300, 3, 600)
-pj.streamYield, pk.streamYield = true, true
-local resJ, resK = {}, {}
-taskMock.spawn(function()
-	resJ = { VS.spawnRoam(pj, "F1") }
-end)
-check(T.bayHolds[101] == pj, "bay 1 of West Gate held while J's spawn streams")
-taskMock.spawn(function()
-	resK = { VS.spawnRoam(pk, "F2") }
-end)
-check(T.bayHolds[102] == pk, "K gets West Gate bay 2 while bay 1 is held")
-check(pj.streams[1] and near(pj.streams[1].pos.X, -1470, 1e-6) and near(pj.streams[1].pos.Z, -140, 1e-6) and pj.streams[1].timeout == 6, "J streams bay 1 with requestTimeout 6")
-check(pk.streams[1] and near(pk.streams[1].pos.Z, -100, 1e-6), "K streams bay 2")
-advance(1)
--- build() needs real Instances, so the offline spawn ends in place()'s protected build
-check(resJ[1] == false and resJ[2] == "Couldn't spawn the car", "offline build fails safely: %s", tostring(resJ[2]))
-check(T.bayHolds[101] == nil and T.bayHolds[102] == nil, "bay holds released after the spawn")
--- East Gate for plot 6
-local pl = newPlayer("L", 6, v3(0, 3, -600))
-taskMock.spawn(function()
-	VS.spawnRoam(pl, "F1")
-end)
-check(pl.streams[1] and near(pl.streams[1].pos.X, 1470, 1e-6), "plot 6 spawns at East Gate")
-advance(1)
-
--- k. SpawnVehicle on the island: ground cars point at ROAM, the flying car takes off
-local pm = newPlayer("M", 1, v3(-2300, 200, 2600))
+pj.root.Position = v3(0, 3, 0)
+ok, msg = VS.spawn(pj, "F1")
+check(not ok and (msg or ""):find("circuit") ~= nil, "on the Grand Prix circuit: refused (%s)", tostring(msg))
 advance(2)
-ok, msg = VS.spawn(pm, "F1")
-check(not ok and msg == "Press ROAM to drive on the island", "ground car on the island: %s", tostring(msg))
+pj.root.Position = v3(0, 200, 1800)
+ok, msg = VS.spawn(pj, "F1")
+check(not ok and msg == "Walk to a road to call your car", "far from any road: %s", tostring(msg))
 advance(2)
-workspaceMock:SetAttribute("IslandReady", false)
-ok, msg = VS.spawn(pm, "AeroFormula")
-check(not ok and (msg or ""):find("still forming") ~= nil, "flying car before the island is ready: %s", tostring(msg))
-workspaceMock:SetAttribute("IslandError", "Missing: Roads")
+ok, msg = VS.spawn(pj, "AeroFormula")
+check(not ok and msg == "Couldn't spawn the car", "the flying car takes off anywhere (%s)", tostring(msg))
 advance(2)
-ok, msg = VS.spawn(pm, "AeroFormula")
-check(not ok, "flying car after a failed build: refused")
-check(msg == Island.RoamText.closed, "flying car after a failed build: refusal says '%s', not RoamText.closed", tostring(msg))
-workspaceMock:SetAttribute("IslandError", nil)
-workspaceMock:SetAttribute("IslandReady", true)
 
 -- l. endRoam and roamCar
 local pn = newPlayer("N", 2)

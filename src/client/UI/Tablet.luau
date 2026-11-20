@@ -165,6 +165,8 @@ local DOOR_TEXT: { [string]: string } = {
 	Friends = "You and your Roblox friends can come in.",
 	Open = "Anyone on the server can walk into your paddock.",
 }
+-- before the Owner Door is bought the gap in the fence is a rusty gate anyone can come through
+local DOOR_RUSTY = "A rusty gate: anyone can walk or drive in. Buy the Owner Door to lock it."
 
 -- Preallocated UDim2s for repainted cards (no UDim2 churn while repainting).
 local U = {
@@ -1870,6 +1872,11 @@ do
 
 	local function pickDoor(mode: string)
 		local current = str(tbl(State.data.settings).door) or "Locked"
+		if tbl(State.data.owned).f_door == nil then
+			segSet(team.doorSeg, current, true)
+			flash("Buy the Owner Door first", "Bad")
+			return
+		end
 		if doorPending or mode == current then
 			segSet(team.doorSeg, current, true)
 			return
@@ -2088,7 +2095,7 @@ do
 		if not doorPending then
 			local door = str(settings.door) or "Locked"
 			segSet(team.doorSeg, door, false)
-			team.doorDesc.Text = DOOR_TEXT[door] or ""
+			team.doorDesc.Text = if tbl(State.data.owned).f_door == nil then DOOR_RUSTY else DOOR_TEXT[door] or ""
 		end
 
 		-- 2x Cash / VIP strip (gone once both are owned)

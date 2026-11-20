@@ -14,11 +14,11 @@ the centre, is `docs/specs/island.md`.
 | Progression | Buy better cars, upgrade the track, upgrade the facility (floors, trophies, lighting...) |
 | Length | ~3–5 h to max a plot, then **rebirth** (New Season) for a permanent multiplier |
 | Driving | Realistic, physics-based handling. Cars are driven on the owner's **own track**, and on the shared **Grand Prix circuit** only in the server-wide race every 15 minutes |
-| Open world | A massive mountainous island round the centre, with sea all round: open driving up mountains, over a volcano and across huge suspension bridges (**Emberfrost Island**, free roam from the ROAM button). The plots, circuit and hub stay unchanged in the middle |
+| Open world | A massive mountainous island round the centre, with sea all round: open driving up mountains, over a volcano and across huge suspension bridges (**Emberfrost Island**: drive out of your paddock gate onto the promenade road and over a car bridge, no button). The plots, circuit and hub stay unchanged in the middle |
 | Grand Prix | A central circuit between the two plot rows, shared by everyone. **A race every 15 minutes**; prizes by finishing position. Random drops are removed entirely |
 | Flying F1 car | Robux game pass, can fly **anywhere** on the map (still blocked by owner doors) |
 | Shop | **Big shop**: game passes (flying car, 2x cash, VIP, auto-collect, exclusive car, Pit Wall, trails...) + dev products (cash packs, boosts, Race Day) |
-| Owner door | Classic laser door on the facility; non-owners are bounced back; owner can whitelist friends |
+| Owner door | A purchase (Owner Door, $400): until then a rusty gate open to everyone; after, a classic laser door that bounces non-owners and their cars back; owner can whitelist friends |
 | Buying | Upgrades are found by walking round the paddock and bought only on their pads. The HQ button only picks the vehicle to drive |
 | Pit stops | In the Grand Prix, tyre traction wears down as you race; stopping in your team's bay (an arrow points to it) brings out a crew who change the wheels in about 5 s |
 | HUD | Kept small and pushed to the screen edges: always visible, never in the way |
@@ -426,7 +426,7 @@ the centre, is `docs/specs/island.md`.
   cash panel with the team and season chips on its top edge, +$/s and a +$x float, a 30 px 2X
   BOOST pill (Robux), then up to 3 columns of 44 px square buttons with dark caption tags, count
   badges and green Robux price pills: PADDOCK, HQ and REWARDS first, then SHOP, the STARTER
-  countdown while the offer runs, 2X CASH / VIP / FLY CAR (each hides once owned) and ROAM. No
+  countdown while the offer runs, 2X CASH / VIP / FLY CAR (each hides once owned). No
   pulsing or shine on the Robux buttons, and the Starter Pack popup waits 10 minutes, not 90 s
   (2026-11-19, the owner: the buttons were too big and the Robux too in your face). It keeps
   the bottom 40% of the screen clear for the on-foot thumbstick and scrolls instead.
@@ -539,7 +539,8 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   inside |x| 1,040 and |z| 932, in **Paddock Bay** at the middle of **Emberfrost Island**, with
   water all round. The island is described under **Emberfrost Island** at the end.
 - Two rows of three 640×500 plots face each other across the **Grand Prix circuit**. Each row's
-  owner doors open onto a promenade (paving, lamps with team banners, palms, food trucks).
+  gates open onto a promenade (paving, lamps with team banners, a two-lane road down the middle
+  that runs on over car bridges to the island; palms and food trucks on the quay strips).
 - The circuit (~4,500–5,500 studs, 44 wide) has a long south main straight, a heavy braking zone
   into T1, fast sweepers, a chicane and a hairpin; a pit lane with 6 team garages; a 12-box grid;
   a start gantry with five light pairs; grandstands; tyre walls, armco and catch fences. It is
@@ -612,9 +613,14 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   Every prop has a fixed home (`Land.DirtProps`, `Land.DirtJunk`) that the dressing, the
   Builder's structure spots and the pads all keep clear of. Its tier-0 upgrades (start line,
   cones, hay, chairs, sponsor board) are makeshift versions until the Kart Circuit.
-- The **owner door** (laser curtain in team colour, plot-local X -95) is the only way in, and a visitor who isn't
-  allowed is put back on the boulevard facing away from the plot. Owner can set it
-  Locked / Friends / Open. On Friends, a visitor is let in while the friend check is still
+- The **owner door** (plot-local X -95, 28 wide) is the only way in. It is a purchase (2026-11-20,
+  the owner): the catalog's **Owner Door** (Facility, $400, prestige 3). Until it is bought the gap
+  holds a rusty farm gate swung open, with a plywood team board, and anyone may walk or drive in.
+  The Owner Door brings the laser curtain in team colour, and a visitor who isn't allowed (on foot
+  or in a car) is put back on the promenade facing away from the plot. Owner can set it
+  Locked / Friends / Open (the Tablet's TEAM page; before the purchase it says the gate is open
+  and SetDoor answers "Buy the Owner Door first"). Saves from before (data version 3) that own
+  anything get the Owner Door free, so no one loses a lock. On Friends, a visitor is let in while the friend check is still
   running, and a failed check is retried after 10 s instead of being cached as "not a friend".
 - Lighting: Future-style realistic lighting, Atmosphere, Bloom, ColorCorrection, SunRays, Clouds.
   The server's `DayNight` runs the 18-minute cycle and blends Lighting between a day, a warm dusk
@@ -651,7 +657,7 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 | Data | Session-locked DataStore (`SaveStore`), autosave 90 s, idempotent receipts, versioned migrations. Another server's fresh lock is waited on (up to 30 s) before it is taken; a rejoin waits for this server's own release; BindToClose waits for every release in flight. Every saved snapshot stamps lastOnline and play time | `Sync`/`Patch` replicated state |
 | Plots | Assignment, ownership, door rules, teleport home | Door effects |
 | Builders | Builds track/facility/props and the world deterministically from owned items | Build-in animations |
-| Island | `IslandBuild`: builds Emberfrost Island's roads, bridges and landmarks in 8 ms slices at start, generates the terrain only when the bake stamp differs, publishes the far view, sets `IslandReady` | ROAM button and picker, region banner, far view, headlights, rotors, lighthouse beam |
+| Island | `IslandBuild`: builds Emberfrost Island's roads, bridges and landmarks in 8 ms slices at start, generates the terrain only when the bake stamp differs, publishes the far view, sets `IslandReady` | region banner, far view, headlights, rotors, lighthouse beam |
 | Laps | In-order progress along the track spline (10 Hz), anti-cut, minimum lap time; on the Dirt Track the foot cornering cap (WalkSpeed) and the foot lap limits | Lap panel, sector colours |
 | Vehicles | Builds the chassis model, spawns on the plot grid or circuit, network owner = driver, 4 Hz bounds + speed guard, puts a driver who gets out on a clear spot beside the vehicle, parks a vacated bike with its Ride prompt | Physics sim, input, camera, audio, tyre/smoke FX, rider pose, tachometer |
 | Races | Schedule, GO TO RACE entries with the picked car, grid, lights, standings (4 Hz), tyre wear and pit stops (with `PitService`: one crew and box per team, the jack), prizes | Race HUD, car picker, start lights, AI ghost cars, Pit HUD, pit crews |
@@ -1103,24 +1109,42 @@ and the yachts still float.
 - **Roam mode.** `VehicleService` has a third vehicle mode, Roam, beside Plot (your own track)
   and Race (the Grand Prix). Roam earns no lap or race cash; plot income and playtime rewards keep
   running.
-- **ROAM button** (`UI/Roam`), in the side menu right after PADDOCK. It opens the FREE ROAM
-  picker: your cars, the one you drive now (or drove last) first, then by top speed. A car your
-  track is too small for shows LOCKED ("Needs the Club Circuit"); a Robux car you don't own shows
-  its price. While the island is being built the caption shows its progress and a tap says "The
-  island is still forming: 64 %". If the build gave up (`IslandError` set without `IslandReady`)
-  the button reads CLOSED and says "Free roam is closed on this server: the island could not be
-  built." Both texts live in `Island.RoamText`. The picker never opens in a race you are entered
-  in, or in a car going faster than walking pace.
-- **Gate spawns.** Cars never drive into the hub. Free roam starts on two part-built **gate
-  plazas** on the channel shores, **West Gate** and **East Gate** (|x| 1,328 to 1,522, deck 5 at
-  the quay to 8 at the road), each with 8 spawn bays. Plots 1 and 4 use West Gate, plots 3 and 6
-  East Gate, plots 2 and 5 the first free bay (West Gate first). A bay is free when no vehicle
-  stands within 20. When every bay at your gate is taken the other gate is tried; when all 16 are,
-  the answer is "All spawn bays are busy. Try again in a few seconds." The server streams the bay
-  in before it builds the car. ROAM is refused while you are entered in or driving a Grand Prix.
-  Each plaza is furnished (it was a long bare slab): a gatehouse kiosk either side of the gate
-  sign, with a window band and a flat roof, 10 planters with shrubs behind the bays, and 6 more
-  lamp posts between them (unlit, so the light count is unchanged).
+- **One world, no button** (2026-11-20, the owner: "it shouldn't be a button for free roam the map
+  should just connect"). Get in your car in the paddock and drive out of your gate: the car turns
+  into a Roam car by itself the moment it leaves your plot box (4 studs past the fence), keeping
+  its speed, its driver and its network owner, with the toast "Free roam! Drive anywhere on the
+  island. Laps pay on your own track" (at most once every 20 s per car). Drive back onto your plot
+  and it is a plot car again. There is no ROAM button and no spawn picker.
+- **The way out.** Each paddock's gate (plot-local X -95, 28 wide) opens onto the **promenade
+  road**: a two-lane asphalt road down the middle of each promenade (|z| 393 to 421, centre line
+  407, lanes 12, `World.PaddockRoad`), flush with the paving, with edge lines, a dashed centre line
+  and zebra crossings at the footbridge stairs and the lobby. Sidewalks stay either side: the
+  circuit side (|z| 380 to 393, benches) and the fence side (|z| 421 to 430, lamps, hedges, door
+  aprons). At each end the road runs on over a **car bridge** (`Island.CarBridges`, 4 in all, 34
+  wide with a 28 road, glass rails, three girders and five pile bents) across the channel, rising
+  from 0.3 at the hub quay (|x| 1,040) to 5.0 at the gate plaza's quay face (|x| 1,328), then
+  across the plaza (lane paint to the Bayshore) onto the island roads. The plaza rail is open
+  across each car bridge mouth (no bollards); the footbridges keep theirs. The palms and food
+  trucks moved off the promenade onto the quay strips beside the plots (|x| 1,012 to 1,030), and
+  the lobby spawn pad moved onto the viewing terrace (z -365).
+- **Inside the yard** a driveway (`Land.driveway`, dirt at the Starter Yard, asphalt after) runs
+  from the gate north to the garage apron: between the vault and the garage row at the camp and
+  the workshop (x -96 to -71), or west of the vault once the West Lot is owned. The tyre store
+  closes the first route at the factory stage, so the factory needs the West Lot. Buy pads, light
+  poles and the Dirt Track's props keep out of it.
+- **Calling a car away from home** (the Tablet's garage, anywhere off your plot): a ground car is
+  built on the nearest road within 200 (the promenade and paddock roads included, on the
+  right-hand lane), else "Walk to a road to call your car". The flying car takes off where you
+  stand. Never on the Grand Prix circuit ("The Grand Prix circuit is only open for races").
+- **When it is shut.** While the island is still forming ("The island is still forming: 64 %"),
+  after a failed build ("Free roam is closed on this server: the island could not be built.",
+  both in `Island.RoamText`), or while you are entered in or driving a Grand Prix, a ground car
+  that leaves its plot is put back on its track with that reason, and calls off the plot are
+  refused with it. The flying car then keeps the old world box and the 420 ceiling over the
+  paddocks.
+- **Other teams' paddocks.** A Roam car may drive into another paddock only as its owner door
+  allows (see the owner door under **World**): before the Owner Door is bought the rusty gate is
+  open to everyone; after, visitors' cars follow its Locked / Friends / Open setting, like walkers.
 - **On foot** you can walk from the hub over the footbridges to the plazas and anywhere on the
   island. Characters are never bounded.
 - **Leaving.** Getting out parks the car with a Drive prompt (E) and stands you on a clear spot
@@ -1130,32 +1154,29 @@ and the yachts still float.
   works as usual. A new season removes Roam cars like plot cars.
 - **Resets** (R, D-pad down, RESET, flip recovery) put the car on the nearest road within 600, on
   its surface, on your side of the centre line, facing whichever way is closer to your heading.
-  With no road that near: the nearest pad within 3,000, 3 over its top; failing that, your gate
-  bay. An Aero-Formula over land far from any road is just set upright. A reset that moves the
-  car more than 512 streams the target in first.
+  In the hub (|x| < 1,328, |z| < 1,300) that is the nearest paddock road, on its right-hand lane.
+  With no road that near: the nearest pad within 3,000, 3 over its top; failing that, a gate bay.
+  An Aero-Formula over land far from any road is just set upright. A reset that moves the car
+  more than 512 streams the target in first.
 - **Server guard** (4 Hz) for Roam cars:
 
   | Rule | Trigger | What happens |
   |---|---|---|
-  | Hub box | a Roam car inside \|x\| < 1,328 and \|z\| < 1,300, at any height (the flying car: see below) | back to its gate bay: "Back to the gate! Free roam cars stay out of the paddocks" |
-  | Water | a ground car's chassis under +1 (4 over the surface: a car afloat rides about 2 over it) over water for 1 s (backup: under -7 anywhere outside the hub) | the nearest road: "Splash! Back on the road" |
+  | Home | back on its owner's plot (4 inside the fence) | a plot car again, not moved |
+  | Circuit | a ground car inside the promenade walls (\|x\| ≤ 960, \|z\| < 378) | the promenade road: "The Grand Prix circuit is closed between races" |
+  | Water | a ground car's chassis under +1 (4 over the surface: a car afloat rides about 2 over it) over water, off the paddock roads, for 1 s (backup: under -7 anywhere) | the nearest road (in the hub: the paddock road): "Splash! Back on the road" |
   | Lava | in the lake and under 463 | the causeway at once: "Lava! Back on the causeway" |
   | Map edge | \|x\| or \|z\| over 7,400, or under -60 | the nearest road, else the nearest pad |
   | Speed | over 1.35 × top speed + 20, with strikes | measured on horizontal speed only, so long falls never strike |
 
-- **Flight.** A Roam Aero-Formula flies inside |x|, |z| ≤ 7,000 under an absolute ceiling of
-  1,200, at least 10 over the ground or the sea ("That's the edge of the flying zone"). The
-  highest ground is 986. On the plots the flying car keeps the world box (|x| ≤ 1,160,
-  |z| ≤ 1,090) and the 420 ceiling.
-- **Aero-Formula handover.** It crosses between the paddocks and the island in the air. A plot
-  flyer may fly on over the quays and gate plazas (the hub box) under 440. Past the hub box, under
-  1,200, it becomes a Roam car and keeps flying, its driver and its network owner; the toast "Free
-  roam! Fly anywhere on the island. PADDOCK takes you home" shows at most once every 20 s. While
-  free roam is closed, or the player is in the Grand Prix, it is turned back with the reason. A
-  flying Roam car that comes back over the paddocks under 420 turns back into a plot car; higher up
-  it is put back just outside the hub box with "Come in under 420 to fly over the paddocks". An
-  Aero-Formula spawned while standing on the island takes off there in Roam mode. The client takes
-  its ceiling from the model's `Mode` attribute (1,200 in Roam, 420 on plots).
+- **Flight.** One ceiling everywhere: 1,200 (absolute), over the island and over your own plot
+  alike, while free roam is open to you; the highest ground is 986. A Roam Aero-Formula flies
+  inside |x|, |z| ≤ 7,000, at least 10 over the ground or the sea ("That's the edge of the flying
+  zone"). It can fly over any paddock but cannot land in a closed one (the door rule) or come down
+  on the Grand Prix circuit (it is lifted off). Leaving and coming home work as for ground cars
+  (the plot box, at any height). The client reads the ceiling at 10 Hz: 1,200 once the island is
+  ready and you are not in a Grand Prix, else 420. The flying car itself is due a rework (a
+  drive/fly hybrid whose wheels turn into rotors), proposed as its own task.
 - **Safety net** (`DriveController`, Roam, 10 Hz). A car whose wheel casts all miss while its
   chassis is under the island ground (a streaming hole) is lifted to the ground or the nearest
   road, whichever is higher. Hill-hold is under **Driving physics**.
@@ -1214,7 +1235,7 @@ and the yachts still float.
 - **Runtime fallback.** When the stamp differs, the server lays a flat sea at once (so the hub
   never stands dry), then writes the terrain in 8 ms slices, the ±2,048 square round the hub
   first, with `IslandProgress` going from 0 to 1. That is about 3 to 8 minutes of server time (298
-  s at 60 Hz in the offline mock), and ROAM stays closed until it is done. The server warns that it
+  s at 60 Hz in the offline mock), and free roam stays closed until it is done. The server warns that it
   is generating and says to bake. Only the bake stamps.
 - **Parts are built at every server start** (`Island/IslandBuild`, one task right after
   `WorldHub.sea`). Each builder module is required on a frame of its own (they compile native
@@ -1222,7 +1243,7 @@ and the yachts still float.
   slices (shares 0.55, 0.07 and 0.38, so they finish together), nearest the hub first, each
   yielding inside its loops.
   Then the far view is computed and `IslandReady` is set. On a baked place the island is
-  ready about 12 s after the build starts (offline). A Roads failure keeps ROAM closed
+  ready about 12 s after the build starts (offline). A Roads failure keeps free roam closed
   (`IslandError` says why); a Bridges or Landmarks failure only warns (`IslandReady` is set first,
   then `IslandError` names it). The hub runs whatever happens.
 - As with `workspace.World`, delete `workspace.Island` in Edit before Play or saving.
@@ -1310,6 +1331,5 @@ viaduct ends.
 | `src/shared/Config/IslandRoads.luau` | The fitted roads, generated by `tools/island_fit.luau`; never edited by hand |
 | `src/shared/Island/` | `IslandShape` (height, zones, materials), `RoadPath` (centrelines, surfaces, nearest road), `FarView` (the far mesh) |
 | `src/server/Island/` | `IslandBuild` (the boot task), `Terrain`, `Roads`, `Bridges`, `Landmarks` |
-| `src/client/UI/Roam.luau` | ROAM button and the FREE ROAM picker |
 | `src/client/Controllers/IslandFX.luau`, `IslandFar.luau` | Region banner, rotors, lighthouse beam, lava flicker, silhouettes, headlights; the far view |
-| `VehicleService`, `DriveController`, `Lobby` | Roam mode, guard and handover; Roam resets, flight ceiling, safety net, hill-hold; PADDOCK ends free roam |
+| `VehicleService`, `DriveController`, `Lobby` | Roam mode, guard and the Plot / Roam handover at the plot box; Roam and hub resets, the 1,200 flight ceiling, safety net, hill-hold; PADDOCK ends free roam |

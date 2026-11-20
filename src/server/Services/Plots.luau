@@ -84,6 +84,16 @@ function Plots.doorOutsideCFrame(plot: Plot): CFrame
 	return plot.origin * CFrame.new(World.DOOR_LOCAL_X, 4, -HALF_Z - 14)
 end
 
+-- The door rule a plot runs: the owner's setting once the Owner Door (f_door) is bought; before
+-- that the gap in the fence is a rusty gate anyone walks or drives through ("Open").
+local function doorMode(player: Player): string
+	local s = PlayerData.get(player)
+	if not s or s.data.owned.f_door == nil then
+		return "Open"
+	end
+	return s.data.settings.door
+end
+
 local function isAllowed(plot: Plot, player: Player): boolean
 	local owner = plot.owner
 	if owner == nil then
@@ -159,8 +169,7 @@ local function claimPlot(player: Player, plot: Plot): Plot
 	plot.model:SetAttribute("OwnerName", player.DisplayName)
 	player:SetAttribute("PlotIndex", plot.index)
 	player:SetAttribute("TeamId", plot.team.id)
-	local s = PlayerData.get(player)
-	plot.model:SetAttribute("DoorMode", s and s.data.settings.door or "Locked")
+	plot.model:SetAttribute("DoorMode", doorMode(player))
 	claimedEvent:Fire(plot, player)
 	return plot
 end
@@ -256,6 +265,13 @@ function Plots.init(contentFolder: Folder)
 		lastClaim[player] = nil
 	end)
 	Net.func("ClaimPlot").OnServerInvoke = claimRemote
+	-- buying the Owner Door (or a season reset selling it) switches the plot's door rule
+	PlayerData.Changed:Connect(function(player: Player, key: string)
+		local plot = byPlayer[player]
+		if key == "owned" and plot then
+			plot.model:SetAttribute("DoorMode", doorMode(player))
+		end
+	end)
 
 	Net.func("SetDoor").OnServerInvoke = function(player: Player, mode: any)
 		if mode ~= "Locked" and mode ~= "Friends" and mode ~= "Open" then
@@ -265,6 +281,9 @@ function Plots.init(contentFolder: Folder)
 		local s = PlayerData.get(player)
 		if not plot or not s then
 			return false, "No plot"
+		end
+		if s.data.owned.f_door == nil then
+			return false, "Buy the Owner Door first"
 		end
 		s.data.settings.door = mode
 		plot.model:SetAttribute("DoorMode", mode)

@@ -78,7 +78,7 @@ if IslandFolder then
 	call(IslandFolder, "IslandBuild", "start")
 else
 	table.insert(failed, "IslandBuild.start")
-	warn("[Main] ServerScriptService.Server.Island is missing: the island is not built and ROAM stays closed")
+	warn("[Main] ServerScriptService.Server.Island is missing: the island is not built and free roam stays closed")
 end
 
 -- 3. Plots, then the services that hang off them

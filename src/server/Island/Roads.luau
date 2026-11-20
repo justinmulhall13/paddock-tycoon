@@ -2849,9 +2849,19 @@ local function plaza(root: Instance, g: any)
 	local railX = qx + 1.3
 	local railZ = hz + 1.8
 	local mouths: { { number } } = {}
+	local walkMouths: { { number } } = {} -- the footbridges' (bollards across them)
 	for _, span in Island.Footbridges.spans do
 		if span[1] == sx then
-			table.insert(mouths, { span[2] - Island.Footbridges.width / 2, span[2] + Island.Footbridges.width / 2 })
+			local mo = { span[2] - Island.Footbridges.width / 2, span[2] + Island.Footbridges.width / 2 }
+			table.insert(mouths, mo)
+			table.insert(walkMouths, mo)
+		end
+	end
+	-- the car bridges' mouths stay open (the paddock roads run on across the plaza)
+	local CB = Island.CarBridges
+	for _, span in CB.spans do
+		if span[1] == sx then
+			table.insert(mouths, { span[2] - CB.width / 2, span[2] + CB.width / 2 })
 		end
 	end
 	table.sort(mouths, function(a, b)
@@ -2891,7 +2901,7 @@ local function plaza(root: Instance, g: any)
 		end
 	end
 	-- bollards across each footbridge mouth, a CarBarrier in every gap
-	for _, mo in mouths do
+	for _, mo in walkMouths do
 		local w = mo[2] - mo[1]
 		local nb = Island.Footbridges.bollards
 		local gap = 3
@@ -2920,14 +2930,30 @@ local function plaza(root: Instance, g: any)
 		rect(a1 - LW, a1, bz - BW / 2 + LW, bz + BW / 2 - LW, 0.05, 0.1, PAINT)
 	end
 	-- lamps: four along the quay side, four along the Bayshore side
-	for _, lp in { { 1346, 150 }, { 1346, -150 }, { 1346, 400 }, { 1346, -400 }, { 1506, 250 }, { 1506, -250 }, { 1506, 520 }, { 1506, -520 } } do
+	for _, lp in { { 1346, 150 }, { 1346, -150 }, { 1346, 360 }, { 1346, -360 }, { 1506, 250 }, { 1506, -250 }, { 1506, 520 }, { 1506, -520 } } do
 		local ax, z = lp[1], lp[2]
 		local dir = V(if ax < 1400 then sx else -sx, 0, 0)
 		lamp(m, V(sx * ax, top(ax), z), 16, dir, true)
 	end
+	-- the paddock road's lane markings across the plaza, from the car bridge to the Bayshore: edge
+	-- lines and a dashed centre line, painted 0.05 proud like the bays
+	for _, span in CB.spans do
+		if span[1] == sx then
+			local zc = span[2]
+			local a0, a1 = wallX + B, kx - B
+			for _, ez in { -CB.road / 2 + 1.2, CB.road / 2 - 1.2 } do
+				rect(a0, a1, zc + ez - 0.2, zc + ez + 0.2, 0.05, 0.1, PAINT)
+			end
+			local a = a0 + 4
+			while a + 6 <= a1 - 2 do
+				rect(a, a + 6, zc - 0.2, zc + 0.2, 0.05, 0.1, PAINT)
+				a += 14
+			end
+		end
+	end
 	-- the gate sign, facing the hub
 	local ax = 1350
-	placeSign(m, V(sx * ax, top(ax) + 4 + 5.4, 0), V(-sx, 0, 0), 40, g.name, "Free roam starts here", nil)
+	placeSign(m, V(sx * ax, top(ax) + 4 + 5.4, 0), V(-sx, 0, 0), 40, g.name, "The island roads start here", nil)
 	-- furniture (the plaza was a long bare slab): a gatehouse kiosk either side of the sign, planters
 	-- with shrubs behind the bays and the quay rail, and a row of lamps between them. Every block
 	-- sinks 0.4 under the deck at its low (quay) edge.
@@ -2989,6 +3015,63 @@ local function footbridge(root: Instance, sx: number, zc: number, index: number)
 			local bed = IslandShape.height(sx * ax, pz) - 4
 			local len = capBottom - bed
 			Geometry.cylinder(m, len + 0.2, F.pileD, CFrame.new(V(sx * ax, (capBottom + 0.2 + bed) / 2, pz)) * CFrame.Angles(0, 0, math.pi / 2), PILE)
+		end
+	end
+end
+
+-- A car bridge (Island.CarBridges): the paddock road from the hub quay to the plaza quay face, an
+-- asphalt deck with concrete kerb strips, lane paint, glass rails with a steel cap on both edges
+-- (they stop cars and walkers), three girders and pile bents down to the channel bed.
+local function carBridge(root: Instance, sx: number, zc: number, index: number)
+	local CB = Island.CarBridges
+	local m = model(root, ("CarBridge%d"):format(index), true)
+	local x0, x1 = CB.xHub, CB.xGate
+	local function y(ax: number): number
+		return CB.yHub + (CB.yGate - CB.yHub) * (ax - x0) / (x1 - x0)
+	end
+	local function P(ax: number, z: number, dy: number): Vector3
+		return V(sx * ax, y(ax) + dy, z)
+	end
+	local function strip(za: number, zb: number, dy: number, thick: number, props: Props)
+		Geometry.rect(m, P(x0, za, dy), P(x1, za, dy), P(x1, zb, dy), P(x0, zb, dy), thick, props)
+	end
+	local hw, hr = CB.width / 2, CB.road / 2
+	strip(zc - hr, zc + hr, 0, CB.deck, ASPHALT)
+	strip(zc - hw, zc - hr, 0, CB.deck, KERB)
+	strip(zc + hr, zc + hw, 0, CB.deck, KERB)
+	-- paint: edge lines and the dashed centre line, 0.05 proud
+	for _, ez in { -hr + 1.2, hr - 1.2 } do
+		strip(zc + ez - 0.2, zc + ez + 0.2, 0.05, 0.1, PAINT)
+	end
+	local a = x0 + 4
+	while a + 6 <= x1 - 2 do
+		Geometry.rect(m, P(a, zc - 0.2, 0.05), P(a + 6, zc - 0.2, 0.05), P(a + 6, zc + 0.2, 0.05), P(a, zc + 0.2, 0.05), 0.1, PAINT)
+		a += 14
+	end
+	-- rails: glass 0.03 in from each deck edge, a steel cap on top
+	local RH = 3.6
+	for _, k in { -1, 1 } do
+		local r0, r1 = zc + k * (hw - 0.43), zc + k * (hw - 0.03)
+		local lo, hi = math.min(r0, r1), math.max(r0, r1)
+		Geometry.rect(m, P(x0, lo, RH), P(x1, lo, RH), P(x1, hi, RH), P(x0, hi, RH), RH, GLASS)
+		Geometry.rect(m, P(x0, lo - 0.05, RH + 0.3), P(x1, lo - 0.05, RH + 0.3), P(x1, hi + 0.05, RH + 0.3), P(x0, hi + 0.05, RH + 0.3), 0.3, STEEL)
+	end
+	-- girders under the deck
+	for _, gz in { -CB.girder.z, 0, CB.girder.z } do
+		local gw = CB.girder.w / 2
+		strip(zc + gz - gw, zc + gz + gw, -CB.deck, CB.girder.h, STEEL)
+	end
+	-- pile bents
+	for b = 1, CB.bents do
+		local ax = x0 + (x1 - x0) * b / (CB.bents + 1)
+		local capTop = y(ax) - CB.deck - CB.girder.h + 0.03
+		local capBottom = capTop - CB.capH
+		Geometry.part(m, V(3.2, CB.capH, CB.width - 2), CFrame.new(V(sx * ax, (capTop + capBottom) / 2, zc)), BENT_CAP)
+		for _, gz in { -CB.girder.z, 0, CB.girder.z } do
+			local pz = zc + gz
+			local bed = IslandShape.height(sx * ax, pz) - 4
+			local len = capBottom - bed
+			Geometry.cylinder(m, len + 0.2, CB.pileD, CFrame.new(V(sx * ax, (capBottom + 0.2 + bed) / 2, pz)) * CFrame.Angles(0, 0, math.pi / 2), PILE)
 		end
 	end
 end
@@ -3539,6 +3622,17 @@ function Roads.build(parent: Instance, sliceMs: number): Model
 			essential = true,
 			run = function()
 				plaza(plazas, g)
+			end,
+		})
+	end
+	-- the car bridges: the paddock roads' way onto the island, so with the plazas
+	local cars = model(root, "CarBridges", false)
+	for i, span in Island.CarBridges.spans do
+		table.insert(jobs, {
+			d = 0,
+			essential = true,
+			run = function()
+				carBridge(cars, span[1], span[2], i)
 			end,
 		})
 	end

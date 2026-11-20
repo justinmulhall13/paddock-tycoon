@@ -224,6 +224,8 @@ local STAGE_HOMES: { [string]: { Home } } = {
 	f_hospitality = { { -40, -220, FF }, { -40, -220, FF }, { -40, -220, FF } },
 	f_helipad = { { -40, -220, FF }, { -40, -220, FF }, { -40, -220, FF } },
 	f_lake = { { 0, -243, 0 }, { 0, -243, 0 }, { 0, -243, 0 } },
+	-- inside the gate, east of the driveway's throat
+	f_door = { { -73, -242, 0 }, { -73, -242, 0 }, { -73, -242, 0 } },
 	-- annexes: in front of (track side of) where each one is built
 	f_sim = { { 88, -192, 0 }, { 88, -192, 0 }, { 88, -192, 0 } },
 	f_windtunnel = { { 160, -182, 0 }, { 160, -182, 0 }, { 160, -182, 0 } },
@@ -407,9 +409,30 @@ local function rect(x0: number, x1: number, z0: number, z1: number): Rect
 	return { x0 = x0, x1 = x1, z0 = z0, z1 = z1 }
 end
 
+-- The driveway: the way a car takes from the apron by the track to the gate in the promenade
+-- fence (the owner door, World.DOOR_LOCAL_X) and out onto the promenade road. Kept clear of pads,
+-- Yard Lights poles and parked displays. The throat runs from the gate to Z -199 (clear of the
+-- vault and the garage row); from the apron a car reaches it between the vault and the garage row
+-- while the camp or the workshop stands, or round the west of the vault on the West Lot (the
+-- factory's tyre store fills the gap by the garage row, so the Factory Floor requires the West
+-- Lot, and every circuit from the Kart Circuit on owns it).
+function Land.driveway(tier: number, stage: number): { Rect }
+	local out: { Rect } = {
+		rect(-113, -77, -250, -199), -- the throat behind the gate
+	}
+	local g = stageGroup(stage)
+	if g <= 2 then
+		table.insert(out, rect(-96, -71, -201, -158)) -- between the vault and the garage row
+	end
+	if tier >= 1 or g == 3 then
+		table.insert(out, rect(-186, -113, -234, -201)) -- along the front, west of the throat
+		table.insert(out, rect(-186, -142, -201, -158)) -- west of the vault and the podium
+	end
+	return out
+end
+
 function Land.keepOuts(tier: number, stage: number): { Rect }
 	local out: { Rect } = {
-		rect(-113, -77, -250, -234), -- owner door approach
 		rect(-116, -100, -194, -173), -- Team Vault (Build/Vault)
 		rect(72, 104, -223, -197), -- simulator room
 		rect(121, 199, -213, -187), -- wind tunnel
@@ -433,6 +456,9 @@ function Land.keepOuts(tier: number, stage: number): { Rect }
 		table.insert(out, rect(-67, -21, -248, -238)) -- reflecting pool
 		table.insert(out, rect(21, 67, -248, -238))
 		table.insert(out, rect(-97, -70, -199, -169)) -- tyre store (the second bay's annex)
+	end
+	for _, r in Land.driveway(tier, stage) do
+		table.insert(out, r)
 	end
 	-- pit-side kit (chairs, lamp, tools)
 	table.insert(out, rect(32, 40, -170, -162))
@@ -538,8 +564,9 @@ Land.DirtProps = {
 	announcer = { x = -62, z = -42, r = 4.5 }, -- scaffold announcer stand over the S bends
 	tabletop = { x = -90, z = -36, r = 12 }, -- dirt tabletop jump in the back lawn
 	puddle = { x = -64, z = -104, r = 3 },
-	fenceW = { x = -85.5, z = -155.5, r = 5.5 }, -- broken picket fence, in two halves
-	fenceE = { x = -74.5, z = -155.5, r = 5.5 },
+	-- broken picket fence, in two halves, by the west fence: clear of the driveway (Land.driveway)
+	fenceW = { x = -113.5, z = -154.5, r = 5.5 },
+	fenceE = { x = -102.5, z = -154.5, r = 5.5 },
 	marshalNE = { x = 104, z = -141, r = 2.5 }, -- marshal posts outside the hairpins and the last bend
 	marshalSE = { x = 104, z = -30, r = 2.5 },
 	marshalNW = { x = -98, z = -142, r = 2.5 },

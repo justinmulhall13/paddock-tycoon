@@ -19,10 +19,13 @@
 --     surface (RoadPath.surfaceY) at the car's own side of the centreline, facing whichever way
 --     along the road is closer to the car's heading; with no road that near, the nearest pad
 --     (all pads are depots) at top + ROAM_PAD_LIFT; with no pad within ROAM_PAD_REACH either, the
---     player's gate bay. An Aero-Formula over land and far from any road is just set upright. A
---     reset that moves the car more than Island.Streaming.farReset asks the server to stream the
---     target in first (the car holds on its brakes meanwhile).
---   * Flight ceiling: Island.FLIGHT_CEILING (World.FLIGHT_CEILING on plots).
+--     player's gate bay. In the hub (the promenades, off the plots) the nearest paddock road
+--     (Config/World PaddockRoad) takes the car, on its right-hand lane. An Aero-Formula over land
+--     and far from any road is just set upright. A reset that moves the car more than
+--     Island.Streaming.farReset asks the server to stream the target in first (the car holds on
+--     its brakes meanwhile).
+--   * Flight ceiling: Island.FLIGHT_CEILING everywhere (plots included) once the island is ready
+--     and the player is not in a Grand Prix; else World.FLIGHT_CEILING. Checked at 10 Hz.
 --   * Safety net (10 Hz, once IslandShape.ready()): every wheel cast missing and the chassis under
 --     the island ground (a streaming hole) lifts the car to the ground or the nearest road
 --     (RoadPath.nearest within NET_ROAD_REACH), whichever is higher, plus its rest height.
@@ -80,6 +83,20 @@ local function island(): IslandMods?
 	return islandMods
 end
 
+-- The flight ceiling (absolute Y): one ceiling everywhere (Island.FLIGHT_CEILING) while free roam
+-- is open to this player, the server's rule (VehicleService guardCar); World.FLIGHT_CEILING in a
+-- race, while entered in the Grand Prix, or before the island is ready.
+local function flightCeiling(model: Model): number
+	if model:GetAttribute("Mode") == "Race" or Players.LocalPlayer:GetAttribute("RaceEntered") ~= nil then
+		return World.FLIGHT_CEILING
+	end
+	if workspace:GetAttribute("IslandReady") ~= true then
+		return World.FLIGHT_CEILING
+	end
+	local m = island()
+	return if m then m.config.FLIGHT_CEILING else World.FLIGHT_CEILING
+end
+
 local DriveController = {}
 
 local player = Players.LocalPlayer
@@ -103,7 +120,7 @@ local ROAM_PAD_LIFT = 3 -- studs over the pad top
 local ROAM_KERB_CLEAR = 6 -- a reset car stands at least this far inside the kerb edge
 local ROAM_FLY_FREE = 150 -- an Aero-Formula this far from any road (over land) resets in place
 -- Safety net (island spec §6.7)
-local NET_PERIOD = 0.1 -- seconds (10 Hz)
+local NET_PERIOD = 0.1 -- seconds (10 Hz): the safety net and the flight ceiling
 local NET_BELOW = 2 -- the chassis this far under the island ground counts as fallen through
 local NET_ROAD_REACH = 40
 local NET_LIFT = 0.5 -- extra studs over the rest height, so the wheel casts start above the ground
@@ -152,6 +169,7 @@ type Session = {
 	brakeFresh: boolean, -- the brake press began at a standstill (it may select reverse)
 	brakeHeldFor: number, -- seconds the brake has been held into a hill-hold
 	netAge: number, -- seconds since the last safety-net check
+	ceilAge: number, -- seconds since the flight ceiling was last checked
 	resetting: boolean, -- a far reset waits for its target to stream in
 	resetToken: number,
 }
@@ -452,7 +470,7 @@ local function roadReset(m: IslandMods, pos: Vector3, look: Vector3, reach: numb
 	local cx, _, cz, tx, tz = roads.eval(best, bestS)
 	local x, z = cx - tz * q, cz + tx * q -- the left normal is (-tz, tx)
 	if inHubBox(m, x, z) then
-		return nil, math.huge -- the server sends any Roam car in the hub box back to its gate
+		return nil, math.huge -- the hub's own rule (hubReset) covers the hub box
 	end
 	local y = roads.surfaceY(best, bestS, q) + RESET_HEIGHT
 	return uprightAt(Vector3.new(x, y, z), alongHeading(tx, tz, look)), bestD
@@ -525,10 +543,34 @@ local function gateReset(s: Session, m: IslandMods): CFrame
 	return frameAt(order[1] or 1, 1)
 end
 
--- Roam reset (island spec §6.4): the nearest road within ROAM_ROAD_REACH; else the nearest pad
+-- In the hub: the nearest paddock road point, the right-hand lane's centre (driving on the right),
+-- facing along the road the way closer to the heading. VehicleService's Roam.hubTarget, the
+-- server's own reset there, is the same rule.
+local function hubReset(m: IslandMods, pos: Vector3, look: Vector3): CFrame
+	local road = World.PaddockRoad
+	local zc = (if pos.Z < 0 then -1 else 1) * road.z
+	local kx = m.config.Gates[1].kerbX - road.lane
+	local px = math.clamp(pos.X, -kx, kx)
+	local dx = if look.X < 0 then -1 else 1
+	local B = m.config.CarBridges
+	local ax = math.abs(px)
+	local y = road.y
+	if ax > B.xGate then
+		local g = m.config.Gates[1]
+		y = g.yQuay + (g.yKerb - g.yQuay) * math.clamp((ax - g.quayX) / (g.kerbX - g.quayX), 0, 1)
+	elseif ax > B.xHub then
+		y = B.yHub + (B.yGate - B.yHub) * (ax - B.xHub) / (B.xGate - B.xHub)
+	end
+	return uprightAt(Vector3.new(px, y + RESET_HEIGHT, zc + dx * road.lane / 2), Vector3.new(dx, 0, 0))
+end
+
+-- Roam reset (island spec §6.4): in the hub, the paddock road (hubReset); the nearest road within ROAM_ROAD_REACH; else the nearest pad
 -- within ROAM_PAD_REACH; else the gate bay. An Aero-Formula over land and more than ROAM_FLY_FREE
 -- from any road is set upright where it is (it can take off from anywhere).
 local function roamTarget(s: Session, m: IslandMods, pos: Vector3, look: Vector3): CFrame
+	if inHubBox(m, pos.X, pos.Z) then
+		return hubReset(m, pos, look)
+	end
 	local road, dist = roadReset(m, pos, look, ROAM_ROAD_REACH)
 	if s.canFly and dist > ROAM_FLY_FREE and m.shape.ready() and not m.shape.isWater(pos.X, pos.Z) then
 		local ground = m.shape.height(pos.X, pos.Z)
@@ -820,6 +862,15 @@ local function onStep(dt: number)
 	s.force.Force = force
 	s.torque.Torque = torque
 
+	if s.canFly then
+		s.ceilAge += dt
+		if s.ceilAge >= NET_PERIOD then
+			s.ceilAge = 0
+			-- VehiclePhysics reads its ceiling field every step (a lower one clamps the hold altitude)
+			local sd = s.sim :: any
+			sd.ceiling = flightCeiling(s.model)
+		end
+	end
 	if s.roam and not s.flying then
 		s.netAge += dt
 		if s.netAge >= NET_PERIOD then
@@ -1017,10 +1068,8 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 			gearboxChoice = gb
 		end
 	end
-	-- free roam flies under the island's ceiling (island spec §6.5); plots keep the world box's
 	local roam = model:GetAttribute("Mode") == "Roam"
-	local roamIsland = if roam then island() else nil
-	local ceiling = if roamIsland then roamIsland.config.FLIGHT_CEILING else World.FLIGHT_CEILING
+	local ceiling = flightCeiling(model)
 	local opts = { assists = assistLevel, gearbox = effectiveGearbox(), flightCeiling = ceiling }
 	local okSim, made = pcall(VehiclePhysics.new, spec, mounts, opts :: any)
 	if not okSim then
@@ -1052,6 +1101,7 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 		brakeFresh = false,
 		brakeHeldFor = 0,
 		netAge = 0,
+		ceilAge = 0,
 		resetting = false,
 		resetToken = 0,
 	}
@@ -1076,20 +1126,12 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 		end)
 	)
 	table.insert(s.conns, model:GetAttributeChangedSignal("Flying"):Connect(applyFlying))
-	-- the Aero-Formula turns into a Roam car when it flies out to the island (and back into a Plot
-	-- car over the paddocks): the Roam rules and the flight ceiling follow the model's Mode
+	-- a car turns into a Roam car when it leaves its owner's plot (and back into a Plot car when it
+	-- comes home): the Roam rules follow the model's Mode
 	table.insert(
 		s.conns,
 		model:GetAttributeChangedSignal("Mode"):Connect(function()
-			local nowRoam = model:GetAttribute("Mode") == "Roam"
-			if nowRoam == s.roam then
-				return
-			end
-			s.roam = nowRoam
-			local m = if nowRoam then island() else nil
-			-- VehiclePhysics reads its ceiling field every step (a lower one clamps the hold altitude)
-			local sd = sim :: any
-			sd.ceiling = if m then m.config.FLIGHT_CEILING else World.FLIGHT_CEILING
+			s.roam = model:GetAttribute("Mode") == "Roam"
 		end)
 	)
 	-- the server guard stamps ResetAt when it moves the car back: drop stale wheel/tyre state

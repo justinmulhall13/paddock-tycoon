@@ -5,7 +5,7 @@
 --   IslandBuild.start()      spawns ONE task and returns at once
 --   IslandBuild.ready()      true once the island can be driven (workspace attribute IslandReady)
 --   IslandBuild.whenReady()  yields until then (for ever when the build failed: see IslandError)
---   IslandBuild.progress()   0..1 (workspace attribute IslandProgress, shown by the ROAM button)
+--   IslandBuild.progress()   0..1 (workspace attribute IslandProgress, in the closed-roam toasts)
 --
 -- The task:
 --   1. workspace.Island (a Model; a leftover one from Edit is replaced) with Silhouettes
@@ -23,8 +23,8 @@
 --      Edit-mode bake (tools/dev/bake_island.luau) does.
 --   4. IslandReady = true when the roads (gate plazas included) and the terrain are there. A
 --      Bridges or Landmarks failure only warns (IslandError names it beside IslandReady). Otherwise
---      IslandError says what is missing and IslandReady stays false: ROAM stays closed
---      (VehicleService refuses Roam spawns until IslandReady; the ROAM button reads CLOSED).
+--      IslandError says what is missing and IslandReady stays false: free roam stays
+--      closed (VehicleService keeps cars on their plots and refuses island spawns until then).
 -- Every step runs protected: an error warns with a traceback and the hub keeps running. The
 -- summary line and the attributes on each model (Parts, Lights, SurfaceGuis, BuildSeconds) are
 -- the numbers to check against Island.Budget.
@@ -265,7 +265,7 @@ local function run()
 			local tt = os.clock()
 			warn(
 				"[IslandBuild] the island terrain is not baked into this place: generating it now "
-					.. "(3 to 8 minutes of server time; ROAM opens after). Bake it in Edit with "
+					.. "(3 to 8 minutes of server time; free roam opens after). Bake it in Edit with "
 					.. "tools/dev/bake_island.luau and save the place so servers start with it."
 			)
 			local ok, err = xpcall(Terrain.generate, debug.traceback, SLICE_MS, function(n: number, total: number)
@@ -324,7 +324,7 @@ local function run()
 		print(("[IslandBuild] island ready %.1f s after the build started"):format(os.clock() - t0))
 	else
 		workspace:SetAttribute("IslandError", "Missing: " .. table.concat(problems, ", "))
-		warn(("[IslandBuild] the island is not drivable (%s); ROAM stays closed"):format(table.concat(problems, ", ")))
+		warn(("[IslandBuild] the island is not drivable (%s); free roam stays closed"):format(table.concat(problems, ", ")))
 	end
 end
 
