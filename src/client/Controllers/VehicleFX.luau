@@ -23,7 +23,16 @@
 --         soft chain ticks while pedalling.
 -- FX:     pooled skid-mark Trails, tyre smoke / dust (ParticleEmitter:Emit by slip), landing
 --         sparks, subtle upshift pops on GP cars, and flight thrusters + underglow for the
---         Aero-Formula (its wheels always stay on and keep animating).
+--         Aero-Formula.
+-- Rotors: the Aero-Formula's wheels turn into ducted fans in flight (DESIGN "Aero-Formula
+--         transform"). Following the model's Flying attribute, each wheel swings 90 degrees about
+--         the car's length on a hinge at its inner top edge (outward and up, mirrored left and
+--         right) over FOLD_TIME, lying flat beside the bodywork with its axle vertical. Past
+--         FAN_SWAP of the fold the tyre, band, rim and lugs hide and the wheel's hidden fan parts
+--         (BodyKit: duct, hub, blades) show, and the wheel spins about its now vertical axle as a
+--         rotor, diagonal pairs turning opposite ways. Once the fold is nearly done a carbon arm
+--         from the upright and a spindle into the fan hub show under each rotor (local parts
+--         placed every frame, as the thrusters are). Landing plays it backwards.
 -- Every effect instance is created once (pools) and reused; nothing is created per frame.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -51,6 +60,11 @@ local SKID_LIFETIME = 6 -- Trail.Lifetime of a skid mark
 local MAX_SPARK_RIGS = 3
 local MAX_POP_RIGS = 3
 local MAX_THRUSTERS = 4
+local FOLD_TIME = 0.8 -- s for the Aero-Formula's wheels to swing flat (or back down)
+local FAN_SWAP = 0.6 -- fold past which the tyre shows as its ducted fan
+local ROTOR_SPIN = 14 -- rad/s of a hovering rotor (a full throttle adds ROTOR_SPIN_THROTTLE)
+local ROTOR_SPIN_THROTTLE = 8
+local ARM_SHOW = 0.95 -- eased fold past which the rotor arms show (earlier they'd cut the swinging wheel)
 local VOICE_PERIOD = 0.2
 local SETUP_WAIT = 5 -- seconds a car still arriving (a first spawn after joining) gets to arrive whole
 local SETUP_POLL = 0.1
@@ -158,6 +172,14 @@ type Wheel = {
 	rig: SkidRig?,
 	rigIdle: number,
 	smokeAcc: number,
+	-- Aero-Formula rotor (empty / unused on every other car)
+	solid: { BasePart }, -- tyre, band, rim, lugs: hidden while the wheel is a fan
+	solidBase: { number }, -- their own Transparency
+	fan: { BasePart }, -- BodyKit's hidden fan parts (attribute Fan)
+	rotorAngle: number, -- spin about the axle while folded
+	rotorDir: number, -- +1 / -1: diagonal pairs turn opposite ways
+	arm: BasePart?, -- local: from the upright to under the fan hub
+	spindle: BasePart?, -- local: up into the fan hub
 }
 
 type PedalJoint = {
@@ -198,6 +220,9 @@ export type Car = {
 	wantVoice: boolean,
 	voice: Voice?,
 	thruster: Thruster?,
+	rotors: boolean, -- its wheels carry fan parts (the Aero-Formula)
+	fold: number, -- 0 wheels down .. 1 flat rotors (linear in time; eased when applied)
+	fanShown: boolean,
 	flyingAttr: boolean,
 	flying: boolean,
 	teamColor: Color3,
@@ -577,6 +602,14 @@ local function removeCar(model: Model)
 		stopVoice(v)
 	end
 	releaseThruster(car)
+	for _, w in car.wheels do
+		if w.arm then
+			w.arm:Destroy()
+		end
+		if w.spindle then
+			w.spindle:Destroy()
+		end
+	end
 	for _, c in car.conns do
 		c:Disconnect()
 	end
@@ -718,7 +751,31 @@ local function setupCar(model: Model)
 				rig = nil,
 				rigIdle = 0,
 				smokeAcc = 0,
+				solid = {},
+				solidBase = {},
+				fan = {},
+				rotorAngle = 0,
+				rotorDir = (if front then 1 else -1) * (if offset.X >= 0 then 1 else -1),
 			})
+			local w = wheels[#wheels]
+			if wheelPart and wheelPart:IsA("BasePart") then
+				for _, d in wheelPart:GetDescendants() do
+					if d:IsA("BasePart") and d:GetAttribute("Fan") == true then
+						table.insert(w.fan, d)
+					end
+				end
+				if #w.fan > 0 then
+					table.insert(w.solid, wheelPart)
+					for _, d in wheelPart:GetDescendants() do
+						if d:IsA("BasePart") and d:GetAttribute("Fan") ~= true then
+							table.insert(w.solid, d)
+						end
+					end
+					for i, d in w.solid do
+						w.solidBase[i] = d.Transparency
+					end
+				end
+			end
 		end
 	end
 	if groundY == math.huge then
@@ -791,6 +848,9 @@ local function setupCar(model: Model)
 		wantVoice = false,
 		voice = nil,
 		thruster = nil,
+		rotors = false,
+		fold = 0,
+		fanShown = false,
 		flyingAttr = model:GetAttribute("Flying") == true,
 		flying = false,
 		teamColor = if t then Color3.fromHex(t.primary) else Color3.fromRGB(90, 200, 255),
@@ -816,6 +876,15 @@ local function setupCar(model: Model)
 		posed = false,
 		conns = {},
 	}
+	for _, w in wheels do
+		if #w.fan > 0 then
+			car.rotors = true
+		end
+	end
+	-- a car that arrives already flying shows its rotors at once
+	if car.rotors and car.flyingAttr then
+		car.fold = 1
+	end
 	local seat = model:FindFirstChild("DriverSeat")
 	if bike and seat and seat:IsA("BasePart") then
 		car.seat = seat
@@ -857,6 +926,31 @@ end
 
 local function approach(cur: number, target: number, k: number, dt: number): number
 	return cur + (target - cur) * (1 - math.exp(-k * dt))
+end
+
+local function smoothstep(a: number, b: number, x: number): number
+	local t = math.clamp((x - a) / (b - a), 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+-- The Aero-Formula's fold toward its Flying attribute, and the rotors' spin while folded (from
+-- the wheel's rolling angle, so the spin-up is continuous).
+local function stepRotors(car: Car, dt: number)
+	local target = if car.flyingAttr then 1 else 0
+	local was = car.fold
+	if was ~= target then
+		car.fold = math.clamp(was + (if target > was then dt else -dt) / FOLD_TIME, 0, 1)
+	end
+	if car.fold <= 0 then
+		return
+	end
+	local rate = (ROTOR_SPIN + ROTOR_SPIN_THROTTLE * math.clamp(car.throttle, 0, 1)) * car.fold * car.fold
+	for _, w in car.wheels do
+		if was <= 0 then
+			w.rotorAngle = w.angle
+		end
+		w.rotorAngle = wrap(w.rotorAngle + w.rotorDir * rate * dt)
+	end
 end
 
 local function popAt(car: Car)
@@ -1024,11 +1118,112 @@ local function stepLocal(car: Car, tel: VehiclePhysics.Telemetry)
 	car.prevSpeed = tel.speed
 end
 
+-- The Aero-Formula's wheels between road and rotor: show the fan once the fold passes FAN_SWAP.
+local function showFans(car: Car, on: boolean)
+	if car.fanShown == on then
+		return
+	end
+	car.fanShown = on
+	for _, w in car.wheels do
+		for i, p in w.solid do
+			p.Transparency = if on then 1 else w.solidBase[i]
+		end
+		for _, p in w.fan do
+			p.Transparency = if on then 0 else 1
+		end
+	end
+end
+
+-- A rotor arm or spindle: a local, non-colliding cylinder the step places every frame.
+local function rotorPart(diameter: number, color: Color3, material: Enum.Material): Part
+	local p = Instance.new("Part")
+	p.Name = "RotorArm"
+	p.Shape = Enum.PartType.Cylinder
+	p.Size = Vector3.new(1, diameter, diameter)
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Color = color
+	p.Material = material
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	return p
+end
+
+-- A cylinder part (axis = its X) laid from a to b (world).
+local function span(p: BasePart, a: Vector3, b: Vector3)
+	local d = b - a
+	local len = d.Magnitude
+	if len < 1e-3 then
+		return
+	end
+	p.Size = Vector3.new(len, p.Size.Y, p.Size.Z)
+	local x = d / len
+	local helper = if math.abs(x.Y) < 0.9 then Vector3.yAxis else Vector3.zAxis
+	local z = x:Cross(helper).Unit
+	p.CFrame = CFrame.fromMatrix((a + b) / 2, x, z:Cross(x), z)
+end
+
+-- The arms under the folded rotors, in chassis space from each wheel's mount (hub at rest):
+-- the arm from the upright's top (just inside the inner tyre face, where the upper wishbone ends)
+-- to under the flat fan's hub, and the spindle from there up into the hub.
+local function placeArms(car: Car, fold: number)
+	local show = fold >= ARM_SHOW
+	local cf = car.chassis.CFrame
+	for _, w in car.wheels do
+		if #w.fan == 0 then
+			continue
+		end
+		local arm, spindle = w.arm, w.spindle
+		if not show then
+			if arm and arm.Parent then
+				arm.Parent = nil
+			end
+			if spindle and spindle.Parent then
+				spindle.Parent = nil
+			end
+			continue
+		end
+		if not arm or not spindle then
+			arm = rotorPart(0.14, Color3.fromRGB(30, 31, 35), Enum.Material.SmoothPlastic)
+			spindle = rotorPart(0.2, Color3.fromRGB(196, 199, 205), Enum.Material.Metal)
+			w.arm, w.spindle = arm, spindle
+		end
+		local a, b = arm :: BasePart, spindle :: BasePart
+		local side = if w.offset.X >= 0 then 1 else -1
+		local r, half = w.radius, w.width / 2
+		local o = w.offset
+		local hubX = o.X + side * (r - half) -- the flat fan's centre line
+		span(a, cf:PointToWorldSpace(o + Vector3.new(-side * (half + 0.2), 0.22, 0)), cf:PointToWorldSpace(Vector3.new(hubX, o.Y + r - 0.07, o.Z)))
+		span(b, cf:PointToWorldSpace(Vector3.new(hubX, o.Y + r - 0.12, o.Z)), cf:PointToWorldSpace(Vector3.new(hubX, o.Y + r + w.width * 0.2, o.Z)))
+		if a.Parent ~= car.model then
+			a.Parent = car.model
+			b.Parent = car.model
+		end
+	end
+end
+
 local function applyJoints(car: Car)
 	local lean = if car.bike then car.lean else 0
+	local fold = if car.rotors then smoothstep(0, 1, car.fold) else 0
+	if car.rotors then
+		showFans(car, fold >= FAN_SWAP)
+		placeArms(car, fold)
+	end
 	for _, w in car.wheels do
 		local j = w.joint
 		if j then
+			if fold > 0 then
+				-- hinge at the wheel's inner top edge (joint frame: X = to the car's right, Y = up),
+				-- turned about the car's length so the outer face swings up: the axle ends vertical
+				local side = if w.offset.X >= 0 then 1 else -1
+				local hx, hy = -side * w.width / 2, w.radius
+				local t = CFrame.new(hx, hy + w.susp * (1 - fold), 0) * CFrame.Angles(0, 0, side * fold * math.pi / 2) * CFrame.new(-hx, -hy, 0)
+				j.Transform = t * CFrame.Angles(0, w.steer * (1 - fold), 0) * CFrame.Angles(w.rotorAngle, 0, 0)
+				continue
+			end
 			local t = CFrame.new(0, w.susp, 0)
 			if lean ~= 0 then
 				local r = w.radius
@@ -1335,11 +1530,6 @@ local function assignVoices()
 	end
 end
 
-local function smoothstep(a: number, b: number, x: number): number
-	local t = math.clamp((x - a) / (b - a), 0, 1)
-	return t * t * (3 - 2 * t)
-end
-
 local clock = 0
 
 local function updateVoice(v: Voice, dt: number)
@@ -1456,6 +1646,9 @@ local function step(dt: number)
 			continue
 		end
 		local isLocal = car.model == localModel
+		if car.rotors then
+			stepRotors(car, dt)
+		end
 		car.dist = if isLocal then -1 else (chassis.Position - camPos).Magnitude
 		if car.dist > SPIN_RANGE then
 			car.full = false

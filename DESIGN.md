@@ -405,6 +405,24 @@ the centre, is `docs/specs/island.md`.
   wait with a timeout never prints an Infinite yield warning, so keep that argument. The server
   also makes the folder first thing at boot, before the remotes and the world build, which only
   keeps that wait short.
+- **Aero-Formula transform** (2026-11-20, the owner: a car/plane hybrid that "drives as a normal
+  car" and whose wheels "flip sideways and become propellers"). On the road it is the GP-1 on its
+  four normal wheels. FLY (F, gamepad D-pad up, the touch FLY button) flips it: each wheel swings
+  90 degrees about the car's length on a hinge at its inner top edge, outward and up, over 0.8 s
+  (mirrored left and right), and lies flat beside the bodywork with its axle vertical, its top at
+  about the airbox. Past 0.6 of the swing the tyre opens into a **ducted fan**: the tyre's outline
+  stays as the duct, and a hub and five pitched blades spin inside it (about 2 turns a second
+  hovering, more on the throttle; diagonal pairs turn opposite ways). As the swing finishes a
+  carbon arm from each upright and a spindle into the fan hub show under every rotor. LAND (F
+  again) plays it backwards while the car drops to its wheels. Flight itself is unchanged and
+  manual (the owner's choice): the car hovers where it is when the rotors come out, E / Q (CLIMB /
+  DIVE) climb and dive, W flies forward. No jet bodies or hover discs: the body stays the GP-1.
+  Code: `BodyKit` builds the fan parts hidden into each Aero-Formula wheel (`rotors`, attribute
+  `Fan`, 16 duct segments alternately 0.02 narrower so their overlaps share no face);
+  `VehicleFX` animates every client's view from the model's `Flying` attribute (wheel joints,
+  the tyre and fan swap, the rotor spin, and the arms as local parts placed every frame), so
+  other players see it too. Reviewed in Studio from the front, side, top and below, mid-swing
+  and landed.
 
 ## HUD
 - **Compact, at the edges.** The play HUD is small and sits tight against the screen edges, so
@@ -1175,8 +1193,8 @@ and the yachts still float.
   zone"). It can fly over any paddock but cannot land in a closed one (the door rule) or come down
   on the Grand Prix circuit (it is lifted off). Leaving and coming home work as for ground cars
   (the plot box, at any height). The client reads the ceiling at 10 Hz: 1,200 once the island is
-  ready and you are not in a Grand Prix, else 420. The flying car itself is due a rework (a
-  drive/fly hybrid whose wheels turn into rotors), proposed as its own task.
+  ready and you are not in a Grand Prix, else 420. In flight its wheels are ducted-fan rotors
+  (**Aero-Formula transform** under Driving physics).
 - **Safety net** (`DriveController`, Roam, 10 Hz). A car whose wheel casts all miss while its
   chassis is under the island ground (a streaming hole) is lifted to the ground or the nearest
   road, whichever is higher. Hill-hold is under **Driving physics**.

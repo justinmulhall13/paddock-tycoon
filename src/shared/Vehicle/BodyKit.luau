@@ -334,7 +334,45 @@ type WheelOpts = {
 	stripe: Style?, -- sidewall compound band
 	lugs: number?,
 	rimScale: number?, -- rim diameter / tyre diameter
+	fan: boolean?, -- Aero-Formula: the hidden ducted fan the wheel turns into in flight
 }
+
+-- The Aero-Formula's rotor (DESIGN "Aero-Formula transform"): when the wheel swings flat in flight,
+-- VehicleFX hides the tyre, band, rim and lugs and shows these instead, so the tyre's outline
+-- becomes an open duct with a hub and pitched blades inside it. They ride on the tyre's weld like
+-- the rim, so they spin with it. Built invisible (Transparency 1, attribute Fan); the duct is 16
+-- chord boxes whose outer faces sit on the tyre's radius, alternately 0.02 narrower so the
+-- overlaps at their inner corners never share a face.
+local FAN_SEGMENTS = 16
+local FAN_BLADES = 5
+local function fan(m: Model, pos: Vector3, r: number, w: number, rim: Style)
+	local ri = r * 0.74
+	local thick = r - ri
+	local len = 2 * r * math.tan(math.pi / FAN_SEGMENTS)
+	local parts: { BasePart } = {}
+	for i = 1, FAN_SEGMENTS do
+		local a = (i - 0.5) / FAN_SEGMENTS * math.pi * 2
+		local radial = Vector3.new(0, math.sin(a), math.cos(a))
+		local width = if i % 2 == 0 then w - 0.01 else w - 0.03
+		local p = box(m, Vector3.new(width, thick, len), CFrame.fromMatrix(pos + radial * (r - thick / 2), Vector3.xAxis, radial), ST.tyre, "Duct")
+		table.insert(parts, p)
+	end
+	local hubR = r * 0.2
+	table.insert(parts, cyl(m, w * 0.7, 2 * hubR, pos, Vector3.xAxis, ST.accent, "FanHub"))
+	local bladeLen = ri - 0.03 - hubR * 0.6
+	for i = 1, FAN_BLADES do
+		local a = i / FAN_BLADES * math.pi * 2
+		local radial = Vector3.new(0, math.sin(a), math.cos(a))
+		local c = pos + radial * (hubR * 0.6 + bladeLen / 2)
+		local cf = CFrame.fromMatrix(c, Vector3.xAxis, radial) * CFrame.Angles(0, math.rad(28), 0)
+		table.insert(parts, box(m, Vector3.new(0.06, bladeLen, r * 0.32), cf, rim, "Blade"))
+	end
+	for _, p in parts do
+		p.Transparency = 1
+		p.CastShadow = false
+		p:SetAttribute("Fan", true)
+	end
+end
 
 local function carWheel(parent: Instance, name: string, pos: Vector3, r: number, w: number, o: WheelOpts)
 	local m = Instance.new("Model")
@@ -355,6 +393,9 @@ local function carWheel(parent: Instance, name: string, pos: Vector3, r: number,
 		local a = (i / lugs) * math.pi * 2
 		local off = Vector3.new(0, math.sin(a), math.cos(a)) * (rimD * 0.3)
 		cyl(m, width, math.max(0.12, rimD * 0.14), pos + off, Vector3.xAxis, ST.matte, "Lug")
+	end
+	if o.fan then
+		fan(m, pos, r, w, ST.chrome)
 	end
 	m.Parent = parent
 end
@@ -433,6 +474,7 @@ type FormulaOpts = {
 	compound: Style,
 	accentWings: boolean?, -- endplates / fins in the Accent colour
 	goldRims: boolean?,
+	rotors: boolean?, -- Aero-Formula: each wheel carries the hidden ducted fan it becomes in flight
 }
 
 local function formula(model: Model, d: Dims, o: FormulaOpts)
@@ -585,10 +627,11 @@ local function formula(model: Model, d: Dims, o: FormulaOpts)
 
 	-- wheels
 	local rim = if o.goldRims then ST.accent else ST.rim
-	carWheel(model, "Wheel_FL", Vector3.new(-hwFront, d.rf, zF), d.rf, d.ww, { rim = rim, stripe = o.compound })
-	carWheel(model, "Wheel_FR", Vector3.new(hwFront, d.rf, zF), d.rf, d.ww, { rim = rim, stripe = o.compound })
-	carWheel(model, "Wheel_RL", Vector3.new(-hwRear, d.rr, zR), d.rr, d.ww, { rim = rim, stripe = o.compound })
-	carWheel(model, "Wheel_RR", Vector3.new(hwRear, d.rr, zR), d.rr, d.ww, { rim = rim, stripe = o.compound })
+	local wo: WheelOpts = { rim = rim, stripe = o.compound, fan = o.rotors }
+	carWheel(model, "Wheel_FL", Vector3.new(-hwFront, d.rf, zF), d.rf, d.ww, wo)
+	carWheel(model, "Wheel_FR", Vector3.new(hwFront, d.rf, zF), d.rf, d.ww, wo)
+	carWheel(model, "Wheel_RL", Vector3.new(-hwRear, d.rr, zR), d.rr, d.ww, wo)
+	carWheel(model, "Wheel_RR", Vector3.new(hwRear, d.rr, zR), d.rr, d.ww, wo)
 
 	seat(floor, CFrame.new(0, 0.62, 1.05))
 end
@@ -1128,8 +1171,9 @@ local FORMULA: { [string]: FormulaOpts } = {
 	F1 = { tier = 4, compound = ST.stripeRed },
 	F1Evo = { tier = 5, compound = ST.stripeRed },
 	F1Champion = { tier = 6, compound = ST.stripeRed, accentWings = true, goldRims = true },
-	-- the Aero-Formula is the GP-1 itself, with its normal wheels; VehicleFX adds the thrust glow
-	AeroFormula = { tier = 4, compound = ST.stripeRed, accentWings = true },
+	-- the Aero-Formula is the GP-1 itself on its normal wheels; in flight VehicleFX swings each wheel
+	-- flat and it becomes a ducted fan (the hidden fan parts above), plus the thrust glow
+	AeroFormula = { tier = 4, compound = ST.stripeRed, accentWings = true, rotors = true },
 }
 
 -- Recolours every Paint-tagged part (nil keeps the template colour). SurfaceAppearances on authored

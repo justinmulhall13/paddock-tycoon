@@ -59,8 +59,8 @@ character by region: black basalt on the volcano, a sandstone mesa, ash fields i
 rock outcrops and meadows in Harebell Vale, farm fields on the flats and snow on the peaks. There is no
 free-roam button: drive out of your paddock gate onto the promenade road, along it and over a car
 bridge to the gate plaza, and you are on the island roads (your car switches to free roam by
-itself, and back when you drive home). PADDOCK takes you home. The flying car can fly out and back
-under one 1,200 ceiling. Roam earns no lap or race cash. The island's terrain should be baked
+itself, and back when you drive home). PADDOCK takes you home. The flying car (the Robux Aero-Formula, a GP-1 whose wheels swing flat
+into ducted-fan rotors when you press FLY) can fly out and back under one 1,200 ceiling. Roam earns no lap or race cash. The island's terrain should be baked
 into the place in Studio (see below); the roads, bridges and landmarks are built in code at every
 server start. Versions 4 and 5 were checked in Studio by numbers and by one screenshot review, and
 the fixes from that review are not yet seen in Studio; VERSION 6, with the winding mountain roads (8

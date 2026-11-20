@@ -2,6 +2,22 @@
 
 Updated 2026-11-20. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Aero-Formula: wheels turn into ducted-fan rotors (2026-11-20, reviewed in Studio)
+- Owner: the flying car "doesn't even work"; it should be a car/plane hybrid that drives as a car
+  and whose wheels flip sideways into propellers. Checked in Studio Play first: flight works (F on,
+  E climbs, W flies, A turns, F lands); the owner confirmed the complaint was the look ("the
+  wheels don't change"). No flight code changed. Owner picks: ducted fan, swing out and up,
+  manual climb.
+- `BodyKit` gives each Aero-Formula wheel hidden fan parts (duct, hub, five blades);
+  `VehicleFX` swings the wheels flat on a hinge at the inner top edge over 0.8 s from the
+  model's `Flying` attribute, swaps the tyre for the fan past 0.6, spins the rotors, and shows a
+  local arm and spindle under each rotor. DESIGN "Aero-Formula transform".
+- Studio review (Play, my two scripts only on top of the synced code): wheels down, mid-swing,
+  folded from the front, side, top and below, and landed. No console errors. Not saved to the
+  place (the other session owns the saves); the next sync carries it.
+- Checks: selene 0/0, test_physics, test_progress, check_tracks, check_circuit, test_touch_look,
+  test_roam pass.
+
 ## One connected world: drive out of the paddock onto the island, no ROAM button (2026-11-20, offline)
 - Owner: "I want to be able to get in my car on the paddock drive out of the area I own and drive
   forever it shouldn't be a button for free roam the map should just connect". Design agreed with
