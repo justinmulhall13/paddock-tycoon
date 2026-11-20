@@ -214,7 +214,10 @@ local function canUse(player: Player, v: Vehicles.Vehicle, checkTier: boolean): 
 		end
 		return false, "You don't own the " .. v.name
 	end
-	if checkTier and v.minTrackTier > s.derived.trackTier then
+	if checkTier and not Vehicles.allowedOn(v, s.derived.trackTier) then
+		if Vehicles.tooBigFor(v, s.derived.trackTier) then
+			return false, "Too big for this track"
+		end
 		return false, "Needs a bigger track"
 	end
 	return true, nil

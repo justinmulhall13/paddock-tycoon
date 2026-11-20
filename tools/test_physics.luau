@@ -1571,6 +1571,22 @@ if kartLap and kartLap > 0 then
 		end
 	end
 end
+-- every car allowed on the Dirt Track and the Kart Circuit (Vehicles.allowedOn: the Robux pass
+-- cars are kept off the Kart Circuit, whose hairpins they can't turn tightly enough for) laps it
+-- at 0.95 of the grip without losing the track
+if mode ~= "quick" then
+	for _, tc in { { tier = 0, cast = DIRT }, { tier = 1, cast = Shim.flatGround() } } do
+		local rows: { string } = {}
+		for _, v in Vehicles.List do
+			if (next(only) == nil or only[v.id]) and Vehicles.allowedOn(v, tc.tier) then
+				local t, off, _, _, bad = trackLap(v.id, tc.tier, tc.cast, 0.95)
+				check(v.id, bad == nil and t > 0, string.format("tier-%d lap (allowed there): %s", tc.tier, tostring(bad)))
+				table.insert(rows, string.format("%s %.2f (off %.1f)", v.id, t, off))
+			end
+		end
+		print(string.format("tier-%d laps by every allowed car: %s", tc.tier, table.concat(rows, ", ")))
+	end
+end
 -- the lap table the economy pays by (Config/LapTimes, tools/gen_laptimes.luau) stays near these
 -- 6-DOF laps (3-4 % slower today, at 0.95 of the grip): a physics or track change that moves them
 -- further needs the table regenerated

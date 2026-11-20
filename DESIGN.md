@@ -123,6 +123,11 @@ the centre, is `docs/specs/island.md`.
 4. Vehicle ladder: **on foot → Rusty Roadster → Carbon Sprint (bikes) → Rental Kart → Shifter Kart
    → Formula Junior → Formula 3 → Formula 2 → GP-1**, then GP-1 Evo (S2), GP-1 Champion (S3),
    Heritage '76 (S4). Robux: Apex Hypercar, Aero-Formula (flying). 13 vehicles in total.
+   The two Robux cars drive on every plot track but the Kart Circuit (`Vehicles.offTracks`,
+   `Vehicles.allowedOn`; owner, 2026-11-20): its r12-r18 hairpins are too tight for their GP-size
+   bodies even at a crawl, so they sit that tier out ("Too big for the Kart Circuit" on the
+   Tablet) and come back with the Club Circuit. They still race the Grand Prix and roam the island.
+   `tools/test_physics.luau` laps every allowed car on the Dirt Track and the Kart Circuit.
 5. Track ladder: Dirt Track → Kart Circuit → Club Circuit → National Circuit → Championship Circuit (the shared Grand Prix circuit is separate).
    Each new layout pays more per second than the last, even before you upgrade the car.
 6. Hire up to 2 AI drivers; they lap your track in your best car and pay into the Team Vault.

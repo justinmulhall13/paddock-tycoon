@@ -1274,7 +1274,12 @@ do
 			if player:GetAttribute("Vehicle") == e.v.id then
 				closeTablet() -- already in it: a SpawnVehicle would only put it back on the grid
 			elseif not e.trackOk then
-				flash(("The %s needs the %s on your plot"):format(e.v.name, trackName(e.v.minTrackTier)), "Info")
+				local tier = trackTier()
+				if Vehicles.tooBigFor(e.v, tier) then
+					flash(("The %s is too big for the %s: it's back once you build the %s"):format(e.v.name, trackName(tier), trackName(tier + 1)), "Info")
+				else
+					flash(("The %s needs the %s on your plot"):format(e.v.name, trackName(e.v.minTrackTier)), "Info")
+				end
 			elseif busyVehicle == nil then
 				driveVehicle(e)
 			end
@@ -1391,7 +1396,7 @@ do
 		local nextCar: GarageEntry? = nil
 		for _, e in GARAGE do
 			local v = e.v
-			e.trackOk = v.minTrackTier <= tier or v.flying == true
+			e.trackOk = Vehicles.allowedOn(v, tier) or (v.flying == true and not Vehicles.tooBigFor(v, tier))
 			e.findable = false
 			e.hint = ""
 			e.tag = ""
@@ -1414,7 +1419,7 @@ do
 					tags ..= " · Top earner"
 				end
 				if not e.trackOk then
-					tags ..= " · Needs the " .. trackName(v.minTrackTier)
+					tags ..= if Vehicles.tooBigFor(v, tier) then " · Too big for the " .. trackName(tier) else " · Needs the " .. trackName(v.minTrackTier)
 				end
 				e.status, e.statusColor = tags, C.Cash
 			elseif v.pass then

@@ -59,6 +59,16 @@ do
 	end
 end
 
+-- the Robux pass cars sit the Kart Circuit out (too big for its hairpins) and drive every other tier
+do
+	local Vehicles = require("../src/shared/Config/Vehicles")
+	for _, id in { "Hypercar", "AeroFormula" } do
+		local v = Vehicles.ById[id]
+		check(Vehicles.allowedOn(v, 0) and not Vehicles.allowedOn(v, 1) and Vehicles.allowedOn(v, 2) and Vehicles.allowedOn(v, 4), id .. ": allowed on every plot track but the Kart Circuit")
+	end
+	check(Vehicles.allowedOn(Vehicles.ById.RentalKart, 1) and not Vehicles.allowedOn(Vehicles.ById.F4, 1), "Kart Circuit: karts yes, Formula Junior not yet")
+end
+
 local d = P.derive({ v_RustyBike = true, t_junk = true })
 print(d.bestVehicle, d.bonusPct, P.incomeRate(d, 1))
 print(#P.nextItems({}, 0), P.seasonFee(0), P.available({}, 0, "v_RoadBike"))

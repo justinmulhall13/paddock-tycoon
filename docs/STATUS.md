@@ -32,9 +32,12 @@ Updated 2026-11-20. Newest first. A new chat should read this, then `CLAUDE.md`.
   - Studio screenshot review of the oval yard (chalk, markers strip, props, Builder spots for
     the Folding Chairs and sponsor sign, which can't be checked offline) and a slow drive along
     the markers and a tyre wall.
-  - The pass cars (Hypercar, Aero-Formula, minTrackTier 0) still cannot make the Kart Circuit's
-    r12-r18 hairpins (6-DOF: lost the track even with them opened to r24; r28 doesn't fit the
-    layout). Owner decision: reshape the Kart Circuit round them, or keep pass cars off tier 1.
+  - The pass cars (Hypercar, Aero-Formula) cannot make the Kart Circuit's r12-r18 hairpins
+    (6-DOF: lost the track even with them opened to r24; r28 doesn't fit the layout). Owner's
+    pick: keep them off it. `Vehicles.offTracks = { 1 }` and `Vehicles.allowedOn` (VehicleService
+    canUse, Tablet garage); while the plot is at the Kart Circuit they show "Too big for the Kart
+    Circuit" and a car out on the plot or island goes away as with any track gate. New checks in
+    test_physics (every allowed car laps tiers 0 and 1) and test_progress.
   - Not touched (another session owns them): DriveController's wheel casts drop CarBarrier hits
     (a wheel next to a wall loses ground for a step), and below 4 m/s nothing damps a yaw kick.
 

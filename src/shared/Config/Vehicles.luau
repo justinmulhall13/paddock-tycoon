@@ -26,6 +26,7 @@ export type Vehicle = {
 	cornerFactor: number, -- average lap speed / vmax on a typical layout
 	lapMult: number, -- lap cash multiplier
 	minTrackTier: number,
+	offTracks: { number }?, -- plot track tiers it can't be driven on (too big for their bends)
 	asset: string, -- name of the template under ReplicatedStorage.Assets.Vehicles
 	length: number, -- target model length in studs after normalisation
 	seat: string, -- "Bike" | "Kart" | "Cockpit"
@@ -234,6 +235,9 @@ Vehicles.List = {
 		cornerFactor = 0.75,
 		lapMult = 0, -- 0 = use the owner's best earned lapMult
 		minTrackTier = 0,
+		-- too big for the Kart Circuit's hairpins (6-DOF: it can't turn tightly enough even at a
+		-- crawl), so it sits that tier out (owner, 2026-11-20); the Dirt Track oval is fine
+		offTracks = { 1 },
 		asset = "Hypercar",
 		length = 17,
 		seat = "Cockpit",
@@ -250,6 +254,7 @@ Vehicles.List = {
 		cornerFactor = 0.8,
 		lapMult = 0,
 		minTrackTier = 0,
+		offTracks = { 1 }, -- as the Hypercar: the GP-1 body can't make the Kart Circuit's hairpins
 		asset = "AeroFormula",
 		length = 17,
 		seat = "Cockpit",
@@ -263,6 +268,19 @@ Vehicles.List = {
 Vehicles.ById = {} :: { [string]: Vehicle }
 for _, v in Vehicles.List do
 	Vehicles.ById[v.id] = v
+end
+
+-- True when `v` may be driven on a plot whose track is tier `tier` (VehicleService and the Tablet
+-- both ask this).
+function Vehicles.allowedOn(v: Vehicle, tier: number): boolean
+	local off = v.offTracks
+	return v.minTrackTier <= tier and not (off ~= nil and table.find(off, tier) ~= nil)
+end
+
+-- True when `v` is barred from tier `tier` by offTracks (too big), not by minTrackTier.
+function Vehicles.tooBigFor(v: Vehicle, tier: number): boolean
+	local off = v.offTracks
+	return off ~= nil and table.find(off, tier) ~= nil
 end
 
 -- On-foot "vehicle" used for lap maths (WalkSpeed comes from shoe upgrades).
