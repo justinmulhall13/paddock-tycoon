@@ -28,10 +28,16 @@ Updated 2026-11-20. Newest first. A new chat should read this, then `CLAUDE.md`.
   check_circuit, test_physics, test_touch_look, test_label_sight, test_island_build, sim pass.
   measure_island passes with the new counts (65,281 parts, cap 75,000; `island_cal` refit:
   plazas 1.242, car bridges 52 parts each), and check_island models the car bridges.
-- Not done: the Studio review (promenade road, bridges, plaza lane, rusty gate and Owner Door,
-  driveways at each stage, terrace pad, quay strips, a drive from the paddock to the island) waits
-  for the owner's go. Proposed separately: the flying car as a drive/fly hybrid (wheels turn into
-  rotors).
+- Studio review (2026-11-20, on the owner's go): the promenade road, crossings, terrace pad,
+  quay strips (palms, food trucks, cafe tables) and the Owner Door are clean; the driveway reaches
+  the apron at the camp, workshop and factory stages, clear of props. In Play the island built in
+  9.8 s with no errors; the car bridges join the promenade road and the plaza flush, with the lane
+  paint carried across. Drive test: an F4 drove out of plot 1's gate (Plot to Roam at the road, no
+  reset), then down the promenade road, over the West car bridge (deck 0.3 to 5.0) and the plaza
+  onto the Bayshore at 91 studs/s with no reset. A car called by the bridge was built on its
+  right-hand lane. Fix from the review: the rusty gate's leaf swung out over the sidewalk; it now
+  lies open inside the yard. Synced and saved.
+- Proposed separately (running): the flying car as a drive/fly hybrid (wheels turn into rotors).
 
 ## Super grip, rubber banding, small QUIT RACE, calmer menu (2026-11-19, offline; Play was running)
 - Owner: "skidding too much still... just make it super grippy, no skidding unless I press the

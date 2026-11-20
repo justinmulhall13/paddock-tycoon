@@ -384,7 +384,7 @@ local function rustyGate(ctx: Builder.Ctx, m: Model)
 	-- the leaf: hinged on the east post, swung about 95 degrees into the yard, its free end
 	-- sagged onto the grass
 	local L = DOOR_W / 2 - 0.6
-	local hinge = ctx.CF(DOOR_X + DOOR_W / 2 - 0.2, 0, z + 0.6, -95) * CFrame.Angles(0, 0, math.rad(-3))
+	local hinge = ctx.CF(DOOR_X + DOOR_W / 2 - 0.2, 0, z + 0.6, 95) * CFrame.Angles(0, 0, math.rad(-3))
 	local function bar(x0: number, y0: number, x1: number, y1: number, th: number)
 		local a, b = Vector3.new(x0, y0, 0), Vector3.new(x1, y1, 0)
 		local len = (b - a).Magnitude
@@ -563,7 +563,7 @@ Builder.register({
 	{
 		name = "Door",
 		signature = function(ctx)
-			return if ctx.owned.f_door then "v3" else "rusty v1"
+			return if ctx.owned.f_door then "v3" else "rusty v2"
 		end,
 		build = door,
 	},
