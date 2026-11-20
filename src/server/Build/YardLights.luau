@@ -20,6 +20,7 @@ local Geometry = require(Shared.Util.Geometry)
 local Land = require(Shared.Config.Land)
 local Palette = require(script.Parent.Palette)
 local Builder = require(script.Parent.Builder)
+local Breakable = require(script.Parent.Breakable)
 
 type Ctx = Builder.Ctx
 
@@ -83,12 +84,12 @@ local function pole(ctx: Ctx, m: Model, p: Land.YardPole): CFrame
 	local yaw = if fl > 1e-3 then math.atan2(-fx, -fz) else 0
 	-- the base frame: at the ground, -Z toward the facing point, leaning a degree or two
 	local base = ctx.CF(p.x, 0, p.z) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(math.rad(rng:NextNumber(-1.5, 1.5)), 0, math.rad(rng:NextNumber(-1.5, 1.5)))
-	Geometry.cylinder(m, h + SINK, POLE_D, base * CFrame.new(0, (h - SINK) / 2, 0) * CFrame.Angles(0, 0, math.rad(90)), {
+	Breakable.pole(Geometry.cylinder(m, h + SINK, POLE_D, base * CFrame.new(0, (h - SINK) / 2, 0) * CFrame.Angles(0, 0, math.rad(90)), {
 		Color = Palette.WoodDark,
 		Material = Enum.Material.Wood,
 		CanTouch = false,
 		Name = "LightPole",
-	})
+	}))
 	-- cross-arm bolted to the pole's side (+X), its face tangent to the post
 	local armY = h - 0.8
 	local arm = base * CFrame.new(POLE_D / 2 + 0.25, armY, 0)
@@ -111,7 +112,7 @@ local function pole(ctx: Ctx, m: Model, p: Land.YardPole): CFrame
 	-- sandbags either side of the foot, sunk a touch (inside Land's POLE_R footprint)
 	for _, s in { 1, -1 } do
 		local bag = ctx.CF(p.x, 0, p.z) * CFrame.Angles(0, yaw + math.rad(90 + rng:NextNumber(-20, 20)), 0) * CFrame.new(0, 0.2, s * (POLE_D / 2 + 0.34))
-		Geometry.part(m, Vector3.new(1, 0.5, 0.6), bag, deco(Palette.Rope, Enum.Material.Fabric, "Sandbag"))
+		Breakable.stay(Geometry.part(m, Vector3.new(1, 0.5, 0.6), bag, deco(Palette.Rope, Enum.Material.Fabric, "Sandbag")))
 	end
 	return base * CFrame.new(0, h, 0)
 end
@@ -206,12 +207,21 @@ local function build(ctx: Ctx, m: Model)
 		spots[key] = { x = p.X, z = p.Z, ax = rv.X, az = rv.Z, hl = s.length / 2, hd = s.depth / 2 }
 	end
 	local lay = Land.yardLights({ tier = ctx.tier, stage = stage, spots = spots }, ctx.owned.t_flood == true)
+	-- each pole is breakable (a car snaps it and it topples); a string of bulbs falls with
+	-- either of its poles
 	local tops: { CFrame } = {}
+	local props: { Model } = {}
 	for i, p in lay.poles do
-		tops[i] = pole(ctx, m, p)
+		props[i] = Breakable.new(m, "YardPole", ctx.CF(p.x, 0, p.z))
+		tops[i] = pole(ctx, props[i], p)
 	end
 	for _, s in lay.strings do
-		bulbString(m, tops[s[1]], tops[s[2]], s[3])
+		local str = Instance.new("Model")
+		str.Name = "BulbString"
+		str.Parent = m
+		bulbString(str, tops[s[1]], tops[s[2]], s[3])
+		Breakable.link(props[s[1]], str)
+		Breakable.link(props[s[2]], str)
 	end
 	if lay.generator then
 		generator(ctx, m, lay.generator, lay.poles)

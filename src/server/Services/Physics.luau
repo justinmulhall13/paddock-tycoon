@@ -1,7 +1,8 @@
 --!strict
 -- Collision groups. Cars only hit barriers and the ground; characters walk through barriers
 -- (so players can always reach the track on foot); foot barriers (the tier-0 tyre markers) stop
--- characters only; ghosts (AI cars) hit nothing.
+-- characters only; ghosts (AI cars) hit nothing; Debris (broken props, client-local) hits the
+-- world and itself only.
 -- Car-to-car contact is off on purpose: every car is simulated by its own driver's client, so
 -- contact between two client-owned cars resolves late and unevenly (launches, cars stuck together)
 -- and would let one player wreck another's race. Drivers race wheel to wheel and pass through.
@@ -9,7 +10,7 @@ local PhysicsService = game:GetService("PhysicsService")
 
 local Physics = {}
 
-Physics.GROUPS = { "Car", "CarBarrier", "FootBarrier", "Character", "Ghost" }
+Physics.GROUPS = { "Car", "CarBarrier", "FootBarrier", "Character", "Ghost", "Debris" }
 
 function Physics.init()
 	for _, g in Physics.GROUPS do
@@ -26,6 +27,10 @@ function Physics.init()
 		PhysicsService:CollisionGroupSetCollidable("Ghost", g, false)
 	end
 	PhysicsService:CollisionGroupSetCollidable("Ghost", "Default", false)
+	-- broken-prop debris (local to each client) lies on the ground and on itself, never on a car
+	-- or a walker, so a plank can never launch a car
+	PhysicsService:CollisionGroupSetCollidable("Debris", "Car", false)
+	PhysicsService:CollisionGroupSetCollidable("Debris", "Character", false)
 end
 
 return Physics

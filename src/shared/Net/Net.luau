@@ -30,6 +30,7 @@ Net.ClientEvents = {
 	"Ready", -- () client finished loading UI; server sends the first Sync
 	"Flight", -- (on: boolean) Aero-Formula pilot toggles flight mode (server validates the pass)
 	"SetCamera", -- (mode: "Chase" | "Far" | "Cockpit" | "Bumper") saved drive camera view
+	"HitProp", -- (prop: Instance, velocity: Vector3) your car broke a breakable prop (Services/Breakables checks it)
 }
 
 -- Server -> client, RemoteEvent

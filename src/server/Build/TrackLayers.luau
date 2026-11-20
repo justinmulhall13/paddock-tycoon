@@ -12,6 +12,7 @@ local Palette = require(script.Parent.Palette)
 local Placement = require(script.Parent.Placement)
 local Builder = require(script.Parent.Builder)
 local Decor = require(script.Parent.Decor)
+local Breakable = require(script.Parent.Breakable)
 
 local KERB_W = 2.5
 local RUNOFF_W = 9 -- kerb edge -> barrier line on the outside of corners
@@ -805,12 +806,13 @@ local function cones(ctx: Builder.Ctx, m: Model)
 						used[best] = true
 						-- one odd one out per bend, rotating through the set
 						local kind = if ci == (apexes % 3) + 1 then (if apexes % 2 == 0 then 3 else 2) else 1
-						oldCone(m, best.p + Vector3.new(0, MARKER_TOP + 0.005, 0), ctx.rng, kind)
+						local cb = best.p + Vector3.new(0, MARKER_TOP + 0.005, 0)
+						oldCone(Breakable.new(m, "Cone", CFrame.new(cb)), cb, ctx.rng, kind)
 					end
 				else
 					local p = f.position + f.right * inside * (hw + 1.2)
 					if clear(ctx, a, k, inside * (hw + 1.2)) then
-						cone(m, Vector3.new(p.X, 0, p.Z))
+						cone(Breakable.new(m, "Cone", CFrame.new(p.X, 0, p.Z)), Vector3.new(p.X, 0, p.Z))
 					end
 				end
 			end
@@ -1393,7 +1395,7 @@ local function pallet(parent: Instance, cf: CFrame)
 end
 
 -- ── junk (until Clear the Junk): piles round the yard at Land.DirtJunk ──
-local function junk(ctx: Builder.Ctx, m: Model)
+local function junk(ctx: Builder.Ctx, yard: Model)
 	local rng = ctx.rng
 	local hw = ctx.path.track.width / 2
 	for _, j in Land.DirtJunk do
@@ -1402,6 +1404,7 @@ local function junk(ctx: Builder.Ctx, m: Model)
 		if math.abs(lat) < hw + 2 + j.r then
 			continue -- never dumped on the dirt
 		end
+		local m = Breakable.new(yard, "Junk", cf) -- a car scatters the pile
 		if j.kind == "tyres" then
 			tyrePile(m, cf, rng, 3)
 			looseTyre(m, cf * CFrame.new(2.9, 0, 0.6), rng)
@@ -1919,9 +1922,10 @@ local function announcer(ctx: Builder.Ctx, m: Model)
 end
 
 -- Marshal post: an upturned crate to stand on, a pole with a faded flag and a bucket of sand.
-local function marshalPost(ctx: Builder.Ctx, m: Model, at: Land.DirtProp)
+local function marshalPost(ctx: Builder.Ctx, yard: Model, at: Land.DirtProp)
 	local rng = ctx.rng
 	local base = ctx.CF(at.x, 0, at.z, rng:NextNumber(0, 360))
+	local m = Breakable.new(yard, "Junk", base) -- a car scatters it
 	Geometry.part(m, Vector3.new(1.6, 1.2, 1.6), base * CFrame.new(0, 0.6, 0), { Color = Palette.Wood:Lerp(Palette.HayOld, rng:NextNumber(0, 0.4)), Material = Enum.Material.WoodPlanks, CanQuery = true, Name = "Crate" })
 	local pole = base * CFrame.new(1.2, 0, 0) * CFrame.Angles(math.rad(rng:NextNumber(-4, 4)), 0, math.rad(rng:NextNumber(-4, 4)))
 	Geometry.part(m, Vector3.new(0.22, 5.2, 0.22), pole * CFrame.new(0, 2.6, 0), deco(Palette.WoodDark, Enum.Material.Wood, "FlagPole", true))

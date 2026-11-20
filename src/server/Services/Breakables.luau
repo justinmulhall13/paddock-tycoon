@@ -1,0 +1,163 @@
+--!strict
+-- Breakable props, server side (DESIGN "Breakable props", Config/Breakables). The driver's client
+-- sees its car about to hit a tagged prop, breaks it on its own screen at once and reports
+-- HitProp(prop, velocity). Here the hit is checked (the player's own car, near enough, fast
+-- enough, not too often) and the prop is marked broken for everyone: attributes BrokenAt
+-- (workspace:GetServerTimeNow()) and HitVel. Every client draws its own debris from those, so no
+-- loose part ever replicates. RESPAWN s later, once no car or walker is on the spot, both
+-- attributes clear and the prop stands again. The server's own copy never changes: nothing the
+-- server simulates touches street furniture.
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Breakables = require(Shared.Config.Breakables)
+local Net = require(Shared.Net.Net)
+
+local Service = {}
+
+local broken: { [Instance]: number } = {} -- prop -> server time of the hit
+local hits: { [Player]: { number } } = {}
+
+local function pivotOf(prop: Instance): CFrame?
+	if prop:IsA("Model") then
+		return prop:GetPivot()
+	elseif prop:IsA("BasePart") then
+		return prop.CFrame
+	end
+	return nil
+end
+
+local function radiusOf(prop: Instance): number
+	if prop:IsA("Model") then
+		local _, size = prop:GetBoundingBox()
+		return math.max(size.X, size.Z) / 2
+	elseif prop:IsA("BasePart") then
+		return math.max(prop.Size.X, prop.Size.Z) / 2
+	end
+	return 4
+end
+
+local function chassisOf(player: Player): BasePart?
+	local folder = workspace:FindFirstChild("Vehicles")
+	local model = folder and folder:FindFirstChild("Vehicle_" .. player.UserId)
+	if not model or model:GetAttribute("OwnerUserId") ~= player.UserId then
+		return nil
+	end
+	local c = model:FindFirstChild("Chassis")
+	return if c and c:IsA("BasePart") then c else nil
+end
+
+local function rateOk(player: Player): boolean
+	local now = os.clock()
+	local list = hits[player]
+	if not list then
+		list = {}
+		hits[player] = list
+	end
+	while #list > 0 and now - list[1] > Breakables.RATE_WINDOW do
+		table.remove(list, 1)
+	end
+	if #list >= Breakables.RATE then
+		return false
+	end
+	table.insert(list, now)
+	return true
+end
+
+local function onHit(player: Player, prop: any, vel: any)
+	if typeof(prop) ~= "Instance" or typeof(vel) ~= "Vector3" then
+		return
+	end
+	local inst = prop :: Instance
+	if not CollectionService:HasTag(inst, Breakables.TAG) or not inst:IsDescendantOf(workspace) then
+		return
+	end
+	if broken[inst] or inst:GetAttribute("BrokenAt") ~= nil then
+		return
+	end
+	local chassis = chassisOf(player)
+	local pivot = pivotOf(inst)
+	if not chassis or not pivot then
+		return
+	end
+	local d = chassis.Position - pivot.Position
+	local dist = Vector3.new(d.X, 0, d.Z).Magnitude
+	local serverSpeed = chassis.AssemblyLinearVelocity.Magnitude
+	local v = vel :: Vector3
+	local ok = Breakables.plausible(dist, radiusOf(inst), serverSpeed, v.Magnitude)
+	if not ok or not rateOk(player) then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	broken[inst] = now
+	inst:SetAttribute("HitVel", Breakables.clampVelocity(v, serverSpeed))
+	inst:SetAttribute("BrokenAt", now)
+end
+
+-- Whether any walker or car stands within `r` of `p` (flat distance, 12 studs up or down).
+local function occupied(p: Vector3, r: number): boolean
+	local function near(q: Vector3): boolean
+		local dx, dz = q.X - p.X, q.Z - p.Z
+		return dx * dx + dz * dz < r * r and math.abs(q.Y - p.Y) < 12
+	end
+	for _, plr in Players:GetPlayers() do
+		local ch = plr.Character
+		local root = ch and ch:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") and near(root.Position) then
+			return true
+		end
+	end
+	local folder = workspace:FindFirstChild("Vehicles")
+	if folder then
+		for _, m in folder:GetChildren() do
+			local c = m:FindFirstChild("Chassis")
+			if c and c:IsA("BasePart") and near(c.Position) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function respawnLoop()
+	while true do
+		task.wait(Breakables.RESPAWN_RETRY)
+		local now = workspace:GetServerTimeNow()
+		for prop, at in broken do
+			if not prop:IsDescendantOf(workspace) then
+				broken[prop] = nil
+			elseif now - at >= Breakables.RESPAWN then
+				local pivot = pivotOf(prop)
+				if pivot and not occupied(pivot.Position, radiusOf(prop) + Breakables.RESPAWN_CLEAR) then
+					broken[prop] = nil
+					prop:SetAttribute("BrokenAt", nil)
+					prop:SetAttribute("HitVel", nil)
+				end
+			end
+		end
+	end
+end
+
+function Service.init()
+	Net.event("HitProp").OnServerEvent:Connect(onHit)
+	Players.PlayerRemoving:Connect(function(p: Player)
+		hits[p] = nil
+	end)
+	task.spawn(respawnLoop)
+end
+
+-- Admin and dev tools: every broken prop stands again now.
+function Service.restoreAll(): number
+	local n = 0
+	for prop in broken do
+		prop:SetAttribute("BrokenAt", nil)
+		prop:SetAttribute("HitVel", nil)
+		n += 1
+	end
+	table.clear(broken)
+	return n
+end
+
+return Service

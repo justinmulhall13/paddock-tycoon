@@ -1,0 +1,99 @@
+--!strict
+-- Breakable street furniture (DESIGN "Breakable props"). A car that hits a tagged prop at
+-- MIN_SPEED or more breaks it: benches and crates splinter, lamp posts snap at the base and
+-- topple, hedges and bushes are knocked flat, cones, chairs and junk scatter. The car gives up
+-- the share of its speed the prop's weight takes (`speedLoss`). Slower than MIN_SPEED the prop
+-- is solid and the car just bumps it.
+--
+-- Contract (builders, Build/Breakable):
+--   * a Model (or a single BasePart) tagged TAG, attribute "Breakable" = a key of Kinds, its
+--     pivot at the ground under the prop;
+--   * parts with attribute "Stay" stay standing (a lamp's base block), seen but no longer solid;
+--   * the part with attribute "Pole" is what snaps (Topple): a stub stays, the rest falls;
+--   * ObjectValues named "Linked" point at models that fall with it (a yard pole's bulb strings).
+-- Server (Services/Breakables): validates the driver's HitProp, then sets "BrokenAt"
+-- (workspace:GetServerTimeNow()) and "HitVel" on the prop; clears both RESPAWN s later once the
+-- spot is clear. Clients (Controllers/Breakables) draw their own debris from those attributes.
+local Breakables = {}
+
+Breakables.TAG = "Breakable"
+
+export type Style = "Splinter" | "Scatter" | "Topple" | "Flatten"
+export type Kind = {
+	mass: number, -- kg the car shoves out of its way (momentum exchange plus the break itself)
+	style: Style,
+}
+
+-- Masses are tuned so the Rental Kart (165 kg with its driver) loses about 1 % on a bush, 5 % on
+-- a bench and 15 % on a lamp post; an 800 kg formula car loses a fifth of that.
+Breakables.Kinds = {
+	Bench = { mass = 9, style = "Splinter" } :: Kind,
+	Crate = { mass = 5, style = "Splinter" } :: Kind,
+	Cafe = { mass = 5, style = "Scatter" } :: Kind,
+	Chair = { mass = 2, style = "Scatter" } :: Kind,
+	Cone = { mass = 0.6, style = "Scatter" } :: Kind,
+	Junk = { mass = 6, style = "Scatter" } :: Kind,
+	Lamp = { mass = 29, style = "Topple" } :: Kind,
+	YardPole = { mass = 22, style = "Topple" } :: Kind,
+	Hedge = { mass = 1.6, style = "Flatten" } :: Kind,
+	Bush = { mass = 1.2, style = "Flatten" } :: Kind,
+}
+
+Breakables.MIN_SPEED = 9 -- studs/s (14 km/h)
+Breakables.DEBRIS_LIFE = 30 -- s before loose pieces fade
+Breakables.FADE = 1.5 -- s
+Breakables.RESPAWN = 180 -- s after the hit
+Breakables.RESPAWN_CLEAR = 8 -- studs past the prop's own reach that must hold no car or walker
+Breakables.RESPAWN_RETRY = 5 -- s between respawn checks
+Breakables.PREDICT_TIMEOUT = 2.5 -- s a client waits for the server to confirm its own hit
+Breakables.MAX_DEBRIS = 160 -- loose local parts per client (100 on a phone)
+Breakables.MAX_DEBRIS_TOUCH = 100
+Breakables.DEBRIS_RANGE = 320 -- studs from the camera: farther breaks just vanish
+Breakables.HEDGE_SECTION = 6 -- studs: promenade hedges are built in sections this long
+
+-- Server checks on a reported hit
+Breakables.REACH = 14 -- studs past the prop's own radius the chassis may be (the car moves on)
+Breakables.LAG = 0.5 -- s of travel allowed for the report's latency
+Breakables.RATE = 30 -- hits per RATE_WINDOW per player
+Breakables.RATE_WINDOW = 3
+
+-- The share of its speed a car of `carKg` gives up breaking `kind` (0..1).
+function Breakables.speedLoss(carKg: number, kind: string): number
+	local k = Breakables.Kinds[kind]
+	if not k then
+		return 0
+	end
+	return k.mass / (math.max(carKg, 1) + k.mass)
+end
+
+-- Whether a reported hit is believable. `dist`: flat distance from the car's chassis (as the
+-- server sees it) to the prop's pivot; `radius`: the prop's own reach; `serverSpeed`: the
+-- chassis speed the server sees; `claimed`: the speed the driver reports.
+function Breakables.plausible(dist: number, radius: number, serverSpeed: number, claimed: number): (boolean, string?)
+	if claimed ~= claimed or serverSpeed ~= serverSpeed or dist ~= dist then
+		return false, "nan"
+	end
+	if claimed < Breakables.MIN_SPEED * 0.9 then
+		return false, "slow"
+	end
+	if claimed > serverSpeed * 1.5 + 25 then
+		return false, "speed"
+	end
+	local reach = radius + Breakables.REACH + math.max(serverSpeed, claimed) * Breakables.LAG
+	if dist > reach then
+		return false, "far"
+	end
+	return true, nil
+end
+
+-- Clamp a reported velocity to what the server can believe (`serverSpeed` from the chassis).
+function Breakables.clampVelocity(v: Vector3, serverSpeed: number): Vector3
+	local cap = serverSpeed * 1.2 + 10
+	local m = v.Magnitude
+	if m > cap and m > 0 then
+		return v * (cap / m)
+	end
+	return v
+end
+
+return Breakables

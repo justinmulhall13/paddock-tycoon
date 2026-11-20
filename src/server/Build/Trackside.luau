@@ -15,6 +15,7 @@ local Placement = require(script.Parent.Placement)
 local Builder = require(script.Parent.Builder)
 local TL = require(script.Parent.TrackLayers)
 local Decor = require(script.Parent.Decor)
+local Breakable = require(script.Parent.Breakable)
 
 type Ctx = Builder.Ctx
 
@@ -320,28 +321,36 @@ local function chairsDirt(ctx: Ctx, m: Model, spot: Placement.Spot)
 			Decor.fan(m, cf, rng, ctx.colors.primary)
 		end
 	end
+	-- an empty chair or crate is breakable; one with a fan on it stays put (the fan roll is drawn
+	-- before the parts, which draw nothing, so the layout is unchanged)
 	local function chair(cf: CFrame, seated: boolean)
 		local fabric = {
 			Color = colors[rng:NextInteger(1, #colors)]:Lerp(Color3.fromRGB(204, 200, 188), rng:NextNumber(0, 0.4)),
 			Material = Enum.Material.Fabric,
 			Name = "ChairSeat",
 		}
-		Geometry.part(m, Vector3.new(1.8, 0.2, 1.6), cf * CFrame.new(0, 1.5, 0), fabric)
-		Geometry.part(m, Vector3.new(1.8, 1.8, 0.2), cf * CFrame.new(0, 2.4, 0.9), fabric)
+		local withFan = seated and rng:NextNumber() < 0.65
+		local into: Instance = if withFan then m else Breakable.new(m, "Chair", cf)
+		Geometry.part(into, Vector3.new(1.8, 0.2, 1.6), cf * CFrame.new(0, 1.5, 0), fabric)
+		Geometry.part(into, Vector3.new(1.8, 1.8, 0.2), cf * CFrame.new(0, 2.4, 0.9), fabric)
 		for _, sx in { -0.95, 0.95 } do
-			Geometry.part(m, Vector3.new(0.12, 1.5, 1.6), cf * CFrame.new(sx, 0.75, 0.1), { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "ChairFrame" })
+			Geometry.part(into, Vector3.new(0.12, 1.5, 1.6), cf * CFrame.new(sx, 0.75, 0.1), { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "ChairFrame" })
 		end
-		if seated then
-			fan(cf * CFrame.new(0, 1.6, 0.1), 0.65)
+		if withFan then
+			Decor.fan(m, cf * CFrame.new(0, 1.6, 0.1), rng, ctx.colors.primary)
 		end
 	end
 	local function crate(cf: CFrame)
-		Geometry.part(m, Vector3.new(1.8, 1.3, 1.6), cf * CFrame.new(0, 0.65, 0), {
-			Color = Palette.Wood:Lerp(Palette.WoodDark, rng:NextNumber(0, 0.5)),
+		local color = Palette.Wood:Lerp(Palette.WoodDark, rng:NextNumber(0, 0.5))
+		local withFan = rng:NextNumber() < 0.7
+		Geometry.part(if withFan then m else Breakable.new(m, "Crate", cf), Vector3.new(1.8, 1.3, 1.6), cf * CFrame.new(0, 0.65, 0), {
+			Color = color,
 			Material = Enum.Material.WoodPlanks,
 			Name = "Crate",
 		})
-		fan(cf * CFrame.new(0, 1.3, 0.1), 0.7)
+		if withFan then
+			Decor.fan(m, cf * CFrame.new(0, 1.3, 0.1), rng, ctx.colors.primary)
+		end
 	end
 	local function sofa(cf: CFrame)
 		local cloth = { Color = Color3.fromRGB(112, 98, 72), Material = Enum.Material.Fabric, Name = "Sofa" }
@@ -361,8 +370,9 @@ local function chairsDirt(ctx: Ctx, m: Model, spot: Placement.Spot)
 		end
 	end
 	local function coolBox(cf: CFrame)
-		Geometry.part(m, Vector3.new(1.8, 1.1, 1.2), cf * CFrame.new(0, 0.55, 0), { Color = Color3.fromRGB(230, 232, 228), Material = SMOOTH, Name = "CoolBox" })
-		Geometry.part(m, Vector3.new(1.9, 0.25, 1.3), cf * CFrame.new(0, 1.225, 0), { Color = Color3.fromRGB(52, 110, 196), Material = SMOOTH, Name = "CoolBoxLid" })
+		local box = Breakable.new(m, "Chair", cf)
+		Geometry.part(box, Vector3.new(1.8, 1.1, 1.2), cf * CFrame.new(0, 0.55, 0), { Color = Color3.fromRGB(230, 232, 228), Material = SMOOTH, Name = "CoolBox" })
+		Geometry.part(box, Vector3.new(1.9, 0.25, 1.3), cf * CFrame.new(0, 1.225, 0), { Color = Color3.fromRGB(52, 110, 196), Material = SMOOTH, Name = "CoolBoxLid" })
 	end
 	-- front row
 	chair(at(-10.2, -1.6, rng:NextNumber(-12, 12)), true)
@@ -394,12 +404,15 @@ local function chairs(ctx: Ctx, m: Model)
 			local cf = spot.cframe * CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(ctx.rng:NextNumber(-8, 8)), 0)
 			local c = colors[ctx.rng:NextInteger(1, #colors)]
 			local fabric = { Color = c, Material = Enum.Material.Fabric, Name = "ChairSeat" }
-			Geometry.part(m, Vector3.new(1.8, 0.2, 1.6), cf * CFrame.new(0, 1.5, 0), fabric)
-			Geometry.part(m, Vector3.new(1.8, 1.8, 0.2), cf * CFrame.new(0, 2.4, 0.9), fabric)
+			-- empty chairs are breakable; a fan's chair stays put (the roll comes before the parts)
+			local withFan = ctx.rng:NextNumber() < 0.6
+			local into: Instance = if withFan then m else Breakable.new(m, "Chair", cf)
+			Geometry.part(into, Vector3.new(1.8, 0.2, 1.6), cf * CFrame.new(0, 1.5, 0), fabric)
+			Geometry.part(into, Vector3.new(1.8, 1.8, 0.2), cf * CFrame.new(0, 2.4, 0.9), fabric)
 			for _, sx in { -0.95, 0.95 } do
-				Geometry.part(m, Vector3.new(0.12, 1.5, 1.6), cf * CFrame.new(sx, 0.75, 0.1), { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "ChairFrame" })
+				Geometry.part(into, Vector3.new(0.12, 1.5, 1.6), cf * CFrame.new(sx, 0.75, 0.1), { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "ChairFrame" })
 			end
-			if ctx.rng:NextNumber() < 0.6 then
+			if withFan then
 				Decor.fan(m, cf * CFrame.new(0, 1.6, 0.1), ctx.rng, ctx.colors.primary)
 			end
 		end

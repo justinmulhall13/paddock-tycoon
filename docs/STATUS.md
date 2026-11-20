@@ -2,6 +2,27 @@
 
 Updated 2026-11-20. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Breakable props: benches splinter, lamp posts topple, hedges flatten (2026-11-20, offline; Studio review pending)
+- Owner: "if you crash into something like a bench... you break the bench... if you lamp post hit
+  it should fall, bushes should fall etc." Owner's picks: benches and cafe sets, lamp posts,
+  hedges and bushes, and paddock props break; slowdown by the prop's weight; debris 30 s, prop back
+  after 3 min; everyone sees it. DESIGN "Breakable props" (under World) has the table and rules.
+- New: `Config/Breakables` (kinds, weights, timings, the server's pure checks), `Build/Breakable`
+  (wrap helper: Atomic model, tag, Stay / Pole / Linked), `Services/Breakables` (HitProp remote,
+  checks, respawn), `Controllers/Breakables` (hit test against the streamed-in props, local debris,
+  hide and restore), collision group `Debris`; DayNight keeps a smashed lamp dark.
+- Builders: WorldHub lamps, benches, cafe sets and hedges (now 6-stud sections); island Roads lamps;
+  Landmarks benches, lamp posts and the wild shrubs; plot cones, empty chairs and crates, the cool
+  box, junk piles, marshal posts and Yard Lights poles (with their bulb strings). Trees, palms,
+  rocks, rails, barriers, tyre stacks, hay, food trucks, seated fans' chairs and both circuits stay
+  solid. The Dirt Track racing line is untouched.
+- Checks: selene 0/0; test_breakables (new, 35 checks), test_physics, test_progress, check_tracks,
+  check_circuit, test_touch_look, test_roam, test_label_sight, check_island, test_island_build and
+  measure_island pass (`island_cal` gate hub counts refit: West 3629, East 3303, from the hedge
+  sections).
+- Not yet seen in Studio (it was in Play when this was written): the screenshot review of a hit on
+  each prop class, on the owner's go. Not synced.
+
 ## Aero-Formula: wheels turn into ducted-fan rotors (2026-11-20, reviewed in Studio)
 - Owner: the flying car "doesn't even work"; it should be a car/plane hybrid that drives as a car
   and whose wheels flip sideways into propellers. Checked in Studio Play first: flight works (F on,

@@ -50,6 +50,7 @@ local LATER: { Entry } = {
 	{ name = "Ambience", path = { "Controllers", "Ambience" } },
 	{ name = "Sprint", path = { "Controllers", "Sprint" } },
 	{ name = "PitCrew", path = { "Controllers", "PitCrew" } }, -- Grand Prix pit crews (PitStops)
+	{ name = "Breakables", path = { "Controllers", "Breakables" } }, -- benches, lamps and hedges your car breaks; everyone's debris
 	{ name = "PitHud", path = { "UI", "PitHud" } }, -- traction gauge, BOX BOX, your bay (reads RaceHud's TopStack)
 	{ name = "AdminPanel", path = { "UI", "AdminPanel" } }, -- the owner's test tools (Config/Admins); nothing for anyone else
 }

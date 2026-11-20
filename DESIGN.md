@@ -669,6 +669,49 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   at or below about 80% of its noon brightness while still clearly above the unlit night. That is
   a target, pending the same Studio check as the night look.
 
+- **Breakable props** (2026-11-20, the owner: "if you crash into something like a bench... you
+  break the bench... if you lamp post hit it should fall, bushes should fall"). A car at 9 studs/s
+  (14 km/h) or more breaks the street furniture it hits; slower, the prop is solid and the car
+  bumps it. Config `Breakables`, builder helper `Build/Breakable`, server `Services/Breakables`,
+  client `Controllers/Breakables`.
+
+  | Kind | Where | What happens | Weight (kg) |
+  |---|---|---|---|
+  | Bench | promenades, lobby terrace, island lookouts and pads | splinters: seat and back split into planks, the iron legs fly | 9 |
+  | Crate | empty Dirt Track crates | splinters | 5 |
+  | Cafe | quay strip cafe sets | the table, stools and parasol tip over and scatter | 5 |
+  | Chair | empty folding chairs, the cool box | scatter | 2 |
+  | Cone | plot cones (the Dirt Track's on the tyre stacks) | scatter | 0.6 |
+  | Junk | junk piles, marshal posts | scatter | 6 |
+  | Lamp | promenade, plaza, gate plaza, pad, causeway and landmark lamps | snaps 0.9 over the ground: the stub (and a lamp's base block) stays, the rest falls away from the car pivoting over its foot; the light goes out | 29 |
+  | YardPole | Yard Lights poles | as a lamp; its strings of bulbs fall with it (sandbags stay) | 22 |
+  | Hedge | promenade hedges, built in 6-stud sections | knocked flat where it stood, leaves fly | 1.6 |
+  | Bush | the island's wild shrubs | knocked flat, leaves fly | 1.2 |
+
+  Solid as before: trees, palms, rocks, planters, guard rails, CarBarriers, bollards, tyre walls,
+  the Dirt Track's tyre stacks and hay bales, the food trucks, a chair or crate with a fan on it,
+  everything inside the buildings, and the Grand Prix circuit.
+  - **Speed lost:** the car keeps `1 - m / (carKg + m)` of its velocity, m the prop's weight: the
+    Rental Kart loses about 1 % on a bush, 5 % on a bench and 15 % on a lamp post; an 800 kg
+    formula car about 0.2 %, 1 % and 3.5 %.
+  - **Who decides:** the driver's client (it simulates the car) tests a box round the car's body,
+    stretched two frames along its velocity, against the streamed-in props' hit boxes (their parts
+    within 5 studs of the ground, so a lamp's arm never counts). It breaks the prop on its own
+    screen before contact and reports `HitProp`. The server checks the reporter's own car is within
+    the prop's reach + 14 + half a second of travel, the claimed speed is at least 0.9 x the
+    minimum and at most 1.5 x the server's view + 25, and at most 30 hits in 3 s; then it sets
+    `BrokenAt` (server time) and `HitVel` on the prop. A hit not confirmed in 2.5 s stands again
+    on the driver's screen.
+  - **Everyone sees it:** each client hides the prop (seen-through, not solid, not queried, lights
+    dark, signs off) and, within 320 studs of its camera, draws its own debris from `HitVel`. A
+    prop that streams in already broken shows broken, without debris. No loose part replicates and
+    the server's copy never changes.
+  - **Debris** is client-local in the `Debris` collision group (the world and itself, never a car
+    or a walker), fades after 30 s, and is capped at 160 parts (100 on a phone), oldest first.
+    Stubs and flattened bushes stay until the prop comes back.
+  - **Respawn:** 180 s after the hit, once no walker or car is within its reach + 8 (checked every
+    5 s), the server clears both attributes and the prop stands again everywhere.
+
 ## Systems
 | System | Server | Client |
 |---|---|---|

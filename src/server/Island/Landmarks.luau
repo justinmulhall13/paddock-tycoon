@@ -65,6 +65,7 @@ local Geometry = require(Shared.Util.Geometry)
 local Island = require(Shared.Config.Island)
 local IslandShape = require(Shared.Island.IslandShape)
 local RoadPath = require(Shared.Island.RoadPath)
+local Breakable = require(script.Parent.Parent.Build.Breakable)
 
 local Landmarks = {}
 
@@ -321,8 +322,10 @@ local function postSign(
 end
 
 -- a lamp post on `frame` from y0: pole, Neon head with a NightLight PointLight, cap (3 parts)
-local function lampPost(parent: Instance, frame: CFrame, y0: number, tall: number, range: number)
-	column(parent, frame, 0, 0, y0, y0 + tall + 0.1, 0.6, props(COL.iron, M.Metal, "LampPole"))
+-- Breakable (Config/Breakables): snaps at the base and topples.
+local function lampPost(owner: Instance, frame: CFrame, y0: number, tall: number, range: number)
+	local parent = Breakable.new(owner, "Lamp", frame * CFrame.new(0, y0, 0))
+	Breakable.pole(column(parent, frame, 0, 0, y0, y0 + tall + 0.1, 0.6, props(COL.iron, M.Metal, "LampPole")))
 	local head = Geometry.part(parent, Vector3.new(1.2, 1.0, 1.2), frame * CFrame.new(0, y0 + tall + 0.5, 0), neon(COL.lamp, "LampHead"))
 	tag(head, "NightNeon")
 	nightLight("PointLight", head, { Range = range, Brightness = 1.6, Color = COL.lamp })
@@ -331,7 +334,8 @@ end
 
 -- a bench on `frame` (seated facing -Z), its feet at y0 (4 parts). The back stands 0.1 into
 -- the seat, 0.1 narrower and 0.03 in from the seat's rear edge (no shared face).
-local function bench(parent: Instance, frame: CFrame, y0: number)
+local function bench(owner: Instance, frame: CFrame, y0: number)
+	local parent = Breakable.new(owner, "Bench", frame * CFrame.new(0, y0, 0)) -- breakable: splinters
 	local wood = props(COL.timber, M.WoodPlanks, "Bench")
 	local leg = props(COL.iron, M.Metal, "BenchLeg")
 	Geometry.part(parent, Vector3.new(5, 0.4, 1.6), frame * CFrame.new(0, y0 + 1.8, 0), wood)
@@ -1671,7 +1675,8 @@ local function buildItem(m: Model, it: Item)
 		return
 	end
 	if it.kind == SHRUB then
-		Geometry.ball(m, it.canopy[1][4], CFrame.new(x, it.y0, z), ghost(it.leaf, M.SmoothPlastic, "Shrub"))
+		-- breakable: a car knocks it flat (it is a ghost, so the car never stops on it)
+		Breakable.part(Geometry.ball(m, it.canopy[1][4], CFrame.new(x, it.y0, z), ghost(it.leaf, M.SmoothPlastic, "Shrub")), "Bush")
 		return
 	end
 	local y0 = it.y0

@@ -50,6 +50,7 @@ local Geometry = require(Shared.Util.Geometry)
 local Island = require(Shared.Config.Island)
 local RoadPath = require(Shared.Island.RoadPath)
 local IslandShape = require(Shared.Island.IslandShape)
+local Breakable = require(script.Parent.Parent.Build.Breakable)
 
 type Path = RoadPath.Path
 type Structure = RoadPath.Structure
@@ -476,9 +477,11 @@ local function nightLight(parent: Instance, range: number, brightness: number)
 end
 
 -- A street lamp standing on `base` (its foot sunk 0.6), the arm reaching `dir` (flat unit vector).
-local function lamp(m: Instance, base: Vector3, height: number, dir: Vector3, withLight: boolean)
+-- Breakable (Config/Breakables): a car snaps it at the base and it topples.
+local function lamp(parent: Instance, base: Vector3, height: number, dir: Vector3, withLight: boolean)
 	local top = base.Y + height
-	Geometry.part(m, V(0.7, height + 0.6, 0.7), CFrame.new(V(base.X, base.Y + (height - 0.6) / 2, base.Z)), LAMP_POST)
+	local m = Breakable.new(parent, "Lamp", CFrame.lookAt(base, base + dir))
+	Breakable.pole(Geometry.part(m, V(0.7, height + 0.6, 0.7), CFrame.new(V(base.X, base.Y + (height - 0.6) / 2, base.Z)), LAMP_POST))
 	local armLen = 3.4
 	local a0 = V(base.X, top - 0.5, base.Z)
 	local a1 = a0 + dir * armLen

@@ -16,6 +16,8 @@ local Circuit = require(Shared.Config.Circuit)
 local Teams = require(Shared.Config.Teams)
 local Palette = require(script.Parent.Palette)
 local Decor = require(script.Parent.Decor)
+local Breakable = require(script.Parent.Breakable)
+local Breakables = require(Shared.Config.Breakables)
 local CircuitBuild = require(script.Parent.Circuit)
 
 local WorldHub = {}
@@ -164,11 +166,13 @@ local function palm(m: Model, base: Vector3, rng: Random)
 	end
 end
 
-local function lamp(m: Model, base: Vector3, facing: Vector3, team: Teams.Team?)
+local function lamp(parent: Model, base: Vector3, facing: Vector3, team: Teams.Team?)
 	local cf = CFrame.lookAt(base, base + facing)
+	-- breakable: snaps over its base block and topples (Config/Breakables)
+	local m = Breakable.new(parent, "Lamp", cf)
 	local steel = { Color = STEEL, Material = Enum.Material.Metal, Name = "LampPole" }
-	P(m, Vector3.new(1.4, 0.6, 1.4), cf * CFrame.new(0, 0.3, 0), { Color = STONE_DARK, Material = Enum.Material.Concrete, Name = "LampBase" })
-	Geometry.cylinder(m, 13.1, 0.5, cf * CFrame.new(0, 6.85, 0) * CFrame.Angles(0, 0, math.rad(90)), steel) -- foot buried in the base
+	Breakable.stay(P(m, Vector3.new(1.4, 0.6, 1.4), cf * CFrame.new(0, 0.3, 0), { Color = STONE_DARK, Material = Enum.Material.Concrete, Name = "LampBase" }))
+	Breakable.pole(Geometry.cylinder(m, 13.1, 0.5, cf * CFrame.new(0, 6.85, 0) * CFrame.Angles(0, 0, math.rad(90)), steel)) -- foot buried in the base
 	P(m, Vector3.new(0.35, 0.35, 3.2), cf * CFrame.new(0, 13.2, -1.6), steel)
 	P(m, Vector3.new(1.4, 0.5, 2.4), cf * CFrame.new(0, 13.2, -3.6), steel)
 	local bulb = P(m, Vector3.new(1.1, 0.2, 2), cf * CFrame.new(0, 12.85, -3.6), {
@@ -196,8 +200,9 @@ local function lamp(m: Model, base: Vector3, facing: Vector3, team: Teams.Team?)
 	end
 end
 
-local function bench(m: Model, cf: CFrame)
-	-- `cf` at floor level; the sitter faces -Z
+local function bench(parent: Model, cf: CFrame)
+	-- `cf` at floor level; the sitter faces -Z. Breakable: splinters into planks.
+	local m = Breakable.new(parent, "Bench", cf)
 	local wood = { Color = Color3.fromRGB(150, 104, 64), Material = Enum.Material.WoodPlanks, Name = "BenchSlat" }
 	local iron = { Color = STEEL, Material = Enum.Material.Metal, Name = "BenchFrame" }
 	P(m, Vector3.new(6, 0.25, 1.6), cf * CFrame.new(0, 1.625, 0), wood)
@@ -235,7 +240,8 @@ local function foodTruck(m: Model, cf: CFrame, sp: Decor.Sponsor)
 	end
 end
 
-local function cafeTable(m: Model, pos: Vector3, canopy: Color3)
+local function cafeTable(parent: Model, pos: Vector3, canopy: Color3)
+	local m = Breakable.new(parent, "Cafe", CFrame.new(pos)) -- breakable: tips over
 	local white = { Color = WHITE, Material = SMOOTH, Name = "CafeTable" }
 	local steel = { Color = STEEL, Material = Enum.Material.Metal, Name = "CafeFrame" }
 	vcyl(m, 0.2, 3.6, pos + Vector3.new(0, 2.6, 0), white)
@@ -515,7 +521,15 @@ local function promenades(m: Model, rng: Random)
 			end
 			local h0, h1 = x + 6, x + 54
 			if h1 < ISLAND_X - 4 and not near(doors, (h0 + h1) / 2, 48) then
-				P(m, Vector3.new(h1 - h0, 2.2, 2.6), CFrame.new((h0 + h1) / 2, WALK_Y + 1.1, sz * (ROW_EDGE - 1.8)), hedge)
+				-- in sections, each its own breakable bush (knocked flat by a car)
+				local n = math.max(1, math.floor((h1 - h0) / Breakables.HEDGE_SECTION + 0.5))
+				local len = (h1 - h0) / n
+				for q = 0, n - 1 do
+					local hx = h0 + (q + 0.5) * len
+					local hz = sz * (ROW_EDGE - 1.8)
+					local b = Breakable.new(m, "Hedge", CFrame.new(hx, WALK_Y, hz))
+					P(b, Vector3.new(len, 2.2, 2.6), CFrame.new(hx, WALK_Y + 1.1, hz), hedge)
+				end
 			end
 			local bx = x + 30
 			local lobbyHere = sz == -1 and math.abs(bx - World.Lobby.x) < 40

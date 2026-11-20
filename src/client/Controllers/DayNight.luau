@@ -114,6 +114,11 @@ end
 
 local function applyLight(r: LightRec, step: number)
 	r.step = step
+	if r.light:GetAttribute("Smashed") then
+		-- a broken lamp (Controllers/Breakables, local attribute) stays dark
+		r.light.Enabled = false
+		return
+	end
 	local f = step / STEPS
 	r.light.Brightness = r.base * f
 	r.light.Enabled = f > 0
