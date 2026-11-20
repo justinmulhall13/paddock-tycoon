@@ -2,7 +2,7 @@
 -- Breakable props, server side (DESIGN "Breakable props", Config/Breakables). The driver's client
 -- sees its car about to hit a tagged prop, breaks it on its own screen at once and reports
 -- HitProp(prop, velocity). Here the hit is checked (the player's own car, near enough, fast
--- enough, not too often) and the prop is marked broken for everyone: attributes BrokenAt
+-- enough, no faster than the car can go, not too often) and the prop is marked broken for everyone: attributes BrokenAt
 -- (workspace:GetServerTimeNow()) and HitVel. Every client draws its own debris from those, so no
 -- loose part ever replicates. RESPAWN s later, once no car or walker is on the spot, both
 -- attributes clear and the prop stands again. The server's own copy never changes: nothing the
@@ -13,6 +13,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Breakables = require(Shared.Config.Breakables)
+local Vehicles = require(Shared.Config.Vehicles)
+local VehicleSpecs = require(Shared.Vehicle.VehicleSpecs)
 local Net = require(Shared.Net.Net)
 
 local Service = {}
@@ -47,6 +49,23 @@ local function chassisOf(player: Player): BasePart?
 	end
 	local c = model:FindFirstChild("Chassis")
 	return if c and c:IsA("BasePart") then c else nil
+end
+
+-- The speed guard's cap for this car (VehicleService speedLimit): top speed x 1.35 + 20, the
+-- Aero-Formula's flight speed while it flies.
+local function speedCap(chassis: BasePart): number
+	local model = chassis.Parent
+	local id = model and model:GetAttribute("VehicleId")
+	local v = if type(id) == "string" then Vehicles.ById[id] else nil
+	local limit = if v then v.vmax else 120
+	if v and model and model:GetAttribute("Flying") then
+		local ok, spec = pcall(VehicleSpecs.get, v.id)
+		local flight = ok and spec and spec.flight
+		if flight then
+			limit = math.max(limit, flight.maxSpeed / VehicleSpecs.METERS_PER_STUD)
+		end
+	end
+	return limit * 1.35 + 20
 end
 
 local function rateOk(player: Player): boolean
@@ -86,13 +105,14 @@ local function onHit(player: Player, prop: any, vel: any)
 	local dist = Vector3.new(d.X, 0, d.Z).Magnitude
 	local serverSpeed = chassis.AssemblyLinearVelocity.Magnitude
 	local v = vel :: Vector3
-	local ok = Breakables.plausible(dist, radiusOf(inst), serverSpeed, v.Magnitude)
+	local cap = speedCap(chassis)
+	local ok = Breakables.plausible(dist, radiusOf(inst), serverSpeed, v.Magnitude, cap)
 	if not ok or not rateOk(player) then
 		return
 	end
 	local now = workspace:GetServerTimeNow()
 	broken[inst] = now
-	inst:SetAttribute("HitVel", Breakables.clampVelocity(v, serverSpeed))
+	inst:SetAttribute("HitVel", Breakables.clampVelocity(v, cap))
 	inst:SetAttribute("BrokenAt", now)
 end
 

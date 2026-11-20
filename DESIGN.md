@@ -699,7 +699,9 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
     within 5 studs of the ground, so a lamp's arm never counts). It breaks the prop on its own
     screen before contact and reports `HitProp`. The server checks the reporter's own car is within
     the prop's reach + 14 + half a second of travel, the claimed speed is at least 0.9 x the
-    minimum and at most 1.5 x the server's view + 25, and at most 30 hits in 3 s; then it sets
+    minimum and no more than the car's speed-guard cap (top speed x 1.35 + 20, the flight speed
+    while the Aero-Formula flies; the server's own view of the car lags the driver by a few tenths
+    of a second, so it is not used), and at most 30 hits in 3 s; then it sets
     `BrokenAt` (server time) and `HitVel` on the prop. A hit not confirmed in 2.5 s stands again
     on the driver's screen.
   - **Everyone sees it:** each client hides the prop (seen-through, not solid, not queried, lights
@@ -708,7 +710,8 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
     the server's copy never changes.
   - **Debris** is client-local in the `Debris` collision group (the world and itself, never a car
     or a walker), fades after 30 s, and is capped at 160 parts (100 on a phone), oldest first.
-    Stubs and flattened bushes stay until the prop comes back.
+    Stubs and flattened bushes stay until the prop comes back. A crushed bush is a thin, darker
+    mat with a few clumps dragged the way the car went, leaf scraps around it.
   - **Respawn:** 180 s after the hit, once no walker or car is within its reach + 8 (checked every
     5 s), the server clears both attributes and the prop stands again everywhere.
 

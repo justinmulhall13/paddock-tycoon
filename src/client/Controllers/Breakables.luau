@@ -431,14 +431,15 @@ local function leafBits(src: BasePart, vel: Vector3, n: number): { BasePart }
 		b.Size = Vector3.new(s, s * rng:NextNumber(0.3, 0.7), s)
 		b.Color = src.Color:Lerp(Color3.new(1, 1, 0.6), rng:NextNumber(0, 0.12))
 		b.Material = src.Material
-		b.CFrame = src.CFrame * CFrame.new(rng:NextNumber(-h.X, h.X) * 0.8, rng:NextNumber(0, h.Y) * 0.8, rng:NextNumber(-h.Z, h.Z) * 0.8)
+		-- from the top half, so they land around the flattened mat rather than under it
+		b.CFrame = src.CFrame * CFrame.new(rng:NextNumber(-h.X, h.X) * 0.8, rng:NextNumber(0.3, 1) * h.Y, rng:NextNumber(-h.Z, h.Z) * 0.8)
 			* CFrame.Angles(rng:NextNumber(0, 6), rng:NextNumber(0, 6), 0)
 		b.CanQuery = false
 		b.CanTouch = false
 		b.CastShadow = false
 		b.CollisionGroup = "Debris"
 		b.Parent = debrisFolder()
-		fling(b, vel, 0.5, 9)
+		fling(b, vel, 0.8, 11)
 		table.insert(out, b)
 	end
 	return out
@@ -455,11 +456,30 @@ local function flatten(rec: Rec, src: BasePart, t: number, vel: Vector3, debris:
 		local d = src.Size.X
 		local g = groundUnder(src.Position, { rec.inst, debrisFolder() }) or (src.Position.Y - d / 2)
 		g = math.max(g, src.Position.Y - d / 2)
+		-- a crushed shrub: a low mat, darker than the standing bush, with clumps dragged the way the
+		-- car went (a single tall disc read as a green puck in the Studio review)
+		local crushed = src.Color:Lerp(Color3.new(0.12, 0.16, 0.08), 0.3)
 		flat.Shape = Enum.PartType.Cylinder
-		flat.Size = Vector3.new(d * 0.26, d * 1.15, d * 1.15)
-		flat.CFrame = CFrame.new(src.Position.X, g + d * 0.11, src.Position.Z) + dir * d * 0.15
+		flat.Color = crushed
+		flat.Size = Vector3.new(d * 0.09, d * 1.05, d * 1.05)
+		flat.CFrame = CFrame.new(src.Position.X, g + d * 0.035, src.Position.Z) + dir * d * 0.12
 		flat.CFrame = flat.CFrame * tilt * CFrame.Angles(0, 0, math.rad(90))
 		flat.Parent = debrisFolder()
+		local side = if dir.Magnitude > 0 then dir:Cross(Vector3.new(0, 1, 0)) else Vector3.new(1, 0, 0)
+		for i = 1, 3 do
+			local clump = flat:Clone()
+			local w = d * rng:NextNumber(0.35, 0.55)
+			local h = d * rng:NextNumber(0.07, 0.11)
+			clump.Size = Vector3.new(h, w, w)
+			clump.Color = crushed:Lerp(src.Color, rng:NextNumber(0, 0.6))
+			local at = Vector3.new(src.Position.X, g + h * 0.4 + 0.02 * i, src.Position.Z)
+				+ dir * d * rng:NextNumber(0.35, 0.75)
+				+ side * d * rng:NextNumber(-0.45, 0.45)
+			clump.CFrame = CFrame.new(at) * CFrame.Angles(math.rad(rng:NextNumber(-8, 8)), rng:NextNumber(0, 6.28), math.rad(rng:NextNumber(-8, 8)))
+				* CFrame.Angles(0, 0, math.rad(90))
+			clump.Parent = debrisFolder()
+			table.insert(rec.extras, clump)
+		end
 	else
 		local s = src.Size
 		local bottom = src.CFrame * CFrame.new(0, -s.Y / 2, 0)

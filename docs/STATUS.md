@@ -2,7 +2,7 @@
 
 Updated 2026-11-20. Newest first. A new chat should read this, then `CLAUDE.md`.
 
-## Breakable props: benches splinter, lamp posts topple, hedges flatten (2026-11-20, offline; Studio review pending)
+## Breakable props: benches splinter, lamp posts topple, hedges flatten (2026-11-20, reviewed in Studio)
 - Owner: "if you crash into something like a bench... you break the bench... if you lamp post hit
   it should fall, bushes should fall etc." Owner's picks: benches and cafe sets, lamp posts,
   hedges and bushes, and paddock props break; slowdown by the prop's weight; debris 30 s, prop back
@@ -20,8 +20,22 @@ Updated 2026-11-20. Newest first. A new chat should read this, then `CLAUDE.md`.
   check_circuit, test_touch_look, test_roam, test_label_sight, check_island, test_island_build and
   measure_island pass (`island_cal` gate hub counts refit: West 3629, East 3303, from the hedge
   sections).
-- Not yet seen in Studio (it was in Play when this was written): the screenshot review of a hit on
-  each prop class, on the owner's go. Not synced.
+- Studio review (Play, kart driven by script on the owner's go): promenade hedge (flattened mat,
+  leaves), promenade lamp (31.0 -> 26.3 studs/s, pole and banner on the sidewalk, base and stub
+  stand, light out), promenade benches (31.3 -> 29.8, planks and legs scattered, three in a row),
+  cafe set (table, stools, parasol), island gate-plaza lamp, wild shrub, plot yard pole (pole down,
+  sandbags stand, bulb string drops), plot chairs (two empties knocked flat, seated fans' chairs
+  stay solid), Plot 6 junk pile. All server-confirmed; a broken shrub stood again after 3 min.
+  No script errors.
+- Fixes from the review: the server compared the claimed speed with its own view of the car, which
+  still read 0 when a launched car hit a lamp 0.3 s later, so real hits were refused; the claim is
+  now held to the car's speed-guard cap. A flattened shrub read as a tall green puck: now a thin,
+  darker mat with clumps and leaf scraps around it.
+- Not seen in Studio: cones (only on a plot that bought cones without kerbs) and crates (only when a
+  stand's roll gives one); they use the Scatter and Splinter code the chairs, junk and benches
+  showed. The last shrub look was checked with the same shapes built in Play, not a fresh sync:
+  the working tree held another session's uncommitted oval work. Studio's Edit place is not synced
+  to this commit.
 
 ## Aero-Formula: wheels turn into ducted-fan rotors (2026-11-20, reviewed in Studio)
 - Owner: the flying car "doesn't even work"; it should be a car/plane hybrid that drives as a car

@@ -68,15 +68,18 @@ end
 
 -- Whether a reported hit is believable. `dist`: flat distance from the car's chassis (as the
 -- server sees it) to the prop's pivot; `radius`: the prop's own reach; `serverSpeed`: the
--- chassis speed the server sees; `claimed`: the speed the driver reports.
-function Breakables.plausible(dist: number, radius: number, serverSpeed: number, claimed: number): (boolean, string?)
+-- chassis speed the server sees; `claimed`: the speed the driver reports; `cap`: the car's own
+-- speed cap (the speed guard's, top speed x 1.35 + 20). The claim is held to the cap, not to the
+-- server's view: that lags the driver by a few tenths of a second (in Studio Play a car launched
+-- at 37 studs/s still read 0 on the server when it hit a lamp 0.3 s later).
+function Breakables.plausible(dist: number, radius: number, serverSpeed: number, claimed: number, cap: number): (boolean, string?)
 	if claimed ~= claimed or serverSpeed ~= serverSpeed or dist ~= dist then
 		return false, "nan"
 	end
 	if claimed < Breakables.MIN_SPEED * 0.9 then
 		return false, "slow"
 	end
-	if claimed > serverSpeed * 1.5 + 25 then
+	if claimed > cap then
 		return false, "speed"
 	end
 	local reach = radius + Breakables.REACH + math.max(serverSpeed, claimed) * Breakables.LAG
@@ -86,9 +89,8 @@ function Breakables.plausible(dist: number, radius: number, serverSpeed: number,
 	return true, nil
 end
 
--- Clamp a reported velocity to what the server can believe (`serverSpeed` from the chassis).
-function Breakables.clampVelocity(v: Vector3, serverSpeed: number): Vector3
-	local cap = serverSpeed * 1.2 + 10
+-- Clamp a reported velocity to the car's speed cap.
+function Breakables.clampVelocity(v: Vector3, cap: number): Vector3
 	local m = v.Magnitude
 	if m > cap and m > 0 then
 		return v * (cap / m)
