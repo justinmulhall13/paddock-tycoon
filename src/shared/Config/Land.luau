@@ -599,7 +599,7 @@ local DIRT_POLES: { { number } } = {
 	{ -22, -95, -45, -95 }, -- the infield, near the centres of the two bends
 	{ 26, -95, 45, -95 },
 	{ -86, -95, -70, -95 }, -- outside the west bend, where the drums were
-	{ 82, -95, 68, -95 }, -- outside the east bend
+	{ 86, -95, 70, -95 }, -- outside the east bend
 	{ 60, -50, 48, -62 }, -- off the back straight's east end, where the bags were
 	{ 16, -46, 16, -62 }, -- behind the back straight, by the announcer
 	{ -60, -22, -62, -42 }, -- the back lawn by the tabletop, where the other bags were

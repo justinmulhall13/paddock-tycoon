@@ -1527,8 +1527,8 @@ local function chalkLines(ctx: Builder.Ctx, m: Model)
 	for _, lat in CHALK_LATS do
 		local s = 8
 		while s < L - 10 do
-			local len = rng:NextNumber(1.5, 4.5)
-			if rng:NextNumber() < 0.52 then
+			local len = rng:NextNumber(0.8, 3.2)
+			if rng:NextNumber() < 0.4 then
 				local f1, f2 = sampleAt(ctx, s), sampleAt(ctx, math.min(s + len, L - 10))
 				local w1, w2 = lat + rng:NextNumber(-0.12, 0.12), lat + rng:NextNumber(-0.12, 0.12)
 				local p1 = f1.position + f1.right * w1
@@ -1536,11 +1536,12 @@ local function chalkLines(ctx: Builder.Ctx, m: Model)
 				local d = Vector3.new(p2.X - p1.X, 0, p2.Z - p1.Z)
 				if d.Magnitude > 0.5 then
 					local mid = Vector3.new((p1.X + p2.X) / 2, sy + CHALK_TOP - 0.05, (p1.Z + p2.Z) / 2)
-					local chalk = Palette.Paint:Lerp(Palette.DirtDry, rng:NextNumber(0.25, 0.6))
-					Geometry.part(m, Vector3.new(rng:NextNumber(0.18, 0.28), 0.1, d.Magnitude), CFrame.lookAt(mid, mid + d), deco(chalk, Enum.Material.Sand, "Chalk"))
+					local chalk = Palette.Paint:Lerp(Palette.DirtDry, rng:NextNumber(0.6, 0.85))
+					local piece = Geometry.part(m, Vector3.new(rng:NextNumber(0.14, 0.26), 0.1, d.Magnitude), CFrame.lookAt(mid, mid + d), deco(chalk, Enum.Material.Sand, "Chalk"))
+					piece.Transparency = rng:NextNumber(0.2, 0.55) -- scuffed thin
 				end
 			end
-			s += len + rng:NextNumber(0.6, 3.5)
+			s += len + rng:NextNumber(1, 5.5)
 		end
 	end
 end

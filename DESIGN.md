@@ -616,7 +616,8 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   launched; it runs at full width all the way round (the spawn mat stands 9 studs off the edge,
   clear of it). Dressing, all homemade with no brands:
   - **Chalk lane lines,** mostly rubbed out: the three lane boundaries (3.5 studs apart) in short
-    broken, wobbly dashes, about half of them gone, lying under the ruts and patches.
+    broken, wobbly dashes (most of them gone), faded into the dirt and partly see-through,
+    lying under the ruts and patches.
   - **Corner-cut blockers:** stacks of three old tyres along the inside of both bends, 1.9 studs
     past the dirt edge and at most 2.9 studs apart (alternate tops whitewashed), with the Cone
     Markers on top once bought. Characters hit the round tyres (FootBarrier); vehicles hit one
@@ -644,7 +645,10 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   Builder's structure spots and the pads all keep clear of; `tools/test_progress.luau` checks
   every prop, junk pile, Yard Lights pole and pad home against the lap (footprint at least 14
   studs from the centreline, the lap poles 16). Its tier-0 upgrades (start line,
-  cones, hay, chairs, sponsor board) are makeshift versions until the Kart Circuit.
+  cones, hay, chairs, sponsor board) are makeshift versions until the Kart Circuit. The oval's
+  straights are too short for the usual 6-8 stud gap between the dirt and a structure spot, so on
+  tier 0 the Folding Chairs and the sponsor board ask for 16 studs (`Builder` `TIER0_GAP`; they
+  land beside the main straight's start line and outside the north-east bend).
 - The **owner door** (plot-local X -95, 28 wide) is the only way in. It is a purchase (2026-11-20,
   the owner): the catalog's **Owner Door** (Facility, $400, prestige 3). Until it is bought the gap
   holds a rusty farm gate swung open, with a plywood team board, and anyone may walk or drive in.

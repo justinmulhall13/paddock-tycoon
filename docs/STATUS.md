@@ -2,7 +2,7 @@
 
 Updated 2026-11-20. Newest first. A new chat should read this, then `CLAUDE.md`.
 
-## Tier 0 is a 300-stud dirt oval; frictionless car barriers (2026-11-20, offline checks pass, Studio review pending)
+## Tier 0 is a 300-stud dirt oval; frictionless car barriers (2026-11-20, reviewed in Studio)
 - Owner: the first track was too long; since you start out running and biking it should be an
   oval like an Olympic running track that "gets funkier as they progress"; "make sure that the cars
   can actually do it"; the tyre barriers' hit boxes were too big: "when I touch it slowly it
@@ -26,12 +26,18 @@ Updated 2026-11-20. Newest first. A new chat should read this, then `CLAUDE.md`.
   became one smooth chord strip per run, its face 0.15 behind the rubber. Cones never collide.
   Armco-to-tyre wedge 4 -> 8 studs. Layer signatures bumped (TrackLayers tier-0 layers, Cones
   and Barriers on every tier, YardLights v3, tier-0 Trackside items).
+- Studio review (plot 2 preview, every stage): the marker strip faces sit 0.76-0.94 studs past
+  the dirt edge, behind the tyre fronts; all 238 CarBarrier parts frictionless; no solid cone.
+  Fixes from it: the Folding Chairs and sponsor sign built nothing on the oval (no structure spot
+  fit 6-8 studs off its short straights), so on tier 0 they ask for 16 (`Builder` `TIER0_GAP`;
+  spots on all 6 plots); the chalk read like road paint, so it is sparser, faded into the dirt
+  and partly see-through; the east lap pole moved to X 86. Chairs face the main straight, the
+  sign and announcer face the oval, no floating or clipping seen.
 - Checks: selene 0/0; test_physics (all pass), test_progress, check_tracks, check_circuit,
   test_touch_look, test_label_sight, test_roam, sim pass.
 - Not done / open:
-  - Studio screenshot review of the oval yard (chalk, markers strip, props, Builder spots for
-    the Folding Chairs and sponsor sign, which can't be checked offline) and a slow drive along
-    the markers and a tyre wall.
+  - A slow drive along the markers and a tyre wall (the owner's feel check; Studio was not
+    driven by script).
   - The pass cars (Hypercar, Aero-Formula) cannot make the Kart Circuit's r12-r18 hairpins
     (6-DOF: lost the track even with them opened to r24; r28 doesn't fit the layout). Owner's
     pick: keep them off it. `Vehicles.offTracks = { 1 }` and `Vehicles.allowedOn` (VehicleService

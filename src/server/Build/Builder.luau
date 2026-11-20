@@ -60,6 +60,7 @@ Builder.SpotRequests = {
 }
 
 local spotCache: { [string]: { [string]: Placement.Spot } } = {}
+local TIER0_GAP = 16 -- Dirt Track: the chairs and the sponsor sign stand this far off the dirt edge
 
 Builder.PADDOCK_Z = -162 -- plot-local: everything below this Z is HQ/yard/pit, not trackside
 
@@ -148,6 +149,13 @@ local function spotsFor(plotIndex: number, origin: CFrame, path: TrackPath.Path)
 		for k = #requests, 1, -1 do
 			if requests[k].key ~= "chairs" and requests[k].key ~= "sign1" then
 				table.remove(requests, k)
+			else
+				-- the oval's straights are short enough that the bend bands reach across their
+				-- middles at the usual 6-8 studs from the edge: stand 16 back (well behind the hay
+				-- line's 5), where the middle of each straight is clear
+				local r = table.clone(requests[k])
+				r.gap = TIER0_GAP
+				requests[k] = r
 			end
 		end
 	end
