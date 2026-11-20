@@ -103,7 +103,8 @@ the centre, is `docs/specs/island.md`.
    on pallet decks; in the workshop (its four middle bays) or a steel lean-to outside it a low
    scissor lift (deck top 2.3); in the factory every bay is a pit garage with a raised scissor
    lift (deck top 4.4), a name board under the bay beam and on the header, a tool chest, tyres
-   and a tool board. A lift is built only with its car, so no lift stands empty; until the car is
+   and a tool board. Lift and pallet decks are 11 x 20 (`GarageSlots.DECK_W/L`), sized for the
+   unscaled Apex Hypercar (10.1 x 19). A lift is built only with its car, so no lift stands empty; until the car is
    bought its buy pad stands in the bay. Bikes have stands in front of the HQ's promenade face
    (X 25 and 36), the Aero-Formula a turntable plinth at (95, -238). A Robux car you don't own
    (the Aero-Formula, the Apex Hypercar) stands locked in its spot with a Robux card that opens
@@ -559,7 +560,11 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   with all ten pit garages, a walk-in build hall (telemetry desk, parts racks, engine bench) and
   from stage 3 real upper floors: the Design Office, the Trophy Hall and the Esports Lounge, all
   reached by one stair core at the hall's east end (treads with an invisible ramp the character
-  walks) that climbs to a bulkhead on the roof (hospitality deck, helipad, sky lounge). The
+  walks) that climbs to a bulkhead on the roof (hospitality deck, helipad, sky lounge); every
+  upper floor has a glass rail on the well's open edge, and the roof one across the front band
+  too. The hall has a white ceiling under the fascia; the LED ribbon round each storey is four
+  thin non-collidable edge strips. The factory's toolbox and tyre stack stand east of the garage
+  row (X 74, Z -166.5). The
   Second Garage Bay is the Formula 2's lean-to at stage 1 and a walk-in tyre store from the
   factory on; the simulator room and the museum are walk-in glass halls with doors.
 - **The Dirt Track** (tier 0, id `DirtTrack`, so best laps from the old oval don't carry over)

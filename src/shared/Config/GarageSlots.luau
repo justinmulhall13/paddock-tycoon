@@ -119,8 +119,8 @@ GarageSlots.BAY_Z0 = -200 -- back of the bays (the hall or the back room behind)
 GarageSlots.BAY_Z1 = -170 -- the openings, toward the track
 GarageSlots.CAR_Z = -186 -- where the car's footprint is centred (on the lift's deck)
 GarageSlots.PAD_Z = -188 -- the car's buy pad, in its bay
-GarageSlots.DECK_W = 9 -- lift deck (and pallet deck) across and along the car
-GarageSlots.DECK_L = 18
+GarageSlots.DECK_W = 11 -- lift deck (and pallet deck) across and along the car (the Hypercar is 10.1 x 19)
+GarageSlots.DECK_L = 20
 
 export type Bay = { vehicle: string, x: number, index: number }
 GarageSlots.BAYS = {} :: { Bay }

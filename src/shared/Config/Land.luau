@@ -438,7 +438,7 @@ function Land.keepOuts(tier: number, stage: number): { Rect }
 	table.insert(out, rect(32, 40, -170, -162))
 	table.insert(out, rect(49, 55, -170, -163))
 	if g >= 2 then
-		table.insert(out, rect(-61, -48, -169, -164))
+		table.insert(out, rect(71, 85, -169, -164)) -- tools, east of the garage row
 	end
 	if tier >= 3 then
 		local hw = Tracks.byTier(tier).width / 2

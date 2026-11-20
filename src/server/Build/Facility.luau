@@ -563,8 +563,9 @@ local function workshop(ctx: Ctx, m: Model)
 		box(ctx, m, Vector3.new(12, 0.8, 0.8), x, WS_BAY_H - 0.4, HQ_BACK - t - 0.4, { Color = Palette.SteelDark, Material = Enum.Material.DiamondPlate, Name = "RollerDrum" })
 	end
 	-- bay partitions (track wall to the bays' back wall) and the back wall with a doorway per bay
+	-- (0.05 short of the eaves, so their tops don't share the tie beam's top face)
 	for _, x in { -14, 0, 14 } do
-		box(ctx, m, Vector3.new(0.4, WS_H - FW, (HQ_BACK - t) - (bz0 + 0.2)), x, FW + (WS_H - FW) / 2, (HQ_BACK - t + bz0 + 0.2) / 2, inner)
+		box(ctx, m, Vector3.new(0.4, WS_H - FW - 0.05, (HQ_BACK - t) - (bz0 + 0.2)), x, FW + (WS_H - FW - 0.05) / 2, (HQ_BACK - t + bz0 + 0.2) / 2, inner)
 	end
 	local DOOR_HALF, DOOR_H = 2.5, 8
 	local backEdges: { number } = { -hx + t }
@@ -659,7 +660,8 @@ local function workshop(ctx: Ctx, m: Model)
 	-- under the deck: a tyre store on the floor along the front wall
 	for k = 0, 3 do
 		for h = 0, 2 do
-			disc(ctx, m, 0.9, 2.6, 12.2 + k * 2.9, FW + 0.45 + h * 0.9, WS_FRONT + t + 1.5, { Color = Palette.Tyre, Material = Enum.Material.Rubber, Name = "Tyre" })
+			disc(ctx, m, 0.8, 2.6, 12.2 + k * 2.9, FW + 0.4 + h * 0.9, WS_FRONT + t + 1.5, { Color = Palette.Tyre, Material = Enum.Material.Rubber, Name = "Tyre" })
+			disc(ctx, m, 0.84, 1.4, 12.2 + k * 2.9, FW + 0.4 + h * 0.9, WS_FRONT + t + 1.5, { Color = Color3.fromRGB(120, 122, 128), Material = Enum.Material.Metal, Name = "TyreRim" })
 		end
 	end
 end
@@ -719,6 +721,8 @@ local function stairCore(ctx: Ctx, m: Model, stage: number)
 			railing(ctx, m, HOLE.x0, HOLE.z1 + 0.15, HOLE.x1, HOLE.z1 + 0.15, y0, true)
 		end
 	end
+	-- on the roof no flight leaves the front band, so its west end is guarded too
+	railing(ctx, m, HOLE.x0 - 0.15, CORE.z0 + 0.25, HOLE.x0 - 0.15, CORE.z0 + BAND - 0.15, lv[#lv], true)
 	-- divider, south and east walls from the hall floor to the bulkhead ceiling
 	local h = top - FF
 	box(ctx, m, Vector3.new(STAIR_X1 - STAIR_X0, h, 0.4), (STAIR_X0 + STAIR_X1) / 2, FF + h / 2, CORE.z0 + BAND + 0.2, wall)
@@ -800,6 +804,12 @@ local function hall(ctx: Ctx, m: Model, stage: number)
 	end
 	-- a steel beam along the backs of the bays carrying their gantry lights (GarageRow)
 	box(ctx, m, Vector3.new(HQ_W - 2 * t, 0.8, 0.6), 0, CEIL - 0.4, pz0 - 0.3, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "BayBeam" })
+	-- a white ceiling under the fascia (its underside is team colour), cut round the stairwell
+	slab(ctx, m, { x0 = -hx + t, x1 = hx - t, z0 = HQ_FRONT + t, z1 = HQ_BACK - t }, CEIL - 0.1, CEIL, {
+		Color = WHITE,
+		Material = Enum.Material.SmoothPlastic,
+		Name = "Ceiling",
+	}, if storeys(stage) > 0 then HOLE else nil)
 	-- hall lights, a row along the middle
 	for _, x in { -54, -30, -6, 18 } do
 		ceilingLight(ctx, m, x, CEIL, -214, 10, 34)
@@ -1043,7 +1053,8 @@ local function factory(ctx: Ctx, m: Model, stage: number)
 	local n = storeys(stage)
 	local fasciaHole = if n > 0 then HOLE else nil
 	local fasciaProps = { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, Name = "Fascia" }
-	local pieces = slab(ctx, m, { x0 = -(HQ_W + 1) / 2, x1 = (HQ_W + 1) / 2, z0 = HQ_ZC - (HQ_DEPTH + 1) / 2, z1 = HQ_ZC + (HQ_DEPTH + 1) / 2 }, CEIL, GROUND_H + 0.4, fasciaProps, fasciaHole)
+	local pieces = slab(ctx, m, { x0 = -(HQ_W + 1) / 2, x1 = (HQ_W + 1) / 2, z0 = HQ_ZC - (HQ_DEPTH + 1) / 2, z1 = HQ_ZC + (HQ_DEPTH + 1) / 2 }, CEIL, if n > 0 then GROUND_H else GROUND_H + 0.4, fasciaProps, fasciaHole)
+	-- (with floors above, the first floor's slab sits on the fascia: its bottom is the fascia's top)
 	if #pieces == 1 then
 		bothLabels(pieces[1], string.upper(ctx.team.name), ctx.colors.secondary, 14, 3)
 	else
@@ -1315,9 +1326,9 @@ local function workLamp(ctx: Ctx, m: Model)
 	light.Parent = lens
 end
 
--- Toolbox and tyre stack: under the gazebo at the camp, then by the HQ's west end.
+-- Toolbox and tyre stack: under the gazebo at the camp, then on the pit-side strip east of the HQ.
 local function toolsAndTyres(ctx: Ctx, m: Model)
-	local x, z, y, face = -58, -166.5, 0, 1 -- face: drawers toward +Z (the track)
+	local x, z, y, face = 74, -166.5, 0, 1 -- face: drawers toward +Z (the track), east of the garage row
 	if ctx.derived.facilityStage == 0 then
 		x, z, y, face = 24.5, -207, 0, 1 -- under the gazebo, drawers to its open side
 	end
@@ -1692,9 +1703,19 @@ local function ledRibbon(ctx: Ctx, m: Model)
 	for _, sx in { -1, 1 } do
 		box(ctx, m, Vector3.new(0.7, 0.35, HQ_DEPTH), sx * (HQ_W / 2 + 0.35), gy, HQ_ZC, glow)
 	end
+	-- each storey: a strip round the slab edge just under the floor above (a ring, not a plate:
+	-- the stairwell and the rooms stay open)
+	local strip = { Color = ctx.colors.accent, Material = Enum.Material.Neon, CanCollide = false, Name = "LED" }
 	for f = 1, storeys(stage) do
 		local inset = (f - 1) * SETBACK
-		box(ctx, m, Vector3.new(HQ_W - 2 * inset + 0.4, 0.35, HQ_DEPTH - 2 * inset + 0.4), 0, GROUND_H + f * FLOOR_H - 0.35, HQ_ZC, glow)
+		local w, d = HQ_W - 2 * inset + 0.4, HQ_DEPTH - 2 * inset + 0.4
+		local y = GROUND_H + f * FLOOR_H - 0.175
+		for _, sz in { -1, 1 } do
+			box(ctx, m, Vector3.new(w, 0.35, 0.4), 0, y, HQ_ZC + sz * (d / 2 - 0.2), strip)
+		end
+		for _, sx in { -1, 1 } do
+			box(ctx, m, Vector3.new(0.4, 0.35, d - 0.8), sx * (w / 2 - 0.2), y, HQ_ZC, strip)
+		end
 	end
 end
 
@@ -1850,8 +1871,8 @@ local function scissorLift(ctx: Ctx, m: Instance, x: number, floor: number, top:
 		Geometry.cylinder(m, 1.1, 0.5, ctx.CF(x + sx * 3.03, floor + 0.25 + h / 2, CAR_Z), { Color = Palette.SteelDark, Material = Enum.Material.Metal, CanCollide = false, Name = "LiftPin" })
 	end
 	-- control post by the bay's opening, on the right of the car
-	box(ctx, m, Vector3.new(0.5, 3.8, 0.5), x + 5, floor + 1.9, CAR_Z + 10, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "LiftControl" })
-	box(ctx, m, Vector3.new(0.8, 1, 0.6), x + 5, floor + 3.2, CAR_Z + 10.5, { Color = Color3.fromRGB(240, 200, 40), Material = Enum.Material.SmoothPlastic, Name = "LiftButtons" })
+	box(ctx, m, Vector3.new(0.5, 3.8, 0.5), x + 5, floor + 1.9, CAR_Z + L / 2 + 1, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "LiftControl" })
+	box(ctx, m, Vector3.new(0.8, 1, 0.6), x + 5, floor + 3.2, CAR_Z + L / 2 + 1.5, { Color = Color3.fromRGB(240, 200, 40), Material = Enum.Material.SmoothPlastic, Name = "LiftButtons" })
 end
 
 -- A name board: `face` toward which it is read (Front = -Z, Back = +Z), both when `both`.
@@ -1941,7 +1962,7 @@ local function carport(ctx: Ctx, m: Model, bay: GarageSlots.Bay)
 	markerText(board, VEHICLE_NAME[bay.vehicle] or bay.vehicle)
 	-- junk round the edges: an oil drum at the back corner, a short stack of old tyres
 	Geometry.cylinder(m, 3, 2, ctx.CF(x - 5.2, 1.5, BAY_Z0 + 2.5) * CFrame.Angles(0, 0, math.rad(90)), { Color = Palette.Rust, Material = Enum.Material.CorrodedMetal, Name = "OilDrum" })
-	tyreStack(ctx, m, x + 5.3, 0, BAY_Z0 + 2.5, 2)
+	tyreStack(ctx, m, x + 4.2, 0, BAY_Z0 + 1.6, 2)
 end
 
 -- Stage 0, the Rental Kart's bay: a shipping container standing end-on to the track, its doors
@@ -1950,7 +1971,7 @@ local CT = { x0 = 2, x1 = 12, z0 = -199, z1 = -178, h = 8.5, t = 0.3 }
 local function containerBay(ctx: Ctx, m: Model)
 	local blue = Color3.fromRGB(52, 86, 120)
 	local ribC = blue:Lerp(Color3.new(0, 0, 0), 0.18)
-	local steel = { Color = blue, Material = Enum.Material.CorrodedMetal, Name = "Container" }
+	local steel = { Color = blue, Material = Enum.Material.Metal, Name = "Container" }
 	local FC = GarageSlots.PALLET_TOP
 	local t = CT.t
 	local cx, cz = (CT.x0 + CT.x1) / 2, (CT.z0 + CT.z1) / 2
@@ -1961,16 +1982,16 @@ local function containerBay(ctx: Ctx, m: Model)
 	end
 	box(ctx, m, Vector3.new(w - 2 * t, CT.h, t), cx, CT.h / 2, CT.z0 + t / 2, steel)
 	box(ctx, m, Vector3.new(w, t, len), cx, CT.h + t / 2, cz, steel)
-	box(ctx, m, Vector3.new(w - 2 * t, 1.6, 0.5), cx, CT.h - 0.8, CT.z1 - 0.25, { Color = ribC, Material = Enum.Material.CorrodedMetal, Name = "Header" })
+	box(ctx, m, Vector3.new(w - 2 * t, 1.6, 0.5), cx, CT.h - 0.8, CT.z1 - 0.25, { Color = ribC, Material = Enum.Material.Metal, Name = "Header" })
 	-- corrugation ribs on both long sides, the doors folded back flat against them
 	for z = CT.z0 + 1, CT.z1 - 1, 2 do
 		for _, x in { CT.x0 - 0.125, CT.x1 + 0.125 } do
-			box(ctx, m, Vector3.new(0.25, CT.h - 0.4, 0.5), x, CT.h / 2, z, { Color = ribC, Material = Enum.Material.CorrodedMetal, Name = "Rib" })
+			box(ctx, m, Vector3.new(0.25, CT.h - 0.4, 0.5), x, CT.h / 2, z, { Color = ribC, Material = Enum.Material.Metal, Name = "Rib" })
 		end
 	end
 	for _, s in { -1, 1 } do
 		local x = if s > 0 then CT.x1 + 0.25 + 0.1 else CT.x0 - 0.25 - 0.1
-		box(ctx, m, Vector3.new(0.2, CT.h - 0.3, w / 2), x, (CT.h - 0.3) / 2 + 0.15, CT.z1 - w / 4, { Color = blue, Material = Enum.Material.CorrodedMetal, Name = "ContainerDoor" })
+		box(ctx, m, Vector3.new(0.2, CT.h - 0.3, w / 2), x, (CT.h - 0.3) / 2 + 0.15, CT.z1 - w / 4, { Color = blue, Material = Enum.Material.Metal, Name = "ContainerDoor" })
 		for _, dz in { -1.3, 1.3 } do
 			box(ctx, m, Vector3.new(0.15, CT.h - 1.1, 0.15), x + s * 0.175, (CT.h - 0.3) / 2 + 0.15, CT.z1 - w / 4 + dz, { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "LockBar" })
 		end
@@ -2047,16 +2068,17 @@ local function factoryBay(ctx: Ctx, m: Model, bay: GarageSlots.Bay, withCar: boo
 	label(hdr, Enum.NormalId.Back, name, ctx.colors.primary, 30)
 	-- floor lines either side of the bay, the bay's number at the back
 	for _, sx in { -1, 1 } do
-		box(ctx, m, Vector3.new(0.3, 0.06, BAY_Z1 - BAY_Z0 - 3), x + sx * 5.8, FF + 0.03, (BAY_Z0 + BAY_Z1) / 2 + 0.5, { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, CanCollide = false, Name = "BayLine" })
+		-- from in front of the tool chest and the tyres to the opening
+		box(ctx, m, Vector3.new(0.3, 0.06, BAY_Z1 - BAY_Z0 - 6.5), x + sx * 6.1, FF + 0.03, (BAY_Z0 + 5 + BAY_Z1 - 1.5) / 2, { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, CanCollide = false, Name = "BayLine" })
 	end
 	-- the bay's side faces: partitions 0.4 thick, the hall's end walls at the two ends
 	local hx = HQ_W / 2
 	local west = if x - 7 <= -hx then -hx + HALL_T else x - 6.8
 	local east = if x + 7 >= hx then hx - HALL_T else x + 6.8
 	-- a tool chest against the west side, drawers to the car, tyres in the east back corner
-	box(ctx, m, Vector3.new(1.6, 3.2, 3), west + 0.85, FF + 1.6, BAY_Z0 + 3, { Color = Color3.fromRGB(190, 30, 30), Material = Enum.Material.Metal, Name = "ToolChest" })
+	box(ctx, m, Vector3.new(1.6, 3.2, 3), west + 0.85, FF + 1.6, BAY_Z0 + 2.6, { Color = Color3.fromRGB(190, 30, 30), Material = Enum.Material.Metal, Name = "ToolChest" })
 	for i = 0, 3 do
-		box(ctx, m, Vector3.new(0.1, 0.15, 2.6), west + 1.7, FF + 0.6 + i * 0.7, BAY_Z0 + 3, { Color = Palette.Steel, Material = Enum.Material.Metal, CanCollide = false, Name = "DrawerLine" })
+		box(ctx, m, Vector3.new(0.1, 0.15, 2.6), west + 1.7, FF + 0.6 + i * 0.7, BAY_Z0 + 2.6, { Color = Palette.Steel, Material = Enum.Material.Metal, CanCollide = false, Name = "DrawerLine" })
 	end
 	tyreStack(ctx, m, east - 1.4, FF, BAY_Z0 + 2.4, 4)
 	toolBoard(ctx, m, east, -1, FF, -188)

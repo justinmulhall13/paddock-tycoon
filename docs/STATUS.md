@@ -26,7 +26,7 @@ Updated 2026-11-19. Newest first. A new chat should read this, then `CLAUDE.md`.
   or bike stand per vehicle) run in their own session (see below).
 - Synced to Studio (7 scripts changed), StreamingIntegrityMode set to PauseOutsideLoadedArea on the place, saved. Next: the owner drives (new grip, no rubber banding); `_G.pauseLog` on the client shows any gameplay pauses.
 
-## Tycoon buildings: fixed garage bays, real interiors, stairs (2026-11-19, not yet seen in Studio)
+## Tycoon buildings: fixed garage bays, real interiors, stairs (2026-11-19, reviewed in Studio 2026-11-20, saved)
 - Owner: "nothing inside the buildings and no stairs. Make the lifts have real cars and make
   garages and bike stands for every car that stays in the same place even as you upgrade."
 - `Config/GarageSlots`: one fixed spot per vehicle at every stage (ten bays in a garage row
@@ -41,8 +41,25 @@ Updated 2026-11-19. Newest first. A new chat should read this, then `CLAUDE.md`.
   Office, Trophy Hall, Esports Lounge) up a stair core to the roof; tyre store; walk-in sim room
   and museum; helipad moved clear of the stair bulkhead.
 - Offline checks pass (selene 0/0, test_progress, test_physics, check_tracks, check_circuit,
-  test_touch_look, test_label_sight). Next: Studio review of every stage from all angles,
-  zscan2, a walk up every stair, then fixes.
+  test_touch_look, test_label_sight).
+- Studio review (2026-11-20): every stage previewed in Edit from all angles with zscan2, then in
+  Play with everything granted. Every vehicle stands in its fixed spot (karts and cars on their
+  lifts, bikes on their stands, both Robux cars locked with their cards); the walk test climbs
+  hall, floor 1, floor 2 and the roof bulkhead. Fixes from the review:
+  - lift and pallet decks 11 x 20 (`GarageSlots.DECK_W/L`): the unscaled Hypercar (10.1 x 19) was
+    too long for an 18 deck and never showed; its bay kit moved clear
+  - the factory's toolbox and tyres moved east of the garage row (X 74, Z -166.5, keep-out in
+    `Land`), off the Hypercar's bay mouth and the Robux pads
+  - the LED ribbon is four edge strips per storey (non-collidable): its full plate was a solid
+    lid across the stairwell between floors 1 and 2
+  - a glass rail on the roof across the well's front band (no flight leaves it there)
+  - a white hall ceiling (the fascia's team colour showed from inside); fascia, bay lines, tool
+    chests, carport tyres, lift control posts and mezzanine tyres fixed for z-fighting and
+    clipping; workshop partitions stop 0.05 short of the tie beams; container in plain Metal
+  - the locked showcase card sits as high as an owned car's name card (it clipped into the hall
+    ceiling over the Hypercar's lift); `Garage` warns when a locked showcase doesn't fit
+  - Known and left: buried coplanar faces (workshop Stripe and Sign, older than this work), tyre
+    rims 0.02 into the floor. Museum plinths are still empty.
 
 ## Steering wobble fixed, QUIT RACE (2026-11-19, synced to Studio and saved)
 - Owner: "impossible to drive still, there's negative handling". Cause: Standard's grip-limited

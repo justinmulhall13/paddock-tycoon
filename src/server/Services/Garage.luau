@@ -856,10 +856,11 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 
 	local labelAt = Instance.new("Attachment")
 	labelAt.Name = "LabelAnchor"
-	-- measured from the prompt anchor so the prompt never sits on the card (the showcase card is
-	-- taller and bobs), and raised to the slot's labelY above the floor when that is higher (the
-	-- container's back kart, whose tag would stack behind the front one's from the doors)
-	local labelUp = promptUp + (if d.locked then LABEL_UP + 1.6 else LABEL_UP + 0.8)
+	-- measured from the prompt anchor so the prompt never sits on the card, and raised to the
+	-- slot's labelY above the floor when that is higher (the container's back kart, whose tag would
+	-- stack behind the front one's from the doors). The showcase card is taller but sits no higher:
+	-- the Hypercar's lift puts it under the hall ceiling, and the prompt only shows close up.
+	local labelUp = promptUp + LABEL_UP + 0.8
 	local labelY = pl.slot.labelY
 	if labelY then
 		labelUp = math.max(labelUp, labelY - SEAT_LIFT - p.h / 2)
@@ -1019,6 +1020,8 @@ local function relayout(ps: PlotState)
 			take(c, pl)
 			result[w.key] = pl
 			table.insert(wants, w)
+		else
+			warn(("[Garage] plot %d: the locked %s doesn't fit its spot"):format(plot.index, w.vehicle.id))
 		end
 	end
 	-- a vehicle in the way pushed something off its slot: lay out from scratch once it goes
