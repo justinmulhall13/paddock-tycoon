@@ -34,6 +34,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Island = require(Shared.Config.Island)
 local RoadPath = require(Shared.Island.RoadPath)
 local IslandShape = require(Shared.Island.IslandShape)
+local Geometry = require(Shared.Util.Geometry)
 
 local Bridges = {}
 
@@ -206,7 +207,7 @@ local function dress(p: BasePart, parent: Instance, cf: CFrame, size: Vector3, l
 	p.CastShadow = lk.shadow
 	if lk.collider then
 		p.Transparency = 1
-		p.CollisionGroup = "CarBarrier"
+		Geometry.carBarrier(p)
 	end
 	if lk.neon then
 		CollectionService:AddTag(p, "NightNeon")

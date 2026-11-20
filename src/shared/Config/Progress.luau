@@ -26,9 +26,9 @@ export type Derived = {
 Progress.BASE_WALK = 16
 -- Sprinting multiplies the walk speed once Running Shoes are owned. Round the Dirt Track's bends
 -- the server caps a runner's speed (Track/FootPace), so even a Carbon Spikes sprint (33.8 studs/s)
--- laps in about 25 s on the centreline and 22.2 s on the quickest clean line, against the Rusty
--- Roadster's 21.2 s ideal lap; with its x1.25 laps the bike earns ~30 % more per second than that
--- best sprint (tools/check_tracks.luau checks the pace). Every sprint stays well under the bikes'
+-- laps the 300-stud oval in about 11.9 s on the centreline and 10.7 s on the quickest clean line,
+-- against the Rusty Roadster's 9.4 s ideal lap; with its x1.25 laps the bike earns ~38 % more per
+-- second than a Turbo Shoes sprint (tools/check_tracks.luau checks the pace). Every sprint stays well under the bikes'
 -- top speeds (41 / 47). It still feels big: a Running Shoes sprint (25.7) beats walking in
 -- Carbon Spikes (25).
 Progress.SPRINT_MULT = 1.35

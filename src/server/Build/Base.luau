@@ -359,7 +359,7 @@ local function fence(ctx: Builder.Ctx, m: Model)
 	fenceRun(ctx, m, Vector3.new(x0, 0, z1), Vector3.new(x0, 0, z0), true)
 	for _, p in m:GetChildren() do
 		if p:IsA("BasePart") then
-			p.CollisionGroup = "CarBarrier"
+			Geometry.carBarrier(p)
 		end
 	end
 end

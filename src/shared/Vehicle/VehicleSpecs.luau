@@ -29,10 +29,12 @@
 -- 5.2 kW (vmax 47, 75 km/h). Only RIDER_DRIVE_PITCH of the drive force's pitch moment reaches
 -- the tyres, so the front still steers while the rider stamps on the pedals.
 --
--- Bike grip is a game value too. The Dirt Track's tight bends cap every lap (runners are capped
--- in them too, Track/FootPace), so the bikes corner far harder than a real bicycle: about 1.74 g lateral on asphalt for RustyBike's fat balloon tyres and 1.69 g for
--- RoadBike's skinny slicks, under the Rental Kart's 1.77 g, so a bike never out-laps the kart.
--- Only the lateral peak went up: tyre.longGrip keeps the longitudinal peak at the old 1.45 /
+-- Bike grip is a game value too. The Dirt Track oval's bends cap every lap (runners are capped
+-- in them too, Track/FootPace), so the bikes corner far harder than a real bicycle: about 1.52 g
+-- lateral on asphalt for RustyBike's fat balloon tyres and 1.56 g for RoadBike's skinny slicks,
+-- well under the Rental Kart's 1.77 g, so a bike never out-laps the kart (on the 300-stud oval
+-- the kart's grip has to make up for the bikes' quicker launches out of the bends).
+-- Only the lateral peak moves: tyre.longGrip keeps the longitudinal peak at 1.45 /
 -- 1.52, so braking stays endo-limited and launches wheelie-limited as before, and the 20 fps
 -- stress test keeps the narrow chassis upright (a full-mu raise made it hop and roll on hard
 -- braking near a standstill).
@@ -607,8 +609,8 @@ local rustyBike: Params = {
 	gears = { count = 7, first = 0.22, final = 1, shiftTime = 0.09, up = 0.74, down = 0.53, reverse = 0.12, efficiency = 0.95 },
 	drive = "RWD",
 	diff = "Open",
-	-- fat balloon tyres: lateral peak 1.85, longitudinal 1.85 x 0.784 = 1.45
-	tyre = { mu = 1.85, loadSensitivity = 0.05, lat = BIKE_LAT, long = BIKE_LONG, rolling = 0.008, relax = 0.15, longGrip = 0.784 },
+	-- fat balloon tyres: lateral peak 1.62, longitudinal 1.62 x 0.895 = 1.45
+	tyre = { mu = 1.62, loadSensitivity = 0.05, lat = BIKE_LAT, long = BIKE_LONG, rolling = 0.008, relax = 0.15, longGrip = 0.895 },
 	brakeG = 0.8,
 	bias = 0.6,
 	dragMargin = 1.08,
@@ -652,8 +654,8 @@ local roadBike: Params = {
 	gears = { count = 11, first = 0.22, final = 1, shiftTime = 0.06, up = 0.74, down = 0.55, reverse = 0.1, efficiency = 0.97 },
 	drive = "RWD",
 	diff = "Open",
-	-- skinny slicks: lateral peak 1.8, longitudinal 1.8 x 0.844 = 1.52
-	tyre = { mu = 1.8, loadSensitivity = 0.05, lat = BIKE_LAT, long = BIKE_LONG, rolling = 0.005, relax = 0.15, longGrip = 0.844 },
+	-- skinny slicks: lateral peak 1.66, longitudinal 1.66 x 0.916 = 1.52
+	tyre = { mu = 1.66, loadSensitivity = 0.05, lat = BIKE_LAT, long = BIKE_LONG, rolling = 0.005, relax = 0.15, longGrip = 0.916 },
 	brakeG = 0.85,
 	bias = 0.62,
 	dragMargin = 1.08,

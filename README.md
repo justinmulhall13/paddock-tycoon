@@ -14,9 +14,10 @@ claim your paddock, then TELEPORT TO MY PADDOCK or STAY HERE (the PADDOCK button
 takes you home any time you're not in a race). The circuit is only driven in the server-wide race; GO TO RACE opens one minute before
 the start and brings you back to the lobby to pick which of your cars to race.
 
-Your paddock starts small and scruffy: a fenced starter yard with a homemade backyard motocross
-track (the 583-stud Dirt Track: a start gate, hairpins, berms, a tabletop jump, tyre-stack
-markers), a site trailer, a gazebo and a row of tarp carports with an old shipping container for
+Your paddock starts small and scruffy: a fenced starter yard with a worn dirt oval (the
+300-stud Dirt Track, like an old running track: a homemade start gate, half-rubbed-out chalk
+lane lines, tyre-stack markers, hay, a tabletop jump on the back lawn; later tracks get
+funkier), a site trailer, a gazebo and a row of tarp carports with an old shipping container for
 the first kart, surrounded by wasteland with LAND
 FOR SALE boards. You spawn right at the Dirt Track's start line, so you can start running laps
 straight away. Buying works like a classic tycoon: glowing pads stand where each upgrade belongs

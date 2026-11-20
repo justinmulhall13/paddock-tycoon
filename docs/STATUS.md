@@ -2,6 +2,42 @@
 
 Updated 2026-11-20. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Tier 0 is a 300-stud dirt oval; frictionless car barriers (2026-11-20, offline checks pass, Studio review pending)
+- Owner: the first track was too long; since you start out running and biking it should be an
+  oval like an Olympic running track that "gets funkier as they progress"; "make sure that the cars
+  can actually do it"; the tyre barriers' hit boxes were too big: "when I touch it slowly it
+  spins me out". Owner's picks: about 300 studs, a janky dirt oval (worn dirt, chalk lane lines
+  half rubbed out, tyre and hay markers, start line by the spawn).
+- `Config/Tracks` tier 0: id `DirtOval` (fresh best laps), 300 studs, two 56-stud straights and
+  two r30 semicircles, start at X 0 on z -125 as before (spawn and plaza unchanged); lapBase 62
+  (`tools/sim.luau` milestones within about 15 s of before: Rusty 2:20, Carbon 6:08, Kart Circuit
+  12:12). r30 lets the Hypercar and Aero-Formula pass cars lap it at full pace (6-DOF). LapTimes
+  regenerated.
+- Kart ladder: on a short oval the bikes' launches beat the Rental Kart, so the bikes' lateral
+  grip was trimmed (Rusty mu 1.85 -> 1.62, Carbon 1.8 -> 1.66; longitudinal peaks kept by
+  `longGrip`). 6-DOF tier-0 laps: Rental Kart 9.15 s, Carbon 9.35, Rusty 9.63; best sprint 10.74.
+  The R29 dirt-bend floor in test_physics went from 33 to 30 studs/s.
+- Yard re-sited for the oval (`Config/Land`): sign, announcer, puddle, marshal posts, two junk
+  piles, all seven Dirt Track Yard Lights poles, the Clear the Junk and cones/hay pad homes.
+  New check in `tools/test_progress.luau`: every prop, junk pile, pole and pad home is clear of
+  the lap. Dead-grass infield box re-centred. New dressing: chalk lane lines (`chalkLines`).
+- Barriers: every CarBarrier is frictionless and dead (`Geometry.carBarrier`, used by
+  Geometry.part's props and by Base and Bridges). The tier-0 tyre markers' per-stack square boxes
+  became one smooth chord strip per run, its face 0.15 behind the rubber. Cones never collide.
+  Armco-to-tyre wedge 4 -> 8 studs. Layer signatures bumped (TrackLayers tier-0 layers, Cones
+  and Barriers on every tier, YardLights v3, tier-0 Trackside items).
+- Checks: selene 0/0; test_physics (all pass), test_progress, check_tracks, check_circuit,
+  test_touch_look, test_label_sight, test_roam, sim pass.
+- Not done / open:
+  - Studio screenshot review of the oval yard (chalk, markers strip, props, Builder spots for
+    the Folding Chairs and sponsor sign, which can't be checked offline) and a slow drive along
+    the markers and a tyre wall.
+  - The pass cars (Hypercar, Aero-Formula, minTrackTier 0) still cannot make the Kart Circuit's
+    r12-r18 hairpins (6-DOF: lost the track even with them opened to r24; r28 doesn't fit the
+    layout). Owner decision: reshape the Kart Circuit round them, or keep pass cars off tier 1.
+  - Not touched (another session owns them): DriveController's wheel casts drop CarBarrier hits
+    (a wheel next to a wall loses ground for a step), and below 4 m/s nothing damps a yaw kick.
+
 ## Breakable props: benches splinter, lamp posts topple, hedges flatten (2026-11-20, reviewed in Studio)
 - Owner: "if you crash into something like a bench... you break the bench... if you lamp post hit
   it should fall, bushes should fall etc." Owner's picks: benches and cafe sets, lamp posts,

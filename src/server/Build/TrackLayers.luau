@@ -652,7 +652,7 @@ end
 -- ── Dirt Track tyre markers and berms (tier 0) ──
 -- Stacks of three old tyres along the inside of every bend, just off the dirt and close enough
 -- together that nobody fits between them: they keep runners off the infield, which would
--- otherwise be the short way round the hairpins. They collide with everything. Three high, not
+-- otherwise be the short way round the bends. They collide with everything. Three high, not
 -- two: a character's legs don't collide, so a runner steps up onto anything lower than about
 -- two studs and walks over it, and a bike's wheel casts (which start about 2.2 studs above the
 -- lawn) read the top of a two-high stack as ground and throw the bike off it. A three-high
@@ -705,21 +705,25 @@ local function cone(parent: Instance, base: Vector3)
 	Geometry.part(parent, Vector3.new(1.4, 0.2, 1.4), CFrame.new(base + Vector3.new(0, 0.1, 0)), {
 		Color = Palette.Black,
 		Material = Enum.Material.Plastic,
+		CanCollide = false, -- a solid round cone kicked cars sideways
 		Name = "ConeBase",
 	})
 	Geometry.cylinder(parent, 0.7, 1.05, CFrame.new(base + Vector3.new(0, 0.55, 0)) * up, {
 		Color = Palette.Orange,
 		Material = Enum.Material.Plastic,
+		CanCollide = false, -- a solid round cone kicked cars sideways
 		Name = "Cone",
 	})
 	Geometry.cylinder(parent, 0.35, 0.78, CFrame.new(base + Vector3.new(0, 1.07, 0)) * up, {
 		Color = Palette.White,
 		Material = Enum.Material.Plastic,
+		CanCollide = false, -- a solid round cone kicked cars sideways
 		Name = "Cone",
 	})
 	Geometry.cylinder(parent, 0.5, 0.5, CFrame.new(base + Vector3.new(0, 1.49, 0)) * up, {
 		Color = Palette.Orange,
 		Material = Enum.Material.Plastic,
+		CanCollide = false, -- a solid round cone kicked cars sideways
 		Name = "Cone",
 	})
 end
@@ -738,13 +742,12 @@ local function oldCone(parent: Instance, base: Vector3, rng: Random, kind: numbe
 	local orange = Palette.Orange:Lerp(Color3.fromRGB(236, 200, 160), rng:NextNumber(0.25, 0.55))
 	local band = if rng:NextNumber() < 0.5 then Palette.LineOld else orange
 	local c = CFrame.new(base) * CFrame.Angles(0, math.rad(rng:NextNumber(0, 360)), 0)
-	local solid = true
 	if kind == 2 then
 		c = c * CFrame.new(0, 0.73, 0) * CFrame.Angles(0, 0, math.rad(102))
-		solid = false
 	end
+	-- cones never collide: a car hitting a solid round cone was kicked sideways
 	local function piece(p: Part)
-		p.CanCollide = solid
+		p.CanCollide = false
 	end
 	piece(Geometry.part(parent, Vector3.new(1.4, 0.2, 1.4), c * CFrame.new(0, 0.1, 0), {
 		Color = Color3.fromRGB(46, 46, 48),
@@ -770,7 +773,7 @@ local function cones(ctx: Builder.Ctx, m: Model)
 	while i <= n do
 		if a.corner[i] then
 			-- one bend per run of corner frames turning the same way: opposite bends close
-			-- together (the Dirt Track's switchback and S) share one run of corner frames
+			-- together (an S) share one run of corner frames
 			local j = i
 			while j < n and a.corner[j + 1] and a.outside[j + 1] == a.outside[i] do
 				j += 1
@@ -879,7 +882,7 @@ local function barrierOffset(a: Analysis, hw: number, i: number, side: number): 
 	return if berm then math.max(off, berm) else off
 end
 
-local RAMP_LEN = 4 -- studs of armco the wedge into a deeper corner barrier covers
+local RAMP_LEN = 8 -- studs of armco the wedge into a deeper corner barrier covers (about 13 degrees into a tyre wall)
 
 -- Invisible car stop whose track-side face runs q1 -> q2 (`out` points away from the track).
 local function collider(parent: Instance, q1: Vector3, q2: Vector3, out: Vector3, height: number)
@@ -1153,10 +1156,11 @@ local function barriers(ctx: Builder.Ctx, m: Model)
 end
 
 -- ───────────────────────────── Dirt Track dressing (tier 0) ─────────────────────────────
--- A backyard motocross track nobody paid for. On the dirt: tyre ruts, damp patches, muddy
--- puddles and clods, and a homemade start gate behind the line. Along the edges: half-buried
--- tyres, bricks, planks and taped stakes, loose-dirt berms round the outside of the hairpins,
--- tyre markers round the inside of every bend, and post-and-tape along the straights. Around it
+-- A worn dirt running-track oval nobody paid for. On the dirt: tyre ruts, damp patches, muddy
+-- puddles and clods, half-rubbed-out chalk lines, and a homemade start gate behind the line.
+-- Along the edges: half-buried tyres, bricks, planks and taped stakes, loose-dirt berms round
+-- the outside of any bend tighter than r 17 (none on the oval), tyre markers round the inside of
+-- every bend, and post-and-tape along the straights. Around it
 -- (at the spots in Config/Land): a hand-painted sign, a scaffold announcer stand, a dirt
 -- tabletop, marshal posts, a broken fence, a puddle, dead grass and (until Clear the Junk) the
 -- junk. Only the tyre markers, the berms (ridden like the dirt), the tabletop and the bigger
@@ -1510,6 +1514,37 @@ local function onDirt(ctx: Builder.Ctx, m: Model, a: Analysis)
 	end
 end
 
+-- Chalk lane lines, mostly rubbed out: the oval was marked out as a running track once. Three
+-- lines (the lane boundaries 3.5 apart) in short broken dashes that wobble a little, about half
+-- of them gone. They lie lowest of everything on the dirt (top 0.03 up: ruts 0.05/0.10, patches
+-- 0.07 and up cover them), and stop short of the start line and the gate.
+local CHALK_LATS = { -3.5, 0, 3.5 }
+local CHALK_TOP = 0.03
+local function chalkLines(ctx: Builder.Ctx, m: Model)
+	local rng = ctx.rng
+	local L = ctx.path.length
+	local sy = ctx.path.frames[1].position.Y
+	for _, lat in CHALK_LATS do
+		local s = 8
+		while s < L - 10 do
+			local len = rng:NextNumber(1.5, 4.5)
+			if rng:NextNumber() < 0.52 then
+				local f1, f2 = sampleAt(ctx, s), sampleAt(ctx, math.min(s + len, L - 10))
+				local w1, w2 = lat + rng:NextNumber(-0.12, 0.12), lat + rng:NextNumber(-0.12, 0.12)
+				local p1 = f1.position + f1.right * w1
+				local p2 = f2.position + f2.right * w2
+				local d = Vector3.new(p2.X - p1.X, 0, p2.Z - p1.Z)
+				if d.Magnitude > 0.5 then
+					local mid = Vector3.new((p1.X + p2.X) / 2, sy + CHALK_TOP - 0.05, (p1.Z + p2.Z) / 2)
+					local chalk = Palette.Paint:Lerp(Palette.DirtDry, rng:NextNumber(0.25, 0.6))
+					Geometry.part(m, Vector3.new(rng:NextNumber(0.18, 0.28), 0.1, d.Magnitude), CFrame.lookAt(mid, mid + d), deco(chalk, Enum.Material.Sand, "Chalk"))
+				end
+			end
+			s += len + rng:NextNumber(0.6, 3.5)
+		end
+	end
+end
+
 -- ── along the edges ──
 local function alongEdges(ctx: Builder.Ctx, m: Model, a: Analysis)
 	local rng = ctx.rng
@@ -1679,7 +1714,7 @@ end
 local function yardSign(ctx: Builder.Ctx, m: Model)
 	local rng = ctx.rng
 	local at = Land.DirtProps.sign
-	local cf = ctx.CF(at.x, 0, at.z, -51)
+	local cf = ctx.CF(at.x, 0, at.z, -30)
 	local postP: Geometry.PartProps = { Color = Palette.WoodDark, Material = Enum.Material.Wood, Name = "SignPost" }
 	Geometry.part(m, Vector3.new(0.45, 5.4, 0.45), cf * CFrame.new(-4, 2.1, 0.4) * CFrame.Angles(0, 0, math.rad(3)), postP)
 	Geometry.part(m, Vector3.new(0.55, 4.8, 0.5), cf * CFrame.new(3.9, 1.8, 0.43) * CFrame.Angles(0, 0, math.rad(-2)), postP)
@@ -1717,8 +1752,8 @@ local function deadGrass(ctx: Builder.Ctx, m: Model, a: Analysis)
 	while clusters < 12 and tries < 300 do
 		tries += 1
 		local infield = clusters < 4
-		local lx = if infield then rng:NextNumber(-72, -20) else rng:NextNumber(-112, 112)
-		local lz = if infield then rng:NextNumber(-110, -90) else rng:NextNumber(-158, -16)
+		local lx = if infield then rng:NextNumber(-36, 36) else rng:NextNumber(-112, 112)
+		local lz = if infield then rng:NextNumber(-110, -80) else rng:NextNumber(-158, -16)
 		local cp = ctx.W(lx, 0, lz)
 		local _, clat = locate(ctx.path.frames, cp)
 		if math.abs(clat) > hw + 2 and not taken(ctx, a, cp, 3) then
@@ -1778,8 +1813,11 @@ end
 local function tyreMarkers(ctx: Builder.Ctx, m: Model, a: Analysis)
 	local rng = ctx.rng
 	-- The round tyres stop characters only (FootBarrier): a vehicle hitting a curved rubber stack
-	-- was thrown up and flipped. Vehicles hit one flat-sided invisible box per stack instead
-	-- (CarBarrier, like the barrier colliders), which stops or deflects them along the ground.
+	-- was thrown up and flipped. Vehicles hit one smooth invisible strip per run of stacks instead
+	-- (CarBarrier, frictionless like the barrier colliders): chord boxes from stack centre to stack
+	-- centre, their track-side face just behind the front of the rubber, so a car brushing the
+	-- markers slides along a flat face. (One square box per stack, square to the world, stuck its
+	-- corners half a stud out past the tyres every three studs and spun slow cars round them.)
 	local rubber: Geometry.PartProps = { Color = Palette.Tyre, Material = Enum.Material.Rubber, CanQuery = false, CanTouch = false, CollisionGroup = "FootBarrier", Name = "MarkerTyre" }
 	local white: Geometry.PartProps = { Color = Palette.Paint:Lerp(Palette.LineOld, 0.5), Material = Enum.Material.Rubber, CanQuery = false, CanTouch = false, CollisionGroup = "FootBarrier", Name = "MarkerTyre" }
 	local stackH = 0.55 + (MARKER_TYRES - 1) * 1.08 + 1.05 / 2 -- top of the top tyre
@@ -1791,8 +1829,30 @@ local function tyreMarkers(ctx: Builder.Ctx, m: Model, a: Analysis)
 		CollisionGroup = "CarBarrier",
 		Name = "MarkerCollider",
 	}
-	for k, mk in markerSpots(ctx, a) do
-		Geometry.part(m, Vector3.new(MARKER_D, stackH, MARKER_D), CFrame.new(mk.p + Vector3.new(0, stackH / 2, 0)), collider)
+	local spots = markerSpots(ctx, a)
+	local frames = ctx.path.frames
+	local FACE = MARKER_D / 2 - 0.15 -- stack centre -> the strip's face, 0.15 behind the rubber's front
+	local THICK = 1.4
+	local function face(mk: Marker): Vector3
+		local c = frames[mk.i].position
+		local toward = Vector3.new(c.X - mk.p.X, 0, c.Z - mk.p.Z).Unit
+		return mk.p + toward * FACE
+	end
+	for k = 1, #spots - 1 do
+		local p0, p1 = spots[k], spots[k + 1]
+		local d = Vector3.new(p1.p.X - p0.p.X, 0, p1.p.Z - p0.p.Z)
+		if d.Magnitude < MARKER_GAP * 1.6 then -- the same run (runs are a bend apart)
+			local q0, q1 = face(p0), face(p1)
+			local along = Vector3.new(q1.X - q0.X, 0, q1.Z - q0.Z)
+			local len = along.Magnitude
+			if len > 0.1 then
+				local back = (p0.p + p1.p) / 2 - (q0 + q1) / 2
+				local mid = (q0 + q1) / 2 + back.Unit * (THICK / 2) + Vector3.new(0, stackH / 2, 0)
+				Geometry.part(m, Vector3.new(THICK, stackH, len + 0.3), CFrame.lookAt(mid, mid + along), collider)
+			end
+		end
+	end
+	for k, mk in ipairs(spots) do
 		-- two random offsets per stack (the tyres above the second lean back the other way), so
 		-- the rest of the dressing draws the same random numbers whatever the stack height
 		local jx, jz = 0, 0
@@ -1874,13 +1934,13 @@ local function tabletop(ctx: Builder.Ctx, m: Model)
 	end
 end
 
--- Scaffold announcer stand (Land.DirtProps.announcer) facing the S bends: four rusty poles, a
+-- Scaffold announcer stand (Land.DirtProps.announcer) facing the oval: four rusty poles, a
 -- plywood floor with a hand-painted front, a sheet of tin for a roof, an old loudspeaker horn and
 -- a ladder up the back.
 local function announcer(ctx: Builder.Ctx, m: Model)
 	local t = Land.DirtProps.announcer
 	local rng = ctx.rng
-	local base = ctx.CF(t.x, 0, t.z, -60) -- local -Z faces the track
+	local base = ctx.CF(t.x, 0, t.z, -16) -- local -Z faces the middle of the oval
 	local H, F = 8.6, 5.6 -- roof and floor heights
 	local pole: Geometry.PartProps = { Color = Palette.Steel:Lerp(Palette.Rust, 0.4), Material = Enum.Material.CorrodedMetal, CanQuery = true, Name = "Scaffold" }
 	local brace = deco(Palette.Steel:Lerp(Palette.Rust, 0.55), Enum.Material.CorrodedMetal, "Brace", true)
@@ -1939,6 +1999,7 @@ end
 local function dirtDressing(ctx: Builder.Ctx, m: Model)
 	local a = analyze(ctx)
 	onDirt(ctx, m, a)
+	chalkLines(ctx, m)
 	alongEdges(ctx, m, a)
 	tyreMarkers(ctx, m, a)
 	startGate(ctx, m)
@@ -1962,14 +2023,14 @@ Builder.register({
 	{
 		name = "Surface",
 		signature = function(ctx)
-			return tierSig(ctx) .. (if ctx.tier == 0 then "v6" else "v2")
+			return tierSig(ctx) .. (if ctx.tier == 0 then "v7" else "v2")
 		end,
 		build = surface,
 	},
 	{
 		name = "StartLine",
 		signature = function(ctx)
-			return tierSig(ctx) .. Builder.flags(ctx.owned, { "t_startline", "t_lights" }) .. (if ctx.tier == 0 then "v3" else "")
+			return tierSig(ctx) .. Builder.flags(ctx.owned, { "t_startline", "t_lights" }) .. (if ctx.tier == 0 then "v4" else "")
 		end,
 		build = startLine,
 	},
@@ -1983,21 +2044,21 @@ Builder.register({
 	{
 		name = "Cones",
 		signature = function(ctx)
-			return if ctx.owned.t_cones and not ctx.owned.t_kerbs then tierSig(ctx) .. (if ctx.tier == 0 then "v4" else "") else nil
+			return if ctx.owned.t_cones and not ctx.owned.t_kerbs then tierSig(ctx) .. (if ctx.tier == 0 then "v5" else "c2") else nil
 		end,
 		build = cones,
 	},
 	{
 		name = "Junk",
 		signature = function(ctx)
-			return if not ctx.owned.t_junk and ctx.tier == 0 then "v3" else nil
+			return if not ctx.owned.t_junk and ctx.tier == 0 then "v4" else nil
 		end,
 		build = junk,
 	},
 	{
 		name = "DirtDressing",
 		signature = function(ctx)
-			return if ctx.tier == 0 then "v9" else nil
+			return if ctx.tier == 0 then "v10" else nil
 		end,
 		build = dirtDressing,
 	},
@@ -2026,7 +2087,7 @@ Builder.register({
 			if f == "0000" then
 				return nil
 			end
-			return tierSig(ctx) .. f .. Builder.flags(ctx.owned, { "t_pitlane", "t_fence", "t_nightrig" }) .. (if ctx.tier == 0 then "v2" else "")
+			return tierSig(ctx) .. f .. Builder.flags(ctx.owned, { "t_pitlane", "t_fence", "t_nightrig" }) .. (if ctx.tier == 0 then "v3" else "w2")
 		end,
 		build = barriers,
 	},

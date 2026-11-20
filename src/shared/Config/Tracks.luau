@@ -26,22 +26,23 @@ Tracks.PIT_LANE_Z = -152
 
 Tracks.Tiers = {
 	{
-		-- a new id for the motocross layout, so best laps set on the old 398-stud oval don't carry over
-		id = "DirtTrack",
+		-- a new id for the 300-stud oval (owner, 2026-11-20), so best laps set on the 583-stud motocross
+		-- layout and the older 398-stud oval don't carry over
+		id = "DirtOval",
 		tier = 0,
 		name = "Dirt Track",
 		width = 14,
 		surface = "Dirt",
-		lapBase = 135, -- with the bikes' lapMults this keeps their $/s near the old 398-stud oval's (lapBase 82 there)
-		approxLength = 583,
-		-- a backyard motocross track filling the Starter Yard (Land.DIRT_MARGIN of run-off): the start
-		-- straight, a 180-degree first-turn berm, a switchback (left then right hairpin, legs 30.5
-		-- apart), the back straight, a rhythm-section S climbing back towards the start, and an r 24
-		-- sweeper onto the start straight. Hairpins r 15, nothing tighter. Runners slow for its bends
-		-- (Track/FootPace), so the bikes still out-lap every sprint (tools/check_tracks.luau).
+		lapBase = 62, -- keeps tools/sim.luau's season milestones within about 15 s of the 583-stud layout's (lapBase 135 there)
+		approxLength = 300,
+		-- a worn dirt running-track oval in the middle of the Starter Yard: two 56-stud straights and two
+		-- r 30 semicircles, start halfway along the main straight by the spawn. You start out running and
+		-- biking, so the first track is short and simple; the tracks get funkier tier by tier. r 30 is
+		-- the tightest bend every car allowed here (the pass cars included) can take at speed, and
+		-- runners slow for it (Track/FootPace), so the bikes still out-lap every sprint
+		-- (tools/check_tracks.luau). The racing line stays flat: the jank is in the dressing.
 		points = {
-			{ -94, -125, 24 }, { 92, -125, 15 }, { 92, -94.5, 15 }, { 14, -94.5, 15 }, { 14, -64, 15 },
-			{ 70, -64, 15 }, { 70, -33.5, 15 }, { -14.5, -33.5, 20 }, { -50, -76, 20 }, { -94, -76, 24 },
+			{ -58, -125, 30 }, { 58, -125, 30 }, { 58, -65, 30 }, { -58, -65, 30 },
 		},
 		sectors = { 0.33, 0.66 },
 	},

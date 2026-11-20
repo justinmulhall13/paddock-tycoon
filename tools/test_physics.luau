@@ -1388,7 +1388,7 @@ for _, v in Vehicles.List do
 		check(id, math.abs(res.lat60 / res.lat60Env - 1) <= 0.12, string.format("envelope lateral %.2f g vs sim %.2f g at %.0f studs/s", res.lat60Env, res.lat60, bestV))
 	end
 
-	-- 4b. the tier-0 Dirt Track (corner radii 15-24) and tight bends on its surface (radii 12-29):
+	-- 4b. the tier-0 Dirt Track (the r 30 oval) and tight bends on its surface (radii 12-29):
 	-- bikes hold the line without a skid, and the Rental Kart sets the ladder above them
 	if mode ~= "quick" and (spec.kind == "Bike" or id == "RentalKart") then
 		local speeds: { [number]: number } = {}
@@ -1413,7 +1413,7 @@ for _, v in Vehicles.List do
 			table.insert(parts, string.format("R%d %.1f%s %.2fg skid %.2f", R, bv, if blim then "*" else "", bb / G_STUDS, bskid))
 		end
 		if spec.kind == "Bike" then
-			check(id, speeds[29] >= 33, string.format("dirt bend R 29: %.1f studs/s (bikes hold 33)", speeds[29]))
+			check(id, speeds[29] >= 30, string.format("dirt bend R 29: %.1f studs/s (bikes hold 30, far over a runner's bend cap of about 22 there)", speeds[29]))
 			local _, gv = skidpad(id, 29, nil, nil, PLAIN_GROUND)
 			table.insert(parts, string.format("plain Ground R29 %.1f", gv))
 			-- at every assist level the rider keeps both tyres planted: full steering from speed

@@ -16,6 +16,26 @@ export type PartProps = {
 	Name: string?,
 }
 
+-- Every car stop (CollisionGroup "CarBarrier") is frictionless and dead: zero friction and zero
+-- bounce, weighted 100 to the chassis' 1, so a car touching a wall slides along it instead of the
+-- wall gripping a chassis corner and spinning the car round it (VehicleService's chassis is a
+-- sharp-cornered box). Built lazily: the luau CLI shim has no PhysicalProperties.
+local wallPhysics: PhysicalProperties? = nil
+local wallTried = false
+function Geometry.carBarrier(p: BasePart)
+	p.CollisionGroup = "CarBarrier"
+	if not wallTried then
+		wallTried = true
+		local ok, v = pcall(function()
+			return PhysicalProperties.new(0.7, 0, 0, 100, 100)
+		end)
+		wallPhysics = if ok then v else nil
+	end
+	if wallPhysics then
+		p.CustomPhysicalProperties = wallPhysics
+	end
+end
+
 local function applyProps(p: BasePart, props: PartProps?)
 	p.Anchored = true
 	p.TopSurface = Enum.SurfaceType.Smooth
@@ -45,7 +65,9 @@ local function applyProps(p: BasePart, props: PartProps?)
 		if props.CastShadow ~= nil then
 			p.CastShadow = props.CastShadow
 		end
-		if props.CollisionGroup then
+		if props.CollisionGroup == "CarBarrier" then
+			Geometry.carBarrier(p)
+		elseif props.CollisionGroup then
 			p.CollisionGroup = props.CollisionGroup
 		end
 		if props.Name then

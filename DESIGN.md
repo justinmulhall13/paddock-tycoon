@@ -10,7 +10,7 @@ the centre, is `docs/specs/island.md`.
 | Topic | Decision |
 |---|---|
 | Teams | Six teams named plainly by colour: **Red, Orange, Silver, Blue, Green, Pink** (no made-up names or 3-letter codes; signs, flags and the HUD tag show the colour word). Internal ids (`Vesuvio`, `Kestrel`...) stay for saves and remotes |
-| Start | Tiny, rough dirt track, laid out like a backyard motocross track (not an oval). Player runs laps **on foot** to earn first cash |
+| Start | Tiny, rough dirt oval (300 studs, like a worn running track: owner, 2026-11-20, replacing the 583-stud motocross layout, since you start out running and biking). The tracks get funkier tier by tier. Player runs laps **on foot** to earn first cash |
 | Progression | Buy better cars, upgrade the track, upgrade the facility (floors, trophies, lighting...) |
 | Length | ~3–5 h to max a plot, then **rebirth** (New Season) for a permanent multiplier |
 | Driving | Realistic, physics-based handling. Cars are driven on the owner's **own track**, and on the shared **Grand Prix circuit** only in the server-wide race every 15 minutes |
@@ -50,7 +50,7 @@ the centre, is `docs/specs/island.md`.
    foot, so 19 → 25.7 studs/s in Running Shoes and 25 → 33.75 in Carbon Spikes. Round the Dirt
    Track's bends the server caps a runner's speed (`Track/FootPace`, applied by `Services/Laps`
    through Humanoid.WalkSpeed): v = √(16 r) studs/s, with r the radius of the runner's own line,
-   so the inside of a hairpin is the slow way round on foot; it slows a runner before a bend at
+   so the inside of a tight bend is the slow way round on foot; it slows a runner before a bend at
    up to 40 studs/s² and lets the speed back at 20. The server's foot-lap floor and the economy
    model assume sprinted laps; the economy pays them from the generated centreline foot laps
    (`LapTimes.Foot`, through `Progress.footLapTime`). Shift Lock is off so Shift is free.
@@ -62,8 +62,8 @@ the centre, is `docs/specs/island.md`.
    track, track pieces on their own trackside spots, the next land at the edge of the land you
    own; later stages put them in the workshop and the factory hall. On the Dirt Track the track and land pads are spread round the yard so the
    next one takes a walk to find (`Land.DIRT_HOMES`): Clear the Junk among the infield junk at
-   (-34, -106), the start line and then the Kart Circuit by the spawn at (8, -145), the cones and
-   then the hay out past the hairpins at (104, -62), the Back Field pad behind the S bends at
+   (8, -96), the start line and then the Kart Circuit by the spawn at (8, -145), the cones and
+   then the hay out past the east bend at (78, -70), the Back Field pad on the back lawn at
    (-40, -17), the West and East Lots in the corners either side of the start straight at
    (-110, -150) and (108, -156), and the chairs and sponsor board on their Builder spots. Every
    pad is kept clear of the yard's dressing (`Land.nearDirtProp`). A pad's spot depends only on
@@ -251,7 +251,7 @@ the centre, is `docs/specs/island.md`.
   and nearly still (< 3 studs/s) checks its chassis height over the road and lifts itself back
   to ride height if it sits more than 0.25 studs low (a spawn whose wheels landed underground).
 - **Specs** are real-world-plausible (an F1-class car is ~800 kg, ~1000 hp, 8 gears, 4–5 g in
-  fast corners; karts ~1.5–2 g; bikes ~1.7 g, the Rental Kart ~1.77 g), tuned so every car's top speed matches the ladder.
+  fast corners; karts ~1.5–2 g; bikes ~1.5 g, the Rental Kart ~1.77 g), tuned so every car's top speed matches the ladder.
 - **Assists.** Full (traction control, ABS, stability, steering help, auto gearbox), Standard
   (TC + ABS + a grip-limited steering lock) or Pro (none). Gearbox Auto or Manual.
 - **Assisted grip** (Full and Standard, cars; 2026-11-19, the owner: "super grippy, no skidding
@@ -287,14 +287,18 @@ the centre, is `docs/specs/island.md`.
   tyre steering under hard pedalling, and `RIDER_BRAKE_PITCH` 0.8 keeps the rear loaded under
   hard braking). Rusty Roadster tops out at 41 studs/s (66 km/h), Carbon Sprint at 47
   (75 km/h): faster than any sprint on foot, slower than the Rental Kart (50) in a straight
-  line. Ideal Dirt Track laps (`LapTimes.Plot[0]`): Rusty 21.19 s, Carbon Sprint 20.72 s,
-  Rental Kart 20.48 s, against 22.24 s for the quickest clean Carbon Spikes sprint (21.45 s
-  with Turbo Shoes). The Rental Kart also out-laps both bikes on the Kart Circuit; from the
-  Club Circuit on, the Carbon Sprint is the quicker of the two round a lap. Bike tyres have high
-  lateral grip (Rusty ~1.74 g, Carbon ~1.69 g) but unchanged longitudinal peaks (1.45 /
-  1.52 g), so braking stays endo-limited.
+  line. On the 300-stud Dirt Track oval the 6-DOF laps (`tools/test_physics.luau`, which checks
+  the order) are Rental Kart 9.15 s, Carbon Sprint 9.35 s, Rusty 9.63 s, against 10.74 s for the
+  quickest clean Carbon Spikes sprint (10.45 s with Turbo Shoes). The ideal laps the economy pays
+  by (`LapTimes.Plot[0]`) are Rusty 9.44 s, Carbon Sprint 9.06 s and Rental Kart 9.12 s: the
+  SpeedProfile envelope ranks the Carbon a hair ahead of the kart there, the real physics does
+  not, and the kart pays x4 a lap regardless. The Rental Kart also out-laps both bikes on the
+  Kart Circuit; from the Club Circuit on, the Carbon Sprint is the quicker of the two round a
+  lap. Bike tyres corner hard (Rusty ~1.52 g, Carbon ~1.56 g; trimmed on 2026-11-20 from 1.74 /
+  1.69 so the kart's grip still beats the bikes' quicker launches round the short oval) with
+  longitudinal peaks of 1.45 / 1.52 g, so braking stays endo-limited.
 - **Bike traction.** A bike holds its line: on the Dirt Track's dirt the Rusty corners at
-  1.4-1.7 g (21 studs/s at r12 to 34 at r29) with no tyre skid at all, and full lock, hard
+  1.2-1.5 g (19 studs/s at r12 to 32 at r29) with no tyre skid at all, and full lock, hard
   braking and braking in a bend never slide or spin it. The rider does it, at every assist
   level, Pro included:
   - the steering lock is capped at the kinematic angle that uses 0.95 of the tyre grip in fast
@@ -385,8 +389,13 @@ the centre, is `docs/specs/island.md`.
   side.
 - **Plot barriers.** Each barrier's invisible collider starts at its visible track face (armco
   0.23, hay 1.1, foam 1.3, tyres 2.15 studs in from the barrier line), so cars stop at the
-  barrier and never sink into it. Where armco runs into a deeper corner barrier, a 4-stud wedge
-  over the last of the rails turns a sliding car in instead of letting it snag on the corner.
+  barrier and never sink into it. Where armco runs into a deeper corner barrier, an 8-stud wedge
+  (about 13 degrees into a tyre wall) over the last of the rails turns a sliding car in instead
+  of letting it snag on the corner. Every car stop in the game (CarBarrier: plot and circuit
+  barriers, tyre markers, fences, guard rails, parapets) is frictionless and dead
+  (`Geometry.carBarrier`: friction 0, bounce 0, both weighted 100 to the chassis' 1), so a car
+  touching a wall slides along it; with Plastic's grip and bounce a slow touch used to catch a
+  chassis corner and spin the car (owner, 2026-11-20). Cones never collide: a slow car rolls through them, a fast one still scatters them (Breakable props).
 - **Streaming.** The place uses StreamingEnabled. A car is `PersistentPerPlayer` for its driver,
   and a spawn far from the character (the race grid) streams the area in first, so the driver
   never lands on track that hasn't loaded; the lobby and paddock teleports do the same. A spawn
@@ -545,11 +554,14 @@ the podium earns well over half their cash from races (`luau tools/race_share.lu
 Prices are generated by `tools/calibrate.luau` (anchor milestones → per-item prices, rounded to
 friendly numbers) and written back with `luau tools/calibrate.luau | python3 tools/apply_prices.py`.
 Land prices are hand-tuned, so check the diff after `apply_prices.py` (its pattern matches land
-items too). Bikes earn x1.25 (Rusty) and x1.6 (Carbon Sprint) lap cash. The Dirt Track is 583
-studs (`lapBase` 135); per second the Rusty earns $7.96 and the Carbon $10.42, against $5.41
-for a Carbon Spikes sprint on the centreline (the line the economy pays), and the Rusty still
-earns 27% more than a Turbo Shoes sprint on the quickest clean line (`tools/check_tracks.luau`
-checks both bikes against every sprint). The Rental Kart earns $26.37 a second there.
+items too). Bikes earn x1.25 (Rusty) and x1.6 (Carbon Sprint) lap cash. The Dirt Track oval is
+300 studs (`lapBase` 62, which keeps `tools/sim.luau`'s season milestones within about 15 s of
+the 583-stud layout's); per second the Rusty earns $8.2 and the Carbon $11.0, against $5.2 for a
+Carbon Spikes sprint on the centreline (the line the economy pays), and the Rusty still earns
+38% more than a Turbo Shoes sprint on the quickest clean line (`tools/check_tracks.luau` checks
+both bikes against every sprint). The Rental Kart earns $27.2 a second there. Laps are half as
+long as before, so the clean-lap streak and the lap-count trophies come about twice as fast in
+time at tier 0.
 Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Economy or Races.
 
 ## World
@@ -586,50 +598,47 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   row (X 74, Z -166.5). The
   Second Garage Bay is the Formula 2's lean-to at stage 1 and a walk-in tyre store from the
   factory on; the simulator room and the museum are walk-in glass halls with doors.
-- **The Dirt Track** (tier 0, id `DirtTrack`, so best laps from the old oval don't carry over)
-  is a homemade backyard motocross track filling the 240 × 240 Starter Yard with 16 studs of
-  run-off (`Land.DIRT_MARGIN`): 583 studs at width 14, 10 fillet vertices (`Config/Tracks`).
-  In lap order: the start straight along z -125 past a plywood start gate, a 180-degree
-  first-turn berm, a switchback (a left then a right hairpin, legs 30.5 studs apart), the back
-  straight, an S section climbing back towards the start, and an r24 sweeper onto the start
-  straight; the hairpins are r15 and nothing is tighter. The spawn is at (-8, -141), beside
-  the start line. The dirt meets the lawn on a 4-stud sloped verge (about 8.5 degrees, trampled
-  dirt then dead grass), not a step, so a bike riding back on is never launched; it runs at full
-  width all the way round (the spawn mat stands 9 studs off the edge, clear of it). Dressing, all homemade with no brands:
-  - **Corner-cut blockers:** stacks of three old tyres along the inside of every bend, 1.9 studs
-    past the dirt edge and at most 2.9 studs apart (alternate tops whitewashed), collidable for
-    characters and vehicles, with the Cone Markers on top once bought. On foot the lap rules
+- **The Dirt Track** (tier 0, id `DirtOval`, so best laps from the 583-stud motocross layout
+  and the older oval don't carry over) is a worn dirt running-track oval in the middle of the
+  240 × 240 Starter Yard (owner, 2026-11-20: you start out running and biking, so the first track
+  is short and simple, and the tracks get funkier tier by tier). 300 studs at width 14: two
+  56-stud straights and two r30 semicircles (`Config/Tracks`, four fillet vertices). r30 is the
+  tightest bend every car allowed on tier 0 can take, the Hypercar and the Aero-Formula pass cars
+  included (6-DOF, at full pace: the Hypercar runs 2 studs wide, the Aero-Formula 6). The start
+  straight runs along z -125 past a plywood start gate; the spawn is at (-8, -141), beside the
+  start line. The racing line is flat. The dirt meets the lawn on a 4-stud sloped verge (about
+  8.5 degrees, trampled dirt then dead grass), not a step, so a bike riding back on is never
+  launched; it runs at full width all the way round (the spawn mat stands 9 studs off the edge,
+  clear of it). Dressing, all homemade with no brands:
+  - **Chalk lane lines,** mostly rubbed out: the three lane boundaries (3.5 studs apart) in short
+    broken, wobbly dashes, about half of them gone, lying under the ruts and patches.
+  - **Corner-cut blockers:** stacks of three old tyres along the inside of both bends, 1.9 studs
+    past the dirt edge and at most 2.9 studs apart (alternate tops whitewashed), with the Cone
+    Markers on top once bought. Characters hit the round tyres (FootBarrier); vehicles hit one
+    smooth invisible strip per run of stacks (chord boxes from stack centre to stack centre, the
+    face 0.15 behind the front of the rubber), so a car brushing them slides along a flat face.
+    (Until 2026-11-20 each stack had its own square, world-aligned box whose corners stuck half a
+    stud out past the tyres every 3 studs and spun slow cars round them.) On foot the lap rules
     back them up (`Track/FootPace`): more than 1 stud off the dirt and the lap is no longer
     clean; more than 0.8 stud past it on the inside of a bend, or 3.5 studs anywhere else, voids
     it. The checks start once a runner has been on the dirt since the line (the spawn and pads
     sit off it), and "Lap not counted" shows only after 90% of a lap.
-  - **Berms** on the outside of the hairpins: solid, rounded banks of loose dirt with the dirt's
-    grip, built in place of the verge there. They rise 0.04 stud to a broad crest a stud past
-    the edge, stay dirt to 3.8 out and run down a grassed back to the lawn about 9.7 out; every
-    convex fold is under 0.07 rad and the back under 7 degrees, so a bike running wide over the
-    crest at 22-30 studs/s, or riding back over it from the lawn, keeps its wheels down. Each
-    berm grows out of the verge and tapers back into it, with no end face. The Hay Bale Barriers
-    round a berm stand out past it, leaving at least 2.5 studs of lawn between the berm's foot
-    and the bales' face at the narrowest point (halfway along a bale run; just under 2 at the
-    switchback entry, where the other leg is near), so a bike that runs wide over the crest lands
-    on grass and can ride back before it reaches the bales. There the bales reach up to about
-    15.8 studs past the dirt edge, inside the 16-stud run-off. Within 5 frames of a hairpin the
-    Builder's structure-spot bands reach 2.7 studs further out (`HAIRPIN_HAY`), so structure
-    spots stay 2.5 studs past these bales' back, as they do along the plain hay line. Where
-    standing out would bring the bales too near another part of the lap, or their back within 0.6
-    studs of the Folding Chairs or sponsor-sign spot, the line steps back in a quarter stud at a
-    time (the spot case never happens on today's layout).
-  - a solid **tabletop jump** (2.4 high) in the back lawn off the racing line, a scaffold
-    **announcer stand** with a hand-painted COMMENTARY panel, tin roof, horn and ladder over the
-    S section, three **marshal posts** (crate, faded flag, sand bucket) outside the hairpins and
-    the last bend, sagging post-and-tape with knocked-over stakes along the straights,
-    half-buried tyres, bricks and planks along the edges, tyre ruts, damp patches and clods on
-    the dirt, a broken picket fence, a puddle, dead grass, ten junk piles
-    until Clear the Junk, and a hand-painted PADDOCK / DIRT TRACK sign (LAPS = CASH) facing the
-    spawn.
+  - **Berms** (`TrackLayers`, still built on any tier-0 bend tighter than r17, so none on the
+    oval): solid, rounded banks of loose dirt on the outside of a tight bend, with the hay
+    standing out past them and the Builder's structure-spot bands reaching `HAIRPIN_HAY` further.
+  - a solid **tabletop jump** (2.4 high) in the back lawn well off the racing line, a scaffold
+    **announcer stand** with a hand-painted COMMENTARY panel, tin roof, horn and ladder behind
+    the back straight, facing the oval, three **marshal posts** (crate, faded flag, sand bucket)
+    outside the bends past the hay, sagging post-and-tape with knocked-over stakes along the
+    straights, half-buried tyres, bricks and planks along the edges, tyre ruts, damp patches and
+    clods on the dirt, a broken picket fence, a puddle in the infield, dead grass, ten junk piles
+    until Clear the Junk, and a hand-painted PADDOCK / DIRT TRACK sign (LAPS = CASH) in the west
+    bend's infield facing the spawn.
 
   Every prop has a fixed home (`Land.DirtProps`, `Land.DirtJunk`) that the dressing, the
-  Builder's structure spots and the pads all keep clear of. Its tier-0 upgrades (start line,
+  Builder's structure spots and the pads all keep clear of; `tools/test_progress.luau` checks
+  every prop, junk pile, Yard Lights pole and pad home against the lap (footprint at least 14
+  studs from the centreline, the lap poles 16). Its tier-0 upgrades (start line,
   cones, hay, chairs, sponsor board) are makeshift versions until the Kart Circuit.
 - The **owner door** (plot-local X -95, 28 wide) is the only way in. It is a purchase (2026-11-20,
   the owner): the catalog's **Owner Door** (Facility, $400, prestige 3). Until it is bought the gap

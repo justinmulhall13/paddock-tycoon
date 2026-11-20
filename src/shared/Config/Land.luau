@@ -41,9 +41,9 @@ Land.FRONT_Z = -250
 Land.HALF_X = 320
 Land.HALF_Z = 250
 Land.MARGIN = 30 -- track edge -> land edge, at least (barriers, boards and floodlights fit inside)
--- The Dirt Track has no boards or floodlights: its hay bales reach 15.8 studs past the dirt edge
--- at most (round the hairpins, where they stand out past the berms: Build/TrackLayers), so 16 is
--- enough there.
+-- The Dirt Track has no boards or floodlights: its hay bales reach about 13 studs past the dirt
+-- edge round the oval's bends (15.8 round a bend tighter than r 17, where they stand out past a
+-- berm: Build/TrackLayers), so 16 is enough there.
 Land.DIRT_MARGIN = 16
 
 local function R(x0: number, x1: number, z1: number): Rect
@@ -52,8 +52,8 @@ end
 
 Land.Tiers = {
 	-- the Dirt Track's land pads stand in the yard's lawns, clear of its hay and props: the Back
-	-- Field's behind the S bends, the West and East Lots' in the corners either side of the start
-	-- straight
+	-- Field's on the back lawn behind the oval, the West and East Lots' in the corners either side
+	-- of the start straight
 	{ level = 0, id = nil, name = "Starter Yard", rect = R(-120, 120, -10) },
 	{ level = 1, id = "l_back", name = "Back Field", rect = R(-120, 120, 75), pad = { -40, -17 }, sign = { -40, 8 } },
 	{ level = 2, id = "l_west", name = "West Lot", rect = R(-190, 120, 75), pad = { -110, -150 }, sign = { -132, -140 } },
@@ -560,16 +560,16 @@ end
 -- tape) and of the land the next lots add.
 export type DirtProp = { x: number, z: number, r: number }
 Land.DirtProps = {
-	sign = { x = -50, z = -104, r = 6 }, -- the yard's hand-painted sign, facing the spawn
-	announcer = { x = -62, z = -42, r = 4.5 }, -- scaffold announcer stand over the S bends
-	tabletop = { x = -90, z = -36, r = 12 }, -- dirt tabletop jump in the back lawn
-	puddle = { x = -64, z = -104, r = 3 },
+	sign = { x = -34, z = -95, r = 6 }, -- the yard's hand-painted sign in the west bend's infield, facing the spawn
+	announcer = { x = -16, z = -40, r = 4.5 }, -- scaffold announcer stand behind the back straight
+	tabletop = { x = -90, z = -36, r = 12 }, -- dirt tabletop jump in the back lawn, off the oval
+	puddle = { x = -6, z = -84, r = 3 }, -- in the infield
 	-- broken picket fence, in two halves, by the west fence: clear of the driveway (Land.driveway)
 	fenceW = { x = -113.5, z = -154.5, r = 5.5 },
 	fenceE = { x = -102.5, z = -154.5, r = 5.5 },
-	marshalNE = { x = 104, z = -141, r = 2.5 }, -- marshal posts outside the hairpins and the last bend
-	marshalSE = { x = 104, z = -30, r = 2.5 },
-	marshalNW = { x = -98, z = -142, r = 2.5 },
+	marshalNE = { x = 74, z = -136, r = 2.5 }, -- marshal posts outside the bends, past the hay: turn 1's entry and exit
+	marshalSE = { x = 74, z = -54, r = 2.5 },
+	marshalNW = { x = -74, z = -136, r = 2.5 }, -- and the last bend's exit
 } :: { [string]: DirtProp }
 
 -- The junk on the yard until Clear the Junk: centre, radius, heading and what is dumped there.
@@ -577,10 +577,10 @@ Land.DirtProps = {
 export type DirtJunk = { x: number, z: number, r: number, yaw: number, kind: string }
 Land.DirtJunk = {
 	{ x = -6, z = -104, r = 4.5, yaw = 20, kind = "tyres" },
-	{ x = -25, z = -109, r = 3.5, yaw = 35, kind = "trolley" },
-	{ x = -74, z = -100, r = 4, yaw = 0, kind = "drums" },
+	{ x = -22, z = -106, r = 3.5, yaw = 35, kind = "trolley" },
+	{ x = -86, z = -95, r = 4, yaw = 0, kind = "drums" },
 	{ x = -100, z = -20, r = 3.5, yaw = 15, kind = "door" },
-	{ x = 105, z = -80, r = 3, yaw = 90, kind = "bags" },
+	{ x = 60, z = -50, r = 3, yaw = 90, kind = "bags" },
 	{ x = -74, z = -51, r = 3, yaw = 60, kind = "loose" },
 	{ x = 40, z = -150, r = 4, yaw = 10, kind = "drum" },
 	{ x = -46, z = -152, r = 5.5, yaw = -25, kind = "pallet" },
@@ -590,18 +590,18 @@ Land.DirtJunk = {
 
 -- Yard Lights (t_yardlights, Build/YardLights) on the Dirt Track: where its poles and generator
 -- stand. A pole is {x, z, facing x, facing z}: its two lamp heads face that point and away from
--- it. The lap poles stand on the junk's old spots (the lights need the junk cleared) and on the
--- lawn strips between the legs, 15 studs from both centrelines (8 past the dirt edge, 4 past the
--- verge and clear of the tape, tyre markers, hay and berms); the paddock poles either side of the
--- plaza, the generator by the east one. Land.yardLights checks them again, and they count as
+-- it. The lap poles stand in the infield near the two bend centres, outside both bends (on the
+-- drums' and the bags' old spots: the lights need the junk cleared), behind the back straight and
+-- in the back lawn, every one at least 16 studs from the centreline (clear of the tape, tyre
+-- markers and hay); the paddock poles either side of the plaza, the generator by the east one. Land.yardLights checks them again, and they count as
 -- yard props (Land.DirtLights) so the dressing, the spots and the pads keep off them.
 local DIRT_POLES: { { number } } = {
-	{ -74, -100, -74, -84 }, -- in the west hairpin, where the drums were
-	{ 52, -110, 52, -96 }, -- the lawn strips inside the switchback
-	{ 34, -79, 34, -66 },
-	{ 42, -49, 42, -36 },
-	{ -6, -52, -6, -38 }, -- inside the back straight
-	{ 105, -80, 92, -80 }, -- outside the east bend, where the bags were
+	{ -22, -95, -45, -95 }, -- the infield, near the centres of the two bends
+	{ 26, -95, 45, -95 },
+	{ -86, -95, -70, -95 }, -- outside the west bend, where the drums were
+	{ 82, -95, 68, -95 }, -- outside the east bend
+	{ 60, -50, 48, -62 }, -- off the back straight's east end, where the bags were
+	{ 16, -46, 16, -62 }, -- behind the back straight, by the announcer
 	{ -60, -22, -62, -42 }, -- the back lawn by the tabletop, where the other bags were
 }
 -- Paddock poles up to the Club Circuit: west and east of the plaza, then by the Team Vault and out
@@ -624,19 +624,22 @@ table.insert(Land.DirtLights, { x = GEN_LOW[1], z = GEN_LOW[2], r = GEN_R })
 
 -- Dirt Track pad homes, spread round the yard so the next upgrade takes a walk to find. Items
 -- that share one are a requirement chain: Clear the Junk among the junk in the infield, the
--- start line (then the Kart Circuit) by the spawn, the cones (then the hay) out past the hairpins.
+-- start line (then the Kart Circuit) by the spawn, the cones (then the hay) out past the east bend.
 -- The chairs and the sponsor sign stand on their Builder spots; their homes here are only for a
 -- plot whose spots could not be found.
 local DIRT_HOMES: { [string]: { number } } = {
-	t_junk = { -34, -106 },
+	t_junk = { 8, -96 },
 	t_startline = { 8, -145 },
 	t_kart = { 8, -145 },
-	t_cones = { 104, -62 },
-	t_hay = { 104, -62 },
+	t_cones = { 78, -70 },
+	t_hay = { 78, -70 },
 	t_chairs = { -100, -59 },
 	t_sign1 = { -76, -20 },
 	t_yardlights = { 24, -150 },
 }
+
+Land.DirtHomes = DIRT_HOMES -- read-only: tools/test_progress.luau checks them against the track
+Land.DirtPoles = DIRT_POLES
 
 -- True when plot-local (x, z) is within `pad` studs of a Dirt Track prop, Yard Lights pole, junk
 -- pile or pad (the homes above and the land pads up to the East Lot). Build/TrackLayers keeps its dressing off

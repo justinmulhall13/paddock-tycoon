@@ -15,6 +15,50 @@ local function check(ok: boolean, msg: string)
 	end
 end
 
+-- The Dirt Track's hand-placed yard (Config/Land): every prop, junk pile, Yard Lights pole and pad
+-- home stands clear of the lap, its footprint at least CLEAR studs from the centreline (past the
+-- verge, the tyre markers and the tape; TrackLayers keeps the hay off them), and the lap poles
+-- at least 16 (Land.yardLights drops a pole any closer, silently).
+do
+	local Tracks = require("../src/shared/Config/Tracks")
+	local t0 = Tracks.byTier(0)
+	local pts = Tracks.expand(t0)
+	local hw = t0.width / 2
+	local CLEAR = hw + 7
+	local function dist(x: number, z: number): number
+		local best = math.huge
+		for k = 1, #pts do
+			local a, b = pts[k], pts[k % #pts + 1]
+			local dx, dz = b[1] - a[1], b[2] - a[2]
+			local l2 = dx * dx + dz * dz
+			local u = if l2 > 0 then math.clamp(((x - a[1]) * dx + (z - a[2]) * dz) / l2, 0, 1) else 0
+			best = math.min(best, math.sqrt((x - a[1] - u * dx) ^ 2 + (z - a[2] - u * dz) ^ 2))
+		end
+		return best
+	end
+	local function clear(name: string, x: number, z: number, r: number, need: number)
+		local g = dist(x, z) - r
+		check(g >= need, string.format("Dirt Track yard: %s at (%g, %g) reaches %.1f from the centreline (needs %.1f)", name, x, z, g, need))
+	end
+	for name, p in Land.DirtProps do
+		clear("prop " .. name, p.x, p.z, p.r, CLEAR)
+	end
+	for k, j in Land.DirtJunk do
+		clear("junk " .. k .. " (" .. j.kind .. ")", j.x, j.z, j.r, CLEAR)
+	end
+	for k, p in Land.DirtPoles do
+		clear("lap pole " .. k, p[1], p[2], 0, 16)
+	end
+	for id, h in Land.DirtHomes do
+		clear("pad home " .. id, h[1], h[2], 4, CLEAR)
+	end
+	for _, t in Land.Tiers do
+		if t.pad and t.level <= 3 then
+			clear("land pad " .. t.name, t.pad[1], t.pad[2], 4, CLEAR)
+		end
+	end
+end
+
 local d = P.derive({ v_RustyBike = true, t_junk = true })
 print(d.bestVehicle, d.bonusPct, P.incomeRate(d, 1))
 print(#P.nextItems({}, 0), P.seasonFee(0), P.available({}, 0, "v_RoadBike"))

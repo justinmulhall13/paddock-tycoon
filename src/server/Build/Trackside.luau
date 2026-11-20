@@ -1085,7 +1085,8 @@ local function owned(id: string, name: string, build: (Ctx, Model) -> (), minTie
 			if not ctx.owned[id] or ctx.tier < (minTier or 0) then
 				return nil
 			end
-			return tierSig(ctx) .. (if extra then Builder.flags(ctx.owned, extra) else "")
+			-- "o": rebuilt once on the tier-0 oval (2026-11-20), whose Builder spots moved
+			return tierSig(ctx) .. (if ctx.tier == 0 then "o" else "") .. (if extra then Builder.flags(ctx.owned, extra) else "")
 		end,
 		build = build,
 	}
