@@ -48,12 +48,19 @@ the centre, is `docs/specs/island.md`.
    build a streak (+5% per lap, max +50%). The **Running Shoes** unlock sprinting: hold Shift
    (gamepad L3, or the RUN button above jump on touch) for ×1.35 (`Progress.SPRINT_MULT`) while on
    foot, so 19 → 25.7 studs/s in Running Shoes and 25 → 33.75 in Carbon Spikes. Round the Dirt
-   Track's bends the server caps a runner's speed (`Track/FootPace`, applied by `Services/Laps`
-   through Humanoid.WalkSpeed): v = √(16 r) studs/s, with r the radius of the runner's own line,
+   Track's bends the server caps a runner's speed (`Track/FootPace`, worked out by `Services/Laps`
+   and put on the Humanoid as the `PaceCap` attribute, `Progress.PACE_ATTR`; `Controllers/Sprint`
+   runs at `Progress.runSpeed(walk, canSprint, held, cap)`, so the walk or sprint speed never goes
+   past it): v = √(16 r) studs/s, with r the radius of the runner's own line,
    so the inside of a tight bend is the slow way round on foot; it slows a runner before a bend at
    up to 40 studs/s² and lets the speed back at 20. The server's foot-lap floor and the economy
    model assume sprinted laps; the economy pays them from the generated centreline foot laps
-   (`LapTimes.Foot`, through `Progress.footLapTime`). Shift Lock is off so Shift is free.
+   (`LapTimes.Foot`, through `Progress.footLapTime`). Shift Lock is off so Shift is free. There is
+   no stamina: a held Shift sprints steadily. (Until 2026-11-22 the server wrote the cap into
+   WalkSpeed and guessed whether you were sprinting from your speed; under the cap the two run at
+   the same speed, so in Studio, where the walk speed arrives at once, the guess flipped tick to
+   tick round the bends and a held Shift surged in and out. `tools/test_sprint.luau` keeps the
+   old way as the record and checks the new one runs steadily.)
 3. Spend cash by **walking onto buy pads**, the classic tycoon button. Pads stand where each
    upgrade belongs, so buying means walking round the yard and into the buildings
    (`Config/Land.padLayout`): running shoes on the shelf inside the site trailer, the reserve
@@ -322,9 +329,12 @@ the centre, is `docs/specs/island.md`.
   braking and braking in a bend never slide or spin it. The rider does it, at every assist
   level, Pro included:
   - the steering lock is capped at the kinematic angle that uses 0.95 of the tyre grip in fast
-    bends and 0.7 in slow hairpins (blended between 6 and 14 degrees), plus 0.1 of the peak slip
-    angle; full brake takes 0.7 off the grip it may use, and the lock eases back when the rear
-    slip passes 0.5 or the front slip 0.8 of its peak;
+    bends and 0.77 in slow hairpins (blended between 6 and 14 degrees), plus 0.1 of the peak slip
+    angle; full brake takes 0.7 off the grip it may use, and the lock (whichever binds, the grip
+    cap or the bars' own lock) eases back when the rear slip passes 0.5 or the front slip 0.8 of
+    its peak. Both bikes' bars turn 1.1 times further in tangent (`VehicleSpecs.BIKE_MECH_TIGHTEN`),
+    so since 2026-11-22 their tightest circles are about 9% smaller at 6 to 18 studs/s, with the
+    same no-skid limits (`tools/test_physics.luau` checks the circles against the old ones);
   - a yaw-rate controller holds the bike to the steering's kinematic yaw rate (capped at 1.05
     of the tyre friction);
   - traction control and ABS are always on, acting on the combined slip at 0.9 of the limit;
@@ -341,12 +351,32 @@ the centre, is `docs/specs/island.md`.
 - **Riding a bike.** No handbrake, no gears, no engine sound; W pedals, S brakes, A/D steer
   (touch: PEDAL and BRAKE only). **E gets off** (gamepad Y, the touch GET OFF button; X still
   works): the bike parks where it stopped, anchored and stood upright on the ground under it
-  (`VehicleService` standBike, so it never hangs mid-air off a jump), and its **Ride** prompt
+  (`VehicleService` standParked, so it never hangs mid-air off a jump), and its **Ride** prompt
   (E, gamepad Y or a tap; 12 studs, no hold, shown only near your own parked bike) puts you
   back on. A parked plot bike stays until you spawn something else or leave. The exit waits up
   to 0.5 s for the seat to clear before it moves you to a clear spot beside the bike (picked as
-  for every vehicle, under Server guard), so your own client doesn't pull you back inside it. Cars keep E / Q for shifting (climb and dive in flight) and
-  X to get out; the gamepad camera is the right stick click on every vehicle (Y too in a car).
+  for every vehicle, under Server guard), so your own client doesn't pull you back inside it.
+- **Getting out of a car** works the same way (since 2026-11-22): **E gets out** (X too, gamepad
+  B held, the touch GET OUT button at the screen edge; a GET OUT key hint sits over the tacho).
+  The car parks where it stopped, anchored, stood back on its wheels only if it was tipped past
+  0.8 upright or left in the air, with a **Drive** prompt (Get in on the race grid) to get back
+  in; Garage puts a parked plot car back in its bay after 20 s away, as with bikes. In flight E
+  and Q climb and dive and E does not get you out ("Land first to get out"); in a race E, X and
+  the button do nothing before the flag ("Use QUIT RACE to leave the race"), both checked on the
+  server too. Manual shifting moved to Left Shift / Left Control (Q still shifts down on the
+  ground; gamepad R1 / L1). The gamepad camera is the right stick click on every vehicle (Y too
+  in a car).
+- **Engine voices** (`Vehicle/EngineVoice`, the `sound` profile in every `VehicleSpecs` spec).
+  Every engine vehicle plays the two engine loops already in `Config/Sounds` three ways: the
+  low loop, the high loop cross-faded in up the revs, and an edge layer (the high loop again an
+  octave up, or down for the Hypercar's sub rumble). The profile sets the PlaybackSpeed curve
+  from idle to redline, the cross-fade, the edge, an Equalizer, Distortion (the rasp), PitchShift
+  (the engine's size) and a Tremolo chop (a few big cylinders' putt at low revs), and the level.
+  Karts are small, buzzy, raspy and quiet (the Rental Kart a putting single, the Racing Kart a
+  two-stroke); F4 to F2 get smoother up the ladder, the GP cars scream higher up it (the Champion
+  highest), the Hypercar is the deepest and biggest; the bikes are silent.
+  `tools/test_engine_sound.luau` checks every profile's ranges and that each car is at least 3
+  just-noticeable steps from its ladder neighbours.
 - **Free-look camera** (`DriveCamera`) on every vehicle: a right-mouse drag, the right stick or,
   on touch, a drag that starts on the right half of the screen (not on or just beside a drive
   button, or on the thumbstick; one finger at a time, `Controllers/FreeLook`) swings the chase
@@ -354,7 +384,7 @@ the centre, is `docs/specs/island.md`.
   view behind the vehicle (karts sit 7.8 studs up, not low behind the bumper). A touch turns the
   view only after 8 px of movement, so a resting thumb neither jitters it nor holds it, and a
   350 px swipe looks straight back. The drag-look finger never presses a button, so a look
-  passing over GET OFF or EXIT never gets you out. CAMERA, RESET, TILT, FLY, GET OFF / EXIT and
+  passing over GET OFF or GET OUT never gets you out. CAMERA, RESET, TILT, FLY, GET OFF / GET OUT and
   the gear buttons only take a touch that starts on them. A touch that starts just beside a
   pedal, steer button or the handbrake (a 12 design px margin, so a thumb in the gap between
   BRAKE and GAS presses the nearer one) presses it, and a finger on one of those can slide onto
@@ -755,8 +785,8 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 | Plots | Assignment, ownership, door rules, teleport home | Door effects |
 | Builders | Builds track/facility/props and the world deterministically from owned items | Build-in animations |
 | Island | `IslandBuild`: builds Emberfrost Island's roads, bridges and landmarks in 8 ms slices at start, generates the terrain only when the bake stamp differs, publishes the far view, sets `IslandReady` | region banner, far view, headlights, rotors, lighthouse beam |
-| Laps | In-order progress along the track spline (10 Hz), anti-cut, minimum lap time; on the Dirt Track the foot cornering cap (WalkSpeed) and the foot lap limits | Lap panel, sector colours |
-| Vehicles | Builds the chassis model, spawns on the plot grid or circuit, network owner = driver, 4 Hz bounds + speed guard, puts a driver who gets out on a clear spot beside the vehicle, parks a vacated bike with its Ride prompt | Physics sim, input, camera, audio, tyre/smoke FX, rider pose, tachometer |
+| Laps | In-order progress along the track spline (10 Hz), anti-cut, minimum lap time; on the Dirt Track the foot cornering cap (the Humanoid's PaceCap attribute) and the foot lap limits | Lap panel, sector colours |
+| Vehicles | Builds the chassis model, spawns on the plot grid or circuit, network owner = driver, 4 Hz bounds + speed guard, puts a driver who gets out on a clear spot beside the vehicle (not in flight, not in a race before the flag), parks every vacated vehicle with its Ride / Drive prompt | Physics sim, input, camera, audio, tyre/smoke FX, rider pose, tachometer |
 | Races | Schedule, GO TO RACE entries with the picked car, grid, lights, standings (4 Hz), tyre wear and pit stops (with `PitService`: one crew and box per team, the jack), prizes | Race HUD, car picker, start lights, AI ghost cars, Pit HUD, pit crews |
 | AI drivers | Lap timer per driver from a speed profile, pays into the vault | Ghost car along the track |
 | Leaderboards | OrderedDataStores with budget checks, debounced writes, in-server fallback | World boards (SurfaceGuis) |
