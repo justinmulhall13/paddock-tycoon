@@ -9,7 +9,6 @@ local TrackPath = require("./TrackPath")
 local CircuitPath = {}
 
 CircuitPath.SURFACE_Y = Circuit.SURFACE_Y
-CircuitPath.LIGHTS = Vector3.new(Circuit.Gantry.x, Circuit.Gantry.lightY, Circuit.STRAIGHT_Z)
 
 local HW = Circuit.WIDTH / 2
 local ZONE = HW + 40 -- centreline -> outermost drivable runoff (gravel traps reach ~hw + 37)

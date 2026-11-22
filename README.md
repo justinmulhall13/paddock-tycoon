@@ -169,7 +169,8 @@ luau tools/test_lap_cash.luau    # passive rate (AI drivers only), each upgrade'
 luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability, bike skid and turning circles, hitch at speed, tier-0 lap drift)
 luau tools/test_engine_sound.luau # engine voices: every profile in range, each car distinct from its ladder neighbours
 luau tools/test_sprint.luau      # holding Shift round the Dirt Track oval sprints steadily under the cornering cap
-luau tools/check_tracks.luau     # plot layouts (self-overlap, radii) and the Dirt Track pace (bikes beat every sprint)
+luau tools/check_tracks.luau     # plot layouts (self-overlap, radii), the Dirt Track pace (bikes beat every sprint) and every track edge (no step over 0.06, no slope over 9.5 degrees, the pit lane's paddock edge included) and the pads beside the pit lane (clear of its verge)
+luau tools/check_circuit.luau    # Grand Prix layout (length, radii, clearances, pit lane, sectors) and its track and pit lane edges (same limits)
 luau tools/test_touch_look.luau  # drive free-look: touch drag-look, mouse ease-back and touch button routing (mocked input)
 luau tools/test_breakables.luau  # breakable props: speed lost by prop and car weight, the server's hit checks, the agreed timings
 selene src                       # lint (selene.toml, roblox std)

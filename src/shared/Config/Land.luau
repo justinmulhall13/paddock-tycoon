@@ -341,11 +341,29 @@ local function stageGroup(stage: number): number
 	return math.clamp(stage, 0, 2) + 1
 end
 
--- Between the pit lane and the HQ's track-side face (National Circuit on).
+-- Between the pit lane and the HQ's track-side face (National Circuit on). A grass verge falls
+-- from the lane's outer edge to the lawn over PIT_VERGE studs (Build/TrackEdge VERGE_W), so a car
+-- can drive up onto the lane from the garages and the paddock gate; the pads stand midway
+-- between its foot and the bay openings (GarageSlots.BAY_Z1), but never closer to the bays than
+-- BAY_CLEAR (the garage row's keep-out, so the Robux pads are not nudged off the strip). On the
+-- Championship Circuit the strip is too shallow for both, so the pads' track side stands a little
+-- into the verge's foot, the rim still proud of it (tools/check_tracks.luau checks every pad).
+local PIT_VERGE = 4.5
+local BAY_CLEAR = 5 -- pad radius (4) and 1
+local function laneOuterZ(tier: number): number
+	return Tracks.MAIN_STRAIGHT_Z - Tracks.byTier(tier).width / 2 - 13 -- pit lane outer edge (Build/Trackside)
+end
 local function pitStripZ(tier: number): number
-	local hw = Tracks.byTier(tier).width / 2
-	local zo = Tracks.MAIN_STRAIGHT_Z - hw - 13 -- pit lane outer edge (Build/Trackside)
-	return (zo - 170) / 2
+	return math.max((laneOuterZ(tier) - PIT_VERGE + GarageSlots.BAY_Z1) / 2, GarageSlots.BAY_Z1 + BAY_CLEAR)
+end
+
+-- A fixed home on that strip (the chairs, the lamp, the podium) nearer the pit lane than the
+-- strip's pads stands back with them, off the verge.
+local function offPitVerge(tier: number, s: Spot): Spot
+	if tier >= 3 and s.z > pitStripZ(tier) and s.z < laneOuterZ(tier) then
+		return { x = s.x, z = pitStripZ(tier), y = s.y }
+	end
+	return s
 end
 
 -- Track items with a home of their own at a tier: the pit lane between the HQ and the straight,
@@ -777,7 +795,7 @@ function Land.padLayout(input: LayoutInput): Layout
 		local th = TIER_HOMES[it.id]
 		local tp = th and th[tier]
 		if tp then
-			return { x = tp[1], z = tp[2], y = 0 }, true
+			return offPitVerge(tier, { x = tp[1], z = tp[2], y = 0 }), true
 		end
 		local spotKey = SPOT_OF[it.id]
 		if spotKey then
@@ -799,7 +817,7 @@ function Land.padLayout(input: LayoutInput): Layout
 		local h = STAGE_HOMES[role]
 		if h then
 			local p = h[g]
-			return { x = p[1], z = p[2], y = p[3] }, true
+			return offPitVerge(tier, { x = p[1], z = p[2], y = p[3] }), true
 		end
 		return nil, false
 	end

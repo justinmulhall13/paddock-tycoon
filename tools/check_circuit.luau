@@ -238,4 +238,293 @@ do
 	end
 end
 
+-- Where the racing surface and the pit lane meet the turf (Build/CircuitEdge, the same quads
+-- Build/Circuit lays): the asphalt, kerbs, shoulders, verges, gravel and the pit lane with its verge
+-- become one height field (the highest surface over a point, else the turf), sampled across the
+-- lap at every station and between them from the centreline out into the turf, along the lap at
+-- fixed offsets past the track edge, and across the pit lane at every frame. A step (a face steeper
+-- than 30 degrees, its height summed over consecutive samples) may be TrackEdge.MAX_STEP high at
+-- most and the surface under any sample may tilt TrackEdge.MAX_SLOPE_DEG at most. Samples nearer
+-- another part of the lap belong to that part; the pit wall's footprint (a wall: no wheel goes
+-- there) and the pit building's side of the lane (its floor, Build/Circuit's pitBuilding) are left
+-- out.
+do
+	local Shim = require("./lib/rbxshim")
+	local Spline = require("../src/shared/Util/Spline")
+	local TrackPath = require("../src/shared/Track/TrackPath")
+	local CircuitPath = require("../src/shared/Track/CircuitPath")
+	local TrackEdge = require("../src/server/Build/TrackEdge")
+	local CircuitEdge = require("../src/server/Build/CircuitEdge")
+	local Teams = require("../src/shared/Config/Teams")
+	local CF: any = Shim.CFrame
+	CF.identity = CF.identity or CF.new()
+	for _, fn in { Spline.frames, TrackPath.get, CircuitPath.get, TrackEdge.new, CircuitEdge.layout } :: { any } do
+		Shim.install(fn)
+	end
+	do
+		local mt: any = getmetatable(CF.new())
+		local old: any = mt.__index
+		mt.__index = function(t: any, k: string): any
+			if k == "ToOrientation" then
+				return function(c: any): (number, number, number)
+					local lv = c.LookVector
+					return 0, math.atan2(-lv.X, -lv.Z), 0
+				end
+			end
+			if type(old) == "function" then
+				return (old :: (any, string) -> any)(t, k)
+			end
+			return old[k]
+		end
+	end
+	local V3 = Shim.Vector3
+	local pit = Circuit.Pit
+	local PIT_WALL = pit.width / 2 + 2 -- Build/Circuit: lane centre -> pit wall centreline
+	local bx0, bx1 = pit.garageX0, pit.garageX0 + #Teams.List * pit.garageBay
+	CircuitEdge.init(Circuit, CircuitPath, bx0, bx1)
+	local TURF = CircuitEdge.TURF_Y
+	local STEEP = math.tan(math.rad(30))
+	local CELL = 6
+
+	-- height field over triangles (as Geometry.quad splits a quad: p1 p2 p3, p1 p3 p4)
+	local grid: { [number]: { { number } } } = {}
+	local function key(cx: number, cz: number): number
+		return (cx + 8192) * 16384 + (cz + 8192)
+	end
+	local function tri(a: any, b: any, c: any)
+		local ux, uy, uz = b.X - a.X, b.Y - a.Y, b.Z - a.Z
+		local vx, vy, vz = c.X - a.X, c.Y - a.Y, c.Z - a.Z
+		local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+		local len = math.sqrt(nx * nx + ny * ny + nz * nz)
+		if len < 1e-9 or math.abs(ny) < 1e-9 then
+			return
+		end
+		local t = { a.X, a.Z, b.X, b.Z, c.X, c.Z, a.Y, nx / ny, nz / ny, math.deg(math.acos(math.abs(ny) / len)) }
+		for cx = math.floor(math.min(a.X, b.X, c.X) / CELL), math.floor(math.max(a.X, b.X, c.X) / CELL) do
+			for cz = math.floor(math.min(a.Z, b.Z, c.Z) / CELL), math.floor(math.max(a.Z, b.Z, c.Z) / CELL) do
+				local k = key(cx, cz)
+				local l = grid[k]
+				if not l then
+					l = {}
+					grid[k] = l
+				end
+				table.insert(l, t)
+			end
+		end
+	end
+	local function emit(p1: any, p2: any, p3: any, p4: any, _kind: string, _k: number, _x: number)
+		tri(p1, p2, p3)
+		tri(p1, p3, p4)
+	end
+	local function height(x: number, z: number): (number, number)
+		local l = grid[key(math.floor(x / CELL), math.floor(z / CELL))]
+		local best, tilt = TURF, 0
+		if l then
+			for _, t in l do
+				local ax, az = t[1], t[2]
+				local e1x, e1z, e2x, e2z = t[3] - ax, t[4] - az, t[5] - ax, t[6] - az
+				local px, pz = x - ax, z - az
+				local d = e1x * e2z - e1z * e2x
+				local s1 = (px * e2z - pz * e2x) / d
+				local r1 = (e1x * pz - e1z * px) / d
+				if s1 >= -1e-7 and r1 >= -1e-7 and s1 + r1 <= 1 + 1e-7 then
+					local y = t[7] - t[8] * px - t[9] * pz
+					if y > best + 1e-9 then
+						best, tilt = y, t[10]
+					end
+				end
+			end
+		end
+		return best, tilt
+	end
+	CircuitEdge.surfaceQuads(emit)
+	CircuitEdge.edgeQuads(emit)
+	CircuitEdge.gravelQuads(emit)
+	CircuitEdge.laneQuads(PIT_WALL, emit)
+
+	local L = CircuitEdge.lane(PIT_WALL)
+	local lf = L.frames
+	-- the pit wall: lane frames wallStart .. wallEnd, PIT_WALL to the left of the lane centre, up
+	-- to 1.8 thick
+	local wallCells: { [number]: { number } } = {}
+	for i = L.wallStart, L.wallEnd do
+		local f = lf[i]
+		local c = f.position - f.right * PIT_WALL
+		local k = key(math.floor(c.X / 8), math.floor(c.Z / 8))
+		local l = wallCells[k]
+		if not l then
+			l = {}
+			wallCells[k] = l
+		end
+		table.insert(l, i)
+	end
+	local function inWall(x: number, z: number): boolean
+		local cx, cz = math.floor(x / 8), math.floor(z / 8)
+		for gx = cx - 1, cx + 1 do
+			for gz = cz - 1, cz + 1 do
+				local l = wallCells[key(gx, gz)]
+				if l then
+					for _, i in l do
+						local f = lf[i]
+						local dx, dz = x - f.position.X, z - f.position.Z
+						local along = dx * f.forward.X + dz * f.forward.Z
+						local lat = dx * f.right.X + dz * f.right.Z
+						if math.abs(along) < 1.6 and math.abs(lat + PIT_WALL) < 1.0 then
+							return true
+						end
+					end
+				end
+			end
+		end
+		return false
+	end
+	local function besideBuilding(x: number, z: number): boolean
+		return x > bx0 - 4 and x < bx1 + 4 and z > pit.garageFront - 1.5 and z < pit.garageFront + pit.garageDepth
+	end
+	local worst = { step = 0, stepAt = "", slope = 0, slopeAt = "" }
+	local function scan(nextPoint: () -> (number?, number?, string?))
+		local ph: number?, px, pz = nil, 0, 0
+		local face, faceAt = 0, ""
+		local function endFace()
+			if math.abs(face) > worst.step then
+				worst.step, worst.stepAt = math.abs(face), faceAt
+			end
+			face = 0
+		end
+		while true do
+			local x, z, where = nextPoint()
+			if x == nil then
+				break
+			end
+			if x ~= x then
+				endFace()
+				ph = nil
+			else
+				local h, tilt = height(x :: number, z :: number)
+				local prev = ph
+				if prev then
+					local d = math.sqrt(((x :: number) - px) ^ 2 + ((z :: number) - pz) ^ 2)
+					local dh = h - prev
+					if d > 0 and math.abs(dh) / d > STEEP then
+						if face ~= 0 and (face > 0) ~= (dh > 0) then
+							endFace()
+						end
+						if face == 0 then
+							faceAt = where :: string
+						end
+						face += dh
+					else
+						endFace()
+					end
+				end
+				if tilt > worst.slope then
+					worst.slope, worst.slopeAt = tilt, where :: string
+				end
+				ph, px, pz = h, x :: number, z :: number
+			end
+		end
+		endFace()
+	end
+	local NAN = 0 / 0
+	local GP_HW = Circuit.WIDTH / 2
+	local function other(x: number, z: number, off: number): boolean
+		local d = CircuitPath.distance(V3.new(x, Circuit.SURFACE_Y, z), math.abs(off) + 8)
+		return d < math.abs(off) - 1.5
+	end
+	local function skip(x: number, z: number, off: number): boolean
+		return other(x, z, off) or inWall(x, z) or besideBuilding(x, z)
+	end
+	local list, _, lap = CircuitEdge.layout()
+	local far = GP_HW + CircuitEdge.KERB_W + CircuitEdge.VERGE_W + 4
+	-- across the lap, at every station and three points between
+	for j = 1, #list do
+		local a, b = list[j], list[(j % #list) + 1]
+		for q = 0, 3 do
+			local u = q / 4
+			for _, side in { -1, 1 } do
+				-- out to where the section is nearer another part of the lap (checked every half stud)
+				local lim = far
+				for o = GP_HW, far, 0.5 do
+					local p = CircuitEdge.point(a, b, u, side * o, 0)
+					if other(p.X, p.Z, o) then
+						lim = o - 0.5
+						break
+					end
+				end
+				local o = GP_HW - 1
+				scan(function()
+					if o > lim then
+						return nil, nil, nil
+					end
+					local off = o
+					o += 0.025
+					local p = CircuitEdge.point(a, b, u, side * off, 0)
+					if inWall(p.X, p.Z) or besideBuilding(p.X, p.Z) then
+						return NAN, NAN, ""
+					end
+					return p.X, p.Z, ("station %d +%.2f side %d %.2f past the edge (%.0f, %.0f)"):format(j, u, side, off - GP_HW, p.X, p.Z)
+				end)
+			end
+		end
+	end
+	-- along the lap at fixed offsets past the edge
+	for _, side in { -1, 1 } do
+		for _, dd in { 0.3, 1.5, 2.95, 3.05, 4, 5.4, 6.5, 8 } do
+			local off = side * (GP_HW + dd)
+			local j, t, m = 1, 0, 0
+			local a, b
+			scan(function()
+				while t >= m do
+					if j > #list then
+						return nil, nil, nil
+					end
+					a, b = list[j], list[(j % #list) + 1]
+					local d1 = if j == #list then lap else b.d
+					m = math.max(1, math.ceil((d1 - a.d) / 0.1))
+					t = 0
+					j += 1
+				end
+				local u = t / m
+				t += 1
+				local q = CircuitEdge.point(a, b, u, off, 0)
+				if skip(q.X, q.Z, off) then
+					return NAN, NAN, ""
+				end
+				return q.X, q.Z, ("along side %d %.2f past the edge, station %d +%.2f (%.0f, %.0f)"):format(side, dd, j - 1, u, q.X, q.Z)
+			end)
+		end
+	end
+	-- across the pit lane at every frame, from its centre out into the turf
+	for i, f in lf do
+		for _, side in { -1, 1 } do
+			local o = 0
+			scan(function()
+				if o > PIT_WALL + 4 then
+					return nil, nil, nil
+				end
+				local off = o
+				o += 0.025
+				local p = f.position + f.right * (side * off)
+				if inWall(p.X, p.Z) or besideBuilding(p.X, p.Z) then
+					return NAN, NAN, ""
+				end
+				return p.X, p.Z, ("pit lane frame %d side %d %.2f from its centre (%.0f, %.0f)"):format(i, side, off, p.X, p.Z)
+			end)
+		end
+	end
+	local good = worst.step <= TrackEdge.MAX_STEP + 1e-6 and worst.slope <= TrackEdge.MAX_SLOPE_DEG + 1e-6
+	print(("%s edges: largest step %.3f (limit %.2f) at %s; steepest %.1f degrees (limit %.1f) at %s"):format(
+		if good then "OK  circuit" else "FAIL circuit",
+		worst.step,
+		TrackEdge.MAX_STEP,
+		if worst.step > 0 then worst.stepAt else "-",
+		worst.slope,
+		TrackEdge.MAX_SLOPE_DEG,
+		worst.slopeAt
+	))
+	if not good then
+		ok = false
+	end
+end
+
 print(if ok then "circuit OK" else "fix the circuit")

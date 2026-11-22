@@ -15,7 +15,9 @@
 -- towers, roof flags and esses hoardings complete it.
 --
 -- Surfaces follow the exact fillet geometry of Config/Circuit (straights and true arcs), so every
--- strip tiles edge-to-edge; raised paint and kerbs sit at least 0.1 above what they cover. The
+-- strip tiles edge-to-edge; raised paint sits at least 0.1 above what it covers. Where the track
+-- and the pit lane meet the turf (kerbs, grass verges, gravel: Build/CircuitEdge) nothing stands
+-- more than 0.05 proud of what a wheel rolls on next to it, so a car run wide drives back on. The
 -- AI/timing path (CircuitPath) is a spline through the same layout and stays within ~0.1 stud.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -27,6 +29,8 @@ local Teams = require(Shared.Config.Teams)
 local World = require(Shared.Config.World)
 local Palette = require(script.Parent.Palette)
 local Decor = require(script.Parent.Decor)
+local CircuitEdge = require(script.Parent.CircuitEdge)
+CircuitEdge.init(Circuit, CircuitPath, Circuit.Pit.garageX0, Circuit.Pit.garageX0 + #Teams.List * Circuit.Pit.garageBay)
 
 local CircuitBuild = {}
 
@@ -34,10 +38,8 @@ type Props = Geometry.PartProps
 
 local SY = Circuit.SURFACE_Y
 local HW = Circuit.WIDTH / 2
-local TURF_Y = 0.3 -- grass runoff / infield ground top
-local GRAVEL_Y = 0.42
-local KERB_W = 3
-local KERB_TOP = SY + 0.15
+-- the turf, kerbs, verges and gravel: Build/CircuitEdge
+local TURF_Y = CircuitEdge.TURF_Y -- grass runoff / infield ground top
 local LINE_IN, LINE_OUT = HW - 1.0, HW - 0.2 -- white edge line, inset from the edge
 local PAINT_TOP = SY + 0.1
 local LANE = Circuit.Pit
@@ -220,85 +222,14 @@ end
 -- ─────────────────────────────── exact layout ───────────────────────────────
 -- Stations walk the lap from the start line: both ends of every straight and every 6 degrees
 -- round every arc. `arc` is the corner index for stations on an arc (0 for straight-only ends).
-type Station = { pos: Vector3, right: Vector3, fwd: Vector3, d: number, arc: number }
-type Span = {
-	index: number,
-	turn: number, -- +1 right-hander, -1 left-hander
-	radius: number,
-	centre: Vector3,
-	a1: number, -- angle of the arc start round the centre (atan2(z, x))
-	sweep: number, -- signed
-	d0: number, -- lap distance of the arc start / end
-	d1: number,
-	before: number, -- straight length before / after the arc
-	after: number,
-	info: Circuit.CornerInfo?,
-}
+type Station = CircuitEdge.Station
+type Span = CircuitEdge.Span
 
-local stationCache: { Station }? = nil
-local spanCache: { Span }? = nil
 local lapLength = 0
 
 local function layout(): ({ Station }, { Span })
-	local sc, pc = stationCache, spanCache
-	if sc and pc then
-		return sc, pc
-	end
-	local corners = CircuitPath.corners()
-	local list: { Station } = {}
-	local spans: { Span } = {}
-	local function push(pos: Vector3, right: Vector3, arc: number)
-		local last = list[#list]
-		local d = if last then last.d + (pos - last.pos).Magnitude else 0
-		table.insert(list, { pos = pos, right = right, fwd = UP_AXIS:Cross(right), d = d, arc = arc })
-	end
-	local x0, z0 = Circuit.START[1], Circuit.START[2]
-	push(Vector3.new(x0, SY, z0), Vector3.zAxis, 0)
-	push(Vector3.new(x0 + 2, SY, z0), Vector3.zAxis, 0) -- far edge of the chequered band
-	for _, c in corners do
-		local a1 = math.atan2(c.entry.Z - c.centre.Z, c.entry.X - c.centre.X)
-		local a2 = math.atan2(c.exit.Z - c.centre.Z, c.exit.X - c.centre.X)
-		local sweep = a2 - a1
-		while sweep > math.pi do
-			sweep -= 2 * math.pi
-		end
-		while sweep < -math.pi do
-			sweep += 2 * math.pi
-		end
-		local steps = math.max(2, math.ceil(math.abs(sweep) / math.rad(6)))
-		local d0 = 0
-		for k = 0, steps do
-			local a = a1 + sweep * k / steps
-			local pos = c.centre + Vector3.new(math.cos(a), 0, math.sin(a)) * c.radius
-			local radial = (pos - c.centre).Unit
-			push(pos, if c.turn > 0 then -radial else radial, c.index)
-			if k == 0 then
-				d0 = list[#list].d
-			end
-		end
-		table.insert(spans, {
-			index = c.index,
-			turn = c.turn,
-			radius = c.radius,
-			centre = c.centre,
-			a1 = a1,
-			sweep = sweep,
-			d0 = d0,
-			d1 = list[#list].d,
-			before = 0,
-			after = 0,
-			info = Circuit.Corners[c.index],
-		})
-	end
-	push(Vector3.new(x0 - 2, SY, z0), Vector3.zAxis, 0) -- near edge of the chequered band
-	lapLength = list[#list].d + (list[1].pos - list[#list].pos).Magnitude
-	for i, s in spans do
-		local prev = spans[((i - 2) % #spans) + 1]
-		local nxt = spans[(i % #spans) + 1]
-		s.before = (s.d0 - prev.d1) % lapLength
-		s.after = (nxt.d0 - s.d1) % lapLength
-	end
-	stationCache, spanCache = list, spans
+	local list, spans, lap = CircuitEdge.layout()
+	lapLength = lap
 	return list, spans
 end
 
@@ -349,21 +280,6 @@ local function strip(parent: Instance, a: Station, b: Station, o1: number, o2: n
 	end
 end
 
--- Exact ring sector [r1, r2] x [t1, t2] round a corner centre (one trapezoid).
-local function sector(parent: Instance, centre: Vector3, r1: number, r2: number, t1: number, t2: number, top: number, thick: number, props: Props)
-	local function pt(r: number, t: number): Vector3
-		return Vector3.new(centre.X + math.cos(t) * r, top, centre.Z + math.sin(t) * r)
-	end
-	Geometry.quad(parent, pt(r1, t1), pt(r2, t1), pt(r2, t2), pt(r1, t2), thick, props)
-end
-
--- Rectangle along a straight from p (centreline point) for `len` studs along fwd, lateral [o1, o2].
-local function band(parent: Instance, p: Vector3, fwd: Vector3, right: Vector3, len: number, o1: number, o2: number, top: number, thick: number, props: Props)
-	local a = Vector3.new(p.X, top, p.Z)
-	local b = a + fwd * len
-	Geometry.quad(parent, a + right * o1, a + right * o2, b + right * o2, b + right * o1, thick, props)
-end
-
 -- Horizontal distance to the lap centreline (math.huge beyond `radius`).
 local function trackDist(p: Vector3, radius: number): number
 	local d = CircuitPath.distance(Vector3.new(p.X, SY, p.Z), radius)
@@ -405,29 +321,8 @@ end
 
 -- ─────────────────────────────── racing surface ───────────────────────────────
 local function surface(parent: Model)
-	local list, spans = layout()
+	local list = layout()
 	local n = #list
-	-- Outer asphalt edge on an arc: each strip's edge is a chord between stations, so mid-way it
-	-- sags inside the true edge. Under the outside exit kerb (the last 45 % of the arc, built on
-	-- the true arc) that would leave a sliver of turf showing, so there the strip's outer
-	-- corners move out until the chord's midpoint reaches the arc (+0.05); the kerb covers them.
-	local function outerReach(a: Station, b: Station): (number, number)
-		if a.arc == 0 or a.arc ~= b.arc then
-			return HW, HW
-		end
-		local s = spans[a.arc]
-		local u = (b.d - s.d0) / math.max(1e-6, s.d1 - s.d0)
-		if u <= 0.55 then
-			return HW, HW
-		end
-		local half = math.acos(math.clamp(a.right:Dot(b.right), -1, 1)) / 2
-		local reach = (s.radius + HW) / math.cos(half) - s.radius + 0.05
-		-- the outside of a right-hander (centre on the right) is the left (-) side
-		if s.turn > 0 then
-			return reach, HW
-		end
-		return HW, reach
-	end
 	local asphalt = { Color = Palette.Asphalt, Material = Enum.Material.Asphalt, Name = "Surface" }
 	local line = { Color = Palette.Line, Material = SMOOTH, CanQuery = false, CanCollide = false, Name = "EdgeLine" }
 	for i = 1, n do
@@ -446,8 +341,7 @@ local function surface(parent: Model)
 				})
 			end
 		else
-			local left, right = outerReach(a, b)
-			strip(parent, a, b, -left, right, SY, 1, asphalt)
+			strip(parent, a, b, -HW, HW, SY, 1, asphalt)
 		end
 		for _, s in { -1, 1 } do
 			strip(parent, a, b, s * LINE_IN, s * LINE_OUT, PAINT_TOP, 0.1, line)
@@ -490,51 +384,18 @@ local function grid(parent: Model)
 	end
 end
 
--- ─────────────────────────────── kerbs & gravel ───────────────────────────────
+-- ─────────────────────────────── kerbs, verges & gravel ───────────────────────────────
+-- Kerbs on the stations' chords, a hair proud of the asphalt (Build/CircuitEdge).
 local function kerbs(parent: Model)
-	local _, spans = layout()
-	local count = 0
-	local function kerbProps(): Props
-		count += 1
-		return {
-			Color = if count % 2 == 0 then Palette.KerbRed else Palette.KerbWhite,
-			Material = SMOOTH,
-			Name = "Kerb",
-		}
-	end
-	for _, s in spans do
-		local c, R = s.centre, s.radius
-		-- inside (apex) kerb over the middle 80 % of the arc
-		local skipInside = s.index == #Circuit.Points -- last corner: the pit wall hugs its inside
-		if not skipInside then
-			local r1, r2 = R - HW - KERB_W, R - HW
-			local t1, t2 = s.a1 + 0.1 * s.sweep, s.a1 + 0.9 * s.sweep
-			local len = math.abs(t2 - t1) * (r1 + r2) / 2
-			local blocks = math.max(2, math.floor(len / 6 + 0.5))
-			for k = 0, blocks - 1 do
-				sector(parent, c, r1, r2, t1 + (t2 - t1) * k / blocks, t1 + (t2 - t1) * (k + 1) / blocks, KERB_TOP, 1, kerbProps())
-			end
+	CircuitEdge.edgeQuads(function(p1, p2, p3, p4, kind, k)
+		if kind == "Kerb" then
+			Geometry.quad(parent, p1, p2, p3, p4, 1, {
+				Color = if k % 2 == 0 then Palette.KerbWhite else Palette.KerbRed,
+				Material = SMOOTH,
+				Name = "Kerb",
+			})
 		end
-		-- outside exit kerb: the last 45 % of the arc and on along the following straight
-		-- (surface() runs the asphalt on under it, so no turf shows between them)
-		do
-			local r1, r2 = R + HW, R + HW + KERB_W
-			local t1, t2 = s.a1 + 0.55 * s.sweep, s.a1 + s.sweep
-			local len = math.abs(t2 - t1) * (r1 + r2) / 2
-			local blocks = math.max(2, math.floor(len / 6 + 0.5))
-			for k = 0, blocks - 1 do
-				sector(parent, c, r1, r2, t1 + (t2 - t1) * k / blocks, t1 + (t2 - t1) * (k + 1) / blocks, KERB_TOP, 1, kerbProps())
-			end
-			if s.after >= 40 then
-				local p, right, fwd = at(s.d1)
-				local side = -s.turn
-				for k = 0, 2 do
-					local o1, o2 = side * HW, side * (HW + KERB_W)
-					band(parent, p + fwd * (k * 6), fwd, right, 6, math.min(o1, o2), math.max(o1, o2), KERB_TOP, 1, kerbProps())
-				end
-			end
-		end
-	end
+	end)
 	for _, p in parent:GetDescendants() do
 		if p:IsA("BasePart") then
 			p:SetAttribute("Grip", 0.9)
@@ -542,33 +403,33 @@ local function kerbs(parent: Model)
 	end
 end
 
-local function gravel(parent: Model)
-	local _, spans = layout()
-	local props = { Color = Palette.Gravel, Material = Enum.Material.Pebble, Name = "Gravel" }
-	for _, s in spans do
-		local info = s.info
-		local depth = info and info.gravel
-		if info and depth then
-			local side = -s.turn
-			local o1, o2 = HW + 4, HW + 4 + depth
-			local lo, hi = math.min(side * o1, side * o2), math.max(side * o1, side * o2)
-			local pre = math.min(info.pre or 0, s.before - 1)
-			local post = math.min(info.post or 0, s.after - 1)
-			if pre > 0.5 then
-				local p, right, fwd = at(s.d0)
-				band(parent, p - fwd * pre, fwd, right, pre, lo, hi, GRAVEL_Y, 0.8, props)
-			end
-			local steps = math.max(2, math.ceil(math.abs(s.sweep) / math.rad(8)))
-			local r1, r2 = s.radius + HW + 4, s.radius + HW + 4 + depth
-			for k = 0, steps - 1 do
-				sector(parent, s.centre, r1, r2, s.a1 + s.sweep * k / steps, s.a1 + s.sweep * (k + 1) / steps, GRAVEL_Y, 0.8, props)
-			end
-			if post > 0.5 then
-				local p, right, fwd = at(s.d1)
-				band(parent, p, fwd, right, post, lo, hi, GRAVEL_Y, 0.8, props)
+-- The grass verge from the track (or kerb) edge down into the turf and the grass shoulder past each
+-- kerb's end (Build/CircuitEdge), in the turf's colour and grip.
+local function verges(parent: Model)
+	local grass = { Color = Palette.Grass, Material = Enum.Material.Grass, CastShadow = false, Name = "Verge" }
+	local shoulder = { Color = Palette.Grass, Material = Enum.Material.Grass, CastShadow = false, Name = "Shoulder" }
+	local count = 0
+	CircuitEdge.edgeQuads(function(p1, p2, p3, p4, kind)
+		if kind ~= "Kerb" then
+			Geometry.quad(parent, p1, p2, p3, p4, 1, if kind == "Fill" then shoulder else grass)
+			count += 1
+			if count % 200 == 0 then
+				task.wait()
 			end
 		end
+	end)
+	for _, p in parent:GetDescendants() do
+		if p:IsA("BasePart") then
+			p:SetAttribute("Grip", 0.55)
+		end
 	end
+end
+
+local function gravel(parent: Model)
+	local props = { Color = Palette.Gravel, Material = Enum.Material.Pebble, Name = "Gravel" }
+	CircuitEdge.gravelQuads(function(p1, p2, p3, p4)
+		Geometry.quad(parent, p1, p2, p3, p4, 0.8, props)
+	end)
 	for _, p in parent:GetDescendants() do
 		if p:IsA("BasePart") then
 			p:SetAttribute("Grip", 0.45)
@@ -1194,21 +1055,7 @@ local function barriers(parent: Model, colliders: Model)
 end
 
 -- ─────────────────────────────── pit lane ───────────────────────────────
-local function laneKeep(frames: { CircuitPath.LaneFrame }, fromI: number, toI: number, angleDeg: number): { number }
-	local keep = { fromI }
-	local cosLimit = math.cos(math.rad(angleDeg))
-	local last = frames[fromI]
-	for i = fromI + 1, toI - 1 do
-		local f = frames[i]
-		local nxt = frames[i + 1]
-		if last.forward:Dot(nxt.forward) < cosLimit then
-			table.insert(keep, i)
-			last = f
-		end
-	end
-	table.insert(keep, toI)
-	return keep
-end
+local laneKeep = CircuitEdge.laneKeep
 
 local function laneStrip(parent: Instance, a: CircuitPath.LaneFrame, b: CircuitPath.LaneFrame, o1: number, o2: number, top: number, thick: number, props: Props, exact: boolean?)
 	local lift = Vector3.new(0, top - a.position.Y, 0)
@@ -1258,37 +1105,45 @@ local function laneWall(parent: Instance, frames: { CircuitPath.LaneFrame }, kee
 end
 
 local function pitLane(parent: Model, colliders: Model)
-	local frames = laneFrames()
-	local nf = #frames
 	-- the pit wall runs from where it fits between the track and the lane to the end of the
-	-- straight
-	local wallStart, wallEnd = nf, 1
-	for i, f in frames do
-		local q = f.position - f.right * (PIT_WALL + 0.8) -- track-side face of the wall
-		if wallStart == nf and trackDist(q, HW + 3) > HW + 1.4 and f.position.X < LANE.wallTo then
-			wallStart = i
-		end
-		if f.position.X <= LANE.wallTo then
-			wallEnd = i
-		end
-	end
+	-- straight (Build/CircuitEdge.lane)
+	local L = CircuitEdge.lane(PIT_WALL)
+	local frames, keep, wallStart, wallEnd = L.frames, L.keep, L.wallStart, L.wallEnd
+	local nf = #frames
 	-- 1) surface: the whole lane, 0.1 under the racing surface where they overlap; along the pit
-	-- wall it runs on under the wall, so no grass shows between the fast lane and the wall
-	local keep = laneKeep(frames, 1, nf, 5)
+	-- wall it runs on under the wall, so no grass shows between the fast lane and the wall. The
+	-- strips where the lane widens under the wall are two exact triangles (`x` 1): their wider edge
+	-- would otherwise sit beside the next strip's part on a curve; so is any strip whose long sides
+	-- are not quite parallel (spline frames are not exact arcs), where the quad's part and wedges
+	-- would be skewed by more than 0.01 across it.
 	local asphalt = { Color = LANE_ASPHALT, Material = Enum.Material.Asphalt, Name = "PitLane" }
-	local function walledAt(k: number): boolean
-		return k >= 1 and k < #keep and keep[k] >= wallStart and keep[k + 1] <= wallEnd
-	end
-	for k = 1, #keep - 1 do
-		local walled = walledAt(k)
-		-- the strips where the lane widens under the wall are triangles: their wider edge would
-		-- otherwise sit beside the next strip's part on a curve
-		local ends = walled and (walledAt(k - 1) ~= walled or walledAt(k + 1) ~= walled)
-		laneStrip(parent, frames[keep[k]], frames[keep[k + 1]], if walled then -(PIT_WALL - 0.4) else -LANE_HALF, LANE_HALF, LANE_Y, 1, asphalt, ends)
-	end
+	CircuitEdge.laneQuads(PIT_WALL, function(p1, p2, p3, p4, kind, _k, ends)
+		if kind == "Lane" then
+			local Ls, Ms = p4 - p1, p3 - p2
+			local skew = math.acos(math.clamp(Ls.Unit:Dot(Ms.Unit), -1, 1)) * (p2 - p1).Magnitude
+			if ends == 1 or (skew > 0.01 and skew < 1) then
+				Geometry.triangle(parent, p1, p2, p3, 1, asphalt)
+				Geometry.triangle(parent, p1, p3, p4, 1, asphalt)
+			else
+				Geometry.quad(parent, p1, p2, p3, p4, 1, asphalt)
+			end
+		end
+	end)
 	for _, p in parent:GetDescendants() do
 		if p:IsA("BasePart") then
 			p:SetAttribute("Surface", "Asphalt")
+		end
+	end
+	-- the lane's verge down into the turf on every open edge
+	local grass = { Color = Palette.Grass, Material = Enum.Material.Grass, CastShadow = false, Name = "LaneVerge" }
+	CircuitEdge.laneQuads(PIT_WALL, function(p1, p2, p3, p4, kind)
+		if kind == "Verge" then
+			Geometry.quad(parent, p1, p2, p3, p4, 1, grass)
+		end
+	end)
+	for _, p in parent:GetChildren() do
+		if p:IsA("BasePart") and p.Name == "LaneVerge" then
+			p:SetAttribute("Grip", 0.55)
 		end
 	end
 	-- 2) edge lines where the lane is clear of the racing surface
@@ -3061,6 +2916,7 @@ function CircuitBuild.build(parent: Instance): Model
 	section("Surface", surface)
 	section("Grid", grid)
 	section("Kerbs", kerbs)
+	section("Verges", verges)
 	section("Gravel", gravel)
 	section("Barriers", function(m)
 		barriers(m, colliders)

@@ -1,21 +1,24 @@
 --!strict
 -- Racing surface and everything that hugs it: start line, kerbs, cones, junk, run-off,
--- gravel and barriers. Surfaces are exact triangle strips that tile edge-to-edge (no overlaps,
--- so nothing z-fights); raised details sit on top with a real height step.
+-- gravel, the verge down to the lawn and the barriers. Surfaces are exact triangle strips that
+-- tile edge-to-edge (no overlaps, so nothing z-fights). The cross-section from the track's edge to
+-- the lawn (kerbs, run-off, gravel, grass shoulder, verge, the Dirt Track's verge and berms) is
+-- Build/TrackEdge's pure geometry, which tools/check_tracks.luau samples for steps and slopes.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CollectionService = game:GetService("CollectionService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Geometry = require(Shared.Util.Geometry)
 local World = require(Shared.Config.World)
 local Land = require(Shared.Config.Land)
+local Tracks = require(Shared.Config.Tracks)
 local Palette = require(script.Parent.Palette)
-local Placement = require(script.Parent.Placement)
 local Builder = require(script.Parent.Builder)
 local Decor = require(script.Parent.Decor)
 local Breakable = require(script.Parent.Breakable)
+local TrackEdge = require(script.Parent.TrackEdge)
 
-local KERB_W = 2.5
-local RUNOFF_W = 9 -- kerb edge -> barrier line on the outside of corners
+local KERB_W = TrackEdge.KERB_W
+local RUNOFF_W = TrackEdge.RUNOFF_W -- kerb edge -> barrier line on the outside of corners
 local STRAIGHT_BARRIER = 5 -- track edge -> barrier on straights
 local LINE_W = 0.8
 local THICK = 1.0
@@ -23,15 +26,7 @@ local PIT_HALF_SPAN = 150 -- pit lane runs local X -150..150 beside the main str
 -- How far inboard of the barrier line each kind's track face sits; its collider's face goes there.
 local BARRIER_FACE: { [string]: number } = { armco = 0.23, hay = 1.1, foam = 1.3, tyre = 2.15 }
 
-type Analysis = {
-	n: number,
-	corner: { boolean }, -- kerb-worthy corner at frame i
-	weight: { number }, -- 0..1 smoothed "cornerness"
-	outside: { number }, -- +1/-1 side that is the outside of the bend
-	smooth: { number }, -- curvature averaged over five frames
-	grid: any,
-	hay: { [number]: number }?, -- Dirt Track: the barrier line round the berms (hayLine)
-}
+type Analysis = TrackEdge.Analysis
 
 local analysisCache: { [any]: Analysis } = {}
 local hayLine: (ctx: Builder.Ctx, a: Analysis) -> { [number]: number } -- below bermShares
@@ -42,51 +37,31 @@ local function analyze(ctx: Builder.Ctx): Analysis
 	if hit then
 		return hit
 	end
-	local frames = path.frames
-	local n = #frames
-	local smooth = table.create(n, 0)
-	for i = 1, n do
-		local s = 0
-		for o = -2, 2 do
-			s += frames[((i - 1 + o) % n) + 1].curvature
-		end
-		smooth[i] = s / 5
-	end
-	local raw = table.create(n, false)
-	for i = 1, n do
-		raw[i] = math.abs(smooth[i]) > 1 / 95
-	end
-	local corner = table.create(n, false)
-	local weight = table.create(n, 0)
-	local outside = table.create(n, 1)
-	for i = 1, n do
-		local c = false
-		for o = -2, 2 do
-			if raw[((i - 1 + o) % n) + 1] then
-				c = true
-			end
-		end
-		corner[i] = c
-		local w = 0
-		for o = -6, 6 do
-			if raw[((i - 1 + o) % n) + 1] then
-				w = math.max(w, 1 - math.abs(o) / 7)
-			end
-		end
-		weight[i] = w
-		-- outside of the bend: opposite to the turn direction (+curvature = turning right)
-		local sgn = 0
-		for o = -6, 6 do
-			sgn += smooth[((i - 1 + o) % n) + 1]
-		end
-		outside[i] = if sgn > 0 then -1 else 1
-	end
-	local a: Analysis = { n = n, corner = corner, weight = weight, outside = outside, smooth = smooth, grid = Placement.buildGrid(frames) }
+	local a = TrackEdge.analyze(path.frames)
 	analysisCache[path] = a
 	if path.track.surface == "Dirt" then
 		a.hay = hayLine(ctx, a) -- the only track with berms (surface)
 	end
 	return a
+end
+
+-- The plot's edge geometry for its track and owned items (Build/TrackEdge), cached per path and
+-- per set of owned items it reads.
+local edgeCache: { [any]: { [string]: TrackEdge.Edge } } = {}
+local function edge(ctx: Builder.Ctx): TrackEdge.Edge
+	local path = ctx.path
+	local byFlags = edgeCache[path]
+	if not byFlags then
+		byFlags = {}
+		edgeCache[path] = byFlags
+	end
+	local key = Builder.flags(ctx.owned, { "t_kerbs", "t_runoff", "t_gravel", "t_pitlane" })
+	local e = byFlags[key]
+	if not e then
+		e = TrackEdge.new(path, ctx.keep, analyze(ctx), World.PLOT_SIZE_X / 2, World.PLOT_SIZE_Z / 2, Tracks.MAIN_STRAIGHT_Z, ctx.owned, PIT_HALF_SPAN)
+		byFlags[key] = e
+	end
+	return e
 end
 
 local function inPlot(ctx: Builder.Ctx, p: Vector3, margin: number): boolean
@@ -95,10 +70,8 @@ local function inPlot(ctx: Builder.Ctx, p: Vector3, margin: number): boolean
 end
 
 -- True when a point `off` studs from frame i is not closer to some other part of the lap.
-local function clear(ctx: Builder.Ctx, a: Analysis, i: number, off: number): boolean
-	local f = ctx.path.frames[i]
-	local p = f.position + f.right * off
-	return Placement.distToTrack(a.grid, p, math.abs(off) + 8) >= math.abs(off) - 1.2 and inPlot(ctx, p, 3)
+local function clear(ctx: Builder.Ctx, _a: Analysis, i: number, off: number): boolean
+	return TrackEdge.clear(edge(ctx), i, off)
 end
 
 -- Exact quad between two frames' lateral offsets.
@@ -163,76 +136,22 @@ local function surfaceProps(ctx: Builder.Ctx): (Geometry.PartProps, Geometry.Par
 		{ Color = Palette.Line, Material = Enum.Material.SmoothPlastic, Name = "Line" }
 end
 
--- Dirt Track verge. The dirt sits TrackPath.SURFACE_Y (0.6) above the lawn, and a square edge that
--- high launches a bike or kart riding back onto the track: the wheel has to climb a step most of
--- its own radius high in a few hundredths of a second, and the bike flies a couple of studs and
--- lands sideways. So a bank slopes from the dirt edge down into the lawn over VERGE_W studs
--- (about 8.5 degrees): trampled dirt next to the track, then dead grass. It ends VERGE_SINK under
--- the lawn, so it meets the lawn on a line, never on a face. The spawn mat (Config/Land.spawn)
--- sits clear of its full width.
-local VERGE_W = 4
-local VERGE_DIRT = 0.4 -- share of the verge that is trampled dirt
-local VERGE_SINK = 0.04
+-- Dirt Track verge and berms: Build/TrackEdge (dirtVerge, bermShares) has the geometry and why.
+local VERGE_W = TrackEdge.DIRT_VERGE_W
 local VERGE_GRASS = Palette.DeadGrassDark:Lerp(Color3.fromRGB(100, 124, 62), 0.5) -- towards the scrub lawn
-
--- Height of the verge's top above the lawn `d` studs past the dirt edge at frame f (0 beyond the
--- verge).
-local function vergeHeight(ctx: Builder.Ctx, f: any, d: number): number
-	local drop = f.position.Y - ctx.origin.Position.Y + VERGE_SINK
-	return math.max(0, drop * (1 - math.max(d, 0) / VERGE_W) - VERGE_SINK)
-end
-
--- Loose dirt banked up round the outside of the hairpins (bends tighter than r 17), built in place
--- of the verge there. BERM is its cross-section out from the dirt edge: {studs past the edge,
--- height above the lawn} (the dirt is 0.6 up). It rises 0.04 to a broad crest a stud out, is loose
--- dirt to 3.8 out and runs down a grassed back to meet the lawn 9.73 out (its last point is
--- VERGE_SINK under the lawn, like the verge's). A bike leaves the ground where a fold turns it
--- faster than its weight can follow (fold angle times speed too large), so every convex fold is
--- under 0.07 rad and the back is under 7 degrees: a bike running wide over the crest at 22-30
--- studs/s, or riding back over it from the lawn, keeps its wheels down. Point k morphs from the
--- verge's point VERGE_AT[k] studs out (share 0) to BERM[k] (share 1), so a berm grows out of the
--- verge and tapers back into it, with no end face.
-local BERM = { { 1.0, 0.64 }, { 3.8, 0.565 }, { 6.6, 0.341 }, { 9.73, -VERGE_SINK } }
-local VERGE_AT = { 0.8, VERGE_W * VERGE_DIRT, 2.8, VERGE_W }
-local BERM_DIRT = 2 -- strips 1..BERM_DIRT (up to the verge's own dirt / grass seam) are dirt
-local BERM_FOOT = BERM[#BERM][1]
+local BERM_FOOT = TrackEdge.BERM_FOOT
 local BERM_COLOR = Palette.DirtDark:Lerp(Palette.DirtDry, 0.3)
 
--- The crest's share of the full berm per frame (0 = no berm there), fading in and out over four
--- frames.
-local bermCache: { [any]: { number } } = {}
-local function bermShares(ctx: Builder.Ctx, a: Analysis): { number }
-	local path = ctx.path
-	local hit = bermCache[path]
-	if hit then
-		return hit
-	end
-	local frames = path.frames
-	local n = #frames
-	local hw = path.track.width / 2
-	local tight = table.create(n, false)
-	for i = 1, n do
-		local s = 0
-		for o = -2, 2 do
-			s += frames[((i - 1 + o) % n) + 1].curvature
-		end
-		tight[i] = math.abs(s / 5) > 1 / 17
-	end
-	local out = table.create(n, 0)
-	for i = 1, n do
-		local w = 0
-		for o = -4, 4 do
-			if tight[((i - 1 + o) % n) + 1] then
-				w = math.max(w, 1 - math.abs(o) / 5)
-			end
-		end
-		-- clear of the rest of the lap out to where this frame's bank reaches
-		if w > 0 and clear(ctx, a, i, a.outside[i] * (hw + VERGE_W + (BERM_FOOT - VERGE_W) * w)) then
-			out[i] = w
-		end
-	end
-	bermCache[path] = out
-	return out
+-- Height of the Dirt Track verge's top above the lawn `d` studs past the dirt edge at frame f (0
+-- beyond the verge).
+local function vergeHeight(ctx: Builder.Ctx, f: any, d: number): number
+	local drop = f.position.Y - ctx.origin.Position.Y + TrackEdge.VERGE_SINK
+	return math.max(0, drop * (1 - math.max(d, 0) / VERGE_W) - TrackEdge.VERGE_SINK)
+end
+
+-- The crest's share of the full berm per frame (0 = no berm there).
+local function bermShares(ctx: Builder.Ctx, _a: Analysis): { number }
+	return TrackEdge.bermShares(edge(ctx))
 end
 
 -- Lawn between a berm's foot and the Hay Bale Barriers' track face, at the narrowest (half way
@@ -308,14 +227,9 @@ function hayLine(ctx: Builder.Ctx, a: Analysis): { [number]: number }
 	return out
 end
 
--- The verge on `side` between frames fa and fb. `shade` (0..1) matches the dirt edge it runs along.
--- Given the frames' indices ia < ib, it becomes a berm wherever bermShares puts one on this side:
--- the segment is cut at every frame in between (each on the segment's chord) and each cut gets
--- the cross-section for that frame's share.
+-- The Dirt Track verge on `side` between frames fa and fb (TrackEdge.dirtVerge, berms included
+-- given the frames' indices ia < ib). `shade` (0..1) matches the dirt edge it runs along.
 local function verge(ctx: Builder.Ctx, parent: Instance, fa: any, fb: any, side: number, shade: number, ia: number?, ib: number?)
-	local hw = ctx.path.track.width / 2
-	local gy = ctx.origin.Position.Y
-	local drop = fa.position.Y - gy + VERGE_SINK
 	local dirtColor = Palette.DirtDark:Lerp(Palette.DeadGrassDark, 0.3 + 0.4 * shade)
 	local dirt: Geometry.PartProps = {
 		Color = dirtColor,
@@ -329,42 +243,6 @@ local function verge(ctx: Builder.Ctx, parent: Instance, fa: any, fb: any, side:
 		CastShadow = false,
 		Name = "Verge",
 	}
-	-- the point `d` studs past the edge and `z` above the dirt, `u` of the way from fa to fb (the
-	-- right vectors are lerped and not renormalised, so the points stay on the chord's quads)
-	local function at(u: number, d: number, z: number): Vector3
-		return fa.position:Lerp(fb.position, u) + fa.right:Lerp(fb.right, u) * (side * (hw + d)) + Vector3.new(0, z, 0)
-	end
-	local function plain(u0: number, u1: number)
-		local dd, zd = VERGE_W * VERGE_DIRT, -drop * VERGE_DIRT
-		Geometry.quad(parent, at(u0, 0, 0), at(u0, dd, zd), at(u1, dd, zd), at(u1, 0, 0), THICK, dirt)
-		Geometry.quad(parent, at(u0, dd, zd), at(u0, VERGE_W, -drop), at(u1, VERGE_W, -drop), at(u1, dd, zd), THICK, grass)
-	end
-	local rise: { number } = {}
-	local hasBerm = false
-	if ia and ib then
-		local a = analyze(ctx)
-		local share = bermShares(ctx, a)
-		for i = ia, ib do
-			local s = if a.outside[i] == side then share[i] else 0
-			rise[i - ia + 1] = s
-			hasBerm = hasBerm or s > 0
-		end
-	end
-	if not hasBerm then
-		plain(0, 1)
-		return
-	end
-	-- cross-section point k (0 = the dirt edge) at u with share s
-	local function point(u: number, s: number, k: number): Vector3
-		if k == 0 then
-			return at(u, 0, 0)
-		end
-		local y = fa.position.Y + (fb.position.Y - fa.position.Y) * u
-		local vd = VERGE_AT[k]
-		local vz = -drop * vd / VERGE_W
-		local bd, bz = BERM[k][1], gy + BERM[k][2] - y
-		return at(u, vd + (bd - vd) * s, vz + (bz - vz) * s)
-	end
 	local bermGrass: Geometry.PartProps = {
 		Color = VERGE_GRASS,
 		Material = Enum.Material.Grass,
@@ -372,33 +250,23 @@ local function verge(ctx: Builder.Ctx, parent: Instance, fa: any, fb: any, side:
 		CastShadow = false,
 		Name = "Berm",
 	}
-	local m = #rise - 1
-	local from: number? = nil -- start of a run of plain verge
-	for k = 1, m do
-		local u0, u1, s0, s1 = (k - 1) / m, k / m, rise[k], rise[k + 1]
-		if s0 == 0 and s1 == 0 then
-			from = from or u0
-		else
-			if from then
-				plain(from, u0)
-				from = nil
-			end
-			local bermDirt: Geometry.PartProps = {
-				Color = dirtColor:Lerp(BERM_COLOR, (s0 + s1) / 2),
+	TrackEdge.dirtVerge(edge(ctx), function(p1, p2, p3, p4, kind, _k, share)
+		local props = grass
+		if kind == "VergeDirt" then
+			props = dirt
+		elseif kind == "BermDirt" then
+			props = {
+				Color = dirtColor:Lerp(BERM_COLOR, share),
 				Material = Enum.Material.Ground,
 				CanTouch = false,
 				CastShadow = false,
 				Name = "Berm",
 			}
-			for t = 1, #BERM do
-				local props = if t <= BERM_DIRT then bermDirt else bermGrass
-				Geometry.quad(parent, point(u0, s0, t - 1), point(u0, s0, t), point(u1, s1, t), point(u1, s1, t - 1), THICK, props)
-			end
+		elseif kind == "BermGrass" then
+			props = bermGrass
 		end
-	end
-	if from then
-		plain(from, 1)
-	end
+		Geometry.quad(parent, p1, p2, p3, p4, THICK, props)
+	end, fa, fb, side, ia, ib)
 end
 
 -- Cross-section of the racing surface between two frames. `shade` (Dirt Track only) tints the
@@ -624,29 +492,32 @@ local function startLine(ctx: Builder.Ctx, m: Model)
 	end
 end
 
+-- Red & White Kerbs at every apex and exit, BAND_LIFT (0.05) proud of the track so a wheel
+-- riding onto them or off them onto the grass shoulder never meets a step (TrackEdge).
 local function kerbs(ctx: Builder.Ctx, m: Model)
-	local a = analyze(ctx)
-	local frames = ctx.path.frames
-	local hw = ctx.path.track.width / 2
-	local n = #frames
-	for i = 1, n - 1 do
-		if a.corner[i] and a.corner[i + 1] then
-			local color = if i % 2 == 0 then Palette.KerbRed else Palette.KerbWhite
-			for _, side in { -1, 1 } do
-				local o1, o2 = side * hw, side * (hw + KERB_W)
-				if clear(ctx, a, i, o2) and clear(ctx, a, i + 1, o2) then
-					strip(m, frames[i], frames[i + 1], o1, o2, 0.12, THICK, {
-						Color = color,
-						Material = Enum.Material.SmoothPlastic,
-						Name = "Kerb",
-					})
-				end
-			end
-		end
-		if i % 60 == 0 then
+	TrackEdge.kerbQuads(edge(ctx), function(p1, p2, p3, p4, _kind, k, _x)
+		Geometry.quad(m, p1, p2, p3, p4, THICK, {
+			Color = if k % 2 == 0 then Palette.KerbRed else Palette.KerbWhite,
+			Material = Enum.Material.SmoothPlastic,
+			Name = "Kerb",
+		})
+	end)
+end
+
+-- Grass shoulder and verge (asphalt tiers): the grass level with the track wherever the kerbs,
+-- run-off or gravel stop short of the plateau, and the verge sloping from it down to the lawn
+-- (TrackEdge.vergeQuads). The lawn's mowing colours, so it reads as the lawn rising to the track.
+local function vergeLayer(ctx: Builder.Ctx, m: Model)
+	local fill: Geometry.PartProps = { Color = Palette.Grass, Material = Enum.Material.Grass, CastShadow = false, Name = "Shoulder" }
+	local slope: Geometry.PartProps = { Color = Palette.Grass, Material = Enum.Material.Grass, CastShadow = false, Name = "Verge" }
+	local count = 0
+	TrackEdge.vergeQuads(edge(ctx), function(p1, p2, p3, p4, kind, _k, _x)
+		Geometry.quad(m, p1, p2, p3, p4, THICK, if kind == "Fill" then fill else slope)
+		count += 1
+		if count % 120 == 0 then
 			task.wait()
 		end
-	end
+	end)
 end
 
 -- ── Dirt Track tyre markers and berms (tier 0) ──
@@ -700,27 +571,28 @@ local function markerSpots(ctx: Builder.Ctx, a: Analysis): { Marker }
 	return out
 end
 
-local function cone(parent: Instance, base: Vector3)
+-- A cone standing on the ground at `base` (its Y axis the ground's up).
+local function cone(parent: Instance, base: CFrame)
 	local up = CFrame.Angles(0, 0, math.rad(90))
-	Geometry.part(parent, Vector3.new(1.4, 0.2, 1.4), CFrame.new(base + Vector3.new(0, 0.1, 0)), {
+	Geometry.part(parent, Vector3.new(1.4, 0.2, 1.4), base * CFrame.new(0, 0.1, 0), {
 		Color = Palette.Black,
 		Material = Enum.Material.Plastic,
 		CanCollide = false, -- a solid round cone kicked cars sideways
 		Name = "ConeBase",
 	})
-	Geometry.cylinder(parent, 0.7, 1.05, CFrame.new(base + Vector3.new(0, 0.55, 0)) * up, {
+	Geometry.cylinder(parent, 0.7, 1.05, base * CFrame.new(0, 0.55, 0) * up, {
 		Color = Palette.Orange,
 		Material = Enum.Material.Plastic,
 		CanCollide = false, -- a solid round cone kicked cars sideways
 		Name = "Cone",
 	})
-	Geometry.cylinder(parent, 0.35, 0.78, CFrame.new(base + Vector3.new(0, 1.07, 0)) * up, {
+	Geometry.cylinder(parent, 0.35, 0.78, base * CFrame.new(0, 1.07, 0) * up, {
 		Color = Palette.White,
 		Material = Enum.Material.Plastic,
 		CanCollide = false, -- a solid round cone kicked cars sideways
 		Name = "Cone",
 	})
-	Geometry.cylinder(parent, 0.5, 0.5, CFrame.new(base + Vector3.new(0, 1.49, 0)) * up, {
+	Geometry.cylinder(parent, 0.5, 0.5, base * CFrame.new(0, 1.49, 0) * up, {
 		Color = Palette.Orange,
 		Material = Enum.Material.Plastic,
 		CanCollide = false, -- a solid round cone kicked cars sideways
@@ -813,9 +685,16 @@ local function cones(ctx: Builder.Ctx, m: Model)
 						oldCone(Breakable.new(m, "Cone", CFrame.new(cb)), cb, ctx.rng, kind)
 					end
 				else
+					-- on the verge, tilted with it (the inside of a bend has no band while the cones
+					-- stand: the kerbs replace them)
 					local p = f.position + f.right * inside * (hw + 1.2)
 					if clear(ctx, a, k, inside * (hw + 1.2)) then
-						cone(Breakable.new(m, "Cone", CFrame.new(p.X, 0, p.Z)), Vector3.new(p.X, 0, p.Z))
+						local E = edge(ctx)
+						local h = TrackEdge.groundAt(E, k, inside, hw + 1.2)
+						local out = flat(f.right * inside)
+						local upV = (Vector3.yAxis - out * TrackEdge.slopeAt(E, k, inside, hw + 1.2)).Unit
+						local base = CFrame.fromMatrix(Vector3.new(p.X, ctx.origin.Position.Y + h, p.Z), upV:Cross(out), upV)
+						cone(Breakable.new(m, "Cone", base), base)
 					end
 				end
 			end
@@ -826,49 +705,20 @@ local function cones(ctx: Builder.Ctx, m: Model)
 	end
 end
 
--- Outside-of-corner bands: run-off paint (stripes every 8 studs) and/or gravel (one strip per
--- decimated segment). Both stop where another part of the lap gets too close.
+-- Outside-of-corner bands: run-off paint (stripes every 8 studs) and/or gravel, from the kerb
+-- line out to TrackEdge.OUTER, BAND_LIFT proud of the track like the kerbs (the gravel used to sit
+-- 0.15 below it in a square-edged trap). Both stop where another part of the lap gets too close.
 local function runoffBands(ctx: Builder.Ctx, m: Model, gravel: boolean)
-	local a = analyze(ctx)
-	local frames = ctx.path.frames
-	local hw = ctx.path.track.width / 2
-	local n = #frames
-	local hasRunoff = ctx.owned.t_runoff == true
-	local hasGravel = ctx.owned.t_gravel == true
-	local inner = hw + KERB_W
-	local outer = hw + KERB_W + RUNOFF_W - 0.5
-	local split = if hasRunoff and hasGravel then hw + KERB_W + 3 else (if hasRunoff then outer else inner)
-	local function band(i: number, j: number, o1: number, o2: number, props: Geometry.PartProps, h: number)
-		local side = a.outside[i]
-		if a.outside[j] ~= side then
-			return
-		end
-		if not (clear(ctx, a, i, side * outer) and clear(ctx, a, j, side * outer)) then
-			return
-		end
-		local x1, x2 = side * o1, side * o2
-		strip(m, frames[i], frames[j], math.min(x1, x2), math.max(x1, x2), h, THICK, props)
-	end
-	if gravel then
-		local keep = ctx.keep
-		for k = 1, #keep do
-			local i, j = keep[k], keep[(k % #keep) + 1]
-			if j > i and a.weight[i] > 0.45 and a.weight[j] > 0.45 then
-				-- split long decimated segments that span the corner boundary
-				band(i, j, split, outer, { Color = Palette.Gravel, Material = Enum.Material.Pebble, Name = "Gravel" }, -0.15)
-			end
-		end
-	else
-		for i = 1, n - 2, 2 do
-			if a.weight[i] > 0.45 and a.weight[i + 2] > 0.45 then
-				band(i, i + 2, inner, split, {
-					Color = if (i // 2) % 2 == 0 then Palette.RunoffBlue else Palette.KerbRed,
-					Material = Enum.Material.Asphalt,
-					Name = "Runoff",
-				}, 0)
-			end
-		end
-	end
+	TrackEdge.bandQuads(edge(ctx), gravel, function(p1, p2, p3, p4, kind, k, _x)
+		local props: Geometry.PartProps = if kind == "Gravel"
+			then { Color = Palette.Gravel, Material = Enum.Material.Pebble, Name = "Gravel" }
+			else {
+				Color = if (k // 2) % 2 == 0 then Palette.RunoffBlue else Palette.KerbRed,
+				Material = Enum.Material.Asphalt,
+				Name = "Runoff",
+			}
+		Geometry.quad(m, p1, p2, p3, p4, THICK, props)
+	end)
 end
 
 -- Barrier line. Corner treatment = best of foam > tyre wall > hay; armco runs the whole lap.
@@ -2038,14 +1888,27 @@ Builder.register({
 	{
 		name = "Kerbs",
 		signature = function(ctx)
-			return if ctx.owned.t_kerbs then tierSig(ctx) else nil
+			return if ctx.owned.t_kerbs then tierSig(ctx) .. Builder.flags(ctx.owned, { "t_pitlane" }) .. "k2" else nil
 		end,
 		build = kerbs,
 	},
 	{
+		-- grass shoulder and verge from the track (and its bands, and the pit lane) to the lawn
+		name = "Verge",
+		signature = function(ctx)
+			if ctx.tier == 0 then
+				return nil -- the Dirt Track's verge is part of its Surface
+			end
+			local pit = ctx.tier >= 3 and ctx.owned.t_pitlane == true
+			-- "p2": the verge runs along the pit lane's outer edge onto the paddock too (2026-11-22)
+			return tierSig(ctx) .. Builder.flags(ctx.owned, { "t_kerbs", "t_runoff", "t_gravel" }) .. (if pit then "p2" else "") .. "v1"
+		end,
+		build = vergeLayer,
+	},
+	{
 		name = "Cones",
 		signature = function(ctx)
-			return if ctx.owned.t_cones and not ctx.owned.t_kerbs then tierSig(ctx) .. (if ctx.tier == 0 then "v5" else "c2") else nil
+			return if ctx.owned.t_cones and not ctx.owned.t_kerbs then tierSig(ctx) .. (if ctx.tier == 0 then "v5" else "c3") else nil
 		end,
 		build = cones,
 	},
@@ -2066,7 +1929,7 @@ Builder.register({
 	{
 		name = "Runoff",
 		signature = function(ctx)
-			return if ctx.owned.t_runoff then tierSig(ctx) .. Builder.flags(ctx.owned, { "t_gravel" }) else nil
+			return if ctx.owned.t_runoff then tierSig(ctx) .. Builder.flags(ctx.owned, { "t_gravel", "t_pitlane" }) .. "v2" else nil
 		end,
 		build = function(ctx, m)
 			runoffBands(ctx, m, false)
@@ -2075,7 +1938,7 @@ Builder.register({
 	{
 		name = "Gravel",
 		signature = function(ctx)
-			return if ctx.owned.t_gravel then tierSig(ctx) .. Builder.flags(ctx.owned, { "t_runoff" }) else nil
+			return if ctx.owned.t_gravel then tierSig(ctx) .. Builder.flags(ctx.owned, { "t_runoff", "t_pitlane" }) .. "v2" else nil
 		end,
 		build = function(ctx, m)
 			runoffBands(ctx, m, true)
@@ -2094,8 +1957,16 @@ Builder.register({
 	},
 })
 
+-- Build/Trackside builds the pit lane from TrackEdge.laneQuads, on this plot's edge.
+local function edgeQuads(ctx: Builder.Ctx, what: string, emit: TrackEdge.Emit)
+	if what == "lane" then
+		TrackEdge.laneQuads(edge(ctx), emit)
+	end
+end
+
 return {
 	analyze = analyze,
+	edgeQuads = edgeQuads,
 	barrierOffset = barrierOffset,
 	clear = clear,
 	inPlot = inPlot,
