@@ -1,0 +1,132 @@
+--!strict
+-- Engine voices (Vehicle/EngineVoice, the `sound` profile in every VehicleSpecs spec):
+--   luau tools/test_engine_sound.luau
+-- The owner (2026-11-22): "The Go Kart sounds like a Bugatti not a go kart. Each car should have a
+-- slightly different sound." Checks that every profile is in range, that every engine vehicle
+-- sounds noticeably different from its neighbours in the ladder (and from every other one), and the
+-- character each was given: karts small, buzzy, raspy and quiet; the junior formulas smoother up the
+-- ladder; the GP cars screaming higher up it; the Hypercar deep and big; the bikes silent.
+local VehicleSpecs = require("../src/shared/Vehicle/VehicleSpecs")
+local EngineVoice = require("../src/shared/Vehicle/EngineVoice")
+local Vehicles = require("../src/shared/Config/Vehicles")
+
+local NEIGHBOUR_MIN = 3 -- just-noticeable steps between ladder neighbours
+local PAIR_MIN = 2 -- and between any two engine vehicles
+
+local failures: { string } = {}
+local function check(ok: boolean, what: string)
+	if not ok then
+		table.insert(failures, what)
+	end
+end
+
+local engines: { string } = {}
+local P: { [string]: EngineVoice.Profile } = {}
+for _, v in Vehicles.List do
+	local spec = VehicleSpecs.get(v.id)
+	local p = spec.sound
+	P[v.id] = p
+	for _, why in EngineVoice.problems(p) do
+		check(false, ("%s: %s"):format(v.id, why))
+	end
+	if spec.kind == "Bike" then
+		check(p.volume == 0, ("%s: a bike has no engine, its voice must be silent (volume %.2f)"):format(v.id, p.volume))
+	else
+		table.insert(engines, v.id)
+	end
+end
+
+-- distinct voices
+local lines: { string } = {}
+for i, id in engines do
+	local nxt = engines[i + 1]
+	if nxt then
+		local d = EngineVoice.distance(P[id], P[nxt])
+		check(d >= NEIGHBOUR_MIN, ("%s and %s sound too alike: %.1f steps (want %d)"):format(id, nxt, d, NEIGHBOUR_MIN))
+		table.insert(lines, ("%s-%s %.1f"):format(id, nxt, d))
+	end
+	for j = i + 1, #engines do
+		local other = engines[j]
+		local d = EngineVoice.distance(P[id], P[other])
+		check(d >= PAIR_MIN, ("%s and %s sound too alike: %.1f steps (want %d)"):format(id, other, d, PAIR_MIN))
+	end
+end
+
+-- character
+local karts: { string }, cars: { string } = {}, {}
+for _, id in engines do
+	if VehicleSpecs.get(id).kind == "Kart" then
+		table.insert(karts, id)
+	else
+		table.insert(cars, id)
+	end
+end
+for _, k in karts do
+	local pk = P[k]
+	check(pk.eqLow < 0 and pk.distortion >= 0.4 and pk.pitchShift > 1 and pk.edgeOctave > 1, ("%s: a kart is light (lows cut), raspy (distortion 0.4+) and small (pitched up)"):format(k))
+	for _, c in cars do
+		local pc = P[c]
+		check(pk.volume < pc.volume, ("%s should be quieter than %s (%.2f vs %.2f)"):format(k, c, pk.volume, pc.volume))
+		check(pk.idlePitch > pc.idlePitch, ("%s should idle higher than %s"):format(k, c))
+		check(pk.distortion > pc.distortion, ("%s should be raspier than %s"):format(k, c))
+	end
+end
+local smooth = { "F4", "F3", "F2", "F1", "F1Evo", "F1Champion" }
+for i = 2, #smooth do
+	local a, b = P[smooth[i - 1]], P[smooth[i]]
+	check(b.distortion < a.distortion or (b.distortion == 0 and a.distortion == 0), ("%s should be smoother than %s"):format(smooth[i], smooth[i - 1]))
+	check(b.redlinePitch > a.redlinePitch, ("%s should rev higher than %s"):format(smooth[i], smooth[i - 1]))
+end
+local champ = P.F1Champion
+local hyper = P.Hypercar
+for _, c in cars do
+	if c ~= "F1Champion" then
+		check(champ.redlinePitch > P[c].redlinePitch, ("F1Champion should scream highest (%s %.2f)"):format(c, P[c].redlinePitch))
+	end
+	if c ~= "Hypercar" then
+		check(hyper.redlinePitch < P[c].redlinePitch and hyper.idlePitch < P[c].idlePitch, ("Hypercar should be the deepest (%s)"):format(c))
+		check(hyper.eqLow > P[c].eqLow and hyper.volume > P[c].volume, ("Hypercar should be the biggest and loudest (%s)"):format(c))
+	end
+end
+check(hyper.edgeOctave < 1, "Hypercar: its edge layer is a sub octave")
+
+-- the mix every frame: levels in range, pitch on its curve, the chop gone at high rpm
+local mix = EngineVoice.newMix()
+for _, id in engines do
+	local p = P[id]
+	local last = -math.huge
+	for i = 0, 27 do
+		local x = i / 25
+		for _, thr in { 0, 1 } do
+			EngineVoice.mix(p, x, thr, false, true, mix)
+			check(mix.low >= 0 and mix.high >= 0 and mix.edge >= 0, ("%s: negative level at x %.2f"):format(id, x))
+			check(mix.low + mix.high + mix.edge <= 1.3 * EngineVoice.LOCAL_LEVEL * p.volume + 1e-6, ("%s: too loud at x %.2f"):format(id, x))
+		end
+		check(mix.pitch >= last - 1e-9, ("%s: pitch falls as the revs rise (x %.2f)"):format(id, x))
+		last = mix.pitch
+	end
+	EngineVoice.mix(p, 1, 1, false, true, mix)
+	check(math.abs(mix.pitch - p.redlinePitch) < 1e-6, ("%s: pitch at the redline %.3f, want %.3f"):format(id, mix.pitch, p.redlinePitch))
+	check(mix.chopDepth < 1e-6, ("%s: still chopping at the redline"):format(id))
+	local full, cut = EngineVoice.mix(p, 1.05, 1, false, true, EngineVoice.newMix()), EngineVoice.mix(p, 1.05, 1, true, true, EngineVoice.newMix())
+	check(cut.low + cut.high < full.low + full.high, ("%s: the limiter cut must dip the level"):format(id))
+	check(EngineVoice.chopHz(p, 1e6) <= EngineVoice.MAX_CHOP_HZ and EngineVoice.chopHz(p, 0) >= 1, ("%s: tremolo rate out of range"):format(id))
+end
+EngineVoice.mix(P.RentalKart, 0, 0, false, true, mix)
+check(mix.chopDepth > 0.4, "RentalKart: its single cylinder should putt at idle")
+
+print("ladder neighbours (just-noticeable steps): " .. table.concat(lines, ", "))
+local rows: { string } = {}
+for _, id in engines do
+	local p = P[id]
+	table.insert(rows, ("%-11s %-11s pitch %.2f-%.2f vol %.2f edge %.2fx%.1f eq %+d/%+d/%+d dist %.2f shift %.2f chop %.2f"):format(id, p.kind, p.idlePitch, p.redlinePitch, p.volume, p.edge, p.edgeOctave, p.eqLow, p.eqMid, p.eqHigh, p.distortion, p.pitchShift, p.chop))
+end
+print(table.concat(rows, "\n"))
+if #failures > 0 then
+	print(#failures .. " check(s) FAILED:")
+	for _, f in failures do
+		print("  " .. f)
+	end
+	error("engine sound tests failed")
+end
+print("all engine sound tests passed")
