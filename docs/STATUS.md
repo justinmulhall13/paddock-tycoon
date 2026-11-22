@@ -1,6 +1,42 @@
 # Development status
 
-Updated 2026-11-20. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-11-22. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## Play-test list, 2026-11-22 (five parallel branches + the helicopter, merged, synced to Studio and saved)
+Owner's play-test list, done on branches playtest/{economy,driving,tracks,layout,buildings,heli}, each
+reviewed adversarially and fixed, then merged (merge fixes in d44bc69, 9587ab1).
+- Money and HUD: the +$x/s under the cash is now the AI drivers' real rate (Progress.aiRate,
+  `passiveRate`) and hidden until one is hired (it used to show a theoretical lapping rate). A new lap
+  record is a small strip (2.4 s, quiet chime, two small fireworks). Plot lap records are per track
+  (`bestLaps[trackId]` + `bestLapCars`; save v4 merges the old per-car keys). The vault is gone: AI
+  laps and offline pay go straight into cash (save v4 pays any vault balance once). Upgrade pads show
+  "+$x PER LAP"; the Team Office has a LAP CASH card. Bonus values unchanged (sim: maxed 4.18 h).
+- Driving: E gets out of every car (parked like a bike; touch GET OUT; not in a race before the flag;
+  in flight E/Q still climb/dive). Bikes turn about 9% tighter. Every vehicle has its own engine
+  voice (Vehicle/EngineVoice: karts a buzzy single / two-stroke). Sprint flicker: the cornering cap
+  fought WalkSpeed writes; the cap is now one attribute and Shift sprints steadily (test_sprint).
+- Track edges: every plot tier and the Grand Prix meet the grass flush or over verges (no step over
+  0.06, no slope over 9.5 degrees, pit lane's paddock edge included; Build/TrackEdge, CircuitEdge;
+  check_tracks / check_circuit sample every edge).
+- Paddock: Robux pads and the Robux cars in one corner by the Aero-Formula plinth; a shoe cart with
+  the Running Shoes pad by the start; the bike rack by the start; a paddock road from the gate along
+  every garage mouth with a link onto the track or pit lane ("Drive out" from a bay); every car has its
+  pad in its own bay from the start with a see-through ghost and a VEHICLE card (top speed, what it
+  needs); locked cards show within 22 studs only (Studio review: they made a wall from the spawn).
+- HQ: every stair rebuilt (8 wide, 10 headroom, landings, camera-safe soffits; test_facility), every
+  structural part collides, every floor furnished (reception, desks, sofas, trophy cabinet, warm
+  lights; indoor haze thinned), helipad with H, edge lights and a HelicopterSpot.
+- Sky Shuttle helicopter (`v_Helicopter`, $999,999,999,999,999 cash, requires the helipad, kept out of
+  laps, races, AI, sims and plot completion): procedural body, rotor flight model (VehiclePhysics
+  heliStep; test_heli), own voice, parks on the helipad. Keys: F rotors on/off, E/Q climb/descend,
+  W/S pitch, A/D turn, E out once landed with rotors off.
+- Studio review (Play, plot claimed, grant): starter paddock (shoe cart, bays, ghosts, cards, bike
+  rack, Robux corner), HQ office floor, stairs with the default camera, helipad and the parked
+  helicopter (two angles); no script errors.
+- Not seen yet: actually flying the helicopter, engine voices by ear, E exit in a car, driving off and
+  back onto a track, the paddock road link ramp, pads at tiers 1-3.
+- Checks: selene 0/0; every tools/test_* and check_*, test_roam, test_island_build, test_wrap,
+  test_facility and sim pass.
 
 ## Smoother driving at speed: hitch-safe suspension (2026-11-20, verified in Studio)
 - Owner: "less rubber bandy, it glitches when I drive fast"; what they see is the picture
