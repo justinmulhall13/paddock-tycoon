@@ -2,10 +2,17 @@
 -- Parked vehicles: every vehicle the owner has stands on their plot in its own fixed spot
 -- (Config/GarageSlots), the same spot at every HQ stage: each car in its bay of the garage row (the
 -- container or a carport at the camp, a lift in the workshop or a lean-to, a lift in its factory
--- pit garage), each bike at its stand by the HQ's promenade face, the Aero-Formula on its plinth;
+-- pit garage), each bike at its stand (the rack by the start line up to the Club Circuit, then by
+-- the HQ's promenade face), the Aero-Formula on its plinth;
 -- a spot the built plot can't take sends its vehicle to a tidy row by the HQ. Walking up to one shows
 -- "Take to track" (E) and clicking it does the same: both call VehicleService.spawn, the path of
--- the SpawnVehicle remote, which puts the owner on the start line in that vehicle.
+-- the SpawnVehicle remote, which puts the owner on the start line in that vehicle. A car in its bay
+-- of the garage row shows "Drive out" (E, and the click) instead, with "Take to track" on F: Drive
+-- out puts the owner in it on the garage lane in front of the bay (VehicleService.driveOut), nose
+-- toward the track link, so they drive it out onto the track or down the paddock road and out
+-- through the gate onto the island's roads (owner, 2026-11-22: "a road that starts in front of
+-- where all the cars live ... so I can drive them out to the open road to roam or straight to the
+-- track").
 --
 -- A display is a static copy of the vehicle's template (ReplicatedStorage.Assets.Vehicles, from
 -- BodyKit) in the team livery, every part anchored with no collision, touch or queries, inside one
@@ -36,9 +43,10 @@
 -- Signature), so a layout taken against a half-built or older plot is never kept; the box and the
 -- label are only rebuilt when a vehicle moves. A layout that a vehicle pushed off a slot is done
 -- again from scratch once that vehicle is removed. A Robux car the owner doesn't have (the
--- Aero-Formula, the Apex Hypercar) stands locked in its own spot with a Robux card, and using it
--- opens its pass purchase instead. Nothing runs per frame (a
--- parked bike is looked at once a second).
+-- Aero-Formula, the Apex Hypercar) stands locked in its own spot in the Robux corner with a Robux
+-- card (GarageSlots.forVehicle with `locked`), and using it opens its pass purchase instead. Every
+-- other vehicle not owned yet stands as a see-through ghost in its own spot, its buy pad in front
+-- of it (see "ghosts" below), so the whole ladder can be found from the start. Nothing runs per frame (a parked bike is looked at once a second).
 --
 -- API: Garage.init()
 local CollectionService = game:GetService("CollectionService")
@@ -154,6 +162,7 @@ type PlotState = {
 	changedAt: number,
 	builtAt: number,
 	blockers: { [Instance]: boolean }, -- vehicles that pushed the last layout off a slot
+	ghosts: { [string]: Ghost }, -- by vehicle id
 }
 
 type Ctx = {
@@ -173,6 +182,7 @@ type Ctx = {
 }
 
 type Want = { key: string, vehicle: Vehicles.Vehicle, locked: boolean, prep: Prepared }
+type Ghost = { model: Model, sig: string }
 
 local states: { [number]: PlotState } = {}
 local prepared: { [string]: Prepared } = {}
@@ -748,8 +758,11 @@ local function promptShowcase(player: Player, key: string)
 	end
 end
 
--- The prompt and the click both land here.
-local function onUse(ps: PlotState, key: string, who: Player)
+local LANE_LIFT = 0.18 -- Drive out: the lane's top (Build/Base ROAD_H / 2) and the 0.1 every spawn stands proud
+
+-- The prompt and the click both land here. `toTrack`: the "Take to track" prompt of a car in its
+-- bay (its main prompt and the click drive it out of the bay).
+local function onUse(ps: PlotState, key: string, who: Player, toTrack: boolean?)
 	local d = ps.displays[key]
 	if not d or not d.model then
 		return
@@ -770,8 +783,20 @@ local function onUse(ps: PlotState, key: string, who: Player)
 		return
 	end
 	local id = d.vehicle.id
+	local slot = d.placement.slot
+	local bay = GarageSlots.BayOf[id]
+	local out: CFrame? = nil
+	if not toTrack and bay and slot.key == "bay_" .. id then
+		local x, z, yaw = Land.driveOutSpot(bay.x)
+		out = ps.plot.origin * CFrame.new(x, LANE_LIFT, z) * CFrame.Angles(0, math.rad(yaw), 0)
+	end
 	task.spawn(function()
-		local ok, why = VehicleService.spawn(who, id)
+		local ok: boolean, why: string? = false, nil
+		if out then
+			ok, why = VehicleService.driveOut(who, id, out)
+		else
+			ok, why = VehicleService.spawn(who, id)
+		end
 		if not ok and who.Parent then
 			notify(who, why or "That vehicle can't go out right now", if why == "One moment" then "Info" else "Bad")
 		end
@@ -831,21 +856,38 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	promptAt.Name = "PromptAnchor"
 	promptAt.Position = Vector3.new(0, promptUp, 0)
 	promptAt.Parent = box
+	-- a car in its own bay drives out onto the garage lane (E and the click), or goes to the track (F)
+	local inBay = not d.locked and pl.slot.key == "bay_" .. v.id
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.Name = "TakeToTrack"
-	prompt.ActionText = if d.locked then "Buy with Robux" else "Take to track"
+	prompt.Name = if inBay then "DriveOut" else "TakeToTrack"
+	prompt.ActionText = if d.locked then "Buy with Robux" elseif inBay then "Drive out" else "Take to track"
 	prompt.ObjectText = v.name
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = math.max(PROMPT_REACH, p.l / 2 + 4)
 	prompt.Parent = promptAt
 	CollectionService:AddTag(prompt, PROMPT_TAG)
+	local key = d.key
+	if inBay then
+		local track = Instance.new("ProximityPrompt")
+		track.Name = "TakeToTrack"
+		track.ActionText = "Take to track"
+		track.ObjectText = v.name
+		track.KeyboardKeyCode = Enum.KeyCode.F
+		track.GamepadKeyCode = Enum.KeyCode.ButtonY
+		track.HoldDuration = 0
+		track.MaxActivationDistance = prompt.MaxActivationDistance
+		track.Parent = promptAt
+		CollectionService:AddTag(track, PROMPT_TAG)
+		track.Triggered:Connect(function(who: Player)
+			onUse(ps, key, who, true)
+		end)
+	end
 	local click = Instance.new("ClickDetector")
 	click.Name = "TakeToTrackClick"
 	click.MaxActivationDistance = CLICK_DISTANCE
 	click.Parent = box
 	CollectionService:AddTag(click, CLICK_TAG)
-	local key = d.key
 	prompt.Triggered:Connect(function(who: Player)
 		onUse(ps, key, who)
 	end)
@@ -858,7 +900,7 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	-- measured from the prompt anchor so the prompt never sits on the card, and raised to the
 	-- slot's labelY above the floor when that is higher (the container's back kart, whose tag would
 	-- stack behind the front one's from the doors). The showcase card is taller but sits no higher:
-	-- the Hypercar's lift puts it under the hall ceiling, and the prompt only shows close up.
+	-- the prompt only shows close up.
 	local labelUp = promptUp + LABEL_UP + 0.8
 	local labelY = pl.slot.labelY
 	if labelY then
@@ -881,6 +923,103 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	return model
 end
 
+-- ─────────────────────────────── ghosts ───────────────────────────────
+-- A vehicle not owned yet (not a Robux car: those stand locked with their Robux card) shows a
+-- see-through, colourless copy of itself where it will park (GarageSlots.ghostSpot): every car in
+-- its own bay, every bike at its stand, with its buy pad in front of it (BuyPads). Nothing on it
+-- collides, touches, takes queries or casts a shadow, and it has no box, prompt or label: the
+-- pad's card names it. Cars stand on the bay's floor (no lift until bought) or the ground of a bay
+-- that is only staked out, bikes on the ground.
+local GHOST_COLOR = Color3.fromRGB(206, 214, 226)
+local GHOST_SEE = 0.62 -- part transparency (an already more see-through part keeps its own)
+
+local function ghostFloor(s: PlayerData.Session, id: string, stage: number): number
+	if not GarageSlots.BayOf[id] then
+		return 0
+	end
+	-- the rule BuyPads stands the car's pad by (the lean-to annex included)
+	return GarageSlots.vehicleGhostY(id, stage, s.data.owned)
+end
+
+local function buildGhost(plot: Plots.Plot, v: Vehicles.Vehicle, p: Prepared, x: number, z: number, y: number, yaw: number): Model
+	local model = Instance.new("Model")
+	model.Name = "Ghost_" .. v.id
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	model:SetAttribute("VehicleId", v.id)
+	model:SetAttribute("Ghost", true)
+	local body = p.body:Clone()
+	for _, d in body:GetDescendants() do
+		if d:IsA("BasePart") then
+			if d.Transparency < INVISIBLE then
+				d.Transparency = math.max(d.Transparency, GHOST_SEE)
+				d.Color = GHOST_COLOR
+				d.Material = Enum.Material.SmoothPlastic
+				d.Reflectance = 0
+			end
+			d.CastShadow = false
+			if d:IsA("MeshPart") then
+				d.TextureID = ""
+			elseif d:IsA("UnionOperation") then
+				d.UsePartColor = true
+			end
+		elseif d:IsA("Decal") or d:IsA("Texture") then
+			d.Transparency = 1
+		elseif d:IsA("SpecialMesh") then
+			d.TextureId = ""
+		elseif d:IsA("LayerCollector") or d:IsA("Light") or d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam") then
+			(d :: any).Enabled = false -- no glow, text or effects on a ghost
+		end
+	end
+	local base = plot.origin * CFrame.new(x, y + SEAT_LIFT, z) * CFrame.Angles(0, math.rad(yaw), 0)
+	body:PivotTo(base * CFrame.new(-p.cx, 0, -p.cz))
+	body.Parent = model
+	model.Parent = folderOf(plot)
+	return model
+end
+
+local function clearGhosts(ps: PlotState)
+	for id, g in ps.ghosts do
+		g.model:Destroy()
+		ps.ghosts[id] = nil
+	end
+end
+
+-- Bring the ghosts in line with what the owner has: one per vehicle not owned, rebuilt only when
+-- its spot or floor changes (a new track tier moves the bikes, a new HQ stage the floors).
+local function refreshGhosts(ps: PlotState, s: PlayerData.Session, tier: number, stage: number)
+	local want: { [string]: boolean } = {}
+	for _, v in Vehicles.List do
+		if v.pass or owns(s, v) then
+			continue
+		end
+		local p = prepare(v)
+		if not p then
+			continue
+		end
+		local gx, gz, yaw = GarageSlots.ghostSpot(v.id, stage, tier, p.l)
+		if not (gx and gz and yaw) then
+			continue
+		end
+		local y = ghostFloor(s, v.id, stage)
+		local sig = ("%.2f|%.2f|%.2f|%d"):format(gx, gz, y, yaw)
+		want[v.id] = true
+		local g = ps.ghosts[v.id]
+		if g and g.sig == sig and g.model.Parent then
+			continue
+		end
+		if g then
+			g.model:Destroy()
+		end
+		ps.ghosts[v.id] = { model = buildGhost(ps.plot, v, p, gx, gz, y, yaw), sig = sig }
+	end
+	for id, g in ps.ghosts do
+		if not want[id] then
+			g.model:Destroy()
+			ps.ghosts[id] = nil
+		end
+	end
+end
+
 local function destroyModel(d: Display)
 	local m = d.model
 	d.model = nil
@@ -896,6 +1035,7 @@ local function clearAll(ps: PlotState)
 	ps.displays = {}
 	ps.layoutKey = ""
 	ps.blockers = {}
+	clearGhosts(ps)
 	local f = ps.plot.model:FindFirstChild(FOLDER_NAME)
 	if f then
 		f:ClearAllChildren()
@@ -971,7 +1111,7 @@ local function relayout(ps: PlotState)
 	local byKey: { [string]: Slot } = {}
 	for _, list in { wants, showcases } do
 		for _, w in list do
-			own[w.key] = GarageSlots.forVehicle(w.vehicle.id, stage)
+			own[w.key] = GarageSlots.forVehicle(w.vehicle.id, stage, tier, w.locked)
 			for _, slot in own[w.key] do
 				byKey[slot.key] = slot
 			end
@@ -1054,6 +1194,7 @@ local function relayout(ps: PlotState)
 		end
 	end
 	refreshVisibility(ps)
+	refreshGhosts(ps, s, tier, stage)
 end
 
 local function stateOf(plot: Plots.Plot): PlotState
@@ -1071,6 +1212,7 @@ local function stateOf(plot: Plots.Plot): PlotState
 		changedAt = 0,
 		builtAt = 0,
 		blockers = {},
+		ghosts = {},
 	}
 	states[plot.index] = ps
 	return ps

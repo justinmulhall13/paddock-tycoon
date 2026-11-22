@@ -113,7 +113,8 @@ local function bendBands(path: TrackPath.Path): { Band }
 end
 
 -- Spots stay inside the land this tier's track needs (Config/Land; it is always owned by then),
--- out of the paddock and off the spawn apron by the start line. On the Dirt Track they also keep
+-- out of the paddock, off the spawn apron by the start line and off the track link, the bike rack
+-- and the shoe cart there. On the Dirt Track they also keep
 -- off the bend bands and the yard's props and pads (Land.nearDirtProp).
 local function spotsFor(plotIndex: number, origin: CFrame, path: TrackPath.Path): { [string]: Placement.Spot }
 	local k = plotIndex .. ":" .. path.tier
@@ -127,6 +128,10 @@ local function spotsFor(plotIndex: number, origin: CFrame, path: TrackPath.Path)
 	local function isFree(p: Vector3): boolean
 		local l = origin:PointToObjectSpace(p)
 		if Land.inside(plaza, l.X, l.Z, -2) then
+			return false
+		end
+		-- the track link, the bike rack and the shoe cart by the start line (Config/Land)
+		if Land.onFront(path.tier, l.X, l.Z, 3) then
 			return false
 		end
 		if path.tier == 0 then

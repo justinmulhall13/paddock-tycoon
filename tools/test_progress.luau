@@ -162,7 +162,8 @@ for tier = 0, 4 do
 		type Entry = { id: string, x: number, z: number }
 		local list: { Entry } = { { id = "SPAWN", x = sx, z = sz } }
 		for _, it in Catalog.Items do
-			if Land.canShow(it.id, tier, stage) then
+			-- (every vehicle's pad stands from the start, locked until it can be bought)
+			if Land.canShow(it.id, tier, stage) or it.effects.vehicle then
 				local p = L.items[it.id]
 				check(p ~= nil, ("t%d s%d: %s has no pad"):format(tier, stage, it.id))
 				if p then
@@ -194,6 +195,297 @@ for tier = 0, 4 do
 				end
 			end
 		end
+	end
+end
+
+-- 5. the paddock layout of 2026-11-22: the Robux corner, the shoe cart and the bike rack by the
+-- start line, a pad in front of every vehicle's ghost, and the paddock road (garage lane, track
+-- link, driveway) kept clear of every pad, prop and light pole
+do
+	local GarageSlots = require("../src/shared/Config/GarageSlots")
+	local Tracks = require("../src/shared/Config/Tracks")
+	local Vehicles = require("../src/shared/Config/Vehicles")
+	local function inRect(r: Land.Rect, x: number, z: number, pad: number): boolean
+		return x > r.x0 - pad and x < r.x1 + pad and z > r.z0 - pad and z < r.z1 + pad
+	end
+	local function overlap(a: Land.Rect, b: Land.Rect): boolean
+		return a.x0 < b.x1 and b.x0 < a.x1 and a.z0 < b.z1 and b.z0 < a.z1
+	end
+	-- the Dirt Track's lap clearance for the new things by the start line (as section 0's)
+	local t0 = Tracks.byTier(0)
+	local pts0 = Tracks.expand(t0)
+	local function lapDist(x: number, z: number): number
+		local best = math.huge
+		for k = 1, #pts0 do
+			local a, b = pts0[k], pts0[k % #pts0 + 1]
+			local dx, dz = b[1] - a[1], b[2] - a[2]
+			local l2 = dx * dx + dz * dz
+			local u = if l2 > 0 then math.clamp(((x - a[1]) * dx + (z - a[2]) * dz) / l2, 0, 1) else 0
+			best = math.min(best, math.sqrt((x - a[1] - u * dx) ^ 2 + (z - a[2] - u * dz) ^ 2))
+		end
+		return best
+	end
+	local CLEAR0 = t0.width / 2 + 7
+	check(lapDist(Land.SHOE_PAD[1], Land.SHOE_PAD[2]) - 4 >= CLEAR0, "shoe pad too near the Dirt Track")
+	local c = Land.SHOE_CART
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			check(lapDist(c.x + sx * c.w / 2, c.z + sz * c.d / 2) >= CLEAR0, "shoe cart corner too near the Dirt Track")
+		end
+	end
+	local front = GarageSlots.STANDS_FRONT
+	for _, st in front.stands do
+		check(lapDist(st.x, front.padZ) - 4 >= CLEAR0, st.vehicle .. " pad too near the Dirt Track")
+	end
+	local sr = GarageSlots.standRect(front)
+	check(lapDist(sr.x0, sr.z1) >= CLEAR0 and lapDist(sr.x1, sr.z1) >= CLEAR0, "bike rack too near the Dirt Track")
+	-- a pad's rim (radius 4) never runs under the cart or the rack it is sold from
+	local function rectDist(r: Land.Rect, x: number, z: number): number
+		local dx = math.max(r.x0 - x, 0, x - r.x1)
+		local dz = math.max(r.z0 - z, 0, z - r.z1)
+		return math.sqrt(dx * dx + dz * dz)
+	end
+	local cartRect = { x0 = c.x - c.w / 2, x1 = c.x + c.w / 2, z0 = c.z - c.d / 2, z1 = c.z + c.d / 2 }
+	check(rectDist(cartRect, Land.SHOE_PAD[1], Land.SHOE_PAD[2]) >= 4, "the shoe pad runs under the shoe cart")
+	for _, st in front.stands do
+		check(rectDist(sr, st.x, front.padZ) >= 4, st.vehicle .. " pad runs under the bike rack")
+	end
+	check(not overlap(cartRect, sr), "the shoe cart and the bike rack overlap")
+	local STRAIGHT_BARRIER = 5 -- Build/TrackLayers: track edge -> armco on a straight (the boards stand 0.9..1.6 behind it)
+	for tier = 0, GarageSlots.FRONT_MAX_TIER do
+		local sx, sz = Land.spawn(tier)
+		local row = GarageSlots.standsFor(tier)
+		local rr = GarageSlots.standRect(row)
+		for _, r in Land.frontRects(tier) do
+			check(rectDist(r, sx, sz) >= 4.5, ("t%d: the spawn mat runs into a front rect"):format(tier))
+		end
+		check(not overlap(Land.trackLink(tier).rect, cartRect) and not overlap(Land.trackLink(tier).rect, rr), ("t%d: the track link runs into the cart or the rack"):format(tier))
+		check(row.front and not overlap(cartRect, rr), ("t%d: the rack must stand by the start line, clear of the cart"):format(tier))
+		check(rr.z0 >= Land.LANE_Z1 + 0.5, ("t%d: the bike rack runs onto the garage lane"):format(tier))
+		-- the bike pads' rims stay 2 studs short of the armco line and the sponsor boards behind it
+		-- (Trackside keeps its boards off the rack only), at every tier the rack stands
+		local edge = Tracks.MAIN_STRAIGHT_Z - Tracks.byTier(tier).width / 2
+		for _, st in row.stands do
+			check(row.padZ + 4 <= edge - STRAIGHT_BARRIER - 2, ("t%d: %s pad rim at Z %.1f runs under the armco or the boards (Z %.1f)"):format(tier, st.vehicle, row.padZ + 4, edge - STRAIGHT_BARRIER))
+			check(rectDist(rr, st.x, row.padZ) >= 4, ("t%d: %s pad runs under the bike rack"):format(tier, st.vehicle))
+			check(st.z == row.nose, ("t%d: %s stand off the rack's line"):format(tier, st.vehicle))
+		end
+	end
+
+	-- the Apex Hypercar (a Robux car) shows in the Robux corner, never in front of the garages: its
+	-- showcase fits the corner beside the Aero-Formula's plinth on the Starter Yard's land, and its
+	-- bay is neither the building's nor staked out before the factory
+	do
+		local hc = GarageSlots.HYPER_CORNER
+		local hr = { x0 = hc.x - hc.w / 2, x1 = hc.x + hc.w / 2, z0 = hc.z - hc.l / 2, z1 = hc.z + hc.l / 2 }
+		local l0 = Land.rect(0)
+		check(hr.x0 >= l0.x0 + 2 and hr.x1 <= l0.x1 - 2 and hr.z0 >= l0.z0 + 1 and hr.z1 <= l0.z1, "the Hypercar's corner spot is off the Starter Yard's land")
+		check(hc.w - 1 >= 10.1 and hc.l - 1 >= 19, "the Hypercar's corner spot is too small for it (10.1 x 19)")
+		local a = GarageSlots.AERO
+		check(hr.x1 <= a.x - (a.d + 1) / 2 - 0.5, "the Hypercar's corner spot runs into the Aero-Formula's plinth")
+		check(hr.x0 >= 71 and hr.z1 <= -223, "the Hypercar's corner spot runs into the factory or the sim room")
+		for _, p in Land.ROBUX_CORNER do
+			check(rectDist(hr, p[1], p[2]) >= 6, "a Robux pad runs into the Hypercar's corner spot")
+		end
+		check(math.abs(hc.x - a.x) <= 25 and math.abs(hc.z - a.z) <= 5, "the Hypercar must stand beside the Aero-Formula, in the corner")
+		for stage = 0, 6 do
+			local locked = GarageSlots.forVehicle("Hypercar", stage, 0, true)
+			check(#locked == 1 and locked[1].x == hc.x and locked[1].z == hc.z, ("s%d: the locked Hypercar must stand only in the Robux corner"):format(stage))
+			local mine = GarageSlots.forVehicle("Hypercar", stage, 0, false)
+			local wantBay = stage >= 2
+			check(#mine >= 1 and (mine[1].key == "bay_Hypercar") == wantBay, ("s%d: the bought Hypercar must park in its factory bay, or the corner before it"):format(stage))
+			if wantBay then
+				check(mine[1].y == Land.FLOOR_FACTORY and mine[#mine].key == "corner_Hypercar", ("s%d: the Hypercar's factory bay has no lift (its floor), the corner after it"):format(stage))
+			end
+			check((GarageSlots.buildingBays(stage).Hypercar == true) == (stage >= 2), ("s%d: the Hypercar's bay is the building's only in the factory"):format(stage))
+			for _, tier in { 0, 2, 4 } do
+				local L = Land.padLayout({ tier = tier, stage = stage, spots = {} })
+				for id, p in L.items do
+					check(rectDist(hr, p.x, p.z) >= 4, ("t%d s%d: %s pad runs into the Hypercar's corner spot"):format(tier, stage, id))
+				end
+			end
+		end
+	end
+
+	-- one floor rule for a car's pad and its ghost: the Second Garage Bay's lean-to (stage 1) puts
+	-- the workshop floor under the Formula 2's, the layout alone (no owned set) the ground
+	do
+		local owned = { f_bay2 = true }
+		check(GarageSlots.vehiclePadY("F2", 1, owned) == Land.FLOOR_WORKSHOP and GarageSlots.vehicleGhostY("F2", 1, owned) == Land.FLOOR_WORKSHOP, "the Formula 2's pad and ghost must stand on the lean-to's floor")
+		local home = Land.vehicleHome("F2", 1, 0)
+		check(GarageSlots.vehiclePadY("F2", 1, {}) == 0 and home ~= nil and home.y == 0, "the Formula 2's pad stands on the ground before the lean-to")
+		for _, b in GarageSlots.BAYS do
+			for stage = 0, 3 do
+				for _, o in { {}, owned } do
+					local built = GarageSlots.bayBuilt(b.vehicle, stage, o)
+					check((GarageSlots.vehiclePadY(b.vehicle, stage, o) > 0) == (built and stage >= 1), ("s%d: %s pad floor disagrees with its bay"):format(stage, b.vehicle))
+				end
+			end
+		end
+	end
+
+	-- the pit crews (tier 3 on) keep off the track link's end on the pit lane
+	for _, x in Land.pitCrewXs() do
+		local hw = Land.PIT_CREW.halfWidth
+		check(x + hw <= Land.LINK_X0 - 1 or x - hw >= Land.LINK_X1 + 1, ("a pit crew member at X %.1f stands in the track link (X %g..%g)"):format(x, Land.LINK_X0, Land.LINK_X1))
+	end
+
+	-- Drive out: every car's spot on the garage lane in front of its own bay, along the lane (its
+	-- length inside the lane's run) toward the track link, or down the link from the bay facing it;
+	-- the lane's middle keeps 4.5 studs (a car 9 wide) from the rack and the cart beside it
+	for _, b in GarageSlots.BAYS do
+		local v = Vehicles.ById[b.vehicle]
+		local x, z, yaw = Land.driveOutSpot(b.x)
+		check(x == b.x and z > Land.LANE_Z0 and z < Land.LANE_Z1, ("%s: Drive out must start on the lane in front of its bay"):format(b.vehicle))
+		local lx = (Land.LINK_X0 + Land.LINK_X1) / 2
+		if yaw == 180 then
+			check(b.x - GarageSlots.BAY_W / 2 < Land.LINK_X1 and b.x + GarageSlots.BAY_W / 2 > Land.LINK_X0, ("%s: Drive out faces the track away from the link"):format(b.vehicle))
+		else
+			check((yaw == -90) == (b.x < lx) and (yaw == 90) == (b.x > lx), ("%s: Drive out must face along the lane toward the link"):format(b.vehicle))
+			for tier = 0, 4 do
+				for _, stage in { 0, 1, 3 } do
+					local lane = Land.garageLane(tier, stage)
+					check(x - v.length / 2 >= lane.x0 - 0.5 and x + v.length / 2 <= lane.x1 + 1, ("t%d s%d: %s leaves the lane driving out"):format(tier, stage, b.vehicle))
+					for _, r in Land.frontRects(tier) do
+						if r.x0 < x + v.length / 2 and r.x1 > x - v.length / 2 and r.z0 > z then
+							check(r.z0 - z >= 4.5, ("t%d: %s drives out into a front rect"):format(tier, b.vehicle))
+						end
+					end
+				end
+			end
+		end
+	end
+	-- a camp pad in a bay's mouth stands on the ground (the pallets and the container end short of
+	-- it); a ghost stands on the container floor, a bay floor or the ground
+	check(GarageSlots.padFloorY(0) == 0 and GarageSlots.PAD_Z - 4 >= -178, "the camp's bay pads must stand on the ground in front of the pallets and the container")
+	check(GarageSlots.ghostFloorY("RentalKart", 0) == GarageSlots.PALLET_TOP and GarageSlots.ghostFloorY("RacingKart", 0) == 0, "camp ghosts: the container floor for the Rental Kart, the ground under a carport")
+	-- the Dirt Track's props, junk and lap poles stay off the paddock road and the front rects
+	for _, stage in { 0, 3 } do
+		local roads = Land.driveway(0, stage)
+		for _, r in Land.frontRects(0) do
+			table.insert(roads, r)
+		end
+		for name, p in Land.DirtProps do
+			for _, r in roads do
+				check(not inRect(r, p.x, p.z, p.r), ("s%d: Dirt Track prop %s stands on the paddock road or by the start line"):format(stage, name))
+			end
+		end
+		for k, j in Land.DirtJunk do
+			for _, r in roads do
+				check(not inRect(r, j.x, j.z, j.r), ("s%d: junk pile %d (%s) stands on the paddock road or by the start line"):format(stage, k, j.kind))
+			end
+		end
+	end
+
+	for tier = 0, 4 do
+		local sx, sz = Land.spawn(tier)
+		local hw = Tracks.byTier(tier).width / 2
+		local edge = Tracks.MAIN_STRAIGHT_Z - hw
+		-- the track link reaches the track (or the pit lane) east of the spawn mat, inside the bare apron
+		for _, pit in { false, true } do
+			local link = Land.trackLink(tier, pit and tier >= 3)
+			local r = link.rect
+			check(not inRect(r, sx, sz, 4.5 + 1) and r.x0 > 0 and r.x1 <= 16, ("t%d: track link X %g..%g must clear the spawn mat and stay in the bare apron"):format(tier, r.x0, r.x1))
+			check(r.z0 == Land.LANE_Z1, ("t%d: track link must start at the garage lane"):format(tier))
+			local want = if tier == 0 then edge - Land.VERGE_IN elseif pit and tier >= 3 then edge - 13 else edge
+			check(math.abs(r.z1 - want) < 1e-6, ("t%d: track link ends at %.1f, not at the track side %.1f"):format(tier, r.z1, want))
+			if link.rampZ then
+				check(link.rampZ >= Land.LANE_Z0 and link.rampZ < r.z1 and (r.z1 - link.rampZ) / link.topY >= 6, ("t%d: track link ramp too steep or outside the paddock road"):format(tier))
+			end
+		end
+		for stage = 0, 6 do
+			local L = Land.padLayout({ tier = tier, stage = stage, spots = {} })
+			local roads = Land.driveway(tier, stage)
+			local lane = Land.garageLane(tier, stage)
+			-- the lane runs along every bay's mouth and joins the way to the gate
+			check(lane.x0 <= -70 and lane.x1 >= 70 and lane.z0 == GarageSlots.BAY_Z1, ("t%d s%d: the garage lane must run along all ten bay mouths"):format(tier, stage))
+			local joined = false
+			for _, r in roads do
+				if r ~= lane and r.z0 <= -199 and overlap(r, { x0 = lane.x0 - 0.5, x1 = lane.x0 + 0.5, z0 = lane.z0, z1 = lane.z1 }) then
+					joined = true
+				end
+			end
+			check(joined, ("t%d s%d: the garage lane's west end must meet the driveway to the gate"):format(tier, stage))
+			local fronts = Land.frontRects(tier)
+			-- every pad stays off the road and the front rects (a pad's rim is solid: no bumps)
+			local function padClear(name: string, p: Land.Spot)
+				for _, r in roads do
+					check(not inRect(r, p.x, p.z, 4), ("t%d s%d: %s pad (%.1f, %.1f) is on the paddock road"):format(tier, stage, name, p.x, p.z))
+				end
+				for _, r in fronts do
+					check(not inRect(r, p.x, p.z, 4), ("t%d s%d: %s pad (%.1f, %.1f) is on a front rect (link, rack or cart)"):format(tier, stage, name, p.x, p.z))
+				end
+			end
+			for id, p in L.items do
+				padClear(id, p)
+			end
+			for i, p in L.robux do
+				padClear("Robux " .. i, p)
+			end
+			check(not inRect(lane, sx, sz, 4.5) and not inRect(Land.trackLink(tier).rect, sx, sz, 4.5), ("t%d: the spawn mat is on the paddock road"):format(tier))
+			-- the Robux pads: all in the corner by the Aero-Formula's plinth, none in front of the garages
+			for i, p in L.robux do
+				check(p.x >= GarageSlots.AERO.x + GarageSlots.AERO.d / 2 and p.z <= -200, ("t%d s%d: Robux pad %d (%.0f, %.0f) is out of the Robux corner"):format(tier, stage, i, p.x, p.z))
+			end
+			-- the Robux pads: one per corner spot, rims apart
+			check(#L.robux == #Land.ROBUX_CORNER, ("t%d s%d: %d Robux pads, not %d"):format(tier, stage, #L.robux, #Land.ROBUX_CORNER))
+			for i = 1, #L.robux do
+				for j = i + 1, #L.robux do
+					local a, b = L.robux[i], L.robux[j]
+					check(math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2) >= 8.5, ("t%d s%d: Robux pads %d and %d overlap"):format(tier, stage, i, j))
+				end
+			end
+			-- every vehicle's pad: in its bay's mouth in front of its ghost, or on the track side of its stand
+			local building = GarageSlots.buildingBays(stage)
+			for _, v in Vehicles.List do
+				if not v.pass then
+					local p = L.items[Catalog.vehicleItemId(v.id)]
+					local bay = GarageSlots.BayOf[v.id]
+					-- every vehicle is buyable somewhere obvious, at every tier and stage
+					check(p ~= nil, ("t%d s%d: %s has no buy pad"):format(tier, stage, v.id))
+					if p and bay then
+						local want = if building[v.id] then GarageSlots.padFloorY(stage) else 0
+						check(p.y == want, ("t%d s%d: %s pad at y %.2f, its floor is %.2f"):format(tier, stage, v.id, p.y, want))
+						-- the ghost stands inside its bay
+						local gx, gz = GarageSlots.ghostSpot(v.id, stage, tier, v.length)
+						check(gx ~= nil and gz ~= nil and (gz :: number) - v.length / 2 >= GarageSlots.BAY_Z0 + 1 and (gz :: number) + v.length / 2 <= GarageSlots.BAY_Z1, ("t%d s%d: %s ghost leaves its bay"):format(tier, stage, v.id))
+					end
+					if p and bay then
+						local gx, gz = GarageSlots.ghostSpot(v.id, stage, tier, v.length)
+						check(p.x == bay.x and gx == bay.x and p.z > (gz :: number) + 19 / 2 - 4 and p.z + 4 <= GarageSlots.BAY_Z1, ("t%d s%d: %s pad must stand in its bay's mouth"):format(tier, stage, v.id))
+					elseif p then
+						local st = GarageSlots.standOf(v.id, tier)
+						local row = GarageSlots.standsFor(tier)
+						check(st ~= nil and p.x == (st :: any).x, ("t%d s%d: %s pad must stand at its own stand"):format(tier, stage, v.id))
+						local gx, gz = GarageSlots.ghostSpot(v.id, stage, tier, v.length)
+						if row.front then
+							check(gx ~= nil and gz ~= nil and math.abs((gz :: number) - p.z) >= v.length / 2 + 4, ("t%d s%d: %s pad overlaps its bike"):format(tier, stage, v.id))
+							-- by the start line: near the spawn and the track
+							check(math.sqrt((p.x - sx) ^ 2 + (p.z - sz) ^ 2) <= 30 and math.abs(p.z - edge) <= 15, ("t%d: %s pad is not by the start line"):format(tier, v.id))
+						end
+					end
+				end
+			end
+			-- the shoes: at the cart by the spawn while it stands
+			if tier <= Land.SHOE_MAX_TIER then
+				for _, id in { "shoes1", "shoes2", "shoes3" } do
+					local p = L.items[id]
+					if p then
+						check(p.x == Land.SHOE_PAD[1] and p.z == Land.SHOE_PAD[2], ("t%d s%d: %s must be sold at the shoe cart"):format(tier, stage, id))
+						check(math.sqrt((p.x - sx) ^ 2 + (p.z - sz) ^ 2) <= 16, ("t%d: the shoe cart must stand by the spawn"):format(tier))
+					end
+				end
+			end
+		end
+		-- the light poles keep off the road (Land.yardLights drops one that doesn't, so a dropped
+		-- paddock pole shows up as a count here)
+		local y = Land.yardLights({ tier = tier, stage = 0, spots = {} })
+		for _, q in y.poles do
+			for _, r in Land.driveway(tier, 0) do
+				check(not inRect(r, q.x, q.z, 1.2), ("t%d: light pole (%.0f, %.0f) on the paddock road"):format(tier, q.x, q.z))
+			end
+		end
+		check(#y.strings == 1, ("t%d: the paddock string of bulbs lost a pole"):format(tier))
 	end
 end
 

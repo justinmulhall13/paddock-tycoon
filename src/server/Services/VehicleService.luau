@@ -2073,6 +2073,38 @@ function VehicleService.spawn(player: Player, vehicleId: any): (boolean, string?
 	return true, nil
 end
 
+-- Services/Garage "Drive out": the owner takes a car parked in its bay out onto the garage lane in
+-- front of it (`cf`, a world CFrame Garage picks on the owner's own plot), in Plot mode, to drive it
+-- onto the track up the track link or out through the gate onto the island's roads (the Plot /
+-- Roam handover at the plot box does the rest). The same checks as SpawnVehicle on the own plot.
+-- Server only: no remote reaches it.
+function VehicleService.driveOut(player: Player, vehicleId: string, cf: CFrame): (boolean, string?)
+	if throttled(player, "spawn", SPAWN_COOLDOWN) then
+		return false, "One moment"
+	end
+	local v = Vehicles.ById[vehicleId]
+	if not v then
+		return false, "Bad vehicle"
+	end
+	local ok, why = canUse(player, v, true)
+	if not ok then
+		return false, why
+	end
+	local current = active[player]
+	if current and current.mode == "Race" then
+		return false, "You're in a race"
+	end
+	local plot = Plots.of(player)
+	local char, _, root = aliveHumanoid(player)
+	if not plot or not char or not root or not Plots.contains(plot, root.Position) or not Plots.contains(plot, cf.Position) then
+		return false, "Not ready"
+	end
+	if not place(player, v, cf, "Plot") then
+		return false, "Couldn't spawn the car"
+	end
+	return true, nil
+end
+
 -- Race cars on the GP circuit (RaceService). They start with Hold = true.
 function VehicleService.spawnAt(player: Player, vehicleId: string, cf: CFrame, mode: Mode): Model?
 	local v = Vehicles.ById[vehicleId]
