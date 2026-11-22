@@ -1529,7 +1529,7 @@ do
 		player:SetAttribute("Gearbox", mode)
 		refreshSettings(true)
 		local hint = if UserInputService.KeyboardEnabled
-			then "E / Q to shift"
+			then "Left Shift / Left Control to shift"
 			elseif UserInputService.GamepadEnabled then "RB / LB to shift"
 			else "shift with the + and - buttons"
 		flash(if mode == "Manual" then ("Gearbox: Manual (%s)"):format(hint) else "Gearbox: Automatic", "Good")

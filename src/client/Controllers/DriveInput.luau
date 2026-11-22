@@ -8,20 +8,23 @@
 -- Steering is smoothed here with a speed-dependent build rate; the speed-sensitive lock itself is
 -- applied by VehiclePhysics.
 --
--- Keyboard: W/Up throttle, S/Down brake, A/D/Left/Right steer, Space handbrake, E/Q shift,
---           C camera, R reset, T assists, G gearbox, F flight, X exit.
---           While flying: E/Q climb/dive, Up/Down pitch.
+-- Keyboard: W/Up throttle, S/Down brake, A/D/Left/Right steer, Space handbrake, E get out (X
+--           too), Left Shift / Left Control (or Q) shift up / down with the manual gearbox,
+--           C camera, R reset, T assists, G gearbox, F flight.
+--           While flying: E/Q climb/dive (so E never gets out in the air), Up/Down pitch.
 --           On a bike (Options.bike): W pedal, S brake, A/D steer, E (or X) get off; no handbrake,
---           no shifting and no gearbox toggle (the rider's box shifts itself), so E is free.
---           Cars keep E/Q for shifting and climbing, so X stays their exit.
+--           no shifting and no gearbox toggle (the rider's box shifts itself).
+--           Whether getting out is allowed (never in a race before the flag: QUIT RACE is the way
+--           out; never in flight) is the exit handler's call (DriveController).
 -- Gamepad:  RT/LT throttle/brake, left stick steer, X handbrake, RB/LB shift (climb/dive while
 --           flying), right stick look around (its up/down pitches the car while flying), Y camera
 --           (on a bike: get off), right stick click camera, hold B exit, D-pad up flight, D-pad
 --           down reset.
 -- Mouse:    hold the right button and drag to look around (round and up or down); it eases back
 --           when let go.
--- Touch:    steer buttons (or tilt), analog pedals, handbrake, gear +/-, camera, reset, exit, fly.
---           Bikes: PEDAL / BRAKE only (no handbrake, no gear buttons) and GET OFF for exit.
+-- Touch:    steer buttons (or tilt), analog pedals, handbrake, gear +/-, camera, reset, fly, and
+--           GET OUT (GET OFF on a bike), hidden while getting out is not allowed (setExit).
+--           Bikes: PEDAL / BRAKE only (no handbrake, no gear buttons).
 --           A drag on the right half of the screen that does not start on or just beside a button
 --           looks around like the mouse once it has moved a few pixels, and eases back when the
 --           finger lifts (FreeLook). A button only takes a touch that starts on it (or, for a
@@ -90,6 +93,8 @@ local input: VehiclePhysics.Input = {
 }
 
 local enabled = false
+local flyingNow = false -- setMode: E and Q climb and dive instead
+local exitShown = true -- setExit: the touch GET OUT button is on screen
 local handlers: Handlers? = nil
 local options: Options = { vmax = 100, canFly = false }
 
@@ -456,7 +461,7 @@ local function buildTouchUI(): TouchUI
 	tool("Reset", "RESET", 2)
 	local tilt = tool("Tilt", "TILT", 3)
 	local fly = tool("Fly", "FLY", 4)
-	tool("Exit", "EXIT", 5)
+	tool("Exit", "GET OUT", 5)
 	tilt.Visible = UserInputService.AccelerometerEnabled
 
 	gui.Parent = player:WaitForChild("PlayerGui")
@@ -627,6 +632,8 @@ local DRIVE_KEYS = {
 	Enum.KeyCode.G,
 	Enum.KeyCode.F,
 	Enum.KeyCode.X,
+	Enum.KeyCode.LeftShift, -- manual gearbox: shift up (no sprint while seated)
+	Enum.KeyCode.LeftControl, -- manual gearbox: shift down
 }
 
 local PAD_KEYS = {
@@ -658,13 +665,16 @@ local function onKey(_: string, state: Enum.UserInputState, io: InputObject): En
 	keys[code] = down
 	if down then
 		if code == Enum.KeyCode.E then
-			-- a bike has no gears to shift: E gets off (VehicleService parks the bike)
-			if options.bike then
+			-- E gets out of every vehicle (VehicleService parks it where it stopped), except in
+			-- flight, where E (held, read in DriveInput.read) climbs
+			if options.bike or not flyingNow then
 				fire("exit")
-			else
-				shiftUpQueued = true
 			end
 		elseif code == Enum.KeyCode.Q then
+			shiftDownQueued = not options.bike and not flyingNow
+		elseif code == Enum.KeyCode.LeftShift then
+			shiftUpQueued = not options.bike
+		elseif code == Enum.KeyCode.LeftControl then
 			shiftDownQueued = not options.bike
 		else
 			local ev = KEY_EVENTS[code]
@@ -883,6 +893,8 @@ end
 function DriveInput.enable(h: Handlers, opts: Options)
 	handlers = h
 	options = opts
+	flyingNow = false -- setMode follows straight after
+	exitShown = true
 	clearDevices()
 	if enabled then
 		return
@@ -908,7 +920,8 @@ function DriveInput.enable(h: Handlers, opts: Options)
 		end
 		local exitButton = ui.toolbar:FindFirstChild("Exit")
 		if exitButton and exitButton:IsA("TextButton") then
-			exitButton.Text = if bike then "GET OFF" else "EXIT"
+			exitButton.Text = if bike then "GET OFF" else "GET OUT"
+			exitButton.Visible = exitShown
 		end
 		if defaultTouchControls == nil then
 			defaultTouchControls = GuiService.TouchControlsEnabled
@@ -953,6 +966,7 @@ end
 -- Touch layout follows the gearbox and flight state (shift buttons become climb/dive).
 function DriveInput.setMode(manual: boolean, flying: boolean, canFly: boolean)
 	options.canFly = canFly
+	flyingNow = flying
 	local ui = touchUI
 	if not ui then
 		return
@@ -964,6 +978,20 @@ function DriveInput.setMode(manual: boolean, flying: boolean, canFly: boolean)
 	ui.gearDown.Visible = shifts
 	ui.gearUp.Text = if flying then "CLIMB" else "GEAR +"
 	ui.gearDown.Text = if flying then "DIVE" else "GEAR -"
+end
+
+-- Whether getting out is allowed now (DriveController: not in a race before the flag, not in
+-- flight): the touch GET OUT / GET OFF button only shows while it is.
+function DriveInput.setExit(allowed: boolean)
+	exitShown = allowed
+	local ui = touchUI
+	if not ui then
+		return
+	end
+	local exitButton = ui.toolbar:FindFirstChild("Exit")
+	if exitButton and exitButton:IsA("GuiObject") then
+		exitButton.Visible = allowed
+	end
 end
 
 -- Look-around yaw offset (radians) from the right stick, a right-mouse drag or a touch drag;

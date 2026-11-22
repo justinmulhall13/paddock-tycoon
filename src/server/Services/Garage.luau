@@ -23,12 +23,11 @@
 -- with something in the way of its approach (a bike stand's name plate) raises the prompt over it.
 --
 -- One copy of a vehicle on the plot at a time: a display is taken away while its vehicle is out
--- (VehicleService.active: the owner's model in workspace.Vehicles, a race car or a parked bike
--- included) and built again when that model goes. An empty car goes at once (VehicleService
--- removes it). A bike stays standing where its rider got off, with its Ride prompt, until the
--- owner takes another vehicle out (VehicleService removes it) or has been more than PARK_REACH
--- studs from it for PARK_RETURN seconds: then Garage sends it back (VehicleService.despawn) and
--- it is on its slot again.
+-- (VehicleService.active: the owner's model in workspace.Vehicles, a race car or a parked car or
+-- bike included) and built again when that model goes. A car or bike stays parked where its driver
+-- got out, with its Drive or Ride prompt, until the owner takes another vehicle out
+-- (VehicleService removes it) or has been more than PARK_REACH studs from it for PARK_RETURN
+-- seconds: then Garage sends it back (VehicleService.despawn) and it is on its slot again.
 --
 -- Layout runs when the plot finishes a rebuild (PlotBuild stamps the model's BuiltAt after every
 -- claim, purchase, HQ stage, land and rebirth), when passes change (Gold Livery, Robux cars), and
@@ -1150,7 +1149,8 @@ end
 
 local parkWatch: { [Player]: Model } = {}
 
--- The owner's plot bike while it stands empty (VehicleService parks it with a Ride prompt).
+-- The owner's plot car or bike while it stands empty (VehicleService parks it with a Drive or
+-- Ride prompt). The name is from when only bikes parked.
 local function parkedBike(player: Player): Model?
 	local car = VehicleService.active(player)
 	if not car or VehicleService.occupied(player) or car:GetAttribute("Mode") ~= "Plot" then
@@ -1158,7 +1158,7 @@ local function parkedBike(player: Player): Model?
 	end
 	local id = car:GetAttribute("VehicleId")
 	local v = if type(id) == "string" then Vehicles.ById[id] else nil
-	return if v and v.seat == "Bike" then car else nil
+	return if v then car else nil
 end
 
 -- Away from the bike: no character, or the root more than PARK_REACH studs from it.

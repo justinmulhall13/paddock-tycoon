@@ -9,11 +9,13 @@
 -- Modes:
 --   Plot      ground cars on the owner's own track; the Aero-Formula anywhere in the world
 --             except the GP circuit, which is only driven in races (it is lifted off in flight).
---             An empty plot car is removed; an empty bike parks where it stopped with a "Ride"
---             prompt (E), until its owner spawns something else or leaves.
+--             A left plot car or bike parks where it stopped (stood on the ground under it if it was
+--             left in the air or tipped over) with a "Drive" or "Ride" prompt (E), until its owner
+--             spawns something else or leaves (Garage sends it back after a while away from it).
 --   Race      a Grand Prix car (spawned by RaceService, held on the grid until lights out).
---             Leaving it starts a REENTER_SECONDS window (a "Get in" prompt); after that the car
---             is removed and RaceService retires the driver.
+--             ExitVehicle is refused until the flag (QUIT RACE, RaceService's LeaveRace, is the way
+--             out of a race). Leaving it another way (a respawn) starts a REENTER_SECONDS window (a
+--             "Get in" prompt); after that the car is removed and RaceService retires the driver.
 --   Roam      free driving off the owner's plot: the promenade roads, the car bridges over the
 --             channels and Emberfrost Island (island spec §6). There is no ROAM button: a Plot car
 --             that leaves its owner's plot box (PLOT_LEAVE outside it) turns into a Roam car once free
@@ -80,7 +82,6 @@ local SPAWN_COOLDOWN = 1.5
 local EXIT_COOLDOWN = 0.3
 local FLIGHT_COOLDOWN = 0.4
 local ASSIST_COOLDOWN = 0.3
-local EXIT_GRACE = 0.3 -- Plot: an empty car is removed after this
 local GUARD_PERIOD = 0.25
 local SPEED_STRIKES = 4
 local REENTER_SECONDS = Races.REENTER_SECONDS
@@ -95,7 +96,8 @@ local EXIT_LOW = 1.2 -- height above the car's ground of the low path ray to an 
 local EXIT_AIR = 1.5 -- studs the car's own ground (its pivot) may sit above the floor found under it
 local EXIT_HEAD_FROM = 0.5 -- the head-room ray starts this far over an exit floor ...
 local EXIT_HEAD = 4.8 -- ... and reaches this far up (to the top of EXIT_BOX)
-local PARK_PROBE = 14 -- studs under a bike left mid-air or mid-lean searched for ground to stand it on
+local PARK_PROBE = 14 -- studs under a vehicle left mid-air or tipped over searched for ground to stand it on
+local PARK_UPRIGHT = 0.8 -- a parked car whose up vector is lower than this (Y) is stood back up
 local STREAM_RADIUS = 150 -- spawns farther than this from the character stream the target area first
 local STREAM_TIMEOUT = 6 -- seconds RequestStreamAroundAsync may wait
 local CIRCUIT_KEEP_OUT = 6 -- studs past the circuit zone the flying car may not come down to
@@ -649,13 +651,12 @@ local function tint(player: Player, body: Model, placeholder: boolean)
 end
 
 -- The get-back-in prompt on the seat (disabled until the car is left): "Ride" on a bike, "Drive"
--- on a Roam car, "Get in" on a race car. A Plot Aero-Formula that flies out to the island gets one
--- when it turns into a Roam car.
+-- on a plot or Roam car, "Get in" on a race car.
 local function makePrompt(seat: BasePart, v: Vehicles.Vehicle, mode: Mode): ProximityPrompt
 	local bike = v.seat == "Bike"
 	local pp = Instance.new("ProximityPrompt")
 	pp.Name = "Reenter"
-	pp.ActionText = if bike then "Ride" elseif mode == "Roam" then "Drive" else "Get in"
+	pp.ActionText = if bike then "Ride" elseif mode == "Race" then "Get in" else "Drive"
 	pp.ObjectText = v.name
 	pp.KeyboardKeyCode = Enum.KeyCode.E
 	if bike then
@@ -900,12 +901,8 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, B
 	seat.Parent = model
 	weld(chassis, seat, "SeatMount")
 
-	-- the get-back-in prompt: a parked race car, a parked Roam car, and any bike (E gets off, so E
-	-- gets back on)
-	local prompt: ProximityPrompt? = nil
-	if mode == "Race" or mode == "Roam" or v.seat == "Bike" then
-		prompt = makePrompt(seat, v, mode)
-	end
+	-- the get-back-in prompt on every vehicle (E gets out, so E gets back in)
+	local prompt = makePrompt(seat, v, mode)
 
 	-- the model can reach a client in pieces (a first spawn just after joining), and the clients
 	-- read it once: these counts say when it has all arrived (DriveController, VehicleFX)
@@ -1002,13 +999,21 @@ end
 
 -- A bike left at speed, leaned over or in the air stands upright on the ground under it, facing
 -- the way it went (the model's pivot is the ground under its centre), instead of freezing in
--- whatever pose it had. No ground within PARK_PROBE: it stays where it is.
-local function standBike(car: Car)
+-- whatever pose it had. A car is only moved when it was left in the air (its pivot more than
+-- EXIT_AIR over the ground) or tipped past PARK_UPRIGHT: one sitting on its wheels, on a slope
+-- or a bank too, stays exactly where it stopped. No ground within PARK_PROBE: it stays where it is.
+local function standParked(car: Car)
 	local cf = car.model:GetPivot()
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
 	if look.Magnitude < 0.1 then
-		return
+		-- nose straight up or down: the roof points back or forward
+		local up = if cf.LookVector.Y > 0 then -cf.UpVector else cf.UpVector
+		look = Vector3.new(up.X, 0, up.Z)
+		if look.Magnitude < 0.1 then
+			return
+		end
 	end
+	local bike = car.vehicle.seat == "Bike"
 	local ignore: { Instance } = { car.model }
 	for _, p in Players:GetPlayers() do
 		if p.Character then
@@ -1020,9 +1025,13 @@ local function standBike(car: Car)
 	params.FilterDescendantsInstances = ignore
 	params.RespectCanCollide = true
 	local hit = workspace:Raycast(cf.Position + Vector3.new(0, 3, 0), Vector3.new(0, -(PARK_PROBE + 3), 0), params)
-	if hit and hit.Normal.Y > 0.7 then
-		car.model:PivotTo(CFrame.lookAt(hit.Position, hit.Position + look.Unit))
+	if not hit or hit.Normal.Y <= 0.7 then
+		return
 	end
+	if not bike and cf.UpVector.Y >= PARK_UPRIGHT and cf.Position.Y - hit.Position.Y <= EXIT_AIR then
+		return -- on its wheels
+	end
+	car.model:PivotTo(CFrame.lookAt(hit.Position, hit.Position + look.Unit))
 end
 
 -- A parked Roam car stays until its owner has been away from it (no character, or farther than
@@ -1058,20 +1067,13 @@ local function onVacant(car: Car)
 	car.vacantSince = stamp
 	car.wetSince = nil
 	local bike = car.vehicle.seat == "Bike"
-	if car.mode == "Plot" and not bike then
-		task.delay(EXIT_GRACE, function()
-			if car.vacantSince == stamp and car.seat.Occupant == nil then
-				destroyCar(car)
-			end
-		end)
-		return
-	end
-	-- race car, Roam car or bike: park it where it stopped and give the driver a way back in
+	-- every vehicle parks where it stopped and gives the driver a way back in (E), as a bike always
+	-- did; a race car on the grid or circuit stays as it is
 	car.chassis.AssemblyLinearVelocity = Vector3.zero
 	car.chassis.AssemblyAngularVelocity = Vector3.zero
 	car.chassis.Anchored = true
-	if bike then
-		standBike(car)
+	if car.mode ~= "Race" then
+		standParked(car)
 	end
 	local prompt = car.prompt
 	if prompt then
@@ -1082,7 +1084,7 @@ local function onVacant(car: Car)
 		return
 	end
 	if car.mode ~= "Race" then
-		return -- a plot bike stays parked (Ride prompt) until its owner spawns something else
+		return -- a plot car or bike stays parked (Drive / Ride prompt) until Garage sends it back
 	end
 	-- RaceService stamps RaceDone once the driver has taken the flag (or the race is classified)
 	if car.player.Parent and car.model:GetAttribute("RaceDone") ~= true then
@@ -1778,7 +1780,7 @@ local function switchMode(car: Car, mode: Mode)
 	if mode == "Roam" then
 		local prompt = car.prompt
 		if prompt then
-			prompt.ActionText = "Drive"
+			prompt.ActionText = if car.vehicle.seat == "Bike" then "Ride" else "Drive"
 		else
 			local pp = makePrompt(car.seat, car.vehicle, "Roam")
 			car.prompt = pp
@@ -2205,7 +2207,16 @@ local function exitRemote(player: Player)
 		return
 	end
 	local car = active[player]
-	if not car or car.destroyed then
+	if not car or car.destroyed or car.seat.Occupant == nil then
+		return
+	end
+	if car.mode == "Race" and car.model:GetAttribute("RaceDone") ~= true then
+		-- QUIT RACE (RaceService's LeaveRace) retires the driver properly; E never bypasses it
+		notify(player, "Use QUIT RACE to leave the race", "Info")
+		return
+	end
+	if car.vehicle.flying and car.model:GetAttribute("Flying") == true then
+		notify(player, "Land first to get out", "Info")
 		return
 	end
 	local char = player.Character
@@ -2222,13 +2233,8 @@ local function exitRemote(player: Player)
 	-- measured now, while the car is still there
 	local left = cf.Position - look:Cross(Vector3.yAxis) * (car.chassis.Size.X / 2 + 3) + Vector3.new(0, 2.5, 0)
 	local side = exitSpot(car, look, left)
-	if car.mode ~= "Plot" or car.vehicle.seat == "Bike" then
-		-- a race car waits REENTER_SECONDS for its driver; a Roam car (Drive prompt) and a bike
-		-- (Ride prompt) stay parked
-		unseat(car.seat)
-	else
-		destroyCar(car)
-	end
+	-- the car or bike parks where it stopped (onVacant): Drive / Ride / Get in prompt
+	unseat(car.seat)
 	if char and char.Parent then
 		local hum = char:FindFirstChildOfClass("Humanoid")
 		task.spawn(function()

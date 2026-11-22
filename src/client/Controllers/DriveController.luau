@@ -13,6 +13,11 @@
 --   DriveController.Changed: RBXScriptSignal -- (model?) on enter / exit
 --   DriveController.settings(): { assists: string, gearbox: string, camera: string }
 --   DriveController.reset() -- same as R
+--   DriveController.canExit(): (boolean, string?) -- E / X / GET OUT would get out now (else why not)
+--
+-- Getting out (E on every vehicle, X too, hold B or the touch GET OUT / GET OFF button): never in a
+-- race before the flag (QUIT RACE is the way out of a race; the server refuses it too), and never
+-- while flying (E and Q climb and dive then: land first).
 --
 -- Free roam on Emberfrost Island (model attribute Mode "Roam", island spec §6.4 to §6.7):
 --   * R / D-pad down / RESET / flip recovery: the nearest road within ROAM_ROAD_REACH, on its
@@ -339,12 +344,28 @@ local function effectiveGearbox(): string
 	return gearboxChoice
 end
 
+-- Whether getting out is allowed right now, and the reason when it is not.
+local function canExit(): (boolean, string?)
+	local s = current
+	if not s then
+		return false, nil
+	end
+	if s.model:GetAttribute("Mode") == "Race" and s.model:GetAttribute("RaceDone") ~= true then
+		return false, "Use QUIT RACE to leave the race"
+	end
+	if s.flying then
+		return false, "Land first to get out"
+	end
+	return true, nil
+end
+
 local function syncSettings()
 	settingsTable.assists = assistLevel
 	settingsTable.gearbox = effectiveGearbox()
 	settingsTable.camera = DriveCamera.mode()
 	local s = current
 	DriveInput.setMode(settingsTable.gearbox == "Manual", s ~= nil and s.flying, s ~= nil and s.canFly)
+	DriveInput.setExit((canExit()))
 end
 
 local function zeroForces(s: Session)
@@ -895,6 +916,13 @@ local function onStep(dt: number)
 end
 
 local function exitVehicle()
+	local ok, why = canExit()
+	if not ok then
+		if why then
+			DriveInput.toast(why)
+		end
+		return
+	end
 	local now = os.clock()
 	if now - lastExit < 0.75 then
 		return
@@ -1132,6 +1160,18 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 		s.conns,
 		model:GetAttributeChangedSignal("Mode"):Connect(function()
 			s.roam = model:GetAttribute("Mode") == "Roam"
+			if current == s then
+				syncSettings()
+			end
+		end)
+	)
+	-- RaceService stamps RaceDone at the flag: from then on the driver may get out
+	table.insert(
+		s.conns,
+		model:GetAttributeChangedSignal("RaceDone"):Connect(function()
+			if current == s then
+				syncSettings()
+			end
 		end)
 	)
 	-- the server guard stamps ResetAt when it moves the car back: drop stale wheel/tyre state
@@ -1406,6 +1446,10 @@ end
 
 function DriveController.telemetry(): VehiclePhysics.Telemetry?
 	return getTelemetry()
+end
+
+function DriveController.canExit(): (boolean, string?)
+	return canExit()
 end
 
 function DriveController.settings(): { assists: string, gearbox: string, camera: string }
