@@ -31,6 +31,9 @@ export type Item = {
 	effects: Effects,
 	desc: string,
 	order: number, -- filled in below (catalog order)
+	-- out of reach on purpose (the Sky Shuttle): not part of a complete plot (Progress.isComplete),
+	-- the plot completion count or the economy sim's shopping list
+	luxury: boolean?,
 }
 
 local Catalog = {}
@@ -133,6 +136,10 @@ Catalog.Items = {
 	item("f_hospitality", "Hospitality Suite", "Facility", 7_000_000, { "f_floor3" }, { sponsors = 20 }, "A rooftop lounge for VIP guests."),
 	item("t_podium", "Podium", "Track", 7_500_000, { "t_gp" }, { prestige = 14 }, "A three-step podium with champagne."),
 	item("f_helipad", "Rooftop Helipad", "Facility", 8_000_000, { "f_hospitality" }, { prestige = 16 }, "A helicopter lands on your roof."),
+	-- the owner (2026-11-22): a helicopter that really flies, "with a price so high that no one will
+	-- ever be able to get" it. Cash only (no Robux pass), on its pad on the helipad. The price is
+	-- exact in a double (under 2^53) and Format.cash shows it as $999T.
+	item("v_Helicopter", "Sky Shuttle", "Team", 999_999_999_999_999, { "f_helipad" }, { vehicle = "Helicopter" }, "A real helicopter that lives on your helipad."),
 	item("t_nightrig", "Night Race LED Rig", "Track", 8_500_000, { "t_flood", "t_gp" }, { prestige = 18 }, "LED ribbons outline the whole circuit at night."),
 	item("t_crew", "Pit Crew", "Team", 9_000_000, { "t_pitlane", "t_gp" }, { prestige = 14 }, "A full pit crew in team overalls."),
 
@@ -148,9 +155,15 @@ Catalog.Items = {
 	item("t_harbour", "Harbour & Fireworks", "Track", 60_000_000, { "t_arch" }, { fans = 20 }, "Yachts in the harbour and fireworks on new lap records.", 3),
 } :: { Item }
 
+-- Items out of reach on purpose (see Item.luxury).
+local LUXURY: { [string]: boolean } = { v_Helicopter = true }
+
 Catalog.ById = {} :: { [string]: Item }
 for i, it in Catalog.Items do
 	it.order = i
+	if LUXURY[it.id] then
+		it.luxury = true
+	end
 	assert(Catalog.ById[it.id] == nil, "duplicate catalog id " .. it.id)
 	Catalog.ById[it.id] = it
 end

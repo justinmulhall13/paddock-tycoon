@@ -5,7 +5,8 @@
 -- slightly different sound." Checks that every profile is in range, that every engine vehicle
 -- sounds noticeably different from its neighbours in the ladder (and from every other one), and the
 -- character each was given: karts small, buzzy, raspy and quiet; the junior formulas smoother up the
--- ladder; the GP cars screaming higher up it; the Hypercar deep and big; the bikes silent.
+-- ladder; the GP cars screaming higher up it; the Hypercar deep and big; the bikes silent; the
+-- Sky Shuttle a rotor beat (its chop held at full rotor speed) over a turbine whine.
 local VehicleSpecs = require("../src/shared/Vehicle/VehicleSpecs")
 local EngineVoice = require("../src/shared/Vehicle/EngineVoice")
 local Vehicles = require("../src/shared/Config/Vehicles")
@@ -57,6 +58,13 @@ local karts: { string }, cars: { string } = {}, {}
 for _, id in engines do
 	if VehicleSpecs.get(id).kind == "Kart" then
 		table.insert(karts, id)
+	elseif VehicleSpecs.get(id).heli then
+		-- the helicopter has its own character (below), not a car's
+		local p = P[id]
+		check(p.chopHold > 0.4 and p.chop > 0.5, ("%s: a rotor beats at every speed (chop %.2f, held %.2f)"):format(id, p.chop, p.chopHold))
+		check(p.edge > 0.2 and p.edgeOctave > 1 and p.edgeFrom < 0.2, ("%s: the turbine whines an octave up from the start"):format(id))
+		local hz = EngineVoice.chopHz(p, VehicleSpecs.get(id).engine.redlineRpm)
+		check(hz >= 10 and hz <= EngineVoice.MAX_CHOP_HZ, ("%s: blade beat %.1f Hz at full rotor speed (want 10..20)"):format(id, hz))
 	else
 		table.insert(cars, id)
 	end
@@ -107,7 +115,11 @@ for _, id in engines do
 	end
 	EngineVoice.mix(p, 1, 1, false, true, mix)
 	check(math.abs(mix.pitch - p.redlinePitch) < 1e-6, ("%s: pitch at the redline %.3f, want %.3f"):format(id, mix.pitch, p.redlinePitch))
-	check(mix.chopDepth < 1e-6, ("%s: still chopping at the redline"):format(id))
+	if p.chopHold > 0 then
+		check(math.abs(mix.chopDepth - p.chop * p.chopHold) < 1e-6, ("%s: the held chop at the redline is %.2f"):format(id, mix.chopDepth))
+	else
+		check(mix.chopDepth < 1e-6, ("%s: still chopping at the redline"):format(id))
+	end
 	local full, cut = EngineVoice.mix(p, 1.05, 1, false, true, EngineVoice.newMix()), EngineVoice.mix(p, 1.05, 1, true, true, EngineVoice.newMix())
 	check(cut.low + cut.high < full.low + full.high, ("%s: the limiter cut must dip the level"):format(id))
 	check(EngineVoice.chopHz(p, 1e6) <= EngineVoice.MAX_CHOP_HZ and EngineVoice.chopHz(p, 0) >= 1, ("%s: tremolo rate out of range"):format(id))

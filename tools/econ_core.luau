@@ -221,8 +221,8 @@ function Core.incomeRate(state)
 end
 
 function Core.available(state, it)
-	if state.owned[it.id] then
-		return false
+	if state.owned[it.id] or it.luxury then
+		return false -- (a luxury item, the Sky Shuttle, is out of reach on purpose: never bought)
 	end
 	if it.rebirth > state.rebirths then
 		return false

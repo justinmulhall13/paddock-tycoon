@@ -2253,7 +2253,7 @@ do
 			countedFor, countedRb = owned, rb
 			local done, total = 0, 0
 			for _, it in Catalog.Items do
-				if it.rebirth <= rb then
+				if it.rebirth <= rb and not it.luxury then
 					total += 1
 					if owned[it.id] ~= nil and owned[it.id] ~= false then
 						done += 1

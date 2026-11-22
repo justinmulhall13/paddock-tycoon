@@ -49,7 +49,7 @@ end
 
 local season = {}
 for _, it in Catalog.Items do
-	if it.rebirth == 0 then table.insert(season, it) end
+	if it.rebirth == 0 and not it.luxury then table.insert(season, it) end
 end
 
 -- target cumulative time per season item: linear between anchors

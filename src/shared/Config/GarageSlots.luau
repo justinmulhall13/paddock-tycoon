@@ -27,7 +27,7 @@
 
 export type Slot = {
 	key: string,
-	kind: string, -- "Bike" | "Car": which vehicles it is for ("Any" in the overflow rows)
+	kind: string, -- "Bike" | "Car" | "Heli": which vehicles it is for ("Any" in the overflow rows)
 	x: number,
 	z: number,
 	y: number, -- nominal floor top (Garage finds the real one with rays)
@@ -50,6 +50,9 @@ export type Slot = {
 	-- the name tag draws only whole: client PadFX draws it at the largest of its sizes that no solid
 	-- part in front of it and no nearer card cuts, or hides it (Controllers/LabelSight)
 	labelWhole: boolean?,
+	-- on the roof (the helipad): nothing on the ground below counts against it (Garage skips the
+	-- plan checks against the ground's pads, keep-outs and displays), and it takes no ground room
+	roof: boolean?,
 }
 
 export type Rect = { x0: number, x1: number, z0: number, z1: number }
@@ -90,6 +93,7 @@ local function slot(key: string, kind: string, x: number, z: number, y: number, 
 		labelY = nil,
 		labelAhead = nil,
 		labelWhole = nil,
+		roof = nil,
 	}
 	if extra then
 		s.maxLength = extra.maxLength
@@ -100,6 +104,7 @@ local function slot(key: string, kind: string, x: number, z: number, y: number, 
 		s.labelY = extra.labelY
 		s.labelAhead = extra.labelAhead
 		s.labelWhole = extra.labelWhole
+		s.roof = extra.roof
 	end
 	return s
 end
@@ -312,6 +317,32 @@ GarageSlots.AERO = { x = 95, z = -238, y = 1, d = 22 }
 -- its bay. `w`, `l`: the ground it keeps (Config/Land keep-outs) round the longest footprint.
 GarageSlots.HYPER_CORNER = { x = 77, z = -237.5, yaw = 0, w = 12, l = 22 }
 
+-- The rooftop helipad (Build/Facility helipad, built with the Rooftop Helipad, which needs Floor 3:
+-- HQ stage 4 and up): the deck's centre, its top PAD_RISE over the main roof, the H's top 0.3 over
+-- that. The Sky Shuttle parks on it (the HelicopterSpot), nose to the promenade, its mast over the
+-- H; its buy pad stands on the deck PAD_R from the centre at PAD_AT degrees (from plot +X toward
+-- +Z: on the promenade side, clear of the rotor's tips and of the steps' landing at 200).
+GarageSlots.HELIPAD = { x = 52, z = -186, rise = 2.8, clear = 17, padAt = 240, padR = 13 }
+GarageSlots.HELIPAD_STAGE = 4
+GarageSlots.HQ_GROUND_H = 16 -- Build/Facility GROUND_H: the ground floor's height
+GarageSlots.HQ_FLOOR_H = 12 -- and each storey's
+-- Top of the helipad's deck (plot-local y) at an HQ stage: the main roof (ground floor plus up to
+-- three storeys, its slab 0.6 thick) plus the rise.
+function GarageSlots.helipadTop(stage: number): number
+	local storeys = math.clamp(stage - 2, 0, 3)
+	return GarageSlots.HQ_GROUND_H + storeys * GarageSlots.HQ_FLOOR_H + 0.6 + GarageSlots.HELIPAD.rise
+end
+-- Where the Sky Shuttle's skids stand: the top of the H painted on the deck.
+function GarageSlots.helipadParkY(stage: number): number
+	return GarageSlots.helipadTop(stage) + 0.3
+end
+-- The Sky Shuttle's buy pad on the deck (plot-local x, z), standing on the deck's centre disc.
+function GarageSlots.helipadPad(stage: number): (number, number, number)
+	local h = GarageSlots.HELIPAD
+	local a = math.rad(h.padAt)
+	return h.x + math.cos(a) * h.padR, h.z + math.sin(a) * h.padR, GarageSlots.helipadTop(stage) + 0.25
+end
+
 local function hyperCorner(): Slot
 	local h = GarageSlots.HYPER_CORNER
 	return slot("corner_Hypercar", "Car", h.x, h.z, 0, h.yaw, "centre", { 0, 0.5, -0.5 }, { home = { h.x, h.z }, maxWidth = h.w - 1, maxLength = h.l - 1 })
@@ -348,6 +379,14 @@ function GarageSlots.forVehicle(id: string, stage: number, tier: number?, locked
 		local a = GarageSlots.AERO
 		return { slot("plinth_" .. id, "Car", a.x, a.z, a.y, 0, "centre", { 0 }, { home = { a.x, a.z } }) }
 	end
+	if id == "Helicopter" then
+		-- on the helipad's H (Garage centres the rotor mast, not the footprint, on the anchor)
+		if stage < GarageSlots.HELIPAD_STAGE then
+			return {}
+		end
+		local h = GarageSlots.HELIPAD
+		return { slot("helipad_" .. id, "Heli", h.x, h.z, GarageSlots.helipadParkY(stage), 0, "centre", { 0 }, { home = { h.x, h.z }, roof = true }) }
+	end
 	return {}
 end
 
@@ -358,6 +397,14 @@ function GarageSlots.ghostSpot(id: string, stage: number, tier: number, length: 
 	local bay = GarageSlots.BayOf[id]
 	if bay then
 		return bay.x, GarageSlots.CAR_Z, 180
+	end
+	if id == "Helicopter" then
+		-- over the H, from the stage the helipad can stand (Garage shows it only once it does);
+		-- this is the rotor mast's spot, not the footprint's centre
+		if stage < GarageSlots.HELIPAD_STAGE then
+			return nil, nil, nil
+		end
+		return GarageSlots.HELIPAD.x, GarageSlots.HELIPAD.z, 0
 	end
 	local list = GarageSlots.forVehicle(id, stage, tier)
 	local s = list[1]

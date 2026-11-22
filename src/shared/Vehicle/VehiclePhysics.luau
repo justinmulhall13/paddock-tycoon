@@ -90,6 +90,20 @@ MODEL (per step; wheel spin, tyre and drivetrain states are substepped at ~480 H
 	  climb rate (input.lift, plus the nose angle × ground speed) and holds the altitude when lift
 	  and pitch are centred, the ceiling from opts.flightCeiling (default 420); attitude from a PD
 	  on yaw (steer × turnRate), pitch (input.pitch) and bank (from steer).
+	* Helicopter (spec.heli, the Sky Shuttle; always this model, setFlight = the engine on): the
+	  rotor spools up over heli.spoolUp with the engine on (down over spoolDown on the ground) and
+	  can't lift the weight below heli.liftOff of its speed. Its thrust acts along the body's up,
+	  set by a climb-rate loop: input.lift climbs or descends, centred it holds the height it
+	  levels off at, on the skids with no lift asked for it idles; the descent eases to
+	  HELI_TOUCH_RATE near the ground (a probe straight down from the CoM) so it settles on its
+	  skids. The cyclic is a speed loop: throttle - brake - pitch asks for a share of maxSpeed
+	  (let go, it slows to a hover) and noses down up to pitchMax, quadratic drag caps the level
+	  speed there; steer turns the heading (its rate eased with speed to what bankMax can carry)
+	  and the bank follows the turn and kills sideslip. Attitude is a PD on that frame (soft on the
+	  skids). Engine off in the air: it brakes to a hover and lands itself, then spools down.
+	  Four skid contacts (the mounts: spring preloaded to the static load, damped, friction up to
+	  heli.skidMu × load) carry it on the ground. telemetry.rotor is the spool (0..1) and rpm runs
+	  idle..redline with it; telemetry.altitude is the skids' height over the ground (m).
 ]]
 local VehicleSpecs = require("./VehicleSpecs")
 
@@ -172,6 +186,8 @@ export type Telemetry = {
 	lean: number, -- radians (bikes: visual lean; cars 0)
 	pedal: number, -- 0..1 drive effort: riders while pushing on the pedals (0 coasting), else throttle
 	gForce: Vector3, -- chassis-local (lateral + right, vertical + up, longitudinal + forward), g
+	rotor: number, -- helicopters: rotor speed share 0..1 (0 on everything else)
+	altitude: number, -- helicopters: skids over the ground below, m (0 on everything else)
 	wheels: { [string]: WheelTelemetry },
 }
 
@@ -203,6 +219,27 @@ local BUMP_START = 0.75 -- fraction of travel where the bump stop begins
 local DEFAULT_CEILING = 420
 local FLIGHT_SIDE_GAIN = 2.5 -- 1/s: horizontal sideslip damping while flying
 local FLIGHT_SIDE_G = 3.5 -- cap on that side force, in g
+-- helicopters (heliStep)
+local HELI_SKID_DAMPING = 0.9 -- skid spring damping ratio
+local HELI_SKID_GRIP = 8 -- 1/s: skid friction toward rest, per unit of the contact's static mass
+local HELI_PROBE = 80 -- studs: the ground probe straight down from the CoM
+local HELI_AIR = 0.35 -- m: skids this high with none touching = in the air
+local HELI_SUB_LIFT = 0.9 -- weights of thrust a rotor below liftOff can make
+local HELI_IDLE_LIFT = 0.3 -- weights of thrust idling on the skids at full rotor speed
+local HELI_HOLD_GAIN = 1.2 -- 1/s: height error -> climb rate
+local HELI_VY_GAIN = 3 -- 1/s: climb-rate error -> vertical acceleration
+local HELI_TOUCH_RATE = 0.8 -- m/s: the fastest descent at the skids' height ...
+local HELI_TOUCH_SLOPE = 0.6 -- ... plus this per metre over the ground
+local HELI_HORIZ_GAIN = 1.8 -- the rotor's forward pull per unit tilt over a real one's (arcade agility)
+local HELI_SIDE_PULL = 2.5 -- and its pull across the heading (turns at speed)
+local HELI_SPEED_GAIN = 0.8 -- 1/s: forward speed error -> commanded acceleration
+local HELI_BACK_SPEED = 0.25 -- share of maxSpeed it backs up at
+local HELI_SIDE_GAIN = 1.2 -- 1/s: sideslip -> commanded lateral acceleration
+local HELI_SIDE_DAMP = 0.4 -- 1/s: direct sideslip damping in the air
+local HELI_VERT_DRAG = 0.1 -- 1/s: vertical damping in the air
+local HELI_YAW_LEAD = 0.5 -- rad: the held heading never leads the nose by more
+local HELI_KP, HELI_KD = 18, 7 -- attitude PD (1/s², 1/s)
+local HELI_GROUND_ATTITUDE = 0.15 -- share of the attitude stiffness on the skids (times the rotor)
 local KART_JACK_ANGLE = math.rad(6) -- steering angle where the inside rear is fully jacked
 local KART_JACK = 0.85 -- share of the inside rear load moved at full jacking
 local ROLL_KP, ROLL_KD = 81, 16 -- bike roll stabiliser: 1/s², 1/s (about 9 rad/s, ζ ≈ 0.9)
@@ -436,6 +473,12 @@ type SimData = {
 	flightAlt: number, -- altitude (studs) the flight lift holds while lift/pitch are centred
 	flightInit: boolean,
 	flightRpm: number,
+	-- helicopters (spec.heli)
+	heliRotor: number, -- rotor speed share 0..1
+	heliYaw: number, -- held heading
+	heliAlt: number, -- held height (studs)
+	heliInit: boolean,
+	heliDrop: number, -- studs from the CoM down to the skids' bottom
 }
 
 local Sim = {}
@@ -543,6 +586,17 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 	local iRollPM = (widthStuds ^ 2 + hStuds ^ 2) / 12
 	local iPitchPM = (hStuds ^ 2 + lStuds ^ 2) / 12
 	local iYawPM = (widthStuds ^ 2 + lStuds ^ 2) / 12
+	local heliDrop = 0
+	local hs = spec.heli
+	if hs then
+		-- a helicopter's chassis is its hull box (VehicleService), centred on the CoM
+		iRollPM = (hs.hullW ^ 2 + hs.hullH ^ 2) / 12
+		iPitchPM = (hs.hullH ^ 2 + hs.hullL ^ 2) / 12
+		iYawPM = (hs.hullW ^ 2 + hs.hullL ^ 2) / 12
+		for _, m in mounts do
+			heliDrop = max(heliDrop, m.radius - m.offset.Y)
+		end
+	end
 	local iRollSI = mass * iRollPM * S * S
 	local iPitchSI = mass * iPitchPM * S * S
 	local iYawSI = mass * iYawPM * S * S
@@ -767,6 +821,8 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		pedal = 0,
 		lean = 0,
 		gForce = Vector3.new(0, 1, 0),
+		rotor = 0,
+		altitude = 0,
 		wheels = telemetryWheels,
 	}
 
@@ -872,6 +928,11 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		flightAlt = 0,
 		flightInit = false,
 		flightRpm = 0,
+		heliRotor = 0,
+		heliYaw = 0,
+		heliAlt = 0,
+		heliInit = false,
+		heliDrop = heliDrop,
 	}
 	local self = setmetatable(data, Sim)
 	self:setAssists(opts.assists)
@@ -935,6 +996,7 @@ function Sim.reset(self: Sim)
 	self.frontSlip = 0
 	self.gLat, self.gVert, self.gLong, self.lean = 0, 1, 0, 0
 	self.flightInit = false
+	self.heliInit = false
 end
 
 -- Full-throttle crank torque at engine speed w (rad/s), from the dense table.
@@ -1131,12 +1193,303 @@ local function flightStep(self: Sim, dt: number, input: Input, body: Body): (Vec
 	return force, torque
 end
 
+-- Helicopter (spec.heli): the rotor's thrust along the body's up, an attitude PD and four skid
+-- contacts. See the header ("Helicopter") for the model.
+local function heliStep(self: Sim, dt: number, input: Input, body: Body, cast: Cast): (Vector3, Vector3)
+	local hp = self.spec.heli
+	assert(hp, "heli spec")
+	local tel = self.telemetry
+	local cf = body.cframe
+	local M = body.mass
+	local mass = self.mass
+	local scale = M / (mass * S)
+	local R, U, L = cf.RightVector, cf.UpVector, cf.LookVector
+	local vel = body.velocity
+	local av = body.angularVelocity
+	local com = body.com
+	local vxs, vys, vzs = vel.X * S, vel.Y * S, vel.Z * S
+	local steer = num(input.steer, -1, 1)
+	local thr = num(input.throttle, 0, 1)
+	local brk = num(input.brake, 0, 1)
+	local pitchIn = num(input.pitch, -1, 1)
+	local liftIn = num(input.lift, -1, 1)
+	local alt = cf.Position.Y
+
+	-- skids: a preloaded spring and damper at each contact point along the ground normal (the
+	-- static load at rest, nothing at full droop), friction toward rest capped at skidMu × load
+	local Fx, Fy, Fz = 0, M * (body.worldGravity - G_STUDS), 0
+	local Tx, Ty, Tz = 0, 0, 0
+	local contacts = 0
+	local load = 0
+	for _, w in self.wheels do
+		local mount = cf:PointToWorldSpace(w.offsetV)
+		local hit = cast(mount + U * w.castUp, U * -w.castLen, w.visRadius)
+		local t = w.tele
+		local touching = false
+		if hit then
+			local n = hit.normal
+			local off = w.castUp - hit.distance
+			if off >= -w.travel and off == off and n.Y > 0.3 then
+				touching = true
+				contacts += 1
+				if off > w.travel * 3 then
+					off = w.travel * 3
+				end
+				w.offset = off
+				local p = hit.position
+				local dx, dy, dz = p.X - com.X, p.Y - com.Y, p.Z - com.Z
+				-- contact point velocity (studs/s), then SI
+				local pvx = vel.X + av.Y * dz - av.Z * dy
+				local pvy = vel.Y + av.Z * dx - av.X * dz
+				local pvz = vel.Z + av.X * dy - av.Y * dx
+				local vn = (pvx * n.X + pvy * n.Y + pvz * n.Z) * S
+				local mC = mass * w.share
+				local fs = mC * G -- static load
+				local k = fs / (w.travel * S)
+				local c = 2 * HELI_SKID_DAMPING * sqrt(k * mC)
+				local x = (off + w.travel) * S
+				local N = k * x - c * vn
+				if off > w.travel then
+					N += 3 * k * (off - w.travel) * S -- the skid's stop
+				end
+				N = math.clamp(N, 0, 6 * fs)
+				load += N
+				-- tangential velocity (m/s) and the friction that stops it
+				local tx, ty, tz = pvx * S - n.X * vn, pvy * S - n.Y * vn, pvz * S - n.Z * vn
+				local fr = mC * HELI_SKID_GRIP
+				local ftx, fty, ftz = -tx * fr, -ty * fr, -tz * fr
+				local fm = sqrt(ftx * ftx + fty * fty + ftz * ftz)
+				local cap = hp.skidMu * N
+				if fm > cap and fm > 0 then
+					local k2 = cap / fm
+					ftx, fty, ftz = ftx * k2, fty * k2, ftz * k2
+				end
+				local fx = (n.X * N + ftx) * scale
+				local fy = (n.Y * N + fty) * scale
+				local fz = (n.Z * N + ftz) * scale
+				Fx += fx
+				Fy += fy
+				Fz += fz
+				Tx += dy * fz - dz * fy
+				Ty += dz * fx - dx * fz
+				Tz += dx * fy - dy * fx
+				t.position = p
+				t.surface = hit.material
+				t.load = N
+			end
+		end
+		if not touching then
+			w.offset += (-w.travel - w.offset) * min(1, dt * 10)
+			t.position = nil
+			t.surface = nil
+			t.load = 0
+		end
+		t.contact = touching
+		w.contact = touching
+		t.offset = w.offset
+		t.compression = w.offset / w.travel
+		t.slipRatio = 0
+		t.slipAngle = 0
+		t.spin = 0
+		t.angle = 0
+		t.steer = 0
+		t.skid = 0
+	end
+
+	-- height of the skids over the ground straight below
+	local probe = cast(com, Vector3.new(0, -HELI_PROBE, 0), 0.5)
+	local agl = HELI_PROBE * S
+	if probe then
+		agl = max(0, (probe.distance + 0.5 - self.heliDrop) * S)
+	end
+	local grounded = contacts > 0
+	local airborne = not grounded and agl > HELI_AIR
+	-- the pilot flies while the engine is on; with it off in the air the autopilot lands it
+	local landing = not grounded and not self.flying
+
+	-- rotor: spools up while the engine is on (or the aircraft is in the air), down on the ground
+	local want = if self.flying or airborne then 1 else 0
+	if self.heliRotor < want then
+		self.heliRotor = min(want, self.heliRotor + dt / hp.spoolUp)
+	elseif self.heliRotor > want then
+		self.heliRotor = max(want, self.heliRotor - dt / hp.spoolDown)
+	end
+	local rotor = self.heliRotor
+	local maxT = hp.liftG * mass * G * rotor * rotor
+	if rotor < hp.liftOff then
+		maxT = min(maxT, HELI_SUB_LIFT * mass * G) -- not spooled up: it can't leave the ground
+	end
+
+	local hl = sqrt(L.X * L.X + L.Z * L.Z)
+	local hx, hz = 0, -1 -- horizontal heading
+	if hl > 1e-3 then
+		hx, hz = L.X / hl, L.Z / hl
+	end
+	local heading = math.atan2(-hx, -hz)
+	if not self.heliInit then
+		self.heliYaw = heading
+		self.heliAlt = alt
+		self.heliInit = true
+	end
+
+	-- collective: a climb rate (lift input), the held height, or the autopilot's descent; eased
+	-- to a touchdown near the ground; idle on the skids with no lift asked for
+	local thrust = 0
+	local flyMode = (not grounded or liftIn > 0.05) and rotor > 0
+	if flyMode then
+		local aStop = max(hp.liftG * G * rotor * rotor - G, 1)
+		local vyT
+		if abs(liftIn) > 0.05 and not landing then
+			vyT = liftIn * (if liftIn > 0 then hp.climb else hp.descend)
+			-- level off where a firm stop ends up, so letting go never overshoots
+			self.heliAlt = alt + vys * abs(vys) / (1.6 * min(aStop, G)) / S
+		elseif landing then
+			vyT = -hp.descend
+			self.heliAlt = alt
+		else
+			vyT = math.clamp((self.heliAlt - alt) * S * HELI_HOLD_GAIN, -hp.descend, hp.climb)
+		end
+		if vyT < 0 then
+			vyT = max(vyT, -(HELI_TOUCH_RATE + HELI_TOUCH_SLOPE * agl))
+		end
+		local room = (self.ceiling - alt) * S
+		if room < 20 then
+			vyT = min(vyT, room * 0.5)
+		end
+		if self.heliAlt > self.ceiling then
+			self.heliAlt = self.ceiling
+		end
+		local ayCmd = math.clamp((vyT - vys) * HELI_VY_GAIN, -0.8 * G, 0.8 * G)
+		thrust = math.clamp(mass * (G + ayCmd) / max(U.Y, 0.5), 0, maxT)
+	else
+		thrust = HELI_IDLE_LIFT * mass * G * rotor * rotor
+		self.heliAlt = alt
+	end
+
+	-- cyclic: the speed the stick asks for (W / S and the pitch keys; 0 when let go, so it slows to
+	-- a hover by itself) sets the nose angle, the turn and any sideslip set the bank
+	local rx, rz = -hz, hx -- horizontal right
+	local vf = vxs * hx + vzs * hz
+	local vs = vxs * rx + vzs * rz
+	local vh = sqrt(vxs * vxs + vzs * vzs)
+	local pm, bm = hp.pitchMax, hp.bankMax
+	local kd = HELI_HORIZ_GAIN * mass * G * math.tan(pm) / (hp.maxSpeed * hp.maxSpeed)
+	local pitchT, bankT, yawCmd = 0, 0, 0
+	if flyMode and not grounded then
+		local fwd = if landing then 0 else math.clamp(thr - brk - pitchIn, -1, 1)
+		local vfT = fwd * (if fwd >= 0 then hp.maxSpeed else hp.maxSpeed * HELI_BACK_SPEED)
+		local aF = (vfT - vf) * HELI_SPEED_GAIN + kd * vf * abs(vf) / mass
+		pitchT = -math.clamp(atan(aF / (HELI_HORIZ_GAIN * G)), -pm, pm)
+		-- the pedal turn's rate eases with speed to what the bank can carry the velocity round at
+		local aLat = HELI_SIDE_PULL * G * math.tan(bm) * 0.85
+		local yawLim = min(hp.yawRate, aLat / max(abs(vf), 1))
+		yawCmd = if landing then 0 else -steer * yawLim -- + = to the left
+		local aS = -vf * yawCmd - vs * HELI_SIDE_GAIN
+		bankT = -math.clamp(atan(aS / (HELI_SIDE_PULL * G)), -bm, bm)
+		self.heliYaw = (self.heliYaw + yawCmd * dt) % TAU
+		-- never let the held heading run away from a nose that is held back (a wall)
+		local err = math.atan2(sin(self.heliYaw - heading), cos(self.heliYaw - heading))
+		if abs(err) > HELI_YAW_LEAD then
+			self.heliYaw = heading + (if err > 0 then HELI_YAW_LEAD else -HELI_YAW_LEAD)
+		end
+	else
+		self.heliYaw = heading
+	end
+
+	-- attitude: Angles(0, yaw, 0) * Angles(pitch, 0, 0) * Angles(0, 0, bank) as its axes, a PD on
+	-- the small-angle error (soft on the skids, where the ground holds it)
+	local ca, sa = cos(self.heliYaw), sin(self.heliYaw)
+	local cb, sb = cos(pitchT), sin(pitchT)
+	local cc, sc = cos(bankT), sin(bankT)
+	local tRx, tRy, tRz = ca * cc + sa * sb * sc, cb * sc, -sa * cc + ca * sb * sc
+	local tUx, tUy, tUz = -ca * sc + sa * sb * cc, cb * cc, sa * sc + ca * sb * cc
+	local tLx, tLy, tLz = -sa * cb, sb, -ca * cb
+	local ex = 0.5 * ((R.Y * tRz - R.Z * tRy) + (U.Y * tUz - U.Z * tUy) + (L.Y * tLz - L.Z * tLy))
+	local ey = 0.5 * ((R.Z * tRx - R.X * tRz) + (U.Z * tUx - U.X * tUz) + (L.Z * tLx - L.X * tLz))
+	local ez = 0.5 * ((R.X * tRy - R.Y * tRx) + (U.X * tUy - U.Y * tUx) + (L.X * tLy - L.Y * tLx))
+	-- past 90 degrees off upright the small-angle error fades: right it about the shortest axis
+	if U.Y < 0.2 then
+		local kx, kz = -U.Z, U.X -- U × up, the axis that lifts the up vector back
+		local km = sqrt(kx * kx + kz * kz)
+		if km > 1e-4 then
+			ex, ez = kx / km * 1.5, kz / km * 1.5
+		end
+	end
+	local gain = if grounded then HELI_GROUND_ATTITUDE * rotor else 1
+	local kpA, kdA = HELI_KP * gain, HELI_KD * max(gain, if grounded then 0.3 else 1)
+	local ax, ay, az = kpA * ex - kdA * av.X, kpA * ey - kdA * av.Y, kpA * ez - kdA * av.Z
+	local aR = ax * R.X + ay * R.Y + az * R.Z
+	local aU = ax * U.X + ay * U.Y + az * U.Z
+	local aL = ax * L.X + ay * L.Y + az * L.Z
+	local tRoll, tPitch, tYaw = aL * M * self.iRollPM, aR * M * self.iPitchPM, aU * M * self.iYawPM
+	Tx += R.X * tPitch + U.X * tYaw + L.X * tRoll
+	Ty += R.Y * tPitch + U.Y * tYaw + L.Y * tRoll
+	Tz += R.Z * tPitch + U.Z * tYaw + L.Z * tRoll
+
+	-- rotor thrust along the body's up (its horizontal pull boosted: HELI_HORIZ_GAIN along the
+	-- heading, HELI_SIDE_PULL across it), quadratic
+	-- drag that caps the level speed at maxSpeed with the nose at pitchMax, a little sideslip damping
+	local uF, uS = U.X * hx + U.Z * hz, U.X * rx + U.Z * rz -- the tilt along the heading and across it
+	local fF, fS = uF * thrust * HELI_HORIZ_GAIN, uS * thrust * HELI_SIDE_PULL
+	local fx = hx * fF + rx * fS
+	local fy = U.Y * thrust
+	local fz = hz * fF + rz * fS
+	if vh > 0.05 then
+		local drag = kd * vh
+		if vh > hp.maxSpeed * 1.02 then
+			drag += mass * (vh - hp.maxSpeed) * 4 / vh
+		end
+		fx -= vxs * drag
+		fz -= vzs * drag
+	end
+	if not grounded then
+		local side = -vs * HELI_SIDE_DAMP * mass
+		fx += rx * side
+		fz += rz * side
+		fy -= vys * HELI_VERT_DRAG * mass
+	end
+	Fx += fx * scale
+	Fy += fy * scale
+	Fz += fz * scale
+
+	-- telemetry: the rotor is the "engine" (rpm idle..redline over its spool), the collective the
+	-- throttle, so the voice beats with the rotor and swells as it pulls
+	local eng = self.spec.engine
+	tel.rpm = eng.idleRpm + rotor * (eng.redlineRpm - eng.idleRpm)
+	self.we = tel.rpm * RPM_TO_RAD
+	local fwdS = vel.X * L.X + vel.Y * L.Y + vel.Z * L.Z
+	tel.speed = fwdS
+	tel.kmh = vh / S * DISPLAY_SCALE
+	tel.throttle = math.clamp(thrust / (hp.liftG * mass * G), 0, 1)
+	tel.brake = brk
+	tel.steer = steer
+	tel.limiter = false
+	tel.shiftLight = 0
+	tel.tc = false
+	tel.abs = false
+	tel.grounded = contacts
+	tel.flying = self.flying or airborne
+	tel.rotor = rotor
+	tel.altitude = agl
+	tel.lean = 0
+	tel.pedal = tel.throttle
+	tel.gear = 1
+	tel.gForce = Vector3.new(0, 1, 0)
+	if grounded and load > 0 then
+		tel.gForce = Vector3.new(0, load / (mass * G), 0)
+	end
+	return Vector3.new(Fx, Fy, Fz), Vector3.new(Tx, Ty, Tz)
+end
+
 function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast): (Vector3, Vector3)
 	local dt = dtIn
 	if not (dt > 0) then
 		dt = 1 / 60
 	elseif dt > MAX_DT then
 		dt = MAX_DT
+	end
+	if self.spec.heli then
+		return heliStep(self, dt, input, body, cast)
 	end
 	if self.flying then
 		return flightStep(self, dt, input, body)

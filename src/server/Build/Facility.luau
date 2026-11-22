@@ -54,8 +54,8 @@ local HQ_BACK = -170
 local HQ_DEPTH = HQ_BACK - HQ_FRONT -- 58
 local HQ_W = 140
 local HQ_ZC = (HQ_FRONT + HQ_BACK) / 2 -- -199
-local GROUND_H = 16
-local FLOOR_H = 12
+local GROUND_H = GarageSlots.HQ_GROUND_H
+local FLOOR_H = GarageSlots.HQ_FLOOR_H
 local SETBACK = 4
 
 local FONT = Font.new("rbxasset://fonts/families/TitilliumWeb.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
@@ -2376,9 +2376,10 @@ end
 -- helicopter is built here: the HelicopterSpot part (invisible, nothing collides with it) marks
 -- where one parks, its CFrame at the centre of the deck's top, the H read from the promenade
 -- side, with the ClearRadius attribute.
-local PAD = { x = 52, z = -186, r = 18.5 }
-local PAD_RISE = 2.8
-local CLEAR_R = 17
+-- (where the Sky Shuttle parks and its buy pad stands: Config/GarageSlots HELIPAD, helipadTop)
+local PAD = { x = GarageSlots.HELIPAD.x, z = GarageSlots.HELIPAD.z, r = 18.5 }
+local PAD_RISE = GarageSlots.HELIPAD.rise
+local CLEAR_R = GarageSlots.HELIPAD.clear
 local STEPS_AT = 200 -- the steps' axis, degrees from plot +X toward plot +Z (west-southwest)
 local STEPS_W = 8
 local STEPS_RUN = 5.4
