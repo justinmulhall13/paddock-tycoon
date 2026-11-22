@@ -19,6 +19,12 @@
 -- race before the flag (QUIT RACE is the way out of a race; the server refuses it too), and never
 -- while flying (E and Q climb and dive then: land first).
 --
+-- The helicopter (Vehicles heli, VehiclePhysics heliStep): F / FLY starts the rotors, LAND stops
+-- them (in the air it then lands itself). With the rotors on, E climbs and Q descends (the rotors
+-- spool up on the pad first); W / S fly forward and back, A / D turn. Getting out waits until it
+-- stands on its skids with the rotors off (`airborne` tracks the skids from the telemetry); R sets
+-- it upright where it is (it never goes back to a track).
+--
 -- Free roam on Emberfrost Island (model attribute Mode "Roam", island spec §6.4 to §6.7):
 --   * R / D-pad down / RESET / flip recovery: the nearest road within ROAM_ROAD_REACH, on its
 --     surface (RoadPath.surfaceY) at the car's own side of the centreline, facing whichever way
@@ -108,6 +114,7 @@ local player = Players.LocalPlayer
 
 local RESET_COOLDOWN = 3
 local RESET_HEIGHT = 2
+local HELI_AIR = 0.5 -- the helicopter is in the air past this height (metres) with no skid down
 local FLIP_RECOVER_AFTER = 2.5 -- seconds upside down and stopped before an automatic reset
 local SETTLE_PERIOD = 0.5 -- seconds between belly checks while (nearly) stopped
 local SETTLE_SPEED = 3 -- studs/s: only a stopped car can be sitting on its belly
@@ -163,6 +170,8 @@ type Session = {
 	hold: boolean,
 	flying: boolean,
 	canFly: boolean,
+	heli: boolean, -- the helicopter
+	airborne: boolean, -- the helicopter has no skid on the ground (from the last step)
 	lastPos: Vector3,
 	conns: { RBXScriptConnection },
 	roam: boolean, -- Mode "Roam": free roam on Emberfrost Island
@@ -353,7 +362,7 @@ local function canExit(): (boolean, string?)
 	if s.model:GetAttribute("Mode") == "Race" and s.model:GetAttribute("RaceDone") ~= true then
 		return false, "Use QUIT RACE to leave the race"
 	end
-	if s.flying then
+	if s.flying or s.airborne then
 		return false, "Land first to get out"
 	end
 	return true, nil
@@ -607,7 +616,8 @@ end
 local function resetTarget(s: Session): CFrame
 	local cf = s.chassis.CFrame
 	local pos = s.model:GetPivot().Position
-	if s.flying then
+	if s.flying or s.heli then
+		-- (the helicopter lands anywhere and has no track: upright where it is)
 		return uprightAt(pos + Vector3.new(0, RESET_HEIGHT, 0), cf.LookVector)
 	end
 	if s.roam then
@@ -823,13 +833,14 @@ local function onStep(dt: number)
 	settleAge += dt
 	if settleAge >= SETTLE_PERIOD then
 		settleAge = 0
-		if not s.flying and body.velocity.Magnitude < SETTLE_SPEED then
+		-- (not the helicopter: its skids hold it at its rest height, and a reset would stop its rotor)
+		if not s.flying and not s.heli and body.velocity.Magnitude < SETTLE_SPEED then
 			settle(s)
 		end
 	end
 	local input = DriveInput.read(dt, speed, assistLevel, s.flying)
 	input.hold = s.hold
-	if DevAutopilot.active() and not s.flying then
+	if DevAutopilot.active() and not s.flying and not s.heli then
 		DevAutopilot.drive(input, cf, speed, s.vehicle.id, body.velocity)
 	end
 	-- the race grid / pit box hold, a far reset waiting for its target, or hill-hold
@@ -845,6 +856,7 @@ local function onStep(dt: number)
 	-- pit limiter: the lane between the limit lines is straight along x at PIT.laneZ
 	local p = cf.Position
 	local pit = not s.flying
+		and not s.heli
 		and p.X >= PIT.limitIn
 		and p.X <= PIT.limitOut
 		and math.abs(p.Z - PIT.laneZ) <= PIT.width / 2
@@ -882,6 +894,16 @@ local function onStep(dt: number)
 	end
 	s.force.Force = force
 	s.torque.Torque = torque
+
+	if s.heli then
+		-- off its skids or back on them: the exit (E, GET OUT) follows
+		local tel = s.sim.telemetry
+		local air = tel.grounded == 0 and tel.altitude > HELI_AIR
+		if air ~= s.airborne then
+			s.airborne = air
+			syncSettings()
+		end
+	end
 
 	if s.canFly then
 		s.ceilAge += dt
@@ -1118,6 +1140,8 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 		hold = model:GetAttribute("Hold") == true,
 		flying = false,
 		canFly = vehicle.flying == true and spec.flight ~= nil,
+		heli = spec.heli ~= nil,
+		airborne = false,
 		lastPos = chassis.Position,
 		conns = {},
 		roam = roam,
@@ -1242,6 +1266,7 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 		vmax = vehicle.vmax,
 		canFly = s.canFly,
 		bike = spec.kind == "Bike", -- pedal / brake / steer only; VehiclePhysics shifts a bike itself
+		heli = spec.heli ~= nil, -- CLIMB / DESCEND on the touch buttons
 	})
 	syncSettings()
 	DriveCamera.start(model, chassis, seat, vehicle.vmax, spec.kind == "Bike")

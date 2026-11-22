@@ -36,6 +36,7 @@ local vmax = 100
 local carLength = 10
 local carHeight = 2
 local isBike = false
+local isHeli = false
 local kind: VehicleSpecs.Kind = "Car"
 
 -- Chase boom at rest, in studs from the chassis centre (which sits at the car's centre of mass,
@@ -60,6 +61,12 @@ local farRig: Rig = newRig()
 -- (horizon at 0.30).
 local CHASE_PITCH = math.rad(13)
 local FAR_PITCH = math.rad(15.5)
+-- the helicopter: behind and a little above its 22-stud length, looking down past the nose (its
+-- chassis is the cabin box, centred on the centre of mass about 4.2 over the skids)
+local HELI_BACK, HELI_UP, HELI_PIVOT, HELI_AHEAD = 26, 10, 5, 12
+local HELI_PITCH, HELI_FAR_PITCH = math.rad(16), math.rad(18)
+local HELI_LENGTH = 14 -- the corner lean and the shake scale as a car this long
+local HELI_NOSE_EYE = Vector3.new(0, 0.4, -6.4) -- bumper view: in the canopy's nose, chassis space
 -- free-look limits on the boom's elevation above the pivot, and how close the lens may get to
 -- the ground under it
 local ELEV_MIN = math.rad(2)
@@ -149,7 +156,17 @@ local function setCharacterHidden(hidden: boolean)
 end
 
 local function buildRig(rig: Rig, far: boolean)
-	if kind == "Bike" then
+	if isHeli then
+		local back, up, pitch = HELI_BACK, HELI_UP, HELI_PITCH
+		if far then
+			back *= 1.6
+			up *= 1.5
+			pitch = HELI_FAR_PITCH
+		end
+		rig.back, rig.up, rig.pivot, rig.ahead = back, up, HELI_PIVOT, HELI_AHEAD
+		rig.aim = up - (back + rig.ahead) * math.tan(pitch)
+		rig.dip = 0
+	elseif kind == "Bike" then
 		-- bikes (unchanged, the reference view): a close boom, about 7.7 studs back, so the rider
 		-- fills the frame and the speed reads. It sits about a stud over the rider's head and looks
 		-- down ~18 degrees at the bike: any lower and the rider's head covers the road ahead.
@@ -340,7 +357,7 @@ local function update(dt: number)
 				eye = (if s then s.Position else pos) + cf.UpVector * (if isBike then 3 else 1.9)
 			end
 		else
-			eye = cf:PointToWorldSpace(Vector3.new(0, part.Size.Y * 0.5 + 0.55, -carLength * 0.47))
+			eye = cf:PointToWorldSpace(if isHeli then HELI_NOSE_EYE else Vector3.new(0, part.Size.Y * 0.5 + 0.55, -carLength * 0.47))
 		end
 		-- free look: yaw round the car's up axis, then pitch round the view's side axis
 		local yawed = CFrame.fromAxisAngle(cf.UpVector, -lookYaw):VectorToWorldSpace(look)
@@ -385,6 +402,10 @@ function DriveCamera.start(model: Model, chassisPart: BasePart, driverSeat: Base
 	local id = model:GetAttribute("VehicleId")
 	local spec = if type(id) == "string" then VehicleSpecs.find(id) else nil
 	kind = if bike then "Bike" elseif spec then spec.kind else "Car"
+	isHeli = spec ~= nil and spec.heli ~= nil
+	if isHeli then
+		carLength = HELI_LENGTH
+	end
 	buildRig(chaseRig, false)
 	buildRig(farRig, true)
 	local player = Players.LocalPlayer

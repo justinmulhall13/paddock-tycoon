@@ -50,7 +50,8 @@ interior: the trailer and gazebo, the workshop's back room and mezzanine office 
 the factory hall with a glazed stair core up every floor to the roof (wide, gentle flights with
 landings and 10 studs of headroom), every upper floor furnished (a lobby with reception, a lounge
 and team photos, then the Design Office, Trophy Hall or Esports Lounge behind warm wood
-partitions), a rooftop helipad ready for a helicopter, a tyre store, a walk-in simulator room and
+partitions), a rooftop helipad with the Sky Shuttle helicopter's buy pad on it (it really flies,
+but at $999,999,999,999,999 nobody is meant to afford it), a tyre store, a walk-in simulator room and
 museum. The HQ
 button opens the garage, where you pick which of your vehicles to drive; Team and Season are at
 the Team Office kiosk inside your HQ.
@@ -76,7 +77,9 @@ rock outcrops and meadows in Harebell Vale, farm fields on the flats and snow on
 free-roam button: drive out of your paddock gate onto the promenade road, along it and over a car
 bridge to the gate plaza, and you are on the island roads (your car switches to free roam by
 itself, and back when you drive home). PADDOCK takes you home. The flying car (the Robux Aero-Formula, a GP-1 whose wheels swing flat
-into ducted-fan rotors when you press FLY) can fly out and back under one 1,200 ceiling. Roam earns no lap or race cash. Crash into the street furniture and it breaks: benches splinter into planks, lamp posts snap at
+into ducted-fan rotors when you press FLY) can fly out and back under one 1,200 ceiling, and so
+can the Sky Shuttle helicopter from its helipad (FLY starts the rotors, E and Q climb and descend,
+W and S fly forward and back, A and D turn, LAND sets it down). Roam earns no lap or race cash. Crash into the street furniture and it breaks: benches splinter into planks, lamp posts snap at
 the base and topple, hedges and bushes are knocked flat, cafe sets, chairs, cones and junk scatter
 (the heavier the prop, the more speed it costs you); everyone nearby sees it, and it stands again
 three minutes later. The island's terrain should be baked
@@ -179,12 +182,13 @@ luau tools/test_progress.luau    # progression, land and buy-pad placement check
 luau tools/test_lap_cash.luau    # passive rate (AI drivers only), each upgrade's "+$x PER LAP", lap records per track and vault save migrations
 luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability, bike skid and turning circles, hitch at speed, tier-0 lap drift)
 luau tools/test_engine_sound.luau # engine voices: every profile in range, each car distinct from its ladder neighbours
+luau tools/test_heli.luau        # the helicopter: spool-up, climb, hover, descent, touchdown, autoland, top speed, turning, never flipping (four frame rates), its price rules
 luau tools/test_sprint.luau      # holding Shift round the Dirt Track oval sprints steadily under the cornering cap
 luau tools/check_tracks.luau     # plot layouts (self-overlap, radii), the Dirt Track pace (bikes beat every sprint) and every track edge (no step over 0.06, no slope over 9.5 degrees, the pit lane's paddock edge included) and the pads beside the pit lane (clear of its verge)
 luau tools/check_circuit.luau    # Grand Prix layout (length, radii, clearances, pit lane, sectors) and its track and pit lane edges (same limits)
 luau tools/test_touch_look.luau  # drive free-look: touch drag-look, mouse ease-back and touch button routing (mocked input)
 luau tools/test_breakables.luau  # breakable props: speed lost by prop and car weight, the server's hit checks, the agreed timings
-python3 tools/lib/islandbundle.py tools/test_facility.luau && luau build/test_facility.luau   # HQ at every stage: collision, stair width, pitch, headroom and camera sight lines, floor furnishing, the roof walk, helipad, buy pad spot, z-fighting
+python3 tools/lib/islandbundle.py tools/test_facility.luau && luau build/test_facility.luau   # HQ at every stage: collision, stair width, pitch, headroom and camera sight lines, floor furnishing, the roof walk, helipad (the Sky Shuttle parked on it), buy pad spot, z-fighting
 selene src                       # lint (selene.toml, roblox std)
 ```
 

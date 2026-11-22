@@ -325,7 +325,8 @@ end
 -- Adds cash that has already had multipliers applied. Use for laps, AI drivers, race prizes, products.
 function PlayerData.addCash(player: Player, amount: number)
 	local s = sessions[player]
-	if not s or amount ~= amount or amount <= 0 then
+	-- (never NaN, a negative or an infinite amount: cash stays a whole, finite number)
+	if not s or amount ~= amount or amount <= 0 or amount == math.huge then
 		return
 	end
 	amount = math.floor(amount + 0.5)
@@ -337,7 +338,8 @@ end
 
 function PlayerData.spend(player: Player, amount: number): boolean
 	local s = sessions[player]
-	if not s or amount < 0 or s.data.cash < amount then
+	-- (NaN fails every comparison, so `not (amount >= 0)` turns it away; an infinite price too)
+	if not s or not (amount >= 0) or amount == math.huge or s.data.cash < amount then
 		return false
 	end
 	s.data.cash -= amount

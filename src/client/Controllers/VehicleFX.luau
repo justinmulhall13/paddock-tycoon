@@ -37,6 +37,13 @@
 --         rotor, diagonal pairs turning opposite ways. Once the fold is nearly done a carbon arm
 --         from the upright and a spindle into the fan hub show under each rotor (local parts
 --         placed every frame, as the thrusters are). Landing plays it backwards.
+-- Helicopter: the main rotor (RotorJoint, about the body's Y) and the tail rotor (TailRotorJoint,
+--         about X) turn with the rotor speed: the local one's telemetry.rotor, a remote one's
+--         spooled from its Flying attribute (or its skids off the ground) at the spec's spool
+--         times. Past HELI_FADE_FROM the blades fade (LocalTransparencyModifier) into a faint disc
+--         (one local Part per helicopter, made with it and placed every frame), so the blades never
+--         strobe. No skid marks, smoke, sparks or thrusters; its voice (EngineVoice "TurbineRotor":
+--         the rotor's chop over the turbine's whine) rises from silence as the rotor spools.
 -- Every effect instance is created once (pools) and reused; nothing is created per frame.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -70,6 +77,13 @@ local FAN_SWAP = 0.6 -- fold past which the tyre shows as its ducted fan
 local ROTOR_SPIN = 14 -- rad/s of a hovering rotor (a full throttle adds ROTOR_SPIN_THROTTLE)
 local ROTOR_SPIN_THROTTLE = 8
 local ARM_SHOW = 0.95 -- eased fold past which the rotor arms show (earlier they'd cut the swinging wheel)
+local HELI_SPIN = 26 -- rad/s of the main rotor at full speed, as drawn (the disc takes over)
+local HELI_TAIL_SPIN = 64 -- the tail rotor's
+local HELI_FADE_FROM, HELI_FADE_TO = 0.45, 0.85 -- rotor speed over which the blades fade into the disc
+local HELI_BLADE_FADE = 0.8 -- the blades' LocalTransparencyModifier at full speed
+local HELI_DISC_SEE = 0.82 -- the disc's transparency at full speed (1 = gone)
+local HELI_DISC_R = 10 -- BodyKit HELI_ROTOR_R
+local HELI_VOICE_FROM = 0.3 -- rotor speed by which the voice reaches its full level
 local VOICE_PERIOD = 0.2
 local SETUP_WAIT = 5 -- seconds a car still arriving (a first spawn after joining) gets to arrive whole
 local SETUP_POLL = 0.1
@@ -265,6 +279,15 @@ export type Car = {
 	riderChar: Model?,
 	bindRetry: number,
 	posed: boolean, -- bikes: in range this frame, so PreSimulation writes the bike joints and rider
+	-- the helicopter
+	heli: boolean,
+	rotor: number, -- 0..1 rotor speed
+	rotorAngle: number,
+	tailAngle: number,
+	rotorJoint: Motor6D?,
+	tailJoint: Motor6D?,
+	blades: { BasePart }, -- main and tail blades (they fade at speed)
+	disc: Part?, -- the local blur disc
 	conns: { RBXScriptConnection },
 }
 
@@ -698,6 +721,11 @@ local function removeCar(model: Model)
 		stopVoice(v)
 	end
 	releaseThruster(car)
+	local disc = car.disc
+	if disc then
+		car.disc = nil
+		disc:Destroy()
+	end
 	for _, w in car.wheels do
 		if w.arm then
 			w.arm:Destroy()
@@ -970,8 +998,41 @@ local function setupCar(model: Model)
 		riderChar = nil,
 		bindRetry = 0,
 		posed = false,
+		heli = sp ~= nil and sp.heli ~= nil,
+		rotor = if model:GetAttribute("Flying") == true then 1 else 0,
+		rotorAngle = 0,
+		tailAngle = 0,
+		rotorJoint = nil,
+		tailJoint = nil,
+		blades = {},
+		disc = nil,
 		conns = {},
 	}
+	if car.heli then
+		local rj = model:FindFirstChild("RotorJoint", true)
+		local tj = model:FindFirstChild("TailRotorJoint", true)
+		car.rotorJoint = if rj and rj:IsA("Motor6D") then rj else nil
+		car.tailJoint = if tj and tj:IsA("Motor6D") then tj else nil
+		for _, d in model:GetDescendants() do
+			if d:IsA("BasePart") and (d.Name == "Blade" or d.Name == "BladeTip" or d.Name == "TailBlade") then
+				table.insert(car.blades, d)
+			end
+		end
+		local disc = Instance.new("Part")
+		disc.Name = "RotorDisc"
+		disc.Shape = Enum.PartType.Cylinder
+		disc.Size = Vector3.new(0.04, HELI_DISC_R * 2, HELI_DISC_R * 2)
+		disc.Color = Color3.fromRGB(40, 42, 48)
+		disc.Material = Enum.Material.SmoothPlastic
+		disc.Transparency = 1
+		disc.Anchored = true
+		disc.CanCollide = false
+		disc.CanQuery = false
+		disc.CanTouch = false
+		disc.CastShadow = false
+		disc.Parent = holder
+		car.disc = disc
+	end
 	for _, w in wheels do
 		if #w.fan > 0 then
 			car.rotors = true
@@ -1083,6 +1144,13 @@ local function estimateEngine(car: Car, speed: number, accel: number, dt: number
 	if not sp or car.bike then
 		return
 	end
+	if car.heli then
+		-- the turbine follows the rotor (VehiclePhysics: idle + rotor x (redline - idle))
+		car.rpm = car.idleRpm + car.rotor * (car.redlineRpm - car.idleRpm)
+		car.limiter = false
+		car.throttle = approach(car.throttle, car.rotor * 0.6, 4, dt)
+		return
+	end
 	local gb = sp.gearbox
 	local n = #gb.ratios
 	if n == 0 then
@@ -1176,6 +1244,16 @@ local function stepRemote(car: Car, dt: number)
 	car.squeal = maxSkid
 	local sp = car.spec
 	car.flying = car.flyingAttr and sp ~= nil and sp.flight ~= nil
+	local hp = if sp then sp.heli else nil
+	if hp then
+		-- rotors on, or still in the air (no skid down, it lands itself): spooled at the spec's rates
+		local down = false
+		for _, w in car.wheels do
+			down = down or w.contact
+		end
+		local want = car.flyingAttr or (car.full and not down)
+		car.rotor = math.clamp(car.rotor + (if want then dt / hp.spoolUp else -dt / hp.spoolDown), 0, 1)
+	end
 	estimateEngine(car, vf, accel, dt)
 end
 
@@ -1212,6 +1290,36 @@ local function stepLocal(car: Car, tel: VehiclePhysics.Telemetry)
 	car.throttle = tel.throttle
 	car.flying = tel.flying
 	car.prevSpeed = tel.speed
+	car.rotor = math.clamp(tel.rotor, 0, 1)
+end
+
+-- The helicopter's rotors: spin with the rotor speed, the blades fading into the disc at speed.
+local function stepHeli(car: Car, dt: number)
+	local r = car.rotor
+	car.rotorAngle = wrap(car.rotorAngle + HELI_SPIN * r * dt)
+	car.tailAngle = wrap(car.tailAngle + HELI_TAIL_SPIN * r * dt)
+	local rj, tj = car.rotorJoint, car.tailJoint
+	if rj then
+		rj.Transform = CFrame.Angles(0, car.rotorAngle, 0)
+	end
+	if tj then
+		tj.Transform = CFrame.Angles(car.tailAngle, 0, 0)
+	end
+	local fade = smoothstep(HELI_FADE_FROM, HELI_FADE_TO, r)
+	for _, b in car.blades do
+		b.LocalTransparencyModifier = fade * HELI_BLADE_FADE
+	end
+	local disc = car.disc
+	if disc then
+		local hub = if rj then rj.Part1 else nil
+		if hub and fade > 0 then
+			disc.Transparency = 1 - (1 - HELI_DISC_SEE) * fade
+			-- the cylinder's axis (X) along the hub's up: the disc lies in the rotor's plane
+			disc.CFrame = hub.CFrame * CFrame.Angles(0, 0, math.pi / 2)
+		elseif disc.Transparency < 1 then
+			disc.Transparency = 1
+		end
+	end
 end
 
 -- The Aero-Formula's wheels between road and rotor: show the fan once the fold passes FAN_SWAP.
@@ -1683,9 +1791,11 @@ local function updateVoice(v: Voice, dt: number)
 	-- fuel-cut stutter (EngineVoice.LIMITER_HZ) while on the limiter
 	local cut = car.limiter and math.floor(clock * EngineVoice.LIMITER_HZ) % 2 == 0
 	local m = EngineVoice.mix(p, x, car.throttle, cut, isLocal, voiceMix)
-	v.low.Volume = m.low
-	v.high.Volume = m.high
-	v.edge.Volume = m.edge
+	-- the helicopter is silent with its rotor stopped and comes up as it spools
+	local gain = if car.heli then smoothstep(0, HELI_VOICE_FROM, car.rotor) else 1
+	v.low.Volume = m.low * gain
+	v.high.Volume = m.high * gain
+	v.edge.Volume = m.edge * gain
 	v.low.PlaybackSpeed = m.pitch
 	v.high.PlaybackSpeed = m.pitch
 	v.edge.PlaybackSpeed = m.edgePitch
@@ -1700,7 +1810,7 @@ local function updateVoice(v: Voice, dt: number)
 	v.wind.PlaybackSpeed = 0.8 + 0.4 * f
 	local sq = v.squeal
 	if sq then
-		local s = math.clamp((car.squeal - 0.3) / 0.5, 0, 1)
+		local s = if car.heli then 0 else math.clamp((car.squeal - 0.3) / 0.5, 0, 1)
 		sq.Volume = approach(sq.Volume, 0.55 * s, 14, dt)
 		sq.PlaybackSpeed = 0.92 + 0.16 * s
 	end
@@ -1754,6 +1864,10 @@ local function step(dt: number)
 			car.full = false
 			releaseRigs(car)
 			releaseThruster(car)
+			local disc = car.disc
+			if disc and disc.Transparency < 1 then
+				disc.Transparency = 1
+			end
 			if car.posed then
 				-- out of range: hand the rider back to the Animator until it comes back
 				car.posed = false
@@ -1779,6 +1893,12 @@ local function step(dt: number)
 			car.posed = true -- the joints follow in PreSimulation (poseBikes)
 		else
 			applyJoints(car)
+		end
+		if car.heli then
+			-- rotors, no tyre marks, sparks or thrusters
+			stepHeli(car, dt)
+			releaseRigs(car)
+			continue
 		end
 		if car.full then
 			wheelFX(car, dt)

@@ -12,6 +12,8 @@
 --           too), Left Shift / Left Control (or Q) shift up / down with the manual gearbox,
 --           C camera, R reset, T assists, G gearbox, F flight.
 --           While flying: E/Q climb/dive (so E never gets out in the air), Up/Down pitch.
+--           The helicopter (Options.heli): F starts and stops the rotors; while they turn E/Q
+--           climb/descend and W/S fly forward/back; E gets out once it stands with them off.
 --           On a bike (Options.bike): W pedal, S brake, A/D steer, E (or X) get off; no handbrake,
 --           no shifting and no gearbox toggle (the rider's box shifts itself).
 --           Whether getting out is allowed (never in a race before the flag: QUIT RACE is the way
@@ -58,6 +60,7 @@ export type Options = {
 	vmax: number, -- studs/s, for the speed-dependent steer rate
 	canFly: boolean,
 	bike: boolean?, -- a bicycle: pedal, brake, steer only
+	heli: boolean?, -- the helicopter: CLIMB / DESCEND (not DIVE) while its rotors turn
 }
 
 local PRIORITY = Enum.ContextActionPriority.High.Value + 100
@@ -977,7 +980,7 @@ function DriveInput.setMode(manual: boolean, flying: boolean, canFly: boolean)
 	ui.gearUp.Visible = shifts
 	ui.gearDown.Visible = shifts
 	ui.gearUp.Text = if flying then "CLIMB" else "GEAR +"
-	ui.gearDown.Text = if flying then "DIVE" else "GEAR -"
+	ui.gearDown.Text = if flying then (if options.heli then "DESCEND" else "DIVE") else "GEAR -"
 end
 
 -- Whether getting out is allowed now (DriveController: not in a race before the flag, not in

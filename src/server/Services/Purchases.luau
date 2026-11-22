@@ -48,6 +48,10 @@ local function buy(player: Player, itemId: any): (boolean, string?)
 	end
 	local it = Catalog.ById[itemId]
 	if not PlayerData.spend(player, it.price) then
+		if it.luxury then
+			-- (no "Need $x more" for the Sky Shuttle: Notify would offer a cash pack against it)
+			return false, ("The %s costs $%s"):format(it.name, Format.commas(it.price))
+		end
 		return false, ("Need %s more"):format(Format.cash(it.price - s.data.cash))
 	end
 	s.data.owned[itemId] = true

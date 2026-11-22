@@ -158,7 +158,9 @@ the centre, is `docs/specs/island.md`.
    their tracks imply written in on load.
 4. Vehicle ladder: **on foot → Rusty Roadster → Carbon Sprint (bikes) → Rental Kart → Shifter Kart
    → Formula Junior → Formula 3 → Formula 2 → GP-1**, then GP-1 Evo (S2), GP-1 Champion (S3),
-   Heritage '76 (S4). Robux: Apex Hypercar, Aero-Formula (flying). 13 vehicles in total.
+   Heritage '76 (S4). Robux: Apex Hypercar, Aero-Formula (flying). Off the ladder: the Sky Shuttle
+   helicopter on the rooftop helipad (see **Sky Shuttle helicopter** under Driving physics), priced
+   so no team will ever own it. 14 vehicles in total.
    The two Robux cars drive on every plot track but the Kart Circuit (`Vehicles.offTracks`,
    `Vehicles.allowedOn`; owner, 2026-11-20): its r12-r18 hairpins are too tight for their GP-size
    bodies even at a crawl, so they sit that tier out ("Too big for the Kart Circuit" on the
@@ -528,6 +530,41 @@ the centre, is `docs/specs/island.md`.
   other players see it too. Reviewed in Studio from the front, side, top and below, mid-swing
   and landed.
 
+- **Sky Shuttle helicopter** (2026-11-22, the owner: "a helicopter pad on the roof with a price
+  for a helicopter that actually works but with a price so high that no one will ever be able to
+  get"). An original light helicopter (`BodyKit` helicopter: rounded cabin with a glass canopy and
+  door windows, slim tail boom, stabiliser, a swept fin over a two-blade tail rotor on the right,
+  tubular skids on bent cross tubes, a four-blade main rotor 20 across on a cowled mast, accent
+  stripes and blade tips in the team livery; no real make). Vehicles `Helicopter` (class `Heli`,
+  `flying`, `heli`, length 22, vmax 110 studs/s); `Catalog` `v_Helicopter`, Team branch, needs the
+  Rooftop Helipad, **$999,999,999,999,999** in cash, never sold for Robux (`luxury`: left out of
+  the plot's completion, the season gate, the sim and the price calibration; Format shows $999T,
+  under 2^53 so the sum stays exact). Its buy pad (the VEHICLE card) stands on the helipad's deck
+  13 from the centre (`GarageSlots.helipadPad`) once the helipad stands, and only then; walking
+  onto it says what it costs without offering a cash pack. Admin `/grant`, grant-all and DevHook
+  unlock it like everything else. Owned, it parks on the helipad (`GarageSlots.forVehicle`: a
+  `roof` slot, its rotor mast over the H, nothing on the ground below counting against it; the
+  parked box is its cabin, so the deck stays walkable under the rotor) with a "Fly" prompt, and
+  every spawn puts it there (`VehicleService.spawn`; "Build the Rooftop Helipad first" without
+  one). Not owned, its ghost stands there once the helipad is built.
+  Flight (`VehiclePhysics` heliStep, `VehicleSpecs` heli): F / FLY starts the rotors and they spool
+  up on the pad (about 4 s, the thrust held under the weight until then); E / Q (CLIMB / DESCEND)
+  climb at up to 8 m/s and come down at up to 6, slowing to under 1 m/s just over the ground; let
+  go and it holds its height. W / S pitch it forward and back (up to 0.3 rad, a top speed near 49
+  m/s, 177 km/h), A / D yaw it and it banks into the turn (up to 0.6 rad), and it slows back to a
+  hover when let go. The attitude is a stiff controller round level that never lets it flip; its
+  cabin box and tail boom collide with the world. LAND (F again) in the air lands it where it is,
+  then the rotors spool down (6 s). E gets out only standing on its skids with the rotors off.
+  The camera follows behind and above (26 back, 10 up, looking down 16 degrees). `VehicleFX`
+  spins the rotors from the rotor speed and fades the blades into a faint disc at speed; its
+  voice (EngineVoice `TurbineRotor`, the engine samples already in the place: the rotor's chop
+  held under the turbine's whine) rises from silence as it spools. The HUD shows its height in
+  whole metres in the bezel. It never laps (no lap cash), races, joins the AI drivers or the Grand
+  Prix car picker, and has no LapTimes row; it flies over the whole island like the Aero-Formula.
+  `tools/test_heli.luau` checks the flight offline (parked, spool-up, climb, hover, descent,
+  touchdown, autoland, top speed, turning, never flipping at four frame rates) and the price
+  rules; `tools/test_facility` parks the model on the helipad at every stage.
+
 ## HUD
 - **Compact, at the edges.** The play HUD is small and sits tight against the screen edges, so
   the middle of the view stays clear while you drive or run. Every piece is drawn at a
@@ -716,8 +753,8 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   line, edge lights, a yellow touchdown ring, the H and a glass rail, reached by steps on its
   west side from the open roof; the bulkhead door opens onto the roof, and the walk from it runs
   west between the bulkhead and the pad to the steps, the hospitality deck and the sky lounge; a
-  circle 34 across is flat and clear; no helicopter is built, the
-  invisible HelicopterSpot part (ClearRadius 17) marks where one parks. `tools/test_facility`
+  circle 34 across is flat and clear; the invisible HelicopterSpot part (ClearRadius 17) marks
+  where the Sky Shuttle parks (its rotor tips and tail stay inside that circle). `tools/test_facility`
   checks all of this offline. The hall has a white ceiling under the fascia; the LED ribbon
   round each storey is four thin non-collidable edge strips. The factory's toolbox and tyre stack stand east of the garage
   row (X 74, Z -166.5). The
