@@ -652,10 +652,11 @@ local function pitLane(ctx: Ctx, m: Model)
 	local ze = STRAIGHT_Z - hw -- paddock-side track edge
 	local zi, zo = ze - 3, ze - 13 -- lane inner/outer edges
 	local asphalt = { Color = Color3.fromRGB(62, 62, 66), Material = Enum.Material.Asphalt, Name = "PitLane" }
-	Geometry.part(m, Vector3.new(2 * S, 1, ze - zo), ctx.CF(0, SY - 0.5, (ze + zo) / 2), asphalt)
-	for _, sx in { -1, 1 } do
-		Geometry.triangle(m, ctx.W(sx * (S + 18), SY, ze), ctx.W(sx * S, SY, ze), ctx.W(sx * S, SY, zo), 1, asphalt)
-	end
+	-- the lane and its entry and exit tapers, on the track's own chords (Build/TrackEdge), so the
+	-- shoulder and verge beside the tapers meet its edge exactly
+	TL.edgeQuads(ctx, "lane", function(p1, p2, p3, p4)
+		Geometry.quad(m, p1, p2, p3, p4, 1, asphalt)
+	end)
 	local line = { Color = Palette.Line, Material = SMOOTH, Name = "PitLine" }
 	Geometry.part(m, Vector3.new(2 * S - 0.4, 0.2, 0.4), ctx.CF(0, SY, zi - 0.3), line)
 	Geometry.part(m, Vector3.new(2 * S - 0.4, 0.2, 0.4), ctx.CF(0, SY, zo + 0.3), line)
@@ -1078,7 +1079,7 @@ local function tierSig(ctx: Ctx): string
 	return "t" .. ctx.tier
 end
 
-local function owned(id: string, name: string, build: (Ctx, Model) -> (), minTier: number?, extra: { string }?): Builder.Layer
+local function owned(id: string, name: string, build: (Ctx, Model) -> (), minTier: number?, extra: { string }?, ver: string?): Builder.Layer
 	return {
 		name = name,
 		signature = function(ctx: Ctx)
@@ -1086,7 +1087,7 @@ local function owned(id: string, name: string, build: (Ctx, Model) -> (), minTie
 				return nil
 			end
 			-- "o": rebuilt once on the tier-0 oval (2026-11-20), whose Builder spots moved
-			return tierSig(ctx) .. (if ctx.tier == 0 then "o" else "") .. (if extra then Builder.flags(ctx.owned, extra) else "")
+			return tierSig(ctx) .. (if ctx.tier == 0 then "o" else "") .. (if extra then Builder.flags(ctx.owned, extra) else "") .. (ver or "")
 		end,
 		build = build,
 	}
@@ -1102,7 +1103,8 @@ Builder.register({
 	owned("t_boards1", "Boards", boards, 0, { "t_led", "t_armco" }),
 	owned("t_banners", "Banners", banners),
 	owned("t_lights", "StartLights", startLights),
-	owned("t_pitlane", "PitLane", pitLane, 3, { "t_fence", "t_lights" }),
+	-- "e1": the lane is built on the track's chords (Build/TrackEdge, 2026-11-22)
+	owned("t_pitlane", "PitLane", pitLane, 3, { "t_fence", "t_lights" }, "e1"),
 	owned("t_crew", "PitCrew", pitCrew, 3),
 	owned("t_tower", "Tower", tower),
 	owned("t_screen", "BigScreen", bigScreen),

@@ -201,4 +201,266 @@ print(("%s Dirt Track pace: %s; best foot lap sprinting at %.1f %.2f s, at %.1f 
 	turboLap,
 	100 * (rustyMult / rustyLap * turboLap - 1)
 ))
+
+-- Where each layout meets the lawn (Build/TrackEdge, the same quads the builders place): the
+-- racing surface, the shoulders, kerbs, run-off paint, gravel and the pit lane (Build/Trackside)
+-- become one height field (the highest surface over a point, else the lawn at 0), sampled across
+-- the lap from the centreline out into the grass at every frame and along the lap at fixed
+-- offsets past the track edge. A step (a face steeper than 30 degrees, its height summed over
+-- consecutive samples) may be TrackEdge.MAX_STEP high at most and the surface under any sample
+-- may tilt TrackEdge.MAX_SLOPE_DEG at most (TrackEdge says why both hold for every car's wheels
+-- and body). Samples nearer another part of the lap belong to that part's cross-section. The pit
+-- lane's outer edge on the paddock side is the one lawn edge left square (the paddock's pads sit
+-- against it); it is listed, not failed.
+local TrackEdge = require("../src/server/Build/TrackEdge")
+local Placement = require("../src/server/Build/Placement")
+local World = require("../src/shared/Config/World")
+Shim.install(TrackEdge.new)
+Shim.install(Placement.decimate)
+local PIT_HALF_SPAN = 150 -- Build/TrackLayers
+local STEEP = math.tan(math.rad(30))
+local CELL = 6
+
+type Tri = { number }
+local function heightField()
+	local grid: { [number]: { Tri } } = {}
+	local function key(cx: number, cz: number): number
+		return (cx + 4096) * 8192 + (cz + 4096)
+	end
+	local function tri(a: any, b: any, c: any)
+		local ux, uy, uz = b.X - a.X, b.Y - a.Y, b.Z - a.Z
+		local vx, vy, vz = c.X - a.X, c.Y - a.Y, c.Z - a.Z
+		local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+		local len = math.sqrt(nx * nx + ny * ny + nz * nz)
+		if len < 1e-9 or math.abs(ny) < 1e-9 then
+			return -- degenerate or vertical: no top face
+		end
+		local t: Tri = { a.X, a.Z, b.X, b.Z, c.X, c.Z, a.Y, nx / ny, nz / ny, math.deg(math.acos(math.abs(ny) / len)) }
+		local x0, x1 = math.min(a.X, b.X, c.X), math.max(a.X, b.X, c.X)
+		local z0, z1 = math.min(a.Z, b.Z, c.Z), math.max(a.Z, b.Z, c.Z)
+		for cx = math.floor(x0 / CELL), math.floor(x1 / CELL) do
+			for cz = math.floor(z0 / CELL), math.floor(z1 / CELL) do
+				local k = key(cx, cz)
+				local l = grid[k]
+				if not l then
+					l = {}
+					grid[k] = l
+				end
+				table.insert(l, t)
+			end
+		end
+	end
+	local function quad(p1: any, p2: any, p3: any, p4: any)
+		tri(p1, p2, p3)
+		tri(p1, p3, p4)
+	end
+	-- highest surface at (x, z) and its tilt in degrees (the lawn: 0, 0)
+	local function at(x: number, z: number): (number, number)
+		local l = grid[key(math.floor(x / CELL), math.floor(z / CELL))]
+		local best, tilt = 0, 0
+		if l then
+			for _, t in l do
+				local ax, az = t[1], t[2]
+				local e1x, e1z, e2x, e2z = t[3] - ax, t[4] - az, t[5] - ax, t[6] - az
+				local px, pz = x - ax, z - az
+				local d = e1x * e2z - e1z * e2x
+				local s = (px * e2z - pz * e2x) / d
+				local r = (e1x * pz - e1z * px) / d
+				if s >= -1e-7 and r >= -1e-7 and s + r <= 1 + 1e-7 then
+					-- plane: n . (p - a) = 0  ->  y = a.y - (nx (x - ax) + nz (z - az)) / ny
+					local y = t[7] - t[8] * px - t[9] * pz
+					if y > best + 1e-9 then
+						best, tilt = y, t[10]
+					end
+				end
+			end
+		end
+		return best, tilt
+	end
+	return quad, at
+end
+
+-- Largest face and steepest tilt along a run of samples. `pts` yields (x, z, where) or nil to
+-- break the run (a skipped sample).
+type Worst = { step: number, stepAt: string, slope: number, slopeAt: string, skipped: number }
+local function scan(at: (number, number) -> (number, number), W: Worst, nextPoint: () -> (number?, number?, string?))
+	local ph: number?, px, pz = nil, 0, 0
+	local face, faceAt = 0, ""
+	local function endFace()
+		if math.abs(face) > W.step then
+			W.step, W.stepAt = math.abs(face), faceAt
+		end
+		face = 0
+	end
+	while true do
+		local x, z, where = nextPoint()
+		if x == nil then
+			break
+		end
+		if x ~= x then -- NaN: a break in the run
+			endFace()
+			ph = nil
+		else
+			local h, tilt = at(x :: number, z :: number)
+			local prev = ph
+			if prev then
+				local d = math.sqrt(((x :: number) - px) ^ 2 + ((z :: number) - pz) ^ 2)
+				local dh = h - prev
+				if d > 0 and math.abs(dh) / d > STEEP then
+					if face ~= 0 and (face > 0) ~= (dh > 0) then
+						endFace()
+					end
+					if face == 0 then
+						faceAt = where :: string
+					end
+					face += dh
+				else
+					endFace()
+				end
+			end
+			if tilt > W.slope then
+				W.slope, W.slopeAt = tilt, where :: string
+			end
+			ph, px, pz = h, x :: number, z :: number
+		end
+	end
+	endFace()
+end
+
+local NAN = 0 / 0
+local function checkEdges(tier: number, owned: { [string]: boolean }): (boolean, string)
+	local path = TrackPath.get(Shim.CFrame.new(), tier)
+	local frames = path.frames
+	local nf = #frames
+	local force = {}
+	for _, i in path.sectorIndex do
+		force[i] = true
+	end
+	local keep = Placement.decimate(frames, 5, 64, force)
+	local a = TrackEdge.analyze(frames)
+	local E = TrackEdge.new(path, keep, a, World.PLOT_SIZE_X / 2, World.PLOT_SIZE_Z / 2, Tracks.MAIN_STRAIGHT_Z, owned, PIT_HALF_SPAN)
+	local quad, at = heightField()
+	local function emit(p1: any, p2: any, p3: any, p4: any, _kind: string, _k: number, _x: number)
+		quad(p1, p2, p3, p4)
+	end
+	local hw, top = E.hw, E.top
+	-- the racing surface, and what borders it
+	for _, s in TrackEdge.segments(E) do
+		local fa, fb = frames[s[1]], frames[s[2]]
+		quad(TrackEdge.at(E, fa, fb, 0, -hw, top), TrackEdge.at(E, fa, fb, 0, hw, top), TrackEdge.at(E, fa, fb, 1, hw, top), TrackEdge.at(E, fa, fb, 1, -hw, top))
+		if E.dirt then
+			local start = s[1] == nf
+			for _, side in { -1, 1 } do
+				TrackEdge.dirtVerge(E, emit, fa, fb, side, if start then nil else s[1], if start then nil else s[2])
+			end
+		end
+	end
+	if not E.dirt then
+		TrackEdge.vergeQuads(E, emit)
+		TrackEdge.kerbQuads(E, emit)
+		TrackEdge.bandQuads(E, false, emit)
+		TrackEdge.bandQuads(E, true, emit)
+	end
+	local zo = Tracks.MAIN_STRAIGHT_Z - hw - TrackEdge.PIT_DEPTH
+	local S = PIT_HALF_SPAN
+	TrackEdge.laneQuads(E, emit)
+	-- the square pit-lane edge onto the paddock (listed, not failed)
+	local function pitEdge(x: number, z: number): boolean
+		return E.pit and math.abs(x) <= S + 0.5 and z < zo + 0.6 and z > zo - 8
+	end
+	local W: Worst = { step = 0, stepAt = "", slope = 0, slopeAt = "", skipped = 0 }
+	local far = hw + TrackEdge.OUTER + TrackEdge.VERGE_W + 3
+	local function own(p: any, off: number): boolean
+		return Placement.distToTrack(a.grid, p, math.abs(off) + 8) >= math.abs(off) - 1.5
+	end
+	-- across the lap at every frame
+	local DS = 0.025
+	for i = 1, nf do
+		local f = frames[i]
+		for _, side in { -1, 1 } do
+			local o = hw - 1
+			scan(at, W, function()
+				if o > far then
+					return nil, nil, nil
+				end
+				local off = o
+				o += DS
+				local p = f.position + f.right * (side * off)
+				if not own(p, off) or pitEdge(p.X, p.Z) then
+					W.skipped += 1
+					return NAN, NAN, ""
+				end
+				return p.X, p.Z, ("frame %d side %d %.2f past the edge (%.0f, %.0f)"):format(i, side, off - hw, p.X, p.Z)
+			end)
+		end
+	end
+	-- along the lap at fixed offsets past the track edge
+	local OFFS = { 0.3, 1.25, 2.45, 2.55, 4, 5.45, 5.55, 8, 10.95, 11.05, 12, 13.5, 15, 16.5 }
+	local DU = 0.1
+	for _, side in { -1, 1 } do
+		for _, d in OFFS do
+			local off = side * (hw + d)
+			local i, t, m = 1, 0, 1
+			local seg = TrackEdge.segments(E)
+			local si = 1
+			local steps = 0
+			local fa, fb = frames[seg[1][1]], frames[seg[1][2]]
+			local len = (fb.position - fa.position).Magnitude
+			m = math.max(1, math.ceil(len / DU))
+			scan(at, W, function()
+				while t > m do
+					si += 1
+					if si > #seg then
+						return nil, nil, nil
+					end
+					fa, fb = frames[seg[si][1]], frames[seg[si][2]]
+					len = (fb.position - fa.position).Magnitude
+					m = math.max(1, math.ceil(len / DU))
+					t = 1 -- u = 0 repeats the last chord's end
+				end
+				local u = t / m
+				t += 1
+				steps += 1
+				i = seg[si][1]
+				local p = TrackEdge.at(E, fa, fb, u, off, 0)
+				if not own(p, off) or pitEdge(p.X, p.Z) then
+					W.skipped += 1
+					return NAN, NAN, ""
+				end
+				return p.X, p.Z, ("along side %d %.2f past the edge, frame %d (%.0f, %.0f)"):format(side, d, i, p.X, p.Z)
+			end)
+		end
+	end
+	local good = W.step <= TrackEdge.MAX_STEP + 1e-6 and W.slope <= TrackEdge.MAX_SLOPE_DEG + 1e-6
+	return good, ("largest step %.3f (limit %.2f) at %s; steepest %.1f degrees (limit %.1f) at %s"):format(W.step, TrackEdge.MAX_STEP, if W.step > 0 then W.stepAt else "-", W.slope, TrackEdge.MAX_SLOPE_DEG, W.slopeAt)
+end
+
+-- every set of edge items a plot can own at each tier (each tier's purchase needs the last one's)
+local EDGE_SETS: { { number | { string } } } = {
+	{ 0, {} },
+	{ 1, {} },
+	{ 1, { "t_kerbs" } },
+	{ 2, { "t_kerbs" } },
+	{ 2, { "t_kerbs", "t_gravel" } },
+	{ 3, { "t_kerbs", "t_gravel" } },
+	{ 3, { "t_kerbs", "t_gravel", "t_pitlane" } },
+	{ 3, { "t_kerbs", "t_gravel", "t_runoff" } },
+	{ 3, { "t_kerbs", "t_gravel", "t_pitlane", "t_runoff" } },
+	{ 4, { "t_kerbs", "t_gravel", "t_pitlane" } },
+	{ 4, { "t_kerbs", "t_gravel", "t_pitlane", "t_runoff" } },
+}
+for _, e in EDGE_SETS do
+	local tier = e[1] :: number
+	local items = e[2] :: { string }
+	local owned = {}
+	for _, id in items do
+		owned[id] = true
+	end
+	local good, text = checkEdges(tier, owned)
+	ok = ok and good
+	local name = Tracks.Tiers[tier + 1].name
+	print(("%s %s edges%s: %s"):format(if good then "OK " else "BAD", name, if #items > 0 then " with " .. table.concat(items, ", ") else "", text))
+end
+print("    (left out: the pit lane's outer edge onto the paddock, square because the pads stand against it)")
+
 print(if ok then "all layouts OK" else "fix layouts")

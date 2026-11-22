@@ -664,6 +664,29 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   straights are too short for the usual 6-8 stud gap between the dirt and a structure spot, so on
   tier 0 the Folding Chairs and the sponsor board ask for 16 studs (`Builder` `TIER0_GAP`; they
   land beside the main straight's start line and outside the north-east bend).
+- **Track edges** (owner, 2026-11-22: "The tracks should also be level with the grass cuz if I
+  somehow drive off the track and try to get back on sometimes I can't or the car spazzes out").
+  A wheel is a sphere cast that refuses ground facing less than 0.45 up, and the chassis box
+  rides 0.5 above the ground on the F1 family, so the old square 0.6 edge of the asphalt tiers
+  (kerbs 0.72, gravel 0.45) caught the wheel side-on and the body on the face. Now every plot
+  track from the Kart Circuit up (`Build/TrackEdge`, shared by the builders and the check) has, out
+  from the edge: the kerbs, run-off paint and gravel 0.05 proud of the track where bought, a
+  grass shoulder level with the track elsewhere on that band (it narrows at 0.4 studs per stud
+  past each band's end, so no band ends in a face), then a grass verge falling 0.64 over 4.5
+  studs (7.6 degrees) to 0.04 under the lawn. The pit lane is built on the track's own chords
+  (`Trackside` takes its quads from `TrackEdge`) and is part of that level band, with the verge
+  widened beside its entry and exit tapers; its outer edge onto the paddock stays square (the pads
+  stand against it). On the inside of a tight bend each side's verge stops just past where it
+  meets the other's, at the same height, so the inside closes into a cone. The spawn mat on the
+  Kart and Club Circuits moved 3.2 studs further from the edge, clear of the verge (the spawn
+  itself is unchanged). The Grand Prix circuit has the same treatment (`Build/CircuitEdge`): kerbs
+  0.05 proud on the stations' chords, a 2.5-stud verge from the track (or kerb) edge to just
+  under the turf (7.3 degrees), shoulders tapering past every kerb end along the kerb's own edge,
+  gravel 0.05 proud of the turf, and a 2-stud verge on the pit lane's open edges. The limits:
+  no step over 0.06 (under the smallest bump-stop start, the Rusty Roadster's 0.067) and no
+  slope over 9.5 degrees (the 10.9-stud wheelbase then hangs 0.46 under a crest, clear of the
+  lowest body). `tools/check_tracks.luau` and `tools/check_circuit.luau` sample every layout and
+  every set of edge items a plot can own across and along the lap and fail on either.
 - The **owner door** (plot-local X -95, 28 wide) is the only way in. It is a purchase (2026-11-20,
   the owner): the catalog's **Owner Door** (Facility, $400, prestige 3). Until it is bought the gap
   holds a rusty farm gate swung open, with a plywood team board, and anyone may walk or drive in.
@@ -814,7 +837,9 @@ The shared circuit is dressed as a sponsored Grand Prix venue, all in parts and 
 in code (no meshes, no image assets). `Build/Decor.luau` holds the brands, the painters and the
 venue props, `Build/Circuit.luau` places them, and `Config/Circuit.luau` holds the zones and
 sites. The art spec, its as-built changes and the budget are in `docs/specs/venue.md`. The racing
-surface, kerbs, gravel, barrier lines, colliders and pit lane geometry are unchanged.
+surface, barrier lines, colliders and pit lane line are unchanged by the dressing; the kerbs,
+gravel and verges were reworked on 2026-11-22 so a car can drive back on (see **Track edges**
+under World).
 
 - **Sponsors.** Twelve invented brands in `Decor.BRANDS`, each with field, wordmark and accent
   colours, a Roblox font and a logo mark built from Frames. None copies a real sponsor's name,

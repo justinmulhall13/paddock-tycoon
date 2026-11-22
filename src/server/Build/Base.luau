@@ -15,6 +15,7 @@ local Format = require(Shared.Util.Format)
 local Palette = require(script.Parent.Palette)
 local Builder = require(script.Parent.Builder)
 local Decor = require(script.Parent.Decor)
+local TrackEdge = require(script.Parent.TrackEdge)
 
 local HALF_X = World.PLOT_SIZE_X / 2
 local HALF_Z = World.PLOT_SIZE_Z / 2
@@ -520,8 +521,15 @@ local function pitLaneUnder(ctx: Builder.Ctx): boolean
 	return ctx.tier >= 3 and ctx.owned.t_pitlane == true
 end
 
+-- On the asphalt tiers the mat sits on the lawn clear of the verge (Build/TrackEdge), 0.2 past its
+-- foot; the spawn itself (Config/Land.spawn) stays put, inside the mat's dark centre.
+local MAT_R = 4.5
 local function spawnMark(ctx: Builder.Ctx, m: Model)
 	local x, z, y = Land.spawn(ctx.tier, pitLaneUnder(ctx))
+	if ctx.tier >= 1 and not pitLaneUnder(ctx) then
+		local edge = ctx.origin:PointToObjectSpace(ctx.path.frames[1].position).Z - ctx.path.track.width / 2
+		z = math.min(z, edge - TrackEdge.VERGE_W - MAT_R - 0.2)
+	end
 	local up = CFrame.Angles(0, 0, math.rad(90))
 	Geometry.cylinder(m, 0.2, 9, ctx.CF(x, y + 0.1, z) * up, {
 		Color = ctx.colors.primary,
@@ -578,7 +586,8 @@ Builder.register({
 	{
 		name = "SpawnMark",
 		signature = function(ctx)
-			return ("t%d p%s"):format(ctx.tier, tostring(pitLaneUnder(ctx))) .. (if ctx.tier == 0 then " v2" else "")
+			-- " v3": the asphalt tiers' mat moved clear of the verge (2026-11-22)
+			return ("t%d p%s"):format(ctx.tier, tostring(pitLaneUnder(ctx))) .. (if ctx.tier == 0 then " v2" elseif pitLaneUnder(ctx) then "" else " v3")
 		end,
 		build = spawnMark,
 	},
