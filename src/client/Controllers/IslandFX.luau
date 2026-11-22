@@ -26,7 +26,9 @@
 --     where the real terrain has streamed out.
 --   * Headlights at night: a local SpotLight on the front of the player's car and the nearest
 --     other cars (HEAD_MAX), pooled, shadows off.
---   * High air: Atmosphere Density and Haze thin with the camera's height (Island.HighAir).
+--   * High air: Atmosphere Density and Haze thin with the camera's height (Island.HighAir),
+--     and indoors: inside a part tagged IndoorVolume (the HQ's floors, Build/Facility) the haze
+--     eases off so a long room does not fade to white.
 --   Moving parts are anchored and server-owned, so the local CFrames never replicate.
 --
 --   IslandFX.init()
@@ -772,12 +774,31 @@ end
 ------------------------------------------------------------------------------------------------
 -- High air: thinner atmosphere the higher the camera (Island.HighAir), written locally over the
 -- ground-level values DayNight keeps in the Atmosphere's BaseDensity and BaseHaze attributes.
--- A server write (DayNight's dusk steps) is taken over again on the next step.
+-- A server write (DayNight's dusk steps) is taken over again on the next step. Inside a part
+-- tagged IndoorVolume the haze and density ease down to INDOOR_HAZE and INDOOR_DENSITY of that.
 
 local airAge = 0
 local atmosphere: Atmosphere? = nil
+local INDOOR_TAG = "IndoorVolume"
+local INDOOR_DENSITY, INDOOR_HAZE = 0.25, 0.2
+local INDOOR_EASE = 0.25 -- of the way per atmosphere step
+local indoor = 0
 
-local function stepAir(camY: number)
+local function insideIndoor(cam: Vector3): boolean
+	for _, inst in CollectionService:GetTagged(INDOOR_TAG) do
+		if inst:IsA("BasePart") then
+			local p = inst.CFrame:PointToObjectSpace(cam)
+			local h = inst.Size / 2
+			if math.abs(p.X) <= h.X and math.abs(p.Y) <= h.Y and math.abs(p.Z) <= h.Z then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function stepAir(cam: Vector3)
+	local camY = cam.Y
 	local atm = atmosphere
 	if not atm or atm.Parent ~= Lighting then
 		atm = Lighting:FindFirstChildOfClass("Atmosphere")
@@ -792,8 +813,9 @@ local function stepAir(camY: number)
 	end
 	local t = math.clamp((camY - AIR.from) / (AIR.to - AIR.from), 0, 1)
 	t = t * t * (3 - 2 * t)
-	local density = bd * (1 + (AIR.density - 1) * t)
-	local haze = bh * (1 + (AIR.haze - 1) * t)
+	indoor += ((if insideIndoor(cam) then 1 else 0) - indoor) * INDOOR_EASE
+	local density = bd * (1 + (AIR.density - 1) * t) * (1 + (INDOOR_DENSITY - 1) * indoor)
+	local haze = bh * (1 + (AIR.haze - 1) * t) * (1 + (INDOOR_HAZE - 1) * indoor)
 	if math.abs(atm.Density - density) > 1e-3 then
 		atm.Density = density
 	end
@@ -827,7 +849,7 @@ local function onRender(dt: number)
 	airAge += dt
 	if airAge >= AIR_RATE then
 		airAge = 0
-		stepAir(cam.Y)
+		stepAir(cam)
 	end
 	shadeAge += dt
 	if shadeAge >= SILHOUETTE_RATE then
