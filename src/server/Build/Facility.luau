@@ -246,10 +246,12 @@ local function flight(ctx: Ctx, m: Instance, from: Vector3, yaw: number, run: nu
 	local hidden = { Transparency = 1, CastShadow = false, Name = "StairRamp" }
 	sloped(Vector3.new(width - 0.1, 0.6, 0), -t / 2, run - t / 2, r / t, r / 2, 0, hidden)
 	Geometry.part(m, Vector3.new(width - 0.1, 0.3, t / 2), at(0, rise - 0.15, run - t / 4), hidden)
-	-- soffit: its top 0.4 under the treads' back edges, h = r * lz / t - 0.4
-	-- (it never collides: nobody can reach it from under the flight, and a camera following a
-	-- climber up the flight below looks through it instead of pulling in)
-	sloped(Vector3.new(width - 0.6, 0.4, 0), 0, run, r / t, -0.4, 0, { Color = dark, Material = Enum.Material.Metal, CanCollide = false, Name = "Soffit" })
+	-- soffit: its top 0.4 under the treads' back edges, h = r * lz / t - 0.4. It collides (nobody
+	-- can reach it from under the flight, 10.8 over the flight below): the default camera only
+	-- pulls in front of parts that collide, so a camera following a climber up the flight below
+	-- stops under this opaque plate instead of passing into the flight and losing the character
+	-- behind its treads (tools/test_facility checks the sight lines)
+	sloped(Vector3.new(width - 0.6, 0.4, 0), 0, run, r / t, -0.4, 0, { Color = dark, Material = Enum.Material.Metal, Name = "Soffit" })
 	-- closed stringers on both edges, from the soffit's underside to just over the tread nosings
 	local sBottom = -0.4 - 0.4 / cosA
 	local sTop = r + 0.1
@@ -1150,6 +1152,7 @@ local function stairCore(ctx: Ctx, m: Model, stage: number)
 		if i == 1 then
 			-- the pocket under the first landing is closed off from the void under the hall's run
 			box(ctx, m, Vector3.new(0.3, CEIL - 0.1 - FF, WELL_W), RUN_TOP + 0.15, FF + (CEIL - 0.1 - FF) / 2, CORE_ZC, { Color = CORE_WALL, Material = Enum.Material.SmoothPlastic, Name = "StairCloser" })
+			warmPanel(ctx, m, (RUN_TOP + CORE.x1) / 2, ceil, CORE_ZC, 4, 3, 16) -- over the pocket's buy pad
 		else
 			warmPanel(ctx, m, (RUN_TOP + CORE.x1) / 2, ceil, CORE_ZC, 4, 3, 16)
 		end
@@ -1291,18 +1294,19 @@ local function hall(ctx: Ctx, m: Model, stage: number)
 	photo(m, ctx.CF(-30, FF + 5.6, wallZ, 180), 3.2, 2.4, "THE CREW", ctx.colors)
 	photo(m, ctx.CF(9, FF + 5.6, wallZ, 180), 4.4, 3.2, "OUR FIRST CAR", ctx.colors)
 	indoorVolume(ctx, m, { x0 = -hx + t, x1 = hx - t, z0 = HQ_FRONT + t, z1 = HQ_BACK - t }, FF, CEIL)
-	-- the stair core's spot: the core itself from the first upper floor (a crew corner in the
-	-- pocket under its first landing), a crew rest corner before
+	-- the stair core from the first upper floor. The pocket under its first landing (X 52..60
+	-- behind the StairCloser, open north) is kept empty for the building's next-floor buy pad
+	-- (Config/Land STAGE_HOMES f_floor2..f_skylounge), a dead end nobody walks through on the way
+	-- to the stair's foot at the core's west end; from stage 2 the pad stands on that spot. The
+	-- crew rest corner is in the hall's south-east corner, east of the core.
 	if storeys(stage) > 0 then
 		stairCore(ctx, m, stage)
-		sofa(ctx, m, CORE.x1 - 1.5, FF, CORE_ZC, 90, 7, Color3.fromRGB(120, 72, 52))
-		coffeeTable(ctx, m, 55, FF, CORE_ZC, 2.6, 5)
-		plant(ctx, m, RUN_TOP + 1.2, FF, CORE.z0 + 1.2)
-	else
-		sofa(ctx, m, 50, FF, -214.5, 0, 9, Color3.fromRGB(46, 50, 60))
-		coffeeTable(ctx, m, 50, FF, -219.5, 6, 2.6)
-		plant(ctx, m, 58, FF, -214)
 	end
+	local cx = (CORE.x1 + 0.3 + hx - t) / 2 -- between the core's east wall and the hall's end wall
+	sofa(ctx, m, cx - 0.2, FF, wallZ + 1.7, 180, 5.6, Color3.fromRGB(120, 72, 52))
+	coffeeTable(ctx, m, cx - 0.2, FF, wallZ + 5.2, 4.4, 2.6)
+	plant(ctx, m, hx - t - 1.2, FF, wallZ + 4.6)
+	floorLamp(ctx, m, CORE.x1 + 1.1, FF, wallZ + 1.2)
 end
 
 -- Per-floor interiors. Every storey is three rooms behind opaque wood partitions at PART_X (each
@@ -2349,15 +2353,22 @@ end
 -- legs and radial girders (it overhangs the roof's east and track-side edges, clear over the
 -- parapets), its top PAD_RISE over the roof. A white edge line, a yellow touchdown ring and the
 -- H; lights round the edge; a glass rail round it except where the steps come up. The steps
--- climb straight from the stair bulkhead's door (X RUN_TOP..CORE.x1) onto a landing that runs
--- into the deck. Inside the edge lights a circle 34 across (CLEAR_R) is flat and clear of
--- anything that collides, up to 14 over the deck (tools/test_facility checks it). No helicopter
--- is built here: the HelicopterSpot part (invisible, nothing collides with it) marks where one
--- parks, its CFrame at the centre of the deck's top, the H read from the promenade side, with
--- the ClearRadius attribute.
+-- climb in toward the centre from the open roof on the deck's west side (STEPS_AT degrees round
+-- from plot +X toward +Z, so the foot stands west of the deck, clear of the hospitality deck and
+-- of the walk from the stair bulkhead's door), onto a landing that runs into the deck. The
+-- bulkhead door (X RUN_TOP..CORE.x1, north side) opens onto the open roof: from it the walk runs
+-- west between the bulkhead and the deck to the steps, the hospitality deck and the sky lounge
+-- (tools/test_facility walks it). Inside the edge lights a circle 34 across (CLEAR_R) is flat and
+-- clear of anything that collides, up to 14 over the deck (tools/test_facility checks it). No
+-- helicopter is built here: the HelicopterSpot part (invisible, nothing collides with it) marks
+-- where one parks, its CFrame at the centre of the deck's top, the H read from the promenade
+-- side, with the ClearRadius attribute.
 local PAD = { x = 52, z = -186, r = 18.5 }
 local PAD_RISE = 2.8
 local CLEAR_R = 17
+local STEPS_AT = 200 -- the steps' axis, degrees from plot +X toward plot +Z (west-southwest)
+local STEPS_W = 8
+local STEPS_RUN = 5.4
 local function helipad(ctx: Ctx, m: Model)
 	local _, _, ry = roof(ctx.derived.facilityStage)
 	local top = ry + 0.6
@@ -2365,28 +2376,33 @@ local function helipad(ctx: Ctx, m: Model)
 	local x, z = PAD.x, PAD.z
 	local asphalt = Color3.fromRGB(60, 62, 66)
 	local steel = { Color = Palette.SteelDark, Material = Enum.Material.Metal }
-	-- the steps: from the bulkhead's door north onto a landing that runs into the deck
-	local doorZ = CORE.z1 + 0.3 -- the bulkhead's north wall, outer face
-	local sx = (RUN_TOP + CORE.x1) / 2
-	local sw = CORE.x1 - RUN_TOP
-	local runZ = 5.4
-	flight(ctx, m, Vector3.new(sx, top, doorZ), 0, runZ, sw, PAD_RISE, { Color = Color3.fromRGB(150, 140, 128), Material = Enum.Material.Metal }, { bothBalustrades = true })
-	-- the deck's edge over the landing's line at plot x (its track-side half)
-	local function edgeZ(px: number): number
-		return z - math.sqrt(PAD.r ^ 2 - (px - x) ^ 2)
+	-- the steps: u points out from the centre along their axis, v across it
+	local phi = math.rad(STEPS_AT)
+	local ux, uz = math.cos(phi), math.sin(phi)
+	local vx, vz = -uz, ux
+	local function at(a: number, b: number): (number, number) -- a out along u, b across along v
+		return x + ux * a + vx * b, z + uz * a + vz * b
 	end
-	local l0 = doorZ + runZ
-	local l1 = math.max(edgeZ(RUN_TOP), edgeZ(CORE.x1)) + 0.4 -- 0.4 into the deck at its far corner
-	box(ctx, m, Vector3.new(sw - 0.1, 0.8, l1 - l0), sx, padTop - 0.45, (l0 + l1) / 2, { Color = asphalt, Material = Enum.Material.Concrete, Name = "PadLanding" })
-	for _, rx in { RUN_TOP + 0.2, CORE.x1 - 0.2 } do
-		railing(ctx, m, rx, l0, rx, edgeZ(rx) + 0.3, padTop - 0.05, true)
+	local sh = STEPS_W / 2
+	local dTop = PAD.r + 0.4 -- the flight's top end, just outside the deck's edge
+	local dIn = math.sqrt(PAD.r ^ 2 - sh ^ 2) - 0.4 -- the landing's inner end, 0.4 into the deck at its corners
+	local fx, fz = at(dTop + STEPS_RUN, 0)
+	local yaw = math.deg(math.atan2(-ux, -uz)) -- the flight's local +Z climbs in along -u
+	flight(ctx, m, Vector3.new(fx, top, fz), yaw, STEPS_RUN, STEPS_W, PAD_RISE, { Color = Color3.fromRGB(150, 140, 128), Material = Enum.Material.Metal }, { bothBalustrades = true })
+	local lx, lz = at((dTop + dIn) / 2, 0)
+	box(ctx, m, Vector3.new(STEPS_W - 0.1, 0.8, dTop - dIn), lx, padTop - 0.45, lz, { Color = asphalt, Material = Enum.Material.Concrete, Name = "PadLanding" }, yaw)
+	for _, s in { -1, 1 } do
+		local b = s * (sh - 0.2)
+		local x0, z0 = at(dTop, b)
+		local x1, z1 = at(math.sqrt(PAD.r ^ 2 - b * b) - 0.3, b)
+		railing(ctx, m, x0, z0, x1, z1, padTop - 0.05, true)
 	end
 	-- the gap in the edge rail (and the ring beam under it) where the landing comes in
-	local gapA = math.atan2(edgeZ(RUN_TOP) - z, RUN_TOP - x) - math.rad(4)
-	local gapB = math.atan2(edgeZ(CORE.x1) - z, CORE.x1 - x) + math.rad(4)
+	local gapHalf = math.asin(sh / PAD.r) + math.rad(4)
 	local function inGap(ang: number): boolean
-		local w = math.atan2(math.sin(ang), math.cos(ang))
-		return w >= gapA and w <= gapB
+		local d = ang - phi
+		d = math.atan2(math.sin(d), math.cos(d))
+		return math.abs(d) <= gapHalf
 	end
 	-- deck, girders, legs
 	disc(ctx, m, 0.5, PAD.r * 2, x, padTop - 0.25, z, { Color = asphalt, Material = Enum.Material.Concrete, Name = "Helipad" })

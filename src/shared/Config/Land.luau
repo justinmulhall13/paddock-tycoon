@@ -213,13 +213,15 @@ local STAGE_HOMES: { [string]: { Home } } = {
 	f_bay2 = { { -35, -205, 0 }, { -35, -205, 0 }, { -84, -184, 0 } }, -- behind the bay it builds
 	f_emblem = { { 8, -206, FW }, { 8, -206, FW }, { -14, -206, FF } },
 	f_factory = { { -16, -216, FW }, { -16, -216, FW }, { -16, -216, FW } },
-	-- the building itself: floor 2 -> glass -> floor 3 -> floor 4 -> sky lounge
+	-- the building itself: floor 2 -> glass -> floor 3 -> floor 4 -> sky lounge. In the dead-end
+	-- pocket under the stair core's first landing (Build/Facility keeps it empty), away from the
+	-- walk to the stair's foot at X 13.5..16, which a walk-over pad must never sit on.
 	f_lobby = { { 0, -243, 0 }, { 0, -243, 0 }, { 0, -243, 0 } },
-	f_floor2 = { { 14, -206, FF }, { 14, -206, FF }, { 14, -206, FF } },
-	f_glass = { { 14, -206, FF }, { 14, -206, FF }, { 14, -206, FF } },
-	f_floor3 = { { 14, -206, FF }, { 14, -206, FF }, { 14, -206, FF } },
-	f_floor4 = { { 14, -206, FF }, { 14, -206, FF }, { 14, -206, FF } },
-	f_skylounge = { { 14, -206, FF }, { 14, -206, FF }, { 14, -206, FF } },
+	f_floor2 = { { 56.15, -214.55, FF }, { 56.15, -214.55, FF }, { 56.15, -214.55, FF } },
+	f_glass = { { 56.15, -214.55, FF }, { 56.15, -214.55, FF }, { 56.15, -214.55, FF } },
+	f_floor3 = { { 56.15, -214.55, FF }, { 56.15, -214.55, FF }, { 56.15, -214.55, FF } },
+	f_floor4 = { { 56.15, -214.55, FF }, { 56.15, -214.55, FF }, { 56.15, -214.55, FF } },
+	f_skylounge = { { 56.15, -214.55, FF }, { 56.15, -214.55, FF }, { 56.15, -214.55, FF } },
 	f_ribbon = { { 28, -206, FF }, { 28, -206, FF }, { 28, -206, FF } },
 	f_hospitality = { { -40, -220, FF }, { -40, -220, FF }, { -40, -220, FF } },
 	f_helipad = { { -40, -220, FF }, { -40, -220, FF }, { -40, -220, FF } },

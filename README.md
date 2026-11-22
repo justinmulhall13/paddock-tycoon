@@ -168,7 +168,7 @@ luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, g
 luau tools/check_tracks.luau     # plot layouts (self-overlap, radii) and the Dirt Track pace (bikes beat every sprint)
 luau tools/test_touch_look.luau  # drive free-look: touch drag-look, mouse ease-back and touch button routing (mocked input)
 luau tools/test_breakables.luau  # breakable props: speed lost by prop and car weight, the server's hit checks, the agreed timings
-python3 tools/lib/islandbundle.py tools/test_facility.luau && luau build/test_facility.luau   # HQ at every stage: collision, stair width, pitch and headroom, floor furnishing, helipad, z-fighting
+python3 tools/lib/islandbundle.py tools/test_facility.luau && luau build/test_facility.luau   # HQ at every stage: collision, stair width, pitch, headroom and camera sight lines, floor furnishing, the roof walk, helipad, buy pad spot, z-fighting
 selene src                       # lint (selene.toml, roblox std)
 ```
 

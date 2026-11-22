@@ -11,9 +11,18 @@
 --   * floors: every upper storey has its reception desk, desks with monitors and chairs, carpet and
 --     rugs, plants, sofas, a trophy cabinet, framed photos, a whiteboard, a water cooler, windows,
 --     warm lights and an IndoorVolume; the ground-floor hall its desks, plants, photos, cooler
+--   * camera: from a quarter, half and three quarters of the way up every ramp, a camera 12.5
+--     behind the climber's head at 10, 20 and 30 degrees sees the head: the default camera
+--     (Popper) pulls in front of the first part on that line that collides and is under 0.95
+--     transparent, so no opaque part it ignores (one that does not collide) may come first
 --   * helipad: the HelicopterSpot exists (invisible, nothing collides with it, ClearRadius 17), the
 --     circle 34 across is solid underfoot and clear of anything that collides up to 14 over it,
---     and its steps start at the stair bulkhead's door
+--     and the bulkhead door is open
+--   * roof walk: a character (2 wide, 5.4 tall, stepping up at most 1) walks from the stair
+--     bulkhead out of its door onto the roof, up the helipad's steps onto the pad, onto the
+--     hospitality deck and into the sky lounge, whichever of them the stage has
+--   * buy pads: the building's next-floor pad (Config/Land) stands clear of anything that collides
+--     and away from the walk to the stair's foot
 --   * z-fighting: no two visible axis-aligned faces share a plane and overlap facing the same way
 --     (unless a third part's opposite face covers the overlap)
 -- Exits non-zero on any failure.
@@ -27,6 +36,7 @@ end
 REQ("src/server/Build/Facility")
 local Teams = REQ("src/shared/Config/Teams")
 local Catalog = REQ("src/shared/Config/Catalog")
+local Land = REQ("src/shared/Config/Land")
 
 local failures = 0
 local function fail(fmt, ...)
@@ -40,7 +50,7 @@ end
 local WALK_THROUGH = {}
 for _, n in
 	{
-		"Tread", "Riser", "Soffit", "Poster", "Banner", "CeilingLight", "CeilingPanel", "StairLight", "PendantCord", "PendantShade",
+		"Tread", "Riser", "Poster", "Banner", "CeilingLight", "CeilingPanel", "StairLight", "PendantCord", "PendantShade",
 		"PendantBulb", "LampShade", "DeskLampBase", "DeskLampArm", "DeskLampHead", "Rug", "RugBorder", "EntranceMat",
 		"Leaves", "Books", "PhotoFrame", "Photo", "Whiteboard", "BoardFrame", "MarkerTray", "MonitorGlow", "Keyboard",
 		"Screen", "RigGlow", "Neon", "ReceptionGlow", "ReceptionSign", "CabinetLight", "PaperCups", "Tap", "PartsCrate",
@@ -356,7 +366,7 @@ local function checkHelipad(tag, parts, models)
 			end
 		end
 	end
-	-- steps from the bulkhead door
+	-- steps onto the deck (the roof walk below checks they are reachable)
 	local ramp
 	for _, d in m:GetDescendants() do
 		if d.Name == "StairRamp" and math.abs(d.CFrame.UpVector.Y) < 0.999 then
@@ -365,16 +375,234 @@ local function checkHelipad(tag, parts, models)
 	end
 	if not ramp then
 		fail("%s: the helipad has no steps", tag)
-	else
-		local foot = ramp.CFrame:PointToWorldSpace(Vector3.new(0, ramp.Size.Y / 2, -ramp.Size.Z / 2))
-		local doorZ = -210.15
-		if math.abs(foot.Z - doorZ) > 1 or foot.X < 52 or foot.X > 60 then
-			fail("%s: the helipad's steps start at %s, not at the bulkhead door", tag, tostring(foot))
+	end
+	-- the bulkhead's doorway is open
+	local roofTop = 16 + math.clamp(tonumber(string.match(tag, "%d+")) - 2, 0, 3) * 12 + 0.6
+	for _, e in parts do
+		if e.p.CanCollide and e.p.Name ~= "StairRamp" and e.hi.X > 52.6 and e.lo.X < 59.4 and e.hi.Z > -210.6 and e.lo.Z < -207.5 and e.hi.Y > roofTop + 0.7 and e.lo.Y < roofTop + 8 then
+			fail("%s: %s %s blocks the bulkhead door", tag, e.layer, e.p.Name)
 		end
-		-- the doorway itself is open
-		for _, e in parts do
-			if e.p.CanCollide and e.p.Name ~= "StairRamp" and e.layer == "HQ" and e.hi.X > 52.6 and e.lo.X < 59.4 and e.hi.Z > -210.6 and e.lo.Z < -209.9 and e.hi.Y > foot.Y + 0.7 and e.lo.Y < foot.Y + 8 then
-				fail("%s: %s blocks the bulkhead door", tag, e.p.Name)
+	end
+end
+
+-- camera sight lines up every stair (see the header)
+local CAM_IGNORE = { IndoorVolume = true, HelicopterSpot = true }
+local camStats = { lines = 0, stops = 0 }
+local function checkCamera(tag, parts, only)
+	for _, e in parts do
+		local p = e.p
+		if only[e.layer] and p.Name == "StairRamp" and math.abs(p.CFrame.UpVector.Y) < 0.999 then
+			local cf, sz = p.CFrame, p.Size
+			local lv = cf.LookVector -- local -Z: down the flight
+			local back = Vector3.new(lv.X, 0, lv.Z).Unit
+			for _, f in { 0.25, 0.5, 0.75 } do
+				local w = cf:PointToWorldSpace(Vector3.new(0, sz.Y / 2, -sz.Z / 2 + sz.Z * f))
+				local focus = w + Vector3.new(0, 4.5, 0)
+				for _, deg in { 10, 20, 30 } do
+					local th = math.rad(deg)
+					local cam = focus + back * (12.5 * math.cos(th)) + Vector3.new(0, 12.5 * math.sin(th), 0)
+					local lo = Vector3.new(math.min(focus.X, cam.X), math.min(focus.Y, cam.Y), math.min(focus.Z, cam.Z))
+					local hi = Vector3.new(math.max(focus.X, cam.X), math.max(focus.Y, cam.Y), math.max(focus.Z, cam.Z))
+					local cands = {}
+					for _, q in parts do
+						local qp = q.p
+						if q.hi.X >= lo.X and q.lo.X <= hi.X and q.hi.Y >= lo.Y and q.lo.Y <= hi.Y and q.hi.Z >= lo.Z and q.lo.Z <= hi.Z and not CAM_IGNORE[qp.Name] then
+							if (qp.CanCollide and qp.Transparency < 0.95) or (not qp.CanCollide and qp.Transparency < 0.25) then
+								table.insert(cands, qp)
+							end
+						end
+					end
+					camStats.lines += 1
+					local N = 125
+					for k = 1, N do
+						local pt = focus:Lerp(cam, k / N)
+						local stop, hidden = false, nil
+						for _, q in cands do
+							if contains(q, pt) then
+								if q.CanCollide then
+									stop = true
+								else
+									hidden = q
+								end
+							end
+						end
+						if stop then
+							camStats.stops += 1
+							break
+						end
+						if hidden then
+							fail("%s: a camera %d degrees behind a climber on %s %s at (%.1f, %.1f, %.1f) is hidden by %s %.1f out", tag, deg, e.layer, p.Name, w.X, w.Y, w.Z, hidden.Name, 12.5 * k / N)
+							break
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+-- The roof walk (see the header): a grid of 1-stud cells over the roof, each with the floor a
+-- character would stand on there, flooded from inside the stair bulkhead.
+local function checkRoofWalk(tag, parts, models, stage)
+	local n = math.clamp(stage - 2, 0, 3)
+	if n == 0 then
+		return
+	end
+	local roofTop = 16 + n * 12 + 0.6
+	local CELL = 2
+	local grid = {}
+	for _, e in parts do
+		if e.p.CanCollide and e.hi.Y > roofTop - 0.6 and e.lo.Y < roofTop + 10 then
+			for gx = math.floor(e.lo.X / CELL), math.floor(e.hi.X / CELL) do
+				for gz = math.floor(e.lo.Z / CELL), math.floor(e.hi.Z / CELL) do
+					local k = gx .. "," .. gz
+					grid[k] = grid[k] or {}
+					table.insert(grid[k], e)
+				end
+			end
+		end
+	end
+	local function solidAt(x, y, z)
+		for _, e in grid[math.floor(x / CELL) .. "," .. math.floor(z / CELL)] or {} do
+			if e.lo.X <= x and e.hi.X >= x and e.lo.Y <= y and e.hi.Y >= y and e.lo.Z <= z and e.hi.Z >= z and contains(e.p, Vector3.new(x, y, z)) then
+				return true
+			end
+		end
+		return false
+	end
+	local floors = {}
+	local BODY = { { 0, 0 }, { 0.8, 0 }, { -0.8, 0 }, { 0, 0.8 }, { 0, -0.8 } }
+	local function floorAt(i, j)
+		local key = i .. "," .. j
+		local v = floors[key]
+		if v ~= nil then
+			return v
+		end
+		local x, z = i + 0.5, j + 0.5
+		local f = false
+		for s = 0, 40 do
+			local y = roofTop + 3.6 - s * 0.1
+			if solidAt(x, y, z) then
+				f = y
+				break
+			end
+		end
+		if f then
+			for _, o in BODY do
+				for _, h in { 0.8, 1.6, 2.6, 3.6, 4.6, 5.4 } do
+					if solidAt(x + o[1], f + h, z + o[2]) then
+						f = false
+						break
+					end
+				end
+				if not f then
+					break
+				end
+			end
+		end
+		floors[key] = f
+		return f
+	end
+	local reached = {}
+	local queue = { { 56, -215 } }
+	reached["56,-215"] = true
+	if not floorAt(56, -215) then
+		fail("%s: no floor to stand on inside the stair bulkhead", tag)
+		return
+	end
+	local head = 1
+	while head <= #queue do
+		local c = queue[head]
+		head += 1
+		local f0 = floorAt(c[1], c[2])
+		for _, d in { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } } do
+			local i, j = c[1] + d[1], c[2] + d[2]
+			local key = i .. "," .. j
+			if not reached[key] and i >= -75 and i <= 75 and j >= -235 and j <= -160 then
+				local f1 = floorAt(i, j)
+				if f1 and math.abs(f1 - f0) <= 1.0 then
+					reached[key] = true
+					table.insert(queue, { i, j })
+				end
+			end
+		end
+	end
+	-- does a reached cell stand on `part` (its top within 0.25 of the cell's floor)?
+	local function standsOn(part, topY)
+		local lo, hi = aabb(part)
+		for i = math.floor(lo.X), math.floor(hi.X) do
+			for j = math.floor(lo.Z), math.floor(hi.Z) do
+				local f = floors[i .. "," .. j]
+				if reached[i .. "," .. j] and f and math.abs(f - topY) <= 0.25 and contains(part, Vector3.new(i + 0.5, f - 0.05, j + 0.5)) then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	if not reached["56,-208"] then
+		fail("%s: the walk from the stair bulkhead does not get out of its door", tag)
+	end
+	local hosp = models.Hospitality and models.Hospitality:FindFirstChild("Deck")
+	if hosp and not standsOn(hosp, hosp.Position.Y + hosp.Size.Y / 2) then
+		fail("%s: the hospitality deck cannot be walked to from the stairs", tag)
+	end
+	local lounge = models.HQ and models.HQ:FindFirstChild("LoungeFloor")
+	if lounge and not standsOn(lounge, lounge.Position.Y + lounge.Size.Y / 2) then
+		fail("%s: the sky lounge cannot be walked to from the stairs", tag)
+	end
+	local spot = models.Helipad and models.Helipad:FindFirstChild("HelicopterSpot")
+	if spot then
+		local ok = false
+		local y = spot.Position.Y - 0.1
+		for i = math.floor(spot.Position.X) - 3, math.floor(spot.Position.X) + 3 do
+			for j = math.floor(spot.Position.Z) - 3, math.floor(spot.Position.Z) + 3 do
+				local f = floors[i .. "," .. j]
+				if reached[i .. "," .. j] and f and math.abs(f - y) <= 0.25 then
+					ok = true
+				end
+			end
+		end
+		if not ok then
+			fail("%s: the helipad cannot be walked to from the stairs", tag)
+		end
+	end
+	if stage >= 6 and not lounge then
+		fail("%s: no sky lounge floor found", tag)
+	end
+	local cells = 0
+	for _ in reached do
+		cells += 1
+	end
+	return cells
+end
+
+-- The building's next-floor buy pad (a walk-over pad: it buys the moment the owner's root comes
+-- within 3.4 of its centre) stands clear of anything that collides and away from the stair's foot.
+local BUILDING_CHAIN = { "f_floor2", "f_glass", "f_floor3", "f_floor4", "f_skylounge" }
+local function checkBuildingPad(tag, parts, stage)
+	if stage < 2 then
+		return
+	end
+	local L = Land.padLayout({ tier = 4, stage = stage, spots = {} })
+	for _, id in BUILDING_CHAIN do
+		local h = L.items[id]
+		if h then
+			for _, foot in { { 14.75, -210.35 }, { 13.5, -214.55 }, { 13.5, -218.75 } } do
+				local d = math.sqrt((h.x - foot[1]) ^ 2 + (h.z - foot[2]) ^ 2)
+				if d < 3.4 + 4 then
+					fail("%s: %s pad (%.1f, %.1f) is %.1f from the stair's foot", tag, id, h.x, h.z, d)
+				end
+			end
+			local y = h.y or 0
+			for _, e in parts do
+				if e.p.CanCollide and e.hi.Y > y + 0.2 and e.lo.Y < y + 6 then
+					local qx = math.clamp(h.x, e.lo.X, e.hi.X)
+					local qz = math.clamp(h.z, e.lo.Z, e.hi.Z)
+					if (qx - h.x) ^ 2 + (qz - h.z) ^ 2 < 3.8 * 3.8 then
+						fail("%s: %s %s stands on the %s pad at (%.1f, %.1f)", tag, e.layer, e.p.Name, id, h.x, h.z)
+					end
+				end
 			end
 		end
 	end
@@ -524,10 +752,17 @@ for _, r in runs do
 	checkStairs(r.tag, parts)
 	checkFloors(r.tag, parts, r.stage, r.owned.f_glass == true)
 	checkHelipad(r.tag, parts, models)
+	checkCamera(r.tag, parts, MINE)
+	local cells = checkRoofWalk(r.tag, parts, models, r.stage)
+	if cells then
+		print(string.format("%-26s roof walk reaches %d cells", "", cells))
+	end
+	checkBuildingPad(r.tag, parts, r.stage)
 	checkZFight(r.tag, parts, MINE)
 	local _ = ctx
 end
 print(string.format("stairs: %d ramps, min headroom %.2f, max pitch %.1f, min width %.2f", stairStats.ramps, stairStats.minHead, stairStats.maxPitch, stairStats.minWidth))
+print(string.format("camera: %d sight lines up the stairs, %d pulled in by a part that collides", camStats.lines, camStats.stops))
 if failures > 0 then
 	error(failures .. " failure(s)")
 end
