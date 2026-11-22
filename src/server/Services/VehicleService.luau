@@ -1161,6 +1161,16 @@ end
 local function bindPrompt(c: Car, prompt: ProximityPrompt)
 	table.insert(c.connections, prompt.Triggered:Connect(function(who: Player)
 		if who == c.player and active[c.player] == c and c.seat.Occupant == nil then
+			-- a parked plot or island car is only driven while the owner may still use it on
+			-- this track (PlayerData.Changed already sends it back on a New Season; a backstop)
+			if c.mode == "Plot" or c.mode == "Roam" then
+				local ok, why = canUse(c.player, c.vehicle, true)
+				if not ok then
+					notify(c.player, why or "You can't drive this here", "Bad")
+					destroyCar(c)
+					return
+				end
+			end
 			local _, h = aliveHumanoid(c.player)
 			if h then
 				seatDriver(c, h)

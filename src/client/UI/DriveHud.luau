@@ -1010,7 +1010,8 @@ local function switchMode(u: Ui, bike: boolean)
 	end
 end
 
-local carExitOk = false -- DriveController.canExit(), polled with the settings
+local exitOk = false -- DriveController.canExit(), polled for the car and the bike hint alike
+local exitClock = 0
 local refreshHint: () -> () -- defined with the scale code below
 
 local function update(dt: number)
@@ -1028,6 +1029,16 @@ local function update(dt: number)
 	if bike ~= bikeMode then
 		switchMode(u, bike)
 	end
+	-- the E hint shows only while E would get out (not in a race before the flag, not in flight)
+	exitClock -= dt
+	if exitClock <= 0 then
+		exitClock = SETTINGS_POLL
+		local ok = DriveController.canExit()
+		if ok ~= exitOk then
+			exitOk = ok
+			refreshHint()
+		end
+	end
 	if bike then
 		updateBike(u.bike, tel)
 		return
@@ -1041,11 +1052,6 @@ local function update(dt: number)
 	if settingsClock <= 0 then
 		settingsClock = SETTINGS_POLL
 		pollSettings(u)
-		local ok = DriveController.canExit()
-		if ok ~= carExitOk then
-			carExitOk = ok
-			refreshHint()
-		end
 	end
 
 	-- needle and lit arc
@@ -1165,13 +1171,14 @@ function refreshHint()
 	local pad = string.find(last.Name, "Gamepad", 1, true) ~= nil
 	local key = if pad then HINT_KEYS.gamepad else HINT_KEYS.keyboard
 	local b = u.bike
-	if b.hint.Visible == touch then
-		b.hint.Visible = not touch
+	local bikeShown = exitOk and not touch
+	if b.hint.Visible ~= bikeShown then
+		b.hint.Visible = bikeShown
 	end
 	if b.hintKey.Text ~= key then
 		b.hintKey.Text = key
 	end
-	local carShown = carExitOk and not touch
+	local carShown = exitOk and not touch
 	if u.carHint.Visible ~= carShown then
 		u.carHint.Visible = carShown
 	end
@@ -1193,6 +1200,7 @@ local function resetReadouts()
 	lastAssists, lastGearbox = nil, nil
 	lastFlying = nil
 	settingsClock = 0
+	exitClock = 0
 	cfgUnit = nil
 	cfgMaxRpm = -1
 	cfgRedline = -1
