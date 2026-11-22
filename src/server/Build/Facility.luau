@@ -20,10 +20,12 @@
 --   stage 2+ hall    X -70..70, Z -228..-170: all ten pit garages, the hall behind, stair core
 --                    X 39..60 Z -218.8..-210.2 up every storey to the roof
 --   Team Office      walk-up kiosk on the back wall of the trailer, the shed or the hall
---   bike stands      tiers 0..2: a rack by the start line X -35..-20, Z -159..-152 (Config/
---                    GarageSlots STANDS_FRONT); then X 21..41, Z -237..-227 (STANDS_HQ)
+--   bike stands      tiers 0..1: a rack by the start line X -35..-20, Z -159..-152 (Config/
+--                    GarageSlots STANDS_FRONT), tier 2 the same 2 further back (STANDS_CLUB);
+--                    then X 21..41, Z -237..-227 (STANDS_HQ)
 --   shoe cart        tiers 0..2: X -6.2..0.2, Z -161.5..-159 (Config/Land SHOE_CART)
---   Aero-Formula     plinth X 84..106, Z -249..-227
+--   Robux corner     Aero-Formula plinth X 84..106, Z -249..-227; the Apex Hypercar's showcase
+--                    west of it X 71..83 (GarageSlots HYPER_CORNER, Services/Garage)
 --   garage lane      Z -170..-162.5 in front of the bays (Build/Base Driveway)
 --   pit-side kit     east of the row: chairs X 75..85 Z -183..-177, lamp X 96 Z -178, tools
 --                    and tyres X 72..83 Z -168..-165
@@ -1843,8 +1845,10 @@ end
 --   factory   every bay a pit garage: a raised scissor lift with the car on it, a gantry light,
 --             a name board under the beam and on the header outside, a tool chest, tyres
 -- A bay's lift is built only with its car (Services/Garage parks the car on the deck), so there is
--- never an empty lift; before the car is bought its buy pad stands in the bay. The Hypercar's
--- bay always has its lift: the locked car stands on it with a Robux card until it is bought.
+-- never an empty lift; before the car is bought its buy pad stands in the bay. The Apex Hypercar
+-- (a Robux car) shows in the Robux corner (GarageSlots.HYPER_CORNER): its bay is never staked out,
+-- and the factory builds it with no lift (the plot build doesn't know the pass); bought, the car
+-- parks on the bay's floor there.
 local BAY_Z0, BAY_Z1 = GarageSlots.BAY_Z0, GarageSlots.BAY_Z1
 local CAR_Z = GarageSlots.CAR_Z
 local VEHICLE_NAME: { [string]: string } = {}
@@ -2070,7 +2074,9 @@ local function leanToBay(ctx: Ctx, m: Model, bay: GarageSlots.Bay, withCar: bool
 	local x = bay.x
 	local h = 10.5
 	local shell = { Color = Color3.fromRGB(196, 200, 204), Material = Enum.Material.Metal, Name = "LeanTo" }
-	box(ctx, m, Vector3.new(13.2, FW, BAY_Z1 - BAY_Z0 - 0.8), x, FW / 2, (BAY_Z0 + BAY_Z1) / 2, { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "LeanToFloor" })
+	-- the floor runs to the opening's line (BAY_Z1), so the Formula 2's buy pad in the mouth stands
+	-- on it whole (its rim ends on that line)
+	box(ctx, m, Vector3.new(13.2, FW, BAY_Z1 - BAY_Z0 - 0.4), x, FW / 2, (BAY_Z0 + 0.4 + BAY_Z1) / 2, { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "LeanToFloor" })
 	for _, sx in { -1, 1 } do
 		box(ctx, m, Vector3.new(0.4, h, BAY_Z1 - BAY_Z0 - 0.4), x + sx * 6.8, h / 2, (BAY_Z0 + 0.4 + BAY_Z1) / 2, shell)
 	end
@@ -2130,10 +2136,11 @@ local function garageRow(ctx: Ctx, m: Model)
 	for _, bay in GarageSlots.BAYS do
 		local id = bay.vehicle
 		local owned = ownsCar(ctx, id)
-		local withCar = owned or id == "Hypercar"
-		local annex = g == 1 and id == "F2" and ctx.owned.f_bay2 == true
+		local withCar = owned
+		local annex = g == 1 and id == "F2" and ctx.owned.f_bay2 == true -- (GarageSlots.bayBuilt's rule)
 		if not (building[id] or owned or annex) then
-			if g <= 1 then
+			-- the Hypercar has no ghost or pad in its bay: it shows in the Robux corner
+			if g <= 1 and id ~= "Hypercar" then
 				stakedBay(ctx, m, bay)
 			end
 			continue
@@ -2164,7 +2171,7 @@ local function garageRowSig(ctx: Ctx): string
 			table.insert(ids, item)
 		end
 	end
-	return "s" .. ctx.derived.facilityStage .. Builder.flags(ctx.owned, ids) .. Builder.flags(ctx.owned, { "f_bay2" }) .. "v2"
+	return "s" .. ctx.derived.facilityStage .. Builder.flags(ctx.owned, ids) .. Builder.flags(ctx.owned, { "f_bay2" }) .. "v3"
 end
 
 -- ─────────────────────────────── bike stands ───────────────────────────────
@@ -2332,7 +2339,9 @@ Builder.register({
 	{
 		name = "BikeStands",
 		signature = function(ctx)
-			return if ctx.tier <= GarageSlots.FRONT_MAX_TIER then "front" else "hq"
+			-- the row (and so the rack's place) a track tier uses: the Club Circuit's stands 2 back
+			local row = GarageSlots.standsFor(ctx.tier)
+			return if not row.front then "hq" elseif row == GarageSlots.STANDS_CLUB then "club" else "front"
 		end,
 		build = bikeStands,
 	},

@@ -226,12 +226,42 @@ function Land.trackLink(tier: number, pitLane: boolean?): Link
 	return { rect = { x0 = Land.LINK_X0, x1 = Land.LINK_X1, z0 = Land.LANE_Z1, z1 = z1 }, rampZ = rampZ, topY = topY }
 end
 
+-- Where the garage's "Drive out" (Services/Garage) puts a car parked in its bay: on the garage lane
+-- in front of the bay's mouth, across the lane's middle, nose along it toward the track link, or
+-- straight at the track when the bay opens onto the link. Plot-local x, z and the heading (yaw, as
+-- GarageSlots: 180 = nose to the track, 90 = nose to -X, -90 = nose to +X).
+function Land.driveOutSpot(bayX: number): (number, number, number)
+	local lz = (Land.LANE_Z0 + Land.LANE_Z1) / 2
+	local lx = (Land.LINK_X0 + Land.LINK_X1) / 2
+	if math.abs(bayX - lx) < GarageSlots.BAY_W / 2 then
+		return bayX, lz, 180
+	end
+	return bayX, lz, if bayX < lx then -90 else 90
+end
+
 -- ─────────────────────────────── by the start line ───────────────────────────────
 -- Owner, 2026-11-22: "the running shoes are out of the way and not obvious to buy... move a small
 -- running shoe cart out by the start". While the track has no pit lane (tiers 0..2) a janky shoe
 -- cart (Build/Facility ShoeCart) stands just ahead and to the left of the spawn, its buy pad in
 -- front of it (the shoes take turns on it: Running Shoes, Trail Runners, Carbon Spikes); from the
 -- National Circuit on the pit lane takes that ground and the shoes go back inside the HQ.
+-- The pit crews from the National Circuit on (Build/Trackside pitCrew): on the pit lane at the two
+-- middle pit boxes (X -17 and 17), the lollipop man at the box's centre and the six round the car
+-- stepped out toward the box's outer end (`dx`, mirrored on the west box), so the east crew stays
+-- clear of the track link's end on the pit lane (X LINK_X0..LINK_X1).
+Land.PIT_CREW = { boxes = { -17, 17 }, dx = { -1.6, 0.7, 3, 5.3, 7.6, 9.9 }, halfWidth = 0.8 }
+function Land.pitCrewXs(): { number }
+	local out: { number } = {}
+	for _, gx in Land.PIT_CREW.boxes do
+		local side = if gx > 0 then 1 else -1
+		table.insert(out, gx) -- the lollipop man
+		for _, dx in Land.PIT_CREW.dx do
+			table.insert(out, gx + side * dx)
+		end
+	end
+	return out
+end
+
 Land.SHOE_MAX_TIER = 2
 Land.SHOE_CART = { x = -3, z = -160.25, w = 6.4, d = 2.5, yaw = 0 } -- centre, size; faces +Z (the track)
 Land.SHOE_PAD = { -3, -154 }
@@ -341,12 +371,13 @@ local STAGE_HOMES: { [string]: { Home } } = {
 
 -- A vehicle's pad: in its bay's mouth, in front of the car's ghost (on the building's floor where
 -- the building covers the bay, on the ground where the bay is only staked out), or on the track
--- side of its bike stand.
+-- side of its bike stand. The layout doesn't know what is owned, so a car pad's y here is the
+-- building's alone: BuyPads stands it on GarageSlots.vehiclePadY with the owned set (the Second
+-- Garage Bay's lean-to floor under the Formula 2's pad), the rule the ghost uses too.
 local function vehicleHome(vehicle: string, stage: number, tier: number): Spot?
 	local bay = GarageSlots.BayOf[vehicle]
 	if bay then
-		local built = GarageSlots.buildingBays(stage)[vehicle] == true
-		return { x = bay.x, z = GarageSlots.PAD_Z, y = if built then GarageSlots.padFloorY(stage) else 0 }
+		return { x = bay.x, z = GarageSlots.PAD_Z, y = GarageSlots.vehiclePadY(vehicle, stage, nil) }
 	end
 	local st = GarageSlots.standOf(vehicle, tier)
 	if st then
@@ -476,7 +507,9 @@ end
 -- green disk and the other robux stuff in the corner of the paddock"), the south-east corner of
 -- the paddock by the promenade fence, beside the Aero-Formula on its plinth (GarageSlots.AERO):
 -- a column of four along the fence-side edge of the walk down past the sim room, the same at every
--- track tier and HQ stage. None in front of the garages or on the walk to the HQ.
+-- track tier and HQ stage, with the Robux cars' showcases beside them (the Aero-Formula's plinth,
+-- the Apex Hypercar west of it: GarageSlots.HYPER_CORNER). None in front of the garages or on the
+-- walk to the HQ.
 Land.ROBUX_CORNER = { { 113, -241 }, { 113, -230 }, { 113, -219 }, { 113, -208 } }
 function Land.robuxHomes(_tier: number, _stage: number): { Spot }
 	local list: { Spot } = {}
@@ -543,6 +576,8 @@ function Land.keepOuts(tier: number, stage: number): { Rect }
 	end
 	local a = GarageSlots.AERO
 	table.insert(out, rect(a.x - a.d / 2 - 1, a.x + a.d / 2 + 1, -250, a.z + a.d / 2 + 1))
+	local hc = GarageSlots.HYPER_CORNER -- the Apex Hypercar's showcase in the Robux corner
+	table.insert(out, rect(hc.x - hc.w / 2, hc.x + hc.w / 2, hc.z - hc.l / 2, hc.z + hc.l / 2))
 	local g = stageGroup(stage)
 	if g == 1 then
 		table.insert(out, rect(-59, -21, -223, -205)) -- trailer
@@ -873,7 +908,7 @@ function Land.padLayout(input: LayoutInput): Layout
 				end
 			end
 		end
-		return nil
+		return nil, nil
 	end
 
 	local fixed = spawnPads(tier)

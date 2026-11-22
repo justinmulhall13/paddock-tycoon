@@ -32,6 +32,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Catalog = require(Shared.Config.Catalog)
+local GarageSlots = require(Shared.Config.GarageSlots)
 local Land = require(Shared.Config.Land)
 local Progress = require(Shared.Config.Progress)
 local Shop = require(Shared.Config.Shop)
@@ -282,20 +283,21 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 	end
 	paint(glow, Format.cash(it.price), TITLE_FONT, false)
 
-	-- compact white card with the solid dark outline. An upgrade's (160 x 72): item name (two
-	-- lines of 14..16 px), then the price on a green / red pill. A vehicle's (172 wide): a dark
-	-- VEHICLE tag, the name on one line, its top speed, then the price pill (grey while locked,
-	-- with what it needs above it on up to two lines of 11..13 px). With buyable items waiting
+	-- compact white card with the solid dark outline, no text under 14 px. An upgrade's (160 x 72):
+	-- item name (two lines of 14..16 px), then the price on a green / red pill. A vehicle's (204
+	-- wide): a dark VEHICLE tag, the name on one line (14..16 px), its top speed, then the price
+	-- pill (grey while locked, with what it needs above it on up to two lines of 14 px: the longest,
+	-- "REQUIRES CHAMPIONSHIP CIRCUIT", breaks after its first word). With buyable items waiting
 	-- behind it on the same home it is 18 px taller, for a "+N MORE HERE" line.
 	local w: number, y: number = 160, 38 -- card width, and the height of what stands over the pill
 	if vehicle then
-		w, y = 172, 64
+		w, y = 204, 68
 	end
 	if more > 0 then
 		y += 18
 	end
 	if vehicle and lock then
-		y += 30
+		y += 36
 	end
 	local h = if vehicle then y + 38 else math.max(72, y + 34)
 	local gui = billboard(rim, origin, w, h, ITEM_LABEL_RANGE)
@@ -313,27 +315,27 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 		local tag = Instance.new("Frame")
 		tag.Name = "VehicleTag"
 		tag.Position = UDim2.fromOffset(8, 6)
-		tag.Size = UDim2.fromOffset(72, 18)
+		tag.Size = UDim2.fromOffset(80, 20)
 		tag.BackgroundColor3 = INK
 		tag.Parent = card
-		corner(tag, 9)
-		local tt = text(tag, "Tag", BODY_FONT, 12, WHITE)
+		corner(tag, 10)
+		local tt = text(tag, "Tag", BODY_FONT, 14, WHITE)
 		tt.Size = UDim2.fromScale(1, 1)
 		tt.Text = "VEHICLE"
 		local name = text(card, "ItemName", TITLE_FONT, 16, INK)
-		name.Position = UDim2.fromOffset(8, 25)
+		name.Position = UDim2.fromOffset(8, 27)
 		name.Size = UDim2.new(1, -16, 0, 22)
 		name.Text = string.upper(it.name)
 		name.TextScaled = true
 		local limit = Instance.new("UITextSizeConstraint")
-		limit.MinTextSize = 13
+		limit.MinTextSize = 14
 		limit.MaxTextSize = 16
 		limit.Parent = name
-		local speed = text(card, "TopSpeed", BODY_FONT, 13, NOTE_INK)
-		speed.Position = UDim2.fromOffset(8, 46)
-		speed.Size = UDim2.new(1, -16, 0, 16)
+		local speed = text(card, "TopSpeed", BODY_FONT, 14, NOTE_INK)
+		speed.Position = UDim2.fromOffset(8, 49)
+		speed.Size = UDim2.new(1, -16, 0, 17)
 		speed.Text = ("TOP SPEED %d km/h"):format(topSpeed(vehicle :: Vehicles.Vehicle))
-		line = 62
+		line = 66
 	else
 		local name = text(card, "ItemName", TITLE_FONT, 16, INK)
 		name.Position = UDim2.fromOffset(8, 3)
@@ -354,16 +356,11 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 		line += 18
 	end
 	if vehicle and lock then
-		local why = text(card, "Needs", BODY_FONT, 13, INK)
+		local why = text(card, "Needs", BODY_FONT, 14, INK)
 		why.Position = UDim2.fromOffset(8, line + 1)
-		why.Size = UDim2.new(1, -16, 0, 28)
+		why.Size = UDim2.new(1, -16, 0, 34)
 		why.Text = lock
 		why.TextWrapped = true
-		why.TextScaled = true
-		local limit = Instance.new("UITextSizeConstraint")
-		limit.MinTextSize = 11
-		limit.MaxTextSize = 13
-		limit.Parent = why
 	end
 	local pill = Instance.new("Frame")
 	pill.Name = "PricePill"
@@ -441,9 +438,9 @@ local function makeRobuxPad(plot: Plots.Plot, st: State, o: Offer, at: Land.Spot
 	paint(glow, ('<font family="%s" weight="bold">%s</font>'):format(BUILDER, ROBUX_GLYPH), TITLE_FONT, true)
 	-- no sparkles and no light: the pads sit in their corner, on offer but never in the way
 
-	-- compact Robux-green card (154 x 84): big title, a short line under it, the price on a white
-	-- pill. Long titles and lines shrink to fit (title 14..21 px, line 13..14 px).
-	local gui = billboard(rim, origin, 154, 84, ROBUX_LABEL_RANGE)
+	-- compact Robux-green card (162 x 84): big title, a short line under it, the price on a white
+	-- pill. Long titles shrink to fit (14..21 px), the line is 14 px.
+	local gui = billboard(rim, origin, 162, 84, ROBUX_LABEL_RANGE)
 	CollectionService:AddTag(gui, "RobuxPadLabel")
 	gui:SetAttribute("BobAmplitude", 0.15)
 	gui:SetAttribute("BobPeriod", 2.6)
@@ -469,11 +466,7 @@ local function makeRobuxPad(plot: Plots.Plot, st: State, o: Offer, at: Land.Spot
 	sub.Position = UDim2.fromOffset(6, 27)
 	sub.Size = UDim2.new(1, -12, 0, 18)
 	sub.Text = o.sub
-	sub.TextScaled = true -- "+20% CASH FOREVER" is 144 px at 14: 13 px fits the 136 px line
-	local subLimit = Instance.new("UITextSizeConstraint")
-	subLimit.MinTextSize = 13
-	subLimit.MaxTextSize = 14
-	subLimit.Parent = sub
+	-- "+20% CASH FOREVER", the longest, is 144 px at 14: the 144 px line takes it whole
 	local pill = Instance.new("Frame")
 	pill.Name = "PricePill"
 	pill.AnchorPoint = Vector2.new(0.5, 1)
@@ -639,13 +632,25 @@ local function refresh(plot: Plots.Plot)
 	table.sort(locked, function(a, b)
 		return a.order < b.order
 	end)
+	-- a car's pad stands on its bay's floor by the owned set (the layout knows only the building's
+	-- bays; the Second Garage Bay's lean-to puts a floor under the Formula 2's): the ghost's rule
+	local function spotOf(id: string): Land.Spot?
+		local at = layout.items[id]
+		local it = Catalog.ById[id]
+		local vid = it and it.effects.vehicle
+		if at and vid and GarageSlots.BayOf[vid] then
+			return { x = at.x, z = at.z, y = GarageSlots.vehiclePadY(vid, stage, s.data.owned) }
+		end
+		return at
+	end
 	local taken: { [string]: boolean } = {}
 	local count = 0
 	for id, p in st.pads do
-		if want[id] and p.lock == lockOf[id] then
+		local at = spotOf(id)
+		if want[id] and p.lock == lockOf[id] and at and at.y == p.at.y then
 			taken[p.at.x .. "," .. p.at.z] = true
 			count += 1
-		else -- bought, no longer buyable, or locked / unlocked since it was made
+		else -- bought, no longer buyable, locked / unlocked since it was made, or a new floor under it
 			p.model:Destroy()
 			st.pads[id] = nil
 		end
@@ -689,7 +694,7 @@ local function refresh(plot: Plots.Plot)
 		end
 	end
 	for id, it in up do
-		local at = layout.items[id]
+		local at = spotOf(id) :: Land.Spot
 		st.pads[id] = makeItemPad(plot, st, it, at, more[at.x .. "," .. at.z] or 0, lockOf[id])
 	end
 

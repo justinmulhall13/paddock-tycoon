@@ -72,9 +72,10 @@ the centre, is `docs/specs/island.md`.
    the track tier and HQ stage, never on what else is owned, so nothing shuffles under you. Only
    upgrades you can buy next show, except vehicles: every vehicle you don't own has its pad from
    the start, in front of a see-through ghost of itself in its own spot, so the whole ladder can
-   be found. A vehicle pad's card has a dark VEHICLE tag, the name, TOP SPEED in km/h and the
-   price; one you can't buy yet is grey and says what it needs first ("REQUIRES FORMULA 3",
-   "UNLOCKS IN SEASON 2"), and stepping on it says so in a toast. The price is painted on each
+   be found. A vehicle pad's card (204 wide, no text under 14 px) has a dark VEHICLE tag, the name,
+   TOP SPEED in km/h and the price; one you can't buy yet is grey and says what it needs first
+   ("REQUIRES FORMULA 3", "UNLOCKS IN SEASON 2", on up to two lines), and stepping on it says so
+   in a toast. The price is painted on each
    disc and a white card with the name and a green / red price pill floats above it (client `PadFX` shrinks far cards in a few
    fixed steps, down to 0.65 of full size, so a field of pads doesn't cover the screen). Buying is
    edge-triggered from the owner's position, so a pad that appears under you never buys until
@@ -111,18 +112,30 @@ the centre, is `docs/specs/island.md`.
    lift (deck top 4.4), a name board under the bay beam and on the header, a tool chest, tyres
    and a tool board. Lift and pallet decks are 11 x 20 (`GarageSlots.DECK_W/L`), sized for the
    unscaled Apex Hypercar (10.1 x 19). A lift is built only with its car, so no lift stands empty. A bay the
-   building doesn't cover yet (at the camp and the workshop) is staked out from the start:
+   building doesn't cover yet (at the camp and the workshop) is staked out from the start (all but
+   the Hypercar's, a Robux car with no pad there; the factory builds its bay with no lift):
    painted lines on the ground and a hand-painted name board on two stakes. Until a car is
    bought its ghost (`Garage` ghosts: the template, colourless and see-through, nothing solid,
    no prompt) stands where it will park, on the bay's floor or the ground, and its buy pad in
-   the bay's mouth (on the ground at the camp, the hall floor after). Bikes stand on a rack by
-   the start line (X -22 and -33, noses to the paddock, a BIKES board over them) up to the Club
-   Circuit, then on stands in front of the HQ's promenade face (X 25 and 36), each with its
-   ghost and pad until bought (`GarageSlots.standsFor`); the Aero-Formula a turntable plinth at
-   (95, -238). A Robux car you don't own
-   (the Aero-Formula, the Apex Hypercar) stands locked in its spot with a Robux card that opens
-   its pass. A spot the built plot can't take sends its vehicle to the overflow row at Z -244.
-   Its "Take to track" prompt (E) or a click spawns it, and the display hides while you drive it
+   the bay's mouth (on the ground at the camp, the hall floor after, the lean-to's floor when the
+   Second Garage Bay stands: `GarageSlots.vehiclePadY` / `vehicleGhostY`, one rule for both). Bikes
+   stand on a rack by the start line (X -22 and -33, noses to the paddock, a BIKES board over
+   them, pads on the track side) up to the Club Circuit, then on stands in front of the HQ's
+   promenade face (X 25 and 36), each with its ghost and pad until bought
+   (`GarageSlots.standsFor`). The pads' rims stay 2 studs short of the armco line and the sponsor
+   boards (track edge - 5): on the Club Circuit's wider track the rack stands 2 studs further back
+   (nose Z -160) with its pads at Z -149.5 (`STANDS_CLUB`). The Robux cars stand in the **Robux
+   corner** with the Robux pads, never in front of the garages: the Aero-Formula on a turntable
+   plinth at (95, -238), the Apex Hypercar west of it at (77, -237.5) (`GarageSlots.HYPER_CORNER`).
+   One you don't own stands locked there with a Robux card that opens its pass; the bought
+   Hypercar parks in its factory bay (on the floor), or stays in the corner before the factory.
+   A spot the built plot can't take sends its vehicle to the overflow row at Z -244. A car in its
+   bay shows "Drive out" (E, or a click): you get in on the garage lane in front of the bay, nose
+   along the lane toward the track link (`Land.driveOutSpot`; the Rental Kart's bay faces the link,
+   so straight down it), and drive it up the link onto the track or along the paddock road and
+   out through the gate onto the island (`VehicleService.driveOut`, Plot mode; leaving the plot
+   box hands it over to free roam). "Take to track" (F) puts you on the start line as before;
+   every other vehicle's prompt (E) or a click does that. The display hides while you drive it
    (one copy at a time). A bike you leave parked goes back to its stand once you are 40 studs
    away for 20 s. The prompts show only for the plot's owner (`Controllers/GarageGate`).
    **Land.** A fresh plot owns only the 240 × 240 Starter Yard round the Dirt Track and the camp;
@@ -788,8 +801,9 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   gamepad B closes them before it can start the hold-to-exit.
 - Robux vehicles earn the same per lap as the owner's best earned car: fun, not pay-to-win.
 - **Pushing Robux.** Four Robux-green pads stand together in the Robux corner by the
-  Aero-Formula's plinth (X 113, Z -241 to -208, `Land.ROBUX_CORNER`), out of the walk in front of
-  the garages (2X CASH, VIP, FLYING CAR, 2X BOOST; owned passes are swapped for other offers):
+  Aero-Formula's plinth (X 113, Z -241 to -208, `Land.ROBUX_CORNER`), with the Apex Hypercar's
+  locked showcase west of the plinth, out of the walk in front of the garages (2X CASH, VIP,
+  FLYING CAR, 2X BOOST; owned passes are swapped for other offers):
   no sparkles or lights, their cards bob only gently. Walking on one opens the purchase
   prompt. A one-time **Starter Pack** (R$ 99: 30 minutes of income, at
   least $2,500, plus 30 minutes of 2x cash) pops up about 90 s after a paddock is claimed with a
@@ -1249,7 +1263,10 @@ and the yachts still float.
   ramp (1 in 10 or gentler) through a gap in the armco onto the main straight from the Kart
   Circuit on, and onto the pit lane's surface once the pit lane is built. Buy pads, light poles,
   structure spots, trackside dressing and the Dirt Track's props keep out of it, and out of the
-  front rects (`Land.frontRects`: the link, the bike rack, the shoe cart).
+  front rects (`Land.frontRects`: the link, the bike rack, the shoe cart). The pit crews stand on
+  the pit lane at the two middle boxes, stepped out toward each box's outer end, so the east crew
+  keeps off the link's end (`Land.PIT_CREW`). A car in its garage bay drives out onto the lane
+  (Garage "Drive out", above).
 - **Calling a car away from home** (the Tablet's garage, anywhere off your plot): a ground car is
   built on the nearest road within 200 (the promenade and paddock roads included, on the
   right-hand lane), else "Walk to a road to call your car". The flying car takes off where you

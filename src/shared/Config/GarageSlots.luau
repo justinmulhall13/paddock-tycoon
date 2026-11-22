@@ -116,11 +116,16 @@ end
 -- shipping container, the Shifter Kart under a tarp carport on pallets); the workshop (stage 1)
 -- covers the middle four; the factory (stage 2+) all ten, each a pit garage with a scissor lift.
 -- Any bay whose car is owned is built at every stage, in that stage's style, even outside the
--- current building (Build/Facility GarageRow), and the Hypercar's bay always stands: it shows the
--- locked car with a Robux card until it is bought. A bay the building doesn't cover yet is staked
--- out on the ground (painted lines and a name board) from the start, so every car can be found:
--- its ghost stands where it will park and its buy pad in the bay's mouth, toward the track and the
--- garage lane (Config/Land.garageLane), clear of the longest ghost's nose (CAR_Z + 9.5).
+-- current building (Build/Facility GarageRow). A bay the building doesn't cover yet is staked out on
+-- the ground (painted lines and a name board) from the start, so every car can be found: its ghost
+-- stands where it will park and its buy pad in the bay's mouth, toward the track and the garage
+-- lane (Config/Land.garageLane), clear of the longest ghost's nose (CAR_Z + 9.5).
+-- The Apex Hypercar is a Robux car: nothing Robux stands in front of the garages (owner,
+-- 2026-11-22: "add the flying car green disk and the other robux stuff in the corner of the
+-- paddock. Move the actual preview of the cars as well"), so its locked showcase stands in the
+-- Robux corner beside the Aero-Formula (HYPER_CORNER). Its bay is never staked out (it has no ghost
+-- or buy pad); the factory builds it with the others (no lift: the plot build doesn't know the
+-- pass), and once the car is bought it parks there, or in the corner before the factory stands.
 GarageSlots.BAY_W = 14
 GarageSlots.BAY_Z0 = -200 -- back of the bays (the hall or the back room behind)
 GarageSlots.BAY_Z1 = -170 -- the openings, toward the track
@@ -146,7 +151,7 @@ do
 		{ "Hypercar", -63 }, -- the west end, on the walk in from the owner door
 	}
 	for i, e in list do
-		table.insert(GarageSlots.BAYS, { vehicle = e[1], x = e[2], index = i })
+		table.insert(GarageSlots.BAYS, { vehicle = e[1] :: any, x = e[2] :: any, index = i })
 	end
 end
 GarageSlots.BayOf = {} :: { [string]: Bay }
@@ -167,8 +172,20 @@ function GarageSlots.buildingBays(stage: number): { [string]: boolean }
 			out[b.vehicle] = true
 		end
 	end
-	out.Hypercar = true -- the Robux showcase bay
 	return out
+end
+
+-- Does a car's bay stand built (not just staked out) at this HQ stage, for this owned set? The
+-- building's bays, an owned car's bay, and from the workshop the Second Garage Bay's lean-to annex
+-- for the Formula 2 (Build/Facility garageRow). `owned` nil: only the building's own bays.
+function GarageSlots.bayBuilt(id: string, stage: number, owned: { [string]: any }?): boolean
+	if GarageSlots.buildingBays(stage)[id] then
+		return true
+	end
+	if not owned then
+		return false
+	end
+	return owned["v_" .. id] == true or (math.clamp(stage, 0, 2) == 1 and id == "F2" and owned.f_bay2 == true)
 end
 
 -- Floor the car stands on in its bay: the container floor or the pallet deck at the camp, a low
@@ -202,10 +219,22 @@ function GarageSlots.padFloorY(stage: number): number
 	local g = math.clamp(stage, 0, 2)
 	return if g == 0 then 0 elseif g == 1 then FW else FF
 end
+-- The one rule for a car's buy pad and its ghost: the floor of its bay where the bay is built
+-- (bayBuilt, the lean-to annex included), the ground where it is only staked out.
+function GarageSlots.vehiclePadY(id: string, stage: number, owned: { [string]: any }?): number
+	return if GarageSlots.bayBuilt(id, stage, owned) then GarageSlots.padFloorY(stage) else 0
+end
+function GarageSlots.vehicleGhostY(id: string, stage: number, owned: { [string]: any }?): number
+	return if GarageSlots.bayBuilt(id, stage, owned) then GarageSlots.ghostFloorY(id, stage) else 0
+end
 
 -- Bike stands. While the track has no pit lane (tiers 0..2) the bikes stand on a rack by the start
 -- line, west of the spawn (owner, 2026-11-22: "the bikes are off in the back"), nose to the paddock
--- (yaw 0) with their buy pads on the track side of them; from the National Circuit the pit lane
+-- (yaw 0) with their buy pads on the track side of them, the pads' rims at least 2 studs short of
+-- the armco line and the sponsor boards behind it (track edge - 5, Build/TrackLayers
+-- STRAIGHT_BARRIER): the Club Circuit's wider track brings that line 4 studs nearer, so there the
+-- rack stands 2 studs further back with its pads 3 studs nearer the bikes (STANDS_CLUB); from the
+-- National Circuit the pit lane
 -- takes that ground, so they stand in front of the HQ's promenade face, east of the entrance (the
 -- factory's glazing is at Z -228.4), nose to the building, their pads under them (the ghost
 -- stands over its pad there). `nose` is the Z of each bike's nose, `yaw` its heading, `padZ` its
@@ -222,6 +251,16 @@ GarageSlots.STANDS_FRONT = {
 	padZ = -146.5,
 	front = true,
 } :: StandRow
+GarageSlots.STANDS_CLUB = {
+	stands = {
+		{ vehicle = "RustyBike", x = -22, z = -160 },
+		{ vehicle = "RoadBike", x = -33, z = -160 },
+	},
+	nose = -160,
+	yaw = 0,
+	padZ = -149.5,
+	front = true,
+} :: StandRow
 GarageSlots.STANDS_HQ = {
 	stands = {
 		{ vehicle = "RustyBike", x = 25, z = -229.3 },
@@ -235,7 +274,10 @@ GarageSlots.STANDS_HQ = {
 GarageSlots.FRONT_MAX_TIER = 2 -- the last track tier with the rack by the start line
 
 function GarageSlots.standsFor(tier: number): StandRow
-	return if tier <= GarageSlots.FRONT_MAX_TIER then GarageSlots.STANDS_FRONT else GarageSlots.STANDS_HQ
+	if tier > GarageSlots.FRONT_MAX_TIER then
+		return GarageSlots.STANDS_HQ
+	end
+	return if tier >= 2 then GarageSlots.STANDS_CLUB else GarageSlots.STANDS_FRONT
 end
 
 -- The stand of a bike at a track tier.
@@ -264,11 +306,31 @@ end
 -- The Aero-Formula's turntable plinth by the promenade fence, east of the HQ (it flies, so it has
 -- no bay): the locked Robux showcase or the owned car, at every stage.
 GarageSlots.AERO = { x = 95, z = -238, y = 1, d = 22 }
+-- The Apex Hypercar's showcase in the Robux corner, west of the Aero-Formula's plinth (between it
+-- and the factory's east wall, south of the sim room), nose to the promenade like the Aero-Formula:
+-- the locked car with its Robux card at every stage, and the bought car until the factory builds
+-- its bay. `w`, `l`: the ground it keeps (Config/Land keep-outs) round the longest footprint.
+GarageSlots.HYPER_CORNER = { x = 77, z = -237.5, yaw = 0, w = 12, l = 22 }
+
+local function hyperCorner(): Slot
+	local h = GarageSlots.HYPER_CORNER
+	return slot("corner_Hypercar", "Car", h.x, h.z, 0, h.yaw, "centre", { 0, 0.5, -0.5 }, { home = { h.x, h.z }, maxWidth = h.w - 1, maxLength = h.l - 1 })
+end
 
 -- The fixed slots of a vehicle (its bay, stand or plinth) at an HQ stage and track tier, in the
--- order tried.
-function GarageSlots.forVehicle(id: string, stage: number, tier: number?): { Slot }
+-- order tried. `locked`: a Robux car the owner doesn't have (its showcase).
+function GarageSlots.forVehicle(id: string, stage: number, tier: number?, locked: boolean?): { Slot }
 	local bay = GarageSlots.BayOf[id]
+	if id == "Hypercar" and bay then
+		-- the Robux corner while locked or before the factory; its factory bay has no lift
+		if locked or math.clamp(stage, 0, 2) < 2 then
+			return { hyperCorner() }
+		end
+		return {
+			slot("bay_" .. id, "Car", bay.x, GarageSlots.CAR_Z, FF, 180, "centre", { 0, 0.5, -0.5, 1, -1 }, { home = { bay.x, GarageSlots.CAR_Z }, maxWidth = GarageSlots.BAY_W - 3, maxLength = GarageSlots.DECK_L }),
+			hyperCorner(),
+		}
+	end
 	if bay then
 		local y = GarageSlots.floorY(stage)
 		return {

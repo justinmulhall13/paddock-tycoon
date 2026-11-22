@@ -722,11 +722,14 @@ local function pitCrew(ctx: Ctx, m: Model)
 	local hw = ctx.path.track.width / 2
 	local zo = STRAIGHT_Z - hw - 13
 	-- on the pit lane at their boxes (2026-11-22: the garage lane runs along the garages' mouths,
-	-- where they used to stand), the lollipop at the front of the box
+	-- where they used to stand), the lollipop at the front of the box, the six stepped out toward
+	-- the box's outer end so the east crew keeps off the track link's end (Config/Land PIT_CREW)
 	local z, y = zo + 1.6, SY
-	for _, gx in { -17, 17 } do
-		for k, dx in { -6, -3.5, -1.2, 1.2, 3.5, 6 } do
-			local cf = ctx.CF(gx + dx, y, z + (if k % 2 == 0 then -1.2 else 0), 180) -- facing the track
+	local crew = Land.PIT_CREW
+	for _, gx in crew.boxes do
+		local side = if gx > 0 then 1 else -1
+		for k, dx in crew.dx do
+			local cf = ctx.CF(gx + side * dx, y, z + (if k % 2 == 0 then -1.2 else 0), 180) -- facing the track
 			Decor.person(m, cf, ctx.colors.primary, ctx.rng, ctx.colors.secondary)
 		end
 		-- lollipop

@@ -6,7 +6,13 @@
 -- the HQ's promenade face), the Aero-Formula on its plinth;
 -- a spot the built plot can't take sends its vehicle to a tidy row by the HQ. Walking up to one shows
 -- "Take to track" (E) and clicking it does the same: both call VehicleService.spawn, the path of
--- the SpawnVehicle remote, which puts the owner on the start line in that vehicle.
+-- the SpawnVehicle remote, which puts the owner on the start line in that vehicle. A car in its bay
+-- of the garage row shows "Drive out" (E, and the click) instead, with "Take to track" on F: Drive
+-- out puts the owner in it on the garage lane in front of the bay (VehicleService.driveOut), nose
+-- toward the track link, so they drive it out onto the track or down the paddock road and out
+-- through the gate onto the island's roads (owner, 2026-11-22: "a road that starts in front of
+-- where all the cars live ... so I can drive them out to the open road to roam or straight to the
+-- track").
 --
 -- A display is a static copy of the vehicle's template (ReplicatedStorage.Assets.Vehicles, from
 -- BodyKit) in the team livery, every part anchored with no collision, touch or queries, inside one
@@ -38,10 +44,10 @@
 -- Signature), so a layout taken against a half-built or older plot is never kept; the box and the
 -- label are only rebuilt when a vehicle moves. A layout that a vehicle pushed off a slot is done
 -- again from scratch once that vehicle is removed. A Robux car the owner doesn't have (the
--- Aero-Formula, the Apex Hypercar) stands locked in its own spot with a Robux card, and using it
--- opens its pass purchase instead. Every other vehicle not owned yet stands as a see-through ghost
--- in its own spot, its buy pad in front of it (see "ghosts" below), so the whole ladder can be
--- found from the start. Nothing runs per frame (a parked bike is looked at once a second).
+-- Aero-Formula, the Apex Hypercar) stands locked in its own spot in the Robux corner with a Robux
+-- card (GarageSlots.forVehicle with `locked`), and using it opens its pass purchase instead. Every
+-- other vehicle not owned yet stands as a see-through ghost in its own spot, its buy pad in front
+-- of it (see "ghosts" below), so the whole ladder can be found from the start. Nothing runs per frame (a parked bike is looked at once a second).
 --
 -- API: Garage.init()
 local CollectionService = game:GetService("CollectionService")
@@ -753,8 +759,11 @@ local function promptShowcase(player: Player, key: string)
 	end
 end
 
--- The prompt and the click both land here.
-local function onUse(ps: PlotState, key: string, who: Player)
+local LANE_LIFT = 0.18 -- Drive out: the lane's top (Build/Base ROAD_H / 2) and the 0.1 every spawn stands proud
+
+-- The prompt and the click both land here. `toTrack`: the "Take to track" prompt of a car in its
+-- bay (its main prompt and the click drive it out of the bay).
+local function onUse(ps: PlotState, key: string, who: Player, toTrack: boolean?)
 	local d = ps.displays[key]
 	if not d or not d.model then
 		return
@@ -775,8 +784,20 @@ local function onUse(ps: PlotState, key: string, who: Player)
 		return
 	end
 	local id = d.vehicle.id
+	local slot = d.placement.slot
+	local bay = GarageSlots.BayOf[id]
+	local out: CFrame? = nil
+	if not toTrack and bay and slot.key == "bay_" .. id then
+		local x, z, yaw = Land.driveOutSpot(bay.x)
+		out = ps.plot.origin * CFrame.new(x, LANE_LIFT, z) * CFrame.Angles(0, math.rad(yaw), 0)
+	end
 	task.spawn(function()
-		local ok, why = VehicleService.spawn(who, id)
+		local ok: boolean, why: string? = false, nil
+		if out then
+			ok, why = VehicleService.driveOut(who, id, out)
+		else
+			ok, why = VehicleService.spawn(who, id)
+		end
 		if not ok and who.Parent then
 			notify(who, why or "That vehicle can't go out right now", if why == "One moment" then "Info" else "Bad")
 		end
@@ -836,21 +857,38 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	promptAt.Name = "PromptAnchor"
 	promptAt.Position = Vector3.new(0, promptUp, 0)
 	promptAt.Parent = box
+	-- a car in its own bay drives out onto the garage lane (E and the click), or goes to the track (F)
+	local inBay = not d.locked and pl.slot.key == "bay_" .. v.id
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.Name = "TakeToTrack"
-	prompt.ActionText = if d.locked then "Buy with Robux" else "Take to track"
+	prompt.Name = if inBay then "DriveOut" else "TakeToTrack"
+	prompt.ActionText = if d.locked then "Buy with Robux" elseif inBay then "Drive out" else "Take to track"
 	prompt.ObjectText = v.name
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = math.max(PROMPT_REACH, p.l / 2 + 4)
 	prompt.Parent = promptAt
 	CollectionService:AddTag(prompt, PROMPT_TAG)
+	local key = d.key
+	if inBay then
+		local track = Instance.new("ProximityPrompt")
+		track.Name = "TakeToTrack"
+		track.ActionText = "Take to track"
+		track.ObjectText = v.name
+		track.KeyboardKeyCode = Enum.KeyCode.F
+		track.GamepadKeyCode = Enum.KeyCode.ButtonY
+		track.HoldDuration = 0
+		track.MaxActivationDistance = prompt.MaxActivationDistance
+		track.Parent = promptAt
+		CollectionService:AddTag(track, PROMPT_TAG)
+		track.Triggered:Connect(function(who: Player)
+			onUse(ps, key, who, true)
+		end)
+	end
 	local click = Instance.new("ClickDetector")
 	click.Name = "TakeToTrackClick"
 	click.MaxActivationDistance = CLICK_DISTANCE
 	click.Parent = box
 	CollectionService:AddTag(click, CLICK_TAG)
-	local key = d.key
 	prompt.Triggered:Connect(function(who: Player)
 		onUse(ps, key, who)
 	end)
@@ -863,7 +901,7 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	-- measured from the prompt anchor so the prompt never sits on the card, and raised to the
 	-- slot's labelY above the floor when that is higher (the container's back kart, whose tag would
 	-- stack behind the front one's from the doors). The showcase card is taller but sits no higher:
-	-- the Hypercar's lift puts it under the hall ceiling, and the prompt only shows close up.
+	-- the prompt only shows close up.
 	local labelUp = promptUp + LABEL_UP + 0.8
 	local labelY = pl.slot.labelY
 	if labelY then
@@ -900,9 +938,8 @@ local function ghostFloor(s: PlayerData.Session, id: string, stage: number): num
 	if not GarageSlots.BayOf[id] then
 		return 0
 	end
-	local built = GarageSlots.buildingBays(stage)[id] == true
-		or (math.clamp(stage, 0, 2) == 1 and id == "F2" and s.data.owned.f_bay2 == true) -- the lean-to annex
-	return if built then GarageSlots.ghostFloorY(id, stage) else 0
+	-- the rule BuyPads stands the car's pad by (the lean-to annex included)
+	return GarageSlots.vehicleGhostY(id, stage, s.data.owned)
 end
 
 local function buildGhost(plot: Plots.Plot, v: Vehicles.Vehicle, p: Prepared, x: number, z: number, y: number, yaw: number): Model
@@ -1075,7 +1112,7 @@ local function relayout(ps: PlotState)
 	local byKey: { [string]: Slot } = {}
 	for _, list in { wants, showcases } do
 		for _, w in list do
-			own[w.key] = GarageSlots.forVehicle(w.vehicle.id, stage, tier)
+			own[w.key] = GarageSlots.forVehicle(w.vehicle.id, stage, tier, w.locked)
 			for _, slot in own[w.key] do
 				byKey[slot.key] = slot
 			end

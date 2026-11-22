@@ -29,14 +29,18 @@ price painted on the disc and the name and price floating above it. Walk onto a 
 round and find them. Every vehicle has its pad from the start, in front of a see-through ghost of
 itself, with a VEHICLE tag, its top speed and price; one you can't buy yet is grey and says what it
 needs first. Bays the HQ doesn't cover yet are staked out on the ground. A paddock road runs from
-the gate along the garage fronts and branches off to the track (or the pit lane). Yard Lights ($120, right after clearing the junk) light the paddock and
+the gate along the garage fronts and branches off to the track (or the pit lane): "Drive out" (E)
+on a car in its bay puts you in it on that lane, to drive onto the track or out through the gate
+onto the island. Yard Lights ($120, right after clearing the junk) light the paddock and
 the track at night. Buying land moves the fence out and makes room for bigger circuits. Green
-Robux pads in a corner by the Aero-Formula's plinth sell the passes. Every vehicle you own stands on show in its own fixed spot
+Robux pads in a corner by the Aero-Formula's plinth sell the passes, and the Robux cars stand on show
+there too (the Aero-Formula on its plinth, the Apex Hypercar beside it). Every vehicle you own stands on show in its own fixed spot
 on your plot, the same spot at every HQ stage: each car in its bay of the garage row along the
 track side (on pallets under a tarp at the camp, on a scissor lift in the workshop and in its own
 pit garage in the factory, with its name over the bay), each bike at its stand (on the rack by the start line, later in front of the HQ),
-the Aero-Formula on a plinth. Press E or click it to take it to the track. The Robux cars you don't
-have stand locked in their spots with a Robux card. Every HQ building is walk-in with a real
+the Aero-Formula on a plinth. Press E or click a car in its bay to drive it out onto the garage
+lane, or F to take it straight to the track (E on the others). The Robux cars you don't have stand
+locked in the Robux corner with a Robux card. Every HQ building is walk-in with a real
 interior: the trailer and gazebo, the workshop's back room and mezzanine office up a steel stair,
 the factory hall with a stair core up every floor (Design Office, Trophy Hall, Esports Lounge) to
 the roof, a tyre store, a walk-in simulator room and museum. The HQ
