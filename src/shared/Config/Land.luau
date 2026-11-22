@@ -14,9 +14,11 @@
 -- require their land the same way.
 --
 -- Also here, because they depend on the land, the track tier and the HQ stage: the spawn spot by
--- the start line (Land.spawn) and the walk-around buy pads (Land.padLayout): every upgrade has a
--- fixed home where it belongs (track items by the track, shoes inside the trailer, bikes at the
--- bike rack, land at the fence...) and the Robux pads sit by the spawn and along the walk to the HQ.
+-- the start line (Land.spawn), the paddock road (Land.garageLane, Land.trackLink, Land.driveway)
+-- and the walk-around buy pads (Land.padLayout): every upgrade has a fixed home where it belongs
+-- (track items by the track, the running shoes at the shoe cart by the spawn, each vehicle in front
+-- of its ghost in its bay or at the bike rack, land at the fence...) and the Robux pads stand
+-- together in the Robux corner by the Aero-Formula's plinth (Land.robuxHomes).
 local Catalog = require("./Catalog")
 local GarageSlots = require("./GarageSlots")
 local Tracks = require("./Tracks")
@@ -172,6 +174,109 @@ function Land.plaza(tier: number): Rect
 	return { x0 = -30, x1 = 22, z0 = -170, z1 = Tracks.MAIN_STRAIGHT_Z - hw - 1 }
 end
 
+-- ─────────────────────────────── the paddock road ───────────────────────────────
+-- Owner, 2026-11-22: "a road that starts in front of where all the cars live in their respective
+-- garages so I can drive them out to the open road to roam or straight to the track". Three
+-- pieces, all flush with the ground (Build/Base builds them 0.08 proud, ramps where they meet
+-- something higher):
+--   * the garage lane along the mouths of the garage row (Z LANE_Z0..LANE_Z1), from the east end
+--     of the row to the driveway: the corridor between the vault and the garage row at the camp and
+--     the workshop, or on round the north of the vault to the West Lot's driveway once that is
+--     owned (Land.driveway, which runs on through the gate onto the promenade road and the island);
+--   * the track link from the lane across the lawn to the main straight, east of the spawn
+--     (X LINK_X0..LINK_X1, inside the bare apron the Dirt Track keeps clear): onto the dirt verge on
+--     the Dirt Track, up a ramp onto the asphalt (Build/TrackLayers leaves a gap in the armco
+--     there), or up a ramp onto the pit lane from the National Circuit on.
+Land.LANE_Z0 = -170 -- the bay openings (GarageSlots.BAY_Z1)
+Land.LANE_Z1 = -162.5 -- the paddock's edge kerb is at -162 (Build/Base)
+Land.LINK_X0 = 2
+Land.LINK_X1 = 13
+Land.LINK_RAMP = 6 -- studs of ramp up to a raised surface at the link's end
+Land.VERGE_IN = 3.2 -- Dirt Track: the link stops this far past the dirt edge, where the verge rises past it
+
+local function stageGroup(stage: number): number
+	return math.clamp(stage, 0, 2) + 1
+end
+
+-- The lane along the garage row's mouths.
+function Land.garageLane(tier: number, stage: number): Rect
+	local west = if tier >= 1 or stageGroup(stage) == 3 then -142 else -96
+	return { x0 = west, x1 = 71, z0 = Land.LANE_Z0, z1 = Land.LANE_Z1 }
+end
+
+export type Link = { rect: Rect, rampZ: number?, topY: number } -- rampZ: the ramp starts here (nil = none; it may start back in the lane)
+-- The track link for a track tier; `pitLane`: the pit lane is built (tier 3 on), so it ends on the
+-- pit lane's outer edge. Its far end meets a surface `topY` up (TrackPath.SURFACE_Y on asphalt
+-- and the pit lane; the lawn under the Dirt Track's verge).
+function Land.trackLink(tier: number, pitLane: boolean?): Link
+	local hw = Tracks.byTier(tier).width / 2
+	local edge = Tracks.MAIN_STRAIGHT_Z - hw
+	local z1, rampZ, topY
+	if tier == 0 then
+		z1, rampZ, topY = edge - Land.VERGE_IN, nil, 0
+	elseif tier >= 3 and pitLane then
+		-- the pit lane's outer edge (Build/Trackside); on the Championship Circuit the strip is 3.5
+		-- deep, so the ramp starts back in the garage lane
+		z1 = edge - 13
+		rampZ, topY = z1 - Land.LINK_RAMP, Land.PIT_SURFACE_Y
+	else
+		z1 = edge
+		rampZ, topY = z1 - Land.LINK_RAMP, Land.PIT_SURFACE_Y
+	end
+	return { rect = { x0 = Land.LINK_X0, x1 = Land.LINK_X1, z0 = Land.LANE_Z1, z1 = z1 }, rampZ = rampZ, topY = topY }
+end
+
+-- ─────────────────────────────── by the start line ───────────────────────────────
+-- Owner, 2026-11-22: "the running shoes are out of the way and not obvious to buy... move a small
+-- running shoe cart out by the start". While the track has no pit lane (tiers 0..2) a janky shoe
+-- cart (Build/Facility ShoeCart) stands just ahead and to the left of the spawn, its buy pad in
+-- front of it (the shoes take turns on it: Running Shoes, Trail Runners, Carbon Spikes); from the
+-- National Circuit on the pit lane takes that ground and the shoes go back inside the HQ.
+Land.SHOE_MAX_TIER = 2
+Land.SHOE_CART = { x = -3, z = -160.25, w = 6.4, d = 2.5, yaw = 0 } -- centre, size; faces +Z (the track)
+Land.SHOE_PAD = { -3, -154 }
+
+-- Fixed things by the start line at a track tier (the track link, the bike rack, the shoe cart),
+-- as plot-local rects: structure spots, trackside dressing, pads and light poles keep off them.
+function Land.frontRects(tier: number): { Rect }
+	local out: { Rect } = {}
+	table.insert(out, Land.trackLink(tier).rect)
+	if tier <= GarageSlots.FRONT_MAX_TIER then
+		table.insert(out, GarageSlots.standRect(GarageSlots.standsFor(tier)))
+	end
+	if tier <= Land.SHOE_MAX_TIER then
+		local c = Land.SHOE_CART
+		table.insert(out, { x0 = c.x - c.w / 2, x1 = c.x + c.w / 2, z0 = c.z - c.d / 2, z1 = c.z + c.d / 2 })
+	end
+	return out
+end
+
+-- Is plot-local (x, z) within `pad` studs of one of the front rects (track link, bike rack, shoe
+-- cart)? Trackside dressing (boards, banners, floodlights) and the structure spots keep off them.
+function Land.onFront(tier: number, x: number, z: number, pad: number): boolean
+	for _, r in Land.frontRects(tier) do
+		if x > r.x0 - pad and x < r.x1 + pad and z > r.z0 - pad and z < r.z1 + pad then
+			return true
+		end
+	end
+	return false
+end
+
+-- Is plot-local (x, z) within `pad` studs of the paddock road or one of the front rects?
+function Land.onRoad(tier: number, stage: number, x: number, z: number, pad: number): boolean
+	for _, r in Land.driveway(tier, stage) do
+		if x > r.x0 - pad and x < r.x1 + pad and z > r.z0 - pad and z < r.z1 + pad then
+			return true
+		end
+	end
+	for _, r in Land.frontRects(tier) do
+		if x > r.x0 - pad and x < r.x1 + pad and z > r.z0 - pad and z < r.z1 + pad then
+			return true
+		end
+	end
+	return false
+end
+
 -- ─────────────────────────────── floors ───────────────────────────────
 -- Floor tops inside the enterable HQ buildings (Build/Facility builds them at these heights and
 -- pads inside stand on them).
@@ -196,19 +301,21 @@ local ROLE: { [string]: string } = {
 	t_crew = "crew",
 }
 
--- Vehicles have no stage home: each car's pad stands in its own bay of the fixed garage row and
--- each bike's on its own stand (Config/GarageSlots), at every stage (see vehicleHome below).
+-- Vehicles have no stage home: each car's pad stands in the mouth of its own bay of the fixed
+-- garage row and each bike's in front of its stand (Config/GarageSlots), at every stage (see
+-- vehicleHome below). The shoes stand at the shoe cart while it is up (SHOE_CART).
 local STAGE_HOMES: { [string]: { Home } } = {
 	-- stage 0: inside the trailer (shoe shelf, driver desk). Stage 1: the workshop's back room.
 	-- Stage 2+: the factory hall, on the lines of the garage partitions so the walk from the
 	-- entrance and every bay's open back stays clear.
 	shoes = { { -48, -215, FT }, { -22, -206, FW }, { -56, -206, FF } },
 	driver = { { -29, -214, FT }, { -11, -206, FW }, { -42, -206, FF } },
-	crew = { { 76, -180, 0 }, { 19, -206, FW }, { -28, -206, FF } },
-	-- facility kit: the chairs and the lamp on the pit-side strip where they are built
-	f_chair = { { 38, -164, 0 }, { 38, -164, 0 }, { 82, -176, 0 } },
-	f_lamp = { { 52, -164, 0 }, { 52, -164, 0 }, { 96, -184, 0 } },
-	f_tools = { { 27, -211, 0 }, { -58, -164, 0 }, { -58, -164, 0 } }, -- under the camp gazebo
+	crew = { { 106, -189, 0 }, { 19, -206, FW }, { -28, -206, FF } }, -- camp: east of the garage row
+	-- facility kit, where it is built: the chairs and the lamp east of the garage row (the garage
+	-- lane runs along the bays' mouths), the tools under the camp gazebo, then east of the row
+	f_chair = { { 79.5, -179, 0 }, { 79.5, -179, 0 }, { 79.5, -179, 0 } },
+	f_lamp = { { 96, -178, 0 }, { 96, -178, 0 }, { 96, -178, 0 } },
+	f_tools = { { 27, -211, 0 }, { 78, -166, 0 }, { 78, -166, 0 } },
 	f_workshop = { { -6, -212, 0 }, { -6, -212, 0 }, { -6, -212, 0 } },
 	f_bay2 = { { -35, -205, 0 }, { -35, -205, 0 }, { -84, -184, 0 } }, -- behind the bay it builds
 	f_emblem = { { 8, -206, FW }, { 8, -206, FW }, { -14, -206, FF } },
@@ -227,24 +334,27 @@ local STAGE_HOMES: { [string]: { Home } } = {
 	-- inside the gate, east of the driveway's throat
 	f_door = { { -73, -242, 0 }, { -73, -242, 0 }, { -73, -242, 0 } },
 	-- annexes: in front of (track side of) where each one is built
-	f_sim = { { 88, -192, 0 }, { 88, -192, 0 }, { 88, -192, 0 } },
+	f_sim = { { 88, -192, 0 }, { 88, -192, 0 }, { 88, -192, 0 } }, -- by the doorway (X 93.5..98.5)
 	f_windtunnel = { { 160, -182, 0 }, { 160, -182, 0 }, { 160, -182, 0 } },
 	f_museum = { { 258, -178, 0 }, { 258, -178, 0 }, { 258, -178, 0 } },
 }
 
--- A vehicle's pad: in its bay (where the car will stand) or on its stand.
-local function vehicleHome(vehicle: string, stage: number): Spot?
+-- A vehicle's pad: in its bay's mouth, in front of the car's ghost (on the building's floor where
+-- the building covers the bay, on the ground where the bay is only staked out), or on the track
+-- side of its bike stand.
+local function vehicleHome(vehicle: string, stage: number, tier: number): Spot?
 	local bay = GarageSlots.BayOf[vehicle]
 	if bay then
 		local built = GarageSlots.buildingBays(stage)[vehicle] == true
 		return { x = bay.x, z = GarageSlots.PAD_Z, y = if built then GarageSlots.padFloorY(stage) else 0 }
 	end
-	local st = GarageSlots.StandOf[vehicle]
+	local st = GarageSlots.standOf(vehicle, tier)
 	if st then
-		return { x = st.x, z = GarageSlots.STAND_PAD_Z, y = 0 }
+		return { x = st.x, z = GarageSlots.standsFor(tier).padZ, y = 0 }
 	end
 	return nil
 end
+Land.vehicleHome = vehicleHome
 
 -- Track structures with a reserved spot: the pad stands on the spot itself (kept clear until the
 -- structure is bought, then the structure appears right there).
@@ -337,25 +447,15 @@ end
 -- The track upgrade's pad by the spawn first sells one of the items that upgrade needs.
 local TRACK_UP_LEAD: { [number]: string } = { [1] = "t_kerbs", [2] = "t_lights", [3] = "t_foam" }
 
-local function stageGroup(stage: number): number
-	return math.clamp(stage, 0, 2) + 1
-end
-
--- Between the pit lane and the HQ's track-side face (National Circuit on).
-local function pitStripZ(tier: number): number
-	local hw = Tracks.byTier(tier).width / 2
-	local zo = Tracks.MAIN_STRAIGHT_Z - hw - 13 -- pit lane outer edge (Build/Trackside)
-	return (zo - 170) / 2
-end
-
--- Track items with a home of their own at a tier: the pit lane between the HQ and the straight,
--- the podium and the footbridge where they are built.
+-- Track items with a home of their own at a tier: the pit lane by the east end of the strip
+-- between the garage lane and the straight, the podium and the footbridge where they are built.
 local TIER_HOMES: { [string]: { [number]: { number } } } = {
-	t_pitlane = { [3] = { 66, pitStripZ(3) } },
-	t_podium = { [4] = { -130, -165 } },
+	t_pitlane = { [3] = { 100, -161 } },
+	t_podium = { [4] = { -130, -176 } },
 	t_bridge = { [4] = { 130, -166 } },
-	-- Yard Lights: by the east paddock pole they put up (the Dirt Track's is in DIRT_HOMES)
-	t_yardlights = { [1] = { 26, -161 }, [2] = { 26, -161 }, [3] = { 76, -170 }, [4] = { 76, -167 } },
+	-- Yard Lights: by the east paddock pole they put up (the Dirt Track's is in DIRT_HOMES), off the
+	-- garage lane; east of the garage row once the pit lane takes the strip
+	t_yardlights = { [1] = { 32, -153 }, [2] = { 32, -153 }, [3] = { 108, -174 }, [4] = { 108, -174 } },
 }
 
 local function spawnPads(tier: number): { [string]: Spot }
@@ -366,38 +466,22 @@ local function spawnPads(tier: number): { [string]: Spot }
 		-- x 18: clear of the Club Circuit's sponsor banner, which stands in the plaza (Build/Trackside)
 		out.trackUp = { x = 18, z = sz - 2, y = 0 }
 	elseif tier >= 3 then
-		out.trackUp = { x = -30, z = pitStripZ(tier), y = 0 }
+		-- east of the garage row, by the east end of the strip (the garage lane takes the rest)
+		out.trackUp = { x = 111, z = -162, y = 0 }
 	end
 	return out
 end
 
--- Robux pads: one by the spawn, the rest along the walk from it to the HQ door.
-function Land.robuxHomes(tier: number, stage: number): { Spot }
-	local _, sz = Land.spawn(tier)
-	local g = stageGroup(stage)
+-- Robux pads: all of them together in the Robux corner (owner, 2026-11-22: "add the flying car
+-- green disk and the other robux stuff in the corner of the paddock"), the south-east corner of
+-- the paddock by the promenade fence, beside the Aero-Formula on its plinth (GarageSlots.AERO):
+-- a column of four along the fence-side edge of the walk down past the sim room, the same at every
+-- track tier and HQ stage. None in front of the garages or on the walk to the HQ.
+Land.ROBUX_CORNER = { { 113, -241 }, { 113, -230 }, { 113, -219 }, { 113, -208 } }
+function Land.robuxHomes(_tier: number, _stage: number): { Spot }
 	local list: { Spot } = {}
-	if tier <= 2 then
-		table.insert(list, { x = -8, z = sz - 14, y = 0 })
-		-- (never inside the garage row, Z -200..-170: a bay can be built there at any stage)
-		if g == 1 then
-			for _, p in { { -24, -164 }, { 20, -164 }, { -66, -208 } } do
-				table.insert(list, { x = p[1], z = p[2], y = 0 })
-			end
-		elseif g == 2 then
-			for _, p in { { -24, -164 }, { 22, -164 }, { -40, -212 } } do
-				table.insert(list, { x = p[1], z = p[2], y = 0 })
-			end
-		else
-			for _, p in { { 0, -165 }, { -34, -165 }, { -84, -162 } } do
-				table.insert(list, { x = p[1], z = p[2], y = 0 })
-			end
-		end
-	else
-		-- between the pit lane and the HQ: either side of the crew, never on the pit lane itself
-		local mid = pitStripZ(tier)
-		for _, x in { 0, -42, -72, -84 } do
-			table.insert(list, { x = x, z = mid, y = 0 })
-		end
+	for _, p in Land.ROBUX_CORNER do
+		table.insert(list, { x = p[1], z = p[2], y = 0 })
 	end
 	return list
 end
@@ -415,8 +499,10 @@ end
 -- vault and the garage row); from the apron a car reaches it between the vault and the garage row
 -- while the camp or the workshop stands, or round the west of the vault on the West Lot (the
 -- factory's tyre store fills the gap by the garage row, so the Factory Floor requires the West
--- Lot, and every circuit from the Kart Circuit on owns it).
-function Land.driveway(tier: number, stage: number): { Rect }
+-- Lot, and every circuit from the Kart Circuit on owns it). The garage lane and the track link (see
+-- the paddock road above) are part of it; `Land.gateDriveway` is the rest (from the gate to the
+-- garage apron).
+function Land.gateDriveway(tier: number, stage: number): { Rect }
 	local out: { Rect } = {
 		rect(-113, -77, -250, -199), -- the throat behind the gate
 	}
@@ -431,6 +517,13 @@ function Land.driveway(tier: number, stage: number): { Rect }
 	return out
 end
 
+function Land.driveway(tier: number, stage: number): { Rect }
+	local out = Land.gateDriveway(tier, stage)
+	table.insert(out, Land.garageLane(tier, stage)) -- along the bays' mouths
+	table.insert(out, Land.trackLink(tier).rect) -- to the track
+	return out
+end
+
 function Land.keepOuts(tier: number, stage: number): { Rect }
 	local out: { Rect } = {
 		rect(-116, -100, -194, -173), -- Team Vault (Build/Vault)
@@ -438,10 +531,16 @@ function Land.keepOuts(tier: number, stage: number): { Rect }
 		rect(121, 199, -213, -187), -- wind tunnel
 		rect(220, 296, -227, -183), -- museum
 	}
-	-- the fixed garage row (a bay can stand anywhere on it at any stage), the bike stands and the
-	-- Aero-Formula's plinth
+	-- the fixed garage row (a bay can stand anywhere on it at any stage), the bike stands, the shoe
+	-- cart and the track link by the start line, and the Aero-Formula's plinth
 	table.insert(out, rect(-71, 71, -201, -169))
-	table.insert(out, rect(21, 41, -237, -227))
+	if tier > GarageSlots.FRONT_MAX_TIER then
+		local sr = GarageSlots.standRect(GarageSlots.STANDS_HQ)
+		table.insert(out, rect(sr.x0 - 1, sr.x1 + 1, sr.z0 - 1, sr.z1 + 1))
+	end
+	for _, r in Land.frontRects(tier) do
+		table.insert(out, r)
+	end
 	local a = GarageSlots.AERO
 	table.insert(out, rect(a.x - a.d / 2 - 1, a.x + a.d / 2 + 1, -250, a.z + a.d / 2 + 1))
 	local g = stageGroup(stage)
@@ -460,18 +559,16 @@ function Land.keepOuts(tier: number, stage: number): { Rect }
 	for _, r in Land.driveway(tier, stage) do
 		table.insert(out, r)
 	end
-	-- pit-side kit (chairs, lamp, tools)
-	table.insert(out, rect(32, 40, -170, -162))
-	table.insert(out, rect(49, 55, -170, -163))
+	-- pit-side kit east of the garage row (chairs, lamp, then the tools)
+	table.insert(out, rect(75, 85, -183, -177))
+	table.insert(out, rect(93, 99, -181, -175))
 	if g >= 2 then
-		table.insert(out, rect(71, 85, -169, -164)) -- tools, east of the garage row
+		table.insert(out, rect(71, 85, -169, -164)) -- tools
 	end
 	if tier >= 3 then
 		local hw = Tracks.byTier(tier).width / 2
 		local ze = Tracks.MAIN_STRAIGHT_Z - hw
-		table.insert(out, rect(-170, 170, ze - 14, ze + 1)) -- pit lane and wall
-		table.insert(out, rect(-25, -9, -169, -163)) -- pit crew (two squads)
-		table.insert(out, rect(9, 25, -169, -163))
+		table.insert(out, rect(-170, 170, ze - 14, ze + 1)) -- pit lane and wall (the pit crews stand on their boxes)
 	end
 	if tier >= 4 then
 		table.insert(out, rect(-141, -119, -181, -171)) -- podium
@@ -582,8 +679,8 @@ Land.DirtJunk = {
 	{ x = -100, z = -20, r = 3.5, yaw = 15, kind = "door" },
 	{ x = 60, z = -50, r = 3, yaw = 90, kind = "bags" },
 	{ x = -74, z = -51, r = 3, yaw = 60, kind = "loose" },
-	{ x = 40, z = -150, r = 4, yaw = 10, kind = "drum" },
-	{ x = -46, z = -152, r = 5.5, yaw = -25, kind = "pallet" },
+	{ x = 48, z = -156, r = 4, yaw = 10, kind = "drum" }, -- (east of the Yard Lights' pad)
+	{ x = -60, z = -153, r = 5.5, yaw = -25, kind = "pallet" }, -- (west of the bike rack)
 	{ x = 80, z = -151, r = 3.5, yaw = 40, kind = "door" },
 	{ x = -60, z = -22, r = 3, yaw = -30, kind = "bags" },
 } :: { DirtJunk }
@@ -607,9 +704,12 @@ local DIRT_POLES: { { number } } = {
 -- Paddock poles up to the Club Circuit: west and east of the plaza, then by the Team Vault and out
 -- by the East Lot's pad. From the National Circuit: on the strip between the pit lane and the HQ,
 -- clear of the pads on it.
-local PADDOCK_LOW: { { number } } = { { -36, -157, -36, -140 }, { 26, -158, 26, -140 }, { -102, -162, -102, -145 }, { 84, -160, 84, -140 } }
-local PADDOCK_HIGH: { { number } } = { { -102, -166, -102, -150 }, { 44.5, -164.5, 44.5, -150 }, { 88, -165.5, 88, -150 } }
-local GEN_LOW, GEN_HIGH = { 26, -162.5 }, { 92.5, -166 } -- the generator: by the east paddock pole
+-- (2026-11-22: off the garage lane and the track link, west of the bike rack; from the National
+-- Circuit on, with the pit lane right in front of the garage lane, the string runs east of the
+-- garage row and the west pole stands only where the strip is deep enough)
+local PADDOCK_LOW: { { number } } = { { -47, -158, -47, -140 }, { 26, -158, 26, -140 }, { -90, -155, -90, -140 }, { 84, -160, 84, -140 } }
+local PADDOCK_HIGH: { { number } } = { { -66, -159.2, -66, -140 }, { 88, -165.5, 88, -150 }, { 114, -184, 100, -170 } }
+local GEN_LOW, GEN_HIGH = { 20, -157.5 }, { 92.5, -166 } -- the generator: by the east paddock pole
 local CAMP_POLE = { 6, -214, -20, -214 } -- behind the kart bays, between the trailer and the gazebo, while the camp stands
 local POLE_R, GEN_R = 1.2, 2.2 -- footprint radius: the post and its sandbags; the generator on its pallet
 
@@ -629,13 +729,13 @@ table.insert(Land.DirtLights, { x = GEN_LOW[1], z = GEN_LOW[2], r = GEN_R })
 -- plot whose spots could not be found.
 local DIRT_HOMES: { [string]: { number } } = {
 	t_junk = { 8, -96 },
-	t_startline = { 8, -145 },
-	t_kart = { 8, -145 },
+	t_startline = { 22, -147 }, -- east of the track link
+	t_kart = { 22, -147 },
 	t_cones = { 78, -70 },
 	t_hay = { 78, -70 },
 	t_chairs = { -100, -59 },
 	t_sign1 = { -76, -20 },
-	t_yardlights = { 24, -150 },
+	t_yardlights = { 32, -153 },
 }
 
 Land.DirtHomes = DIRT_HOMES -- read-only: tools/test_progress.luau checks them against the track
@@ -674,6 +774,24 @@ function Land.nearDirtProp(x: number, z: number, pad: number, spots: boolean?): 
 	for _, t in Land.Tiers do
 		local p = t.pad
 		if p and t.level <= 3 and near(p[1], p[2], PAD_R) then
+			return true
+		end
+	end
+	-- the things by the start line, their pads and the paddock road (the West Lot's way round too)
+	for _, r in Land.frontRects(0) do
+		if x > r.x0 - pad and x < r.x1 + pad and z > r.z0 - pad and z < r.z1 + pad then
+			return true
+		end
+	end
+	local lane = Land.garageLane(1, 0)
+	if x > lane.x0 - pad and x < lane.x1 + pad and z > lane.z0 - pad and z < lane.z1 + pad then
+		return true
+	end
+	if near(Land.SHOE_PAD[1], Land.SHOE_PAD[2], PAD_R) then
+		return true
+	end
+	for _, st in GarageSlots.STANDS_FRONT.stands do
+		if near(st.x, GarageSlots.STANDS_FRONT.padZ, PAD_R) then
 			return true
 		end
 	end
@@ -789,10 +907,13 @@ function Land.padLayout(input: LayoutInput): Layout
 			end
 		end
 		if e.vehicle then
-			local vh = vehicleHome(e.vehicle, stage)
+			local vh = vehicleHome(e.vehicle, stage, tier)
 			if vh then
 				return vh, true
 			end
+		end
+		if ROLE[it.id] == "shoes" and tier <= Land.SHOE_MAX_TIER then
+			return { x = Land.SHOE_PAD[1], z = Land.SHOE_PAD[2], y = 0 }, true
 		end
 		local role = ROLE[it.id] or it.id
 		local h = STAGE_HOMES[role]
@@ -803,11 +924,13 @@ function Land.padLayout(input: LayoutInput): Layout
 		return nil, false
 	end
 
-	-- 1. fixed homes, as designed (checked offline, see tools/test_progress.luau)
+	-- 1. fixed homes, as designed (checked offline, see tools/test_progress.luau). Every vehicle has
+	-- its pad whatever the tier: a car or bike not buyable yet still shows (locked) in front of its
+	-- ghost, so the whole ladder can be found from the start (BuyPads).
 	local generic: { Catalog.Item } = {}
 	for _, it in Catalog.Items do
 		local h, trusted = home(it)
-		if not Land.canShow(it.id, tier, stage) then
+		if not Land.canShow(it.id, tier, stage) and not it.effects.vehicle then
 			continue
 		elseif h and trusted then
 			items[it.id] = h

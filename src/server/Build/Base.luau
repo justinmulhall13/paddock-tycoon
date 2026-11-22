@@ -72,13 +72,19 @@ local function ground(ctx: Builder.Ctx, m: Model)
 		})
 	end
 	if stage >= 1 then
-		-- a kerb-height concrete edge between paddock and lawn (reads as a clean border)
-		Geometry.part(m, Vector3.new(own.x1 - own.x0, 0.3, 1), ctx.CF((own.x0 + own.x1) / 2, 0.15, pz), {
-			Color = Palette.ConcreteDark,
-			Material = Enum.Material.Concrete,
-			CanCollide = false,
-			Name = "Edge",
-		})
+		-- a kerb-height concrete edge between paddock and lawn (reads as a clean border), cut where
+		-- the track link crosses it (Land.trackLink), so the road stays flush
+		local lx0, lx1 = Land.LINK_X0, Land.LINK_X1
+		for _, run in { { own.x0, lx0 }, { lx1, own.x1 } } do
+			if run[2] - run[1] > 0.5 then
+				Geometry.part(m, Vector3.new(run[2] - run[1], 0.3, 1), ctx.CF((run[1] + run[2]) / 2, 0.15, pz), {
+					Color = Palette.ConcreteDark,
+					Material = Enum.Material.Concrete,
+					CanCollide = false,
+					Name = "Edge",
+				})
+			end
+		end
 	end
 	for _, r in wasteBands(own) do
 		slab(ctx, m, r.x0, r.x1, r.z0, r.z1, { Color = WASTE, Material = Enum.Material.Grass, Name = "Wasteland" })
@@ -418,8 +424,19 @@ local function rustyGate(ctx: Builder.Ctx, m: Model)
 end
 
 -- ─────────────────────────────── driveway ───────────────────────────────
--- The way out for cars (Land.driveway): worn gravel at the camp, asphalt from the workshop on, 0.08
--- proud of the paddock ground and stopping short of the lawn edge (Builder.PADDOCK_Z).
+-- The paddock road (Land.driveway): worn gravel at the camp, asphalt from the workshop on, 0.08
+-- proud of the paddock ground, so flush to a car and a foot. The driveway from the gate stops
+-- short of the lawn edge (Builder.PADDOCK_Z); the garage lane runs along the bays' mouths between
+-- the driveway's pieces (its parts never overlap theirs); the track link runs on across the lawn
+-- to the main straight and ends flush with the Dirt Track's verge, or on a ramp up to the asphalt
+-- or the pit lane (Land.trackLink).
+local ROAD_H = 0.16 -- the slab, centred on the ground's top
+local RAMP_T = 0.4 -- ramp slab thickness under its sloping top
+
+local function pitLaneBuilt(ctx: Builder.Ctx): boolean
+	return ctx.tier >= 3 and ctx.owned.t_pitlane == true
+end
+
 local function driveway(ctx: Builder.Ctx, m: Model)
 	local own = Land.rect(ctx.derived.land)
 	local stage = ctx.derived.facilityStage
@@ -427,17 +444,57 @@ local function driveway(ctx: Builder.Ctx, m: Model)
 		then { Color = Palette.DirtDark, Material = Enum.Material.Pebble, CanCollide = true, Name = "Driveway" }
 		else { Color = Palette.Asphalt, Material = Enum.Material.Asphalt, CanCollide = true, Name = "Driveway" }
 	local zEnd = Builder.PADDOCK_Z - 0.6
-	for _, r in Land.driveway(ctx.tier, stage) do
+	local function slabPart(x0: number, x1: number, z0: number, z1: number, name: string)
+		x0, x1 = math.max(x0, own.x0 + 1), math.min(x1, own.x1 - 1)
+		z0 = math.max(z0, -HALF_Z + 1)
+		if x1 - x0 > 1 and z1 - z0 > 0.5 then
+			local p = Geometry.part(m, Vector3.new(x1 - x0, ROAD_H, z1 - z0), ctx.CF((x0 + x1) / 2, 0, (z0 + z1) / 2), props)
+			p.Name = name
+		end
+	end
+	local lane = Land.garageLane(ctx.tier, stage)
+	local link = Land.trackLink(ctx.tier, pitLaneBuilt(ctx))
+	-- 1. the driveway from the gate
+	local covers: { { number } } = {} -- X runs of the lane that a driveway piece already paves
+	for _, r in Land.gateDriveway(ctx.tier, stage) do
 		-- (the throat's fill stops at Z -201, where the corridor by the garage row starts)
 		local z1 = math.min(r.z1, zEnd)
 		if r.x0 == -113 and r.x1 == -77 then
 			z1 = math.min(z1, -201)
 		end
-		local x0, x1 = math.max(r.x0, own.x0 + 1), math.min(r.x1, own.x1 - 1)
-		local z0 = math.max(r.z0, -HALF_Z + 1)
-		if x1 - x0 > 1 and z1 - z0 > 1 then
-			Geometry.part(m, Vector3.new(x1 - x0, 0.16, z1 - z0), ctx.CF((x0 + x1) / 2, 0, (z0 + z1) / 2), props)
+		slabPart(r.x0, r.x1, r.z0, z1, "Driveway")
+		if r.z0 <= lane.z0 and z1 >= math.min(lane.z1, zEnd) - 1e-6 then
+			table.insert(covers, { r.x0, r.x1 })
 		end
+	end
+	-- 2. the garage lane, in the runs no driveway piece covers
+	local laneZ1 = math.min(lane.z1, zEnd)
+	table.sort(covers, function(a, b)
+		return a[1] < b[1]
+	end)
+	local x = lane.x0
+	for _, c in covers do
+		if c[2] > x and c[1] < lane.x1 then
+			slabPart(x, math.min(c[1], lane.x1), lane.z0, laneZ1, "GarageLane")
+			x = math.max(x, c[2])
+		end
+	end
+	slabPart(x, lane.x1, lane.z0, laneZ1, "GarageLane")
+	-- 3. the track link across the lawn, and its ramp
+	local lr = link.rect
+	slabPart(lr.x0, lr.x1, laneZ1, lr.z1, "TrackLink")
+	local rampZ = link.rampZ
+	if rampZ then
+		local top = ROAD_H / 2
+		Geometry.quad(
+			m,
+			ctx.W(lr.x0, top, rampZ),
+			ctx.W(lr.x1, top, rampZ),
+			ctx.W(lr.x1, link.topY, lr.z1),
+			ctx.W(lr.x0, link.topY, lr.z1),
+			RAMP_T,
+			{ Color = props.Color, Material = props.Material, CanCollide = true, Name = "TrackLinkRamp" }
+		)
 	end
 end
 
@@ -542,7 +599,7 @@ Builder.register({
 	{
 		name = "Ground",
 		signature = function(ctx)
-			return ("L%d s%d t%d"):format(ctx.derived.land, math.min(ctx.derived.facilityStage, 1), math.min(ctx.tier, 1))
+			return ("L%d s%d t%d v2"):format(ctx.derived.land, math.min(ctx.derived.facilityStage, 1), math.min(ctx.tier, 1))
 		end,
 		build = ground,
 	},
@@ -571,7 +628,7 @@ Builder.register({
 		name = "Driveway",
 		signature = function(ctx)
 			local stage = ctx.derived.facilityStage
-			return ("L%d g%d t%s v1"):format(ctx.derived.land, math.min(stage, 2), tostring(ctx.tier >= 1))
+			return ("L%d g%d t%d p%s v2"):format(ctx.derived.land, math.min(stage, 2), ctx.tier, tostring(pitLaneBuilt(ctx)))
 		end,
 		build = driveway,
 	},

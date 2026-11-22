@@ -3,8 +3,11 @@
 -- replaces the main building (walk-in workshop -> walk-in factory hall -> real upper floors up a
 -- stair core -> sky lounge). Round them all runs one garage row (Config/GarageSlots): a fixed bay
 -- per car along the track side that never moves, whatever the stage; the GarageRow layer builds
--- each bay's kit (container, carport, lean-to, lift, name boards, tools), the BikeStands and
--- AeroPlinth layers the bikes' stands and the Aero-Formula's plinth. Add-ons are separate layers
+-- each bay's kit (container, carport, lean-to, lift, name boards, tools) and stakes out the bays
+-- the building doesn't cover yet, so every car's ghost and buy pad has a marked home from the
+-- start; the BikeStands and AeroPlinth layers the bikes' stands (a rack by the start line, then in
+-- front of the HQ) and the Aero-Formula's plinth; the ShoeCart layer the cart by the start line
+-- that holds the Running Shoes pad. Add-ons are separate layers
 -- whose signatures include the stage so they re-seat when the building changes. Buy pads stand
 -- inside and round the buildings (Config/Land STAGE_HOMES); every interior keeps a clear walk
 -- from its doorway.
@@ -17,8 +20,13 @@
 --   stage 2+ hall    X -70..70, Z -228..-170: all ten pit garages, the hall behind, stair core
 --                    X 39..60 Z -218.8..-210.2 up every storey to the roof
 --   Team Office      walk-up kiosk on the back wall of the trailer, the shed or the hall
---   bike stands      X 21..41, Z -237..-227; Aero-Formula plinth X 84..106, Z -249..-227
---   pit-side strip   Z -170..-162 (chairs, lamp, tools)
+--   bike stands      tiers 0..2: a rack by the start line X -35..-20, Z -159..-152 (Config/
+--                    GarageSlots STANDS_FRONT); then X 21..41, Z -237..-227 (STANDS_HQ)
+--   shoe cart        tiers 0..2: X -6.2..0.2, Z -161.5..-159 (Config/Land SHOE_CART)
+--   Aero-Formula     plinth X 84..106, Z -249..-227
+--   garage lane      Z -170..-162.5 in front of the bays (Build/Base Driveway)
+--   pit-side kit     east of the row: chairs X 75..85 Z -183..-177, lamp X 96 Z -178, tools
+--                    and tyres X 72..83 Z -168..-165
 --   front strip      Z -249..-228 (lobby, reflecting pool)
 --   left             tyre store X -96..-70 (stage 2+)
 --   right            sim room X 74..102, wind tunnel X 123..197, museum X 222..294
@@ -1279,9 +1287,12 @@ local function teamOffice(ctx: Ctx, m: Model)
 end
 
 -- ─────────────────────────────── pit-side kit ───────────────────────────────
+-- The pit-side kit stands east of the garage row, off the garage lane in front of the bays
+-- (Config/Land.garageLane): the chairs under a parasol at X 75..85, the work lamp at X 96 lighting
+-- the bay mouths from the east, the tools and tyres at X 72..83 by the lane's east end.
 local function pitWallChairs(ctx: Ctx, m: Model)
-	for _, x in { 34, 38 } do
-		local z = -166
+	for _, x in { 77.5, 81.5 } do
+		local z = -180
 		box(ctx, m, Vector3.new(2.2, 0.3, 2.2), x, 1.95, z, { Color = Palette.White, Material = Enum.Material.Plastic, Name = "Seat" })
 		box(ctx, m, Vector3.new(2.2, 2.2, 0.3), x, 3.2, z - 1.25, { Color = Palette.White, Material = Enum.Material.Plastic, Name = "Back" })
 		for _, lx in { -0.9, 0.9 } do
@@ -1290,12 +1301,12 @@ local function pitWallChairs(ctx: Ctx, m: Model)
 			end
 		end
 	end
-	box(ctx, m, Vector3.new(0.3, 7, 0.3), 36, 3.5, -167.8, { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "ParasolPole" })
-	disc(ctx, m, 0.5, 9, 36, 7.1, -167.8, { Color = ctx.colors.primary, Material = Enum.Material.Fabric, Name = "Parasol" })
+	box(ctx, m, Vector3.new(0.3, 7, 0.3), 79.5, 3.5, -181.8, { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "ParasolPole" })
+	disc(ctx, m, 0.5, 9, 79.5, 7.1, -181.8, { Color = ctx.colors.primary, Material = Enum.Material.Fabric, Name = "Parasol" })
 end
 
 local function workLamp(ctx: Ctx, m: Model)
-	local x, z = 52, -166.5
+	local x, z = 96, -178
 	local top = Vector3.new(x, 9, z)
 	for k = 0, 2 do
 		local a = math.rad(k * 120 + 30)
@@ -1936,9 +1947,10 @@ local function markerText(board: BasePart, text: string)
 	gui.Parent = board
 end
 
--- Stage 0: a tarp carport on four scaffold poles over a pallet deck, a hand-painted name board on
--- the back poles, an oil drum and old tyres.
-local function carport(ctx: Ctx, m: Model, bay: GarageSlots.Bay)
+-- Stage 0: a tarp carport on four scaffold poles, a pallet deck under a bought car (the car's
+-- ghost stands on the ground, its buy pad in the mouth), a hand-painted name board on the back
+-- poles, an oil drum and old tyres.
+local function carport(ctx: Ctx, m: Model, bay: GarageSlots.Bay, withCar: boolean)
 	local x = bay.x
 	local pole = { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "ScaffoldPole" }
 	for _, px in { x - 6, x + 6 } do
@@ -1956,7 +1968,9 @@ local function carport(ctx: Ctx, m: Model, bay: GarageSlots.Bay)
 		CanCollide = false,
 		Name = "Tarp",
 	})
-	palletDeck(ctx, m, x)
+	if withCar then
+		palletDeck(ctx, m, x)
+	end
 	-- a plywood board nailed across the back poles
 	local board = box(ctx, m, Vector3.new(12, 1.6, 0.2), x, 5.6, BAY_Z0 + 1.25, { Color = Palette.Plywood, Material = Enum.Material.Wood, Name = "PlywoodSign" })
 	markerText(board, VEHICLE_NAME[bay.vehicle] or bay.vehicle)
@@ -2009,6 +2023,27 @@ local function containerBay(ctx: Ctx, m: Model)
 	-- a plywood board on the header
 	local board = box(ctx, m, Vector3.new(6, 1.2, 0.2), cx, CT.h - 0.8, CT.z1 + 0.1, { Color = Palette.Plywood, Material = Enum.Material.Wood, Name = "PlywoodSign" })
 	markerText(board, VEHICLE_NAME.RentalKart)
+end
+
+-- Stages 0 and 1, a bay the building doesn't cover yet and whose car isn't bought: staked out on
+-- the ground so the car can be found from the start. Painted lines round where it will park, a
+-- hand-painted name board on two stakes at the back, read from the track. Its ghost stands inside
+-- (Services/Garage) and its buy pad in the mouth (Config/GarageSlots PAD_Z). The back line ends on
+-- the side lines' inner faces, and its top stands 0.02 above theirs, so nothing z-fights.
+local function stakedBay(ctx: Ctx, m: Model, bay: GarageSlots.Bay)
+	local x = bay.x
+	local z0, z1 = BAY_Z0 + 1, BAY_Z1 - 0.5
+	for _, sx in { -1, 1 } do
+		box(ctx, m, Vector3.new(0.3, 0.06, z1 - z0), x + sx * 6.2, 0.03, (z0 + z1) / 2, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, CanCollide = false, Name = "BayLine" })
+	end
+	box(ctx, m, Vector3.new(12.1, 0.08, 0.3), x, 0.04, z0 + 0.15, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, CanCollide = false, Name = "BayLine" })
+	-- two stakes a little out of true, a plywood board nailed across them
+	for k, sx in { -1, 1 } do
+		local lean = if k == 1 then 4 else -3
+		Geometry.part(m, Vector3.new(0.3, 3.6, 0.3), ctx.CF(x + sx * 4.2, 1.8, z0 + 1.4) * CFrame.Angles(0, 0, math.rad(lean)), { Color = Palette.WoodDark, Material = Enum.Material.Wood, Name = "Stake" })
+	end
+	local board = Geometry.part(m, Vector3.new(10, 1.5, 0.2), ctx.CF(x, 2.6, z0 + 1.65) * CFrame.Angles(0, 0, math.rad(1.5)), { Color = Palette.Plywood, Material = Enum.Material.Wood, CanCollide = false, Name = "PlywoodSign" })
+	markerText(board, VEHICLE_NAME[bay.vehicle] or bay.vehicle)
 end
 
 -- Stage 1, a bay inside the workshop.
@@ -2098,13 +2133,16 @@ local function garageRow(ctx: Ctx, m: Model)
 		local withCar = owned or id == "Hypercar"
 		local annex = g == 1 and id == "F2" and ctx.owned.f_bay2 == true
 		if not (building[id] or owned or annex) then
+			if g <= 1 then
+				stakedBay(ctx, m, bay)
+			end
 			continue
 		end
 		if g == 0 then
 			if id == "RentalKart" then
 				containerBay(ctx, m)
 			else
-				carport(ctx, m, bay)
+				carport(ctx, m, bay, withCar)
 			end
 		elseif g == 1 then
 			if table.find(WS_BAY_X, bay.x) then
@@ -2126,28 +2164,112 @@ local function garageRowSig(ctx: Ctx): string
 			table.insert(ids, item)
 		end
 	end
-	return "s" .. ctx.derived.facilityStage .. Builder.flags(ctx.owned, ids) .. Builder.flags(ctx.owned, { "f_bay2" })
+	return "s" .. ctx.derived.facilityStage .. Builder.flags(ctx.owned, ids) .. Builder.flags(ctx.owned, { "f_bay2" }) .. "v2"
 end
 
 -- ─────────────────────────────── bike stands ───────────────────────────────
--- One stand per bike in front of the HQ's promenade face (Config/GarageSlots STANDS): two
--- uprights either side of the front wheel, a ground rail ahead of it and a name plate on posts.
+-- One stand per bike (Config/GarageSlots standsFor): a rack by the start line while the track has
+-- no pit lane, noses to the paddock, then in front of the HQ's promenade face, noses to the
+-- building. Two uprights either side of the front wheel, a ground rail ahead of it and a name plate
+-- on posts, read from behind the bike (the track side at the start line, the promenade at the HQ).
 local function bikeStands(ctx: Ctx, m: Model)
 	local steel = { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "BikeStand" }
-	for _, st in GarageSlots.STANDS do
+	local row = GarageSlots.standsFor(ctx.tier)
+	local d = if row.yaw == 180 then 1 else -1 -- the way the noses point along Z
+	for _, st in row.stands do
 		local x, nz = st.x, st.z
 		-- a U on the ground: uprights either side of the front wheel, side rails, a rail at the nose
 		for _, sx in { -1, 1 } do
-			box(ctx, m, Vector3.new(0.2, 1.8, 1.4), x + sx * 1.75, 0.9, nz - 1.3, steel)
-			box(ctx, m, Vector3.new(0.16, 0.2, 2.5), x + sx * 1.75, 0.1, nz - 0.75, steel)
+			box(ctx, m, Vector3.new(0.2, 1.8, 1.4), x + sx * 1.75, 0.9, nz - d * 1.3, steel)
+			box(ctx, m, Vector3.new(0.16, 0.2, 2.5), x + sx * 1.75, 0.1, nz - d * 0.75, steel)
 		end
-		box(ctx, m, Vector3.new(3.7, 0.3, 0.3), x, 0.15, nz + 0.35, steel)
+		box(ctx, m, Vector3.new(3.7, 0.3, 0.3), x, 0.15, nz + d * 0.35, steel)
 		for _, sx in { -1, 1 } do
-			box(ctx, m, Vector3.new(0.15, 2.5, 0.15), x + sx * 1.4, 1.25, nz + 0.55, steel)
+			box(ctx, m, Vector3.new(0.15, 2.5, 0.15), x + sx * 1.4, 1.25, nz + d * 0.55, steel)
 		end
-		local plate = box(ctx, m, Vector3.new(3.4, 0.8, 0.15), x, 2.9, nz + 0.55, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "StandPlate" })
-		label(plate, Enum.NormalId.Front, VEHICLE_NAME[st.vehicle] or st.vehicle, Palette.Black, 40)
+		local plate = box(ctx, m, Vector3.new(3.4, 0.8, 0.15), x, 2.9, nz + d * 0.55, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "StandPlate" })
+		label(plate, if d > 0 then Enum.NormalId.Front else Enum.NormalId.Back, VEHICLE_NAME[st.vehicle] or st.vehicle, Palette.Black, 40)
 	end
+	if row.front then
+		-- a hand-painted board over the rack on two posts behind the noses, read from the track
+		local cx = (row.stands[1].x + row.stands[#row.stands].x) / 2
+		for _, sx in { -1, 1 } do
+			box(ctx, m, Vector3.new(0.3, 4.8, 0.3), cx + sx * 6.2, 2.4, row.nose - 0.95, { Color = Palette.WoodDark, Material = Enum.Material.Wood, Name = "SignPost" })
+		end
+		local board = Geometry.part(m, Vector3.new(12, 1.4, 0.2), ctx.CF(cx, 4.2, row.nose - 0.7) * CFrame.Angles(0, 0, math.rad(-1.2)), { Color = Palette.Plywood, Material = Enum.Material.Wood, CanCollide = false, Name = "PlywoodSign" })
+		markerText(board, "BIKES")
+	end
+end
+
+-- ─────────────────────────────── the shoe cart ───────────────────────────────
+-- Tiers 0..2: a janky wooden handcart by the start line (Config/Land SHOE_CART), its long side to
+-- the track: a plank bed on two odd wheels and a prop leg on a brick, handles out to the west, shoe
+-- boxes stacked skew on it, a crooked hand-painted board on two posts behind. The Running Shoes pad
+-- stands on the track side of it (Land.SHOE_PAD); once every pair is bought the board reads SOLD
+-- OUT. All of it stays inside the cart's rect (X -6.2..0.2, Z -161.5..-159).
+local function shoeCart(ctx: Ctx, m: Model)
+	local c = Land.SHOE_CART
+	local x, z = c.x, c.z
+	local plank = { Color = Palette.Wood, Material = Enum.Material.WoodPlanks, Name = "CartPlank" }
+	local dark = { Color = Palette.WoodDark, Material = Enum.Material.Wood, Name = "CartFrame" }
+	local bedY, bedW, bedD = 1.7, 4.4, 2.1
+	local bx = x + 0.8 -- the bed sits east of centre; the handles take the west end
+	-- the bed: three planks 0.7 wide touching side to side, each pushed a little along
+	for k, dz in { -0.7, 0, 0.7 } do
+		local jx = ({ 0.08, -0.05, 0.12 })[k]
+		box(ctx, m, Vector3.new(bedW, 0.2, 0.7), bx + jx, bedY, z + dz, plank)
+	end
+	-- low side boards on the long sides (on the bed's edges) and the east end
+	for _, sz in { -1, 1 } do
+		box(ctx, m, Vector3.new(bedW, 0.5, 0.15), bx, bedY + 0.35, z + sz * (bedD / 2 - 0.075), dark)
+	end
+	box(ctx, m, Vector3.new(0.15, 0.5, bedD - 0.3), bx + bedW / 2 - 0.075, bedY + 0.35, z, dark)
+	-- an axle under the bed and two wheels that don't match
+	local ax = bx + 0.9
+	box(ctx, m, Vector3.new(0.25, 0.25, bedD + 0.3), ax, 0.85, z, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "Axle" })
+	for k, sz in { -1, 1 } do
+		local dia = if k == 1 then 1.7 else 1.55
+		local wz = z + sz * (bedD / 2 + 0.05)
+		Geometry.cylinder(m, 0.22, dia, ctx.CF(ax, dia / 2, wz) * CFrame.Angles(0, math.rad(90), 0), { Color = Palette.WoodDark, Material = Enum.Material.Wood, Name = "Wheel" })
+		Geometry.cylinder(m, 0.3, 0.5, ctx.CF(ax, dia / 2, wz) * CFrame.Angles(0, math.rad(90), 0), { Color = Palette.Rust, Material = Enum.Material.CorrodedMetal, Name = "Hub" })
+	end
+	-- a prop leg at the west end of the bed, standing on a brick
+	local lx = bx - bedW / 2 + 0.4
+	box(ctx, m, Vector3.new(0.25, bedY - 0.1 - 0.35, 0.25), lx, 0.35 + (bedY - 0.45) / 2, z, dark)
+	box(ctx, m, Vector3.new(0.8, 0.35, 0.5), lx, 0.175, z, { Color = Color3.fromRGB(150, 70, 50), Material = Enum.Material.Brick, Name = "Brick" })
+	-- two handles out to the west, sloping down a little
+	for _, sz in { -1, 1 } do
+		Geometry.part(m, Vector3.new(1.6, 0.2, 0.2), ctx.CF(bx - bedW / 2 - 0.7, bedY - 0.12, z + sz * 0.75) * CFrame.Angles(0, 0, math.rad(8)), dark)
+	end
+	-- shoe boxes: lids a shade lighter, stacked a little skew ({ x, layer, z, yaw })
+	local boxes = {
+		{ -1.35, 0, 0.05, 3 },
+		{ -0.05, 0, -0.15, -4 },
+		{ 1.2, 0, 0.1, 2 },
+		{ -0.7, 1, 0, 6 },
+		{ 0.6, 1, -0.05, -2 },
+	}
+	local tint = {
+		Color3.fromRGB(196, 92, 60),
+		Color3.fromRGB(70, 110, 150),
+		Color3.fromRGB(226, 226, 220),
+		Color3.fromRGB(60, 140, 90),
+		Color3.fromRGB(210, 170, 60),
+	}
+	for i, b in boxes do
+		local y = bedY + 0.1 + 0.3 + b[2] * 0.68
+		local cf = ctx.CF(bx + b[1], y, z + b[3]) * CFrame.Angles(0, math.rad(b[4]), 0)
+		Geometry.part(m, Vector3.new(1.2, 0.6, 0.7), cf, { Color = tint[i], Material = Enum.Material.Cardboard, Name = "ShoeBox" })
+		Geometry.part(m, Vector3.new(1.26, 0.06, 0.76), cf * CFrame.new(0, 0.33, 0), { Color = tint[i]:Lerp(Palette.White, 0.35), Material = Enum.Material.Cardboard, CanCollide = false, Name = "ShoeBoxLid" })
+	end
+	-- the board: two posts behind the bed (paddock side), a plywood sign nailed on crooked
+	local soldOut = ctx.owned.shoes1 == true and ctx.owned.shoes2 == true and ctx.owned.shoes3 == true
+	for k, sx in { -1, 1 } do
+		local h = 4.4 + k * 0.1
+		box(ctx, m, Vector3.new(0.2, h, 0.2), bx + sx * 2, h / 2, z - bedD / 2 - 0.1, dark)
+	end
+	local board = Geometry.part(m, Vector3.new(4.6, 1.3, 0.15), ctx.CF(bx - 0.1, 3.7, z - bedD / 2 + 0.075) * CFrame.Angles(0, 0, math.rad(2.5)), { Color = Palette.Plywood, Material = Enum.Material.Wood, CanCollide = false, Name = "PlywoodSign" })
+	markerText(board, if soldOut then "SOLD OUT" else "RUNNING SHOES")
 end
 
 -- ─────────────────────────────── the Aero-Formula's plinth ───────────────────────────────
@@ -2178,14 +2300,15 @@ local function stageSig(ctx: Ctx): string
 	return "s" .. ctx.derived.facilityStage
 end
 
-local function addon(id: string, name: string, build: (Ctx, Model) -> (), stageDependent: boolean?): Builder.Layer
+-- `version` bumps the signature of a layer whose build changed (default "v1").
+local function addon(id: string, name: string, build: (Ctx, Model) -> (), stageDependent: boolean?, version: string?): Builder.Layer
 	return {
 		name = name,
 		signature = function(ctx: Ctx)
 			if not ctx.owned[id] then
 				return nil
 			end
-			return if stageDependent then stageSig(ctx) else "v1"
+			return if stageDependent then stageSig(ctx) else (version or "v1")
 		end,
 		build = build,
 	}
@@ -2206,10 +2329,26 @@ Builder.register({
 	},
 	always("TeamOffice", teamOffice),
 	{ name = "GarageRow", signature = garageRowSig, build = garageRow },
-	always("BikeStands", bikeStands),
+	{
+		name = "BikeStands",
+		signature = function(ctx)
+			return if ctx.tier <= GarageSlots.FRONT_MAX_TIER then "front" else "hq"
+		end,
+		build = bikeStands,
+	},
+	{
+		name = "ShoeCart",
+		signature = function(ctx)
+			if ctx.tier > Land.SHOE_MAX_TIER then
+				return nil
+			end
+			return "v1" .. Builder.flags(ctx.owned, { "shoes1", "shoes2", "shoes3" })
+		end,
+		build = shoeCart,
+	},
 	always("AeroPlinth", aeroPlinth),
-	addon("f_chair", "PitChairs", pitWallChairs),
-	addon("f_lamp", "WorkLamp", workLamp),
+	addon("f_chair", "PitChairs", pitWallChairs, false, "v2"),
+	addon("f_lamp", "WorkLamp", workLamp, false, "v2"),
 	addon("f_tools", "Tools", toolsAndTyres, true),
 	addon("f_emblem", "Emblem", emblemSign, true),
 	addon("f_bay2", "SecondBay", secondBay, true),

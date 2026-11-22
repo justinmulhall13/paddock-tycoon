@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Geometry = require(Shared.Util.Geometry)
 local World = require(Shared.Config.World)
+local Land = require(Shared.Config.Land)
 local TrackPath = require(Shared.Track.TrackPath)
 local Palette = require(script.Parent.Palette)
 local Placement = require(script.Parent.Placement)
@@ -151,6 +152,9 @@ local function blocked(ctx: Ctx, p: Vector3, pad: number): boolean
 	end
 	if inSpot(ctx.spots, p, pad) then
 		return true
+	end
+	if Land.onFront(ctx.tier, l.X, l.Z, pad) then
+		return true -- the track link, the bike rack and the shoe cart (Config/Land; the rest of the paddock road is below Z -160)
 	end
 	local function near(f: any, along: number, lateral: number): boolean
 		local d = p - f.position
@@ -717,14 +721,16 @@ end
 local function pitCrew(ctx: Ctx, m: Model)
 	local hw = ctx.path.track.width / 2
 	local zo = STRAIGHT_Z - hw - 13
-	local z = math.min(zo - 4, -166.5)
+	-- on the pit lane at their boxes (2026-11-22: the garage lane runs along the garages' mouths,
+	-- where they used to stand), the lollipop at the front of the box
+	local z, y = zo + 1.6, SY
 	for _, gx in { -17, 17 } do
 		for k, dx in { -6, -3.5, -1.2, 1.2, 3.5, 6 } do
-			local cf = ctx.CF(gx + dx, 0, z + (if k % 2 == 0 then -1.2 else 0), 180) -- facing the track
+			local cf = ctx.CF(gx + dx, y, z + (if k % 2 == 0 then -1.2 else 0), 180) -- facing the track
 			Decor.person(m, cf, ctx.colors.primary, ctx.rng, ctx.colors.secondary)
 		end
 		-- lollipop
-		local cf = ctx.CF(gx, 0, z + 2.4, 180)
+		local cf = ctx.CF(gx, y, z + 2.4, 180)
 		Decor.person(m, cf, ctx.colors.primary, ctx.rng, ctx.colors.secondary)
 		Geometry.part(m, Vector3.new(0.2, 4.6, 0.2), cf * CFrame.new(1.05, 4.1, -0.5), { Color = Palette.Black, Material = SMOOTH, Name = "LollipopPole" })
 		Geometry.cylinder(m, 0.2, 2.2, cf * CFrame.new(1.05, 6.8, -0.5) * CFrame.Angles(0, math.rad(90), 0), { Color = Color3.fromRGB(220, 30, 30), Material = SMOOTH, Name = "Lollipop" })
@@ -1085,8 +1091,9 @@ local function owned(id: string, name: string, build: (Ctx, Model) -> (), minTie
 			if not ctx.owned[id] or ctx.tier < (minTier or 0) then
 				return nil
 			end
-			-- "o": rebuilt once on the tier-0 oval (2026-11-20), whose Builder spots moved
-			return tierSig(ctx) .. (if ctx.tier == 0 then "o" else "") .. (if extra then Builder.flags(ctx.owned, extra) else "")
+			-- "o": rebuilt once on the tier-0 oval (2026-11-20), whose Builder spots moved; "r": once
+			-- for the paddock road's track link (2026-11-22), which boards, banners and lights keep off
+			return tierSig(ctx) .. (if ctx.tier == 0 then "o" else "") .. "r" .. (if extra then Builder.flags(ctx.owned, extra) else "")
 		end,
 		build = build,
 	}

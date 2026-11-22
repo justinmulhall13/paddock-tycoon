@@ -937,6 +937,14 @@ local function barriers(ctx: Builder.Ctx, m: Model)
 					kind = nil -- the pit wall replaces the barrier here
 				end
 			end
+			if kind and side == -1 then
+				-- the gap where the paddock road's track link meets the main straight (Config/Land)
+				local la = ctx.origin:PointToObjectSpace(frames[i].position)
+				local lb = ctx.origin:PointToObjectSpace(frames[jj].position)
+				if la.Z < -100 and math.max(la.X, lb.X) > Land.LINK_X0 - 1 and math.min(la.X, lb.X) < Land.LINK_X1 + 1 then
+					kind = nil
+				end
+			end
 			if kind then
 				local off1 = barrierOffset(a, hw, i, side)
 				local off2 = barrierOffset(a, hw, jj, side)
@@ -2052,14 +2060,14 @@ Builder.register({
 	{
 		name = "Junk",
 		signature = function(ctx)
-			return if not ctx.owned.t_junk and ctx.tier == 0 then "v4" else nil
+			return if not ctx.owned.t_junk and ctx.tier == 0 then "v5" else nil
 		end,
 		build = junk,
 	},
 	{
 		name = "DirtDressing",
 		signature = function(ctx)
-			return if ctx.tier == 0 then "v10" else nil
+			return if ctx.tier == 0 then "v11" else nil
 		end,
 		build = dirtDressing,
 	},
@@ -2088,7 +2096,7 @@ Builder.register({
 			if f == "0000" then
 				return nil
 			end
-			return tierSig(ctx) .. f .. Builder.flags(ctx.owned, { "t_pitlane", "t_fence", "t_nightrig" }) .. (if ctx.tier == 0 then "v3" else "w2")
+			return tierSig(ctx) .. f .. Builder.flags(ctx.owned, { "t_pitlane", "t_fence", "t_nightrig" }) .. (if ctx.tier == 0 then "v4" else "w3")
 		end,
 		build = barriers,
 	},

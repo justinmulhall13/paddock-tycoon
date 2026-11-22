@@ -236,7 +236,7 @@ Builder.register({
 				return nil
 			end
 			-- version last, after a separator, so the Flood Lights flag can't read as part of it
-			return ("t%d s%d f%s v3"):format(ctx.tier, ctx.derived.facilityStage, Builder.flags(ctx.owned, { "t_flood" }))
+			return ("t%d s%d f%s v4"):format(ctx.tier, ctx.derived.facilityStage, Builder.flags(ctx.owned, { "t_flood" }))
 		end,
 		build = build,
 	},
