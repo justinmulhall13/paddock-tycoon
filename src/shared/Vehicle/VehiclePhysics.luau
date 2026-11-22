@@ -103,7 +103,8 @@ MODEL (per step; wheel spin, tyre and drivetrain states are substepped at ~480 H
 	  skids). Engine off in the air: it brakes to a hover and lands itself, then spools down.
 	  Four skid contacts (the mounts: spring preloaded to the static load, damped, friction up to
 	  heli.skidMu × load) carry it on the ground. telemetry.rotor is the spool (0..1) and rpm runs
-	  idle..redline with it; telemetry.altitude is the skids' height over the ground (m).
+	  idle..redline with it; telemetry.altitude is the skids' height over the ground (m),
+	  read with a longer probe once the flight model's HELI_PROBE no longer reaches it.
 ]]
 local VehicleSpecs = require("./VehicleSpecs")
 
@@ -223,6 +224,7 @@ local FLIGHT_SIDE_G = 3.5 -- cap on that side force, in g
 local HELI_SKID_DAMPING = 0.9 -- skid spring damping ratio
 local HELI_SKID_GRIP = 8 -- 1/s: skid friction toward rest, per unit of the contact's static mass
 local HELI_PROBE = 80 -- studs: the ground probe straight down from the CoM
+local HELI_FAR_PROBE = 1500 -- studs: the height readout's probe once that misses (past any ceiling)
 local HELI_AIR = 0.35 -- m: skids this high with none touching = in the air
 local HELI_SUB_LIFT = 0.9 -- weights of thrust a rotor below liftOff can make
 local HELI_IDLE_LIFT = 0.3 -- weights of thrust idling on the skids at full rotor speed
@@ -1299,8 +1301,15 @@ local function heliStep(self: Sim, dt: number, input: Input, body: Body, cast: C
 	-- height of the skids over the ground straight below
 	local probe = cast(com, Vector3.new(0, -HELI_PROBE, 0), 0.5)
 	local agl = HELI_PROBE * S
+	-- the readout (telemetry.altitude): the same height while the probe reaches the ground;
+	-- higher up a longer probe, cast only then, so the HUD keeps counting past HELI_PROBE
+	local shownAgl = agl
 	if probe then
 		agl = max(0, (probe.distance + 0.5 - self.heliDrop) * S)
+		shownAgl = agl
+	else
+		local far = cast(com, Vector3.new(0, -HELI_FAR_PROBE, 0), 0.5)
+		shownAgl = if far then max(agl, (far.distance + 0.5 - self.heliDrop) * S) else HELI_FAR_PROBE * S
 	end
 	local grounded = contacts > 0
 	local airborne = not grounded and agl > HELI_AIR
@@ -1470,7 +1479,7 @@ local function heliStep(self: Sim, dt: number, input: Input, body: Body, cast: C
 	tel.grounded = contacts
 	tel.flying = self.flying or airborne
 	tel.rotor = rotor
-	tel.altitude = agl
+	tel.altitude = shownAgl
 	tel.lean = 0
 	tel.pedal = tel.throttle
 	tel.gear = 1

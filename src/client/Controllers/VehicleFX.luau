@@ -1314,8 +1314,10 @@ local function stepHeli(car: Car, dt: number)
 		local hub = if rj then rj.Part1 else nil
 		if hub and fade > 0 then
 			disc.Transparency = 1 - (1 - HELI_DISC_SEE) * fade
-			-- the cylinder's axis (X) along the hub's up: the disc lies in the rotor's plane
-			disc.CFrame = hub.CFrame * CFrame.Angles(0, 0, math.pi / 2)
+			-- BodyKit builds the hub as a cylinder along the mast, so the hub's own X axis is
+			-- already the mast: the disc (a cylinder, axis X) takes the hub's frame as it is and
+			-- lies flat in the rotor's plane (tools/test_facility checks the hub's X is up)
+			disc.CFrame = hub.CFrame
 		elseif disc.Transparency < 1 then
 			disc.Transparency = 1
 		end

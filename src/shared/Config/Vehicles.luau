@@ -20,7 +20,7 @@ export type Handling = {
 export type Vehicle = {
 	id: string,
 	name: string,
-	class: string, -- "Bicycle" | "Kart" | "Formula" | "GP" | "Hyper" | "Aero" | "Heli"
+	class: string, -- "Bicycle" | "Kart" | "Formula" | "GP" | "Hyper" | "Aero" | "Helicopter"
 	order: number, -- ladder order (also showroom order)
 	vmax: number, -- studs/s
 	cornerFactor: number, -- average lap speed / vmax on a typical layout
@@ -273,7 +273,7 @@ Vehicles.List = {
 		-- races, never laps for cash) and its length is the BodyKit template's, rotor included.
 		id = "Helicopter",
 		name = "Sky Shuttle",
-		class = "Heli",
+		class = "Helicopter",
 		order = 22,
 		vmax = 110,
 		cornerFactor = 0.8,

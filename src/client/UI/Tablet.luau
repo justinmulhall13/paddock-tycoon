@@ -1172,7 +1172,7 @@ do
 				statusColor = C.SubText,
 				tag = "",
 				isNew = false,
-				lap = Format.multiplier(v.lapMult),
+				lap = if v.heli then "None" else Format.multiplier(v.lapMult),
 			})
 		end
 	end
@@ -1235,6 +1235,7 @@ do
 		c.blurb.Text = v.blurb
 		c.speed.Text = kmh(v.vmax) .. " km/h"
 		c.classValue.Text = v.class
+		fitTitle(c.classValue, 20, 14, (w - 28) / 3 - 6) -- "Helicopter" is the longest class
 		c.lap.Text = e.lap
 		c.speedFill.BackgroundColor3 = if dim then C.Disabled else color
 		setFill(c.speedFill, v.vmax / MAX_VMAX)
@@ -1401,7 +1402,9 @@ do
 			e.hint = ""
 			e.tag = ""
 			e.isNew = e.owned and newVehicles[v.id] == true
-			if v.lapMult == 0 then
+			if v.heli then
+				e.lap = "None" -- the helicopter never laps for cash (Laps.subject leaves it out)
+			elseif v.lapMult == 0 then
 				-- Robux cars earn like the owner's best earned car (the section header says so)
 				e.lap = Format.multiplier(Progress.lapMult(v.id, d :: any))
 			end

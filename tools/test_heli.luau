@@ -235,6 +235,15 @@ do
 	check(rig.bad == nil, "climb/hover/descend: %s", tostring(rig.bad))
 end
 
+-- the height readout keeps counting past the flight model's ground probe (80 studs)
+do
+	local rig = airborne(300)
+	local h = height(rig)
+	local shown = rig.sim.telemetry.altitude
+	check(h > 250, "high hover: only %.0f studs up", h)
+	check(math.abs(shown - h * S) < 1, "height readout at %.0f studs: %.1f m, want %.1f m", h, shown, h * S)
+end
+
 ------------------------------------------------------------------------------------------------
 -- 4. landing: Q all the way down, softly onto the skids, upright
 

@@ -318,6 +318,12 @@ local function skyShuttle()
 			end
 			if d.Name == "RotorHub" then
 				mast = d.Position
+				-- VehicleFX lays the rotor blur disc (a cylinder, axis X) on the hub's frame as it
+				-- is: the hub's X axis must be the mast (up), or the disc stands on its edge
+				local up = d.CFrame.RightVector
+				if up.Y < 0.999 then
+					fail("Sky Shuttle: the RotorHub's X axis is (%.2f, %.2f, %.2f), not up; the rotor disc would stand on its edge", up.X, up.Y, up.Z)
+				end
 			elseif d.Name == "Hull" then
 				hull = d
 			elseif d.Name == "Blade" then

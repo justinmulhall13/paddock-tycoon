@@ -16,7 +16,8 @@
 --     "E  GET OUT" hint over its top-right corner (hold B on a gamepad), shown only while
 --     DriveController.canExit() (not in a race before the flag, not in flight).
 --   * The helicopter keeps the tacho (the needle follows the rotor) with its height over the
---     ground in whole metres in place of the gear, over "METRES UP".
+--     ground in whole metres in place of the gear, over "METRES" (14 px like every unit: the
+--     bezel is too narrow for a longer word at that size).
 --   * Both are compact and sit tight in the corner, drawn at whole-number scale (Kit.hudScale)
 --     so the 14 px text is crisp; only small windows and touch screens shrink the tacho.
 --
@@ -117,7 +118,7 @@ for i = 0, 999 do
 end
 
 local GEAR_SIZE, HEIGHT_SIZE = 44, 30 -- the bezel's numeral: a gear, or the helicopter's height
-local UNIT_SIZE, HEIGHT_UNIT_SIZE = 14, 12
+local UNIT_SIZE = 14
 
 local ASSIST_TEXT: { [string]: string } = { Full = "FULL", Standard = "STANDARD", Pro = "PRO" }
 
@@ -1103,11 +1104,10 @@ local function update(dt: number)
 		lastHeli = heli
 		lastFlying = nil
 		u.gear.TextSize = if heli then HEIGHT_SIZE else GEAR_SIZE
-		u.unitLabel.TextSize = if heli then HEIGHT_UNIT_SIZE else UNIT_SIZE
 	end
 	if flying ~= lastFlying then
 		lastFlying = flying
-		u.unitLabel.Text = if heli then "METRES UP"
+		u.unitLabel.Text = if heli then "METRES"
 			elseif flying then "FLIGHT"
 			elseif cfgUnit == "CADENCE" then "CADENCE"
 			else "x1000"

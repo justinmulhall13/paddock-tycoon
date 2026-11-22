@@ -535,7 +535,7 @@ the centre, is `docs/specs/island.md`.
   get"). An original light helicopter (`BodyKit` helicopter: rounded cabin with a glass canopy and
   door windows, slim tail boom, stabiliser, a swept fin over a two-blade tail rotor on the right,
   tubular skids on bent cross tubes, a four-blade main rotor 20 across on a cowled mast, accent
-  stripes and blade tips in the team livery; no real make). Vehicles `Helicopter` (class `Heli`,
+  stripes and blade tips in the team livery; no real make). Vehicles `Helicopter` (class `Helicopter`,
   `flying`, `heli`, length 22, vmax 110 studs/s); `Catalog` `v_Helicopter`, Team branch, needs the
   Rooftop Helipad, **$999,999,999,999,999** in cash, never sold for Robux (`luxury`: left out of
   the plot's completion, the season gate, the sim and the price calibration; Format shows $999T,
@@ -556,10 +556,13 @@ the centre, is `docs/specs/island.md`.
   cabin box and tail boom collide with the world. LAND (F again) in the air lands it where it is,
   then the rotors spool down (6 s). E gets out only standing on its skids with the rotors off.
   The camera follows behind and above (26 back, 10 up, looking down 16 degrees). `VehicleFX`
-  spins the rotors from the rotor speed and fades the blades into a faint disc at speed; its
+  spins the rotors from the rotor speed and fades the blades into a faint disc at speed (the
+  disc takes the hub's own frame, whose X axis is the mast, so it lies flat in the rotor's plane); its
   voice (EngineVoice `TurbineRotor`, the engine samples already in the place: the rotor's chop
   held under the turbine's whine) rises from silence as it spools. The HUD shows its height in
-  whole metres in the bezel. It never laps (no lap cash), races, joins the AI drivers or the Grand
+  whole metres in the bezel over METRES (a longer probe past the flight model's 80-stud one, so
+  it keeps counting up to the ceiling). Its Tablet card shows the class Helicopter and lap cash
+  None; buying it celebrates "NEW HELICOPTER ON THE ROOF". It never laps (no lap cash), races, joins the AI drivers or the Grand
   Prix car picker, and has no LapTimes row; it flies over the whole island like the Aero-Formula.
   `tools/test_heli.luau` checks the flight offline (parked, spool-up, climb, hover, descent,
   touchdown, autoland, top speed, turning, never flipping at four frame rates) and the price
