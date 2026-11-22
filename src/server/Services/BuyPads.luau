@@ -1,18 +1,25 @@
 --!strict
 -- Walk-over buy pads: the classic tycoon button, standing where each upgrade belongs. Every upgrade
--- has a fixed home on the plot (Config/Land.padLayout): track kit beside the lap, running shoes on
--- the trailer's shoe shelf, the driver desk, bikes at the bike rack, the next lot of land at the
--- fence, HQ upgrades inside the building. Only what the owner can buy next shows
--- (Progress.nextItems), so they walk round the plot to find it: the pads are the only way to buy
--- an upgrade (the HQ tablet is the vehicle garage). Green disc and price = affordable now, red =
--- not yet. Items sharing a home take turns, cheapest first; should two ever be buyable at once,
--- the pad that is up says "+N MORE HERE" so nothing buyable is hidden.
+-- has a fixed home on the plot (Config/Land.padLayout): track kit beside the lap, running shoes at
+-- the shoe cart by the start line, the driver desk, bikes at their stands, every car in the mouth
+-- of its own garage bay, the next lot of land at the fence, HQ upgrades inside the building. Of
+-- the rest, only what the owner can buy next shows (Progress.nextItems), so they walk round the
+-- plot to find it: the pads are the only way to buy an upgrade (the HQ tablet is the vehicle
+-- garage). Green disc and price = affordable now, red = not yet. Items sharing a home take turns,
+-- cheapest first; should two ever be buyable at once, the pad that is up says "+N MORE HERE" so
+-- nothing buyable is hidden.
 --
--- Robux pads (bright green, sparkling, with the Robux glyph) stand by the spawn and along the walk
--- to the HQ: 2X CASH, VIP, FLYING CAR and 2X BOOST, with other offers in place of passes the owner
--- already has. Walking onto one opens the Roblox purchase prompt; an id of 0 (passes not created
--- yet) gets a friendly toast instead. Their labels carry the tag "RobuxPadLabel" (client PadFX
--- bobs them).
+-- Vehicle pads show from the start, so every vehicle can be found: each one not owned has its
+-- pad in front of its ghost (Services/Garage), with a VEHICLE tag, its name, its top speed and
+-- price. One that can't be bought yet is grey and says what it needs first ("REQUIRES FORMULA 3",
+-- "UNLOCKS IN SEASON 2"); stepping on it says so in a toast.
+--
+-- Robux pads (Robux green, with the Robux glyph) stand together in the Robux corner by the
+-- Aero-Formula's plinth (Land.robuxHomes), out of the walk in front of the garages: 2X CASH, VIP,
+-- FLYING CAR and 2X BOOST, with other offers in place of passes the owner already has. No
+-- sparkles or lights: they are on offer, never in the way. Walking onto one opens the Roblox
+-- purchase prompt; an id of 0 (passes not created yet) gets a friendly toast instead. Their
+-- labels carry the tag "RobuxPadLabel" (client PadFX bobs them, gently).
 --
 -- A pad keeps its spot until it is bought: spots depend only on the track tier and the HQ stage,
 -- never on what else is owned, so nothing shuffles under the player's feet. Buying is
@@ -28,6 +35,7 @@ local Catalog = require(Shared.Config.Catalog)
 local Land = require(Shared.Config.Land)
 local Progress = require(Shared.Config.Progress)
 local Shop = require(Shared.Config.Shop)
+local Vehicles = require(Shared.Config.Vehicles)
 local Format = require(Shared.Util.Format)
 local Geometry = require(Shared.Util.Geometry)
 local Net = require(Shared.Net.Net)
@@ -62,6 +70,7 @@ local RIM = Color3.fromRGB(22, 22, 24)
 local OUTLINE = Color3.fromRGB(20, 20, 30)
 local INK = Color3.fromRGB(24, 26, 40)
 local NOTE_INK = Color3.fromRGB(84, 92, 124) -- the "+N MORE HERE" line on a white card
+local LOCKED = Color3.fromRGB(150, 154, 166) -- a vehicle pad whose requirements aren't met yet
 local WHITE = Color3.new(1, 1, 1)
 local ROBUX = Color3.fromRGB(0, 176, 111)
 local ROBUX_BRIGHT = Color3.fromRGB(40, 230, 150)
@@ -94,6 +103,7 @@ type ItemPad = {
 	at: Land.Spot,
 	affordable: boolean?,
 	more: number, -- buyable items waiting behind this one on the same home ("+N MORE HERE")
+	lock: string?, -- why it can't be bought yet (Progress.available), nil when it can
 }
 type RobuxPad = { model: Model, offer: Offer, at: Land.Spot }
 type State = {
@@ -250,17 +260,45 @@ local function billboard(rim: BasePart, origin: CFrame, w: number, h: number, ma
 	return gui
 end
 
-local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: Land.Spot, more: number): ItemPad
+-- The line under a locked vehicle pad's name: what it needs first, from Progress.available.
+local function lockLine(why: string?): string
+	return string.upper(why or "Locked")
+end
+
+-- km/h as the HUD and the garage show it
+local function topSpeed(v: Vehicles.Vehicle): number
+	return math.floor(v.vmax * Vehicles.DISPLAY_SPEED_SCALE + 0.5)
+end
+
+local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: Land.Spot, more: number, lock: string?): ItemPad
 	local origin = plot.origin * CFrame.new(at.x, at.y, at.z)
-	local m, rim, glow = disc("Pad_" .. it.id, origin, RIM, STOP)
+	local vid = it.effects.vehicle
+	local vehicle = if vid then Vehicles.ById[vid] else nil
+	local m, rim, glow = disc("Pad_" .. it.id, origin, RIM, if lock then LOCKED else STOP)
 	m:SetAttribute("ItemId", it.id)
 	m:SetAttribute("Price", it.price)
+	if lock then
+		m:SetAttribute("Locked", lock)
+	end
 	paint(glow, Format.cash(it.price), TITLE_FONT, false)
 
-	-- compact white card (160 x 72) with the solid dark outline: item name (two lines of 14..16 px),
-	-- then the price on a green / red pill. With buyable items waiting behind it on the same home
-	-- it is 18 px taller, for a "+N MORE HERE" line under the name.
-	local gui = billboard(rim, origin, 160, if more > 0 then 90 else 72, ITEM_LABEL_RANGE)
+	-- compact white card with the solid dark outline. An upgrade's (160 x 72): item name (two
+	-- lines of 14..16 px), then the price on a green / red pill. A vehicle's (172 wide): a dark
+	-- VEHICLE tag, the name on one line, its top speed, then the price pill (grey while locked,
+	-- with what it needs above it on up to two lines of 11..13 px). With buyable items waiting
+	-- behind it on the same home it is 18 px taller, for a "+N MORE HERE" line.
+	local w: number, y: number = 160, 38 -- card width, and the height of what stands over the pill
+	if vehicle then
+		w, y = 172, 64
+	end
+	if more > 0 then
+		y += 18
+	end
+	if vehicle and lock then
+		y += 30
+	end
+	local h = if vehicle then y + 38 else math.max(72, y + 34)
+	local gui = billboard(rim, origin, w, h, ITEM_LABEL_RANGE)
 	CollectionService:AddTag(gui, "PadLabel") -- client PadFX shrinks it with distance
 	local card = Instance.new("Frame")
 	card.Name = "Card"
@@ -270,28 +308,69 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 	card.Parent = gui
 	corner(card, 12)
 	outline(card, 3, Enum.ApplyStrokeMode.Border)
-	local name = text(card, "ItemName", TITLE_FONT, 16, INK)
-	name.Position = UDim2.fromOffset(8, 3)
-	name.Size = UDim2.new(1, -16, 0, 34)
-	name.Text = string.upper(it.name)
-	name.TextWrapped = true
-	name.TextScaled = true
-	local limit = Instance.new("UITextSizeConstraint")
-	limit.MinTextSize = 14
-	limit.MaxTextSize = 16
-	limit.Parent = name
+	local line = 38 -- where the line under the name goes
+	if vehicle then
+		local tag = Instance.new("Frame")
+		tag.Name = "VehicleTag"
+		tag.Position = UDim2.fromOffset(8, 6)
+		tag.Size = UDim2.fromOffset(72, 18)
+		tag.BackgroundColor3 = INK
+		tag.Parent = card
+		corner(tag, 9)
+		local tt = text(tag, "Tag", BODY_FONT, 12, WHITE)
+		tt.Size = UDim2.fromScale(1, 1)
+		tt.Text = "VEHICLE"
+		local name = text(card, "ItemName", TITLE_FONT, 16, INK)
+		name.Position = UDim2.fromOffset(8, 25)
+		name.Size = UDim2.new(1, -16, 0, 22)
+		name.Text = string.upper(it.name)
+		name.TextScaled = true
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MinTextSize = 13
+		limit.MaxTextSize = 16
+		limit.Parent = name
+		local speed = text(card, "TopSpeed", BODY_FONT, 13, NOTE_INK)
+		speed.Position = UDim2.fromOffset(8, 46)
+		speed.Size = UDim2.new(1, -16, 0, 16)
+		speed.Text = ("TOP SPEED %d km/h"):format(topSpeed(vehicle :: Vehicles.Vehicle))
+		line = 62
+	else
+		local name = text(card, "ItemName", TITLE_FONT, 16, INK)
+		name.Position = UDim2.fromOffset(8, 3)
+		name.Size = UDim2.new(1, -16, 0, 34)
+		name.Text = string.upper(it.name)
+		name.TextWrapped = true
+		name.TextScaled = true
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MinTextSize = 14
+		limit.MaxTextSize = 16
+		limit.Parent = name
+	end
 	if more > 0 then
 		local note = text(card, "More", BODY_FONT, 14, NOTE_INK)
-		note.Position = UDim2.fromOffset(8, 38)
+		note.Position = UDim2.fromOffset(8, line)
 		note.Size = UDim2.new(1, -16, 0, 16)
 		note.Text = ("+%d MORE HERE"):format(more)
+		line += 18
+	end
+	if vehicle and lock then
+		local why = text(card, "Needs", BODY_FONT, 13, INK)
+		why.Position = UDim2.fromOffset(8, line + 1)
+		why.Size = UDim2.new(1, -16, 0, 28)
+		why.Text = lock
+		why.TextWrapped = true
+		why.TextScaled = true
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MinTextSize = 11
+		limit.MaxTextSize = 13
+		limit.Parent = why
 	end
 	local pill = Instance.new("Frame")
 	pill.Name = "PricePill"
 	pill.AnchorPoint = Vector2.new(0.5, 1)
 	pill.Position = UDim2.new(0.5, 0, 1, -5)
 	pill.Size = UDim2.fromOffset(104, 24)
-	pill.BackgroundColor3 = STOP
+	pill.BackgroundColor3 = if lock then LOCKED else STOP
 	pill.Parent = card
 	corner(pill, 12)
 	outline(pill, 2, Enum.ApplyStrokeMode.Border)
@@ -301,7 +380,7 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 	outline(price, 1.5, Enum.ApplyStrokeMode.Contextual) -- 18 px white on green / red: a solid outline reads
 
 	m.Parent = st.folder
-	return { model = m, glow = glow, pill = pill, itemId = it.id, cost = it.price, at = at, affordable = nil, more = more }
+	return { model = m, glow = glow, pill = pill, itemId = it.id, cost = it.price, at = at, affordable = nil, more = more, lock = lock }
 end
 
 -- ─────────────────────────────── Robux ───────────────────────────────
@@ -360,35 +439,14 @@ local function makeRobuxPad(plot: Plots.Plot, st: State, o: Offer, at: Land.Spot
 	m:SetAttribute("RobuxOffer", o.key)
 	local _, _, cfgPrice = offerInfo(o)
 	paint(glow, ('<font family="%s" weight="bold">%s</font>'):format(BUILDER, ROBUX_GLYPH), TITLE_FONT, true)
-	local light = Instance.new("PointLight")
-	light.Color = ROBUX_BRIGHT
-	light.Range = 12
-	light.Brightness = 1.6
-	light.Parent = glow
-	-- sparkles rising off the disc (simulated on each client: no network cost)
-	local att = Instance.new("Attachment")
-	att.Name = "Sparkles"
-	att.Parent = glow
-	att.WorldCFrame = origin * CFrame.new(0, BASE_H + GLOW_PROUD, 0)
-	local pe = Instance.new("ParticleEmitter")
-	pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	pe.Color = ColorSequence.new(ROBUX_BRIGHT, WHITE)
-	pe.LightEmission = 1
-	pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0) })
-	pe.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) })
-	pe.Lifetime = NumberRange.new(1, 1.6)
-	pe.Rate = 8
-	pe.Speed = NumberRange.new(3, 5)
-	pe.SpreadAngle = Vector2.new(30, 30)
-	pe.EmissionDirection = Enum.NormalId.Top -- the attachment is upright
-	pe.Parent = att
+	-- no sparkles and no light: the pads sit in their corner, on offer but never in the way
 
 	-- compact Robux-green card (154 x 84): big title, a short line under it, the price on a white
 	-- pill. Long titles and lines shrink to fit (title 14..21 px, line 13..14 px).
 	local gui = billboard(rim, origin, 154, 84, ROBUX_LABEL_RANGE)
 	CollectionService:AddTag(gui, "RobuxPadLabel")
-	gui:SetAttribute("BobAmplitude", 0.35)
-	gui:SetAttribute("BobPeriod", 1.6)
+	gui:SetAttribute("BobAmplitude", 0.15)
+	gui:SetAttribute("BobPeriod", 2.6)
 	local card = Instance.new("Frame")
 	card.Name = "Card"
 	card.BackgroundColor3 = ROBUX
@@ -475,6 +533,9 @@ local function recolour(plot: Plots.Plot)
 	end
 	local cash = s.data.cash
 	for _, p in st.pads do
+		if p.lock then
+			continue -- grey until its requirements are met
+		end
 		local ok = cash >= p.cost
 		if ok ~= p.affordable then
 			p.affordable = ok
@@ -553,29 +614,52 @@ local function refresh(plot: Plots.Plot)
 	end
 	local layout = st.layout :: Land.Layout
 
-	-- item pads
+	-- item pads: what can be bought next, and every vehicle not owned yet (Land.padLayout gives
+	-- each one a home at every tier and stage), locked ones grey with what they need
 	local list = Progress.nextItems(s.data.owned, s.data.rebirths)
 	local want: { [string]: boolean } = {}
+	local lockOf: { [string]: string } = {}
 	for _, it in list do
 		if layout.items[it.id] then
 			want[it.id] = true
 		end
 	end
+	local locked: { Catalog.Item } = {}
+	for id in layout.items do
+		local it = Catalog.ById[id]
+		if it and it.effects.vehicle and not want[id] then
+			local ok, why = Progress.available(s.data.owned, s.data.rebirths, id)
+			if not ok and why ~= "Already owned" then
+				want[id] = true
+				lockOf[id] = lockLine(why)
+				table.insert(locked, it)
+			end
+		end
+	end
+	table.sort(locked, function(a, b)
+		return a.order < b.order
+	end)
 	local taken: { [string]: boolean } = {}
 	local count = 0
 	for id, p in st.pads do
-		if want[id] then
+		if want[id] and p.lock == lockOf[id] then
 			taken[p.at.x .. "," .. p.at.z] = true
 			count += 1
-		else
+		else -- bought, no longer buyable, or locked / unlocked since it was made
 			p.model:Destroy()
 			st.pads[id] = nil
 		end
 	end
 	local up: { [string]: Catalog.Item } = {} -- items getting a pad now
-	for _, it in list do -- cheapest first: on a shared home, the cheapest buyable item shows
+	-- cheapest first: on a shared home, the cheapest buyable item shows; locked vehicles after,
+	-- on their own homes
+	local order = table.clone(list)
+	for _, it in locked do
+		table.insert(order, it)
+	end
+	for _, it in order do
 		local at = layout.items[it.id]
-		if at and not st.pads[it.id] and count < MAX_PADS then
+		if at and want[it.id] and not st.pads[it.id] and count < MAX_PADS then
 			local k = at.x .. "," .. at.z
 			if not taken[k] then
 				taken[k] = true
@@ -601,12 +685,12 @@ local function refresh(plot: Plots.Plot)
 		local n = more[p.at.x .. "," .. p.at.z] or 0
 		if n ~= p.more then -- the label gains or loses its "+N MORE HERE" line
 			p.model:Destroy()
-			st.pads[id] = makeItemPad(plot, st, Catalog.ById[id], p.at, n)
+			st.pads[id] = makeItemPad(plot, st, Catalog.ById[id], p.at, n, p.lock)
 		end
 	end
 	for id, it in up do
 		local at = layout.items[id]
-		st.pads[id] = makeItemPad(plot, st, it, at, more[at.x .. "," .. at.z] or 0)
+		st.pads[id] = makeItemPad(plot, st, it, at, more[at.x .. "," .. at.z] or 0, lockOf[id])
 	end
 
 	-- Robux pads: each spot keeps its offer until that pass is owned
@@ -650,6 +734,25 @@ local function queue(plot: Plots.Plot)
 end
 
 local function tryBuy(plot: Plots.Plot, player: Player, itemId: string)
+	local pad = states[plot.index] and states[plot.index].pads[itemId]
+	local lock = pad and pad.lock
+	if lock then
+		-- a locked vehicle pad: say what it needs (no purchase attempt)
+		local now = os.clock()
+		if lastFail[player] and now - lastFail[player] < FAIL_NOTIFY_GAP then
+			return
+		end
+		lastFail[player] = now
+		local it = Catalog.ById[itemId]
+		local s = PlayerData.get(player)
+		local why: string? = nil
+		if s then
+			local _, w = Progress.available(s.data.owned, s.data.rebirths, itemId)
+			why = w
+		end
+		Net.event("Notify"):FireClient(player, ("%s is locked. %s."):format(if it then it.name else itemId, why or lock), "Info")
+		return
+	end
 	local ok, why = Purchases.buy(player, itemId)
 	if ok then
 		return

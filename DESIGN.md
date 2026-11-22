@@ -56,9 +56,11 @@ the centre, is `docs/specs/island.md`.
    (`LapTimes.Foot`, through `Progress.footLapTime`). Shift Lock is off so Shift is free.
 3. Spend cash by **walking onto buy pads**, the classic tycoon button. Pads stand where each
    upgrade belongs, so buying means walking round the yard and into the buildings
-   (`Config/Land.padLayout`): running shoes on the shelf inside the site trailer, the reserve
-   driver at the trailer desk, each vehicle in its own garage bay or at its bike stand
-   (`Land.vehicleHome`, from `Config/GarageSlots`), tools under the gazebo, pit-side kit by the
+   (`Config/Land.padLayout`): running shoes at a janky wooden shoe cart by the start line
+   (`Land.SHOE_CART`, Dirt Track to Club Circuit; the trailer's shoe shelf after), the reserve
+   driver at the trailer desk, each car in the mouth of its own garage bay (`GarageSlots.PAD_Z`
+   -174, toward the garage lane) and each bike on the track side of its stand (`Land.vehicleHome`,
+   from `Config/GarageSlots`), tools under the gazebo, pit-side kit by the
    track, track pieces on their own trackside spots, the next land at the edge of the land you
    own; later stages put them in the workshop and the factory hall. On the Dirt Track the track and land pads are spread round the yard so the
    next one takes a walk to find (`Land.DIRT_HOMES`): Clear the Junk among the infield junk at
@@ -68,8 +70,12 @@ the centre, is `docs/specs/island.md`.
    (-110, -150) and (108, -156), and the chairs and sponsor board on their Builder spots. Every
    pad is kept clear of the yard's dressing (`Land.nearDirtProp`). A pad's spot depends only on
    the track tier and HQ stage, never on what else is owned, so nothing shuffles under you. Only
-   upgrades you can buy next show. The price is painted on each disc and a white card with the
-   name and a green / red price pill floats above it (client `PadFX` shrinks far cards in a few
+   upgrades you can buy next show, except vehicles: every vehicle you don't own has its pad from
+   the start, in front of a see-through ghost of itself in its own spot, so the whole ladder can
+   be found. A vehicle pad's card has a dark VEHICLE tag, the name, TOP SPEED in km/h and the
+   price; one you can't buy yet is grey and says what it needs first ("REQUIRES FORMULA 3",
+   "UNLOCKS IN SEASON 2"), and stepping on it says so in a toast. The price is painted on each
+   disc and a white card with the name and a green / red price pill floats above it (client `PadFX` shrinks far cards in a few
    fixed steps, down to 0.65 of full size, so a field of pads doesn't cover the screen). Buying is
    edge-triggered from the owner's position, so a pad that appears under you never buys until
    you step off and back on; a pad you can't afford says how much more you need. The pads are
@@ -100,13 +106,20 @@ the centre, is `docs/specs/island.md`.
    Rental Kart 7, Shifter Kart -7, then 21, -21, -35, 35, -49, 49, 63 and the Apex Hypercar at
    -63). Later stages add bays round the earlier ones, never move them. What stands in a bay
    depends on the stage: at the camp the Rental Kart's old shipping container and tarp carports
-   on pallet decks; in the workshop (its four middle bays) or a steel lean-to outside it a low
-   scissor lift (deck top 2.3); in the factory every bay is a pit garage with a raised scissor
+   (the pallet deck only under a bought car); in the workshop (its four middle bays) or a steel
+   lean-to outside it a low scissor lift (deck top 2.3); in the factory every bay is a pit garage with a raised scissor
    lift (deck top 4.4), a name board under the bay beam and on the header, a tool chest, tyres
    and a tool board. Lift and pallet decks are 11 x 20 (`GarageSlots.DECK_W/L`), sized for the
-   unscaled Apex Hypercar (10.1 x 19). A lift is built only with its car, so no lift stands empty; until the car is
-   bought its buy pad stands in the bay. Bikes have stands in front of the HQ's promenade face
-   (X 25 and 36), the Aero-Formula a turntable plinth at (95, -238). A Robux car you don't own
+   unscaled Apex Hypercar (10.1 x 19). A lift is built only with its car, so no lift stands empty. A bay the
+   building doesn't cover yet (at the camp and the workshop) is staked out from the start:
+   painted lines on the ground and a hand-painted name board on two stakes. Until a car is
+   bought its ghost (`Garage` ghosts: the template, colourless and see-through, nothing solid,
+   no prompt) stands where it will park, on the bay's floor or the ground, and its buy pad in
+   the bay's mouth (on the ground at the camp, the hall floor after). Bikes stand on a rack by
+   the start line (X -22 and -33, noses to the paddock, a BIKES board over them) up to the Club
+   Circuit, then on stands in front of the HQ's promenade face (X 25 and 36), each with its
+   ghost and pad until bought (`GarageSlots.standsFor`); the Aero-Formula a turntable plinth at
+   (95, -238). A Robux car you don't own
    (the Aero-Formula, the Apex Hypercar) stands locked in its spot with a Robux card that opens
    its pass. A spot the built plot can't take sends its vehicle to the overflow row at Z -244.
    Its "Take to track" prompt (E) or a click spawns it, and the display hides while you drive it
@@ -518,8 +531,8 @@ the centre, is `docs/specs/island.md`.
   to 40% of the screen), for at most 2.4 s with a little confetti; Season, RaceWin, Podium and
   Record keep the full-width band. The not-enough-cash card (`UI/Offers`) is 232 × 94 beside
   the cash panel; when that would cover the registration banner it sits under the banner, right
-  of the side menu. Pad labels are 160 × 72 (Robux pads 154 × 84) and hide while they would
-  draw under the side menu.
+  of the side menu. Pad labels are 160 × 72 (vehicle pads 172 × 102, 132 while locked; Robux
+  pads 154 × 84) and hide while they would draw under the side menu.
 - **Chat** uses the new Roblox chat (`TextChatService`, set in `default.project.json`) with its
   window moved to the right edge, centred vertically, so it never sits under the side menu.
 - **Settings keys.** T (assists), G (gearbox) and C (camera) apply at once. A pending choice
@@ -774,9 +787,11 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   is held. Shop and Rewards scroll on short phone screens instead of refusing to open, and
   gamepad B closes them before it can start the hold-to-exit.
 - Robux vehicles earn the same per lap as the owner's best earned car: fun, not pay-to-win.
-- **Pushing Robux.** Four green, sparkling Robux pads stand by the spawn and on the walk to the
-  HQ (2X CASH, VIP, FLYING CAR, 2X BOOST; owned passes are swapped for other offers); walking on
-  one opens the purchase prompt. A one-time **Starter Pack** (R$ 99: 30 minutes of income, at
+- **Pushing Robux.** Four Robux-green pads stand together in the Robux corner by the
+  Aero-Formula's plinth (X 113, Z -241 to -208, `Land.ROBUX_CORNER`), out of the walk in front of
+  the garages (2X CASH, VIP, FLYING CAR, 2X BOOST; owned passes are swapped for other offers):
+  no sparkles or lights, their cards bob only gently. Walking on one opens the purchase
+  prompt. A one-time **Starter Pack** (R$ 99: 30 minutes of income, at
   least $2,500, plus 30 minutes of 2x cash) pops up about 90 s after a paddock is claimed with a
   real 15-minute countdown, and keeps a STARTER button in the side menu while it runs. When a
   buy fails for cash, a "NEED $X MORE?" card offers the smallest instant-cash pack that covers
@@ -1224,11 +1239,17 @@ and the yachts still float.
   across each car bridge mouth (no bollards); the footbridges keep theirs. The palms and food
   trucks moved off the promenade onto the quay strips beside the plots (|x| 1,012 to 1,030), and
   the lobby spawn pad moved onto the viewing terrace (z -365).
-- **Inside the yard** a driveway (`Land.driveway`, dirt at the Starter Yard, asphalt after) runs
-  from the gate north to the garage apron: between the vault and the garage row at the camp and
-  the workshop (x -96 to -71), or west of the vault once the West Lot is owned. The tyre store
-  closes the first route at the factory stage, so the factory needs the West Lot. Buy pads, light
-  poles and the Dirt Track's props keep out of it.
+- **Inside the yard** a paddock road (`Land.driveway`, dirt at the Starter Yard, asphalt after,
+  0.16 thick so its top is 0.08 over the ground) runs from the gate north to the garage apron:
+  between the vault and the garage row at the camp and the workshop (x -96 to -71), or west of
+  the vault once the West Lot is owned (`Land.gateDriveway`). The tyre store closes the first
+  route at the factory stage, so the factory needs the West Lot. From there the garage lane
+  (`Land.garageLane`, Z -170 to -162.5) runs along every bay's mouth to X 71, and the track link
+  (`Land.trackLink`, X 2 to 13) branches off it to the track: onto the Dirt Track's verge, up a
+  ramp (1 in 10 or gentler) through a gap in the armco onto the main straight from the Kart
+  Circuit on, and onto the pit lane's surface once the pit lane is built. Buy pads, light poles,
+  structure spots, trackside dressing and the Dirt Track's props keep out of it, and out of the
+  front rects (`Land.frontRects`: the link, the bike rack, the shoe cart).
 - **Calling a car away from home** (the Tablet's garage, anywhere off your plot): a ground car is
   built on the nearest road within 200 (the promenade and paddock roads included, on the
   right-hand lane), else "Walk to a road to call your car". The flying car takes off where you
