@@ -22,11 +22,13 @@
 --     track. w(k) is the widest band touching frame k and narrows by at most TAPER studs per stud
 --     along the lap past a band's end, so no band ends in a face. On the National Circuit and the
 --     Championship Circuit the pit lane (laneQuads, which Build/Trackside builds, level with the
---     track) is part of it; its outer edge onto the paddock is the one edge left square (the
---     paddock's buy pads stand against it);
+--     track) is part of it;
 --   * verge, from the plateau's edge VERGE_W out, sloping from `top` to VERGE_SINK under the lawn
---     (it meets the lawn on a line, never a face). Beside the pit lane's tapers it is widened so its
---     fall square to their slanted edge stays the same. On the inside of a tight bend the verges
+--     (it meets the lawn on a line, never a face). It runs along the pit lane's outer edge onto the
+--     paddock too (a car out of the garages, or back from the paddock gate, drives up it onto the
+--     lane; the buy pads on that strip, Config/Land pitStripZ, stand back from its foot). Beside
+--     the pit lane's tapers it is widened so its fall square to their slanted edge stays the same,
+--     easing to and from that over PIT_EASE studs. On the inside of a tight bend the verges
 --     from both sides of the bend's centre stop just past where they meet (at the same distance
 --     from the track, so at the same height) and the inside closes into a cone; every verge quad
 --     is split along its gentler diagonal.
@@ -572,9 +574,11 @@ local function chordX(E: Edge, fa: any, fb: any, u: number): number?
 	return nil
 end
 
--- The verge's width beside the pit lane's entry and exit tapers: their outer edge runs across the
+-- The verge's width beside the pit lane: VERGE_W along the lane's outer edge onto the paddock
+-- (it runs with the lap there). Beside the entry and exit tapers their outer edge runs across the
 -- lap at PIT_DEPTH over PIT_TAPER, so the verge is widened to keep its fall at VERGE_W measured
--- square to that edge, and eases back to VERGE_W over PIT_EASE studs past the taper's tip.
+-- square to that edge; it eases between the two over PIT_EASE studs before the lane's corner and
+-- past the taper's tip, so its foot never jumps.
 local PIT_EASE = 12
 local PIT_VERGE_W = VERGE_W * math.sqrt(1 + (PIT_DEPTH / PIT_TAPER) ^ 2)
 local function pitVergeW(E: Edge, x: number?): number
@@ -583,7 +587,11 @@ local function pitVergeW(E: Edge, x: number?): number
 	end
 	local ax = math.abs(x)
 	local tip = E.pitHalf + PIT_TAPER
-	if ax <= tip then
+	if ax <= E.pitHalf - PIT_EASE then
+		return VERGE_W
+	elseif ax < E.pitHalf then
+		return VERGE_W + (PIT_VERGE_W - VERGE_W) * (ax - (E.pitHalf - PIT_EASE)) / PIT_EASE
+	elseif ax <= tip then
 		return PIT_VERGE_W
 	elseif ax < tip + PIT_EASE then
 		return PIT_VERGE_W + (VERGE_W - PIT_VERGE_W) * (ax - tip) / PIT_EASE
@@ -606,7 +614,8 @@ local function stepCuts(E: Edge, fa: any, fb: any, u0: number, u1: number, i: nu
 	if x0 and x1 and math.abs(x1 - x0) > 1e-6 then
 		local a, b = x0 :: number, x1 :: number
 		local tip = E.pitHalf + PIT_TAPER
-		for _, xb in { -tip - PIT_EASE, -tip, -E.pitHalf, E.pitHalf, tip, tip + PIT_EASE } do
+		local ease = E.pitHalf - PIT_EASE
+		for _, xb in { -tip - PIT_EASE, -tip, -E.pitHalf, -ease, ease, E.pitHalf, tip, tip + PIT_EASE } do
 			local t = (xb - a) / (b - a)
 			if t > 1e-6 and t < 1 - 1e-6 then
 				table.insert(us, u0 + (u1 - u0) * t)
@@ -722,9 +731,7 @@ function TrackEdge.vergeQuads(E: Edge, emit: Emit)
 						if pa - ea > 1e-3 or pb - eb > 1e-3 then
 							fill(ea, pa, eb, pb)
 						end
-						-- verge: none along the lane's outer edge (its paddock side is not a lawn edge)
-						local mid = if A.x and B.x then ((A.x :: number) + (B.x :: number)) / 2 else nil
-						local laneEdge = mid ~= nil and math.abs(mid) < E.pitHalf
+						-- verge: from the plateau's edge (the lane's outer edge beside the pit lane) to the lawn
 						local la = lim0 + (lim1 - lim0) * ((ua - u0) / (u1 - u0))
 						local lb = lim0 + (lim1 - lim0) * ((ub - u0) / (u1 - u0))
 						if la ~= la then
@@ -735,9 +742,7 @@ function TrackEdge.vergeQuads(E: Edge, emit: Emit)
 						end
 						local va, vb = A.vw, B.vw
 						local clamped = hw + pa + va > la or hw + pb + vb > lb
-						if laneEdge then
-							flush(ua)
-						elseif clamped then
+						if clamped then
 							flush(ua)
 							-- inside a tight bend: stop where the offsets meet, at the verge's height there
 							local function foot(p: number, vw: number, lim: number): (number, number)

@@ -143,8 +143,8 @@ local function blocked(ctx: Ctx, p: Vector3, pad: number): boolean
 		return true
 	end
 	local hw = ctx.path.track.width / 2
-	if ctx.tier >= 3 and math.abs(l.X) < TL.PIT_HALF_SPAN + 40 and l.Z < STRAIGHT_Z - hw + 0.5 and l.Z > STRAIGHT_Z - hw - 16 then
-		return true -- pit lane + pit wall
+	if ctx.tier >= 3 and math.abs(l.X) < TL.PIT_HALF_SPAN + 40 and l.Z < STRAIGHT_Z - hw + 0.5 and l.Z > STRAIGHT_Z - hw - 19 then
+		return true -- pit lane + pit wall, and the verge off the lane's outer edge
 	end
 	if ctx.tier >= 4 and math.abs(l.X - BRIDGE_X) < 12 and l.Z > STRAIGHT_Z - hw - 24 and l.Z < STRAIGHT_Z + hw + 20 then
 		return true -- footbridge towers
@@ -1100,15 +1100,17 @@ Builder.register({
 	owned("t_stand2", "Stand2", stand2),
 	owned("t_stand3", "Stand3", stand3),
 	owned("t_sign1", "SponsorSign", sponsorSign),
-	owned("t_boards1", "Boards", boards, 0, { "t_led", "t_armco" }),
-	owned("t_banners", "Banners", banners),
+	-- "b2": boards, banners and floodlights keep off the verge off the pit lane's outer edge
+	-- (2026-11-22)
+	owned("t_boards1", "Boards", boards, 0, { "t_led", "t_armco" }, "b2"),
+	owned("t_banners", "Banners", banners, nil, nil, "b2"),
 	owned("t_lights", "StartLights", startLights),
 	-- "e1": the lane is built on the track's chords (Build/TrackEdge, 2026-11-22)
 	owned("t_pitlane", "PitLane", pitLane, 3, { "t_fence", "t_lights" }, "e1"),
 	owned("t_crew", "PitCrew", pitCrew, 3),
 	owned("t_tower", "Tower", tower),
 	owned("t_screen", "BigScreen", bigScreen),
-	owned("t_flood", "Floodlights", floodlights),
+	owned("t_flood", "Floodlights", floodlights, nil, nil, "b2"),
 	owned("t_bridge", "Footbridge", footbridge, 4),
 	owned("t_podium", "Podium", podium),
 	owned("t_arch", "Arch", arch, 4),

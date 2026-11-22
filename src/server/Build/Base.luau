@@ -522,13 +522,18 @@ local function pitLaneUnder(ctx: Builder.Ctx): boolean
 end
 
 -- On the asphalt tiers the mat sits on the lawn clear of the verge (Build/TrackEdge), 0.2 past its
--- foot; the spawn itself (Config/Land.spawn) stays put, inside the mat's dark centre.
+-- foot; on the pit lane it stays 0.1 inside the lane's outer edge, where the verge falls away. The
+-- spawn itself (Config/Land.spawn) stays put, inside the mat's dark centre.
 local MAT_R = 4.5
 local function spawnMark(ctx: Builder.Ctx, m: Model)
 	local x, z, y = Land.spawn(ctx.tier, pitLaneUnder(ctx))
-	if ctx.tier >= 1 and not pitLaneUnder(ctx) then
+	if ctx.tier >= 1 then
 		local edge = ctx.origin:PointToObjectSpace(ctx.path.frames[1].position).Z - ctx.path.track.width / 2
-		z = math.min(z, edge - TrackEdge.VERGE_W - MAT_R - 0.2)
+		if pitLaneUnder(ctx) then
+			z = math.max(z, edge - TrackEdge.PIT_DEPTH + MAT_R + 0.1)
+		else
+			z = math.min(z, edge - TrackEdge.VERGE_W - MAT_R - 0.2)
+		end
 	end
 	local up = CFrame.Angles(0, 0, math.rad(90))
 	Geometry.cylinder(m, 0.2, 9, ctx.CF(x, y + 0.1, z) * up, {
@@ -586,8 +591,9 @@ Builder.register({
 	{
 		name = "SpawnMark",
 		signature = function(ctx)
-			-- " v3": the asphalt tiers' mat moved clear of the verge (2026-11-22)
-			return ("t%d p%s"):format(ctx.tier, tostring(pitLaneUnder(ctx))) .. (if ctx.tier == 0 then " v2" elseif pitLaneUnder(ctx) then "" else " v3")
+			-- " v3": the asphalt tiers' mat moved clear of the verge (2026-11-22); " l2": on the pit
+			-- lane, inside its outer edge now that a verge falls from it
+			return ("t%d p%s"):format(ctx.tier, tostring(pitLaneUnder(ctx))) .. (if ctx.tier == 0 then " v2" elseif pitLaneUnder(ctx) then " l2" else " v3")
 		end,
 		build = spawnMark,
 	},

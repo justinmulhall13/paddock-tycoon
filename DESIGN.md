@@ -675,8 +675,13 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   past each band's end, so no band ends in a face), then a grass verge falling 0.64 over 4.5
   studs (7.6 degrees) to 0.04 under the lawn. The pit lane is built on the track's own chords
   (`Trackside` takes its quads from `TrackEdge`) and is part of that level band, with the verge
-  widened beside its entry and exit tapers; its outer edge onto the paddock stays square (the pads
-  stand against it). On the inside of a tight bend each side's verge stops just past where it
+  widened beside its entry and exit tapers. The same 4.5-stud verge runs along the lane's outer
+  edge onto the paddock, so a car out of the garages or back from the paddock gate drives straight
+  up onto the lane; the pads on that strip (`Land` pitStripZ, and the chairs, lamp and podium
+  homes beside them) stand back from its foot, midway between it and the bay openings, and on the
+  Championship Circuit, where the strip is only 11 studs, their track side sits a little into the
+  foot with the rim still 0.05 or more proud of the slope. Trackside's boards, banners and
+  floodlights keep off it. On the inside of a tight bend each side's verge stops just past where it
   meets the other's, at the same height, so the inside closes into a cone. The spawn mat on the
   Kart and Club Circuits moved 3.2 studs further from the edge, clear of the verge (the spawn
   itself is unchanged). The Grand Prix circuit has the same treatment (`Build/CircuitEdge`): kerbs
@@ -686,7 +691,8 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   no step over 0.06 (under the smallest bump-stop start, the Rusty Roadster's 0.067) and no
   slope over 9.5 degrees (the 10.9-stud wheelbase then hangs 0.46 under a crest, clear of the
   lowest body). `tools/check_tracks.luau` and `tools/check_circuit.luau` sample every layout and
-  every set of edge items a plot can own across and along the lap and fail on either.
+  every set of edge items a plot can own across and along the lap and fail on either;
+  `check_tracks` also fails a pad with ground under it more than 0.35 up.
 - The **owner door** (plot-local X -95, 28 wide) is the only way in. It is a purchase (2026-11-20,
   the owner): the catalog's **Owner Door** (Facility, $400, prestige 3). Until it is bought the gap
   holds a rusty farm gate swung open, with a plywood team board, and anyone may walk or drive in.

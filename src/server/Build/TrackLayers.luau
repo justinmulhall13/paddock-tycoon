@@ -1900,7 +1900,8 @@ Builder.register({
 				return nil -- the Dirt Track's verge is part of its Surface
 			end
 			local pit = ctx.tier >= 3 and ctx.owned.t_pitlane == true
-			return tierSig(ctx) .. Builder.flags(ctx.owned, { "t_kerbs", "t_runoff", "t_gravel" }) .. (if pit then "p" else "") .. "v1"
+			-- "p2": the verge runs along the pit lane's outer edge onto the paddock too (2026-11-22)
+			return tierSig(ctx) .. Builder.flags(ctx.owned, { "t_kerbs", "t_runoff", "t_gravel" }) .. (if pit then "p2" else "") .. "v1"
 		end,
 		build = vergeLayer,
 	},

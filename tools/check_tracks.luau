@@ -210,15 +210,20 @@ print(("%s Dirt Track pace: %s; best foot lap sprinting at %.1f %.2f s, at %.1f 
 -- consecutive samples) may be TrackEdge.MAX_STEP high at most and the surface under any sample
 -- may tilt TrackEdge.MAX_SLOPE_DEG at most (TrackEdge says why both hold for every car's wheels
 -- and body). Samples nearer another part of the lap belong to that part's cross-section. The pit
--- lane's outer edge on the paddock side is the one lawn edge left square (the paddock's pads sit
--- against it); it is listed, not failed.
+-- lane's outer edge onto the paddock is sampled like every other edge. With the pit lane, every
+-- pad Config/Land lays out at each HQ stage must also stand clear of the verge: no surface under
+-- its footprint higher than PAD_SUNK, so its rim (BuyPads BASE_H, 0.4 above the lawn) stays at
+-- least 0.05 proud of the slope (no coplanar faces, and it still reads as a pad set into it).
 local TrackEdge = require("../src/server/Build/TrackEdge")
+local Land = require("../src/shared/Config/Land")
 local Placement = require("../src/server/Build/Placement")
 local World = require("../src/shared/Config/World")
 Shim.install(TrackEdge.new)
 Shim.install(Placement.decimate)
 local PIT_HALF_SPAN = 150 -- Build/TrackLayers
 local STEEP = math.tan(math.rad(30))
+local PAD_R = 4 -- Config/Land PAD_R
+local PAD_SUNK = 0.35 -- BuyPads BASE_H (0.4) less 0.05
 local CELL = 6
 
 type Tri = { number }
@@ -361,15 +366,10 @@ local function checkEdges(tier: number, owned: { [string]: boolean }): (boolean,
 		TrackEdge.bandQuads(E, false, emit)
 		TrackEdge.bandQuads(E, true, emit)
 	end
-	local zo = Tracks.MAIN_STRAIGHT_Z - hw - TrackEdge.PIT_DEPTH
-	local S = PIT_HALF_SPAN
 	TrackEdge.laneQuads(E, emit)
-	-- the square pit-lane edge onto the paddock (listed, not failed)
-	local function pitEdge(x: number, z: number): boolean
-		return E.pit and math.abs(x) <= S + 0.5 and z < zo + 0.6 and z > zo - 8
-	end
 	local W: Worst = { step = 0, stepAt = "", slope = 0, slopeAt = "", skipped = 0 }
-	local far = hw + TrackEdge.OUTER + TrackEdge.VERGE_W + 3
+	-- past the pit lane's verge where it is widest (beside the tapers)
+	local far = hw + TrackEdge.PIT_DEPTH + TrackEdge.VERGE_W * math.sqrt(1 + (TrackEdge.PIT_DEPTH / TrackEdge.PIT_TAPER) ^ 2) + 2
 	local function own(p: any, off: number): boolean
 		return Placement.distToTrack(a.grid, p, math.abs(off) + 8) >= math.abs(off) - 1.5
 	end
@@ -386,7 +386,7 @@ local function checkEdges(tier: number, owned: { [string]: boolean }): (boolean,
 				local off = o
 				o += DS
 				local p = f.position + f.right * (side * off)
-				if not own(p, off) or pitEdge(p.X, p.Z) then
+				if not own(p, off) then
 					W.skipped += 1
 					return NAN, NAN, ""
 				end
@@ -395,7 +395,7 @@ local function checkEdges(tier: number, owned: { [string]: boolean }): (boolean,
 		end
 	end
 	-- along the lap at fixed offsets past the track edge
-	local OFFS = { 0.3, 1.25, 2.45, 2.55, 4, 5.45, 5.55, 8, 10.95, 11.05, 12, 13.5, 15, 16.5 }
+	local OFFS = { 0.3, 1.25, 2.45, 2.55, 4, 5.45, 5.55, 8, 10.95, 11.05, 12, 12.95, 13.05, 13.5, 15, 16.5, 17.45, 17.55, 18.3 }
 	local DU = 0.1
 	for _, side in { -1, 1 } do
 		for _, d in OFFS do
@@ -423,7 +423,7 @@ local function checkEdges(tier: number, owned: { [string]: boolean }): (boolean,
 				steps += 1
 				i = seg[si][1]
 				local p = TrackEdge.at(E, fa, fb, u, off, 0)
-				if not own(p, off) or pitEdge(p.X, p.Z) then
+				if not own(p, off) then
 					W.skipped += 1
 					return NAN, NAN, ""
 				end
@@ -432,7 +432,40 @@ local function checkEdges(tier: number, owned: { [string]: boolean }): (boolean,
 		end
 	end
 	local good = W.step <= TrackEdge.MAX_STEP + 1e-6 and W.slope <= TrackEdge.MAX_SLOPE_DEG + 1e-6
-	return good, ("largest step %.3f (limit %.2f) at %s; steepest %.1f degrees (limit %.1f) at %s"):format(W.step, TrackEdge.MAX_STEP, if W.step > 0 then W.stepAt else "-", W.slope, TrackEdge.MAX_SLOPE_DEG, W.slopeAt)
+	local text = ("largest step %.3f (limit %.2f) at %s; steepest %.1f degrees (limit %.1f) at %s"):format(W.step, TrackEdge.MAX_STEP, if W.step > 0 then W.stepAt else "-", W.slope, TrackEdge.MAX_SLOPE_DEG, W.slopeAt)
+	-- the pads on the strip between the pit lane and the garages, at every HQ stage
+	if E.pit then
+		local worst = 0
+		local worstAt = "-"
+		for stage = 0, 6 do
+			local L = Land.padLayout({ tier = tier, stage = stage, spots = {} })
+			type Pad = { name: string, p: Land.Spot }
+			local list: { Pad } = {}
+			for id, p in L.items do
+				table.insert(list, { name = id, p = p })
+			end
+			for i, p in L.robux do
+				table.insert(list, { name = "Robux pad " .. i, p = p })
+			end
+			for _, e in list do
+				local p = e.p
+				for r = 0, PAD_R, 0.5 do
+					local nk = math.max(1, math.floor(r * 2))
+					for k = 0, nk - 1 do
+						local ang = k / nk * 2 * math.pi
+						local h = at(p.x + math.cos(ang) * r, p.z + math.sin(ang) * r) - p.y
+						if h > worst then
+							worst = h
+							worstAt = string.format("%s (%.1f, %.1f) at stage %d", e.name, p.x, p.z, stage)
+						end
+					end
+				end
+			end
+		end
+		good = good and worst <= PAD_SUNK + 1e-6
+		text ..= ("; highest ground under a pad %.2f (limit %.2f) at %s"):format(worst, PAD_SUNK, worstAt)
+	end
+	return good, text
 end
 
 -- every set of edge items a plot can own at each tier (each tier's purchase needs the last one's)
@@ -461,6 +494,5 @@ for _, e in EDGE_SETS do
 	local name = Tracks.Tiers[tier + 1].name
 	print(("%s %s edges%s: %s"):format(if good then "OK " else "BAD", name, if #items > 0 then " with " .. table.concat(items, ", ") else "", text))
 end
-print("    (left out: the pit lane's outer edge onto the paddock, square because the pads stand against it)")
 
 print(if ok then "all layouts OK" else "fix layouts")
