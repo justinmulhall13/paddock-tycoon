@@ -849,6 +849,7 @@ local function describe(m: Moment): Look
 			local class = if v then v.class else nil
 			look.eyebrow = if class == "Bicycle" then "NEW BIKE IN THE GARAGE"
 				elseif class == "Kart" then "NEW KART IN THE GARAGE"
+				elseif class == "Helicopter" then "NEW HELICOPTER ON THE ROOF"
 				elseif e.vehicle then "NEW CAR IN THE GARAGE"
 				elseif e.trackTier then "NEW CIRCUIT LAYOUT"
 				elseif e.aiDrivers then "DRIVER SIGNED"

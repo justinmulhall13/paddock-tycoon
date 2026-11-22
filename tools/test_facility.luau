@@ -15,9 +15,11 @@
 --     behind the climber's head at 10, 20 and 30 degrees sees the head: the default camera
 --     (Popper) pulls in front of the first part on that line that collides and is under 0.95
 --     transparent, so no opaque part it ignores (one that does not collide) may come first
---   * helipad: the HelicopterSpot exists (invisible, nothing collides with it, ClearRadius 17), the
---     circle 34 across is solid underfoot and clear of anything that collides up to 14 over it,
---     and the bulkhead door is open
+--   * helipad: the HelicopterSpot exists (invisible, nothing collides with it, ClearRadius 17) where
+--     Config/GarageSlots parks the Sky Shuttle, the circle 34 across is solid underfoot and clear of
+--     anything that collides up to 14 over it, the Sky Shuttle (BodyKit: hull, skid contacts, four
+--     blades, as long as Config/Vehicles says) parked over it stays inside that circle and its buy
+--     pad stands on the deck, and the bulkhead door is open
 --   * roof walk: a character (2 wide, 5.4 tall, stepping up at most 1) walks from the stair
 --     bulkhead out of its door onto the roof, up the helipad's steps onto the pad, onto the
 --     hospitality deck and into the sky lounge, whichever of them the stage has
@@ -37,6 +39,9 @@ REQ("src/server/Build/Facility")
 local Teams = REQ("src/shared/Config/Teams")
 local Catalog = REQ("src/shared/Config/Catalog")
 local Land = REQ("src/shared/Config/Land")
+local GarageSlots = REQ("src/shared/Config/GarageSlots")
+local Vehicles = REQ("src/shared/Config/Vehicles")
+local BodyKit = REQ("src/shared/Vehicle/BodyKit")
 
 local failures = 0
 local function fail(fmt, ...)
@@ -295,7 +300,44 @@ local function checkFloors(tag, parts, stage, glassy)
 	end
 end
 
-local function checkHelipad(tag, parts, models)
+-- The Sky Shuttle's template (BodyKit), measured once: its box round every part, and its mast.
+local heliBox
+local function skyShuttle()
+	if heliBox then
+		return heliBox
+	end
+	local body = BodyKit.build("Helicopter")
+	local lo = Vector3.new(math.huge, math.huge, math.huge)
+	local hi = Vector3.new(-math.huge, -math.huge, -math.huge)
+	local mast, hull, contacts, blades = nil, nil, 0, 0
+	for _, d in body:GetDescendants() do
+		if d:IsA("BasePart") then
+			for _, w in corners(d) do
+				lo = Vector3.new(math.min(lo.X, w.X), math.min(lo.Y, w.Y), math.min(lo.Z, w.Z))
+				hi = Vector3.new(math.max(hi.X, w.X), math.max(hi.Y, w.Y), math.max(hi.Z, w.Z))
+			end
+			if d.Name == "RotorHub" then
+				mast = d.Position
+				-- VehicleFX lays the rotor blur disc (a cylinder, axis X) on the hub's frame as it
+				-- is: the hub's X axis must be the mast (up), or the disc stands on its edge
+				local up = d.CFrame.RightVector
+				if up.Y < 0.999 then
+					fail("Sky Shuttle: the RotorHub's X axis is (%.2f, %.2f, %.2f), not up; the rotor disc would stand on its edge", up.X, up.Y, up.Z)
+				end
+			elseif d.Name == "Hull" then
+				hull = d
+			elseif d.Name == "Blade" then
+				blades += 1
+			end
+		elseif d:IsA("Model") and string.sub(d.Name, 1, 6) == "Wheel_" then
+			contacts += 1
+		end
+	end
+	heliBox = { lo = lo, hi = hi, mast = mast, hull = hull, contacts = contacts, blades = blades }
+	return heliBox
+end
+
+local function checkHelipad(tag, parts, models, stage)
 	local m = models.Helipad
 	if not m then
 		return
@@ -315,6 +357,40 @@ local function checkHelipad(tag, parts, models)
 	end
 	local c = spot.Position
 	local surf = c.Y - 0.1 -- the spot's centre sits 0.1 over the deck's top
+	-- the Sky Shuttle parks here and its pad stands here (Config/GarageSlots): the same heights
+	local park = GarageSlots.helipadParkY(stage)
+	if math.abs(surf - park) > 1e-6 or math.abs(c.X - GarageSlots.HELIPAD.x) > 1e-6 or math.abs(c.Z - GarageSlots.HELIPAD.z) > 1e-6 then
+		fail("%s: HelicopterSpot (%.2f, %.2f, %.2f) is not GarageSlots' helipad (park y %.2f)", tag, c.X, surf, c.Z, park)
+	end
+	-- the Sky Shuttle (BodyKit) parked with its mast over the spot: its whole box (rotor tips, tail
+	-- rotor) inside the clear circle, its template as long as Config/Vehicles says, its parts there
+	local hb = skyShuttle()
+	if not hb.mast or not hb.hull or hb.contacts ~= 4 or hb.blades ~= 4 then
+		fail("%s: the Sky Shuttle template needs a RotorHub, a Hull, 4 skid contacts and 4 blades (%s, %s, %d, %d)", tag, tostring(hb.mast), tostring(hb.hull), hb.contacts, hb.blades)
+	else
+		local worst = 0
+		for _, x in { hb.lo.X - 0.1, hb.hi.X + 0.1 } do
+			for _, z in { hb.lo.Z - 0.1, hb.hi.Z + 0.1 } do
+				worst = math.max(worst, math.sqrt((x - hb.mast.X) ^ 2 + (z - hb.mast.Z) ^ 2))
+			end
+		end
+		if worst > R then
+			fail("%s: the parked Sky Shuttle reaches %.1f from the helipad's centre (clear circle %d)", tag, worst, R)
+		end
+		local len = Vehicles.ById.Helicopter.length
+		if math.abs((hb.hi.Z - hb.lo.Z) - len) > 0.2 then
+			fail("%s: the Sky Shuttle template is %.2f long, Config/Vehicles says %.2f", tag, hb.hi.Z - hb.lo.Z, len)
+		end
+		if math.abs(hb.lo.Y) > 1e-3 then
+			fail("%s: the Sky Shuttle's skids stand at y %.3f, not on 0", tag, hb.lo.Y)
+		end
+		-- its buy pad on the deck, its disc clear of the rotor's tips in plan and on the deck
+		local px, pz, py = GarageSlots.helipadPad(stage)
+		local rPad = math.sqrt((px - c.X) ^ 2 + (pz - c.Z) ^ 2)
+		if rPad + 4 > R + 0.5 or math.abs(py - (surf - 0.3 + 0.25)) > 1e-6 then
+			fail("%s: the Sky Shuttle's buy pad (%.1f from the centre, y %.2f) is off the deck", tag, rPad, py)
+		end
+	end
 	-- solid underfoot: every point of the circle has a collidable top within 0.1 of the surface
 	local holes = 0
 	for gx = -R, R, 1 do
@@ -751,7 +827,7 @@ for _, r in runs do
 	checkCollision(r.tag, parts)
 	checkStairs(r.tag, parts)
 	checkFloors(r.tag, parts, r.stage, r.owned.f_glass == true)
-	checkHelipad(r.tag, parts, models)
+	checkHelipad(r.tag, parts, models, r.stage)
 	checkCamera(r.tag, parts, MINE)
 	local cells = checkRoofWalk(r.tag, parts, models, r.stage)
 	if cells then

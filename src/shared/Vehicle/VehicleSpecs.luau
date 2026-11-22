@@ -76,6 +76,28 @@ export type Tyre = {
 	longGrip: number?, -- longitudinal peak as a fraction of the lateral peak (friction ellipse, default 1)
 	rearBias: number?, -- extra lateral grip on the rear tyres (rear peak x (1 + b); wider rears, a planted balance)
 }
+-- A helicopter's flight model (VehiclePhysics heliStep; SI unless marked studs). The geometry is
+-- BodyKit's template: the Hull box is the collision chassis VehicleService builds (its centre is
+-- the centre of mass) and the four skid contacts are its Wheel_ points.
+export type Heli = {
+	liftG: number, -- rotor thrust at full rotor speed, in weights
+	liftOff: number, -- rotor speed share (0..1) below which the rotor can't lift the weight
+	maxSpeed: number, -- m/s, level flight with the nose at pitchMax
+	climb: number, -- m/s, full climb
+	descend: number, -- m/s, full descent (eased near the ground)
+	yawRate: number, -- rad/s, full pedal
+	pitchMax: number, -- rad, nose down at full speed (and up braking)
+	bankMax: number, -- rad
+	spoolUp: number, -- s from a stopped rotor to flight speed
+	spoolDown: number, -- s from flight speed to a stop
+	skidMu: number, -- skid friction on the ground
+	hullW: number, -- studs: the collision box (and the inertia the attitude control assumes)
+	hullH: number,
+	hullL: number,
+	hullY: number, -- studs: its centre above the skids' bottom
+	hullZ: number, -- studs: its centre along the template (nose -Z)
+}
+
 export type Spec = {
 	id: string,
 	kind: Kind,
@@ -110,6 +132,7 @@ export type Spec = {
 	steering: { lockDeg: number, speedReduction: number, slack: number },
 	bike: { maxLeanDeg: number }?,
 	flight: { thrust: number, lift: number, maxSpeed: number, turnRate: number }?, -- N, N, m/s, rad/s
+	heli: Heli?, -- a helicopter (the Sky Shuttle): VehiclePhysics flies it on its rotor
 	sound: EngineVoice.Profile, -- engine voice (VehicleFX); the bikes' is silent (volume 0)
 }
 
@@ -359,6 +382,7 @@ type Params = {
 	suspension: { freqFront: number, freqRear: number, damping: number, travel: number, antiRoll: number },
 	maxLeanDeg: number?,
 	flight: { thrustG: number, liftG: number, speedFrac: number, turnRate: number }?,
+	heli: Heli?,
 	sound: EngineVoice.ProfileIn, -- engine voice (Vehicle/EngineVoice), filled with its defaults
 }
 
@@ -532,6 +556,7 @@ local function build(p: Params): Spec
 				turnRate = p.flight.turnRate,
 			}
 			else nil,
+		heli = p.heli,
 		sound = EngineVoice.profile(p.sound),
 	}
 	return spec
@@ -1139,6 +1164,75 @@ do
 		pitchShift = 1.1,
 	}
 	table.insert(PARAMS, aero)
+
+	-- Sky Shuttle: a light turbine helicopter (owner, 2026-11-22: "a helicopter that actually
+	-- works"). The car fields only feed VehiclePhysics.new's bookkeeping (VehiclePhysics flies it on
+	-- spec.heli, never on wheels): the "wheels" are the four skid contacts of the BodyKit template
+	-- (x ±2.7, z -3.4 / +3.2, 0.25 radius, studs), the travel is the skids' give, the centre of mass
+	-- the hull centre (weightFront from the contacts), and the "engine" rpm is the rotor's spool
+	-- (VehicleFX reads it as the voice's rpm).
+	local heli = formula("Helicopter", 500000, 0.8, 1.2, 0, 1.0)
+	local hk = S -- the template is built in studs: k = 1, so these are the model's own metres
+	heli.real = {
+		length = 22 * hk,
+		wheelbase = 6.6 * hk,
+		trackFront = 5.4 * hk,
+		trackRear = 5.4 * hk,
+		rFront = 0.25 * hk,
+		rRear = 0.25 * hk,
+		width = 0.3 * hk,
+		cog = 4.175 * hk,
+		wheelInertia = 0.05,
+	}
+	heli.massKg = 1400
+	heli.weightFront = 0.606
+	heli.engine = { family = "V6", powerW = 500000, idle = 2000, redline = 6000, limiter = 6200, inertia = 0.3, braking = 10, launch = 0.6 }
+	heli.gears = { count = 1, first = 1.0, final = 1.0, shiftTime = 0.1, up = 0.99, down = 0.5, reverse = 0.3 }
+	heli.suspension = { freqFront = 1.5, freqRear = 1.5, damping = 0.8, travel = 0.12, antiRoll = 0 }
+	heli.flight = { thrustG = 0.4, liftG = 1.8, speedFrac = 1, turnRate = 1.3 }
+	heli.heli = {
+		liftG = 1.8,
+		liftOff = 0.9,
+		maxSpeed = 110 * S, -- the Vehicles vmax: 176 km/h
+		climb = 8,
+		descend = 6,
+		yawRate = 1.3,
+		pitchMax = 0.3,
+		bankMax = 0.6,
+		spoolUp = 4.5,
+		spoolDown = 6,
+		skidMu = 0.8,
+		hullW = 5,
+		hullH = 4.85,
+		hullL = 9.2,
+		hullY = 4.175,
+		hullZ = -0.8,
+	}
+	-- the rotor's beat on a deep turbine: slow and low in the body, the chop held at every rotor
+	-- speed (chopHold: blade passes, not cylinders), the whine an octave up from the start
+	heli.sound = {
+		kind = "TurbineRotor",
+		idlePitch = 0.5,
+		redlinePitch = 1.15,
+		curve = 0.8,
+		volume = 1.05,
+		throttleGain = 0.3,
+		crossFrom = 0.2,
+		crossTo = 0.85,
+		edge = 0.4,
+		edgeOctave = 2,
+		edgeFrom = 0.05,
+		eqLow = 5,
+		eqMid = -3,
+		eqHigh = 1,
+		distortion = 0.12,
+		pitchShift = 0.75,
+		chop = 0.8,
+		chopRate = 2.4, -- 14 Hz at the rotor's full speed (6000 "rpm"), under 5 Hz spooling up
+		chopFade = 1,
+		chopHold = 0.65,
+	}
+	table.insert(PARAMS, heli)
 end
 
 local BY_ID: { [string]: Spec } = {}

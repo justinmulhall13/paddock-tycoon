@@ -13,7 +13,8 @@
 -- layers: an EqualizerSoundEffect (eqLow / eqMid / eqHigh dB), a DistortionSoundEffect
 -- (distortion, the rasp), a PitchShiftSoundEffect (pitchShift: the size of the engine without
 -- changing how fast it revs) and a TremoloSoundEffect (chop: the putt of a few big cylinders at
--- low rpm, at chopRate Hz per 1000 rpm, capped at 20 Hz, gone by chopFade of the span). `volume`
+-- low rpm, at chopRate Hz per 1000 rpm, capped at 20 Hz, gone by chopFade of the span, except the
+-- chopHold share a helicopter's rotor beat keeps at every speed). `volume`
 -- scales the whole voice (1 = a formula car), `throttleGain` how much louder the open throttle is.
 --
 -- Pure Luau (no Roblox types): VehicleFX reads it every frame, tools/test_engine_sound.luau checks
@@ -40,6 +41,7 @@ export type Profile = {
 	chop: number, -- 0..1 TremoloSoundEffect depth at idle
 	chopRate: number, -- tremolo Hz per 1000 rpm (a firing-rate stand-in)
 	chopFade: number, -- rpm fraction by which the chop has faded out
+	chopHold: number, -- 0..1 share of the chop that never fades (a helicopter's blade beat)
 }
 
 -- Every field optional: missing ones take DEFAULT (a smooth, mid-pitched engine).
@@ -63,6 +65,7 @@ export type ProfileIn = {
 	chop: number?,
 	chopRate: number?,
 	chopFade: number?,
+	chopHold: number?,
 }
 
 -- One frame's mix (VehicleFX reuses a single table: no per-frame allocation).
@@ -95,6 +98,7 @@ local DEFAULT: Profile = {
 	chop = 0,
 	chopRate = 0,
 	chopFade = 0.5,
+	chopHold = 0,
 }
 EngineVoice.DEFAULT = DEFAULT
 
@@ -124,6 +128,7 @@ EngineVoice.RANGES = {
 	chop = { 0, 0.9 },
 	chopRate = { 0, 20 },
 	chopFade = { 0.05, 1 },
+	chopHold = { 0, 0.9 },
 }
 
 local FIELDS = {
@@ -145,6 +150,7 @@ local FIELDS = {
 	"chop",
 	"chopRate",
 	"chopFade",
+	"chopHold",
 }
 EngineVoice.FIELDS = FIELDS
 
@@ -215,7 +221,7 @@ function EngineVoice.mix(p: Profile, x: number, throttle: number, cut: boolean, 
 	out.high = body * (0.15 + hi * 0.85)
 	out.edge = level * edgeIn
 	out.edgePitch = pitch
-	local fade = 1 - smoothstep(0, p.chopFade, x)
+	local fade = math.max(1 - smoothstep(0, p.chopFade, x), p.chopHold)
 	out.chopDepth = p.chop * fade
 	return out
 end
@@ -244,6 +250,7 @@ function EngineVoice.distance(a: Profile, b: Profile): number
 		math.abs(a.distortion - b.distortion) / 0.08,
 		semis(a.pitchShift, b.pitchShift) / 1.5,
 		math.abs(a.chop - b.chop) / 0.12,
+		math.abs(a.chopHold - b.chopHold) / 0.12,
 	}
 	local s = 0
 	for _, v in d do

@@ -15,6 +15,9 @@
 --     gamepad, hidden on touch, where DriveInput shows its own button). The tacho has the same
 --     "E  GET OUT" hint over its top-right corner (hold B on a gamepad), shown only while
 --     DriveController.canExit() (not in a race before the flag, not in flight).
+--   * The helicopter keeps the tacho (the needle follows the rotor) with its height over the
+--     ground in whole metres in place of the gear, over "METRES" (14 px like every unit: the
+--     bezel is too narrow for a longer word at that size).
 --   * Both are compact and sit tight in the corner, drawn at whole-number scale (Kit.hudScale)
 --     so the 14 px text is crisp; only small windows and touch screens shrink the tacho.
 --
@@ -50,6 +53,7 @@ type Telemetry = {
 	flying: boolean,
 	unit: string,
 	pedal: number?, -- bikes: 0..1 drive effort (0 coasting)
+	altitude: number?, -- the helicopter: metres over the ground under it
 }
 
 ------------------------------------------------------------------------------------------------
@@ -112,6 +116,9 @@ local SPEED_TEXT: { string } = table.create(1000)
 for i = 0, 999 do
 	SPEED_TEXT[i + 1] = tostring(i)
 end
+
+local GEAR_SIZE, HEIGHT_SIZE = 44, 30 -- the bezel's numeral: a gear, or the helicopter's height
+local UNIT_SIZE = 14
 
 local ASSIST_TEXT: { [string]: string } = { Full = "FULL", Standard = "STANDARD", Pro = "PRO" }
 
@@ -184,6 +191,7 @@ local lastAbs: boolean? = nil
 local lastAssists: string? = nil
 local lastGearbox: string? = nil
 local lastFlying: boolean? = nil
+local lastHeli: boolean? = nil
 local settingsClock = 0
 local slideTween: Tween? = nil
 local lastBikeSpeed = -1
@@ -702,7 +710,7 @@ local function build(): Ui
 		Name = "Gear",
 		Text = "N",
 		Font = Kit.Fonts.Black,
-		TextSize = 44,
+		TextSize = GEAR_SIZE,
 		Color = C.Text,
 		XAlign = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -715,7 +723,7 @@ local function build(): Ui
 		Name = "Unit",
 		Text = "x1000",
 		Font = Kit.Fonts.SemiBold,
-		TextSize = 14,
+		TextSize = UNIT_SIZE,
 		Color = C.SubText,
 		XAlign = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -1077,17 +1085,32 @@ local function update(dt: number)
 		litSegments = lit
 	end
 
-	-- gear numeral
-	local flying = tel.flying == true
-	local gearText = if flying then "F" else (GEAR_TEXT[tel.gear] or "N")
+	-- gear numeral (the helicopter: its height over the ground)
+	local spec = DriveController.spec()
+	local heli = spec ~= nil and spec.heli ~= nil
+	local flying = tel.flying == true and not heli
+	local gearText: string
+	if heli then
+		gearText = SPEED_TEXT[math.clamp(math.floor(finite(tel.altitude or 0) + 0.5), 0, 999) + 1]
+	else
+		gearText = if flying then "F" else (GEAR_TEXT[tel.gear] or "N")
+	end
 	if gearText ~= lastGear then
 		lastGear = gearText
 		u.gear.Text = gearText
-		u.gear.TextColor3 = if tel.gear == -1 and not flying then Kit.Colors.Yellow else C.Text
+		u.gear.TextColor3 = if tel.gear == -1 and not flying and not heli then Kit.Colors.Yellow else C.Text
+	end
+	if heli ~= lastHeli then
+		lastHeli = heli
+		lastFlying = nil
+		u.gear.TextSize = if heli then HEIGHT_SIZE else GEAR_SIZE
 	end
 	if flying ~= lastFlying then
 		lastFlying = flying
-		u.unitLabel.Text = if flying then "FLIGHT" elseif cfgUnit == "CADENCE" then "CADENCE" else "x1000"
+		u.unitLabel.Text = if heli then "METRES"
+			elseif flying then "FLIGHT"
+			elseif cfgUnit == "CADENCE" then "CADENCE"
+			else "x1000"
 	end
 
 	-- speed
@@ -1199,6 +1222,7 @@ local function resetReadouts()
 	lastTc, lastAbs = nil, nil
 	lastAssists, lastGearbox = nil, nil
 	lastFlying = nil
+	lastHeli = nil
 	settingsClock = 0
 	exitClock = 0
 	cfgUnit = nil

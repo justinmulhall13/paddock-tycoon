@@ -85,7 +85,7 @@ function Progress.derive(owned: { [string]: any }, trophyCount: number?): Derive
 	local best: string? = nil
 	for _, vid in vehicles do
 		local v = Vehicles.ById[vid]
-		if v.minTrackTier <= tier and (best == nil or v.lapMult > Vehicles.ById[best].lapMult) then
+		if v.minTrackTier <= tier and not v.flying and (best == nil or v.lapMult > Vehicles.ById[best].lapMult) then
 			best = vid
 		end
 	end
@@ -144,7 +144,8 @@ end
 function Progress.isComplete(owned: { [string]: any }, rebirths: number): boolean
 	local landLevel = Land.level(owned)
 	for _, it in Catalog.Items do
-		if it.rebirth <= rebirths and not has(owned, it.id, landLevel) then
+		-- a luxury item (the Sky Shuttle) is never needed for a complete plot
+		if it.rebirth <= rebirths and not it.luxury and not has(owned, it.id, landLevel) then
 			return false
 		end
 	end

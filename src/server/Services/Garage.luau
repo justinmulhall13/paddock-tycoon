@@ -72,6 +72,7 @@ local VehicleService = require(script.Parent.VehicleService)
 
 local Garage = {}
 
+local HELI_ITEM = Catalog.vehicleItemId("Helicopter") -- its buy pad stands up on the helipad
 local FOLDER_NAME = "Garage" -- under each plot model, beside Layers and BuyPads
 local PROMPT_TAG = "GarageDisplayPrompt" -- client GarageGate shows these to the owner only
 local CLICK_TAG = "GarageDisplayClick"
@@ -132,6 +133,8 @@ type Prepared = {
 	l: number, -- along the nose (template Z)
 	h: number, -- roof above the tyres' floor
 	contacts: { Vector2 }, -- tyre contact points (x, z), template space
+	mast: Vector2?, -- a helicopter's rotor mast (x, z), template space: a roof slot centres this
+	hull: { cf: CFrame, size: Vector3 }?, -- a helicopter's cabin box (its "Hull"), template space
 }
 
 type Placement = {
@@ -328,6 +331,20 @@ local function prepare(v: Vehicles.Vehicle): Prepared?
 	for _, t in tyres do
 		table.insert(contacts, Vector2.new(t.Position.X, t.Position.Z))
 	end
+	-- a helicopter parks by its mast (the rotor's hub over the helipad's H) and takes its box from
+	-- the cabin (the "Hull"), so the rotor disc overhead and the tail boom stay walk-under
+	local mast: Vector2? = nil
+	local hull: { cf: CFrame, size: Vector3 }? = nil
+	if v.heli then
+		local hub = body:FindFirstChild("RotorHub", true)
+		if hub and hub:IsA("BasePart") then
+			mast = Vector2.new(hub.Position.X, hub.Position.Z)
+		end
+		local box = body:FindFirstChild("Hull", true)
+		if box and box:IsA("BasePart") then
+			hull = { cf = box.CFrame, size = box.Size }
+		end
+	end
 	local p: Prepared = {
 		id = v.id,
 		body = body,
@@ -337,6 +354,8 @@ local function prepare(v: Vehicles.Vehicle): Prepared?
 		l = hi.Z - lo.Z,
 		h = math.max(hi.Y, 0.5),
 		contacts = contacts,
+		mast = mast,
+		hull = hull,
 	}
 	prepared[v.id] = p
 	return p
@@ -378,7 +397,8 @@ local function makeCtx(plot: Plots.Plot, owner: Player, s: PlayerData.Session, l
 	-- and the Robux pads; the spawn mat counts as one
 	local pads: { { number } } = {}
 	for id, spot in l.items do
-		if s.data.owned[id] ~= true then
+		-- (the Sky Shuttle's pad, up on the helipad, keeps nothing off the ground)
+		if s.data.owned[id] ~= true and id ~= HELI_ITEM then
 			table.insert(pads, { spot.x, spot.z })
 		end
 	end
@@ -501,8 +521,19 @@ end
 -- One candidate: the cheap plan checks first, then the rays and the box against the built plot.
 local function tryAt(c: Ctx, slot: Slot, slide: number, p: Prepared): Placement?
 	local x, z = GarageSlots.centre(slot, slide, p.l)
+	if slot.roof then
+		-- the helipad: the mast over the anchor (the footprint centre sits off it, toward the tail),
+		-- and nothing on the ground below (pads, keep-outs, parked cars) counts against it
+		local m = p.mast or Vector2.new(p.cx, p.cz)
+		local off = CFrame.Angles(0, math.rad(slot.yaw), 0):VectorToWorldSpace(Vector3.new(p.cx - m.X, 0, p.cz - m.Y))
+		x, z = x + off.X, z + off.Z
+	end
 	local r = GarageSlots.rect(x, z, slot.yaw, p.w, p.l)
-	if
+	if slot.roof then
+		if not GarageSlots.insideLand(r, c.land) then
+			return nil
+		end
+	elseif
 		not GarageSlots.insideLand(r, c.land)
 		or not GarageSlots.clearOfPads(r, c.pads)
 		or not GarageSlots.clearOfKeepOuts(r, c.keep, slot.home)
@@ -528,7 +559,9 @@ end
 
 local function take(c: Ctx, pl: Placement)
 	c.taken[pl.slot.key] = true
-	table.insert(c.placed, pl.rect)
+	if not pl.slot.roof then -- (the roof's footprint keeps nothing on the ground below off)
+		table.insert(c.placed, pl.rect)
+	end
 end
 
 local function firstFit(c: Ctx, lists: { { Slot } }, p: Prepared): Placement?
@@ -834,6 +867,14 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	box.Name = "Hitbox"
 	box.Size = Vector3.new(p.w, p.h, p.l)
 	box.CFrame = base * CFrame.new(0, p.h / 2, 0)
+	local boxH = p.h -- the box's height, for the prompt and the label over it
+	local hull = p.hull
+	if hull then
+		-- a helicopter: the cabin only (walk under its rotor and round its tail)
+		box.Size = hull.size
+		box.CFrame = base * CFrame.new(-p.cx, 0, -p.cz) * hull.cf
+		boxH = hull.size.Y
+	end
 	box.Transparency = 1
 	box.Anchored = true
 	box.CanTouch = false
@@ -847,10 +888,10 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	-- someone outside; the anchor hangs just over the box, or at the slot's promptY above the floor
 	-- when that is higher (the bike rack's sign stands between its bikes and the track side), and
 	-- the copy's own parts take no queries. The box centre is SEAT_LIFT + p.h / 2 over the floor.
-	local promptUp = p.h / 2 + PROMPT_UP
+	local promptUp = boxH / 2 + PROMPT_UP
 	local promptY = pl.slot.promptY
 	if promptY then
-		promptUp = math.max(promptUp, promptY - SEAT_LIFT - p.h / 2)
+		promptUp = math.max(promptUp, promptY - SEAT_LIFT - boxH / 2)
 	end
 	local promptAt = Instance.new("Attachment")
 	promptAt.Name = "PromptAnchor"
@@ -860,7 +901,7 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	local inBay = not d.locked and pl.slot.key == "bay_" .. v.id
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = if inBay then "DriveOut" else "TakeToTrack"
-	prompt.ActionText = if d.locked then "Buy with Robux" elseif inBay then "Drive out" else "Take to track"
+	prompt.ActionText = if d.locked then "Buy with Robux" elseif inBay then "Drive out" elseif v.heli then "Fly" else "Take to track"
 	prompt.ObjectText = v.name
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.HoldDuration = 0
@@ -904,7 +945,11 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	local labelUp = promptUp + LABEL_UP + 0.8
 	local labelY = pl.slot.labelY
 	if labelY then
-		labelUp = math.max(labelUp, labelY - SEAT_LIFT - p.h / 2)
+		labelUp = math.max(labelUp, labelY - SEAT_LIFT - boxH / 2)
+	end
+	if hull then
+		-- over the rotor disc, not inside it
+		labelUp = math.max(labelUp, p.h - boxH / 2 + LABEL_UP)
 	end
 	-- the box's -Z is the nose (the template's nose points to -Z)
 	local ahead = math.clamp(pl.slot.labelAhead or 0, 0, math.max(0, p.l / 2 - 0.5))
@@ -934,6 +979,9 @@ local GHOST_COLOR = Color3.fromRGB(206, 214, 226)
 local GHOST_SEE = 0.62 -- part transparency (an already more see-through part keeps its own)
 
 local function ghostFloor(s: PlayerData.Session, id: string, stage: number): number
+	if id == "Helicopter" then
+		return GarageSlots.helipadParkY(stage) -- the helipad's deck
+	end
 	if not GarageSlots.BayOf[id] then
 		return 0
 	end
@@ -999,6 +1047,15 @@ local function refreshGhosts(ps: PlotState, s: PlayerData.Session, tier: number,
 		local gx, gz, yaw = GarageSlots.ghostSpot(v.id, stage, tier, p.l)
 		if not (gx and gz and yaw) then
 			continue
+		end
+		if v.heli then
+			-- only once the helipad stands, its mast over the H (ghostSpot gives the mast)
+			if s.data.owned.f_helipad ~= true then
+				continue
+			end
+			local m = p.mast or Vector2.new(p.cx, p.cz)
+			local off = CFrame.Angles(0, math.rad(yaw), 0):VectorToWorldSpace(Vector3.new(p.cx - m.X, 0, p.cz - m.Y))
+			gx, gz = gx + off.X, gz + off.Z
 		end
 		local y = ghostFloor(s, v.id, stage)
 		local sig = ("%.2f|%.2f|%.2f|%d"):format(gx, gz, y, yaw)
@@ -1140,7 +1197,8 @@ local function relayout(ps: PlotState)
 	local homeless: { string } = {}
 	for _, w in wants do
 		if not result[w.key] then
-			local pl = firstFit(c, { own[w.key], overflow }, w.prep)
+			-- (the Sky Shuttle parks only on its helipad, never in the overflow row)
+			local pl = firstFit(c, if w.vehicle.heli then { own[w.key] } else { own[w.key], overflow }, w.prep)
 			if pl then
 				take(c, pl)
 				result[w.key] = pl

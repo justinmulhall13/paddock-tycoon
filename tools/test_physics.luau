@@ -22,7 +22,7 @@
 -- then Hold, reverse, manual box, neutral -> auto, rpm on downshifts, steering sign, a gravel
 -- trap, and slalom/brake stress at 30, 144 and jittery frame rates plus 20 fps on VehicleService's
 -- chassis box (bikes: the chassis must stay upright), a hitch at 75 % vmax (four 1/15 s frames: no
--- bounce or pitch after it); AeroFormula also flies. The script errors
+-- bounce or pitch after it); AeroFormula also flies. The helicopter is tools/test_heli.luau's. The script errors
 -- (non-zero exit) when any check fails.
 local Shim = require("./lib/rbxshim")
 local VehicleSpecs = require("../src/shared/Vehicle/VehicleSpecs")
@@ -1275,6 +1275,9 @@ end
 local function printSpecs()
 	print(string.format("%-11s %6s %5s %6s %6s %5s %5s %6s %6s %5s %5s %5s %5s", "id", "kg", "kW", "top", "vmax", "err%", "cdA", "clA", "0-X", "brk m", "lat0", "latV", "gears"))
 	for _, v in Vehicles.List do
+		if v.heli then
+			continue -- the helicopter flies on its rotor (tools/test_heli.luau)
+		end
 		local spec = VehicleSpecs.get(v.id)
 		local top = VehicleSpecs.topSpeed(v.id)
 		local target = testTarget(spec)
@@ -1367,8 +1370,8 @@ local hitchNotes: { string } = {} -- id |vy|/pitch-roll after four 1/15 s frames
 
 for _, v in Vehicles.List do
 	local id = v.id
-	if next(only) and not only[id] then
-		continue
+	if (next(only) and not only[id]) or v.heli then
+		continue -- (the helicopter has no wheels to drive on: tools/test_heli.luau flies it)
 	end
 	local spec = VehicleSpecs.get(id)
 	local target, label = testTarget(spec)
@@ -1683,7 +1686,7 @@ if mode ~= "quick" then
 	for _, tc in { { tier = 0, cast = DIRT }, { tier = 1, cast = Shim.flatGround() } } do
 		local rows: { string } = {}
 		for _, v in Vehicles.List do
-			if (next(only) == nil or only[v.id]) and Vehicles.allowedOn(v, tc.tier) then
+			if (next(only) == nil or only[v.id]) and Vehicles.allowedOn(v, tc.tier) and not v.heli then
 				local t, off, _, _, bad = trackLap(v.id, tc.tier, tc.cast, 0.95)
 				check(v.id, bad == nil and t > 0, string.format("tier-%d lap (allowed there): %s", tc.tier, tostring(bad)))
 				table.insert(rows, string.format("%s %.2f (off %.1f)", v.id, t, off))

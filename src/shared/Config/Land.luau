@@ -373,10 +373,20 @@ local STAGE_HOMES: { [string]: { Home } } = {
 
 -- A vehicle's pad: in its bay's mouth, in front of the car's ghost (on the building's floor where
 -- the building covers the bay, on the ground where the bay is only staked out), or on the track
--- side of its bike stand. The layout doesn't know what is owned, so a car pad's y here is the
+-- side of its bike stand; the Sky Shuttle's on the rooftop helipad. The layout doesn't know what is
+-- owned, so a car pad's y here is the
 -- building's alone: BuyPads stands it on GarageSlots.vehiclePadY with the owned set (the Second
 -- Garage Bay's lean-to floor under the Formula 2's pad), the rule the ghost uses too.
 local function vehicleHome(vehicle: string, stage: number, tier: number): Spot?
+	if vehicle == "Helicopter" then
+		-- the Sky Shuttle's pad stands on the rooftop helipad (BuyPads shows it once the helipad
+		-- is built), from the stage it can stand
+		if stage < GarageSlots.HELIPAD_STAGE then
+			return nil
+		end
+		local x, z, y = GarageSlots.helipadPad(stage)
+		return { x = x, z = z, y = y }
+	end
 	local bay = GarageSlots.BayOf[vehicle]
 	if bay then
 		return { x = bay.x, z = GarageSlots.PAD_Z, y = GarageSlots.vehiclePadY(vehicle, stage, nil) }

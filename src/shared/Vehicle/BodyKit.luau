@@ -1163,6 +1163,148 @@ local function bike(model: Model, d: Dims, road: boolean)
 end
 
 ------------------------------------------------------------------------------------------------
+-- helicopter (the Sky Shuttle, an original light utility design: rounded cabin with a big glass
+-- canopy, slim tail boom, vertical fin over a side tail rotor, tubular skids, four-blade rotor)
+--
+-- Extra contract (VehicleService.build, VehicleFX, Services/Garage):
+--   * "Hull": an invisible box, the collision chassis VehicleService builds (its centre is the
+--     centre of mass; VehicleSpecs heli.hullW/H/L/Y/Z)
+--   * Wheel_FL/FR/RL/RR: invisible contact points under the skids' ends (their "Tyre" stands on
+--     y = 0): the mounts VehiclePhysics hangs the skid springs on
+--   * Model "MainRotor" (PrimaryPart "RotorHub", the mast's top, blades in an X so the parked
+--     footprint stays square on the pad) and Model "TailRotor" (PrimaryPart "TailHub", spinning
+--     about X): VehicleService puts each hub on a Motor6D and VehicleFX turns them
+local HELI_MAST_Z = -0.8 -- over the centre of mass
+local HELI_ROTOR_R = 10
+local HELI_HUB_Y = 8.05
+
+-- A loft whose faces take a style each (ring point i to i+1 is face i), for glass in the canopy.
+local function loftFaces(parent: Instance, rings: { Ring }, styles: { Style })
+	local n = #rings[1]
+	for k = 1, #rings - 1 do
+		local A, B = rings[k], rings[k + 1]
+		local inside = (centroid(A) + centroid(B)) / 2
+		for i = 1, n do
+			local j = (i % n) + 1
+			quad(parent, A[i], A[j], B[j], B[i], inside, SHELL, styles[i])
+		end
+	end
+end
+
+local function helicopter(model: Model)
+	local P, Sx, G, M = ST.primary, ST.secondary, ST.glass, ST.matte
+	-- skids: two tubes with upturned toes on two bent cross tubes
+	for _, s in { -1, 1 } do
+		local x = s * 2.7
+		cyl(model, 8.6, 0.3, Vector3.new(x, 0.15, -0.3), Vector3.zAxis, ST.steel, "Skid")
+		rod(model, Vector3.new(x, 0.15, -4.6), Vector3.new(x, 0.7, -5.25), 0.3, ST.steel)
+		for _, z in { -2.6, 2.2 } do
+			rod(model, Vector3.new(x, 0.15, z), Vector3.new(s * 1.85, 2.0, z), 0.24, ST.steel)
+		end
+	end
+	for _, z in { -2.6, 2.2 } do
+		rod(model, Vector3.new(-1.85, 2.0, z), Vector3.new(1.85, 2.0, z), 0.24, ST.steel)
+	end
+
+	-- cabin: the canopy (glass above the chin) into the cabin with door windows, then a solid rear
+	-- cabin narrowing into the boom. Ring faces: 1 bottom, 2 lower right, 3 upper right, 4 roof,
+	-- 5 upper left, 6 lower left.
+	local nose = {
+		ring(-5.6, 0, 0.6, 0.85, 0.35, 2.55, 3.35, 4.0),
+		ring(-4.9, 0, 1.55, 2.05, 1.1, 2.0, 3.55, 5.15),
+		ring(-3.3, 0, 2.15, 2.5, 1.75, 1.9, 3.75, 6.3),
+	}
+	loftFaces(model, nose, { P, P, G, G, G, P })
+	cap(model, nose[1], nose[2], false, P)
+	loftFaces(model, {
+		ring(-3.3, 0, 2.15, 2.5, 1.75, 1.9, 3.75, 6.3),
+		ring(-0.7, 0, 2.25, 2.55, 1.95, 1.9, 3.85, 6.55),
+	}, { P, P, G, P, G, P })
+	loft(model, {
+		ring(-0.7, 0, 2.25, 2.55, 1.95, 1.9, 3.85, 6.55),
+		ring(2.6, 0, 1.85, 2.2, 1.6, 2.15, 3.95, 6.4),
+		ring(4.6, 0, 0.75, 0.85, 0.65, 3.9, 4.7, 5.6),
+		ring(13.2, 0, 0.28, 0.32, 0.24, 4.85, 5.1, 5.4),
+	}, P, nil, Sx)
+	-- a stripe of the accent colour along each side, just proud of the cabin
+	for _, s in { -1, 1 } do
+		box(model, Vector3.new(0.06, 0.32, 5.6), CFrame.new(s * 2.58, 3.85, -0.2), ST.accent, "Stripe")
+	end
+	-- inside: floor, two seats, the instrument panel
+	local floor = box(model, Vector3.new(3.9, 0.2, 6.6), CFrame.new(0, 2.05, -1.4), M, "CabinFloor")
+	for _, x in { -0.95, 0.95 } do
+		box(model, Vector3.new(1.3, 0.35, 1.3), CFrame.new(x, 2.33, -1.3), Sx, "SeatBase")
+		box(model, Vector3.new(1.3, 1.8, 0.3), CFrame.new(x, 3.25, -0.5) * CFrame.Angles(math.rad(-10), 0, 0), Sx, "SeatBack")
+	end
+	box(model, Vector3.new(3.2, 0.9, 0.6), CFrame.new(0, 3.35, -3.6) * CFrame.Angles(math.rad(25), 0, 0), M, "Panel")
+
+	-- engine cowling and exhaust over the cabin, the mast through it
+	box(model, Vector3.new(2.1, 0.85, 4.4), CFrame.new(0, 6.95, 0.6), Sx, "Cowling")
+	wedgePart(model, Vector3.new(2.1, 0.85, 1.2), CFrame.new(0, 6.95, -2.2), Sx) -- tall end on the cowling
+	cyl(model, 0.9, 0.55, Vector3.new(0, 6.95, 3.25), Vector3.zAxis, ST.steel, "Exhaust")
+	cyl(model, 1.0, 0.45, Vector3.new(0, 7.55, HELI_MAST_Z), Vector3.yAxis, ST.steel, "Mast")
+
+	-- tail: stabiliser with fins, the vertical fin, the anti-collision light
+	box(model, Vector3.new(4.2, 0.12, 0.95), CFrame.new(0, 5.15, 10.6), Sx, "Stabiliser")
+	for _, s in { -1, 1 } do
+		box(model, Vector3.new(0.1, 0.9, 0.85), CFrame.new(s * 2.15, 5.3, 10.65), Sx, "StabiliserFin")
+	end
+	wedgePart(model, Vector3.new(0.14, 2.3, 1.6), CFrame.new(0, 6.45, 12.6), Sx) -- swept leading edge
+	box(model, Vector3.new(0.14, 0.9, 0.7), CFrame.new(0, 5.6, 12.95), Sx, "FinRoot")
+	box(model, Vector3.new(0.25, 0.25, 0.25), CFrame.new(0, 7.68, 13.3), ST.redLight, "Beacon")
+	box(model, Vector3.new(0.25, 0.18, 0.25), CFrame.new(0, 1.95, 0.4), ST.redLight, "BellyBeacon")
+
+	-- main rotor: hub on the mast, four blades in an X with accent tips
+	local main = Instance.new("Model")
+	main.Name = "MainRotor"
+	local hub = cyl(main, 0.45, 1.1, Vector3.new(0, HELI_HUB_Y, HELI_MAST_Z), Vector3.yAxis, ST.steel, "RotorHub")
+	main.PrimaryPart = hub
+	box(main, Vector3.new(0.35, 0.35, 0.35), CFrame.new(0, HELI_HUB_Y + 0.35, HELI_MAST_Z), ST.matte, "HubCap")
+	for k = 0, 3 do
+		local a = math.rad(45 + 90 * k)
+		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+		local r0, tip = 0.5, 1.0
+		local len = HELI_ROTOR_R - r0 - tip
+		local frameAt = function(r: number, l: number): CFrame
+			local c = Vector3.new(0, HELI_HUB_Y, HELI_MAST_Z) + dir * (r + l / 2)
+			-- blade length along its local Z, flat (thin Y), a few degrees of pitch
+			return CFrame.lookAt(c, c + dir) * CFrame.Angles(0, 0, math.rad(6))
+		end
+		box(main, Vector3.new(0.72, 0.1, len), frameAt(r0, len), M, "Blade")
+		box(main, Vector3.new(0.72, 0.11, tip), frameAt(r0 + len, tip), ST.accent, "BladeTip")
+	end
+	main.Parent = model
+
+	-- tail rotor on the fin's right side: two crossed blades about the X axis
+	local tail = Instance.new("Model")
+	tail.Name = "TailRotor"
+	local tz, ty = 12.8, 6.0
+	local thub = cyl(tail, 0.35, 0.45, Vector3.new(0.4, ty, tz), Vector3.xAxis, ST.steel, "TailHub")
+	tail.PrimaryPart = thub
+	for k = 0, 1 do
+		local a = math.rad(45 + 90 * k)
+		box(tail, Vector3.new(0.08, 2.7, 0.32), CFrame.new(0.5, ty, tz) * CFrame.Angles(a, 0, 0), M, "TailBlade")
+	end
+	tail.Parent = model
+
+	-- the collision hull (VehicleService's chassis) and the skids' contact points
+	local h = VehicleSpecs.get("Helicopter").heli :: VehicleSpecs.Heli
+	local hull = box(model, Vector3.new(h.hullW, h.hullH, h.hullL), CFrame.new(0, h.hullY, h.hullZ), M, "Hull")
+	hull.Transparency = 1
+	hull.CastShadow = false
+	for _, w in { { "Wheel_FL", -1, -3.4 }, { "Wheel_FR", 1, -3.4 }, { "Wheel_RL", -1, 3.2 }, { "Wheel_RR", 1, 3.2 } } do
+		local m = Instance.new("Model")
+		m.Name = w[1] :: string
+		local t = cyl(m, 0.3, 0.5, Vector3.new((w[2] :: number) * 2.7, 0.25, w[3] :: number), Vector3.xAxis, ST.tyre, "Tyre")
+		t.Transparency = 1
+		t.CastShadow = false
+		m.PrimaryPart = t
+		m.Parent = model
+	end
+	seat(floor, CFrame.new(0.95, 2.6, -1.3))
+end
+
+------------------------------------------------------------------------------------------------
 
 local FORMULA: { [string]: FormulaOpts } = {
 	F4 = { tier = 1, compound = ST.stripeWhite },
@@ -1288,6 +1430,8 @@ function BodyKit.build(vehicleId: string): Model
 		bike(model, d, false)
 	elseif vehicleId == "RoadBike" then
 		bike(model, d, true)
+	elseif vehicleId == "Helicopter" then
+		helicopter(model)
 	else
 		error("BodyKit: no design for " .. vehicleId)
 	end

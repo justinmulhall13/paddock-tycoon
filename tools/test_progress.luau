@@ -153,6 +153,7 @@ end
 -- 4. spawn and pads: inside the land owned when they show, and never on top of each other
 local PAD_R = 4
 local GAP = 10.5
+local GarageSlotsP = require("../src/shared/Config/GarageSlots")
 for tier = 0, 4 do
 	local trackLand = Land.trackLevel(tier)
 	local sx, sz = Land.spawn(tier)
@@ -162,8 +163,10 @@ for tier = 0, 4 do
 		type Entry = { id: string, x: number, z: number }
 		local list: { Entry } = { { id = "SPAWN", x = sx, z = sz } }
 		for _, it in Catalog.Items do
-			-- (every vehicle's pad stands from the start, locked until it can be bought)
-			if Land.canShow(it.id, tier, stage) or it.effects.vehicle then
+			-- (every vehicle's pad stands from the start, locked until it can be bought; the Sky
+			-- Shuttle's stands only on the helipad, once the HQ has a roof to carry one)
+			local roofOnly = it.luxury == true and stage < GarageSlotsP.HELIPAD_STAGE
+			if (Land.canShow(it.id, tier, stage) or it.effects.vehicle) and not roofOnly then
 				local p = L.items[it.id]
 				check(p ~= nil, ("t%d s%d: %s has no pad"):format(tier, stage, it.id))
 				if p then
@@ -438,7 +441,20 @@ do
 			-- every vehicle's pad: in its bay's mouth in front of its ghost, or on the track side of its stand
 			local building = GarageSlots.buildingBays(stage)
 			for _, v in Vehicles.List do
-				if not v.pass then
+				if v.heli then
+					-- the Sky Shuttle: sold on the helipad's deck once the HQ is tall enough to carry one,
+					-- parked (its ghost, its home) on the helipad's centre, never in a bay or at a stand
+					local p = L.items[Catalog.vehicleItemId(v.id)]
+					local gx, gz = GarageSlots.ghostSpot(v.id, stage, tier, v.length)
+					if stage < GarageSlots.HELIPAD_STAGE then
+						check(p == nil and gx == nil, ("t%d s%d: the %s is sold or parked before the helipad"):format(tier, stage, v.id))
+					else
+						local hx, hz, hy = GarageSlots.helipadPad(stage)
+						check(p ~= nil and p.x == hx and p.z == hz and p.y == hy, ("t%d s%d: the %s pad is not on the helipad's deck"):format(tier, stage, v.id))
+						check(gx == GarageSlots.HELIPAD.x and gz == GarageSlots.HELIPAD.z, ("t%d s%d: the %s ghost is not on the helipad"):format(tier, stage, v.id))
+						check(p ~= nil and math.sqrt((p.x - GarageSlots.HELIPAD.x) ^ 2 + (p.z - GarageSlots.HELIPAD.z) ^ 2) >= GarageSlots.HELIPAD.padR - 0.01, ("t%d s%d: the %s pad is under its rotor"):format(tier, stage, v.id))
+					end
+				elseif not v.pass then
 					local p = L.items[Catalog.vehicleItemId(v.id)]
 					local bay = GarageSlots.BayOf[v.id]
 					-- every vehicle is buyable somewhere obvious, at every tier and stage

@@ -20,7 +20,7 @@ export type Handling = {
 export type Vehicle = {
 	id: string,
 	name: string,
-	class: string, -- "Bicycle" | "Kart" | "Formula" | "GP" | "Hyper" | "Aero"
+	class: string, -- "Bicycle" | "Kart" | "Formula" | "GP" | "Hyper" | "Aero" | "Helicopter"
 	order: number, -- ladder order (also showroom order)
 	vmax: number, -- studs/s
 	cornerFactor: number, -- average lap speed / vmax on a typical layout
@@ -31,6 +31,9 @@ export type Vehicle = {
 	length: number, -- target model length in studs after normalisation
 	seat: string, -- "Bike" | "Kart" | "Cockpit"
 	flying: boolean?,
+	-- a helicopter (the Sky Shuttle): VehiclePhysics flies it on its rotor (spec.heli), it lives
+	-- on the rooftop helipad and never races or laps for cash
+	heli: boolean?,
 	pass: string?, -- Shop pass id that unlocks it (Robux exclusive)
 	rebirth: number?, -- minimum rebirth count to buy
 	handling: Handling,
@@ -262,6 +265,27 @@ Vehicles.List = {
 		pass = "FlyingCar",
 		handling = h(80, 25, 8, 2.2, 1.0, 160, 0.5, 2.6, 0.4),
 		blurb = "The GP-1, cleared for take-off. Fly anywhere, land on any track.",
+	},
+	{
+		-- the rooftop helipad's helicopter (owner, 2026-11-22: "a helicopter that actually works but
+		-- with a price so high that no one will ever be able to get"): bought with cash on its
+		-- helipad pad (Config/Catalog v_Helicopter), parked on the HelicopterSpot. It flies (never
+		-- races, never laps for cash) and its length is the BodyKit template's, rotor included.
+		id = "Helicopter",
+		name = "Sky Shuttle",
+		class = "Helicopter",
+		order = 22,
+		vmax = 110,
+		cornerFactor = 0.8,
+		lapMult = 0,
+		minTrackTier = 0,
+		asset = "Helicopter",
+		length = 22,
+		seat = "Cockpit",
+		flying = true,
+		heli = true,
+		handling = h(20, 20, 8, 1.2, 0, 40, 0.5, 1.5, 0.6),
+		blurb = "A real helicopter for your roof. Priced so no team will ever own one.",
 	},
 } :: { Vehicle }
 

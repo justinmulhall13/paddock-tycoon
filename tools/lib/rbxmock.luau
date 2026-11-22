@@ -20,6 +20,11 @@ do
 				return 0, math.atan2(-lv.X, -lv.Z), 0
 			end
 		end
+		if k == "ToObjectSpace" then
+			return function(a, b)
+				return a:Inverse() * b
+			end
+		end
 		if type(old) == "function" then
 			return old(t, k)
 		end

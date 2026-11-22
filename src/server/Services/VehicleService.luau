@@ -100,6 +100,9 @@ local PARK_PROBE = 14 -- studs under a vehicle left mid-air or tipped over searc
 local PARK_UPRIGHT = 0.8 -- a parked car whose up vector is lower than this (Y) is stood back up
 local STREAM_RADIUS = 150 -- spawns farther than this from the character stream the target area first
 local STREAM_TIMEOUT = 6 -- seconds RequestStreamAroundAsync may wait
+local HELI_BOOM_L = 8.6 -- the helicopter's tail boom collider, behind its cabin box
+local HELI_BOOM_UP = 0.85 -- its centre over the cabin box's centre
+local HELI_EXIT_DROP = 1.5 -- nothing this far under a helicopter's skids: it is still in the air
 local CIRCUIT_KEEP_OUT = 6 -- studs past the circuit zone the flying car may not come down to
 local CIRCUIT_LIFT = 60 -- height above the circuit surface the flying car is lifted to
 local GOLD_LIVERY = Color3.fromHex("#D4AF37")
@@ -706,6 +709,15 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, B
 	zr /= math.max(1, nr)
 	local comZ = zf + (1 - spec.weightFront) * (zr - zf)
 	local cog = math.max(0.3, spec.cogHeight / S)
+	-- a helicopter's chassis is its cabin box (BodyKit "Hull", centred on the centre of mass): the
+	-- skids hang under it and the rotor disc and the tail boom stay out of its footprint
+	local hullPart = if spec.heli then body:FindFirstChild("Hull", true) else nil
+	local hullSize: Vector3? = nil
+	if hullPart and hullPart:IsA("BasePart") then
+		comZ, cog = hullPart.Position.Z, hullPart.Position.Y
+		hullSize = hullPart.Size
+		hullPart:Destroy()
+	end
 	local chassisCF = CFrame.new(0, cog, comZ)
 
 	local model = Instance.new("Model")
@@ -727,7 +739,7 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, B
 
 	local chassis = Instance.new("Part")
 	chassis.Name = "Chassis"
-	chassis.Size = Vector3.new(math.max(0.6, width * 0.9), math.clamp(2 * (cog - 0.15), 0.2, 0.7), math.max(2, length * 0.9))
+	chassis.Size = hullSize or Vector3.new(math.max(0.6, width * 0.9), math.clamp(2 * (cog - 0.15), 0.2, 0.7), math.max(2, length * 0.9))
 	chassis.CFrame = chassisCF
 	chassis.Transparency = 1
 	chassis.Anchored = true
@@ -741,6 +753,21 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, B
 	chassis.PivotOffset = chassisCF:Inverse() -- pivot = ground under the car centre
 	chassis.Parent = model
 	model.PrimaryPart = chassis
+	if hullSize then
+		-- the tail boom collides too (massless, so the mass and the inertia stay the cabin's)
+		local boom = Instance.new("Part")
+		boom.Name = "BoomHull"
+		boom.Size = Vector3.new(0.9, 1.1, HELI_BOOM_L)
+		boom.CFrame = CFrame.new(0, cog + HELI_BOOM_UP, comZ + hullSize.Z / 2 + HELI_BOOM_L / 2)
+		boom.Transparency = 1
+		boom.Anchored = false
+		boom.CanCollide = true
+		boom.CanTouch = false
+		boom.Massless = true
+		boom.CollisionGroup = "Car"
+		boom.Parent = model
+		weld(chassis, boom, "BoomMount")
+	end
 
 	local com = Instance.new("Attachment")
 	com.Name = "COM"
@@ -878,6 +905,34 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, B
 				pj.C0 = bodyRoot.CFrame:Inverse() * CFrame.new(pedal.Position)
 				pj.C1 = pedal.CFrame:Inverse() * CFrame.new(pedal.Position)
 				pj.Parent = pedal
+			end
+		end
+	end
+
+	-- helicopters: the main rotor (BodyKit model "MainRotor", PrimaryPart RotorHub) turns on a
+	-- Motor6D about BodyRoot's Y axis and the tail rotor ("TailRotor", PrimaryPart TailHub) about
+	-- its X axis; VehicleFX drives them from the rotor speed. Axis-aligned joint frames, as the crank's.
+	if spec.heli then
+		for _, r in { { "MainRotor", "RotorHub", "RotorJoint" }, { "TailRotor", "TailHub", "TailRotorJoint" } } do
+			local rotor = body:FindFirstChild(r[1])
+			local hub = if rotor then rotor:FindFirstChild(r[2]) else nil
+			if rotor and hub and hub:IsA("BasePart") then
+				visual(hub)
+				moving[hub] = true
+				local rj = Instance.new("Motor6D")
+				rj.Name = r[3]
+				rj.Part0 = bodyRoot
+				rj.Part1 = hub
+				rj.C0 = bodyRoot.CFrame:Inverse() * CFrame.new(hub.Position)
+				rj.C1 = hub.CFrame:Inverse() * CFrame.new(hub.Position)
+				rj.Parent = hub
+				for _, d in rotor:GetDescendants() do
+					if d:IsA("BasePart") and d ~= hub then
+						visual(d)
+						moving[d] = true
+						weld(hub, d, "RotorWeld")
+					end
+				end
 			end
 		end
 	end
@@ -1419,8 +1474,8 @@ local function liftOffCircuit(car: Car, pos: Vector3)
 	flat = if flat.Magnitude < 0.1 then Vector3.new(0, 0, -1) else flat.Unit
 	local p = Vector3.new(pos.X, CircuitPath.SURFACE_Y + CIRCUIT_LIFT, pos.Z)
 	local s = PlayerData.get(car.player)
-	if s and s.passes.FlyingCar then
-		car.model:SetAttribute("Flying", true)
+	if car.vehicle.heli or (s and s.passes.FlyingCar) then
+		car.model:SetAttribute("Flying", true) -- (a helicopter is lifted clear with its rotors on)
 	end
 	resetCar(car, CFrame.lookAt(p, p + flat), "The Grand Prix circuit is closed between races")
 end
@@ -1993,6 +2048,19 @@ end
 
 -- ─────────────────────────────── public API ───────────────────────────────
 
+-- The helicopter's home: over its owner's HelicopterSpot (Build/Facility, the helipad's centre),
+-- facing the way Services/Garage parks it (the plot's yaw 0), its mast over the H. Nil while the
+-- plot has no helipad.
+local function helipadSpot(plot: Plots.Plot): CFrame?
+	local spot = plot.model:FindFirstChild("HelicopterSpot", true)
+	if not (spot and spot:IsA("BasePart")) then
+		return nil
+	end
+	-- the spot's centre is 0.1 over the deck; stand the skids 0.15 over it
+	local pos = spot.Position + plot.origin.UpVector * 0.05
+	return CFrame.new(pos) * plot.origin.Rotation
+end
+
 -- The flying car takes off where the player stands: on the ground 8 studs ahead, facing ahead.
 local function takeOffSpot(char: Model, root: BasePart): CFrame
 	local look = root.CFrame.LookVector
@@ -2023,7 +2091,8 @@ function VehicleService.spawn(player: Player, vehicleId: any): (boolean, string?
 	if not v then
 		return false, "Bad vehicle"
 	end
-	local ok, why = canUse(player, v, true)
+	-- (the helicopter never runs on a track, so no track is too small for it)
+	local ok, why = canUse(player, v, not v.heli)
 	if not ok then
 		return false, why
 	end
@@ -2036,6 +2105,28 @@ function VehicleService.spawn(player: Player, vehicleId: any): (boolean, string?
 	local char, _, root = aliveHumanoid(player)
 	if not s or not char or not root then
 		return false, "Not ready"
+	end
+	if v.heli then
+		-- the helicopter always takes off from its own helipad, on the owner's roof
+		local at = if plot then helipadSpot(plot) else nil
+		if not at then
+			return false, "Build the Rooftop Helipad first"
+		end
+		-- it takes off from where its parked copy stands (Services/Garage drops that copy once the
+		-- helicopter is out): let the copy's box go walk-through first, so the two never meet
+		local garage = plot and plot.model:FindFirstChild("Garage")
+		local parked = garage and garage:FindFirstChild("Parked_" .. v.id)
+		local box = parked and parked:FindFirstChild("Hitbox")
+		if box and box:IsA("BasePart") then
+			box.CanCollide = false
+		end
+		if not place(player, v, at, "Plot") then
+			if box and box:IsA("BasePart") and box.Parent then
+				box.CanCollide = true
+			end
+			return false, "Couldn't get the helicopter out"
+		end
+		return true, nil
 	end
 	if plot and Plots.contains(plot, root.Position) then
 		if not place(player, v, plotGrid(plot, s.derived.trackTier, 0), "Plot") then
@@ -2244,6 +2335,18 @@ local function exitSpot(car: Car, look: Vector3, fallback: Vector3): Vector3
 	return fallback
 end
 
+-- A helicopter with nothing under its skids within HELI_EXIT_DROP (straight down from its cabin).
+local function airborne(car: Car): boolean
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { car.model, car.player.Character }
+	params.RespectCanCollide = true
+	local c = car.chassis.Position
+	-- the chassis' centre stands its own height over the skids (BodyKit: skids on y = 0)
+	local reach = car.chassis.CFrame.Y - car.model:GetPivot().Y + HELI_EXIT_DROP
+	return workspace:Raycast(c, Vector3.new(0, -math.max(reach, HELI_EXIT_DROP), 0), params) == nil
+end
+
 local function exitRemote(player: Player)
 	if throttled(player, "exit", EXIT_COOLDOWN) then
 		return
@@ -2258,6 +2361,11 @@ local function exitRemote(player: Player)
 		return
 	end
 	if car.vehicle.flying and car.model:GetAttribute("Flying") == true then
+		notify(player, "Land first to get out", "Info")
+		return
+	end
+	if car.vehicle.heli and airborne(car) then
+		-- rotors off but still coming down (it lands itself): nobody steps out in mid-air
 		notify(player, "Land first to get out", "Info")
 		return
 	end
@@ -2307,7 +2415,8 @@ local function flightRemote(player: Player, on: any)
 		notify(player, "Flight is off on the Grand Prix circuit", "Info")
 		return
 	end
-	if not s.passes.FlyingCar then
+	-- (the helicopter flies on its own; the Aero-Formula needs its pass)
+	if not car.vehicle.heli and not s.passes.FlyingCar then
 		notify(player, "Flight needs the Aero-Formula pass", "Bad")
 		return
 	end

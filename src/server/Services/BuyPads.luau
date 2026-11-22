@@ -648,7 +648,9 @@ local function refresh(plot: Plots.Plot)
 	local locked: { Catalog.Item } = {}
 	for id in layout.items do
 		local it = Catalog.ById[id]
-		if it and it.effects.vehicle and not want[id] then
+		-- (a luxury vehicle, the Sky Shuttle, shows only once it can be bought: its pad stands on
+		-- the helipad it needs)
+		if it and it.effects.vehicle and not want[id] and not it.luxury then
 			local ok, why = Progress.available(s.data.owned, s.data.rebirths, id)
 			if not ok and why ~= "Already owned" then
 				want[id] = true
@@ -804,8 +806,10 @@ local function tryBuy(plot: Plots.Plot, player: Player, itemId: string)
 	lastFail[player] = now
 	local it = Catalog.ById[itemId]
 	local s = PlayerData.get(player)
-	local text = if it and s and s.data.cash < it.price
-		then ("Need %s more for the %s"):format(Format.cash(it.price - s.data.cash), it.name)
+	-- (the Sky Shuttle, priced past any bank: no "Need $x more", so no cash pack is offered for it)
+	local text = if it and s and s.data.cash < it.price and it.luxury
+		then ("The %s costs $%s. No team has ever had that much."):format(it.name, Format.commas(it.price))
+		elseif it and s and s.data.cash < it.price then ("Need %s more for the %s"):format(Format.cash(it.price - s.data.cash), it.name)
 		else tostring(why or "Can't buy that yet")
 	Net.event("Notify"):FireClient(player, text, "Bad")
 end
