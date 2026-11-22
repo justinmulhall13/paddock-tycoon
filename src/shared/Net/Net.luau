@@ -26,7 +26,6 @@ Net.Functions = {
 -- Client -> server, RemoteEvent
 Net.ClientEvents = {
 	"ExitVehicle", -- ()
-	"CollectVault", -- ()
 	"Ready", -- () client finished loading UI; server sends the first Sync
 	"Flight", -- (on: boolean) Aero-Formula pilot toggles flight mode (server validates the pass)
 	"SetCamera", -- (mode: "Chase" | "Far" | "Cockpit" | "Bumper") saved drive camera view
@@ -41,7 +40,6 @@ Net.ServerEvents = {
 	"Sector", -- (info: { index, time, delta })
 	"Notify", -- (text: string, kind: "Info" | "Good" | "Bad" | "Gold")
 	"Celebrate", -- (kind: string, id: string)
-	"Vault", -- (amount: number) vault total changed
 	"RaceUpdate", -- (standings: Races.Standings) ~4 Hz to everyone while a race runs
 	"RaceLights", -- (lit: number) 0..5 red lights; -1 = lights out (go)
 	"RaceResult", -- (result: Races.Result) final classification, to everyone

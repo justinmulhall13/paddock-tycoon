@@ -1309,7 +1309,7 @@ local lapMode: string? = nil
 local lastTenths = -1
 local sectorClearAt: number? = nil
 local plotS3Best: { [string]: number } = {}
-local plotLast: { [string]: any } = {} -- last lap / best for the plot panel, per track+mode
+local plotLast: { [string]: any } = {} -- last lap / best for the plot panel, per track
 local tagOverride: { text: string, color: Color3, untilAt: number }? = nil
 local litNow = 0
 local lightsOutAt = -math.huge
@@ -1409,9 +1409,10 @@ local function setTagOverride(text: string, color: Color3, seconds: number)
 	tagOverride = { text = text, color = color, untilAt = os.clock() + seconds }
 end
 
-local function trackKey(path: TrackPath.Path, vehicle: Model?): string
-	local id = vehicle and str(vehicle:GetAttribute("VehicleId")) or "Foot"
-	return path.track.id .. "/" .. id
+-- Plot lap bests are per track, whatever the vehicle (Services/Laps keys bestLaps by track id), so
+-- the BEST on the lap panel stays put when you swap car.
+local function trackKey(path: TrackPath.Path): string
+	return path.track.id
 end
 
 -- The strip's tag; its dark well shows only with text in it.
@@ -1456,7 +1457,7 @@ local function renderLapPanel()
 		local path = clock.path
 		setText(lap.title, if path then string.upper(path.track.name) else "")
 		setText(lap.lapValue, tostring(clock.laps + 1))
-		local key = if path then trackKey(path, clock.vehicle) else ""
+		local key = if path then trackKey(path) else ""
 		local last = plotLast[key]
 		if override then
 			setTag(lap, override.text, override.color)
@@ -1499,7 +1500,7 @@ local function enterLapMode(mode: string?)
 		setLastBest(me and num(me.last), nil, nil, me and num(me.best))
 	else
 		local path = clock.path
-		local key = if path then trackKey(path, clock.vehicle) else ""
+		local key = if path then trackKey(path) else ""
 		local last = plotLast[key]
 		local saved = State.get("bestLaps")
 		local best = if type(saved) == "table" then num(saved[key]) else nil
@@ -1705,7 +1706,7 @@ local function onPlotLap(info: any)
 		clock.progress = 0
 		sectorClearAt = now + SECTOR_HOLD
 	end
-	local key = trackKey(path, clock.vehicle)
+	local key = trackKey(path)
 	local d = num(info.delta)
 	-- Laps flags the first lap on a layout as a record too, but only celebrates a beaten time
 	local record = info.record == true and d ~= nil

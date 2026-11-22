@@ -62,6 +62,8 @@ local RIM = Color3.fromRGB(22, 22, 24)
 local OUTLINE = Color3.fromRGB(20, 20, 30)
 local INK = Color3.fromRGB(24, 26, 40)
 local NOTE_INK = Color3.fromRGB(84, 92, 124) -- the "+N MORE HERE" line on a white card
+local GAIN_INK = Color3.fromRGB(22, 150, 62) -- the "+$x PER LAP" line on a white card
+local LINE_H = 18 -- each extra line under the name makes the card this much taller
 local WHITE = Color3.new(1, 1, 1)
 local ROBUX = Color3.fromRGB(0, 176, 111)
 local ROBUX_BRIGHT = Color3.fromRGB(40, 230, 150)
@@ -80,7 +82,6 @@ local OFFERS: { Offer } = {
 	{ kind = "Product", key = "Boost15", title = "2X BOOST", sub = "15 MINUTES" },
 	-- backups
 	{ kind = "Pass", key = "Hypercar", title = "HYPERCAR", sub = "EXCLUSIVE CAR" },
-	{ kind = "Pass", key = "AutoCollect", title = "AUTO-COLLECT", sub = "VAULT TO WALLET" },
 	{ kind = "Product", key = "Income60", title = "CASH PACK", sub = "1 HOUR OF INCOME" },
 	{ kind = "Product", key = "Boost60", title = "2X BOOST", sub = "1 HOUR" },
 }
@@ -94,6 +95,7 @@ type ItemPad = {
 	at: Land.Spot,
 	affordable: boolean?,
 	more: number, -- buyable items waiting behind this one on the same home ("+N MORE HERE")
+	gain: string, -- "+$x PER LAP" for an upgrade that raises lap cash, "" otherwise
 }
 type RobuxPad = { model: Model, offer: Offer, at: Land.Spot }
 type State = {
@@ -250,7 +252,18 @@ local function billboard(rim: BasePart, origin: CFrame, w: number, h: number, ma
 	return gui
 end
 
-local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: Land.Spot, more: number): ItemPad
+-- "+$x PER LAP": how much more every lap of the owner's track pays once this upgrade is built
+-- (Progress.lapGain, in their best way round it, without a timed boost). Fans, sponsors and
+-- prestige add up, so each small upgrade shows a fixed step. "" for items with no bonus.
+local function gainText(player: Player, s: PlayerData.Session, itemId: string): string
+	local gain = Progress.lapGain(itemId, s.derived, PlayerData.lastingMult(player))
+	if gain <= 0 then
+		return ""
+	end
+	return ("+%s PER LAP"):format(Format.cash(math.max(1, math.floor(gain + 0.5))))
+end
+
+local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: Land.Spot, more: number, gain: string): ItemPad
 	local origin = plot.origin * CFrame.new(at.x, at.y, at.z)
 	local m, rim, glow = disc("Pad_" .. it.id, origin, RIM, STOP)
 	m:SetAttribute("ItemId", it.id)
@@ -258,9 +271,11 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 	paint(glow, Format.cash(it.price), TITLE_FONT, false)
 
 	-- compact white card (160 x 72) with the solid dark outline: item name (two lines of 14..16 px),
-	-- then the price on a green / red pill. With buyable items waiting behind it on the same home
-	-- it is 18 px taller, for a "+N MORE HERE" line under the name.
-	local gui = billboard(rim, origin, 160, if more > 0 then 90 else 72, ITEM_LABEL_RANGE)
+	-- then the price on a green / red pill. Each extra line under the name makes it 18 px taller:
+	-- "+$x PER LAP" for an upgrade that raises lap cash, "+N MORE HERE" with buyable items waiting
+	-- behind it on the same home.
+	local lines = (if gain ~= "" then 1 else 0) + (if more > 0 then 1 else 0)
+	local gui = billboard(rim, origin, 160, 72 + lines * LINE_H, ITEM_LABEL_RANGE)
 	CollectionService:AddTag(gui, "PadLabel") -- client PadFX shrinks it with distance
 	local card = Instance.new("Frame")
 	card.Name = "Card"
@@ -280,9 +295,17 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 	limit.MinTextSize = 14
 	limit.MaxTextSize = 16
 	limit.Parent = name
+	local lineY = 38
+	if gain ~= "" then
+		local g = text(card, "LapGain", TITLE_FONT, 14, GAIN_INK)
+		g.Position = UDim2.fromOffset(8, lineY)
+		g.Size = UDim2.new(1, -16, 0, 16)
+		g.Text = gain
+		lineY += LINE_H
+	end
 	if more > 0 then
 		local note = text(card, "More", BODY_FONT, 14, NOTE_INK)
-		note.Position = UDim2.fromOffset(8, 38)
+		note.Position = UDim2.fromOffset(8, lineY)
 		note.Size = UDim2.new(1, -16, 0, 16)
 		note.Text = ("+%d MORE HERE"):format(more)
 	end
@@ -301,7 +324,7 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 	outline(price, 1.5, Enum.ApplyStrokeMode.Contextual) -- 18 px white on green / red: a solid outline reads
 
 	m.Parent = st.folder
-	return { model = m, glow = glow, pill = pill, itemId = it.id, cost = it.price, at = at, affordable = nil, more = more }
+	return { model = m, glow = glow, pill = pill, itemId = it.id, cost = it.price, at = at, affordable = nil, more = more, gain = gain }
 end
 
 -- ─────────────────────────────── Robux ───────────────────────────────
@@ -597,16 +620,18 @@ local function refresh(plot: Plots.Plot)
 			end
 		end
 	end
+	local ownerPlayer = owner :: Player
 	for id, p in st.pads do
 		local n = more[p.at.x .. "," .. p.at.z] or 0
-		if n ~= p.more then -- the label gains or loses its "+N MORE HERE" line
+		local g = gainText(ownerPlayer, s, id)
+		if n ~= p.more or g ~= p.gain then -- the label's "+N MORE HERE" or "+$x PER LAP" line changed
 			p.model:Destroy()
-			st.pads[id] = makeItemPad(plot, st, Catalog.ById[id], p.at, n)
+			st.pads[id] = makeItemPad(plot, st, Catalog.ById[id], p.at, n, g)
 		end
 	end
 	for id, it in up do
 		local at = layout.items[id]
-		st.pads[id] = makeItemPad(plot, st, it, at, more[at.x .. "," .. at.z] or 0)
+		st.pads[id] = makeItemPad(plot, st, it, at, more[at.x .. "," .. at.z] or 0, gainText(ownerPlayer, s, id))
 	end
 
 	-- Robux pads: each spot keeps its offer until that pass is owned

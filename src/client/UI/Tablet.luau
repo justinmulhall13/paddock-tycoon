@@ -12,15 +12,16 @@
 --             joined marked NEW, the next car up the ladder as a locked card that says where to
 --             find it, and the Robux cars with their Robux buy button.
 --   TEAM OFFICE (the "Team Office" prompt on the kiosk inside your own HQ, Build/Facility):
---     TEAM    the 2x Cash / VIP strip, owner door (SetDoor), the Team Vault (it banks on its pad),
---             AI drivers (plot attributes), Grand Prix stats and lap records on the plot track.
+--     TEAM    the 2x Cash / VIP strip, owner door (SetDoor), lap cash (what a lap pays now and the
+--             AI drivers' passive rate, both from the server), AI drivers (plot attributes), Grand
+--             Prix stats and the lap record of every plot track (per track, any vehicle).
 --     SEASON  the New Season: requirements, fee, next multiplier and a confirm dialog that
 --             spells out what resets.
 --
 -- Robux is always one tap away (Config/Shop keys through the Shop module; no ids here): a green
 -- "+" beside the header cash opens the shop's cash tab, the garage leads with its pass strip and
 -- Robux cars buy straight from their garage card, the office leads with 2x Cash (then VIP), and
--- the vault, Grand Prix and season cards offer Auto-Collect, Race Day and the season fee (the
+-- the Grand Prix and season cards offer Race Day and the season fee (the
 -- fee goes through the confirm dialog: bought with a complete plot, it starts the season). Robux
 -- prices show the U+E002 glyph. Nothing here sells for cash.
 --
@@ -173,8 +174,7 @@ local U = {
 	-- DRIVE / Robux / locked button along a garage card's bottom edge
 	BTN_LEFT_POS = UDim2.new(0, 12, 1, -(TOUCH + 12)),
 	BTN_FULL = UDim2.new(1, -24, 0, TOUCH),
-	-- vault amount: beside the Auto-Collect button, or the full card width once it is owned
-	AMOUNT_NARROW = UDim2.new(1, -(36 + 150 + 12), 0, 50),
+	-- lap cash amount: the full card width
 	AMOUNT_WIDE = UDim2.new(1, -36, 0, 50),
 }
 
@@ -1705,7 +1705,8 @@ end
 -- TEAM
 
 type AiRow = { root: Frame, label: TextLabel, car: TextLabel, time: TextLabel }
-type RecordRow = { root: Frame, pos: TextLabel, car: TextLabel, time: TextLabel, gap: TextLabel }
+-- One plot track's lap record: track name, the vehicle that set it, the time.
+type RecordRow = { root: Frame, pos: TextLabel, track: TextLabel, car: TextLabel, time: TextLabel }
 
 -- The Robux pass strip at the top of TEAM: 2x Cash, then VIP once 2x Cash is owned.
 type PromoUi = {
@@ -1726,10 +1727,9 @@ type TeamUi = {
 	door: Frame,
 	doorSeg: Segmented,
 	doorDesc: TextLabel,
-	vault: Frame,
-	vaultAmount: TextLabel,
-	vaultHint: TextLabel,
-	vaultRobux: TextButton, -- Auto-Collect pass, hidden once owned
+	earn: Frame, -- LAP CASH: what a lap pays now, and the AI drivers' passive rate once hired
+	earnAmount: TextLabel,
+	earnHint: TextLabel,
 	ai: Frame,
 	aiCount: TextLabel,
 	aiRows: { AiRow },
@@ -1757,15 +1757,22 @@ local layoutTeam: (number, number) -> ()
 local refreshTeam: () -> ()
 do
 	local doorPending = false
-	local MAX_RECORDS = 8
+	local MAX_RECORDS = #Tracks.Tiers -- one row per plot track
 	local ROW_H = 36
 	local ROW_STEP = 42
-	local SIDE_W = 150 -- the Robux buttons on the right of the vault and Grand Prix cards
-	local recordsNarrow = false -- a narrow records card drops " · YOUR PLOT" so the track clears the title
-	local recordsTrackName = ""
+	local SIDE_W = 150 -- the Robux button on the right of the Grand Prix card
+	local recordsNarrow = false -- a narrow records card says "YOUR PLOT" only, so it clears the title
+	local recordsTop = 0 -- the records card's y in the scroller (layoutTeam)
+	local recordsShown = 1 -- record rows in use (refreshTeam); the card is as tall as they need
+
+	local function sizeRecords()
+		local h = 50 + math.max(1, recordsShown) * ROW_STEP + 10
+		team.records.Size = UDim2.fromOffset(team.records.Size.X.Offset, h)
+		team.scroller.CanvasSize = UDim2.fromOffset(0, recordsTop + h + 64)
+	end
 
 	local function paintRecordsTrack()
-		local text = if recordsTrackName == "" then "" elseif recordsNarrow then recordsTrackName else recordsTrackName .. " · YOUR PLOT"
+		local text = if recordsNarrow then "YOUR PLOT" else "YOUR PLOT · ANY VEHICLE"
 		if team.recordsTrack.Text ~= text then
 			team.recordsTrack.Text = text
 		end
@@ -1931,12 +1938,10 @@ do
 		doorSeg.root.Position = UDim2.fromOffset(18, 50)
 		local doorDesc = para(door, "Desc", 16, C.SubText, UDim2.fromOffset(18, 118), UDim2.new(1, -36, 0, 44))
 
-		-- Vault: it banks on its pad by the HQ, so this card only shows the amount
-		local vault = card(sc, "Vault", C.Green, "VAULT")
-		local vaultAmount = txt(vault, "Amount", "$0", Kit.Fonts.Number, 40, C.Cash, UDim2.fromOffset(18, 46), U.AMOUNT_NARROW)
-		local vaultRobux = sideRobux(vault, "AutoCollect", "AutoCollect")
-		vaultRobux.Position = UDim2.new(1, -18, 0, 46)
-		local vaultHint = para(vault, "Hint", 16, C.SubText, UDim2.fromOffset(18, 112), UDim2.new(1, -36, 0, 48))
+		-- Lap cash: what one lap pays now (track upgrades raise it) and the AI drivers' rate
+		local earn = card(sc, "LapCash", C.Green, "LAP CASH")
+		local earnAmount = txt(earn, "Amount", "$0 PER LAP", Kit.Fonts.Number, 40, C.Cash, UDim2.fromOffset(18, 46), U.AMOUNT_WIDE)
+		local earnHint = para(earn, "Hint", 16, C.SubText, UDim2.fromOffset(18, 106), UDim2.new(1, -36, 0, 60))
 
 		-- AI drivers
 		local ai, aiHead = card(sc, "Drivers", C.Purple, "AI DRIVERS")
@@ -1978,16 +1983,18 @@ do
 		local recordRows: { RecordRow } = {}
 		for i = 1, MAX_RECORDS do
 			local row = well(records, "Row" .. i, 8)
-			local gap = txt(row, "Gap", "", Kit.Fonts.Number, 16, C.SubText, UDim2.new(1, -12, 0, 0), UDim2.new(0, 66, 1, 0), Enum.TextXAlignment.Right)
-			gap.AnchorPoint = Vector2.new(1, 0)
-			local time = txt(row, "Time", "", Kit.Fonts.Number, 18, C.Text, UDim2.new(1, -86, 0, 0), UDim2.new(0, 84, 1, 0), Enum.TextXAlignment.Right)
+			local time = txt(row, "Time", "", Kit.Fonts.Number, 18, C.Text, UDim2.new(1, -12, 0, 0), UDim2.new(0, 96, 1, 0), Enum.TextXAlignment.Right)
 			time.AnchorPoint = Vector2.new(1, 0)
+			local trackLabel = txt(row, "Track", "", Kit.Fonts.BodyHeavy, 16, C.Text, UDim2.fromOffset(40, 0), UDim2.new(0.5, -40, 1, 0))
+			trackLabel.TextTruncate = Enum.TextTruncate.AtEnd
+			local carLabel = txt(row, "Car", "", Kit.Fonts.Body, 16, C.SubText, UDim2.new(0.5, 4, 0, 0), UDim2.new(0.5, -116, 1, 0))
+			carLabel.TextTruncate = Enum.TextTruncate.AtEnd
 			recordRows[i] = {
 				root = row,
 				pos = txt(row, "Pos", tostring(i), Kit.Fonts.Number, 18, C.SubText, UDim2.fromOffset(10, 0), UDim2.new(0, 26, 1, 0)),
-				car = txt(row, "Car", "", Kit.Fonts.Body, 16, C.Text, UDim2.fromOffset(40, 0), UDim2.new(1, -214, 1, 0)),
+				track = trackLabel,
+				car = carLabel,
 				time = time,
-				gap = gap,
 			}
 			row.Visible = false
 		end
@@ -2001,10 +2008,9 @@ do
 			door = door,
 			doorSeg = doorSeg,
 			doorDesc = doorDesc,
-			vault = vault,
-			vaultAmount = vaultAmount,
-			vaultHint = vaultHint,
-			vaultRobux = vaultRobux,
+			earn = earn,
+			earnAmount = earnAmount,
+			earnHint = earnHint,
 			ai = ai,
 			aiCount = aiCount,
 			aiRows = aiRows,
@@ -2051,7 +2057,7 @@ do
 		team.raceBest.Position = UDim2.fromOffset(18, tilesBottom + 14)
 		team.raceBoost.Position = UDim2.fromOffset(18, tilesBottom + 44)
 		team.raceRobux.Position = UDim2.new(1, -18, 0, tilesBottom + 44)
-		local doorH, vaultH = 180, 180
+		local doorH, earnH = 180, 180
 		local raceH = tilesBottom + 44 + 60 + 16
 		local aiH = 222
 		if two then
@@ -2061,38 +2067,29 @@ do
 		end
 		team.door.Position = UDim2.fromOffset(0, y0)
 		team.door.Size = UDim2.fromOffset(colW, doorH)
-		team.vault.Position = UDim2.fromOffset(x2, if two then y0 else y0 + doorH + GAP)
-		team.vault.Size = UDim2.fromOffset(colW, vaultH)
-		local row2 = y0 + (if two then doorH + GAP else doorH + vaultH + 2 * GAP)
+		team.earn.Position = UDim2.fromOffset(x2, if two then y0 else y0 + doorH + GAP)
+		team.earn.Size = UDim2.fromOffset(colW, earnH)
+		local row2 = y0 + (if two then doorH + GAP else doorH + earnH + 2 * GAP)
 		team.ai.Position = UDim2.fromOffset(0, row2)
 		team.ai.Size = UDim2.fromOffset(colW, aiH)
 		team.race.Position = UDim2.fromOffset(x2, if two then row2 else row2 + aiH + GAP)
 		team.race.Size = UDim2.fromOffset(colW, raceH)
 		segLayout(team.doorSeg, colW - 36)
 		local row3 = if two then row2 + aiH + GAP else row2 + aiH + raceH + 2 * GAP
-		local recordCols = if two then 2 else 1
-		local perCol = math.ceil(MAX_RECORDS / recordCols)
-		local rowW = math.floor((w - 36 - (recordCols - 1) * GAP) / recordCols)
+		-- one full-width row per track that has a record or is unlocked (refreshTeam packs them)
+		local rowW = w - 36
 		for i, r in team.recordRows do
-			local col = (i - 1) // perCol
-			local line = (i - 1) % perCol
-			r.root.Position = UDim2.fromOffset(18 + col * (rowW + GAP), 50 + line * ROW_STEP)
+			r.root.Position = UDim2.fromOffset(18, 50 + (i - 1) * ROW_STEP)
 			r.root.Size = UDim2.fromOffset(rowW, ROW_H)
 		end
-		local recordsH = 50 + perCol * ROW_STEP + 10
+		recordsTop = row3
 		team.records.Position = UDim2.fromOffset(0, row3)
-		team.records.Size = UDim2.fromOffset(w, recordsH)
+		team.records.Size = UDim2.fromOffset(w, 0)
 		-- the track name sits right of the "LAP RECORDS" title (~150 px) and never reaches it
 		team.recordsTrack.Size = UDim2.fromOffset(math.max(100, math.min(300, w - 200)), L.HEAD_H)
 		recordsNarrow = w < 520
 		paintRecordsTrack()
-		team.scroller.CanvasSize = UDim2.fromOffset(0, row3 + recordsH + 64)
-	end
-
-	local recIds: { string } = {}
-	local recTime: { [string]: number } = {}
-	local function byRecord(a: string, b: string): boolean
-		return recTime[a] < recTime[b]
+		sizeRecords()
 	end
 
 	function refreshTeam()
@@ -2113,21 +2110,14 @@ do
 		end
 		refreshPromo()
 
-		-- vault (it banks on its pad by the HQ; Auto-Collect skips the walk)
-		local vault = num(State.data.vault)
-		local auto = ownsPass("AutoCollect")
-		team.vaultAmount.Text = Format.cash(vault)
+		-- lap cash (server numbers: PlayerData lapPayout / passiveRate)
 		local aiCount = math.floor(num(derivedNow().aiDrivers))
-		team.vaultRobux.Visible = not auto
-		team.vaultAmount.Size = if auto then U.AMOUNT_WIDE else U.AMOUNT_NARROW
-		if auto then
-			team.vaultHint.Text = "Auto-Collect is on. Winnings go straight to your wallet."
-		else
-			team.vaultHint.Text = if aiCount > 0
-				then "AI winnings land here. Step on the vault pad by your HQ to bank them."
-				else "Hire an AI driver and their winnings land here."
-			setRobux(team.vaultRobux, robuxPrice("AutoCollect"), "AUTO")
-		end
+		local payout = math.floor(num(State.data.lapPayout) + 0.5)
+		local passive = math.floor(num(State.data.passiveRate) + 0.5)
+		team.earnAmount.Text = Format.cash(payout) .. " PER LAP"
+		team.earnHint.Text = if aiCount > 0 and passive > 0
+			then ("A clean lap in your best ride. Your AI drivers add %s a second straight to your cash."):format(Format.cash(passive))
+			else "A clean lap in your best ride. Every track upgrade adds to it: its pad shows how much."
 
 		-- AI drivers (plot attributes, falling back to derived state)
 		local m = plotModel
@@ -2152,7 +2142,7 @@ do
 		-- drivers are hired on their pad in the HQ, never from here
 		team.aiHint.Text = if aiCount >= 2
 			then "Both seats filled. They race your best car."
-			elseif aiCount == 1 then "A second driver doubles your vault income. Their pad is in your HQ."
+			elseif aiCount == 1 then "A second driver doubles your passive income. Their pad is in your HQ."
 			else "Hire a driver on their pad in your HQ and they earn while you race."
 
 		-- Grand Prix stats
@@ -2172,35 +2162,42 @@ do
 			else "A Grand Prix runs every 15 minutes. Race Day triples the next prize."
 		setRobux(team.raceRobux, robuxPrice("RaceDay"), "x3")
 
-		-- lap records on the plot track
-		local track = Tracks.byTier(trackTier())
-		local prefix = if track then track.id .. "/" else ""
-		recordsTrackName = if track then string.upper(track.name) else ""
-		paintRecordsTrack()
-		table.clear(recIds)
-		table.clear(recTime)
-		for key, t in tbl(State.data.bestLaps) do
-			if type(key) == "string" and type(t) == "number" and t > 0 and string.sub(key, 1, #prefix) == prefix then
-				local vid = string.sub(key, #prefix + 1)
-				recTime[vid] = t
-				table.insert(recIds, vid)
+		-- the lap record of each plot track (kept per track, whatever the vehicle): every track up to
+		-- the current one, and any later one that holds a time from an earlier season
+		local laps = tbl(State.data.bestLaps)
+		local cars = tbl(State.data.bestLapCars)
+		local tier = trackTier()
+		local n = 0
+		for _, t in Tracks.Tiers do
+			local time = num(laps[t.id])
+			if (t.tier <= tier or time > 0) and n < #team.recordRows then
+				n += 1
+				local row = team.recordRows[n]
+				local current = t.tier == tier
+				row.root.Visible = true
+				row.pos.Text = tostring(n)
+				row.pos.TextColor3 = if current then C.Gold else C.SubText
+				row.track.Text = t.name
+				row.track.TextColor3 = if current then C.Text else C.SubText
+				if time > 0 then
+					row.car.Text = vehicleName(str(cars[t.id]))
+					row.time.Text = Format.lapTime(time)
+					row.time.TextColor3 = if current then C.Yellow else C.Text
+				else
+					row.car.Text = "No lap yet"
+					row.time.Text = "--:--.---"
+					row.time.TextColor3 = C.SubText
+				end
 			end
 		end
-		table.sort(recIds, byRecord)
-		local bestTime = if #recIds > 0 then recTime[recIds[1]] else 0
-		for i, row in team.recordRows do
-			local vid = recIds[i]
-			row.root.Visible = vid ~= nil
-			if vid then
-				row.car.Text = vehicleName(vid)
-				row.time.Text = Format.lapTime(recTime[vid])
-				row.gap.Text = if i == 1 then "BEST" else Format.delta(recTime[vid] - bestTime)
-				row.gap.TextColor3 = if i == 1 then C.Yellow else C.SubText
-				row.pos.TextColor3 = if i == 1 then C.Gold else C.SubText
-			end
+		for k = n + 1, #team.recordRows do
+			team.recordRows[k].root.Visible = false
 		end
-		team.recordsEmpty.Visible = #recIds == 0
-		team.recordsEmpty.Text = if track then ("No laps on the %s yet. Drive a lap of your track."):format(track.name) else ""
+		team.recordsEmpty.Visible = false
+		if n ~= recordsShown then
+			recordsShown = n
+			sizeRecords()
+		end
 	end
 end
 
@@ -2372,7 +2369,7 @@ do
 		end
 		r2.box.BackgroundColor3 = if credit > 0 or money >= fee then C.Green else P.INNER
 
-		season.resets.Text = "Cash, upgrades, cars bought with cash, AI drivers and the vault."
+		season.resets.Text = "Cash, upgrades, cars bought with cash and AI drivers."
 		season.keeps.Text = "Trophies, lap records, race stats, passes and Robux cars."
 		local names = newContentNames(rb)
 		season.gainsCaption.Text = ("New in season %d"):format(rb + 2)
@@ -2400,7 +2397,7 @@ do
 		local nextMult = Format.multiplier(Economy.rebirthMult(rb + 1, Catalog.REBIRTH_MULT_STEP))
 		local leftover = if credit > 0 or robux then money else math.max(0, money - fee)
 		local lines = {
-			'<font color="#FF6868"><b>Resets:</b></font> cash, upgrades, cars bought with cash, AI drivers and the vault. Your plot goes back to the dirt loop.',
+			'<font color="#FF6868"><b>Resets:</b></font> cash, upgrades, cars bought with cash and AI drivers. Your plot goes back to the dirt loop.',
 			'<font color="#5CEB78"><b>You keep:</b></font> trophies, lap records, race stats, passes and Robux cars.',
 			('<font color="#FFC42E"><b>You gain:</b></font> lap cash %s for good.'):format(nextMult),
 			if robux then "The season fee is paid with Robux."
@@ -2958,7 +2955,9 @@ do
 			cashTween = Kit.tween(hd.cash, TI.PULSE_INFO, { TextColor3 = C.Cash })
 		end
 		lastCash = money
-		hd.income.Text = "+" .. Format.cash(num(State.data.incomeRate)) .. "/s"
+		-- passive income only (the AI drivers), and nothing before one is hired
+		local passive = math.floor(num(State.data.passiveRate) + 0.5)
+		hd.income.Text = if passive > 0 then "+" .. Format.cash(passive) .. "/s" else ""
 	end
 
 	-- The office's SEASON tab: "!" once a New Season can start.
@@ -3160,12 +3159,12 @@ local function onStateKey(key: string)
 		dirtyHeader, dirtySeason = true, true
 	elseif key == "owned" or key == "rebirths" or key == "derived" then
 		dirtyGarage, dirtyTeam, dirtySeason, dirtyHeader = true, true, true, true
-	elseif key == "incomeRate" then
-		dirtyHeader = true
-	elseif key == "vault" or key == "bestLaps" or key == "race" or key == "raceBoosts" then
+	elseif key == "passiveRate" or key == "lapPayout" then
+		dirtyHeader, dirtyTeam = true, true
+	elseif key == "bestLaps" or key == "bestLapCars" or key == "race" or key == "raceBoosts" then
 		dirtyTeam = true
 	elseif key == "passes" or key == "settings" then
-		dirtyGarage, dirtyTeam = true, true -- Robux cars, the 2x Cash / VIP strip, Auto-Collect, assists
+		dirtyGarage, dirtyTeam = true, true -- Robux cars, the 2x Cash / VIP strip, assists
 	elseif key == "seasonFee" or key == "seasonCredit" then
 		dirtySeason = true
 	else

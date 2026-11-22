@@ -94,10 +94,10 @@ local commands: { [string]: (Player, ...any) -> any } = {
 		end
 		return {
 			cash = s.data.cash,
-			vault = s.data.vault,
 			best = s.derived.bestVehicle,
 			tier = s.derived.trackTier,
 			income = PlayerData.incomeRate(p),
+			passive = PlayerData.passiveRate(p),
 			race = s.data.race,
 			settings = s.data.settings,
 		}

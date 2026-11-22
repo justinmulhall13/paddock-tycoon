@@ -1,21 +1,23 @@
 --!strict
 -- Short moments for Net.event("Celebrate") (kind, id):
 --   Purchase (Catalog / Shop id), Trophy (Rewards id), Season (season number), Record (track id),
---   Daily (streak day), Vault (cash amount), RaceWin, Podium (race moments read RaceResult).
+--   Daily (streak day), RaceWin, Podium (race moments read RaceResult).
 --
--- The big moments (Season, RaceWin, Podium, Record) are a banner sweep: a bright blue band opens
+-- The big moments (Season, RaceWin, Podium) are a banner sweep: a bright blue band opens
 -- across the upper third, an accent sweep runs through it, eyebrow + title + subtitle slide in,
 -- with confetti from a pool of Frames, Sfx, and a light camera shake for Season and RaceWin.
 --
--- The everyday moments (Purchase, Trophy, Daily, Vault) stay out of the way: a slim outlined strip
+-- The everyday moments (Purchase, Trophy, Daily, Record) stay out of the way: a slim outlined strip
 -- at the top centre (eyebrow + title, no subtitle; merged moments show "+2 MORE" in the eyebrow),
 -- as wide as its text and at most 40% of the screen, kept clear of the side menu, the next-race
 -- chip and the toast column, and under whatever RaceHud / PitHud show at the top centre. It is
 -- drawn at the HUD's whole-number scale (Kit.hudScale), lasts at most 2.4 s, and its few confetti
--- pieces pop off its top edge and fade just under it.
+-- pieces pop off its top edge and fade just under it. A new lap record (plot track or Grand Prix
+-- circuit) is one of them: a small purple toast under the lap panel, no confetti, a quiet chime
+-- (owner, 2026-11-22: the full-screen record band was "way too obvious").
 --
 -- Every moment lasts at most 3 s, they play one at a time from a short queue (rapid purchases /
--- vault collects / trophies merge into one moment), and nothing here ever takes input.
+-- trophies merge into one moment), and nothing here ever takes input.
 --
 -- While driving or while a race is on, a big moment's band narrows to a column clear of the
 -- timing tower on the left and (touch screens) the drive pedals on the right, confetti stays in
@@ -73,7 +75,7 @@ local EXIT_TIME = 0.42
 
 -- The everyday moments play as a strip at the top edge instead of the band (design px, times
 -- Kit.hudScale).
-local STRIP: { [string]: boolean } = { Purchase = true, Trophy = true, Daily = true, Vault = true }
+local STRIP: { [string]: boolean } = { Purchase = true, Trophy = true, Daily = true, Record = true }
 local STRIP_H = 64
 local STRIP_RULE = 4
 local STRIP_RADIUS = 12
@@ -114,7 +116,6 @@ local PRIORITY: { [string]: number } = {
 	Podium = 2,
 	Record = 2,
 	Daily = 1,
-	Vault = 1,
 	Purchase = 1,
 }
 
@@ -164,7 +165,7 @@ type Look = {
 	flash: boolean,
 	encore: boolean, -- a second confetti burst
 	sounds: { Cue },
-	countTo: number?, -- Vault: count the title up to this amount
+	countTo: number?, -- count the title up to this amount (no moment uses it now)
 }
 
 type Ui = {
@@ -929,9 +930,9 @@ local function describe(m: Moment): Look
 		look.subtitle = if circuit then "A new all-time lap record on the Grand Prix circuit." else "Your fastest lap ever on this layout."
 		look.color = readable(C.Purple)
 		look.palette = { C.Purple, PURPLE_DEEP, WHITE, Color3.fromRGB(214, 170, 255) }
-		look.confetti = 36
+		look.confetti = 0 -- a small toast: nothing over the view
 		look.duration = 2.4
-		table.insert(look.sounds, snd("Pickup", 1, 1.2))
+		table.insert(look.sounds, snd("Pickup", 0.55, 1.2))
 	elseif kind == "Daily" then
 		local n = math.max(1, math.floor(tonumber(id) or 1))
 		local reward = Rewards.Daily[((n - 1) % #Rewards.Daily) + 1]
@@ -948,16 +949,6 @@ local function describe(m: Moment): Look
 		look.palette = { C.Cash, C.Gold, WHITE, Color3.fromRGB(40, 180, 90) }
 		look.confetti = 32
 		look.duration = 2.4
-		table.insert(look.sounds, snd("CashRegister", 1))
-	elseif kind == "Vault" then
-		look.eyebrow = "TEAM VAULT COLLECTED"
-		look.title = Format.cash(0)
-		look.countTo = m.amount
-		look.subtitle = "Your drivers' winnings are in the bank."
-		look.color = C.Cash
-		look.palette = { C.Cash, C.Gold, WHITE }
-		look.confetti = 26
-		look.duration = 2.2
 		table.insert(look.sounds, snd("CashRegister", 1))
 	elseif kind == "RaceWin" then
 		look.eyebrow = "RACE WINNER"
@@ -1173,7 +1164,7 @@ local function show(m: Moment)
 		-- a strip has no subtitle to say how many moments merged into this one
 		eyebrowText ..= ("  +%d MORE"):format(m.count - 1)
 	end
-	-- the Vault title counts up: fit the final amount
+	-- a counting title (countTo) fits its final amount
 	local fitText = if look.countTo and look.countTo > 0 then Format.cash(look.countTo) else look.title
 	local L = if strip then stripLayout(u, eyebrowText, fitText, size) else bandLayout(u, w, h, narrow)
 	if strip then
@@ -1368,7 +1359,7 @@ local function pump()
 	task.spawn(worker)
 end
 
--- Merge into a pending moment of the same kind (rapid purchases, collects, trophies).
+-- Merge into a pending moment of the same kind (rapid purchases, trophies).
 local function merge(kind: string, id: string): boolean
 	for _, q in queue do
 		if q.kind == kind then
@@ -1377,9 +1368,6 @@ local function merge(kind: string, id: string): boolean
 				if isBigItem(id) or not isBigItem(q.id) then
 					q.id = id
 				end
-				return true
-			elseif kind == "Vault" then
-				q.amount += math.max(0, tonumber(id) or 0)
 				return true
 			elseif kind == "Trophy" then
 				q.count += 1
@@ -1419,7 +1407,7 @@ function Celebrate.play(kind: string, id: string?)
 		kind = kind,
 		id = key,
 		count = 1,
-		amount = if kind == "Vault" then math.max(0, tonumber(key) or 0) else 0,
+		amount = 0,
 		priority = priority,
 		queuedAt = os.clock(),
 	})

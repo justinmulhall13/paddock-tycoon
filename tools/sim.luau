@@ -1,7 +1,7 @@
 --!strict
 -- Economy simulator. Run: luau tools/sim.luau [-v]   (from the repo root)
 -- Greedy player: always buys the cheapest available item, laps continuously in the best vehicle
--- allowed on the current track, and banks AI-driver vault income. Prints milestone timings.
+-- allowed on the current track, and earns AI-driver income as it comes in. Prints milestone timings.
 local Core = require("./econ_core")
 local Catalog, Tracks = Core.Catalog, Core.Tracks
 local VERBOSE = (...) == "-v"

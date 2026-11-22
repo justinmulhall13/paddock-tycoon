@@ -30,10 +30,11 @@ local Shop = {}
 
 Shop.Passes = {
 	{ key = "FlyingCar", id = 0, name = "Aero-Formula", price = 999, icon = "Wing", desc = "A GP car that flies. Lift off anywhere on the map and land on any track. Earns like your best car." },
-	{ key = "CashX2", id = 0, name = "2x Cash", price = 299, icon = "X2", desc = "Double cash from every lap, race and the Team Vault. Forever." },
-	{ key = "VIP", id = 0, name = "VIP Paddock Pass", price = 399, icon = "Crown", desc = "+20% cash from every lap, race and the Team Vault. Forever." },
+	{ key = "CashX2", id = 0, name = "2x Cash", price = 299, icon = "X2", desc = "Double cash from every lap, race and AI driver. Forever." },
+	{ key = "VIP", id = 0, name = "VIP Paddock Pass", price = 399, icon = "Crown", desc = "+20% cash from every lap, race and AI driver. Forever." },
 	{ key = "Hypercar", id = 0, name = "Apex Hypercar", price = 499, icon = "Car", desc = "An exclusive closed-cockpit hypercar. Earns like your best car." },
-	{ key = "AutoCollect", id = 0, name = "Auto-Collect Vault", price = 199, icon = "Vault", desc = "Team Vault winnings go straight to your wallet, even while you race." },
+	-- (Auto-Collect Vault was retired with the Team Vault on 2026-11-22: AI drivers pay straight
+	-- into cash now. It was never published, so no one owns it.)
 	{ key = "PitWall", id = 0, name = "Pit Wall Pass", price = 149, icon = "Flag", desc = "+50% cash from every Grand Prix you race." },
 	{ key = "GoldLivery", id = 0, name = "Gold Livery", price = 149, icon = "Paint", desc = "Chrome-gold paint for every car you own." },
 	{ key = "NeonTrails", id = 0, name = "Neon Trails", price = 99, icon = "Spark", desc = "Team-colour light trails behind your car and your shoes." },

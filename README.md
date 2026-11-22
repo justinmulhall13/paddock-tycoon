@@ -26,8 +26,12 @@ own garage bay, tools under the gazebo, track pieces spread round the yard, the 
 at the fence), each with the
 price painted on the disc and the name and price floating above it. Walk onto a pad to buy it
 (green = you can afford it, red = not yet); upgrades are only bought on their pads, so you walk
-round and find them. Yard Lights ($120, right after clearing the junk) light the paddock and
-the track at night. Buying land moves the fence out and makes room for bigger circuits. Green
+round and find them. Every trackside upgrade (junk clearing, cones, hay, lights, chairs, signs,
+bleachers and the rest) raises the cash every lap pays, and its pad shows by how much
+("+$3 PER LAP"). Yard Lights ($120, right after clearing the junk) light the paddock and
+the track at night. Hired AI drivers pay straight into your cash (there is no vault to
+collect); the "+$x/s" under the cash is their rate and shows only once one is hired. Lap
+records on your plot are per track, whatever you drive. Buying land moves the fence out and makes room for bigger circuits. Green
 Robux pads by the spawn sell the passes. Every vehicle you own stands on show in its own fixed spot
 on your plot, the same spot at every HQ stage: each car in its bay of the garage row along the
 track side (on pallets under a tarp at the camp, on a scissor lift in the workshop and in its own
@@ -161,6 +165,7 @@ Vehicles are built in code by `src/shared/Vehicle/BodyKit.luau` and published to
 luau tools/sim.luau              # economy pacing: milestone times for a typical player
 luau tools/calibrate.luau | python3 tools/apply_prices.py   # regenerate catalog prices (land prices are hand-tuned: check the diff)
 luau tools/test_progress.luau    # progression, land and buy-pad placement checks
+luau tools/test_lap_cash.luau    # passive rate (AI drivers only), each upgrade's "+$x PER LAP", lap records per track and vault save migrations
 luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability, bike skid, hitch at speed, tier-0 lap drift)
 luau tools/check_tracks.luau     # plot layouts (self-overlap, radii) and the Dirt Track pace (bikes beat every sprint)
 luau tools/test_touch_look.luau  # drive free-look: touch drag-look, mouse ease-back and touch button routing (mocked input)

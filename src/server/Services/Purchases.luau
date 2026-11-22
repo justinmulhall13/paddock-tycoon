@@ -91,11 +91,10 @@ function Purchases.newSeason(player: Player, prepaid: boolean?): (boolean, strin
 	d.rebirths += 1
 	d.owned = {}
 	d.cash = 0
-	d.vault = 0
 	for _, fn in seasonHooks do
 		task.spawn(fn, player)
 	end
-	for _, key in { "owned", "cash", "vault", "rebirths", "seasonFee", "seasonCredit" } do
+	for _, key in { "owned", "cash", "rebirths", "seasonFee", "seasonCredit" } do
 		PlayerData.patch(player, key)
 	end
 	PlayerData.refresh(player)

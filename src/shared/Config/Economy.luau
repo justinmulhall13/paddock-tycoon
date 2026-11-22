@@ -5,7 +5,7 @@ local Economy = {}
 
 Economy.AI_SHARE = 0.5 -- AI drivers earn this fraction of a player lap
 Economy.AI_LAP_SLOWDOWN = 1.15 -- AI lap time vs a clean player lap in the same car
-Economy.OFFLINE_SHARE = 0.25 -- of AI vault income while offline
+Economy.OFFLINE_SHARE = 0.25 -- of AI driver income while offline (paid into cash on join)
 Economy.OFFLINE_CAP_SECONDS = 8 * 3600
 Economy.TROPHY_BONUS = 2 -- prestige points per trophy
 Economy.STREAK_STEP = 0.05 -- +5% per consecutive clean lap

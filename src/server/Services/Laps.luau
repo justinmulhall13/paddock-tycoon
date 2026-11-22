@@ -208,8 +208,10 @@ local function footPace(player: Player, st: State, hum: Humanoid, root: BasePart
 	end
 end
 
-local function trackKey(path: TrackPath.Path, mode: string): string
-	return path.track.id .. "/" .. mode
+-- Lap bests, records and sector bests are kept per track layout, whatever the vehicle (owner,
+-- 2026-11-22: "the track record should be per track not per car").
+local function trackKey(path: TrackPath.Path): string
+	return path.track.id
 end
 
 local function completeLap(player: Player, st: State, path: TrackPath.Path, now: number, vmax: number)
@@ -235,21 +237,16 @@ local function completeLap(player: Player, st: State, path: TrackPath.Path, now:
 	if st.clean then
 		d.stats.cleanLaps += 1
 	end
-	local key = trackKey(path, st.mode)
+	local key = trackKey(path)
 	local prev = d.bestLaps[key]
-	local isBest = prev == nil or t < prev
-	if isBest then
+	-- the track record on this layout, in any vehicle or on foot
+	local record = prev == nil or t < prev
+	if record then
 		d.bestLaps[key] = t
+		d.bestLapCars[key] = st.mode
+		PlayerData.patch(player, "bestLapCars")
 		PlayerData.patch(player, "bestLaps")
 	end
-	-- track record across every vehicle on this layout
-	local record = true
-	for k, bt in d.bestLaps do
-		if k ~= key and string.sub(k, 1, #path.track.id + 1) == path.track.id .. "/" and bt <= t then
-			record = false
-		end
-	end
-	record = record and isBest
 	PlayerData.patch(player, "stats")
 	Net.event("Lap"):FireClient(player, {
 		time = t,
@@ -383,7 +380,7 @@ local function step(player: Player, st: State, now: number)
 		for k, si in path.sectorIndex do
 			if #st.splits == k - 1 and st.progress >= si - 1 then
 				local split = now - st.lapStart
-				local bestKey = trackKey(path, mode)
+				local bestKey = trackKey(path)
 				local bests = st.sectorBest[bestKey]
 				if not bests then
 					bests = {}

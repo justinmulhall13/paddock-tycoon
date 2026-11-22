@@ -12,11 +12,13 @@ local Races = require(Shared.Config.Races)
 local Vehicles = require(Shared.Config.Vehicles)
 local CircuitPath = require(Shared.Track.CircuitPath)
 local Net = require(Shared.Net.Net)
+local SaveMigrate = require(Shared.Util.SaveMigrate)
 local SaveStore = require(script.Parent.SaveStore)
 
 local PlayerData = {}
 
-PlayerData.VERSION = 3 -- 2: Grand Prix update (race stats, race boosts, driving settings; drops removed); 3: the Owner Door became an item
+PlayerData.VERSION = 4 -- 2: Grand Prix update (race stats, race boosts, driving settings; drops removed); 3: the Owner Door became an item;
+-- 4: plot lap bests per track (any vehicle), the Team Vault removed (its balance paid into cash)
 
 PlayerData.DEFAULT = {
 	version = PlayerData.VERSION,
@@ -27,8 +29,8 @@ PlayerData.DEFAULT = {
 	trophies = {}, -- [trophyId] = unix time
 	stats = { laps = 0, playSeconds = 0, cleanLaps = 0 },
 	race = { started = 0, finishes = 0, wins = 0, podiums = 0, gpBest = 0, gpBestVehicle = "" }, -- gpBest seconds, 0 = none
-	bestLaps = {}, -- ["<trackId>/<vehicleId>"] = seconds
-	vault = 0,
+	bestLaps = {}, -- [trackId] = seconds: the plot lap record on that layout, whatever the vehicle
+	bestLapCars = {}, -- [trackId] = the vehicle id ("Foot" on foot) that set it
 	boostSeconds = 0, -- remaining 2x boost time (only ticks while online)
 	daily = { streak = 0, lastDay = 0, saved = false },
 	seasonCredit = 0, -- prepaid New Season fees (Robux product)
@@ -83,12 +85,12 @@ local function migrate(data: { [string]: any })
 		cash = 0,
 		lifetimeCash = 0,
 		rebirths = 0,
-		vault = 0,
 		boostSeconds = 0,
 		lastOnline = 0,
 		owned = {},
 		trophies = {},
 		bestLaps = {},
+		bestLapCars = {},
 		receipts = {},
 		stats = defaults.stats,
 		race = defaults.race,
@@ -130,6 +132,9 @@ local function migrate(data: { [string]: any })
 	if race.gpBest > 0 and bestCar and race.gpBest < Races.minLap(bestCar.id, bestCar.vmax, CircuitPath.get().length) - 0.001 then
 		race.gpBest, race.gpBestVehicle = 0, ""
 	end
+	-- v4: plot lap bests per track (any vehicle); the Team Vault's balance paid into cash
+	SaveMigrate.bestLaps(data)
+	SaveMigrate.vaultToCash(data)
 	data.version = PlayerData.VERSION
 	-- prune receipts older than 90 days
 	local cutoff = os.time() - 90 * 86400
@@ -175,7 +180,7 @@ local function replicatedSnapshot(s: Session): { [string]: any }
 		trophies = d.trophies,
 		stats = d.stats,
 		bestLaps = d.bestLaps,
-		vault = d.vault,
+		bestLapCars = d.bestLapCars,
 		boostSeconds = d.boostSeconds,
 		daily = d.daily,
 		seasonCredit = d.seasonCredit,
@@ -185,6 +190,8 @@ local function replicatedSnapshot(s: Session): { [string]: any }
 		passes = s.passes,
 		derived = s.derived,
 		incomeRate = PlayerData.incomeRate(s.player),
+		passiveRate = PlayerData.passiveRate(s.player),
+		lapPayout = PlayerData.lapPayout(s.player),
 		seasonFee = Progress.seasonFee(d.rebirths),
 		joinedAt = s.joinedAt,
 		playtimeClaimed = stringKeys(s.playtimeClaimed),
@@ -220,6 +227,10 @@ function PlayerData.patch(player: Player, key: string)
 		value = s.derived
 	elseif key == "incomeRate" then
 		value = PlayerData.incomeRate(player)
+	elseif key == "passiveRate" then
+		value = PlayerData.passiveRate(player)
+	elseif key == "lapPayout" then
+		value = PlayerData.lapPayout(player)
 	elseif key == "seasonFee" then
 		value = Progress.seasonFee(s.data.rebirths)
 	elseif key == "playtimeClaimed" then
@@ -229,6 +240,11 @@ function PlayerData.patch(player: Player, key: string)
 	end
 	Net.event("Patch"):FireClient(player, key, value)
 	changedEvent:Fire(player, key)
+	if key == "incomeRate" then
+		-- everything that moves the income estimate (items, passes, boosts) moves these too
+		PlayerData.patch(player, "passiveRate")
+		PlayerData.patch(player, "lapPayout")
+	end
 end
 
 function PlayerData.sync(player: Player)
@@ -251,8 +267,7 @@ function PlayerData.refresh(player: Player)
 	PlayerData.patch(player, "incomeRate")
 end
 
--- Global cash multiplier (rebirths, passes, group, active boost).
-function PlayerData.globalMult(player: Player): number
+local function mult(player: Player, withBoost: boolean): number
 	local s = sessions[player]
 	if not s then
 		return 1
@@ -263,8 +278,19 @@ function PlayerData.globalMult(player: Player): number
 		cashPass = s.passes.CashX2 == true,
 		vip = s.passes.VIP == true,
 		group = s.group,
-		boostMult = if s.data.boostSeconds > 0 then 2 else 1,
+		boostMult = if withBoost and s.data.boostSeconds > 0 then 2 else 1,
 	})
+end
+
+-- Global cash multiplier (rebirths, passes, group, active boost).
+function PlayerData.globalMult(player: Player): number
+	return mult(player, true)
+end
+
+-- The global multiplier without a timed boost: for numbers painted on the world that should not
+-- flip while a boost runs (the buy pads' "+$x PER LAP").
+function PlayerData.lastingMult(player: Player): number
+	return mult(player, false)
 end
 
 -- Estimated $/s used to scale race prizes, gifts and income products.
@@ -276,7 +302,27 @@ function PlayerData.incomeRate(player: Player): number
 	return Progress.incomeRate(s.derived, PlayerData.globalMult(player))
 end
 
--- Adds cash that has already had multipliers applied. Use for laps, vault, race prizes, products.
+-- Passive income per second: the hired AI drivers' pay (Progress.aiRate), 0 before one is hired.
+-- The cash panel's "+$x/s" shows this and only this.
+function PlayerData.passiveRate(player: Player): number
+	local s = sessions[player]
+	if not s then
+		return 0
+	end
+	return Progress.aiRate(s.derived, PlayerData.globalMult(player))
+end
+
+-- Cash one clean lap of the plot track pays now in the player's best way round it (no streak):
+-- the Team Office's LAP CASH. Every track upgrade raises it.
+function PlayerData.lapPayout(player: Player): number
+	local s = sessions[player]
+	if not s then
+		return 0
+	end
+	return Progress.lapPayout(s.derived, PlayerData.globalMult(player))
+end
+
+-- Adds cash that has already had multipliers applied. Use for laps, AI drivers, race prizes, products.
 function PlayerData.addCash(player: Player, amount: number)
 	local s = sessions[player]
 	if not s or amount ~= amount or amount <= 0 then

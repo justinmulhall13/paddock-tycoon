@@ -3,8 +3,10 @@
 -- corner so the middle of the screen stays clear.
 --
 --   * Cash panel in the corner: cash in FredokaOne cash green (counts up, a "+$x" floats out
---     beside it on gains, a red flash on spends), "+$x/s" under it, the team chip (once claimed)
---     and the season chip (Season 2 on) straddling its top edge.
+--     beside it on gains, a red flash on spends), the team chip (once claimed) and the season chip
+--     (Season 2 on) straddling its top edge. "+$x/s" under the cash is the passive income only
+--     (the hired AI drivers, PlayerData.passiveRate); until a driver is hired there is no rate
+--     line and the cash sits in the middle of the panel.
 --   * 2X BOOST pill under it: sells the 15-minute 2x boost (Robux pill); while a boost runs it
 --     turns green and counts down. Clicking it always offers the boost (it stacks).
 --   * Side menu: two narrow columns of 44 px Kit.iconButtons with their captions in small dark
@@ -591,7 +593,7 @@ local function build(): Ui
 		Font = Kit.Fonts.Number,
 		TextSize = 24,
 		Color = C.Cash,
-		Position = UDim2.fromOffset(46, 10),
+		Position = UDim2.fromOffset(46, (L.CASH_H - 26) // 2), -- centred until a passive rate shows (onRate)
 		Size = UDim2.fromOffset(L.COL_W - 54, 26),
 		Outline = true,
 		ZIndex = 3,
@@ -600,7 +602,7 @@ local function build(): Ui
 	amount.TextTruncate = Enum.TextTruncate.AtEnd
 	local rate = Kit.text({
 		Name = "Rate",
-		Text = "+$0/s",
+		Text = "",
 		Font = Kit.Fonts.Number,
 		TextSize = 14,
 		Color = C.Text,
@@ -610,6 +612,7 @@ local function build(): Ui
 		Parent = cash,
 	})
 	rate.TextTruncate = Enum.TextTruncate.AtEnd
+	rate.Visible = false -- no passive income until an AI driver is hired
 
 	local teamChip, teamText = chip(root, "Team", C.Blue)
 	teamChip.Position = UDim2.fromOffset(L.CHIP_INSET, 0)
@@ -1023,14 +1026,20 @@ local function onCash()
 	end
 end
 
+local AMOUNT_Y_RATE = 10 -- the cash amount's y with the rate line under it
+local AMOUNT_Y_ALONE = (L.CASH_H - 26) // 2 -- and centred without it
+
 local function onRate()
 	local u = ui
 	if not u then
 		return
 	end
-	local r = State.get("incomeRate")
-	local rate = if type(r) == "number" and r == r then math.max(0, r) else 0
-	u.rate.Text = "+" .. Format.cash(rate) .. "/s"
+	local r = State.get("passiveRate")
+	local rate = if type(r) == "number" and r == r and r < math.huge then math.max(0, math.floor(r + 0.5)) else 0
+	local on = rate > 0
+	u.rate.Visible = on
+	u.rate.Text = if on then "+" .. Format.cash(rate) .. "/s" else ""
+	u.amount.Position = UDim2.fromOffset(46, if on then AMOUNT_Y_RATE else AMOUNT_Y_ALONE)
 end
 
 local function refreshBoost()
@@ -1427,7 +1436,7 @@ function TopBar.init()
 	State.Changed:Connect(function(key: string)
 		if key == "cash" then
 			onCash()
-		elseif key == "incomeRate" then
+		elseif key == "passiveRate" then
 			onRate()
 		elseif key == "boostSeconds" then
 			onBoost()

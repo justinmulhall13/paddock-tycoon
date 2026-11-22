@@ -17,12 +17,12 @@ the centre, is `docs/specs/island.md`.
 | Open world | A massive mountainous island round the centre, with sea all round: open driving up mountains, over a volcano and across huge suspension bridges (**Emberfrost Island**: drive out of your paddock gate onto the promenade road and over a car bridge, no button). The plots, circuit and hub stay unchanged in the middle |
 | Grand Prix | A central circuit between the two plot rows, shared by everyone. **A race every 15 minutes**; prizes by finishing position. Random drops are removed entirely |
 | Flying F1 car | Robux game pass, can fly **anywhere** on the map (still blocked by owner doors) |
-| Shop | **Big shop**: game passes (flying car, 2x cash, VIP, auto-collect, exclusive car, Pit Wall, trails...) + dev products (cash packs, boosts, Race Day) |
+| Shop | **Big shop**: game passes (flying car, 2x cash, VIP, exclusive car, Pit Wall, trails...) + dev products (cash packs, boosts, Race Day) |
 | Owner door | A purchase (Owner Door, $400): until then a rusty gate open to everyone; after, a classic laser door that bounces non-owners and their cars back; owner can whitelist friends |
 | Buying | Upgrades are found by walking round the paddock and bought only on their pads. The HQ button only picks the vehicle to drive |
 | Pit stops | In the Grand Prix, tyre traction wears down as you race; stopping in your team's bay (an arrow points to it) brings out a crew who change the wheels in about 5 s |
 | HUD | Kept small and pushed to the screen edges: always visible, never in the way |
-| Passive income | Only after hiring **AI drivers (max 2)** who lap the track by themselves. Income per AI lap scales with the car, the track tier, **fans** and **sponsors**. Cash accrues into a **Team Vault** that the owner collects |
+| Passive income | Only after hiring **AI drivers (max 2)** who lap the track by themselves. Income per AI lap scales with the car, the track tier, **fans** and **sponsors**. It pays **straight into cash** as each AI lap is done (no vault to collect, 2026-11-22), and the HUD shows no per-second income until a driver is hired |
 | Time of day | Day–night cycle (18 min: ~13 day, ~5 night). Nights are dark and moonlit; headlights, floodlights, the paddock's Yard Lights, neon and LED screens carry them |
 
 ## Tooling
@@ -85,13 +85,16 @@ the centre, is `docs/specs/island.md`.
    assist and gearbox settings. The HQ badge counts only cars bought since the garage was last
    opened and not driven yet. In a car the garage opens once the car is under 5 studs/s (8 km/h),
    so you can swap cars without getting out (KEEP DRIVING closes it), and it closes again past 12
-   studs/s; it never opens in a race. TEAM (the 2x Cash / VIP strip, owner door, Team Vault, AI
-   drivers, Grand Prix stats) and SEASON (the New Season) moved to the **Team Office**, a walk-up
+   studs/s; it never opens in a race. TEAM (the 2x Cash / VIP strip, owner door, LAP CASH, AI
+   drivers, Grand Prix stats, lap records) and SEASON (the New Season) moved to the **Team Office**, a walk-up
    kiosk inside the HQ with a "Team Office / Open" prompt (E, 8 studs, line of sight, your own
    plot only, hidden while seated; it closes once you walk 16 studs from the kiosk): a filing cabinet and old monitor on the trailer's back wall
    at stage 0, a steel pedestal with a wall screen between the workshop bays at stage 1, a white
    podium under the team banner in the factory hall from stage 2. Nothing in the office sells an
-   item; the vault banks on its pad and AI drivers are hired on their pad in the HQ. Escape is left
+   item; AI drivers are hired on their pad in the HQ. LAP CASH shows what one clean lap of the
+   plot track pays now in your best ride (`Progress.lapPayout`) and, once a driver is hired, their
+   passive rate; LAP RECORDS lists the record of every plot track you have reached (per track,
+   whatever the vehicle, with the vehicle that set it). Escape is left
    to the Roblox menu (close with the close button, gamepad B, a tap outside or HQ again).
    **Garage displays** (`Services/Garage`, slots in `Config/GarageSlots`). Every vehicle you own
    stands on show in its own fixed spot on your plot (`GarageSlots.forVehicle`), the same spot
@@ -130,7 +133,23 @@ the centre, is `docs/specs/island.md`.
    `tools/test_physics.luau` laps every allowed car on the Dirt Track and the Kart Circuit.
 5. Track ladder: Dirt Track → Kart Circuit → Club Circuit → National Circuit → Championship Circuit (the shared Grand Prix circuit is separate).
    Each new layout pays more per second than the last, even before you upgrade the car.
-6. Hire up to 2 AI drivers; they lap your track in your best car and pay into the Team Vault.
+6. Hire up to 2 AI drivers; they lap your track in your best car and pay each lap straight into
+   your cash (`Services/AIDrivers`; there is no Team Vault any more: a balance an old save held
+   is paid into cash once on load). Their rate, `Progress.aiRate` (drivers x AI lap cash / the
+   car's lap x 1.15), is the cash panel's "+$x/s" and the only per-second figure on the HUD; it
+   does not show before the first driver. Offline they earn 25% of it for up to 8 hours, paid in
+   on join.
+   **Lap cash from upgrades.** Every upgrade with fans, sponsors or prestige points (the junk
+   clearing, cones, hay, Yard Lights, start line, chairs, signs, bleachers, kerbs and the rest,
+   land and HQ upgrades too) adds its points as a percentage to every lap's cash, player and AI
+   (`Economy.lapCash`). Points add up, so each upgrade is a fixed step: its pad shows it as a
+   green "+$x PER LAP" line under the name (`Progress.lapGain` in your best way round the current
+   track, without a timed boost; in Season 1 the Dirt Track ones are +$2 to +$8 a lap on a $62 to
+   $160 lap).
+   **Lap records** on the plot tracks are kept per track, whatever the vehicle or on foot
+   (`bestLaps[trackId]`, `bestLapCars[trackId]`; save v4 merged the old per-car bests, keeping
+   the fastest). The lap panel's BEST, the purple sectors, the timing tower and TRACK RECORD all
+   use the track's record, so swapping car never resets it; beating it plays a small toast.
 7. Once you own any vehicle, **race the Grand Prix** every 15 minutes for prize cash. The circuit
    is driven only in these races.
 8. Complete the plot, pay the New Season fee, rebirth: +0.8x lap cash per season (additive),
@@ -470,7 +489,8 @@ the centre, is `docs/specs/island.md`.
   flickers) and cadence RPM, with an "E  GET OFF" key hint above its top-right corner (Y after
   gamepad input, hidden on touch).
 - **Side menu** (top left, `UI/TopBar`, 8 px from the edge under the Roblox top bar): a 176 × 52
-  cash panel with the team and season chips on its top edge, +$/s and a +$x float, a 30 px 2X
+  cash panel with the team and season chips on its top edge, a +$x float and, once an AI driver
+  is hired, their passive "+$x/s" under the cash (none before: the cash sits centred), a 30 px 2X
   BOOST pill (Robux), then up to 3 columns of 44 px square buttons with dark caption tags, count
   badges and green Robux price pills: PADDOCK, HQ and REWARDS first, then SHOP, the STARTER
   countdown while the offer runs, 2X CASH / VIP / FLY CAR (each hides once owned). No
@@ -514,9 +534,11 @@ the centre, is `docs/specs/island.md`.
   PIT LANE always shows.
 - **Toasts and celebrations.** Toasts (`UI/Notify`) are 236 × 50 cards top right under the
   next-race pill, two lines of 14 px text. Everyday moments (`UI/Celebrate`: Purchase, Trophy,
-  Daily, Vault) play as a 64 px outlined strip at the top centre, as wide as its text (220 px
-  to 40% of the screen), for at most 2.4 s with a little confetti; Season, RaceWin, Podium and
-  Record keep the full-width band. The not-enough-cash card (`UI/Offers`) is 232 × 94 beside
+  Daily, Record) play as a 64 px outlined strip at the top centre under the lap panel, as wide as
+  its text (220 px to 40% of the screen), for at most 2.4 s with a little confetti; a new lap
+  record (plot track or Grand Prix circuit) is a purple strip with no confetti and a quiet chime
+  (owner, 2026-11-22: the full-screen record band was too much). Season, RaceWin and Podium keep
+  the full-width band. The not-enough-cash card (`UI/Offers`) is 232 × 94 beside
   the cash panel; when that would cover the registration banner it sits under the banner, right
   of the side menu. Pad labels are 160 × 72 (Robux pads 154 × 84) and hide while they would
   draw under the side menu.
@@ -758,14 +780,14 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 | Laps | In-order progress along the track spline (10 Hz), anti-cut, minimum lap time; on the Dirt Track the foot cornering cap (WalkSpeed) and the foot lap limits | Lap panel, sector colours |
 | Vehicles | Builds the chassis model, spawns on the plot grid or circuit, network owner = driver, 4 Hz bounds + speed guard, puts a driver who gets out on a clear spot beside the vehicle, parks a vacated bike with its Ride prompt | Physics sim, input, camera, audio, tyre/smoke FX, rider pose, tachometer |
 | Races | Schedule, GO TO RACE entries with the picked car, grid, lights, standings (4 Hz), tyre wear and pit stops (with `PitService`: one crew and box per team, the jack), prizes | Race HUD, car picker, start lights, AI ghost cars, Pit HUD, pit crews |
-| AI drivers | Lap timer per driver from a speed profile, pays into the vault | Ghost car along the track |
+| AI drivers | Lap timer per driver from a speed profile, pays each lap straight into cash | Ghost car along the track |
 | Leaderboards | OrderedDataStores with budget checks, debounced writes, in-server fallback | World boards (SurfaceGuis) |
 | Shop | ProcessReceipt, pass cache, boosts, Race Day | Live prices, shop UI |
 | Retention | Trophies (laps, cars, tracks, seasons, races, podiums, wins), daily streak, playtime gifts | Panels and toasts |
 | Admin | `AdminService`: the `Admin` RemoteFunction runs test commands (cash, unlocks, races, tyre wear (refused on a bike), passes, time of day, save reset) only for the user ids in `Config/Admins`, rate-limited, every call printed to the server output | `UI/AdminPanel`: an ADMIN button and panel plus chat commands, built only for an admin |
 
 ## Robux shop
-- Passes: Aero-Formula 999, 2x Cash 299, VIP 399, Apex Hypercar 499, Auto-Collect 199,
+- Passes: Aero-Formula 999, 2x Cash 299, VIP 399, Apex Hypercar 499,
   Pit Wall 149 (+50% Grand Prix cash), Gold Livery 149, Neon Trails 99, Turbo Shoes 49.
 - Products: income packs (10 min 29, 1 h 149, 6 h 599), 2x boosts (15 min 49, 1 h 129),
   Race Day Bonus 99 (triple one race's prize), Season Fee 299, Streak Save 49, Starter Pack 99

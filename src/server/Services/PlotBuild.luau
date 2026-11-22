@@ -1,7 +1,7 @@
 --!strict
 -- Keeps each plot's geometry in step with its owner's progress: builds the bare base for empty
 -- plots, the owner's state on claim, a reset on release, and incremental rebuilds after
--- purchases. Also writes the live numbers on plot props (timing tower, team vault screen).
+-- purchases. Also writes the live numbers on plot props (the timing tower).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
@@ -66,32 +66,14 @@ function PlotBuild.writeTower(plot: Plots.Plot)
 	if not s then
 		return
 	end
-	local track = Tracks.byTier(s.derived.trackTier)
-	local best = math.huge
-	for key, t in s.data.bestLaps do
-		if string.sub(key, 1, #track.id + 1) == track.id .. "/" and t < best then
-			best = t
-		end
-	end
-	setText(tower, "RecordTime", if best < math.huge then Format.lapTime(best) else "--.---")
+	local best = s.data.bestLaps[Tracks.byTier(s.derived.trackTier).id] -- per track, any vehicle
+	setText(tower, "RecordTime", if best and best > 0 then Format.lapTime(best) else "--.---")
 	setText(tower, "LapCount", Format.commas(s.data.stats.laps))
 	setText(tower, "FanCount", Format.commas(PlotBuild.fanCount(s.data.owned)))
 end
 
-function PlotBuild.writeVault(plot: Plots.Plot)
-	local layers = plot.model:FindFirstChild("Layers")
-	local vault = layers and layers:FindFirstChild("Vault")
-	if not vault then
-		return
-	end
-	local owner = plot.owner
-	local s = owner and PlayerData.get(owner)
-	setText(vault, "VaultAmount", Format.cash(if s then s.data.vault else 0))
-end
-
 local function writeAll(plot: Plots.Plot)
 	PlotBuild.writeTower(plot)
-	PlotBuild.writeVault(plot)
 end
 
 -- Rebuild a plot from its current owner state. Coalesces overlapping requests.
@@ -132,9 +114,7 @@ function PlotBuild.init()
 		if not plot then
 			return
 		end
-		if key == "vault" then
-			PlotBuild.writeVault(plot)
-		elseif key == "stats" or key == "bestLaps" then
+		if key == "stats" or key == "bestLaps" then
 			PlotBuild.writeTower(plot)
 		end
 	end)

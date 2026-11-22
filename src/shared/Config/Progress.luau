@@ -195,23 +195,78 @@ function Progress.footLapTime(speed: number, tier: number): number
 	return Economy.lapTime(Tracks.byTier(tier).approxLength, speed, Vehicles.FOOT_CORNER_FACTOR)
 end
 
--- Estimated income per second for race prize / product scaling: best of foot and best vehicle, plus AI.
--- Foot laps assume sprinting once it is unlocked (holding a key costs nothing, so players do).
-function Progress.incomeRate(derived: Derived, globalMult: number): number
-	local track = Tracks.byTier(derived.trackTier)
+-- The player's best way round the plot track right now: on foot (sprinting once it is unlocked)
+-- or the best owned vehicle, whichever earns more per second. Returns its lap cash multiplier
+-- and clean lap time.
+function Progress.bestLap(derived: Derived): (number, number)
 	local footSpeed = Progress.runSpeed(derived.walkSpeed, derived.canSprint, true)
-	local footT = Progress.footLapTime(footSpeed, derived.trackTier)
-	local best = Economy.lapCash(track.lapBase, 1, derived.bonusPct, globalMult, 1) / footT
-	local lapT = footT
+	local lapT = Progress.footLapTime(footSpeed, derived.trackTier)
 	local mult = 1
 	if derived.bestVehicle then
 		local v = Vehicles.ById[derived.bestVehicle]
 		local t = Progress.lapTime(v.id, derived.trackTier)
-		local r = Economy.lapCash(track.lapBase, v.lapMult, derived.bonusPct, globalMult, 1) / t
-		if r > best then
-			best, lapT, mult = r, t, v.lapMult
+		if v.lapMult / t > mult / lapT then
+			lapT, mult = t, v.lapMult
 		end
 	end
+	return mult, lapT
+end
+
+-- Cash for one clean lap (no streak) of the plot track in the player's best way round it: the
+-- lap payout the Team Office shows.
+function Progress.lapPayout(derived: Derived, globalMult: number): number
+	local mult = Progress.bestLap(derived)
+	return Economy.lapCash(Tracks.byTier(derived.trackTier).lapBase, mult, derived.bonusPct, globalMult, 1)
+end
+
+-- How much more one lap pays once `itemId` is owned (its fans, sponsors and prestige points), in
+-- the player's best way round the current track. Bonus points add up, so this does not depend on
+-- the other upgrades owned. 0 for an item with no bonus points. Buy pads show it ("+$3 PER LAP").
+function Progress.lapGain(itemId: string, derived: Derived, globalMult: number): number
+	local it = Catalog.ById[itemId]
+	if not it then
+		return 0
+	end
+	local e = it.effects
+	local pts = (e.fans or 0) + (e.sponsors or 0) + (e.prestige or 0)
+	if pts <= 0 then
+		return 0
+	end
+	local mult = Progress.bestLap(derived)
+	return Tracks.byTier(derived.trackTier).lapBase * mult * (pts / 100) * globalMult
+end
+
+-- Cash one AI driver's lap pays: AI_SHARE of a clean lap in the owner's best car. Nil before the
+-- team owns a car (AI drivers race the best car, so they wait for one).
+function Progress.aiLapCash(derived: Derived, globalMult: number): number?
+	local best = derived.bestVehicle
+	if not best then
+		return nil
+	end
+	local track = Tracks.byTier(derived.trackTier)
+	return Economy.lapCash(track.lapBase, Progress.lapMult(best, derived), derived.bonusPct, globalMult, 1) * Economy.AI_SHARE
+end
+
+-- Passive income per second: what the hired AI drivers (at most 2) pay straight into cash
+-- (Services/AIDrivers: each laps the best car's clean lap x AI_LAP_SLOWDOWN). 0 until a driver is
+-- hired. This is the only per-second figure the HUD shows.
+function Progress.aiRate(derived: Derived, globalMult: number): number
+	local drivers = math.min(2, derived.aiDrivers)
+	local perLap = Progress.aiLapCash(derived, globalMult)
+	local best = derived.bestVehicle
+	if drivers <= 0 or not perLap or not best then
+		return 0
+	end
+	return drivers * perLap / (Progress.lapTime(best, derived.trackTier) * Economy.AI_LAP_SLOWDOWN)
+end
+
+-- Estimated income per second for race prize / product scaling: best of foot and best vehicle, plus AI.
+-- Foot laps assume sprinting once it is unlocked (holding a key costs nothing, so players do).
+-- The HUD never shows it as a rate (that is Progress.aiRate, the passive income).
+function Progress.incomeRate(derived: Derived, globalMult: number): number
+	local track = Tracks.byTier(derived.trackTier)
+	local mult, lapT = Progress.bestLap(derived)
+	local best = Economy.lapCash(track.lapBase, mult, derived.bonusPct, globalMult, 1) / lapT
 	local ai = 0
 	if derived.aiDrivers > 0 then
 		ai = derived.aiDrivers * Economy.lapCash(track.lapBase, mult, derived.bonusPct, globalMult, 1) * Economy.AI_SHARE
