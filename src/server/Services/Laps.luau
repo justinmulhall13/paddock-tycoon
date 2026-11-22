@@ -31,10 +31,8 @@ local CLEAN_MARGIN = 3 -- studs past the track edge before a lap stops being cle
 -- line from the spawn or walking past it is not a lap off the track). A runner who never gets on
 -- the dirt before the first bend has left the track all the same.
 local LOST_MARGIN = 2.5 -- times the track width before tracking pauses
--- FootPace's cornering cap: a runner going this much faster than the server walk speed of the
--- last few ticks is sprinting; under PACE_MIN_SPEED (studs/s), or moving across the track rather
+-- FootPace's cornering cap: under PACE_MIN_SPEED (studs/s), or moving across the track rather
 -- than along it (under PACE_ALONG of the speed), the runner is left alone.
-local SPRINT_SEEN = 1.15
 local PACE_MIN_SPEED = 4
 local PACE_ALONG = 0.6
 local LAP_FLOOR = 0.75 -- fastest countable lap, as a fraction of the ideal (skill 1) lap
@@ -53,8 +51,6 @@ type State = {
 	splits: { number },
 	sectorBest: { [string]: { number } },
 	pace: number?, -- the cornering cap's run speed while it holds a runner back, else nil
-	walkSeen: { number }, -- the server walk speed over the last three ticks
-	sprinting: boolean,
 }
 
 local states: { [Player]: State } = {}
@@ -74,8 +70,6 @@ local function newState(): State
 		splits = {},
 		sectorBest = {},
 		pace = nil,
-		walkSeen = {},
-		sprinting = false,
 	}
 end
 
@@ -155,41 +149,33 @@ local function firstBend(path: TrackPath.Path): number
 	return at
 end
 
--- Gives a runner held back by the cornering cap the full walk speed again.
+-- Gives a runner held back by the cornering cap their full run speed again.
 local function releasePace(player: Player, st: State)
 	if st.pace then
 		st.pace = nil
-		applyWalkSpeed(player)
+		local char = player.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hum then
+			hum:SetAttribute(Progress.PACE_ATTR, nil)
+		end
 	end
-	table.clear(st.walkSeen)
-	st.sprinting = false
 end
 
--- The cornering cap on foot round the Dirt Track (Track/FootPace), applied by lowering the server
--- walk speed: the client's sprint goes on top of whatever walk speed the server sets
--- (Controllers/Sprint), so a sprinting runner gets the walk speed times SPRINT_MULT. Only while
--- on the dirt or just off it and running along the track. The cap can drop at once (it already
--- brakes ahead of each bend) but rises again at FootPace.ACCEL.
+-- The cornering cap on foot round the Dirt Track (Track/FootPace). The server works out the run
+-- speed allowed and puts it on the Humanoid (Progress.PACE_ATTR); the client's sprint
+-- (Controllers/Sprint) runs at the walk speed, or the sprint speed while Shift is held, never above
+-- that cap. Only while on the dirt or just off it and running along the track. The cap can drop at
+-- once (it already brakes ahead of each bend) but rises again at FootPace.ACCEL.
+-- (Until 2026-11-22 the server lowered the walk speed instead and guessed from the runner's speed
+-- whether they were sprinting. Under the cap a sprint and a walk run at the same speed, so the
+-- guess flipped every tick round each bend and the walk speed it wrote flipped with it: holding
+-- Shift surged in and out of the sprint, the owner's "goes in and out of it".)
 local function footPace(player: Player, st: State, hum: Humanoid, root: BasePart, path: TrackPath.Path, idx: number, lat: number, over: number, canSprint: boolean)
 	local walk = Laps.walkSpeed(player)
 	local top = Progress.runSpeed(walk, canSprint, true)
 	local v = root.AssemblyLinearVelocity
 	local flat = Vector3.new(v.X, 0, v.Z)
 	local speed = flat.Magnitude
-	-- sprinting: faster than any walk speed the server set over the last three ticks allows (the
-	-- client is still running on one of those), with some slack
-	local seen = st.walkSeen
-	table.insert(seen, hum.WalkSpeed)
-	if #seen > 3 then
-		table.remove(seen, 1)
-	end
-	local ref = 0
-	for _, w in seen do
-		ref = math.max(ref, w)
-	end
-	if speed > PACE_MIN_SPEED then
-		st.sprinting = canSprint and speed > ref * SPRINT_SEEN
-	end
 	local f = path.frames[idx]
 	local along = flat:Dot(f.forward)
 	local limit = math.huge
@@ -202,9 +188,9 @@ local function footPace(player: Player, st: State, hum: Humanoid, root: BasePart
 		return
 	end
 	st.pace = pace
-	local want = math.min(walk, if st.sprinting then pace / Progress.SPRINT_MULT else pace)
-	if math.abs(hum.WalkSpeed - want) > 0.05 then
-		hum.WalkSpeed = want
+	local shown = hum:GetAttribute(Progress.PACE_ATTR)
+	if type(shown) ~= "number" or math.abs(shown - pace) > 0.05 then
+		hum:SetAttribute(Progress.PACE_ATTR, pace)
 	end
 end
 
@@ -422,10 +408,8 @@ local function setupCharacter(player: Player, char: Model)
 	end
 	local st = states[player]
 	if st then
-		-- the new humanoid starts at the full walk speed
+		-- the new humanoid starts at the full run speed (no cap on it)
 		st.pace = nil
-		table.clear(st.walkSeen)
-		st.sprinting = false
 		st.idx = nil
 		resetLap(st)
 	end

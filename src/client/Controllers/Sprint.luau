@@ -11,6 +11,13 @@
 -- (shoes, the Turbo Shoes pass, a respawn) and the sprint goes back on top of it once, so the
 -- two never fight or loop.
 --
+-- Round the Dirt Track's bends the server caps a runner's speed (Services/Laps, Track/FootPace)
+-- by putting the run speed allowed on the Humanoid (attribute Progress.PACE_ATTR); this module
+-- never sets a WalkSpeed above it, sprinting or walking, so the cap needs no guess at whether
+-- Shift is held. (It used to: the server lowered the walk speed and guessed the sprint from the
+-- runner's speed, which flipped every tick in a bend, so a held Shift surged in and out.)
+-- There is no stamina: a held key sprints until it is let go.
+--
 -- API: Sprint.init()
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -81,7 +88,8 @@ local function apply()
 		serverWalk = now
 		written = nil
 	end
-	local target = Progress.runSpeed(serverWalk, canSprint, sprinting(h))
+	local cap = h:GetAttribute(Progress.PACE_ATTR)
+	local target = Progress.runSpeed(serverWalk, canSprint, sprinting(h), if type(cap) == "number" then cap else nil)
 	if math.abs(now - target) > SAME then
 		written = target
 		h.WalkSpeed = target
@@ -247,6 +255,7 @@ local function bindCharacter(char: Model)
 	local h = found :: Humanoid
 	humanoid = h -- written is nil, so apply() takes the new humanoid's WalkSpeed as the server's
 	table.insert(humConns, h:GetPropertyChangedSignal("WalkSpeed"):Connect(apply))
+	table.insert(humConns, h:GetAttributeChangedSignal(Progress.PACE_ATTR):Connect(apply))
 	table.insert(humConns, h:GetPropertyChangedSignal("SeatPart"):Connect(refresh))
 	table.insert(humConns, h.Seated:Connect(function()
 		refresh()
