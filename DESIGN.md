@@ -610,11 +610,33 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   with a workbench, a tyre store and a mezzanine office up a steel stair), stage 2+ a factory
   with all ten pit garages, a walk-in build hall (telemetry desk, parts racks, engine bench) and
   from stage 3 real upper floors: the Design Office, the Trophy Hall and the Esports Lounge, all
-  reached by one stair core at the hall's east end (treads with an invisible ramp the character
-  walks) that climbs to a bulkhead on the roof (hospitality deck, helipad, sky lounge); every
-  upper floor has a glass rail on the well's open edge, and the roof one across the front band
-  too. The hall has a white ceiling under the fascia; the LED ribbon round each storey is four
-  thin non-collidable edge strips. The factory's toolbox and tyre stack stand east of the garage
+  reached by one stair core along the hall's promenade side (X 13.5..60.3, Z -219..-210) that
+  climbs to a bulkhead on the roof (hospitality deck, helipad, sky lounge). Stairs (owner,
+  2026-11-22: "too close", "too small"): every flight is at least 8 wide and at most 30 degrees
+  (the hall's run 27, the others 23, the workshop's 25), with a level landing halfway; the
+  character walks an invisible ramp under visual treads; everything under a flight stays within
+  1.2 of its walking line, so the runs stack 12 apart with 10.8 clear over every tread, and each
+  slab is cut away where the flight below comes within 10 of it. Rails only on open sides (a
+  handrail on the solid wall, glass balustrades on the open ones); on each level the core's
+  north side is a floor-to-ceiling glass wall, so no rail crosses the way, nobody walks in under
+  a flight and a following camera sees through (glass and the flights' soffits never block the
+  camera). Every wall, floor, glass panel, rail and stair a player can touch collides; only
+  decoration (treads over the ramp, lights, rugs, frames, signs on walls, leaves) is walk-through.
+  The floors (owner: "very empty and dystopian"): carpet, a warm ceiling with warm panel lights,
+  and wood partitions at X 10 and X -26 (8.5-high doorways) that break the 130-stud sight line;
+  the east room of every floor is a lobby round the stair (reception desk, a lounge on a team rug,
+  hot desks, a water cooler, a trophy cabinet, team photos, a whiteboard, plants), the middle and
+  west rooms the floor's theme (desk pods, a glass meeting room and bookshelves; trophies on
+  plinths and in cabinets; sim rigs, a bar and a sofa lounge). The white-out was the outdoor
+  Atmosphere haze over long white rooms: each floor (and the hall and sky lounge) has an
+  invisible IndoorVolume, and Controllers/IslandFX eases the haze to a fifth and the density to a
+  quarter while the camera is inside one. The helipad (f_helipad): a deck 37 across on the roof's
+  east end, its top 2.8 over the roof, overhanging the roof edge on girders, with a white edge
+  line, edge lights, a yellow touchdown ring, the H and a glass rail, reached by steps straight
+  from the bulkhead door; a circle 34 across is flat and clear; no helicopter is built, the
+  invisible HelicopterSpot part (ClearRadius 17) marks where one parks. `tools/test_facility`
+  checks all of this offline. The hall has a white ceiling under the fascia; the LED ribbon
+  round each storey is four thin non-collidable edge strips. The factory's toolbox and tyre stack stand east of the garage
   row (X 74, Z -166.5). The
   Second Garage Bay is the Formula 2's lean-to at stage 1 and a walk-in tyre store from the
   factory on; the simulator room and the museum are walk-in glass halls with doors.

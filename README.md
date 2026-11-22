@@ -34,9 +34,12 @@ track side (on pallets under a tarp at the camp, on a scissor lift in the worksh
 pit garage in the factory, with its name over the bay), each bike at its stand in front of the HQ,
 the Aero-Formula on a plinth. Press E or click it to take it to the track. The Robux cars you don't
 have stand locked in their spots with a Robux card. Every HQ building is walk-in with a real
-interior: the trailer and gazebo, the workshop's back room and mezzanine office up a steel stair,
-the factory hall with a stair core up every floor (Design Office, Trophy Hall, Esports Lounge) to
-the roof, a tyre store, a walk-in simulator room and museum. The HQ
+interior: the trailer and gazebo, the workshop's back room and mezzanine office up a wide steel stair,
+the factory hall with a glazed stair core up every floor to the roof (wide, gentle flights with
+landings and 10 studs of headroom), every upper floor furnished (a lobby with reception, a lounge
+and team photos, then the Design Office, Trophy Hall or Esports Lounge behind warm wood
+partitions), a rooftop helipad ready for a helicopter, a tyre store, a walk-in simulator room and
+museum. The HQ
 button opens the garage, where you pick which of your vehicles to drive; Team and Season are at
 the Team Office kiosk inside your HQ.
 
@@ -165,6 +168,7 @@ luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, g
 luau tools/check_tracks.luau     # plot layouts (self-overlap, radii) and the Dirt Track pace (bikes beat every sprint)
 luau tools/test_touch_look.luau  # drive free-look: touch drag-look, mouse ease-back and touch button routing (mocked input)
 luau tools/test_breakables.luau  # breakable props: speed lost by prop and car weight, the server's hit checks, the agreed timings
+python3 tools/lib/islandbundle.py tools/test_facility.luau && luau build/test_facility.luau   # HQ at every stage: collision, stair width, pitch and headroom, floor furnishing, helipad, z-fighting
 selene src                       # lint (selene.toml, roblox std)
 ```
 

@@ -15,7 +15,8 @@
 --                    Z -216..-204; the Rental Kart's container and carports in the garage row
 --   stage 1 shed     X -28..28, Z -222..-170 over the middle four bays, back room and mezzanine
 --   stage 2+ hall    X -70..70, Z -228..-170: all ten pit garages, the hall behind, stair core
---                    X 39..60 Z -218.8..-210.2 up every storey to the roof
+--                    X 13.5..60.3 Z -219..-210 up every storey to the roof, a helipad on the
+--                    roof's east end (centre X 52 Z -186)
 --   Team Office      walk-up kiosk on the back wall of the trailer, the shed or the hall
 --   bike stands      X 21..41, Z -237..-227; Aero-Formula plinth X 84..106, Z -249..-227
 --   pit-side strip   Z -170..-162 (chairs, lamp, tools)
@@ -185,56 +186,149 @@ end
 
 -- One straight flight of stairs from `from` (plot-local x, y, z: the foot of the flight on its
 -- centreline) going `run` studs along heading `yaw` (90 = +X, -90 = -X, 0 = +Z, 180 = -Z) and up
--- `rise`, `width` across. Treads and risers are visual (no collision); an invisible wedge under
--- their noses is what the character walks on, so the climb is smooth: it passes through the
--- middle of every tread's top, starting half a tread before the first one (on the floor) and
--- ending on the last one, which a flat invisible half tread finishes. Stringers run along both
--- sides; `rail` adds a sloping handrail on the right (+1) or left (-1) side of the climb.
+-- `rise`, `width` across (the clear width: the stringers' outer faces stand 0.1 inside it, so a
+-- wall built on the edge of the band never shares a face with them).
+--
+-- What the character walks on is an invisible sloping plate (StairRamp, 0.6 thick) under the
+-- treads: its top passes through the middle of every tread's top, starting half a tread before
+-- the first one (on the floor) and ending on the last one, which a flat invisible half tread
+-- finishes, so the climb is smooth. The treads and risers are the look (no collision: the ramp
+-- under them is the stair you touch). Under them a sloping soffit plate closes the flight and
+-- closed stringers run along both edges. Everything stays within STAIR_DEPTH under the walking
+-- line, so a flight stacked 12 above another leaves 10.8 of headroom; nothing stands over the
+-- walking line.
+--
+-- opts sides are the flight's local X (+1 is plot -Z for a flight up +X, plot +Z for one up -X,
+-- plot +X for one up +Z):
+--   wallRail   side (+1/-1) of a wall: a handrail on brackets 0.35 off that edge
+--   balustrade side of an open edge: a sloping glass panel with posts and a top rail on the edge
+--   bothBalustrades  both edges open (a free-standing flight): a balustrade on each
+--   spandrel   side of an open edge: a solid panel filling under the flight on that side
 local STEP_RISE = 0.7
-local function flight(ctx: Ctx, m: Instance, from: Vector3, yaw: number, run: number, width: number, rise: number, props: Geometry.PartProps, rail: number?)
+-- STAIR_DEPTH = 1.2: soffit bottom to walking line, at most (tools/test_facility checks it)
+type FlightOpts = { wallRail: number?, balustrade: number?, bothBalustrades: boolean?, spandrel: number? }
+local function flight(ctx: Ctx, m: Instance, from: Vector3, yaw: number, run: number, width: number, rise: number, props: Geometry.PartProps, opts: FlightOpts?)
+	local o: FlightOpts = opts or {}
 	local n = math.max(2, math.ceil(rise / STEP_RISE))
 	local t, r = run / n, rise / n
 	local base = ctx.CF(from.X, from.Y, from.Z, yaw) -- local +Z = the way up, local X = across
 	local function at(x: number, y: number, z: number): CFrame
 		return base * CFrame.new(x, y, z)
 	end
+	local a = math.atan2(rise, run)
+	local tilt = CFrame.Angles(-a, 0, 0) -- a part's local +Z then climbs with the flight
+	local cosA = math.cos(a)
+	-- a plate under the line h = k * lz + c (lz along the run), `th` thick across the slope,
+	-- from lz0 to lz1; its top face lies on that line
+	local function sloped(size: Vector3, lz0: number, lz1: number, k: number, c: number, x: number, props2: Geometry.PartProps)
+		local th = size.Y
+		local len = (lz1 - lz0) / cosA
+		local mz, my = (lz0 + lz1) / 2, k * (lz0 + lz1) / 2 + c
+		-- the plate's centre sits th/2 below its top along the slope's normal (0, cos a, -sin a)
+		local cf = at(x, my - th / 2 * cosA, mz + th / 2 * math.sin(a)) * tilt
+		return Geometry.part(m, Vector3.new(size.X, th, len), cf, props2)
+	end
 	local tread = table.clone(props)
 	tread.CanCollide = false
 	tread.Name = "Tread"
-	local riser = {
-		Color = (props.Color or Palette.SteelDark):Lerp(Color3.new(0, 0, 0), 0.25),
-		Material = props.Material,
-		CanCollide = false,
-		Name = "Riser",
-	}
+	local dark = (props.Color or Palette.SteelDark):Lerp(Color3.new(0, 0, 0), 0.25)
+	local riser = { Color = dark, Material = props.Material, CanCollide = false, Name = "Riser" }
+	local half = width / 2
 	for i = 1, n do
 		local top = i * r
-		Geometry.part(m, Vector3.new(width - 0.2, 0.3, t), at(0, top - 0.15, (i - 0.5) * t), tread)
-		-- riser panel under the nose, inset from the tread's front so the two never share a face
-		Geometry.part(m, Vector3.new(width - 0.3, r - 0.3, 0.1), at(0, top - 0.3 - (r - 0.3) / 2, (i - 1) * t + 0.15), riser)
+		Geometry.part(m, Vector3.new(width - 0.5, 0.3, t), at(0, top - 0.15, (i - 0.5) * t), tread)
+		-- riser panel under the nose, inset from the tread's front so the two never share a face;
+		-- it reaches down into the soffit
+		local rh = r + 0.1
+		Geometry.part(m, Vector3.new(width - 0.6, rh, 0.1), at(0, top - 0.3 - rh / 2, (i - 1) * t + 0.15), riser)
 	end
-	-- the walking surface: a wedge rising toward its local +Z
+	-- the walking surface: h = r * (lz / t + 0.5), from half a tread before the first one
 	local hidden = { Transparency = 1, CastShadow = false, Name = "StairRamp" }
-	Geometry.wedge(m, Vector3.new(width, rise, run), at(0, rise / 2, (run - t) / 2), hidden)
-	Geometry.part(m, Vector3.new(width, 0.3, t / 2), at(0, rise - 0.15, run - t / 4), hidden)
-	-- stringers: slanted plates along both sides, below the treads' ends
-	local len = math.sqrt(run * run + rise * rise)
-	local tilt = CFrame.Angles(-math.atan2(rise, run), 0, 0)
+	sloped(Vector3.new(width - 0.1, 0.6, 0), -t / 2, run - t / 2, r / t, r / 2, 0, hidden)
+	Geometry.part(m, Vector3.new(width - 0.1, 0.3, t / 2), at(0, rise - 0.15, run - t / 4), hidden)
+	-- soffit: its top 0.4 under the treads' back edges, h = r * lz / t - 0.4
+	-- (it never collides: nobody can reach it from under the flight, and a camera following a
+	-- climber up the flight below looks through it instead of pulling in)
+	sloped(Vector3.new(width - 0.6, 0.4, 0), 0, run, r / t, -0.4, 0, { Color = dark, Material = Enum.Material.Metal, CanCollide = false, Name = "Soffit" })
+	-- closed stringers on both edges, from the soffit's underside to just over the tread nosings
+	local sBottom = -0.4 - 0.4 / cosA
+	local sTop = r + 0.1
 	for _, sx in { -1, 1 } do
-		Geometry.part(m, Vector3.new(0.2, 0.8, len), at(sx * (width / 2 - 0.1), rise / 2 - 0.55, run / 2) * tilt, {
+		sloped(Vector3.new(0.2, (sTop - sBottom) * cosA, 0), 0, run, r / t, sTop, sx * (half - 0.2), {
 			Color = Palette.SteelDark,
 			Material = Enum.Material.Metal,
-			CanCollide = false,
 			Name = "Stringer",
 		})
 	end
-	if rail then
-		local rx = rail * (width / 2 - 0.15)
-		Geometry.part(m, Vector3.new(0.2, 0.2, len), at(rx, rise / 2 + 3.2, run / 2) * tilt, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "Handrail" })
-		for _, f in { 0.1, 0.5, 0.9 } do
-			Geometry.part(m, Vector3.new(0.2, 3.2, 0.2), at(rx, rise * f + 1.6, run * f), { Color = Palette.SteelDark, Material = Enum.Material.Metal, CanCollide = false, Name = "RailPost" })
+	local steel = { Color = Palette.SteelDark, Material = Enum.Material.Metal }
+	local len = run / cosA
+	local function lineY(lz: number): number
+		return r * (lz / t + 0.5)
+	end
+	if o.wallRail then
+		local rx = o.wallRail * (half - 0.35)
+		sloped(Vector3.new(0.25, 0.25, 0), -t / 2, run - t / 2, r / t, r / 2 + 3.1, rx, { Color = steel.Color, Material = steel.Material, Name = "Handrail" })
+		for _, f in { 0.12, 0.5, 0.88 } do
+			local lz = run * f
+			Geometry.part(m, Vector3.new(0.4, 0.15, 0.15), at(o.wallRail * (half - 0.15), lineY(lz) + 2.8, lz), { Color = steel.Color, Material = steel.Material, Name = "RailBracket" })
 		end
 	end
+	local bSides: { number } = if o.bothBalustrades then { -1, 1 } elseif o.balustrade then { o.balustrade } else {}
+	for _, bSide in bSides do
+		local bx = bSide * (half - 0.2)
+		-- glass from 0.5 over the line to the top rail at 3.4, posts every 4 studs or so
+		sloped(Vector3.new(0.1, 2.8 * cosA, 0), 0, run - t / 2, r / t, r / 2 + 3.3, bx, {
+			Color = Palette.Glass,
+			Material = Enum.Material.Glass,
+			Transparency = 0.5,
+			Name = "BalustradeGlass",
+		})
+		sloped(Vector3.new(0.25, 0.25, 0), -t / 2, run - t / 2, r / t, r / 2 + 3.55, bx, { Color = steel.Color, Material = steel.Material, Name = "Handrail" })
+		local posts = math.max(2, math.ceil(len / 4))
+		for k = 0, posts do
+			local lz = -t / 2 + (run * k) / posts
+			local y = lineY(lz)
+			Geometry.part(m, Vector3.new(0.25, 3.4, 0.25), at(bx, y + 1.7, lz), { Color = steel.Color, Material = steel.Material, Name = "RailPost" })
+		end
+	end
+	if o.spandrel then
+		-- a solid triangle just outside the stringer, its slope on the stringer's underside line
+		local lz0 = -sBottom * t / r
+		local h = rise + sBottom
+		if h > 0.5 then
+			Geometry.wedge(m, Vector3.new(0.3, h, run - lz0), at(o.spandrel * (half + 0.15), h / 2, (lz0 + run) / 2), {
+				Color = props.Color or Palette.Steel,
+				Material = Enum.Material.Metal,
+				Name = "Spandrel",
+			})
+		end
+	end
+end
+
+-- A straight run of flights and level landings along `yaw` from the foot at `from`, `width`
+-- clear. `legs` alternate: { run, rise } is a flight, { run } a landing (0.6 thick, its top level
+-- with the flight before it). Returns the plot-local point at the top of the run (its centreline).
+type Leg = { number }
+local function stairRun(ctx: Ctx, m: Instance, from: Vector3, yaw: number, width: number, legs: { Leg }, props: Geometry.PartProps, opts: FlightOpts?): Vector3
+	local ry = math.rad(yaw)
+	local dir = Vector3.new(math.sin(ry), 0, math.cos(ry)) -- local +Z of ctx.CF(.., yaw), plot-local
+	local p = from
+	for _, leg in legs do
+		local run = leg[1]
+		if leg[2] then
+			flight(ctx, m, p, yaw, run, width, leg[2], props, opts)
+			p += dir * run + Vector3.new(0, leg[2], 0)
+		else
+			local c = p + dir * (run / 2)
+			Geometry.part(m, Vector3.new(width - 0.1, 0.6, run), ctx.CF(c.X, p.Y - 0.3, c.Z, yaw), {
+				Color = props.Color,
+				Material = props.Material,
+				Name = "Landing",
+			})
+			p += dir * run
+		end
+	end
+	return p
 end
 
 -- Railing along a straight run from (x0, z0) to (x1, z1) on a floor at y: posts, a top rail
@@ -360,7 +454,7 @@ local function simRig(ctx: Ctx, m: Instance, x: number, y: number, z: number, ya
 	end
 	p(Vector3.new(3, 0.4, 6), 0, 0.2, 0, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "RigFrame" })
 	p(Vector3.new(2.2, 0.8, 2.4), 0, 0.8, 1.2, { Color = Palette.Black, Material = Enum.Material.Fabric, Name = "RigSeat" })
-	p(Vector3.new(2.2, 2.4, 0.6), 0, 2, 2.5, { Color = Palette.Black, Material = Enum.Material.Fabric, Name = "RigBack" })
+	p(Vector3.new(2.0, 2.4, 0.6), 0, 2, 2.5, { Color = Palette.Black, Material = Enum.Material.Fabric, Name = "RigBack" })
 	p(Vector3.new(0.3, 2.2, 0.3), 0, 1.5, -1.6, { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "RigColumn" })
 	p(Vector3.new(1.4, 1, 0.2), 0, 2.7, -1.3, { Color = accent, Material = Enum.Material.SmoothPlastic, Name = "RigWheel" })
 	for k = -1, 1 do
@@ -368,6 +462,288 @@ local function simRig(ctx: Ctx, m: Instance, x: number, y: number, z: number, ya
 		p(Vector3.new(2.4, 1.4, 0.05), k * 2.5, 3.6, -2.99 + math.abs(k) * 0.6, { Color = Color3.fromRGB(70, 150, 230), Material = Enum.Material.Neon, CanCollide = false, Name = "RigGlow" })
 	end
 	p(Vector3.new(0.3, 2.8, 0.3), 0, 1.6, -3.1, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "ScreenPost" })
+end
+
+-- ─────────────────────────────── interiors: office kit ───────────────────────────────
+-- What makes a floor feel lived in. Every piece stands on the floor at y (or hangs from a
+-- ceiling at `ceil`, or sits on a wall face given as `cf`, its -Z out into the room).
+local WARM = Color3.fromRGB(255, 212, 166) -- lamp light
+local WARM_GLOW = Color3.fromRGB(255, 236, 206) -- lit lamp faces
+local INDOOR_TAG = "IndoorVolume" -- Controllers/IslandFX thins the haze while the camera is inside one
+
+-- plot-local offset (u across, v along) of a piece turned by `yaw`, as ctx.CF turns its parts
+local function turned(yaw: number, u: number, v: number): (number, number)
+	local a = math.rad(yaw)
+	return u * math.cos(a) + v * math.sin(a), -u * math.sin(a) + v * math.cos(a)
+end
+
+local function warmLight(part: BasePart, range: number, brightness: number?)
+	local pl = Instance.new("PointLight")
+	pl.Range = range
+	pl.Brightness = brightness or 0.9
+	pl.Color = WARM
+	pl.Parent = part
+end
+
+-- A recessed ceiling panel with a warm SurfaceLight shining down; its top against the ceiling.
+local function warmPanel(ctx: Ctx, m: Instance, x: number, ceil: number, z: number, w: number, d: number, range: number?)
+	local p = box(ctx, m, Vector3.new(w, 0.1, d), x, ceil - 0.05, z, { Color = WARM_GLOW, Material = Enum.Material.Neon, CanCollide = false, CastShadow = false, Name = "CeilingPanel" })
+	local sl = Instance.new("SurfaceLight")
+	sl.Face = Enum.NormalId.Bottom
+	sl.Range = range or 18
+	sl.Angle = 120
+	sl.Brightness = 0.9
+	sl.Color = WARM
+	sl.Parent = p
+end
+
+-- A pendant lamp: a cord from the ceiling and a shade 2.2 under it, lit warm.
+local function pendant(ctx: Ctx, m: Instance, x: number, ceil: number, z: number)
+	box(ctx, m, Vector3.new(0.1, 1.5, 0.1), x, ceil - 0.75, z, { Color = Palette.Black, Material = Enum.Material.Plastic, CanCollide = false, Name = "PendantCord" })
+	local shade = Geometry.cylinder(m, 0.7, 1.8, ctx.CF(x, ceil - 1.85, z) * CFrame.Angles(0, 0, math.rad(90)), {
+		Color = Color3.fromRGB(40, 42, 46),
+		Material = Enum.Material.Metal,
+		CanCollide = false,
+		Name = "PendantShade",
+	})
+	local bulb = Geometry.ball(m, 0.6, ctx.CF(x, ceil - 2.25, z), { Color = WARM_GLOW, Material = Enum.Material.Neon, CanCollide = false, CastShadow = false, Name = "PendantBulb" })
+	warmLight(bulb, 16, 0.8)
+	shade.CastShadow = false
+end
+
+-- A floor lamp by a sofa: weighted base, pole, a lit fabric shade.
+local function floorLamp(ctx: Ctx, m: Instance, x: number, y: number, z: number)
+	disc(ctx, m, 0.2, 1.4, x, y + 0.1, z, { Color = Palette.Black, Material = Enum.Material.Metal, Name = "LampBase" })
+	box(ctx, m, Vector3.new(0.2, 5.4, 0.2), x, y + 2.9, z, { Color = Palette.Black, Material = Enum.Material.Metal, Name = "LampPole" })
+	local shade = disc(ctx, m, 1.3, 1.9, x, y + 6.2, z, { Color = Color3.fromRGB(240, 226, 196), Material = Enum.Material.Fabric, CanCollide = false, Name = "LampShade" })
+	warmLight(shade, 14, 0.9)
+end
+
+-- A desk lamp on a surface at y.
+local function deskLamp(ctx: Ctx, m: Instance, x: number, y: number, z: number)
+	disc(ctx, m, 0.15, 0.6, x, y + 0.075, z, { Color = Palette.Black, Material = Enum.Material.Metal, CanCollide = false, Name = "DeskLampBase" })
+	box(ctx, m, Vector3.new(0.12, 1.2, 0.12), x, y + 0.75, z, { Color = Palette.Black, Material = Enum.Material.Metal, CanCollide = false, Name = "DeskLampArm" })
+	local head = box(ctx, m, Vector3.new(0.7, 0.35, 0.5), x, y + 1.5, z, { Color = WARM_GLOW, Material = Enum.Material.Neon, CanCollide = false, Name = "DeskLampHead" })
+	warmLight(head, 10, 0.7)
+end
+
+-- A rug on the floor at y: a border and a field on it, both walked over (no collision).
+local function rug(ctx: Ctx, m: Instance, x: number, y: number, z: number, w: number, d: number, color: Color3)
+	box(ctx, m, Vector3.new(w, 0.05, d), x, y + 0.025, z, { Color = color:Lerp(Color3.new(0, 0, 0), 0.35), Material = Enum.Material.Fabric, CanCollide = false, Name = "RugBorder" })
+	box(ctx, m, Vector3.new(w - 0.8, 0.05, d - 0.8), x, y + 0.075, z, { Color = color, Material = Enum.Material.Fabric, CanCollide = false, Name = "Rug" })
+end
+
+-- A framed team photo on a wall: a dark wood frame and a picture of a car on a sunny day with a
+-- caption under it (drawn with GUI frames, no parts). `cf` is the centre on the wall face.
+local function photo(m: Instance, cf: CFrame, w: number, h: number, caption: string, colors: Palette.TeamColors)
+	Geometry.part(m, Vector3.new(w, h, 0.12), cf * CFrame.new(0, 0, -0.06), { Color = Palette.WoodDark, Material = Enum.Material.Wood, CanCollide = false, Name = "PhotoFrame" })
+	local pic = Geometry.part(m, Vector3.new(w - 0.4, h - 0.4, 0.04), cf * CFrame.new(0, 0, -0.14), {
+		Color = Color3.fromRGB(150, 196, 232),
+		Material = Enum.Material.SmoothPlastic,
+		CanCollide = false,
+		CastShadow = false,
+		Name = "Photo",
+	})
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	gui.LightInfluence = 0.5
+	local function rect(x: number, y: number, sw: number, sh: number, color: Color3, round: number?): Frame
+		local f = Instance.new("Frame")
+		f.BorderSizePixel = 0
+		f.Position = UDim2.fromScale(x, y)
+		f.Size = UDim2.fromScale(sw, sh)
+		f.BackgroundColor3 = color
+		if round then
+			local c = Instance.new("UICorner")
+			c.CornerRadius = UDim.new(round, 0)
+			c.Parent = f
+		end
+		f.Parent = gui
+		return f
+	end
+	rect(0, 0, 1, 0.62, Color3.fromRGB(150, 196, 232)) -- sky
+	rect(0, 0.5, 1, 0.3, Color3.fromRGB(90, 140, 70)) -- grass
+	rect(0, 0.6, 1, 0.1, Color3.fromRGB(70, 70, 74)) -- the track
+	rect(0.22, 0.46, 0.56, 0.14, colors.primary, 0.4) -- the car
+	rect(0.42, 0.38, 0.16, 0.1, colors.secondary, 0.3) -- its cockpit
+	for _, wx in { 0.26, 0.64 } do
+		rect(wx, 0.55, 0.1, 0.12, Palette.Black, 1)
+	end
+	rect(0.7, 0.08, 0.14, 0.14 * w / h, Color3.fromRGB(255, 220, 110), 1) -- the sun
+	local t = Instance.new("TextLabel")
+	t.BackgroundColor3 = Color3.fromRGB(244, 240, 230)
+	t.BorderSizePixel = 0
+	t.Position = UDim2.fromScale(0, 0.8)
+	t.Size = UDim2.fromScale(1, 0.2)
+	t.FontFace = MARKER
+	t.Text = caption
+	t.TextScaled = true
+	t.TextColor3 = INKC
+	t.Parent = gui
+	gui.Parent = pic
+end
+
+-- Marker writing on the Front face of a board, the first line larger.
+local function boardText(part: BasePart, lines: { string }, color: Color3)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 30
+	gui.LightInfluence = 0.5
+	local list = Instance.new("UIListLayout")
+	list.FillDirection = Enum.FillDirection.Vertical
+	list.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	list.VerticalAlignment = Enum.VerticalAlignment.Top
+	list.Padding = UDim.new(0.03, 0)
+	list.Parent = gui
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0.05, 0)
+	pad.PaddingTop = UDim.new(0.06, 0)
+	pad.Parent = gui
+	for i, text in lines do
+		local tl = Instance.new("TextLabel")
+		tl.BackgroundTransparency = 1
+		tl.Size = UDim2.fromScale(0.9, if i == 1 then 0.24 else 0.16)
+		tl.FontFace = MARKER
+		tl.Text = text
+		tl.TextScaled = true
+		tl.TextXAlignment = Enum.TextXAlignment.Left
+		tl.TextColor3 = if i == 1 then color else INKC
+		tl.LayoutOrder = i
+		tl.Parent = gui
+	end
+	gui.Parent = part
+end
+
+-- A whiteboard on a wall: an aluminium frame, the board 0.08 proud of it, a marker tray.
+local function whiteboard(m: Instance, cf: CFrame, w: number, h: number, lines: { string }, ink: Color3)
+	Geometry.part(m, Vector3.new(w + 0.3, h + 0.3, 0.08), cf * CFrame.new(0, 0, -0.04), { Color = Palette.Steel, Material = Enum.Material.Metal, CanCollide = false, Name = "BoardFrame" })
+	local b = Geometry.part(m, Vector3.new(w, h, 0.06), cf * CFrame.new(0, 0, -0.11), { Color = Color3.fromRGB(248, 248, 246), Material = Enum.Material.SmoothPlastic, CanCollide = false, Name = "Whiteboard" })
+	boardText(b, lines, ink)
+	Geometry.part(m, Vector3.new(w * 0.5, 0.12, 0.3), cf * CFrame.new(0, -h / 2 - 0.21, -0.23), { Color = Palette.Steel, Material = Enum.Material.Metal, CanCollide = false, Name = "MarkerTray" })
+end
+
+-- A water cooler: a white cabinet, a blue bottle on top, a tap and a stack of paper cups.
+local function waterCooler(ctx: Ctx, m: Instance, x: number, y: number, z: number)
+	box(ctx, m, Vector3.new(1.4, 3, 1.4), x, y + 1.5, z, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "WaterCooler" })
+	Geometry.cylinder(m, 1.9, 1.0, ctx.CF(x, y + 3.95, z) * CFrame.Angles(0, 0, math.rad(90)), {
+		Color = Color3.fromRGB(110, 170, 230),
+		Material = Enum.Material.Glass,
+		Transparency = 0.35,
+		Name = "WaterBottle",
+	})
+	box(ctx, m, Vector3.new(0.3, 0.3, 0.3), x, y + 2.3, z - 0.85, { Color = Color3.fromRGB(60, 120, 210), Material = Enum.Material.Plastic, CanCollide = false, Name = "Tap" })
+	disc(ctx, m, 0.9, 0.4, x + 0.5, y + 3.45, z - 0.5, { Color = Palette.White, Material = Enum.Material.Plastic, CanCollide = false, Name = "PaperCups" })
+end
+
+-- A bookshelf against a wall (yaw 0: its back toward +Z, open toward -Z), w wide.
+local function bookshelf(ctx: Ctx, m: Instance, x: number, y: number, z: number, yaw: number, w: number)
+	local function at(u: number, py: number, v: number): CFrame
+		local dx, dz = turned(yaw, u, v)
+		return ctx.CF(x + dx, y + py, z + dz, yaw)
+	end
+	local wood = { Color = Palette.WoodDark, Material = Enum.Material.Wood, Name = "Bookshelf" }
+	Geometry.part(m, Vector3.new(w, 6, 0.2), at(0, 3, 0.6), wood)
+	for _, su in { -1, 1 } do
+		Geometry.part(m, Vector3.new(0.2, 6, 1.1), at(su * (w / 2 - 0.1), 3, -0.05), wood)
+	end
+	local colours = { Color3.fromRGB(170, 50, 44), Color3.fromRGB(40, 80, 150), Color3.fromRGB(220, 190, 90), Color3.fromRGB(60, 120, 80) }
+	for k, sy in { 0.2, 2.1, 4.0, 5.9 } do
+		Geometry.part(m, Vector3.new(w - 0.4, 0.2, 1.0), at(0, sy, -0.1), wood)
+		if k < 4 then
+			-- three runs of books per shelf, each a different height and colour
+			local inner = w - 0.4
+			for j = 0, 2 do
+				local bw = inner / 3 - 0.3
+				local bh = 1.2 + ((k + j) % 3) * 0.2
+				Geometry.part(m, Vector3.new(bw, bh, 0.8), at(-inner / 2 + (j + 0.5) * inner / 3, sy + 0.1 + bh / 2, -0.1), {
+					Color = colours[(k + j) % #colours + 1],
+					Material = Enum.Material.SmoothPlastic,
+					CanCollide = false,
+					Name = "Books",
+				})
+			end
+		end
+	end
+end
+
+-- A reception desk w long: a team-colour body with an accent light strip and a sign on the front
+-- (yaw 0: the front toward -Z), a marble top, a monitor and a chair behind it.
+local function receptionDesk(ctx: Ctx, m: Instance, x: number, y: number, z: number, yaw: number, w: number, text: string)
+	local function at(u: number, py: number, v: number): CFrame
+		local dx, dz = turned(yaw, u, v)
+		return ctx.CF(x + dx, y + py, z + dz, yaw)
+	end
+	Geometry.part(m, Vector3.new(w, 3.2, 2.2), at(0, 1.6, 0), { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, Name = "ReceptionDesk" })
+	Geometry.part(m, Vector3.new(w + 0.4, 0.3, 2.6), at(0, 3.35, 0), { Color = Palette.White, Material = Enum.Material.Marble, Name = "ReceptionTop" })
+	Geometry.part(m, Vector3.new(w - 0.6, 0.2, 0.05), at(0, 0.5, -1.125), { Color = ctx.colors.accent, Material = Enum.Material.Neon, CanCollide = false, Name = "ReceptionGlow" })
+	local sign = Geometry.part(m, Vector3.new(math.min(w - 1, 7), 1, 0.06), at(0, 2.2, -1.13), { Color = ctx.colors.secondary, Material = Enum.Material.SmoothPlastic, CanCollide = false, Name = "ReceptionSign" })
+	label(sign, Enum.NormalId.Front, text, ctx.colors.primary, 40)
+	Geometry.part(m, Vector3.new(0.3, 0.8, 0.3), at(-w / 4, 3.9, 0.5), { Color = Palette.Black, Material = Enum.Material.Metal, Name = "MonitorStand" })
+	Geometry.part(m, Vector3.new(2, 1.3, 0.15), at(-w / 4, 4.9, 0.5), { Color = Palette.Black, Material = Enum.Material.SmoothPlastic, Name = "Monitor" })
+	Geometry.part(m, Vector3.new(1.8, 1.1, 0.05), at(-w / 4, 4.9, 0.6), { Color = Color3.fromRGB(60, 150, 220), Material = Enum.Material.Neon, CanCollide = false, Name = "MonitorGlow" })
+	-- the receptionist's chair behind the desk
+	Geometry.part(m, Vector3.new(1.8, 0.35, 1.8), at(-w / 4, 1.6, 2.4), { Color = Palette.Black, Material = Enum.Material.Fabric, Name = "ChairSeat" })
+	Geometry.part(m, Vector3.new(1.8, 2, 0.3), at(-w / 4, 2.8, 3.25), { Color = Palette.Black, Material = Enum.Material.Fabric, Name = "ChairBack" })
+	Geometry.part(m, Vector3.new(0.3, 1.25, 0.3), at(-w / 4, 0.8, 2.4), { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "ChairPost" })
+end
+
+-- A glass trophy cabinet w wide against a wall (yaw 0: its back toward +Z, glass toward -Z):
+-- a dark back panel, three glass shelves of gold cups, a lit top.
+local function trophyCabinet(ctx: Ctx, m: Instance, x: number, y: number, z: number, yaw: number, w: number)
+	local function at(u: number, py: number, v: number): CFrame
+		local dx, dz = turned(yaw, u, v)
+		return ctx.CF(x + dx, y + py, z + dz, yaw)
+	end
+	local function pos(u: number, v: number): (number, number)
+		local dx, dz = turned(yaw, u, v)
+		return x + dx, z + dz
+	end
+	Geometry.part(m, Vector3.new(w, 0.8, 2), at(0, 0.4, 0), { Color = Palette.Black, Material = Enum.Material.SmoothPlastic, Name = "CabinetBase" })
+	Geometry.part(m, Vector3.new(w, 6.4, 0.3), at(0, 4, 0.85), { Color = Color3.fromRGB(34, 30, 30), Material = Enum.Material.Wood, Name = "CabinetBack" })
+	for _, su in { -1, 1 } do
+		Geometry.part(m, Vector3.new(0.2, 6.4, 1.7), at(su * (w / 2 - 0.1), 4, -0.15), { Color = Palette.Glass, Material = Enum.Material.Glass, Transparency = 0.6, Name = "CabinetGlass" })
+	end
+	Geometry.part(m, Vector3.new(w - 0.4, 6.4, 0.12), at(0, 4, -0.94), { Color = Palette.Glass, Material = Enum.Material.Glass, Transparency = 0.7, Name = "CabinetGlass" })
+	local cups = math.max(1, math.floor((w - 1) / 2.4))
+	for k, sy in { 0.8, 2.9, 5.0 } do
+		Geometry.part(m, Vector3.new(w - 0.4, 0.12, 1.5), at(0, sy + 0.06, -0.1), { Color = Palette.White, Material = Enum.Material.Glass, Transparency = 0.3, Name = "CabinetShelf" })
+		for j = 1, cups do
+			local u = -((w - 1) / 2) + (j - 0.5) * (w - 1) / cups
+			local cx, cz = pos(u, -0.1)
+			cup(ctx, m, cx, y + sy + 0.12, cz, if (j + k) % 2 == 0 then 0.9 else 0.75)
+		end
+	end
+	local top = Geometry.part(m, Vector3.new(w, 0.3, 2), at(0, 7.35, 0), { Color = Palette.Black, Material = Enum.Material.SmoothPlastic, Name = "CabinetTop" })
+	local glow = Geometry.part(m, Vector3.new(w - 0.8, 0.1, 0.3), at(0, 7.15, -0.5), { Color = WARM_GLOW, Material = Enum.Material.Neon, CanCollide = false, Name = "CabinetLight" })
+	warmLight(glow, 10, 1)
+	top.CastShadow = false
+end
+
+-- Four desks in a pod, two facing two over a team-colour screen, their chairs out to either side
+-- (Z z0 - 2.9 .. z0 + 5.3, X x - 5 .. x + 5).
+local function deskPod(ctx: Ctx, m: Instance, x: number, y: number, z0: number, top: Color3)
+	for _, dx in { -2.5, 2.5 } do
+		desk(ctx, m, x + dx, y, z0, 0, top, if dx < 0 then 2 else 1)
+		desk(ctx, m, x + dx, y, z0 + 2.4, 180, top, if dx < 0 then 1 else 2)
+	end
+	box(ctx, m, Vector3.new(10, 1.4, 0.1), x, y + 2.825 + 0.7, z0 + 1.2, { Color = ctx.colors.primary, Material = Enum.Material.Fabric, Name = "DeskScreen" })
+end
+
+-- An invisible box the client reads (Controllers/IslandFX): while the camera is inside it the
+-- outdoor haze thins, so a long room does not fade into white.
+local function indoorVolume(ctx: Ctx, m: Instance, r: Rect, y0: number, y1: number)
+	local p = box(ctx, m, Vector3.new(r.x1 - r.x0, y1 - y0, r.z1 - r.z0), (r.x0 + r.x1) / 2, (y0 + y1) / 2, (r.z0 + r.z1) / 2, {
+		Transparency = 1,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Name = "IndoorVolume",
+	})
+	CollectionService:AddTag(p, INDOOR_TAG)
 end
 
 -- ─────────────────────────────── stage 0: container camp ───────────────────────────────
@@ -505,19 +881,26 @@ end
 -- Walk-in steel shed over the middle four bays of the garage row (Config/GarageSlots: the two
 -- karts, the Formula Junior and the Formula 3), each with its own roller-door opening onto the
 -- track side and a doorway at the back into the back room: a front door from the promenade, the
--- workbench, the Team Office kiosk, the buy pads, and a mezzanine office up a steel stair in the
--- east corner (desks, a filing cabinet, a whiteboard) over the tyre store. What stands in each
--- bay (the car on its lift, its name board, the tools) is the GarageRow layer's.
+-- workbench, the Team Office kiosk, the buy pads, and a mezzanine office in the east corner
+-- (desks, a filing cabinet, a whiteboard, a rug) over the tyre store. Its stair (8.4 wide, 25
+-- degrees, 11 clear over every tread) climbs east along the front wall from just inside the
+-- front door: the wall on one side, a glass balustrade on the open side with a solid panel under
+-- it. The shed is 18 tall so the deck has 10.5 of headroom under the tie beams. What stands in
+-- each bay (the car on its lift, its name board, the tools) is the GarageRow layer's.
 local WS_X0, WS_X1 = -28, 28
 local WS_W = WS_X1 - WS_X0
 local WS_FRONT = -222 -- promenade-side wall
 local WS_D = HQ_BACK - WS_FRONT -- 52
 local WS_ZC = (HQ_BACK + WS_FRONT) / 2 -- -196
-local WS_H = 13
+local WS_H = 18
 local WS_BAY_H = 9
 local WS_DOOR_W, WS_DOOR_H = 4, 7
 local RIB = 0.25 -- corrugation ribs stand this proud of the long walls
-local WS_MEZZ = { x0 = 10, x1 = WS_X1 - WALL, z0 = WS_FRONT + WALL, z1 = -213, top = 6.9 }
+-- the deck: west edge where the stair arrives, north edge in line with the stair's (clear of the
+-- pads at Z -206, radius 4)
+local WS_MEZZ = { x0 = 16.8, x1 = WS_X1 - WALL, z0 = WS_FRONT + WALL, z1 = -213.2, top = 6.9 }
+-- the stair band along the front wall's inner face: foot at X 2.8 (the door is X -2..2)
+local WS_STAIR = { x0 = 2.8, z0 = WS_FRONT + WALL, w = 8.4, run = 14 }
 local WS_BAY_X = { -21, -7, 7, 21 }
 
 local function workshop(ctx: Ctx, m: Model)
@@ -583,7 +966,7 @@ local function workshop(ctx: Ctx, m: Model)
 	end
 	-- ribs on the long faces (not over the openings), 0.25 proud; a team stripe round the outside,
 	-- on the rib fronts along the long faces and on the end walls (which carry no ribs)
-	local sy = 11.6
+	local sy = WS_H - 1.4
 	local stripe = { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, Name = "Stripe" }
 	for _, sz in { -1, 1 } do
 		box(ctx, m, Vector3.new(WS_W, 1.6, 0.1), 0, sy, WS_ZC + sz * (WS_D / 2 + RIB + 0.05), stripe)
@@ -638,30 +1021,44 @@ local function workshop(ctx: Ctx, m: Model)
 	poster(m, ctx.CF(-20, FW + 5, WS_FRONT + t, 180), 5, 3, { "SAFETY FIRST", "SAFETY SECOND", "THEN LAPS" }, Color3.fromRGB(250, 214, 80))
 	poster(m, ctx.CF(-ix, FW + 5, -206, -90), 4.4, 3, { "LAP RECORD", "0:41", "BEAT IT" }, Color3.fromRGB(250, 250, 246))
 
-	-- back room, east: the mezzanine office on two posts, its stair up the east wall
+	-- back room, east: the mezzanine office on three posts
 	local mz = WS_MEZZ
 	local deckProps = { Color = Palette.SteelDark, Material = Enum.Material.DiamondPlate, Name = "Mezzanine" }
 	box(ctx, m, Vector3.new(mz.x1 - mz.x0, 0.4, mz.z1 - mz.z0), (mz.x0 + mz.x1) / 2, mz.top - 0.2, (mz.z0 + mz.z1) / 2, deckProps)
-	box(ctx, m, Vector3.new(0.5, mz.top - 0.4 - FW, 0.5), mz.x0 + 0.25, FW + (mz.top - 0.4 - FW) / 2, mz.z1 - 0.25, { Color = Palette.Orange, Material = Enum.Material.Metal, Name = "MezzPost" })
-	box(ctx, m, Vector3.new(0.5, mz.top - 0.4 - FW, 0.5), mz.x0 + 0.25, FW + (mz.top - 0.4 - FW) / 2, mz.z0 + 0.25, { Color = Palette.Orange, Material = Enum.Material.Metal, Name = "MezzPost" })
-	box(ctx, m, Vector3.new(0.5, mz.top - 0.4 - FW, 0.5), 23.35, FW + (mz.top - 0.4 - FW) / 2, mz.z1 - 0.25, { Color = Palette.Orange, Material = Enum.Material.Metal, Name = "MezzPost" })
-	-- the stair: 4 wide against the east wall, foot at Z -201.4, up toward the promenade to the deck
-	local stairX = (23.6 + mz.x1) / 2
-	local run = mz.z1 - 0 - (-201.4)
-	flight(ctx, m, Vector3.new(stairX, FW, -201.4), 180, math.abs(run), mz.x1 - 23.6, mz.top - FW, { Color = Palette.Steel, Material = Enum.Material.DiamondPlate }, 1)
-	railing(ctx, m, mz.x0, mz.z1, 23.6, mz.z1, mz.top)
-	railing(ctx, m, mz.x0, mz.z1, mz.x0, mz.z0, mz.top)
-	-- office on the deck: two desks against the front wall, a filing cabinet, a whiteboard
-	desk(ctx, m, 14.5, mz.top, mz.z0 + 1.6, 180, Palette.Wood, 1)
-	desk(ctx, m, 20.5, mz.top, mz.z0 + 1.6, 180, Palette.Wood, 2)
-	box(ctx, m, Vector3.new(2.2, 3.6, 2), mz.x0 + 1.3, mz.top + 1.8, -217, { Color = Color3.fromRGB(196, 186, 160), Material = Enum.Material.Metal, Name = "FilingCabinet" })
-	poster(m, ctx.CF(17.5, mz.top + 4.6, WS_FRONT + t, 180), 7, 2.4, { "RACE PLAN", "QUALIFY, PIT ON LAP 6" }, Palette.White)
+	local postH = mz.top - 0.4 - FW
+	for _, p in { { mz.x0 + 0.55, mz.z1 - 0.25 }, { mz.x1 - 0.25, mz.z1 - 0.25 } } do
+		box(ctx, m, Vector3.new(0.5, postH, 0.5), p[1], FW + postH / 2, p[2], { Color = Palette.Orange, Material = Enum.Material.Metal, Name = "MezzPost" })
+	end
+	-- the stair: along the front wall from just east of the door, up east onto the deck's west
+	-- edge; the wall side has a handrail, the open side a glass balustrade with a solid panel
+	-- under it, and a closer under its top end keeps anyone from walking in under the treads
+	local st = WS_STAIR
+	local sz = st.z0 + st.w / 2
+	flight(ctx, m, Vector3.new(st.x0, FW, sz), 90, st.run, st.w, mz.top - FW, { Color = Palette.Steel, Material = Enum.Material.DiamondPlate }, {
+		wallRail = 1,
+		balustrade = -1,
+		spandrel = -1,
+	})
+	box(ctx, m, Vector3.new(0.3, mz.top - 0.4 - FW, st.w), mz.x0 + 0.15, FW + (mz.top - 0.4 - FW) / 2, sz, { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "StairCloser" })
+	-- the deck's open edge continues the balustrade's line to the east wall
+	railing(ctx, m, st.x0 + st.run - 0.45, sz + st.w / 2 - 0.2, mz.x1 - 0.15, sz + st.w / 2 - 0.2, mz.top, true)
+	-- office on the deck: a desk along the front wall, one facing the east wall, a filing
+	-- cabinet, the race plan, a framed photo, a rug and a desk lamp; the arrival strip
+	-- (X 16.8..19) stays clear
+	desk(ctx, m, 21.6, mz.top, mz.z0 + 1.6, 180, Palette.Wood, 1)
+	desk(ctx, m, 25.3, mz.top, -216.2, 90, Palette.Wood, 2)
+	box(ctx, m, Vector3.new(2.2, 3.6, 2), 26.4, mz.top + 1.8, mz.z0 + 1.1, { Color = Color3.fromRGB(196, 186, 160), Material = Enum.Material.Metal, Name = "FilingCabinet" })
+	poster(m, ctx.CF(21.6, mz.top + 4.8, WS_FRONT + t, 180), 7, 2.4, { "RACE PLAN", "QUALIFY, PIT ON LAP 6" }, Palette.White)
+	rug(ctx, m, 21.2, mz.top, -215.6, 4.4, 3.4, ctx.colors.primary)
+	deskLamp(ctx, m, 19.7, mz.top + 2.825, mz.z0 + 1.2)
+	photo(m, ctx.CF(mz.x1, mz.top + 7, -216.2, 90), 3.6, 2.6, "FIRST LAP", ctx.colors)
 	ceilingLight(ctx, m, 18, WS_H - 0.6, WS_FRONT + 10, 6, 20)
+	ceilingLight(ctx, m, 22.5, WS_H - 0.6, -217, 6, 22)
 	-- under the deck: a tyre store on the floor along the front wall
-	for k = 0, 3 do
+	for k = 0, 2 do
 		for h = 0, 2 do
-			disc(ctx, m, 0.8, 2.6, 12.2 + k * 2.9, FW + 0.4 + h * 0.9, WS_FRONT + t + 1.5, { Color = Palette.Tyre, Material = Enum.Material.Rubber, Name = "Tyre" })
-			disc(ctx, m, 0.84, 1.4, 12.2 + k * 2.9, FW + 0.4 + h * 0.9, WS_FRONT + t + 1.5, { Color = Color3.fromRGB(120, 122, 128), Material = Enum.Material.Metal, Name = "TyreRim" })
+			disc(ctx, m, 0.8, 2.6, 19.6 + k * 2.9, FW + 0.4 + h * 0.9, WS_FRONT + t + 1.5, { Color = Palette.Tyre, Material = Enum.Material.Rubber, Name = "Tyre" })
+			disc(ctx, m, 0.84, 1.4, 19.6 + k * 2.9, FW + 0.4 + h * 0.9, WS_FRONT + t + 1.5, { Color = Color3.fromRGB(120, 122, 128), Material = Enum.Material.Metal, Name = "TyreRim" })
 		end
 	end
 end
@@ -679,15 +1076,29 @@ local GARAGE_H = 10 -- opening height above the hall floor
 local ENTRANCE_W, ENTRANCE_H = 10, 7.6
 local HALL_T = 0.6 -- hall wall thickness
 local CEIL = GROUND_H - 3.2 -- 12.8: fascia underside
--- stair core: two flights per level (the front band up toward +X to a landing at the east end,
--- the north band back toward -X), a divider wall between them, walls on the south and east
-local CORE = { x0 = 39, x1 = 60, z0 = -218.8, z1 = -210.2 }
-local HOLE = { x0 = 42, x1 = 60, z0 = CORE.z0, z1 = CORE.z1 }
-local BAND = 4.1 -- each flight's width; the divider is the 0.4 between the bands
-local STAIR_X0, STAIR_X1 = 42, 56 -- flights run between these; the landing is STAIR_X1..CORE.x1
-local function bandZ(front: boolean): number
-	return if front then CORE.z0 + BAND / 2 else CORE.z1 - BAND / 2
-end
+-- Stair core: one straight run per level along a band at the hall's promenade side, every run
+-- stacked right over the one below (same foot, same top), so each flight has the next level's
+-- flight 12 over it: 10.8 clear under its soffit (Facility's flights stay within STAIR_DEPTH of
+-- their walking line). A run is two flights and a level landing between them; it ends at
+-- RUN_TOP, where the level's landing (RUN_TOP..CORE.x1, the floor itself) opens north onto the
+-- floor. The band is 8.4 wide, 8.2 clear: a solid core wall on the promenade side (handrail on
+-- it), the east wall, and on each level a floor-to-ceiling glass wall on the north side from
+-- just past the foot to RUN_TOP, so the flights are closed in (no rail across anyone's way, no
+-- walking in under a flight) and a camera behind a climber sees through the glass. The hall's run
+-- climbs 16.4 (two 8.2 flights over 16, 27 degrees), the others 12 (two 6 over 14, 23 degrees).
+-- The slabs over each run are cut away from where the flight below comes within 10 of them
+-- (HOLE_G over the hall's run, HOLE_U over the others; tools/test_facility measures it). On the
+-- roof a bulkhead 11.4 tall closes over the last run, its door on the north side at the landing.
+local CORE = { x0 = 13.5, x1 = 60, z0 = -218.75, z1 = -210.35 } -- the band; x1 = east wall's room face
+local WELL_W = CORE.z1 - CORE.z0 - 0.2 -- clear between the walls' room faces (0.1 inside the band)
+local CORE_ZC = (CORE.z0 + CORE.z1) / 2
+local RUN_TOP = 52
+local FOOT_G, FOOT_U = 14.5, 18 -- the hall's run starts at FOOT_G, every other one at FOOT_U
+local FLIGHT_G, FLIGHT_U = 16, 14
+local HOLE_G = { x0 = 18, x1 = RUN_TOP, z0 = CORE.z0, z1 = CORE.z1 }
+local HOLE_U = { x0 = 18.8, x1 = RUN_TOP, z0 = CORE.z0, z1 = CORE.z1 }
+local BULK_H = 11.4 -- the roof bulkhead, roof to lid
+local CORE_WALL = Color3.fromRGB(226, 216, 198)
 
 -- Floor-top heights of every level the core serves: the hall, each storey, then the roof.
 local function levels(stage: number): { number }
@@ -701,57 +1112,67 @@ local function levels(stage: number): { number }
 	return out
 end
 
+-- A glass wall along X at z (its room faces 0.15 either side): the pane, a kick plate and
+-- mullions about every 6 studs, floor y0 to ceiling y1.
+local function glassWall(ctx: Ctx, m: Instance, x0: number, x1: number, y0: number, y1: number, z: number)
+	local len, h = x1 - x0, y1 - y0
+	box(ctx, m, Vector3.new(len, h - 0.25, 0.16), (x0 + x1) / 2, y0 + 0.25 + (h - 0.25) / 2, z, { Color = Palette.Glass, Material = Enum.Material.Glass, Transparency = 0.55, Name = "CoreGlass" })
+	box(ctx, m, Vector3.new(len, 0.5, 0.26), (x0 + x1) / 2, y0 + 0.25, z, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "KickPlate" })
+	local n = math.max(1, math.ceil(len / 6))
+	for k = 0, n do
+		box(ctx, m, Vector3.new(0.3, h, 0.3), x0 + len * k / n, y0 + h / 2, z, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "Mullion" })
+	end
+end
+
 local function stairCore(ctx: Ctx, m: Model, stage: number)
 	local lv = levels(stage)
-	local _, _, ry = roof(stage)
-	local roofTop = ry + 0.6
-	local top = roofTop + 8.5 -- bulkhead ceiling
-	local steel = { Color = Color3.fromRGB(120, 126, 134), Material = Enum.Material.DiamondPlate }
-	local wall = { Color = WHITE, Material = Enum.Material.SmoothPlastic, Name = "CoreWall" }
+	local roofTop = lv[#lv]
+	local top = roofTop + BULK_H -- the bulkhead lid's underside
+	local steel = { Color = Color3.fromRGB(150, 140, 128), Material = Enum.Material.WoodPlanks }
+	local wall = { Color = CORE_WALL, Material = Enum.Material.SmoothPlastic, Name = "CoreWall" }
 	local FF = lv[1]
+	local zGlass = CORE.z1 + 0.15 -- the glass and the bulkhead's north wall stand on the slab, clear of the hole
 	for i = 1, #lv - 1 do
 		local y0, y1 = lv[i], lv[i + 1]
-		local mid = (y0 + y1) / 2
-		local run = STAIR_X1 - STAIR_X0
-		flight(ctx, m, Vector3.new(STAIR_X0, y0, bandZ(true)), 90, run, BAND, mid - y0, steel)
-		flight(ctx, m, Vector3.new(STAIR_X1, mid, bandZ(false)), -90, run, BAND, y1 - mid, steel, 1)
-		box(ctx, m, Vector3.new(CORE.x1 - STAIR_X1, 0.6, CORE.z1 - CORE.z0), (STAIR_X1 + CORE.x1) / 2, mid - 0.3, (CORE.z0 + CORE.z1) / 2, { Color = steel.Color, Material = steel.Material, Name = "Landing" })
-		if i > 1 then
-			-- on each upper floor: a railing along the well's open north edge
-			railing(ctx, m, HOLE.x0, HOLE.z1 + 0.15, HOLE.x1, HOLE.z1 + 0.15, y0, true)
+		local half = (y1 - y0) / 2
+		local foot = if i == 1 then FOOT_G else FOOT_U
+		local fr = if i == 1 then FLIGHT_G else FLIGHT_U
+		local land = RUN_TOP - foot - 2 * fr
+		stairRun(ctx, m, Vector3.new(foot, y0, CORE_ZC), 90, WELL_W, { { fr, half }, { land }, { fr, half } }, steel, { wallRail = 1 })
+		-- the glass side on this level, floor to ceiling (the hall's ceiling, or the storey's
+		-- ceiling panel 0.1 under its cap)
+		local ceil = if i == 1 then CEIL - 0.1 else GROUND_H + (i - 1) * FLOOR_H - 0.4
+		glassWall(ctx, m, foot + 1.5, RUN_TOP, y0, ceil, zGlass)
+		-- a warm wall light high over the mid landing, and one over the arrival landing
+		local landX = foot + fr + land / 2
+		local lamp = box(ctx, m, Vector3.new(3, 0.6, 0.2), landX, y0 + half + 9.5, CORE.z0 + 0.2, { Color = WARM_GLOW, Material = Enum.Material.Neon, CanCollide = false, CastShadow = false, Name = "StairLight" })
+		warmLight(lamp, 20, 1)
+		if i == 1 then
+			-- the pocket under the first landing is closed off from the void under the hall's run
+			box(ctx, m, Vector3.new(0.3, CEIL - 0.1 - FF, WELL_W), RUN_TOP + 0.15, FF + (CEIL - 0.1 - FF) / 2, CORE_ZC, { Color = CORE_WALL, Material = Enum.Material.SmoothPlastic, Name = "StairCloser" })
+		else
+			warmPanel(ctx, m, (RUN_TOP + CORE.x1) / 2, ceil, CORE_ZC, 4, 3, 16)
 		end
 	end
-	-- on the roof no flight leaves the front band, so its west end is guarded too
-	railing(ctx, m, HOLE.x0 - 0.15, CORE.z0 + 0.25, HOLE.x0 - 0.15, CORE.z0 + BAND - 0.15, lv[#lv], true)
-	-- divider, south and east walls from the hall floor to the bulkhead ceiling
-	local h = top - FF
-	box(ctx, m, Vector3.new(STAIR_X1 - STAIR_X0, h, 0.4), (STAIR_X0 + STAIR_X1) / 2, FF + h / 2, CORE.z0 + BAND + 0.2, wall)
-	box(ctx, m, Vector3.new(CORE.x1 + 0.3 - CORE.x0, h, 0.3), (CORE.x0 + CORE.x1 + 0.3) / 2, FF + h / 2, CORE.z0 - 0.05, wall) -- its room face 0.1 inside the well
-	box(ctx, m, Vector3.new(0.4, h, CORE.z1 + 0.4 - (CORE.z0 - 0.2)), CORE.x1 + 0.1, FF + h / 2, (CORE.z1 + 0.4 + CORE.z0 - 0.2) / 2, wall) -- 0.1 inside the well
-	-- under the hall's first north flight: closed in (a wall along the north side, a panel at X 42)
-	local under = lv[1] + (lv[2] - lv[1]) / 2 - FF
-	box(ctx, m, Vector3.new(CORE.x1 - HOLE.x0, under, 0.4), (HOLE.x0 + CORE.x1) / 2, FF + under / 2, CORE.z1 + 0.2, wall)
-	box(ctx, m, Vector3.new(0.4, under, BAND), HOLE.x0 - 0.2, FF + under / 2, bandZ(false), wall)
-	-- the bulkhead on the roof over the well: north and west walls (a wide door west), a lid
-	local bh = top - roofTop
-	box(ctx, m, Vector3.new(CORE.x1 + 0.4 - (CORE.x0 - 0.4), bh, 0.4), (CORE.x1 + 0.4 + CORE.x0 - 0.4) / 2, roofTop + bh / 2, CORE.z1 + 0.2, wall)
-	local d0, d1 = CORE.z0 + 1.3, CORE.z1 - 1.3
-	box(ctx, m, Vector3.new(0.4, bh, d0 - CORE.z0), CORE.x0 - 0.2, roofTop + bh / 2, (CORE.z0 + d0) / 2, wall)
-	box(ctx, m, Vector3.new(0.4, bh, CORE.z1 - d1), CORE.x0 - 0.2, roofTop + bh / 2, (d1 + CORE.z1) / 2, wall)
-	box(ctx, m, Vector3.new(0.4, bh - 7.5, d1 - d0), CORE.x0 - 0.2, roofTop + 7.5 + (bh - 7.5) / 2, (d0 + d1) / 2, wall)
-	box(ctx, m, Vector3.new(CORE.x1 + 1.4 - (CORE.x0 - 1), 0.5, CORE.z1 + 1 - (CORE.z0 - 0.6)), (CORE.x1 + 1.4 + CORE.x0 - 1) / 2, top + 0.25, (CORE.z1 + 1 + CORE.z0 - 0.6) / 2, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "BulkheadLid" })
-	local sign = box(ctx, m, Vector3.new(0.2, 1.2, 4.6), CORE.x0 - 0.5, roofTop + 8, (d0 + d1) / 2, { Color = ctx.colors.secondary, Material = Enum.Material.SmoothPlastic, Name = "RoofSign" })
-	label(sign, Enum.NormalId.Left, "STAIRS", ctx.colors.primary, 30)
-	ceilingLight(ctx, m, (CORE.x0 + CORE.x1) / 2, top, (CORE.z0 + CORE.z1) / 2, 8, 24)
-	-- a light over every landing
-	for i = 1, #lv - 1 do
-		local mid = (lv[i] + lv[i + 1]) / 2
-		local lamp = box(ctx, m, Vector3.new(0.2, 0.6, 3), CORE.x1 - 0.1, mid + 6, (CORE.z0 + CORE.z1) / 2, { Color = Color3.fromRGB(255, 248, 230), Material = Enum.Material.Neon, CanCollide = false, Name = "StairLight" })
-		local pl = Instance.new("PointLight")
-		pl.Range = 16
-		pl.Brightness = 1
-		pl.Parent = lamp
-	end
+	-- south wall up to the roof, the bulkhead's part of it from there; east wall the whole way
+	-- (the south wall stops under the roof slab, the bulkhead's part starts there)
+	local ry = roofTop - 0.6
+	box(ctx, m, Vector3.new(CORE.x1 - CORE.x0, ry - FF, 0.3), (CORE.x0 + CORE.x1) / 2, FF + (ry - FF) / 2, CORE.z0 - 0.05, wall)
+	local bx0 = HOLE_U.x0 - 0.2 -- the bulkhead's west wall, its room face 0.1 inside the hole
+	box(ctx, m, Vector3.new(CORE.x1 - (bx0 - 0.15), top - ry, 0.3), (bx0 - 0.15 + CORE.x1) / 2, ry + (top - ry) / 2, CORE.z0 - 0.05, wall)
+	local ez0, ez1 = CORE.z0 - 0.2, zGlass + 0.15
+	box(ctx, m, Vector3.new(0.3, top - FF, ez1 - ez0), CORE.x1 + 0.15, FF + (top - FF) / 2, (ez0 + ez1) / 2, wall)
+	-- the bulkhead: west wall, north wall to the door (X RUN_TOP..CORE.x1, 9 high), a lid
+	local wz0, wz1 = CORE.z0 + 0.1, zGlass - 0.15
+	box(ctx, m, Vector3.new(0.3, BULK_H, wz1 - wz0), bx0, roofTop + BULK_H / 2, (wz0 + wz1) / 2, wall)
+	box(ctx, m, Vector3.new(RUN_TOP - (bx0 - 0.15), BULK_H, 0.3), (RUN_TOP + bx0 - 0.15) / 2, roofTop + BULK_H / 2, zGlass, wall)
+	local DOOR_H = 9
+	box(ctx, m, Vector3.new(CORE.x1 - RUN_TOP, BULK_H - DOOR_H, 0.3), (RUN_TOP + CORE.x1) / 2, roofTop + DOOR_H + (BULK_H - DOOR_H) / 2, zGlass, wall)
+	box(ctx, m, Vector3.new(CORE.x1 + 0.7 - (bx0 - 0.55), 0.5, CORE.z1 + 0.6 - (CORE.z0 - 0.6)), (CORE.x1 + 0.7 + bx0 - 0.55) / 2, top + 0.25, CORE_ZC, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "BulkheadLid" })
+	local sign = box(ctx, m, Vector3.new(5, 1.2, 0.1), (RUN_TOP + CORE.x1) / 2, roofTop + DOOR_H + (BULK_H - DOOR_H) / 2, zGlass + 0.2, { Color = ctx.colors.secondary, Material = Enum.Material.SmoothPlastic, Name = "RoofSign" })
+	label(sign, Enum.NormalId.Back, "STAIRS", ctx.colors.primary, 30)
+	warmPanel(ctx, m, (bx0 + RUN_TOP) / 2, top, CORE_ZC, 14, 3, 24)
+	warmPanel(ctx, m, (RUN_TOP + CORE.x1) / 2, top, CORE_ZC, 4, 3, 16)
 end
 
 local function hall(ctx: Ctx, m: Model, stage: number)
@@ -809,10 +1230,13 @@ local function hall(ctx: Ctx, m: Model, stage: number)
 		Color = WHITE,
 		Material = Enum.Material.SmoothPlastic,
 		Name = "Ceiling",
-	}, if storeys(stage) > 0 then HOLE else nil)
-	-- hall lights, a row along the middle
-	for _, x in { -54, -30, -6, 18 } do
+	}, if storeys(stage) > 0 then HOLE_G else nil)
+	-- hall lights, a row along the middle (west of the stair core) and two behind the core
+	for _, x in { -54, -30, -6, 6 } do
 		ceilingLight(ctx, m, x, CEIL, -214, 10, 34)
+	end
+	for _, x in { 30, 46 } do
+		ceilingLight(ctx, m, x, CEIL, -223, 8, 26)
 	end
 	-- parts racks on the promenade wall, either side
 	local rack = { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "PartsRack" }
@@ -844,6 +1268,7 @@ local function hall(ctx: Ctx, m: Model, stage: number)
 	desk(ctx, m, 18.5, FF, wallZ + 1.3, 180, Palette.White, 2)
 	desk(ctx, m, 25, FF, wallZ + 1.3, 180, Palette.White, 2)
 	wallScreen(m, ctx.CF(21.75, FF + 8.2, wallZ, 180), 12, 4.4, { "LIVE TELEMETRY", "SECTOR 1   SECTOR 2   SECTOR 3" }, Color3.fromRGB(120, 230, 255))
+	whiteboard(m, ctx.CF(32, FF + 5.2, wallZ, 180), 5, 3.2, { "RACE WEEKEND", "FRIDAY: PRACTICE", "SUNDAY: RACE" }, ctx.colors.primary)
 	-- engine bench at the west end: a bench along the end wall, an engine on a stand
 	local ex = -hx + t
 	box(ctx, m, Vector3.new(3, 0.4, 12), ex + 1.5, FF + 3, -218, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "EngineBench" })
@@ -856,9 +1281,23 @@ local function hall(ctx: Ctx, m: Model, stage: number)
 	for _, dz in { -1.2, 0, 1.2 } do
 		Geometry.cylinder(m, 0.9, 0.7, ctx.CF(-62, FF + 5.3, -219 + dz) * CFrame.Angles(0, 0, math.rad(90)), { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "Intake" })
 	end
-	-- the stair core's spot: the core itself from the first upper floor, a crew rest corner before
+	-- warm touches: plants either side of the entrance, a water cooler by the Team Office, team
+	-- photos on the promenade wall
+	for _, x in { -8, 8 } do
+		plant(ctx, m, x, FF, wallZ + 1.6)
+	end
+	waterCooler(ctx, m, -17, FF, wallZ + 0.9)
+	photo(m, ctx.CF(-24, FF + 5.6, wallZ, 180), 4.4, 3.2, "FIRST PODIUM", ctx.colors)
+	photo(m, ctx.CF(-30, FF + 5.6, wallZ, 180), 3.2, 2.4, "THE CREW", ctx.colors)
+	photo(m, ctx.CF(9, FF + 5.6, wallZ, 180), 4.4, 3.2, "OUR FIRST CAR", ctx.colors)
+	indoorVolume(ctx, m, { x0 = -hx + t, x1 = hx - t, z0 = HQ_FRONT + t, z1 = HQ_BACK - t }, FF, CEIL)
+	-- the stair core's spot: the core itself from the first upper floor (a crew corner in the
+	-- pocket under its first landing), a crew rest corner before
 	if storeys(stage) > 0 then
 		stairCore(ctx, m, stage)
+		sofa(ctx, m, CORE.x1 - 1.5, FF, CORE_ZC, 90, 7, Color3.fromRGB(120, 72, 52))
+		coffeeTable(ctx, m, 55, FF, CORE_ZC, 2.6, 5)
+		plant(ctx, m, RUN_TOP + 1.2, FF, CORE.z0 + 1.2)
 	else
 		sofa(ctx, m, 50, FF, -214.5, 0, 9, Color3.fromRGB(46, 50, 60))
 		coffeeTable(ctx, m, 50, FF, -219.5, 6, 2.6)
@@ -866,108 +1305,256 @@ local function hall(ctx: Ctx, m: Model, stage: number)
 	end
 end
 
--- Per-floor interiors. `r` is the floor's inner rect, y its floor top. The stair core's corner
--- (X 34..62, Z up to -208.5) stays clear.
-local function designOffice(ctx: Ctx, m: Model, r: Rect, y: number)
-	for _, x in { -58, -50, -42, -34, -26, -18 } do
-		for _, z in { -220, -210, -196, -186 } do
-			desk(ctx, m, x, y, z, 0, Palette.White, if (x + z) % 4 == 0 then 2 else 1)
+-- Per-floor interiors. Every storey is three rooms behind opaque wood partitions at PART_X (each
+-- 0.4 thick, floor to ceiling, an 8.5-high doorway each at DOORS): the lobby round the stair
+-- core in the east (reception, a lounge, the water cooler, team photos), the floor's theme in
+-- the middle and the west rooms. The partitions break up the 130-stud sight lines that made the
+-- old open floors read as an endless white corridor. `r` is the floor's inner rect (the walls'
+-- room faces), y the carpet's top, ceil the ceiling's underside. Keep-outs: the stair core band
+-- (X 13.5..60.3, Z -219..-209.6), the walk to its foot (X 12..21) and the arrival exit
+-- (X 50..61, Z -209.6..-201).
+local PART_X = { 10, -26 }
+local DOORS = { { -205, -197 }, { -190, -182 } }
+local PART_DOOR_H = 8.5
+local LEATHER = Color3.fromRGB(120, 72, 52)
+local FABRIC = Color3.fromRGB(70, 78, 96)
+local OAK = Color3.fromRGB(184, 146, 104)
+local EAST_FACE, WEST_EAST_FACE, WEST_FACE = PART_X[1] - 0.2, PART_X[2] + 0.2, PART_X[2] - 0.2
+
+-- The two partitions, z0..z1 (the facade's room faces), from the carpet top y to ceil.
+local function partitions(ctx: Ctx, m: Instance, z0: number, z1: number, y: number, ceil: number)
+	local wood = { Color = OAK, Material = Enum.Material.Wood, Name = "Partition" }
+	for k, x in PART_X do
+		local d0, d1 = DOORS[k][1], DOORS[k][2]
+		local h = ceil - y
+		box(ctx, m, Vector3.new(0.4, h, d0 - z0), x, y + h / 2, (z0 + d0) / 2, wood)
+		box(ctx, m, Vector3.new(0.4, h, z1 - d1), x, y + h / 2, (d1 + z1) / 2, wood)
+		box(ctx, m, Vector3.new(0.4, ceil - y - PART_DOOR_H, d1 - d0), x, y + PART_DOOR_H + (ceil - y - PART_DOOR_H) / 2, (d0 + d1) / 2, wood)
+		-- a dark frame round the doorway, 0.1 proud of both faces
+		for _, dz in { d0 + 0.15, d1 - 0.15 } do
+			box(ctx, m, Vector3.new(0.6, PART_DOOR_H - 0.3, 0.3), x, y + (PART_DOOR_H - 0.3) / 2, dz, { Color = Palette.WoodDark, Material = Enum.Material.Wood, Name = "DoorFrame" })
 		end
+		box(ctx, m, Vector3.new(0.6, 0.3, d1 - d0), x, y + PART_DOOR_H - 0.15, (d0 + d1) / 2, { Color = Palette.WoodDark, Material = Enum.Material.Wood, Name = "DoorFrame" })
 	end
-	-- the meeting table, glass partition behind it
-	box(ctx, m, Vector3.new(16, 0.3, 6), 14, y + 2.7, -190, { Color = Palette.Wood, Material = Enum.Material.WoodPlanks, Name = "MeetingTable" })
-	box(ctx, m, Vector3.new(14, 2.55, 1), 14, y + 1.275, -190, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "TableBase" })
-	for k = -3, 3, 2 do
+end
+
+-- A glass meeting room in the corner x0..x1, z0..z1 of a room: glass walls (collidable) along
+-- z0 and x1, a 5-wide doorway in the x1 wall at Z dz..dz+5, a corner post and door jambs.
+local function glassRoom(ctx: Ctx, m: Instance, x0: number, x1: number, z0: number, z1: number, dz: number, y: number, ceil: number)
+	local glass = { Color = Palette.Glass, Material = Enum.Material.Glass, Transparency = 0.6, Name = "MeetingGlass" }
+	local steel = { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "GlassFrame" }
+	local h = ceil - y
+	box(ctx, m, Vector3.new(x1 - 0.08 - x0, h, 0.16), (x0 + x1 - 0.08) / 2, y + h / 2, z0, glass)
+	box(ctx, m, Vector3.new(0.16, h, dz - (z0 - 0.08)), x1, y + h / 2, (z0 - 0.08 + dz) / 2, glass)
+	box(ctx, m, Vector3.new(0.16, h, z1 - (dz + 5)), x1, y + h / 2, (dz + 5 + z1) / 2, glass)
+	box(ctx, m, Vector3.new(0.16, ceil - y - PART_DOOR_H, 5), x1, y + PART_DOOR_H + (ceil - y - PART_DOOR_H) / 2, dz + 2.5, glass)
+	box(ctx, m, Vector3.new(0.3, h, 0.3), x1, y + h / 2, z0, steel)
+	for _, jz in { dz + 0.15, dz + 4.85 } do
+		box(ctx, m, Vector3.new(0.3, PART_DOOR_H, 0.3), x1, y + PART_DOOR_H / 2, jz, steel)
+	end
+end
+
+-- A meeting table along X at (x, z) with `n` chairs a side.
+local function meetingTable(ctx: Ctx, m: Instance, x: number, y: number, z: number, len: number, n: number)
+	box(ctx, m, Vector3.new(len, 0.3, 5), x, y + 2.7, z, { Color = Palette.Wood, Material = Enum.Material.WoodPlanks, Name = "MeetingTable" })
+	box(ctx, m, Vector3.new(len - 2, 2.55, 1), x, y + 1.275, z, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "TableBase" })
+	for k = 1, n do
+		local cx = x - len / 2 + (k - 0.5) * len / n
 		for _, sz in { -1, 1 } do
-			box(ctx, m, Vector3.new(1.6, 0.3, 1.6), 14 + k * 2, y + 1.6, -190 + sz * 4, { Color = Palette.Black, Material = Enum.Material.Fabric, Name = "Chair" })
-			box(ctx, m, Vector3.new(1.6, 1.8, 0.3), 14 + k * 2, y + 2.65, -190 + sz * 4.85, { Color = Palette.Black, Material = Enum.Material.Fabric, Name = "ChairBack" })
-			box(ctx, m, Vector3.new(0.3, 1.45, 0.3), 14 + k * 2, y + 0.725, -190 + sz * 4, { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "ChairPost" })
+			box(ctx, m, Vector3.new(1.6, 0.3, 1.6), cx, y + 1.6, z + sz * 3.4, { Color = Palette.Black, Material = Enum.Material.Fabric, Name = "Chair" })
+			box(ctx, m, Vector3.new(1.6, 1.8, 0.3), cx, y + 2.65, z + sz * 4.25, { Color = Palette.Black, Material = Enum.Material.Fabric, Name = "ChairBack" })
+			box(ctx, m, Vector3.new(0.3, 1.45, 0.3), cx, y + 0.725, z + sz * 3.4, { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "ChairPost" })
 		end
 	end
-	-- CFD screens on the track-side wall over the meeting table
-	wallScreen(m, ctx.CF(14, y + 6.5, r.z1, 0), 14, 5, { "AIRFLOW STUDY", "FRONT WING, REVISION 7" }, Color3.fromRGB(120, 255, 190))
-	wallScreen(m, ctx.CF(-38, y + 6.5, r.z1, 0), 14, 5, { "DESIGN OFFICE", "EVERY TENTH COUNTS" }, Color3.fromRGB(150, 210, 255))
-	for _, p in { { -66, -224 }, { -66, -174 }, { 2, -174 }, { 28, -174 } } do
+end
+
+-- The east room on every storey: the arrival from the stair core opens into it.
+local function lobbyRoom(ctx: Ctx, m: Model, r: Rect, y: number, ceil: number, title: string)
+	receptionDesk(ctx, m, 44, y, -200, 0, 8, title)
+	-- the lounge: a team rug, two sofas round a coffee table, a floor lamp
+	rug(ctx, m, 27, y, -190, 13.4, 12, ctx.colors.primary)
+	sofa(ctx, m, 27, y, -186.5, 0, 10, LEATHER)
+	sofa(ctx, m, 32.5, y, -191.8, 90, 7, LEATHER)
+	coffeeTable(ctx, m, 27, y, -191.5, 6, 2.6)
+	floorLamp(ctx, m, 20.8, y, -186.5)
+	waterCooler(ctx, m, r.x1 - 1.2, y, -192)
+	-- two hot desks by the track-side windows, a trophy cabinet on the east wall
+	for _, x in { 46, 51.5 } do
+		desk(ctx, m, x, y, r.z1 - 1.3, 0, Palette.White, 2)
+	end
+	trophyCabinet(ctx, m, r.x1 - 1.1, y, r.z1 - 8, 90, 6)
+	plant(ctx, m, r.x1 - 2, y, r.z1 - 2)
+	plant(ctx, m, EAST_FACE + 2.4, y, r.z1 - 2)
+	plant(ctx, m, 38, y, -201)
+	if r.x1 - CORE.x1 > 4 then
+		plant(ctx, m, (CORE.x1 + 0.3 + r.x1) / 2, y, -215)
+	end
+	-- team photos and the week's plan on the partition's lobby face
+	local px = PART_X[1] + 0.2
+	photo(m, ctx.CF(px, y + 5.4, -214, -90), 4.4, 3.2, "THE CREW", ctx.colors)
+	photo(m, ctx.CF(px, y + 5.4, -189, -90), 4.4, 3.2, "FIRST PODIUM", ctx.colors)
+	whiteboard(m, ctx.CF(px, y + 5.2, r.z1 - 4.5, -90), 5, 3.2, { "THIS WEEK", "WIND TUNNEL MONDAY", "SIM SESSION FRIDAY" }, ctx.colors.primary)
+	warmPanel(ctx, m, 27, ceil, -190, 6, 4, 22)
+	warmPanel(ctx, m, 44, ceil, -199, 6, 3, 20)
+	warmPanel(ctx, m, r.x1 - 8, ceil, -190, 4, 4, 20)
+	warmPanel(ctx, m, 40, ceil, r.z1 - 6, 6, 3, 20)
+	warmPanel(ctx, m, 16, ceil, -205, 4, 3, 18)
+end
+
+-- Floor 1: the Design Office. Middle room: four desk pods, a whiteboard, a bookshelf and the
+-- airflow screen; west room: a glass meeting room on the track side, two more pods and a lounge.
+local function designOffice(ctx: Ctx, m: Model, r: Rect, y: number, ceil: number)
+	for _, p in { { -16, -214 }, { 0, -214 }, { -16, -199 }, { 0, -199 } } do
+		deskPod(ctx, m, p[1], y, p[2], Palette.White)
+		warmPanel(ctx, m, p[1], ceil, p[2] + 1.2, 8, 3, 18)
+	end
+	whiteboard(m, ctx.CF(EAST_FACE, y + 5.4, -214, 90), 8, 4, { "WING CONCEPTS", "OPTION A: MORE DOWNFORCE", "OPTION B: LESS DRAG" }, ctx.colors.primary)
+	bookshelf(ctx, m, EAST_FACE - 0.8, y, -186, 90, 8)
+	wallScreen(m, ctx.CF(WEST_EAST_FACE, y + 5.5, -207, -90), 14, 5, { "AIRFLOW STUDY", "FRONT WING, REVISION 7" }, Color3.fromRGB(120, 255, 190))
+	for _, p in { { -23.5, r.z0 + 2 }, { 7.5, r.z0 + 2 }, { -23.5, r.z1 - 2 }, { 7.5, r.z1 - 2 } } do
 		plant(ctx, m, p[1], y, p[2])
 	end
-	sofa(ctx, m, 14, y, -224, 180, 10, Color3.fromRGB(60, 70, 90))
-	coffeeTable(ctx, m, 14, y, -219.5, 6, 2.6)
-end
-
-local function trophyHall(ctx: Ctx, m: Model, r: Rect, y: number)
-	-- a carpet runner down the middle, trophies on plinths along it
-	box(ctx, m, Vector3.new(96, 0.1, 8), -12, y + 0.05, -199, { Color = ctx.colors.primary, Material = Enum.Material.Fabric, CanCollide = false, Name = "Carpet" })
-	for k = 0, 5 do
-		local x = -54 + k * 16
-		box(ctx, m, Vector3.new(3, 3.2, 3), x, y + 1.6, -205.5, { Color = Palette.Black, Material = Enum.Material.Marble, Name = "Plinth" })
-		cup(ctx, m, x, y + 3.2, -205.5, 2.2)
-		box(ctx, m, Vector3.new(3, 3.2, 3), x + 8, y + 1.6, -192.5, { Color = Palette.Black, Material = Enum.Material.Marble, Name = "Plinth" })
-		cup(ctx, m, x + 8, y + 3.2, -192.5, 1.8)
+	-- west room: the meeting room in the track-side corner
+	local mx1 = -44
+	glassRoom(ctx, m, r.x0 - 0.1, mx1, -192, r.z1 + 0.1, -190, y, ceil)
+	local mcx, mcz = (r.x0 + mx1) / 2, (-192 + r.z1) / 2
+	meetingTable(ctx, m, mcx, y, mcz, 14, 4)
+	pendant(ctx, m, mcx - 3.5, ceil, mcz)
+	pendant(ctx, m, mcx + 3.5, ceil, mcz)
+	whiteboard(m, ctx.CF(mcx, y + 5.2, -192 + 0.08, 180), 8, 3.6, { "RACE DEBRIEF", "PIT STOP: 2.4 SECONDS", "TYRES: ONE MORE LAP" }, ctx.colors.primary)
+	-- two pods by the windows, a lounge by the partition
+	for _, x in { -58, -42 } do
+		deskPod(ctx, m, x, y, -214, Palette.White)
+		warmPanel(ctx, m, x, ceil, -212.8, 8, 3, 18)
 	end
-	-- glass cabinets of cups along the promenade-side wall, west of the stair core
-	for _, cx in { -52, -32, -12, 8 } do
-		local cz = r.z0 + 1.2
-		box(ctx, m, Vector3.new(14, 0.4, 2), cx, y + 0.2, cz, { Color = Palette.Black, Material = Enum.Material.SmoothPlastic, Name = "CabinetBase" })
-		for _, sy in { 1.4, 3.4, 5.4 } do
-			box(ctx, m, Vector3.new(14, 0.15, 2), cx, y + sy, cz, { Color = Palette.White, Material = Enum.Material.Glass, Transparency = 0.3, Name = "CabinetShelf" })
-			for u = -2, 2 do
-				cup(ctx, m, cx + u * 2.6, y + sy + 0.075, cz, 0.9)
-			end
-		end
-		box(ctx, m, Vector3.new(14, 7.4, 0.15), cx, y + 3.9, cz + 1.1, { Color = Palette.Glass, Material = Enum.Material.Glass, Transparency = 0.7, CanCollide = true, Name = "CabinetGlass" })
-	end
-	-- team banners on the track-side wall and benches facing the trophies
-	for _, x in { -40, -8, 24 } do
-		local b = box(ctx, m, Vector3.new(8, 5, 0.1), x, y + 6.5, r.z1 - 0.05, { Color = ctx.colors.primary, Material = Enum.Material.Fabric, CanCollide = false, Name = "Banner" })
-		label(b, Enum.NormalId.Front, string.upper(ctx.team.name), ctx.colors.secondary, 24)
-		box(ctx, m, Vector3.new(6, 1.6, 2), x, y + 0.8, r.z1 - 5, { Color = Palette.Wood, Material = Enum.Material.Wood, Name = "Bench" })
-	end
-	wallScreen(m, ctx.CF(-60 + 0.0, y + 6, r.z1, 0), 8, 3.6, { "TROPHY HALL", "EVERY CUP WE HAVE WON" }, GOLD)
-end
-
-local function esportsLounge(ctx: Ctx, m: Model, r: Rect, y: number)
-	-- a row of sim rigs facing the promenade side, a big screen and sofas at the west end
-	for k = 0, 5 do
-		simRig(ctx, m, -50 + k * 10, y, -206, 0, if k % 2 == 0 then ctx.colors.primary else ctx.colors.accent)
-	end
-	wallScreen(m, ctx.CF(r.x0, y + 6, -194, -90), 20, 8, { "ESPORTS LOUNGE", "LEAGUE NIGHT, EVERY FRIDAY" }, ctx.colors.accent)
-	for k = 0, 1 do
-		sofa(ctx, m, r.x0 + 12 + k * 5, y, -194, 90, 10, Color3.fromRGB(40, 40, 52))
-	end
-	coffeeTable(ctx, m, r.x0 + 8, y, -194, 2.6, 6)
-	-- neon strips along the track-side wall, a snack bar in the east part
-	for _, x in { -40, -10, 20 } do
-		box(ctx, m, Vector3.new(16, 0.3, 0.2), x, y + 9, r.z1 - 0.1, { Color = ctx.colors.accent, Material = Enum.Material.Neon, CanCollide = false, Name = "Neon" })
-	end
-	box(ctx, m, Vector3.new(12, 3.4, 2.4), 14, y + 1.7, r.z1 - 4, { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, Name = "Bar" })
-	box(ctx, m, Vector3.new(12.4, 0.3, 2.8), 14, y + 3.55, r.z1 - 4, { Color = Palette.White, Material = Enum.Material.Marble, Name = "BarTop" })
-	for k = -2, 2 do
-		box(ctx, m, Vector3.new(1.2, 2.4, 1.2), 14 + k * 2.4, y + 1.2, r.z1 - 6.4, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "Stool" })
-	end
-	plant(ctx, m, 30, y, r.z1 - 2)
+	rug(ctx, m, -36.5, y, -200.5, 14, 9, ctx.colors.primary)
+	sofa(ctx, m, -36, y, -197, 0, 9, FABRIC)
+	sofa(ctx, m, -43, y, -201, -90, 7, FABRIC)
+	coffeeTable(ctx, m, -36, y, -201.5, 6, 2.6)
+	floorLamp(ctx, m, -29, y, -196.5)
+	warmPanel(ctx, m, -36, ceil, -200.5, 6, 4, 20)
+	bookshelf(ctx, m, WEST_FACE - 0.8, y, -222, 90, 8)
+	bookshelf(ctx, m, WEST_FACE - 0.8, y, -213, 90, 8)
+	photo(m, ctx.CF(WEST_FACE, y + 5.4, -203, 90), 3.2, 2.4, "FIRST LAP", ctx.colors)
 	plant(ctx, m, r.x0 + 2, y, r.z0 + 2)
+	plant(ctx, m, r.x0 + 2, y, -195)
 end
 
-local FLOOR_FIT: { (Ctx, Model, Rect, number) -> () } = { designOffice, trophyHall, esportsLounge }
+-- Floor 2: the Trophy Hall. Middle room: a runner from the lobby doorway, trophies on plinths
+-- along it, glass cabinets on both partitions; west room: the big cup on its plinth, benches,
+-- cabinets on the end wall, the hall's screen and photos.
+local function trophyHall(ctx: Ctx, m: Model, r: Rect, y: number, ceil: number)
+	rug(ctx, m, -7, y, -199, 30, 6, ctx.colors.primary)
+	for _, p in { { -20, -207 }, { -8, -207 }, { 4, -207 }, { -14, -191 }, { -2, -191 } } do
+		box(ctx, m, Vector3.new(3, 3.2, 3), p[1], y + 1.6, p[2], { Color = Palette.Black, Material = Enum.Material.Marble, Name = "Plinth" })
+		cup(ctx, m, p[1], y + 3.2, p[2], 1.8)
+	end
+	for _, x in { -18, -7, 4 } do
+		warmPanel(ctx, m, x, ceil, -199, 4, 4, 20)
+	end
+	trophyCabinet(ctx, m, EAST_FACE - 1.1, y, -214, 90, 12)
+	trophyCabinet(ctx, m, EAST_FACE - 1.1, y, -183, 90, 10)
+	trophyCabinet(ctx, m, WEST_EAST_FACE + 1.1, y, -212, -90, 12)
+	photo(m, ctx.CF(WEST_EAST_FACE, y + 5.4, -201, -90), 3.2, 2.4, "FIRST WIN", ctx.colors)
+	photo(m, ctx.CF(WEST_EAST_FACE, y + 5.4, -195.5, -90), 3.2, 2.4, "CHAMPIONS", ctx.colors)
+	plant(ctx, m, -23.5, y, r.z0 + 2)
+	plant(ctx, m, -23.5, y, r.z1 - 2)
+	plant(ctx, m, 7.5, y, -193)
+	warmPanel(ctx, m, -8, ceil, -184, 6, 4, 20)
+	-- west room
+	local hx, hz = -45, -199
+	rug(ctx, m, hx, y, hz, 16, 12, ctx.colors.primary)
+	box(ctx, m, Vector3.new(5, 4, 5), hx, y + 2, hz, { Color = Palette.Black, Material = Enum.Material.Marble, Name = "Plinth" })
+	cup(ctx, m, hx, y + 4, hz, 3)
+	for _, bz in { -207, -191 } do
+		box(ctx, m, Vector3.new(6, 1.6, 2), hx, y + 0.8, bz, { Color = Palette.Wood, Material = Enum.Material.Wood, Name = "Bench" })
+	end
+	trophyCabinet(ctx, m, r.x0 + 1.1, y, -212, -90, 10)
+	trophyCabinet(ctx, m, r.x0 + 1.1, y, -186, -90, 10)
+	wallScreen(m, ctx.CF(WEST_FACE, y + 6, -212, 90), 12, 4.4, { "TROPHY HALL", "EVERY CUP WE HAVE WON" }, GOLD)
+	photo(m, ctx.CF(WEST_FACE, y + 5.4, -203, 90), 3.2, 2.4, "THE GARAGE", ctx.colors)
+	photo(m, ctx.CF(WEST_FACE, y + 5.4, -197, 90), 3.2, 2.4, "OUR FIRST CAR", ctx.colors)
+	sofa(ctx, m, -34, y, -178.5, 0, 8, LEATHER)
+	for _, p in { { r.x0 + 2, r.z0 + 2 }, { r.x0 + 2, r.z1 - 2 }, { -28.5, r.z0 + 2 }, { -28.5, r.z1 - 2 } } do
+		plant(ctx, m, p[1], y, p[2])
+	end
+	warmPanel(ctx, m, hx, ceil, hz, 6, 6, 24)
+	warmPanel(ctx, m, r.x0 + 6, ceil, -199, 4, 6, 20)
+	warmPanel(ctx, m, -34, ceil, -184, 6, 3, 18)
+	warmPanel(ctx, m, -40, ceil, -216, 6, 3, 18)
+end
 
--- One upper storey: slab (with the stairwell), walls with windows (or a glass curtain), a cap
--- under the next slab or the roof, the floor's lights and its fit-out.
+-- Floor 3: the Esports Lounge. Middle room: six sim rigs facing the big screen, a bar on the
+-- track side; west room: sofas facing the league screen, the league table, the esports cabinet.
+local function esportsLounge(ctx: Ctx, m: Model, r: Rect, y: number, ceil: number)
+	local k = 0
+	for _, x in { -12, 2 } do
+		for _, z in { -212, -202, -192 } do
+			simRig(ctx, m, x, y, z, 90, if k % 2 == 0 then ctx.colors.primary else ctx.colors.accent)
+			k += 1
+		end
+	end
+	wallScreen(m, ctx.CF(WEST_EAST_FACE, y + 5.5, -202, -90), 20, 7, { "ESPORTS LOUNGE", "LEAGUE NIGHT, EVERY FRIDAY" }, ctx.colors.accent)
+	for _, z in { -214, -186 } do
+		box(ctx, m, Vector3.new(0.2, 0.3, 10), EAST_FACE - 0.1, y + 9, z, { Color = ctx.colors.accent, Material = Enum.Material.Neon, CanCollide = false, Name = "Neon" })
+	end
+	-- the bar on the track side, pendants over it
+	local bz = r.z1 - 4
+	box(ctx, m, Vector3.new(12, 3.4, 2.4), -8, y + 1.7, bz, { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, Name = "Bar" })
+	box(ctx, m, Vector3.new(12.4, 0.3, 2.8), -8, y + 3.55, bz, { Color = Palette.White, Material = Enum.Material.Marble, Name = "BarTop" })
+	for s = -2, 2 do
+		box(ctx, m, Vector3.new(1.2, 2.4, 1.2), -8 + s * 2.4, y + 1.2, bz - 2.4, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "Stool" })
+	end
+	for _, x in { -12, -8, -4 } do
+		pendant(ctx, m, x, ceil, bz)
+	end
+	warmPanel(ctx, m, -5, ceil, -212, 6, 3, 18)
+	warmPanel(ctx, m, -5, ceil, -194, 6, 3, 18)
+	plant(ctx, m, 7.5, y, r.z1 - 2)
+	plant(ctx, m, -23.5, y, r.z0 + 2)
+	-- west room
+	wallScreen(m, ctx.CF(WEST_FACE, y + 5.5, -205, 90), 14, 6, { "LEAGUE NIGHT", "EVERY FRIDAY" }, ctx.colors.accent)
+	rug(ctx, m, -38, y, -205, 14, 12, ctx.colors.primary)
+	sofa(ctx, m, -40, y, -205, -90, 10, FABRIC)
+	sofa(ctx, m, -46, y, -205, -90, 10, FABRIC)
+	coffeeTable(ctx, m, -35, y, -205, 2.6, 6)
+	floorLamp(ctx, m, -40, y, -211.5)
+	floorLamp(ctx, m, -40, y, -198.5)
+	whiteboard(m, ctx.CF(WEST_FACE, y + 5.2, -195, 90), 5, 3.6, { "LEAGUE TABLE", "1  TEAM DRIVER", "2  RESERVE DRIVER" }, ctx.colors.primary)
+	trophyCabinet(ctx, m, r.x0 + 1.1, y, -190, -90, 8)
+	for _, p in { { r.x0 + 2, r.z0 + 2 }, { r.x0 + 2, r.z1 - 2 }, { -28.5, r.z1 - 2 } } do
+		plant(ctx, m, p[1], y, p[2])
+	end
+	warmPanel(ctx, m, -40, ceil, -205, 6, 6, 24)
+	warmPanel(ctx, m, -44, ceil, -186, 6, 3, 18)
+end
+
+local FLOOR_FIT: { (Ctx, Model, Rect, number, number) -> () } = { designOffice, trophyHall, esportsLounge }
+local FLOOR_TITLE = { "DESIGN OFFICE", "TROPHY HALL", "ESPORTS LOUNGE" }
+
+-- One upper storey: slab (with the stairwell), carpet, walls with windows (or a glass curtain), a
+-- cap under the next slab or the roof with a warm ceiling under it, the partitions and the
+-- rooms. The ceiling's underside is 0.1 under the cap (the stair headroom counts on it).
 local function storey(ctx: Ctx, m: Model, f: number, glassy: boolean)
 	local inset = (f - 1) * SETBACK
 	local w, d = HQ_W - 2 * inset, HQ_DEPTH - 2 * inset
 	local y0 = GROUND_H + (f - 1) * FLOOR_H
 	local floorTop = y0 + 0.8
 	local capY = y0 + FLOOR_H - 0.3
+	local ceil = capY - 0.1
 	local bodyH = capY - floorTop
 	local white = { Color = WHITE, Material = Enum.Material.SmoothPlastic, Name = "Slab" }
 	local outer = { x0 = -w / 2, x1 = w / 2, z0 = HQ_ZC - d / 2, z1 = HQ_ZC + d / 2 }
-	slab(ctx, m, outer, y0, floorTop, white, HOLE)
+	slab(ctx, m, outer, y0, floorTop, white, if f == 1 then HOLE_G else HOLE_U)
 	local capR = { x0 = -w / 2 + 0.3, x1 = w / 2 - 0.3, z0 = HQ_ZC - d / 2 + 0.3, z1 = HQ_ZC + d / 2 - 0.3 }
-	slab(ctx, m, capR, capY, y0 + FLOOR_H, { Color = WHITE, Material = Enum.Material.SmoothPlastic, Name = "Terrace" }, HOLE)
-	-- interior floor finish inset from the walls (0.1 thick, so its top is the floor you walk on)
-	local ix, iz = w / 2 - 1, d / 2 - 1
+	slab(ctx, m, capR, capY, y0 + FLOOR_H, { Color = WHITE, Material = Enum.Material.SmoothPlastic, Name = "Terrace" }, HOLE_U)
+	-- the rooms' rect (the walls' room faces), carpet on it (not in the core), the ceiling under it
+	local r = { x0 = -w / 2 + 1, x1 = w / 2 - 1, z0 = HQ_ZC - d / 2 + 1, z1 = HQ_ZC + d / 2 - 1 }
+	local carpet = ctx.colors.primary:Lerp(Color3.fromRGB(62, 58, 56), 0.8)
+	slab(ctx, m, r, floorTop, floorTop + 0.1, { Color = carpet, Material = Enum.Material.Fabric, Name = "Carpet" }, { x0 = CORE.x0, x1 = CORE.x1 + 0.3, z0 = CORE.z0, z1 = CORE.z1 + 0.05 })
+	slab(ctx, m, r, ceil, capY, { Color = Color3.fromRGB(244, 238, 228), Material = Enum.Material.SmoothPlastic, Name = "Ceiling" }, HOLE_U)
 	local wallCY = floorTop + bodyH / 2
-	local wallProps = { Color = WHITE, Material = Enum.Material.SmoothPlastic, Name = "Wall" }
+	local wallProps = { Color = Color3.fromRGB(240, 234, 224), Material = Enum.Material.SmoothPlastic, Name = "Wall" }
 	-- walls: 0.5 thick, outer faces 0.5 inside the slab's edge
 	local function side(len: number, cx: number, cz: number, alongX: boolean)
 		local function piece(y0p: number, y1p: number, props: Geometry.PartProps, thick: number?)
@@ -997,15 +1584,22 @@ local function storey(ctx: Ctx, m: Model, f: number, glassy: boolean)
 			end
 		end
 	end
-	for _, x in { -45, -15, 15 } do
-		for _, z in { HQ_ZC - d / 4, HQ_ZC + d / 4 } do
-			ceilingLight(ctx, m, x, capY, z, 8, 30)
+	local y = floorTop + 0.1
+	-- partitions from the facade's room faces (the glass's, 0.1 out from the walls')
+	partitions(ctx, m, r.z0 - 0.1, r.z1 + 0.1, y, ceil)
+	-- the strip between the facade and the core's promenade wall is closed off at both ends
+	if CORE.z0 - 0.2 - (r.z0 - 0.1) >= 0.5 then
+		local zA, zB = r.z0 - 0.1, CORE.z0 - 0.2
+		for _, x in { CORE.x0 + 0.15, CORE.x1 + 0.15 } do
+			box(ctx, m, Vector3.new(0.3, ceil - y, zB - zA), x, y + (ceil - y) / 2, (zA + zB) / 2, { Color = CORE_WALL, Material = Enum.Material.SmoothPlastic, Name = "CoreCloser" })
 		end
 	end
+	lobbyRoom(ctx, m, r, y, ceil, FLOOR_TITLE[f] or "TEAM HQ")
 	local fit = FLOOR_FIT[f]
 	if fit then
-		fit(ctx, m, { x0 = -ix, x1 = ix, z0 = HQ_ZC - iz, z1 = HQ_ZC + iz }, floorTop)
+		fit(ctx, m, r, y, ceil)
 	end
+	indoorVolume(ctx, m, r, floorTop, ceil)
 end
 
 -- The sky lounge (stage 6): a glass penthouse on the roof, walked into from the roof by a door in
@@ -1044,14 +1638,17 @@ local function skyLounge(ctx: Ctx, m: Model, py: number)
 	end
 	plant(ctx, m, SKY.x0 + 2, fy, SKY.z0 + 2)
 	plant(ctx, m, SKY.x0 + 2, fy, SKY.z1 - 2)
+	rug(ctx, m, -30, fy, cz - 1.5, 16, 7, ctx.colors.primary)
+	floorLamp(ctx, m, -38, fy, cz - 1.5)
 	ceilingLight(ctx, m, cx, py + 8.6, cz, 10, 30)
+	indoorVolume(ctx, m, { x0 = SKY.x0 + 0.3, x1 = SKY.x1 - 0.3, z0 = SKY.z0 + 0.3, z1 = SKY.z1 - 0.3 }, fy, py + 8.75)
 end
 
 local function factory(ctx: Ctx, m: Model, stage: number)
 	local glassy = ctx.owned.f_glass == true
 	hall(ctx, m, stage)
 	local n = storeys(stage)
-	local fasciaHole = if n > 0 then HOLE else nil
+	local fasciaHole = if n > 0 then HOLE_G else nil
 	local fasciaProps = { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, Name = "Fascia" }
 	local pieces = slab(ctx, m, { x0 = -(HQ_W + 1) / 2, x1 = (HQ_W + 1) / 2, z0 = HQ_ZC - (HQ_DEPTH + 1) / 2, z1 = HQ_ZC + (HQ_DEPTH + 1) / 2 }, CEIL, if n > 0 then GROUND_H else GROUND_H + 0.4, fasciaProps, fasciaHole)
 	-- (with floors above, the first floor's slab sits on the fascia: its bottom is the fascia's top)
@@ -1065,7 +1662,7 @@ local function factory(ctx: Ctx, m: Model, stage: number)
 		storey(ctx, m, f, glassy)
 	end
 	local rw, rd, ry = roof(stage)
-	local roofHole = if n > 0 then HOLE else nil
+	local roofHole = if n > 0 then HOLE_U else nil
 	slab(ctx, m, { x0 = -rw / 2, x1 = rw / 2, z0 = HQ_ZC - rd / 2, z1 = HQ_ZC + rd / 2 }, ry, ry + 0.6, { Color = Palette.ConcreteDark, Material = Enum.Material.Concrete, Name = "Roof" }, roofHole)
 	for _, s in { -1, 1 } do
 		box(ctx, m, Vector3.new(rw, 1.4, 0.6), 0, ry + 1.3, HQ_ZC + s * (rd / 2 - 0.3), { Color = WHITE, Material = Enum.Material.SmoothPlastic, Name = "Parapet" })
@@ -1748,34 +2345,124 @@ local function hospitality(ctx: Ctx, m: Model)
 	box(ctx, m, Vector3.new(8.4, 0.3, 2.8), 20, deckTop + 3.55, zc - 2, { Color = Palette.White, Material = Enum.Material.Marble, Name = "BarTop" })
 end
 
+-- The rooftop helipad: a deck 37 across on the track side of the roof's east end, standing on
+-- legs and radial girders (it overhangs the roof's east and track-side edges, clear over the
+-- parapets), its top PAD_RISE over the roof. A white edge line, a yellow touchdown ring and the
+-- H; lights round the edge; a glass rail round it except where the steps come up. The steps
+-- climb straight from the stair bulkhead's door (X RUN_TOP..CORE.x1) onto a landing that runs
+-- into the deck. Inside the edge lights a circle 34 across (CLEAR_R) is flat and clear of
+-- anything that collides, up to 14 over the deck (tools/test_facility checks it). No helicopter
+-- is built here: the HelicopterSpot part (invisible, nothing collides with it) marks where one
+-- parks, its CFrame at the centre of the deck's top, the H read from the promenade side, with
+-- the ClearRadius attribute.
+local PAD = { x = 52, z = -186, r = 18.5 }
+local PAD_RISE = 2.8
+local CLEAR_R = 17
 local function helipad(ctx: Ctx, m: Model)
-	local rw, rd, ry = roof(ctx.derived.facilityStage)
+	local _, _, ry = roof(ctx.derived.facilityStage)
 	local top = ry + 0.6
-	-- the track side of the roof's east end, clear of the stair bulkhead (Z up to CORE.z1)
-	local x, z = rw / 2 - 0.6 - 14, HQ_ZC + rd / 2 - 0.6 - 13
-	for _, dx in { -10, 10 } do
-		for _, dz in { -10, 10 } do
-			box(ctx, m, Vector3.new(1.5, 1.2, 1.5), x + dx, top + 0.6, z + dz, { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "PadLeg" })
+	local padTop = top + PAD_RISE
+	local x, z = PAD.x, PAD.z
+	local asphalt = Color3.fromRGB(60, 62, 66)
+	local steel = { Color = Palette.SteelDark, Material = Enum.Material.Metal }
+	-- the steps: from the bulkhead's door north onto a landing that runs into the deck
+	local doorZ = CORE.z1 + 0.3 -- the bulkhead's north wall, outer face
+	local sx = (RUN_TOP + CORE.x1) / 2
+	local sw = CORE.x1 - RUN_TOP
+	local runZ = 5.4
+	flight(ctx, m, Vector3.new(sx, top, doorZ), 0, runZ, sw, PAD_RISE, { Color = Color3.fromRGB(150, 140, 128), Material = Enum.Material.Metal }, { bothBalustrades = true })
+	-- the deck's edge over the landing's line at plot x (its track-side half)
+	local function edgeZ(px: number): number
+		return z - math.sqrt(PAD.r ^ 2 - (px - x) ^ 2)
+	end
+	local l0 = doorZ + runZ
+	local l1 = math.max(edgeZ(RUN_TOP), edgeZ(CORE.x1)) + 0.4 -- 0.4 into the deck at its far corner
+	box(ctx, m, Vector3.new(sw - 0.1, 0.8, l1 - l0), sx, padTop - 0.45, (l0 + l1) / 2, { Color = asphalt, Material = Enum.Material.Concrete, Name = "PadLanding" })
+	for _, rx in { RUN_TOP + 0.2, CORE.x1 - 0.2 } do
+		railing(ctx, m, rx, l0, rx, edgeZ(rx) + 0.3, padTop - 0.05, true)
+	end
+	-- the gap in the edge rail (and the ring beam under it) where the landing comes in
+	local gapA = math.atan2(edgeZ(RUN_TOP) - z, RUN_TOP - x) - math.rad(4)
+	local gapB = math.atan2(edgeZ(CORE.x1) - z, CORE.x1 - x) + math.rad(4)
+	local function inGap(ang: number): boolean
+		local w = math.atan2(math.sin(ang), math.cos(ang))
+		return w >= gapA and w <= gapB
+	end
+	-- deck, girders, legs
+	disc(ctx, m, 0.5, PAD.r * 2, x, padTop - 0.25, z, { Color = asphalt, Material = Enum.Material.Concrete, Name = "Helipad" })
+	local under = padTop - 0.5
+	local gDepth = 0.7
+	for k = 0, 7 do
+		local a = math.rad(k * 45)
+		if not inGap(a) then
+			local c, sn = math.cos(a), math.sin(a)
+			local len = PAD.r - 0.8
+			Geometry.part(m, Vector3.new(len, gDepth, 0.6), ctx.CF(x + c * len / 2, under - gDepth / 2, z + sn * len / 2, -math.deg(a)), { Color = steel.Color, Material = steel.Material, Name = "PadGirder" })
+			box(ctx, m, Vector3.new(1.2, under - gDepth - top, 1.2), x + c * 6, top + (under - gDepth - top) / 2, z + sn * 6, { Color = steel.Color, Material = steel.Material, Name = "PadLeg" })
 		end
 	end
-	local padTop = top + 1.6
-	local asphalt = Color3.fromRGB(60, 62, 66)
-	disc(ctx, m, 0.6, 26, x, padTop - 0.3, z, { Color = asphalt, Material = Enum.Material.Concrete, Name = "Helipad" })
-	disc(ctx, m, 0.2, 22, x, padTop + 0.1, z, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "Ring" })
-	disc(ctx, m, 0.25, 20, x, padTop + 0.175, z, { Color = asphalt, Material = Enum.Material.Concrete, Name = "RingInner" })
+	box(ctx, m, Vector3.new(1.6, under - gDepth - top, 1.6), x, top + (under - gDepth - top) / 2, z, { Color = steel.Color, Material = steel.Material, Name = "PadLeg" })
+	-- ring beam round the edge, in 24 straight pieces
+	local seg = 24
+	for k = 0, seg - 1 do
+		local a = (k + 0.5) * 2 * math.pi / seg
+		if not inGap(a) then
+			local rr = PAD.r - 0.5
+			local chord = 2 * rr * math.sin(math.pi / seg) + 0.25
+			Geometry.part(m, Vector3.new(0.4, gDepth, chord), ctx.CF(x + math.cos(a) * rr, under - gDepth / 2, z + math.sin(a) * rr, -math.deg(a)), { Color = steel.Color, Material = steel.Material, Name = "PadEdgeBeam" })
+		end
+	end
+	-- markings: white edge line, yellow touchdown ring, the H (each disc sits on the one under it)
+	disc(ctx, m, 0.1, 36, x, padTop + 0.05, z, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "PadEdgeLine" })
+	disc(ctx, m, 0.15, 35, x, padTop + 0.075, z, { Color = asphalt, Material = Enum.Material.Concrete, Name = "PadSurface" })
+	disc(ctx, m, 0.05, 26, x, padTop + 0.175, z, { Color = Color3.fromRGB(240, 196, 40), Material = Enum.Material.SmoothPlastic, Name = "TouchdownRing" })
+	disc(ctx, m, 0.1, 24, x, padTop + 0.2, z, { Color = asphalt, Material = Enum.Material.Concrete, Name = "PadCentre" })
+	local hTop = padTop + 0.3
 	local mark = { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "H" }
 	for _, dx in { -3, 3 } do
-		box(ctx, m, Vector3.new(1.4, 0.2, 9), x + dx, padTop + 0.4, z, mark)
+		box(ctx, m, Vector3.new(1.6, 0.05, 10), x + dx, hTop - 0.025, z, mark)
 	end
-	box(ctx, m, Vector3.new(4.6, 0.2, 1.4), x, padTop + 0.4, z, mark)
-	for k = 0, 7 do
-		local a = math.rad(k * 45 + 22.5)
-		box(ctx, m, Vector3.new(0.8, 0.5, 0.8), x + math.cos(a) * 12, padTop + 0.2, z + math.sin(a) * 12, {
-			Color = ctx.colors.accent,
+	box(ctx, m, Vector3.new(4.4, 0.05, 1.6), x, hTop - 0.025, z, mark)
+	-- edge lights on the white line, flush (walked over)
+	for k = 0, 15 do
+		local a = math.rad(k * 22.5 + 11.25)
+		local light = box(ctx, m, Vector3.new(0.5, 0.15, 0.5), x + math.cos(a) * 17.75, padTop + 0.175, z + math.sin(a) * 17.75, {
+			Color = Color3.fromRGB(120, 220, 120),
 			Material = Enum.Material.Neon,
+			CanCollide = false,
+			CastShadow = false,
 			Name = "PadLight",
 		})
+		if k % 4 == 0 then
+			warmLight(light, 8, 0.6)
+		end
 	end
+	-- glass rail round the edge (posts at every 22.5 degrees), open where the landing comes in
+	local railR = PAD.r - 0.3
+	local railY = padTop
+	for k = 0, 15 do
+		local a0, a1 = math.rad(k * 22.5), math.rad((k + 1) * 22.5)
+		local am = (a0 + a1) / 2
+		if not inGap(am) then
+			local chord = 2 * railR * math.sin(math.rad(11.25))
+			local cx, cz = x + math.cos(am) * railR * math.cos(math.rad(11.25)), z + math.sin(am) * railR * math.cos(math.rad(11.25))
+			Geometry.part(m, Vector3.new(0.2, 0.2, chord + 0.1), ctx.CF(cx, railY + 3.4, cz, -math.deg(am)), { Color = steel.Color, Material = steel.Material, Name = "Rail" })
+			Geometry.part(m, Vector3.new(0.1, 2.9, chord - 0.3), ctx.CF(cx, railY + 1.75, cz, -math.deg(am)), { Color = Palette.Glass, Material = Enum.Material.Glass, Transparency = 0.55, Name = "RailGlass" })
+		end
+		if not (inGap(a0 - math.rad(11.25)) and inGap(a0 + math.rad(11.25))) then
+			box(ctx, m, Vector3.new(0.3, 3.3, 0.3), x + math.cos(a0) * railR, railY + 1.65, z + math.sin(a0) * railR, { Color = steel.Color, Material = steel.Material, Name = "RailPost" })
+		end
+	end
+	-- where a helicopter parks
+	local spot = box(ctx, m, Vector3.new(1, 0.2, 1), x, hTop + 0.1, z, {
+		Transparency = 1,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Name = "HelicopterSpot",
+	})
+	spot:SetAttribute("ClearRadius", CLEAR_R)
 end
 
 local function reflectingPool(ctx: Ctx, m: Model)
