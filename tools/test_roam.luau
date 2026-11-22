@@ -923,6 +923,45 @@ check(not car.destroyed, "parked: 100 s away is not enough")
 advance(30)
 check(car.destroyed and T.active[po] == nil, "parked: removed after 120 s away")
 
+-- m1. E gets out of every car (2026-11-22): a plot car parks like a bike instead of going; a race
+-- car before the flag refuses (QUIT RACE is the way out); a flying car refuses until it lands
+do
+	local pq = newPlayer("Q", 2, v3(-1450, 9, 705))
+	local pc = plotCar(pq, "F1", v3(-1450, 9, 700), v3(0, 0, 1))
+	T.exitRemote(pq)
+	check(not pc.destroyed and T.active[pq] == pc, "exit: a plot car is not removed")
+	pc.seat.Occupant = nil
+	T.onVacant(pc)
+	advance(5)
+	check(not pc.destroyed and pc.chassis.Anchored == true and pc.vacantSince ~= nil, "exit: a plot car parks where it stopped")
+	drop(pc)
+
+	advance(1)
+	local pr3 = newPlayer("R3", 2, v3(-1450, 9, 705))
+	local rc = newCar(pr3, "F1", v3(-1450, 9, 700), v3(0, 0, 1), nil, nil)
+	rc.mode = "Race"
+	rc.model:SetAttribute("Mode", "Race")
+	local before = pr3.root.Position
+	T.exitRemote(pr3)
+	advance(1)
+	check(lastNote(pr3) == "Use QUIT RACE to leave the race" and pr3.root.Position == before and rc.seat.Occupant ~= nil, "exit in a race before the flag: refused (%s)", tostring(lastNote(pr3)))
+	rc.model:SetAttribute("RaceDone", true)
+	T.exitRemote(pr3)
+	advance(1)
+	check(pr3.root.Position ~= before, "exit in a race after the flag: the driver gets out")
+	drop(rc)
+
+	advance(1)
+	local pf = newPlayer("F", 2, v3(-1450, 9, 705))
+	local fc = plotCar(pf, "AeroFormula", v3(-1450, 60, 700), v3(0, 0, 1))
+	fc.model:SetAttribute("Flying", true)
+	local fBefore = pf.root.Position
+	T.exitRemote(pf)
+	advance(1)
+	check(lastNote(pf) == "Land first to get out" and pf.root.Position == fBefore, "exit while flying: refused (%s)", tostring(lastNote(pf)))
+	drop(fc)
+end
+
 -- m2. getting out on the island ground (round 4's exit spot in Roam): the floor, path and head-room
 -- checks run against terrain. The ground is a terrain heightfield with no parts on it; the bounds
 -- query stands in for one that reports the terrain under any box it is not told to leave out, and

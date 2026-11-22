@@ -39,6 +39,7 @@
 -- stress test keeps the narrow chassis upright (a full-mu raise made it hop and roll on hard
 -- braking near a standstill).
 local Vehicles = require("../Config/Vehicles")
+local EngineVoice = require("./EngineVoice")
 
 export type Kind = "Car" | "Kart" | "Bike"
 export type Curve = { { number } } -- { rpm, value }
@@ -109,7 +110,7 @@ export type Spec = {
 	steering: { lockDeg: number, speedReduction: number, slack: number },
 	bike: { maxLeanDeg: number }?,
 	flight: { thrust: number, lift: number, maxSpeed: number, turnRate: number }?, -- N, N, m/s, rad/s
-	sound: { kind: string, idlePitch: number, redlinePitch: number },
+	sound: EngineVoice.Profile, -- engine voice (VehicleFX); the bikes' is silent (volume 0)
 }
 
 local VehicleSpecs = {}
@@ -156,11 +157,18 @@ VehicleSpecs.RIDER_BRAKE_PITCH = 0.8
 -- only a small angle (fast bends) and BIKE_LOCK_USE_SLOW where it needs a large one (slow hairpins,
 -- where the steered front tyre also drags the bike back), blended between the two angles, plus
 -- BIKE_LOCK_SLIP of the peak slip angle. The envelope's bends (VehicleSpecs.bend) use the same lock.
+-- 2026-11-22 (the owner: the bikes' turning radius "a little bit smaller, like tinily"): USE_SLOW
+-- went from 0.7 to 0.77 and the mechanical lock got BIKE_MECH_TIGHTEN, so the full-lock circles
+-- up to about 18 studs/s are about 9 % tighter (tools/test_physics.luau bikeCircle). USE_FAST is
+-- unchanged: in fast bends the circle already runs the tyres near their grip.
 VehicleSpecs.BIKE_LOCK_USE_FAST = 0.95
-VehicleSpecs.BIKE_LOCK_USE_SLOW = 0.7
+VehicleSpecs.BIKE_LOCK_USE_SLOW = 0.77
 VehicleSpecs.BIKE_LOCK_BLEND_FROM = math.rad(6)
 VehicleSpecs.BIKE_LOCK_BLEND_TO = math.rad(14)
 VehicleSpecs.BIKE_LOCK_SLIP = 0.1
+-- Bikes: the mechanical lock (Config/Vehicles steerLow / steerHigh) is tightened by this factor on
+-- its tangent, so the low-speed full-lock circle (wheelbase / tan(lock)) shrinks by 1 - 1/factor.
+VehicleSpecs.BIKE_MECH_TIGHTEN = 1.1
 
 local S = VehicleSpecs.METERS_PER_STUD
 local G = VehicleSpecs.G
@@ -351,7 +359,7 @@ type Params = {
 	suspension: { freqFront: number, freqRear: number, damping: number, travel: number, antiRoll: number },
 	maxLeanDeg: number?,
 	flight: { thrustG: number, liftG: number, speedFrac: number, turnRate: number }?,
-	sound: { kind: string, idlePitch: number, redlinePitch: number },
+	sound: EngineVoice.ProfileIn, -- engine voice (Vehicle/EngineVoice), filled with its defaults
 }
 
 -- Torque shapes: { rpm / limiter, torque / peak torque }. The last point is the limiter (0).
@@ -414,6 +422,15 @@ local function round(x: number, places: number): number
 	return math.floor(x * m + 0.5) / m
 end
 
+-- The mechanical steering lock (degrees) the physics uses for a Config/Vehicles lock: a bike's is
+-- tightened by BIKE_MECH_TIGHTEN on its tangent.
+local function mechLock(kind: Kind, deg: number): number
+	if kind ~= "Bike" then
+		return deg
+	end
+	return round(math.deg(math.atan(math.tan(math.rad(deg)) * VehicleSpecs.BIKE_MECH_TIGHTEN)), 2)
+end
+
 local TOP_GEAR_MARGIN = 1.03
 
 local function build(p: Params): Spec
@@ -450,6 +467,8 @@ local function build(p: Params): Spec
 		cdA = math.max(0.02, (pw - roll) / (0.5 * RHO * vd ^ 3))
 	end
 	local h = v.handling
+	local lockLow = mechLock(p.kind, h.steerLow)
+	local lockHigh = mechLock(p.kind, h.steerHigh)
 	local spec: Spec = {
 		id = p.id,
 		kind = p.kind,
@@ -500,8 +519,8 @@ local function build(p: Params): Spec
 			antiRoll = p.suspension.antiRoll,
 		},
 		steering = {
-			lockDeg = h.steerLow,
-			speedReduction = round(1 - h.steerHigh / h.steerLow, 3),
+			lockDeg = lockLow,
+			speedReduction = round(1 - lockHigh / lockLow, 3),
 			slack = STEER_SLACK,
 		},
 		bike = if p.maxLeanDeg then { maxLeanDeg = p.maxLeanDeg } else nil,
@@ -513,7 +532,7 @@ local function build(p: Params): Spec
 				turnRate = p.flight.turnRate,
 			}
 			else nil,
-		sound = p.sound,
+		sound = EngineVoice.profile(p.sound),
 	}
 	return spec
 end
@@ -571,7 +590,20 @@ local function formula(id: string, power: number, mu: number, cdA: number, clA: 
 		clA = clA,
 		balance = 0.44,
 		suspension = { freqFront = 3.4, freqRear = 3.6, damping = 0.5, travel = 0.05, antiRoll = 0.5 },
-		sound = { kind = "HybridV6", idlePitch = 0.55, redlinePitch = 1.9 },
+		-- the GP-1 (F1): a hybrid V6 that rises to a clean scream, the edge an octave up over the top
+		sound = {
+			kind = "HybridV6",
+			idlePitch = 0.55,
+			redlinePitch = 2.1,
+			curve = 1.1,
+			volume = 1,
+			edge = 0.32,
+			edgeFrom = 0.45,
+			eqLow = 0,
+			eqMid = -2,
+			eqHigh = 4,
+			distortion = 0.05,
+		},
 	}
 end
 
@@ -618,7 +650,7 @@ local rustyBike: Params = {
 	balance = 0.5,
 	suspension = { freqFront = 3.0, freqRear = 3.0, damping = 0.55, travel = 0.03, antiRoll = 0 },
 	maxLeanDeg = 48,
-	sound = { kind = "Bike", idlePitch = 1, redlinePitch = 1 },
+	sound = { kind = "Rider", idlePitch = 1, redlinePitch = 1.01, volume = 0 }, -- no engine (VehicleFX plays tyre roll and ticks)
 }
 table.insert(PARAMS, rustyBike)
 
@@ -663,7 +695,7 @@ local roadBike: Params = {
 	balance = 0.5,
 	suspension = { freqFront = 3.0, freqRear = 3.0, damping = 0.55, travel = 0.03, antiRoll = 0 },
 	maxLeanDeg = 50,
-	sound = { kind = "Bike", idlePitch = 1, redlinePitch = 1 },
+	sound = { kind = "Rider", idlePitch = 1, redlinePitch = 1.01, volume = 0 }, -- no engine (VehicleFX plays tyre roll and ticks)
 }
 table.insert(PARAMS, roadBike)
 
@@ -705,7 +737,30 @@ local rentalKart: Params = {
 	clA = 0,
 	balance = 0.5,
 	suspension = { freqFront = 4.0, freqRear = 4.0, damping = 0.5, travel = 0.025, antiRoll = 0 },
-	sound = { kind = "Single", idlePitch = 0.7, redlinePitch = 1.5 },
+	-- a small four-stroke single: light, buzzy and raspy, high-pitched, much quieter than a car.
+	-- Played fast and pitch-shifted up (a small engine), the lows cut, distorted, with the putt of
+	-- its one cylinder (firing every other turn: rpm / 120 Hz) chopping it at low rpm
+	sound = {
+		kind = "Single",
+		idlePitch = 1.05,
+		redlinePitch = 2.2,
+		curve = 0.9,
+		volume = 0.5,
+		throttleGain = 0.5,
+		crossFrom = 0.15,
+		crossTo = 0.55,
+		edge = 0.4,
+		edgeOctave = 2,
+		edgeFrom = 0.1,
+		eqLow = -14,
+		eqMid = 2,
+		eqHigh = 4,
+		distortion = 0.45,
+		pitchShift = 1.25,
+		chop = 0.55,
+		chopRate = 8.3,
+		chopFade = 0.7,
+	},
 }
 table.insert(PARAMS, rentalKart)
 
@@ -745,7 +800,29 @@ local racingKart: Params = {
 	clA = 0,
 	balance = 0.5,
 	suspension = { freqFront = 4.2, freqRear = 4.2, damping = 0.5, travel = 0.025, antiRoll = 0 },
-	sound = { kind = "TwoStroke", idlePitch = 0.6, redlinePitch = 2.1 },
+	-- a revvy two-stroke: higher and buzzier still (it fires every turn, too fast to putt), a
+	-- ring-ding rasp that climbs a long way up the rpm, a little louder than the Rental Kart
+	sound = {
+		kind = "TwoStroke",
+		idlePitch = 0.95,
+		redlinePitch = 2.6,
+		curve = 1.15,
+		volume = 0.6,
+		throttleGain = 0.55,
+		crossFrom = 0.2,
+		crossTo = 0.6,
+		edge = 0.55,
+		edgeOctave = 2,
+		edgeFrom = 0.05,
+		eqLow = -16,
+		eqMid = 0,
+		eqHigh = 6,
+		distortion = 0.55,
+		pitchShift = 1.4,
+		chop = 0.15,
+		chopRate = 16.7,
+		chopFade = 0.3,
+	},
 }
 table.insert(PARAMS, racingKart)
 
@@ -778,7 +855,24 @@ do
 	f4.bias = 0.6
 	f4.balance = 0.42
 	f4.suspension = { freqFront = 2.8, freqRear = 3.0, damping = 0.5, travel = 0.05, antiRoll = 0.4 }
-	f4.sound = { kind = "Inline4", idlePitch = 0.6, redlinePitch = 1.7 }
+	-- the junior formulas get smoother up the ladder: the F4's four-cylinder is the roughest, a
+	-- grainy mid-range bark with a little chop at idle
+	f4.sound = {
+		kind = "Inline4",
+		idlePitch = 0.62,
+		redlinePitch = 1.7,
+		curve = 0.95,
+		volume = 0.8,
+		edge = 0.12,
+		edgeFrom = 0.6,
+		eqLow = -3,
+		eqMid = 4,
+		eqHigh = 0,
+		distortion = 0.28,
+		chop = 0.18,
+		chopRate = 4,
+		chopFade = 0.35,
+	}
 	table.insert(PARAMS, f4)
 
 	local f3 = formula("F3", 280000, 1.56, 1.0, 4.8, 3.8)
@@ -809,7 +903,23 @@ do
 	f3.bias = 0.58
 	f3.balance = 0.43
 	f3.suspension = { freqFront = 3.0, freqRear = 3.2, damping = 0.5, travel = 0.05, antiRoll = 0.45 }
-	f3.sound = { kind = "V6", idlePitch = 0.6, redlinePitch = 1.8 }
+	-- F3: a naturally aspirated V6, rounder and less gritty than the F4, a touch higher at the top
+	f3.sound = {
+		kind = "V6",
+		idlePitch = 0.6,
+		redlinePitch = 1.85,
+		curve = 1,
+		volume = 0.88,
+		edge = 0.2,
+		edgeFrom = 0.55,
+		eqLow = 0,
+		eqMid = 1,
+		eqHigh = 2,
+		distortion = 0.15,
+		chop = 0.06,
+		chopRate = 4,
+		chopFade = 0.3,
+	}
 	table.insert(PARAMS, f3)
 
 	local f2 = formula("F2", 455000, 1.62, 1.15, 4.0, 4.5)
@@ -838,16 +948,60 @@ do
 	}
 	f2.gears = { count = 6, first = 0.36, final = 3.3, shiftTime = 0.045, up = 0.955, down = 0.6, reverse = 0.13 }
 	f2.suspension = { freqFront = 3.2, freqRear = 3.4, damping = 0.5, travel = 0.05, antiRoll = 0.5 }
-	f2.sound = { kind = "V6Turbo", idlePitch = 0.55, redlinePitch = 1.8 }
+	-- F2: a turbo V6, smooth and muffled by the turbo (softer mids, fuller lows), with a whistle
+	-- on the edge layer through the whole rev range
+	f2.sound = {
+		kind = "V6Turbo",
+		idlePitch = 0.52,
+		redlinePitch = 1.95,
+		curve = 1,
+		volume = 0.92,
+		edge = 0.18,
+		edgeFrom = 0.15,
+		eqLow = 4,
+		eqMid = -5,
+		eqHigh = 2,
+		distortion = 0.08,
+		pitchShift = 0.95,
+	}
 	table.insert(PARAMS, f2)
 
 	table.insert(PARAMS, formula("F1", 680000, 1.7, 1.3, 3.7, 5.5))
 
 	local evo = formula("F1Evo", 710000, 1.76, 1.35, 4.0, 5.8)
+	-- the GP-2 (F1Evo): higher and cleaner than the GP-1, more of the scream
+	evo.sound = {
+		kind = "HybridV6",
+		idlePitch = 0.6,
+		redlinePitch = 2.35,
+		curve = 1.15,
+		volume = 1.02,
+		edge = 0.45,
+		edgeFrom = 0.4,
+		eqLow = -1,
+		eqMid = -3,
+		eqHigh = 7,
+		distortion = 0.02,
+		pitchShift = 1.06,
+	}
 	table.insert(PARAMS, evo)
 
 	local champ = formula("F1Champion", 746000, 1.84, 1.4, 4.2, 6.0)
-	champ.sound = { kind = "HybridV6", idlePitch = 0.55, redlinePitch = 2.0 }
+	-- the GP-3 Champion: the top of the ladder screams highest of all, almost no grit
+	champ.sound = {
+		kind = "HybridV6",
+		idlePitch = 0.64,
+		redlinePitch = 2.65,
+		curve = 1.25,
+		volume = 1.06,
+		edge = 0.6,
+		edgeFrom = 0.3,
+		eqLow = -3,
+		eqMid = -4,
+		eqHigh = 9,
+		distortion = 0,
+		pitchShift = 1.15,
+	}
 	table.insert(PARAMS, champ)
 
 	local h76 = formula("Heritage76", 360000, 1.62, 1.05, 2.6, 2.6)
@@ -889,7 +1043,24 @@ do
 	h76.bias = 0.6
 	h76.balance = 0.42
 	h76.suspension = { freqFront = 2.4, freqRear = 2.6, damping = 0.42, travel = 0.08, antiRoll = 0.3 }
-	h76.sound = { kind = "V8", idlePitch = 0.6, redlinePitch = 1.7 }
+	-- Heritage 76: an old V8, a gritty howl with a burble (its big cylinders chop the idle)
+	h76.sound = {
+		kind = "V8",
+		idlePitch = 0.5,
+		redlinePitch = 1.75,
+		curve = 0.9,
+		volume = 1.05,
+		edge = 0.2,
+		edgeFrom = 0.55,
+		eqLow = 5,
+		eqMid = 2,
+		eqHigh = -1,
+		distortion = 0.32,
+		pitchShift = 0.95,
+		chop = 0.22,
+		chopRate = 4,
+		chopFade = 0.4,
+	}
 	table.insert(PARAMS, h76)
 
 	local hyper = formula("Hypercar", 500000, 1.5, 0.95, 4.4, 4.0)
@@ -923,12 +1094,50 @@ do
 	hyper.bias = 0.55
 	hyper.balance = 0.45
 	hyper.suspension = { freqFront = 2.8, freqRear = 3.0, damping = 0.5, travel = 0.07, antiRoll = 0.55 }
-	hyper.sound = { kind = "HybridV8", idlePitch = 0.5, redlinePitch = 1.6 }
+	-- Hypercar: deep and big. Played slow and pitch-shifted down, the lows pushed up, and its edge
+	-- an octave DOWN (a sub rumble under the engine), loudest of the road-going ladder
+	hyper.sound = {
+		kind = "HybridV8",
+		idlePitch = 0.42,
+		redlinePitch = 1.45,
+		curve = 0.85,
+		volume = 1.15,
+		throttleGain = 0.45,
+		crossFrom = 0.3,
+		crossTo = 0.8,
+		edge = 0.3,
+		edgeOctave = 0.5,
+		edgeFrom = 0,
+		eqLow = 8,
+		eqMid = 1,
+		eqHigh = -4,
+		distortion = 0.2,
+		pitchShift = 0.85,
+		chop = 0.1,
+		chopRate = 4,
+		chopFade = 0.3,
+	}
 	table.insert(PARAMS, hyper)
 
 	local aero = formula("AeroFormula", 680000, 1.7, 1.3, 3.7, 5.5)
 	aero.massKg = 820
 	aero.flight = { thrustG = 1.0, liftG = 1.1, speedFrac = 0.95, turnRate = 1.3 }
+	-- Aero-Formula: the GP-1's engine with a fan whine riding on top at every rpm (its edge layer
+	-- comes in from idle), brighter and lighter in the lows
+	aero.sound = {
+		kind = "HybridV6Fan",
+		idlePitch = 0.66,
+		redlinePitch = 2.0,
+		curve = 1,
+		volume = 0.95,
+		edge = 0.5,
+		edgeFrom = 0,
+		eqLow = -5,
+		eqMid = 0,
+		eqHigh = 5,
+		distortion = 0.03,
+		pitchShift = 1.1,
+	}
 	table.insert(PARAMS, aero)
 end
 

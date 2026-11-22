@@ -166,7 +166,9 @@ luau tools/sim.luau              # economy pacing: milestone times for a typical
 luau tools/calibrate.luau | python3 tools/apply_prices.py   # regenerate catalog prices (land prices are hand-tuned: check the diff)
 luau tools/test_progress.luau    # progression, land and buy-pad placement checks
 luau tools/test_lap_cash.luau    # passive rate (AI drivers only), each upgrade's "+$x PER LAP", lap records per track and vault save migrations
-luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability, bike skid, hitch at speed, tier-0 lap drift)
+luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability, bike skid and turning circles, hitch at speed, tier-0 lap drift)
+luau tools/test_engine_sound.luau # engine voices: every profile in range, each car distinct from its ladder neighbours
+luau tools/test_sprint.luau      # holding Shift round the Dirt Track oval sprints steadily under the cornering cap
 luau tools/check_tracks.luau     # plot layouts (self-overlap, radii) and the Dirt Track pace (bikes beat every sprint)
 luau tools/test_touch_look.luau  # drive free-look: touch drag-look, mouse ease-back and touch button routing (mocked input)
 luau tools/test_breakables.luau  # breakable props: speed lost by prop and car weight, the server's hit checks, the agreed timings
@@ -181,7 +183,7 @@ The luau CLI cannot read files, so the two gameplay tests take the module's sour
 luau --codegen tools/check_island.luau     # acceptance check: road geometry (radii, tangency, grades, a GP-1 round the hairpins, level ends on the mountain roads), junctions and tee curves, clearance between roads, terrain under the roads, fill without a viaduct, made-ground cliffs beside the verges, hub seam, bridges, walls, POIs, part and timing budgets (-a verbose for per-road tables and the calibration fits)
 luau --codegen tools/island_fit.luau > src/shared/Config/IslandRoads.luau   # refit the roads after editing Config/Island (bump Island.VERSION first)
 luau --codegen tools/dump_island.luau -a grid final 16 > grid.txt          # ground for map previews (also: -a grid natural 20, -a roads, -a meta)
-luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"   # free roam rules, the Plot / Roam handover at the plot box, paddock-road resets, spawns and getting out on island terrain
+luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"   # free roam rules, the Plot / Roam handover at the plot box, paddock-road resets, spawns, getting out on island terrain, and getting out of a car (parks; refused in flight and in a race before the flag)
 luau tools/test_island_build.luau -a "$(cat src/server/Island/IslandBuild.luau)" # the island boot task: slices, failures, IslandReady / IslandError
 python3 tools/lib/islandbundle.py tools/measure_island.luau && luau --codegen build/measure_island.luau   # builds every island part offline (mocked Roblox, about 12 s), counts them against the budgets and tools/lib/island_cal.luau, measures the asphalt folds as built (fails where a road folds by more than twice its class fold), checks a CarBarrier over every fall beside a road or pad edge, and checks every direction sign's arrows and every road sign's side of the road from the boards as built
 ```

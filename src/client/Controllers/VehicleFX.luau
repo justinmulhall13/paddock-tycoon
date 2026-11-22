@@ -17,8 +17,12 @@
 --         lean and crank angle.
 -- Local car: driven by VehiclePhysics telemetry. Remote cars: spin from forward speed, steer from
 --         yaw rate, suspension from one cheap ray per wheel (nearby cars only).
--- Audio:  a small pool of engine "voices" (EngineLow + EngineHigh cross-faded by rpm, limiter
---         stutter, tyre squeal) assigned to the nearest cars within AUDIO_RANGE. Bikes have no
+-- Audio:  a small pool of engine "voices" assigned to the nearest cars within AUDIO_RANGE. Each
+--         car's voice is its spec's sound profile (Vehicle/EngineVoice): EngineLow and EngineHigh
+--         cross-faded by rpm plus an "edge" layer (EngineHigh pitch-shifted an octave up or down),
+--         shaped per car by PlaybackSpeed curves, EqualizerSoundEffect, DistortionSoundEffect,
+--         PitchShiftSoundEffect and TremoloSoundEffect (set when a voice is given to a car), with
+--         the limiter stutter and the tyre squeal on top. Bikes have no
 --         engine: a low tyre-roll / wind loop, the freewheel ratchet ticking while coasting and
 --         soft chain ticks while pedalling.
 -- FX:     pooled skid-mark Trails, tyre smoke / dust (ParticleEmitter:Emit by slip), landing
@@ -44,6 +48,7 @@ local Sounds = require(Shared.Config.Sounds)
 local Teams = require(Shared.Config.Teams)
 local VehicleSpecs = require(Shared.Vehicle.VehicleSpecs)
 local VehiclePhysics = require(Shared.Vehicle.VehiclePhysics)
+local EngineVoice = require(Shared.Vehicle.EngineVoice)
 local RiderRig = require(Shared.Vehicle.RiderRig)
 
 local VehicleFX = {}
@@ -123,10 +128,23 @@ type SkidRig = {
 	freeAt: number, -- os.clock() when released (its marks fade over SKID_LIFETIME)
 }
 
+-- The effects on one engine layer (created once per voice, set by applyProfile).
+type LayerFX = {
+	eq: EqualizerSoundEffect,
+	dist: DistortionSoundEffect,
+	shift: PitchShiftSoundEffect,
+	trem: TremoloSoundEffect?, -- the low and high layers only
+}
+
 type Voice = {
 	anchor: Attachment,
 	low: Sound,
 	high: Sound,
+	edge: Sound, -- EngineHigh again, pitch-shifted (EngineVoice edge layer)
+	lowFX: LayerFX,
+	highFX: LayerFX,
+	edgeFX: LayerFX,
+	profile: EngineVoice.Profile?, -- the profile the effects are set for
 	squeal: Sound?,
 	wind: Sound,
 	tick: Sound, -- bikes: freewheel / chain ticks
@@ -375,6 +393,75 @@ local function newSound(name: string, id: string, parent: Instance, maxDist: num
 	return s
 end
 
+-- Effects run PitchShift, then Distortion, then the EQ, then the Tremolo (higher Priority first).
+local function layerFX(s: Sound, tremolo: boolean): LayerFX
+	local shift = Instance.new("PitchShiftSoundEffect")
+	shift.Priority = 4
+	shift.Enabled = false
+	shift.Parent = s
+	local dist = Instance.new("DistortionSoundEffect")
+	dist.Priority = 3
+	dist.Enabled = false
+	dist.Parent = s
+	local eq = Instance.new("EqualizerSoundEffect")
+	eq.Priority = 2
+	eq.Enabled = false
+	eq.Parent = s
+	local trem: TremoloSoundEffect? = nil
+	if tremolo then
+		local t = Instance.new("TremoloSoundEffect")
+		t.Priority = 1
+		t.Duty = 0.5
+		t.Enabled = false
+		t.Parent = s
+		trem = t
+	end
+	return { eq = eq, dist = dist, shift = shift, trem = trem }
+end
+
+local function setLayer(fx: LayerFX, eqLow: number, eqMid: number, eqHigh: number, distortion: number, octave: number)
+	fx.eq.LowGain, fx.eq.MidGain, fx.eq.HighGain = eqLow, eqMid, eqHigh
+	fx.eq.Enabled = eqLow ~= 0 or eqMid ~= 0 or eqHigh ~= 0
+	fx.dist.Level = distortion
+	fx.dist.Enabled = distortion > 0
+	fx.shift.Octave = octave
+	fx.shift.Enabled = math.abs(octave - 1) > 1e-3
+end
+
+-- Sets a voice's effects for a car's profile (once, when the voice is given to the car). The edge
+-- layer carries the profile's octave on top of its pitch shift, its rasp, and its EQ without the
+-- low cut (the sub octave of a big engine keeps its weight).
+local function applyProfile(v: Voice, p: EngineVoice.Profile)
+	if v.profile == p then
+		return
+	end
+	v.profile = p
+	setLayer(v.lowFX, p.eqLow, p.eqMid, p.eqHigh, p.distortion, p.pitchShift)
+	setLayer(v.highFX, p.eqLow, p.eqMid, p.eqHigh, p.distortion, p.pitchShift)
+	local edgeOctave = math.clamp(p.edgeOctave * p.pitchShift, 0.5, 2)
+	setLayer(v.edgeFX, math.max(p.eqLow, 0), p.eqMid, p.eqHigh, math.min(p.distortion * 1.2, 1), edgeOctave)
+	for _, fx in { v.lowFX, v.highFX } do
+		local t = fx.trem
+		if t then
+			t.Enabled = p.chop > 0
+			t.Depth = 0
+		end
+	end
+end
+
+-- The tremolo's putt for this frame (written only when it moves, like every other per-frame value).
+local function setChop(fx: LayerFX, depth: number, hz: number)
+	local t = fx.trem
+	if t then
+		if math.abs(t.Depth - depth) > 1e-3 then
+			t.Depth = depth
+		end
+		if math.abs(t.Frequency - hz) > 0.05 then
+			t.Frequency = hz
+		end
+	end
+end
+
 local function buildVoices()
 	for i = 1, MAX_VOICES do
 		local anchor = attachment("EngineVoice" .. i)
@@ -385,10 +472,18 @@ local function buildVoices()
 		end
 		local tick = newSound("BikeTick", TICK_ID, anchor, 60)
 		tick.Looped = false
+		local low = newSound("EngineLow", Sounds.EngineLow, anchor, AUDIO_RANGE)
+		local high = newSound("EngineHigh", Sounds.EngineHigh, anchor, AUDIO_RANGE)
+		local edge = newSound("EngineEdge", Sounds.EngineHigh, anchor, AUDIO_RANGE)
 		table.insert(voices, {
 			anchor = anchor,
-			low = newSound("EngineLow", Sounds.EngineLow, anchor, AUDIO_RANGE),
-			high = newSound("EngineHigh", Sounds.EngineHigh, anchor, AUDIO_RANGE),
+			low = low,
+			high = high,
+			edge = edge,
+			lowFX = layerFX(low, true),
+			highFX = layerFX(high, true),
+			edgeFX = layerFX(edge, false),
+			profile = nil,
 			squeal = squeal,
 			wind = newSound("Wind", WIND_SOUND, anchor, 90),
 			tick = tick,
@@ -555,9 +650,10 @@ end
 
 local function stopVoice(v: Voice)
 	v.car = nil
-	v.low.Volume, v.high.Volume, v.wind.Volume = 0, 0, 0
+	v.low.Volume, v.high.Volume, v.edge.Volume, v.wind.Volume = 0, 0, 0, 0
 	v.low:Stop()
 	v.high:Stop()
+	v.edge:Stop()
 	v.wind:Stop()
 	v.tick:Stop()
 	v.tickAcc, v.tickLeft = 0, 0
@@ -1481,6 +1577,8 @@ end
 -- Audio
 
 local ranked: { Car } = {}
+local voiceMix = EngineVoice.newMix() -- reused by every updateVoice
+local DEFAULT_VOICE = EngineVoice.profile({ kind = "Default", idlePitch = 0.8, redlinePitch = 2 })
 
 local function byDistance(a: Car, b: Car): boolean
 	return a.dist < b.dist
@@ -1515,8 +1613,11 @@ local function assignVoices()
 					if car.bike then
 						v.wind:Play()
 					else
+						local sp = car.spec
+						applyProfile(v, if sp then sp.sound else DEFAULT_VOICE)
 						v.low:Play()
 						v.high:Play()
+						v.edge:Play()
 						v.wind:Play()
 					end
 					local sq = v.squeal
@@ -1576,24 +1677,23 @@ local function updateVoice(v: Voice, dt: number)
 		return
 	end
 	local sp = car.spec
-	local idlePitch = if sp then sp.sound.idlePitch else 0.8
-	local redPitch = if sp then sp.sound.redlinePitch else 2
+	local p = if sp then sp.sound else DEFAULT_VOICE
 	local span = math.max(car.redlineRpm - car.idleRpm, 1)
 	local x = math.clamp((car.rpm - car.idleRpm) / span, 0, 1.08)
-	local pitch = idlePitch + (redPitch - idlePitch) * x
-	local base = (if isLocal then 0.55 else 0.42) * (0.62 + 0.38 * car.throttle)
-	if car.limiter then
-		-- fuel-cut stutter around 18 Hz
-		if math.floor(clock * 18) % 2 == 0 then
-			base *= 0.4
-			pitch *= 0.97
-		end
+	-- fuel-cut stutter (EngineVoice.LIMITER_HZ) while on the limiter
+	local cut = car.limiter and math.floor(clock * EngineVoice.LIMITER_HZ) % 2 == 0
+	local m = EngineVoice.mix(p, x, car.throttle, cut, isLocal, voiceMix)
+	v.low.Volume = m.low
+	v.high.Volume = m.high
+	v.edge.Volume = m.edge
+	v.low.PlaybackSpeed = m.pitch
+	v.high.PlaybackSpeed = m.pitch
+	v.edge.PlaybackSpeed = m.edgePitch
+	if p.chop > 0 then
+		local hz = EngineVoice.chopHz(p, car.rpm)
+		setChop(v.lowFX, m.chopDepth, hz)
+		setChop(v.highFX, m.chopDepth, hz)
 	end
-	local hi = smoothstep(0.25, 0.7, x)
-	v.low.Volume = base * (1 - hi * 0.85)
-	v.high.Volume = base * (0.15 + hi * 0.85)
-	v.low.PlaybackSpeed = pitch
-	v.high.PlaybackSpeed = pitch
 	-- a whisper of wind in fast cars, mostly for the cockpit view
 	local f = math.clamp(speed / 160, 0, 1)
 	v.wind.Volume = if isLocal then 0.18 * f * f else 0

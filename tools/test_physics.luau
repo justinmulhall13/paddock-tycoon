@@ -821,6 +821,44 @@ local function bikeFullLock(id: string, cast: VehiclePhysics.Cast, v0: number, p
 	return math.deg(maxSlip), maxSkid, spun, rig.bad
 end
 
+-- Bikes: the tightest steady circle at speed v0. The rider holds full lock with the keys (built at
+-- the keys' rate) and pedals to hold v0, for 4 s; over the last 2 s the turning radius is the speed
+-- over the yaw rate. Returns the mean radius (studs), the largest tyre skid telemetry and the
+-- largest rear-tyre slip angle (degrees) while circling.
+local function bikeCircle(id: string, cast: VehiclePhysics.Cast, v0: number): (number, number, number, string?)
+	local rig = makeRig(id, "Standard", nil, cast)
+	local dt = 1 / 60
+	place(rig, 0, rig.cog, 0, 0, v0)
+	while rig.time < 0.6 do
+		setInput(rig, if forwardSpeed(rig) < v0 then 1 else 0, 0, 0)
+		frame(rig, dt)
+	end
+	local t, steer = 0, 0
+	local rSum, n, maxSkid, maxSlip = 0, 0, 0, 0
+	while t < 4 do
+		steer = approach(steer, 1, steerRate(rig, "Standard", false), dt)
+		local v = horizontalSpeed(rig)
+		setInput(rig, math.clamp(0.3 + (v0 - v) * 0.4, 0, 1), 0, steer)
+		frame(rig, dt)
+		t += dt
+		if rig.bad then
+			break
+		end
+		if t > 2 then
+			local b = rig.body
+			local yaw = math.abs(b.wx * b.r[2] + b.wy * b.r[5] + b.wz * b.r[8])
+			rSum += v / math.max(yaw, 1e-3)
+			n += 1
+			local tel = rig.sim.telemetry
+			maxSlip = math.max(maxSlip, math.abs(tel.wheels.R.slipAngle))
+			for _, w in tel.wheels do
+				maxSkid = math.max(maxSkid, w.skid)
+			end
+		end
+	end
+	return rSum / math.max(n, 1), maxSkid, math.deg(maxSlip), rig.bad
+end
+
 -- Bikes: a stop from v0 on `cast`, the brake building at brakeRate units/s (KEY_BRAKE_UP for the
 -- keyboard, math.huge for a slammed trigger) while the steer keys build towards `steer`. With
 -- settle > 0 the bike first rides the bend at v0 for that long, so the brake comes on at full
@@ -1310,6 +1348,19 @@ end
 local BEND_RADII = { 12, 15, 20, 25, 29 }
 -- VehicleFX starts skid marks at 0.4 skid telemetry
 local SKID_MARK = 0.4
+-- Bikes' full-lock circles on dirt (bikeCircle), radius in studs before the 2026-11-22 tightening
+-- (BIKE_LOCK_USE_SLOW 0.7, the mechanical lock as Config/Vehicles has it). The new lock must land
+-- between BIKE_CIRCLE_MIN and BIKE_CIRCLE_MAX of these: a tiny bit tighter, never a big change.
+-- At 24 studs/s and up the old circle already ran the tyres near their grip (1.4-1.6 g), so there
+-- the radius may only stay the same (BIKE_CIRCLE_SAME) or shrink: a tighter one would skid.
+local BIKE_CIRCLE_SPEEDS = { 6, 12, 18, 24, 30 }
+local BIKE_CIRCLE_WAS: { [string]: { [number]: number } } = {
+	RustyBike = { [6] = 5.26, [12] = 5.95, [18] = 12.61, [24] = 18.38, [30] = 25.6 },
+	RoadBike = { [6] = 5.38, [12] = 5.9, [18] = 12.54, [24] = 18.1, [30] = 25.89 },
+}
+local BIKE_CIRCLE_TIGHTER = { [6] = true, [12] = true, [18] = true }
+local BIKE_CIRCLE_MIN, BIKE_CIRCLE_MAX = 0.86, 0.94
+local BIKE_CIRCLE_SAME = 1.01
 local totalStep, totalSteps, worstStep = 0, 0, 0
 local behaviourNotes: { string } = {}
 local hitchNotes: { string } = {} -- id |vy|/pitch-roll after four 1/15 s frames
@@ -1443,6 +1494,21 @@ for _, v in Vehicles.List do
 			check(id, speeds[29] >= 30, string.format("dirt bend R 29: %.1f studs/s (bikes hold 30, far over a runner's bend cap of about 22 there)", speeds[29]))
 			local _, gv = skidpad(id, 29, nil, nil, PLAIN_GROUND)
 			table.insert(parts, string.format("plain Ground R29 %.1f", gv))
+			-- full-lock circles (the owner, 2026-11-22: "for turning with the bikes the radius needs
+			-- to be a little bit smaller, like tinily"): about 9 % under the old radii, still planted
+			local circles: { string } = {}
+			for _, v0 in BIKE_CIRCLE_SPEEDS do
+				local r, cskid, cslip, cbad = bikeCircle(id, DIRT, v0)
+				local was = (BIKE_CIRCLE_WAS[id] or {})[v0]
+				check(id, cbad == nil and cskid <= SKID_MARK and cslip <= 8, string.format("full-lock circle at %d studs/s: skid %.2f, rear slip %.1f deg%s", v0, cskid, cslip, if cbad then ", " .. cbad else ""))
+				if was and BIKE_CIRCLE_TIGHTER[v0] then
+					check(id, r <= was * BIKE_CIRCLE_MAX and r >= was * BIKE_CIRCLE_MIN, string.format("full-lock circle at %d studs/s: radius %.2f studs, want %.0f-%.0f %% of the old %.2f", v0, r, BIKE_CIRCLE_MIN * 100, BIKE_CIRCLE_MAX * 100, was))
+				elseif was then
+					check(id, r <= was * BIKE_CIRCLE_SAME, string.format("full-lock circle at %d studs/s: radius %.2f studs, wider than the old %.2f", v0, r, was))
+				end
+				table.insert(circles, string.format("%d: R %.2f%s", v0, r, if was then string.format(" (%.0f %%)", r / was * 100) else ""))
+			end
+			table.insert(parts, "full-lock circles " .. table.concat(circles, ", "))
 			-- at every assist level the rider keeps both tyres planted: full steering from speed
 			-- with the keys or a flicked stick (pedalling, coasting or braking hard), and keyboard or
 			-- slammed-trigger stops in a straight line, at full lean in a settled bend, and turning

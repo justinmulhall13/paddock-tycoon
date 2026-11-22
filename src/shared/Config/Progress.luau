@@ -46,8 +46,13 @@ end
 
 -- Run speed for a walk speed: SPRINT_MULT faster while sprint is held, once it is unlocked. The
 -- client sets it while sprinting (local only), so the server's foot lap checks use it too.
-function Progress.runSpeed(walk: number, canSprint: boolean, sprinting: boolean): number
-	return if canSprint and sprinting then walk * Progress.SPRINT_MULT else walk
+-- `cap` (studs/s) is the Dirt Track's cornering cap when one holds the runner back: the server
+-- puts it on the Humanoid as the PACE_ATTR attribute (Services/Laps) and the client's sprint
+-- (Controllers/Sprint) never runs faster than it, sprinting or walking.
+Progress.PACE_ATTR = "PaceCap"
+function Progress.runSpeed(walk: number, canSprint: boolean, sprinting: boolean, cap: number?): number
+	local run = if canSprint and sprinting then walk * Progress.SPRINT_MULT else walk
+	return if cap and cap > 0 then math.min(run, cap) else run
 end
 
 function Progress.derive(owned: { [string]: any }, trophyCount: number?): Derived

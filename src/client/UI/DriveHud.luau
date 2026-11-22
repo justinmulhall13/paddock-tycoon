@@ -12,7 +12,9 @@
 --   * Bicycles (telemetry.unit "CADENCE") get their own small panel instead: no tacho, no gears,
 --     no rev lights. A drawn bike icon, a big speed number, one PEDAL / COAST / BRAKE effort bar,
 --     the cadence in RPM (0 while coasting) and an "E  GET OFF" key hint over its corner (Y on a
---     gamepad, hidden on touch, where DriveInput shows its own button).
+--     gamepad, hidden on touch, where DriveInput shows its own button). The tacho has the same
+--     "E  GET OUT" hint over its top-right corner (hold B on a gamepad), shown only while
+--     DriveController.canExit() (not in a race before the flag, not in flight).
 --   * Both are compact and sit tight in the corner, drawn at whole-number scale (Kit.hudScale)
 --     so the 14 px text is crisp; only small windows and touch screens shrink the tacho.
 --
@@ -77,6 +79,7 @@ local BIKE_W, BIKE_H = 216, 80
 local BIKE_MIN_TEXT = 14 -- smallest text on the bike panel: its UIScale never shrinks it
 local ICON_K = 0.6 -- the bike icon is drawn on a 92 x 60 grid at this scale
 local HINT_KEYS = { keyboard = "E", gamepad = "Y" } -- get on / off (DriveInput's binding)
+local CAR_HINT_KEYS = { keyboard = "E", gamepad = "B" } -- get out of a car (B is held)
 
 local NEEDLE_RATE = 22 -- 1/s, needle smoothing
 local SETTINGS_POLL = 0.25
@@ -152,6 +155,8 @@ type Ui = {
 	boxLetter: TextLabel,
 	sideStripe: Frame?,
 	bike: BikeUi,
+	carHint: Frame, -- "E  GET OUT" over the tacho's top-right corner
+	carHintKey: TextLabel,
 }
 
 local ui: Ui? = nil
@@ -355,7 +360,7 @@ end
 
 -- "E  GET OFF" over the bike panel's top-right corner: a white key cap and the action, on a dark
 -- tag (refreshHint picks the key and hides it on touch).
-local function buildHint(parent: Instance): (Frame, TextLabel)
+local function buildHint(parent: Instance, action: string): (Frame, TextLabel)
 	local hint = Kit.frame({
 		Name = "KeyHint",
 		Color = C.Carbon,
@@ -390,7 +395,7 @@ local function buildHint(parent: Instance): (Frame, TextLabel)
 	})
 	Kit.text({
 		Name = "Action",
-		Text = "GET OFF",
+		Text = action,
 		Font = Kit.Fonts.Title,
 		TextSize = 14,
 		Color = C.Text,
@@ -526,7 +531,7 @@ local function buildBike(gui: ScreenGui): BikeUi
 	})
 	Kit.bevel(fill, 3)
 
-	local hint, hintKey = buildHint(root)
+	local hint, hintKey = buildHint(root, "GET OFF")
 
 	Kit.crisp(speed)
 	Kit.crisp(caption)
@@ -803,6 +808,8 @@ local function build(): Ui
 	})
 
 	local bike = buildBike(gui)
+	local carHint, carHintKey = buildHint(root, "GET OUT")
+	Kit.crisp(carHint, true)
 
 	gui.Parent = player:WaitForChild("PlayerGui")
 
@@ -832,6 +839,8 @@ local function build(): Ui
 		boxLetter = boxLetter,
 		sideStripe = side:FindFirstChild("AccentStripe") :: Frame?,
 		bike = bike,
+		carHint = carHint,
+		carHintKey = carHintKey,
 	}
 end
 
@@ -1001,6 +1010,10 @@ local function switchMode(u: Ui, bike: boolean)
 	end
 end
 
+local exitOk = false -- DriveController.canExit(), polled for the car and the bike hint alike
+local exitClock = 0
+local refreshHint: () -> () -- defined with the scale code below
+
 local function update(dt: number)
 	local u = ui
 	if not u or not wanted then
@@ -1015,6 +1028,16 @@ local function update(dt: number)
 	local bike = tel.unit == "CADENCE"
 	if bike ~= bikeMode then
 		switchMode(u, bike)
+	end
+	-- the E hint shows only while E would get out (not in a race before the flag, not in flight)
+	exitClock -= dt
+	if exitClock <= 0 then
+		exitClock = SETTINGS_POLL
+		local ok = DriveController.canExit()
+		if ok ~= exitOk then
+			exitOk = ok
+			refreshHint()
+		end
 	end
 	if bike then
 		updateBike(u.bike, tel)
@@ -1133,8 +1156,9 @@ local function fitScale()
 	u.bike.scale.Scale = Kit.safeScale(Kit.hudScale(vp), BIKE_MIN_TEXT)
 end
 
--- The get-off hint: the key for the last input device; hidden on touch (DriveInput's button).
-local function refreshHint()
+-- The get-off and get-out hints: the key for the last input device; hidden on touch (DriveInput's
+-- button), and the car's while getting out is not allowed.
+function refreshHint()
 	local u = ui
 	if not u then
 		return
@@ -1147,11 +1171,20 @@ local function refreshHint()
 	local pad = string.find(last.Name, "Gamepad", 1, true) ~= nil
 	local key = if pad then HINT_KEYS.gamepad else HINT_KEYS.keyboard
 	local b = u.bike
-	if b.hint.Visible == touch then
-		b.hint.Visible = not touch
+	local bikeShown = exitOk and not touch
+	if b.hint.Visible ~= bikeShown then
+		b.hint.Visible = bikeShown
 	end
 	if b.hintKey.Text ~= key then
 		b.hintKey.Text = key
+	end
+	local carShown = exitOk and not touch
+	if u.carHint.Visible ~= carShown then
+		u.carHint.Visible = carShown
+	end
+	local carKey = if pad then CAR_HINT_KEYS.gamepad else CAR_HINT_KEYS.keyboard
+	if u.carHintKey.Text ~= carKey then
+		u.carHintKey.Text = carKey
 	end
 end
 
@@ -1167,6 +1200,7 @@ local function resetReadouts()
 	lastAssists, lastGearbox = nil, nil
 	lastFlying = nil
 	settingsClock = 0
+	exitClock = 0
 	cfgUnit = nil
 	cfgMaxRpm = -1
 	cfgRedline = -1

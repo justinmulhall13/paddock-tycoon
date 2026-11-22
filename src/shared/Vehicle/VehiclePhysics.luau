@@ -1221,7 +1221,8 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 		local cap = capFast + (capSlow - capFast) * wSlow + BIKE_LOCK_SLIP * self.ap
 		local excess = abs(self.rearSlip) - BIKE_REAR_SLIP * self.ap
 		if excess > 0 then
-			cap = max(cap - excess * BIKE_REAR_SLIP_GAIN, math.rad(1))
+			-- eased from whichever binds, the grip lock or (slow, pedalling hard) the mechanical one
+			cap = max(min(cap, lock) - excess * BIKE_REAR_SLIP_GAIN, math.rad(1))
 		end
 		local frontExcess = abs(self.frontSlip) - BIKE_FRONT_SLIP * self.ap
 		if frontExcess > 0 then
