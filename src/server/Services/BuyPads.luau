@@ -59,6 +59,10 @@ local FAIL_NOTIFY_GAP = 1.5
 local PROMPT_GAP = 3 -- seconds between Robux prompts from the pads, per player
 local MAX_PADS = 40 -- sanity cap per plot
 local ITEM_LABEL_RANGE = 90 -- studs a label shows from
+-- A locked vehicle's card shows only up close: every car has its pad in its bay from the start, so
+-- from further off the cards stood side by side in a wall across the garage row (Studio review,
+-- 2026-11-22). The ghost in the bay and its name board say what is there from afar.
+local LOCKED_LABEL_RANGE = 22
 -- Robux labels draw at a fixed pixel size, so from far off they were cards hanging round the
 -- screen edges (behind the side menu, say) for pads across the yard. They show from the spawn
 -- and the walk to the HQ, where their pads are, and no further.
@@ -317,7 +321,7 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 		y += 36
 	end
 	local h = if vehicle then y + 38 else math.max(72, y + 34)
-	local gui = billboard(rim, origin, w, h, ITEM_LABEL_RANGE)
+	local gui = billboard(rim, origin, w, h, if vehicle and lock then LOCKED_LABEL_RANGE else ITEM_LABEL_RANGE)
 	CollectionService:AddTag(gui, "PadLabel") -- client PadFX shrinks it with distance
 	local card = Instance.new("Frame")
 	card.Name = "Card"
