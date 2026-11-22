@@ -505,7 +505,7 @@ local TIER_HOMES: { [string]: { [number]: { number } } } = {
 	t_bridge = { [4] = { 130, -166 } },
 	-- Yard Lights: by the east paddock pole they put up (the Dirt Track's is in DIRT_HOMES), off the
 	-- garage lane; east of the garage row once the pit lane takes the strip
-	t_yardlights = { [1] = { 32, -153 }, [2] = { 32, -153 }, [3] = { 108, -174 }, [4] = { 108, -174 } },
+	t_yardlights = { [1] = { 32, -153 }, [2] = { 32, -153 }, [3] = { 109, -177 }, [4] = { 108, -174 } },
 }
 
 local function spawnPads(tier: number): { [string]: Spot }
