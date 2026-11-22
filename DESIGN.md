@@ -22,7 +22,7 @@ the centre, is `docs/specs/island.md`.
 | Buying | Upgrades are found by walking round the paddock and bought only on their pads. The HQ button only picks the vehicle to drive |
 | Pit stops | In the Grand Prix, tyre traction wears down as you race; stopping in your team's bay (an arrow points to it) brings out a crew who change the wheels in about 5 s |
 | HUD | Kept small and pushed to the screen edges: always visible, never in the way |
-| Passive income | Only after hiring **AI drivers (max 2)** who lap the track by themselves. Income per AI lap scales with the car, the track tier, **fans** and **sponsors**. It pays **straight into cash** as each AI lap is done (no vault to collect, 2026-11-22), and the HUD shows no per-second income until a driver is hired |
+| Passive income | Only after hiring **AI drivers (max 2)** who lap the track by themselves. Income per AI lap scales with the car, the track tier, **fans** and **sponsors**. It pays **straight into cash** as each AI lap is done (no vault to collect, 2026-11-22), and neither the HUD nor the shop shows a per-second income until a driver is hired |
 | Time of day | Day–night cycle (18 min: ~13 day, ~5 night). Nights are dark and moonlit; headlights, floodlights, the paddock's Yard Lights, neon and LED screens carry them |
 
 ## Tooling
@@ -1247,8 +1247,9 @@ and the yachts still float.
   trucks moved off the promenade onto the quay strips beside the plots (|x| 1,012 to 1,030), and
   the lobby spawn pad moved onto the viewing terrace (z -365).
 - **Inside the yard** a driveway (`Land.driveway`, dirt at the Starter Yard, asphalt after) runs
-  from the gate north to the garage apron: between the vault and the garage row at the camp and
-  the workshop (x -96 to -71), or west of the vault once the West Lot is owned. The tyre store
+  from the gate north to the garage apron: between the old vault spot (empty, kept clear so no
+  pad moves) and the garage row at the camp and the workshop (x -96 to -71), or west of that spot
+  once the West Lot is owned. The tyre store
   closes the first route at the factory stage, so the factory needs the West Lot. Buy pads, light
   poles and the Dirt Track's props keep out of it.
 - **Calling a car away from home** (the Tablet's garage, anywhere off your plot): a ground car is

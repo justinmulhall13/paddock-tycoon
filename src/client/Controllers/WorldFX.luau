@@ -60,6 +60,9 @@ local SHELL_LIFE = 3.2 -- seconds a shell stays busy after its burst
 local FLASH_TIME = 0.35
 local FLASH_BRIGHTNESS = 6
 local SHOW_COOLDOWN = 8
+-- A plot track record (per track, so it comes often early on) gets a small show at most this
+-- often: the record moment is kept quiet (owner, 2026-11-22); the Grand Prix record keeps its show.
+local PLOT_RECORD_COOLDOWN = 45
 local SPARK = "rbxasset://textures/particles/sparkles_main.dds"
 
 -- palms
@@ -1320,12 +1323,16 @@ end
 
 local function onCelebrate(kind: any, id: any)
 	if kind == "Record" then
-		if os.clock() - lastRecordShow < SHOW_COOLDOWN then
+		local onCircuit = id == "PaddockGP"
+		if os.clock() - lastRecordShow < (if onCircuit then SHOW_COOLDOWN else PLOT_RECORD_COOLDOWN) then
 			return
 		end
 		lastRecordShow = os.clock()
-		local onCircuit = id == "PaddockGP"
-		show(if onCircuit then circuitSpots() else ownPlotSpots(), GOLD, 8, 3.2)
+		if onCircuit then
+			show(circuitSpots(), GOLD, 8, 3.2)
+		else
+			show(ownPlotSpots(), GOLD, 2, 0.8)
+		end
 	elseif kind == "RaceWin" then
 		raceShow(player:GetAttribute("TeamId"))
 	end

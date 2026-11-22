@@ -146,7 +146,6 @@ type Moment = {
 	kind: string,
 	id: string,
 	count: number,
-	amount: number,
 	priority: number,
 	queuedAt: number,
 }
@@ -165,7 +164,6 @@ type Look = {
 	flash: boolean,
 	encore: boolean, -- a second confetti burst
 	sounds: { Cue },
-	countTo: number?, -- count the title up to this amount (no moment uses it now)
 }
 
 type Ui = {
@@ -837,7 +835,6 @@ local function describe(m: Moment): Look
 		flash = false,
 		encore = false,
 		sounds = {},
-		countTo = nil,
 	}
 	local kind, id = m.kind, m.id
 
@@ -1164,8 +1161,7 @@ local function show(m: Moment)
 		-- a strip has no subtitle to say how many moments merged into this one
 		eyebrowText ..= ("  +%d MORE"):format(m.count - 1)
 	end
-	-- a counting title (countTo) fits its final amount
-	local fitText = if look.countTo and look.countTo > 0 then Format.cash(look.countTo) else look.title
+	local fitText = look.title
 	local L = if strip then stripLayout(u, eyebrowText, fitText, size) else bandLayout(u, w, h, narrow)
 	if strip then
 		look.duration = math.min(look.duration, STRIP_MAX_DURATION)
@@ -1216,18 +1212,6 @@ local function show(m: Moment)
 	TweenService:Create(u.eyebrow, EYEBROW_IN, { TextTransparency = 0, Position = UDim2.fromOffset(L.eyebrowX, L.eyebrowY) }):Play()
 	TweenService:Create(u.title, TITLE_IN, { TextTransparency = 0, Position = UDim2.fromOffset(margin, L.titleY) }):Play()
 	TweenService:Create(u.subtitle, SUB_IN, { TextTransparency = 0 }):Play()
-
-	if look.countTo and look.countTo > 0 then
-		local target = look.countTo
-		local title = u.title
-		task.delay(0.15, function()
-			if token == myToken then
-				Kit.countTo(title, 0, target, 0.9, function(v: number): string
-					return if token == myToken then Format.cash(v) else title.Text
-				end)
-			end
-		end)
-	end
 
 	if look.flash and not narrow and not strip then
 		u.flash.BackgroundTransparency = 0.8
@@ -1407,7 +1391,6 @@ function Celebrate.play(kind: string, id: string?)
 		kind = kind,
 		id = key,
 		count = 1,
-		amount = 0,
 		priority = priority,
 		queuedAt = os.clock(),
 	})

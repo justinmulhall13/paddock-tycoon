@@ -404,7 +404,7 @@ end
 
 -- ─────────────────────────────── keep-outs ───────────────────────────────
 -- Plot-local rects pads must stay out of for a (tier, stage): buildings (owned or not, so a
--- purchase never moves a pad), the door approach, the vault, the pit lane and its crew.
+-- purchase never moves a pad), the door approach, the old vault spot, the pit lane and its crew.
 local function rect(x0: number, x1: number, z0: number, z1: number): Rect
 	return { x0 = x0, x1 = x1, z0 = z0, z1 = z1 }
 end
@@ -412,8 +412,9 @@ end
 -- The driveway: the way a car takes from the apron by the track to the gate in the promenade
 -- fence (the owner door, World.DOOR_LOCAL_X) and out onto the promenade road. Kept clear of pads,
 -- Yard Lights poles and parked displays. The throat runs from the gate to Z -199 (clear of the
--- vault and the garage row); from the apron a car reaches it between the vault and the garage row
--- while the camp or the workshop stands, or round the west of the vault on the West Lot (the
+-- old vault spot and the garage row); from the apron a car reaches it between the old vault spot
+-- and the garage row while the camp or the workshop stands, or round the west of the old vault
+-- spot on the West Lot (the
 -- factory's tyre store fills the gap by the garage row, so the Factory Floor requires the West
 -- Lot, and every circuit from the Kart Circuit on owns it).
 function Land.driveway(tier: number, stage: number): { Rect }
@@ -422,18 +423,18 @@ function Land.driveway(tier: number, stage: number): { Rect }
 	}
 	local g = stageGroup(stage)
 	if g <= 2 then
-		table.insert(out, rect(-96, -71, -201, -158)) -- between the vault and the garage row
+		table.insert(out, rect(-96, -71, -201, -158)) -- between the old vault spot and the garage row
 	end
 	if tier >= 1 or g == 3 then
 		table.insert(out, rect(-186, -113, -234, -201)) -- along the front, west of the throat
-		table.insert(out, rect(-186, -142, -201, -158)) -- west of the vault and the podium
+		table.insert(out, rect(-186, -142, -201, -158)) -- west of the old vault spot and the podium
 	end
 	return out
 end
 
 function Land.keepOuts(tier: number, stage: number): { Rect }
 	local out: { Rect } = {
-		rect(-116, -100, -194, -173), -- Team Vault (Build/Vault)
+		rect(-116, -100, -194, -173), -- the old Team Vault spot: empty since 2026-11-22, kept so no pad moves
 		rect(72, 104, -223, -197), -- simulator room
 		rect(121, 199, -213, -187), -- wind tunnel
 		rect(220, 296, -227, -183), -- museum
@@ -604,7 +605,7 @@ local DIRT_POLES: { { number } } = {
 	{ 16, -46, 16, -62 }, -- behind the back straight, by the announcer
 	{ -60, -22, -62, -42 }, -- the back lawn by the tabletop, where the other bags were
 }
--- Paddock poles up to the Club Circuit: west and east of the plaza, then by the Team Vault and out
+-- Paddock poles up to the Club Circuit: west and east of the plaza, then by the old Team Vault spot and out
 -- by the East Lot's pad. From the National Circuit: on the strip between the pit lane and the HQ,
 -- clear of the pads on it.
 local PADDOCK_LOW: { { number } } = { { -36, -157, -36, -140 }, { 26, -158, 26, -140 }, { -102, -162, -102, -145 }, { 84, -160, 84, -140 } }

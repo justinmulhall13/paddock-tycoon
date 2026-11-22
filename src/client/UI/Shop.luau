@@ -143,7 +143,6 @@ local SHORT: { [string]: string } = {
 	CashX2 = "Double cash from everything. Forever.",
 	VIP = "+20% cash from everything. Forever.",
 	Hypercar = "An exclusive closed-cockpit hypercar.",
-	AutoCollect = "Vault cash goes straight to you.",
 	PitWall = "+50% cash from every Grand Prix.",
 	GoldLivery = "Chrome-gold paint on every car.",
 	NeonTrails = "Team-colour light trails.",
@@ -192,7 +191,6 @@ local ICONS: { [string]: IconSpec } = {
 	X2 = { glyph = "2X", color = C.Yellow },
 	Crown = { glyph = "VIP", color = C.Purple },
 	Car = { glyph = "CAR", color = C.Purple },
-	Vault = { glyph = "AUTO", color = Color3.fromRGB(20, 184, 166) },
 	Flag = { glyph = "", color = C.White }, -- drawn as a chequered flag
 	Paint = { glyph = "GOLD", color = C.Gold },
 	Spark = { glyph = "NEON", color = C.Pink },
@@ -450,7 +448,6 @@ type Ui = {
 	starter: Starter,
 	passCards: { Card },
 	productCards: { Card },
-	incomeNote: TextLabel,
 	toast: ToastUi,
 	close: TextButton?,
 }
@@ -1144,7 +1141,7 @@ local function boostRemaining(): number
 end
 
 -- Mirrors Monetization: with a complete plot the Season Fee product starts the New Season at
--- once (plot, cash and vault reset); otherwise it is kept as a prepaid fee.
+-- once (plot and cash reset); otherwise it is kept as a prepaid fee.
 local function plotComplete(): boolean
 	local owned = State.get("owned")
 	local rebirths = num(State.get("rebirths"))
@@ -1180,12 +1177,13 @@ local function cashValueOf(p: Product): number?
 end
 
 local function refreshProducts(u: Ui)
-	local rate = num(State.get("incomeRate")) or 0
 	local raceBoosts = num(State.get("raceBoosts")) or 0
 	local credit = num(State.get("seasonCredit")) or 0
 	local fee = num(State.get("seasonFee")) or 0
 	local saved = streakSaved()
-	setText(u.incomeNote, if rate > 0 then ("YOUR INCOME %s/s"):format(Format.cash(rate)) else "")
+	-- No per-second readout here: the only per-second income the player sees is the
+	-- AI drivers' rate (TopBar), and only once one is hired. incomeRate still prices
+	-- the packs (cashValueOf), shown as a lump sum on each card.
 	local complete = plotComplete()
 	for _, card in u.productCards do
 		local p = ShopConfig.ProductByKey[card.key]
@@ -1857,12 +1855,8 @@ local function build(): Ui
 
 	-- Products, grouped (the Starter Pack has its banner on the passes page)
 	local productCards: { Card } = {}
-	local incomeNote: TextLabel? = nil
 	for gi, group in PRODUCT_GROUPS do
-		local note = sectionHeader(productsPage, group.title, gi * 2 - 1)
-		if gi == 1 then
-			incomeNote = note
-		end
+		sectionHeader(productsPage, group.title, gi * 2 - 1)
 		local grid, layout = makeGrid(productsPage, "Group" .. gi, gi * 2, PRODUCT_H)
 		table.insert(grids, layout)
 		for i, p in ShopConfig.Products do
@@ -1888,7 +1882,6 @@ local function build(): Ui
 		starter = starter,
 		passCards = passCards,
 		productCards = productCards,
-		incomeNote = incomeNote :: TextLabel,
 		toast = buildToast(),
 		close = win.close,
 	}
