@@ -3,6 +3,8 @@
 -- so it can't reach live server state through require. This BindableFunction in ServerStorage
 -- gives it a fixed set of test commands instead. Never created outside Studio.
 --   ServerStorage.DevHook:Invoke("grant")              -- own every season-1 item (+ $50K)
+--   ServerStorage.DevHook:Invoke("upto", price)          -- own every season-1 item costing at most
+--                                                         price (a mid-game plot for reviews)
 --   ServerStorage.DevHook:Invoke("pass", key, on)       -- toggle a Robux pass
 --   ServerStorage.DevHook:Invoke("cash", amount)
 --   ServerStorage.DevHook:Invoke("setcash", amount)      -- set cash exactly (buy-pad colour tests)
@@ -49,6 +51,24 @@ local commands: { [string]: (Player, ...any) -> any } = {
 			task.spawn(PlotBuild.rebuild, plot, true)
 		end
 		return ("best=%s tier=%d ai=%d"):format(tostring(s.derived.bestVehicle), s.derived.trackTier, s.derived.aiDrivers)
+	end,
+	upto = function(p: Player, price: any)
+		local s = PlayerData.get(p)
+		local limit = tonumber(price)
+		if not s or not limit then
+			return "no session or price"
+		end
+		for _, it in Catalog.Items do
+			if it.rebirth <= s.data.rebirths and it.price <= limit and not it.luxury then
+				s.data.owned[it.id] = true
+			end
+		end
+		PlayerData.refresh(p)
+		local plot = Plots.of(p)
+		if plot then
+			task.spawn(PlotBuild.rebuild, plot, true)
+		end
+		return ("best=%s tier=%d stage=%d"):format(tostring(s.derived.bestVehicle), s.derived.trackTier, s.derived.facilityStage)
 	end,
 	pass = function(p: Player, key: any, on: any)
 		PlayerData.setPass(p, tostring(key), on ~= false)
