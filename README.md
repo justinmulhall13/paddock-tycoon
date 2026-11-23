@@ -28,9 +28,10 @@ price painted on the disc and the name and price floating above it. Walk onto a 
 (green = you can afford it, red = not yet); upgrades are only bought on their pads, so you walk
 round and find them. Every trackside upgrade (junk clearing, cones, hay, lights, chairs, signs,
 bleachers and the rest) raises the cash every lap pays, and its pad shows by how much
-("+$3 PER LAP"). Every vehicle has its pad from the start, in front of a see-through ghost of
-itself, with a compact card (name, top speed, a VEHICLE tag and the price); one you can't buy yet is grey and says what it
-needs first. Bays the HQ doesn't cover yet are staked out on the ground. A paddock road runs from
+("+$3 PER LAP"). Every vehicle has its pad from the start, with a compact card (name, top speed, a
+VEHICLE tag and the price); the ones you can buy next glow in front of a see-through ghost of
+themselves, and one you can't buy yet is a plain grey disc whose card (up close) says what it needs
+first. Pad cards hide behind walls and pillars. Bays the HQ doesn't cover yet are staked out on the ground. A paddock road runs from
 the gate along the garage fronts and branches off to the track (or the pit lane): "Drive out" (E)
 on a car in its bay puts you in it on that lane, to drive onto the track or out through the gate
 onto the island. Yard Lights ($120, right after clearing the junk) light the paddock and
@@ -142,7 +143,8 @@ In Studio:
 - Set the workspace attribute `DevFirstRace` (seconds) to bring the first Grand Prix forward;
   anything under 70 s (the one-minute GO TO RACE lead plus a margin) is raised to 70 s, and `DevRaceEvent` (`Sprint`, `GrandPrix`, `Feature` or `Shootout`) to force the event.
 - `ServerStorage.DevHook` (Studio only) runs test commands from the command bar or the Studio
-  MCP: `grant`, `pass`, `cash`, `setcash` (set cash exactly, e.g. to check pad colours), `spawn`,
+  MCP: `grant`, `upto <price>` (own every season-1 item up to a price: a mid-game plot), `pass`,
+  `cash`, `setcash` (set cash exactly, e.g. to check pad colours), `spawn`,
   `grid <vehicle> <slot>`, `state`, `race <event> <seconds>` (bring the next race forward: that
   event, or the usual draw with `nil`, with its lights at least 62 s out; refused unless the
   race state is Idle) and `wear <pct>` (set the tyre wear of the first player's race car, e.g.

@@ -78,9 +78,11 @@ the centre, is `docs/specs/island.md`.
    pad is kept clear of the yard's dressing (`Land.nearDirtProp`). A pad's spot depends only on
    the track tier and HQ stage, never on what else is owned, so nothing shuffles under you. Only
    upgrades you can buy next show, except vehicles: every vehicle you don't own has its pad from
-   the start, in front of a see-through ghost of itself in its own spot, so the whole ladder can
-   be found. A vehicle pad's card has the name, TOP SPEED in km/h and a bottom row
-   of a dark VEHICLE tag beside the price; one you can't buy yet is grey and says what it needs
+   the start in its own spot, so the whole ladder can be found; only one you can buy next glows
+   (red / green) in front of a see-through ghost of itself, and one still locked is a plain grey
+   disc with no ghost, no neon and no price on it (2026-11-22, the owner: the empty bays looked
+   messy). A vehicle pad's card has the name, TOP SPEED in km/h and a bottom row
+   of a dark VEHICLE tag beside the price; a locked one's card shows within 22 studs, has a grey pill and says what it needs
    first ("REQUIRES FORMULA 3", "UNLOCKS IN SEASON 2", wrapped), and stepping on it says so
    in a toast. Pad cards are compact (2026-11-22, the owner: "icons are too big"): every line is
    14 px (the price 16 px on a 20 px pill, a Robux card's title 18 px), and each card is only as
@@ -88,7 +90,10 @@ the centre, is `docs/specs/island.md`.
    names wrap), so the Rusty Roadster's card went from 204 x 106 to 136 x 69 and Running
    Shoes' from 160 x 72 to 118 x 53; Robux cards from 162 x 84 to at most 144 x 75. The price is painted on each
    disc and a white card with the name and a green / red price pill floats above it (client `PadFX` shrinks far cards in a few
-   fixed steps, down to 0.65 of full size, so a field of pads doesn't cover the screen). Buying is
+   fixed steps, down to 0.65 of full size, so a field of pads doesn't cover the screen, and hides
+   a card while a solid part stands between the camera and it: a wall, a bay pillar, the
+   workshop's front seen from the paddock; rays on a 5 x 3 grid over the card, a few cards per
+   0.05 s, vehicles never count). Buying is
    edge-triggered from the owner's position, so a pad that appears under you never buys until
    you step off and back on; a pad you can't afford says how much more you need. The pads are
    the only way to buy a cash upgrade: the HQ tablet has no buy buttons, and the server refuses
@@ -128,14 +133,14 @@ the centre, is `docs/specs/island.md`.
    unscaled Apex Hypercar (10.1 x 19). A lift is built only with its car, so no lift stands empty. A bay the
    building doesn't cover yet (at the camp and the workshop) is staked out from the start (all but
    the Hypercar's, a Robux car with no pad there; the factory builds its bay with no lift):
-   painted lines on the ground and a hand-painted name board on two stakes. Until a car is
-   bought its ghost (`Garage` ghosts: the template, colourless and see-through, nothing solid,
+   painted lines on the ground and a hand-painted name board on two stakes. Once a car can be
+   bought (requirements met) its ghost (`Garage` ghosts: the template, colourless and see-through, nothing solid,
    no prompt) stands where it will park, on the bay's floor or the ground, and its buy pad in
    the bay's mouth (on the ground at the camp, the hall floor after, the lean-to's floor when the
    Second Garage Bay stands: `GarageSlots.vehiclePadY` / `vehicleGhostY`, one rule for both). Bikes
    stand on a rack by the start line (X -22 and -33, noses to the paddock, a BIKES board over
    them, pads on the track side) up to the Club Circuit, then on stands in front of the HQ's
-   promenade face (X 25 and 36), each with its ghost and pad until bought
+   promenade face (X 25 and 36), each with its pad until bought (and its ghost once buyable)
    (`GarageSlots.standsFor`). The pads' rims stay 2 studs short of the armco line and the sponsor
    boards (track edge - 5): on the Club Circuit's wider track the rack stands 2 studs further back
    (nose Z -160) with its pads at Z -149.5 (`STANDS_CLUB`). The Robux cars stand in the **Robux

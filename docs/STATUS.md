@@ -2,6 +2,23 @@
 
 Updated 2026-11-22. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Pad cards hide behind walls; ghosts only for the next buys (2026-11-22, synced and saved)
+- Owner, on the Kart Circuit at the workshop stage: the workshop pads' cards ($18K Team Emblem,
+  $1K Reserve Driver) showed through the open garage fronts, half cut by the bay pillars; and
+  the empty bays looked messy (a ghost and a glowing pad in every one).
+- PadFX: every pad card now hides while a solid part stands between the camera and it (the
+  show-whole kart cards keep their own rule): a 5 x 3 ray grid (LabelSight.decide's new grid
+  arguments), at most 6 cards per 0.05 s, only cards in reach and on screen, least recently
+  checked first; vehicles never hide a card. test_label_sight covers the coarser grid.
+- Garage: a ghost only for a vehicle the owner can buy next (Progress.available). BuyPads: a
+  locked vehicle's pad is a plain grey disc (rim height, no neon, no price painted); its card
+  still shows within 22 studs and the bay name boards stay.
+- DevHook `upto <price>` owns every season-1 item up to a price (a mid-game plot for reviews).
+- Studio review (Play, plot claimed, `upto 10000`: Kart Circuit, workshop): from the paddock
+  the workshop cards hide; inside the workshop they show (the emblem's hides only under the side
+  menu, the old rule); the Shifter Kart bay has its ghost, red pad and card, the locked bays
+  only grey discs (Formula Junior's card up close). No script errors.
+
 ## Smaller pad cards (2026-11-22, synced to Studio and saved)
 - Owner: "icons are too big" (screenshot at the Dirt Track start); asked which, they chose the pad
   cards (the side menu and the pad discs are unchanged).
