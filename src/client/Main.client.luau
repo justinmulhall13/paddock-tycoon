@@ -120,17 +120,17 @@ player:GetAttributeChangedSignal("TeamId"):Connect(applyAccent)
 
 -- The HUD sizes its pills and tags from measured text, so the fonts load first (a few frames).
 -- Roblox's chat window opens in the top-left corner by default, under the cash panel and the side
--- menu (TopBar) and, in a race, the timing tower. Keep it on the right, vertically centred, clear
--- of the HUD (the top-right race chips and the bottom-right drive gauges), whichever chat the place
--- runs: TextChatService through its window configuration, the legacy chat (a place whose
--- ChatVersion is still LegacyChatService, play-test 2026-11-23) by moving its window frame, and
--- again whenever the legacy chat puts it back.
+-- menu (TopBar) and, in a race, the timing tower. It goes in the top-right corner instead (owner,
+-- 2026-11-23: centred on the right looked odd); RaceHud drops the next-race pill and the podium
+-- toast below it. TextChatService through its window configuration; the legacy chat (a place whose
+-- ChatVersion is still LegacyChatService) by moving its window frame, and again whenever the legacy
+-- chat puts it back.
 do
 	local TextChatService = game:GetService("TextChatService")
 	local chatWindow = TextChatService:FindFirstChildOfClass("ChatWindowConfiguration")
 	if chatWindow then
 		chatWindow.HorizontalAlignment = Enum.HorizontalAlignment.Right
-		chatWindow.VerticalAlignment = Enum.VerticalAlignment.Center
+		chatWindow.VerticalAlignment = Enum.VerticalAlignment.Top
 	end
 	task.spawn(function()
 		local gui = player:WaitForChild("PlayerGui"):WaitForChild("Chat", 60)

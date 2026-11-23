@@ -1469,6 +1469,12 @@ function DriveController.spec(): VehicleSpecs.Spec?
 	return if s then s.spec else nil
 end
 
+-- The vehicle in use can take off (the Aero-Formula; not the helicopter, whose rotors are its engine).
+function DriveController.canFly(): boolean
+	local s = current
+	return s ~= nil and s.canFly
+end
+
 function DriveController.telemetry(): VehiclePhysics.Telemetry?
 	return getTelemetry()
 end

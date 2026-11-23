@@ -164,6 +164,7 @@ type Ui = {
 	bike: BikeUi,
 	carHint: Frame, -- "E  GET OUT" over the tacho's top-right corner
 	carHintKey: TextLabel,
+	controls: Frame, -- the flight keys, left of the tacho (flying cars and the helicopter)
 }
 
 local ui: Ui? = nil
@@ -413,6 +414,29 @@ local function buildHint(parent: Instance, action: string): (Frame, TextLabel)
 		Parent = hint,
 	})
 	return hint, key
+end
+
+-- The flight keys card (owner, 2026-11-23: show which buttons lift and switch modes): a dark
+-- panel left of the tacho, bottom-aligned, one row per control (key caps, then the action).
+-- refreshControls fills it for the vehicle, its mode and the last input device.
+local CONTROL_ROW_H = 26
+local function buildControls(parent: Instance): Frame
+	local card = Kit.frame({
+		Name = "FlightControls",
+		Color = C.Carbon,
+		Size = UDim2.fromOffset(0, 0),
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(0, -10, 1, 0),
+		Radius = 10,
+		ZIndex = 4,
+		Parent = parent,
+	})
+	card.AutomaticSize = Enum.AutomaticSize.XY
+	card.Visible = false
+	Kit.stroke(card, C.Outline, 2, 0)
+	Kit.padding(card, 8, 6)
+	Kit.list(card, 4, false, Enum.HorizontalAlignment.Left)
+	return card
 end
 
 -- The bicycle panel: no tacho, no gears. Icon, speed and cadence on top, the effort bar under
@@ -818,6 +842,7 @@ local function build(): Ui
 	local bike = buildBike(gui)
 	local carHint, carHintKey = buildHint(root, "GET OUT")
 	Kit.crisp(carHint, true)
+	local controls = buildControls(root)
 
 	gui.Parent = player:WaitForChild("PlayerGui")
 
@@ -849,6 +874,7 @@ local function build(): Ui
 		bike = bike,
 		carHint = carHint,
 		carHintKey = carHintKey,
+		controls = controls,
 	}
 end
 
@@ -1021,6 +1047,7 @@ end
 local exitOk = false -- DriveController.canExit(), polled for the car and the bike hint alike
 local exitClock = 0
 local refreshHint: () -> () -- defined with the scale code below
+local refreshControls: (heli: boolean, flying: boolean) -> () -- defined with the hints below
 
 local function update(dt: number)
 	local u = ui
@@ -1105,6 +1132,7 @@ local function update(dt: number)
 		lastFlying = nil
 		u.gear.TextSize = if heli then HEIGHT_SIZE else GEAR_SIZE
 	end
+	refreshControls(heli, tel.flying == true)
 	if flying ~= lastFlying then
 		lastFlying = flying
 		u.unitLabel.Text = if heli then "METRES"
@@ -1208,6 +1236,136 @@ function refreshHint()
 	local carKey = if pad then CAR_HINT_KEYS.gamepad else CAR_HINT_KEYS.keyboard
 	if u.carHintKey.Text ~= carKey then
 		u.carHintKey.Text = carKey
+	end
+end
+
+-- Flight controls: what each row shows, by vehicle and mode. Keyboard caps are words; a gamepad
+-- shows the platform's own button pictures (UserInputService:GetImageForKeyCode).
+type ControlRow = { keys: { Enum.KeyCode }, pad: { Enum.KeyCode }, action: string }
+local K = Enum.KeyCode
+local KEY_WORDS: { [Enum.KeyCode]: string } = {
+	[K.E] = "E",
+	[K.Q] = "Q",
+	[K.F] = "F",
+	[K.W] = "W",
+	[K.S] = "S",
+	[K.Up] = "UP",
+	[K.Down] = "DOWN",
+}
+local function controlRows(heli: boolean, flying: boolean): { ControlRow }
+	if heli then
+		if not flying then
+			return { { keys = { K.F }, pad = { K.DPadUp }, action = "START ROTORS" } }
+		end
+		return {
+			{ keys = { K.E }, pad = { K.ButtonR1 }, action = "CLIMB" },
+			{ keys = { K.Q }, pad = { K.ButtonL1 }, action = "DESCEND" },
+			{ keys = { K.W }, pad = { K.ButtonR2 }, action = "FORWARD" },
+			{ keys = { K.S }, pad = { K.ButtonL2 }, action = "BACK" },
+			{ keys = { K.F }, pad = { K.DPadUp }, action = "STOP ROTORS" },
+		}
+	end
+	if not flying then
+		return { { keys = { K.F }, pad = { K.DPadUp }, action = "FLY" } }
+	end
+	return {
+		{ keys = { K.E }, pad = { K.ButtonR1 }, action = "CLIMB" },
+		{ keys = { K.Q }, pad = { K.ButtonL1 }, action = "DIVE" },
+		{ keys = { K.Up, K.Down }, pad = { K.Thumbstick2 }, action = "NOSE UP AND DOWN" },
+		{ keys = { K.F }, pad = { K.DPadUp }, action = "DRIVE" },
+	}
+end
+
+local function keyCap(parent: Instance, code: Enum.KeyCode, pad: boolean, order: number)
+	local image = if pad then UserInputService:GetImageForKeyCode(code) else ""
+	if image ~= "" then
+		local pic = Instance.new("ImageLabel")
+		pic.Name = "Key"
+		pic.BackgroundTransparency = 1
+		pic.Image = image
+		pic.Size = UDim2.fromOffset(22, 22)
+		pic.LayoutOrder = order
+		pic.ZIndex = 6
+		pic.Parent = parent
+		return
+	end
+	local cap = Kit.frame({ Name = "Key", Color = C.White, Size = UDim2.fromOffset(0, 20), Radius = 4, ZIndex = 5, Parent = parent })
+	cap.AutomaticSize = Enum.AutomaticSize.X
+	cap.LayoutOrder = order
+	Kit.stroke(cap, C.Outline, 2, 0)
+	Kit.padding(cap, 5, 0)
+	Kit.text({
+		Name = "Letter",
+		Text = KEY_WORDS[code] or string.upper(code.Name),
+		Font = Kit.Fonts.Title,
+		TextSize = 14,
+		Color = C.Ink,
+		XAlign = Enum.TextXAlignment.Center,
+		Size = UDim2.fromScale(0, 1),
+		AutoX = true,
+		ZIndex = 6,
+		Parent = cap,
+	})
+end
+
+local controlsShape = "" -- the card's last contents (vehicle kind, mode, device); "" = hidden
+
+-- Shows the flight keys for a flying car or the helicopter (not on touch: DriveInput's FLY /
+-- CLIMB / DIVE buttons say it); rebuilds the rows only when what they say changes.
+function refreshControls(heli: boolean, flying: boolean)
+	local u = ui
+	if not u then
+		return
+	end
+	local last = UserInputService:GetLastInputType()
+	local touchOnly = UserInputService.TouchEnabled
+		and not UserInputService.KeyboardEnabled
+		and not UserInputService.GamepadEnabled
+	local touch = last == Enum.UserInputType.Touch or touchOnly
+	local pad = string.find(last.Name, "Gamepad", 1, true) ~= nil
+	local show = not touch and not bikeMode and (heli or DriveController.canFly())
+	local shape = if show
+		then table.concat({ if heli then "heli" else "car", if flying then "air" else "ground", if pad then "pad" else "keys" }, ",")
+		else ""
+	if shape == controlsShape then
+		return
+	end
+	controlsShape = shape
+	local card = u.controls
+	for _, child in card:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	card.Visible = show
+	if not show then
+		return
+	end
+	for i, row in controlRows(heli, flying) do
+		local line = Instance.new("Frame")
+		line.Name = "Row" .. i
+		line.BackgroundTransparency = 1
+		line.Size = UDim2.fromOffset(0, CONTROL_ROW_H)
+		line.AutomaticSize = Enum.AutomaticSize.X
+		line.LayoutOrder = i
+		line.ZIndex = 5
+		line.Parent = card
+		Kit.list(line, 6, true, Enum.HorizontalAlignment.Left).VerticalAlignment = Enum.VerticalAlignment.Center
+		for j, code in if pad then row.pad else row.keys do
+			keyCap(line, code, pad, j)
+		end
+		local act = Kit.text({
+			Name = "Action",
+			Text = row.action,
+			Font = Kit.Fonts.Title,
+			TextSize = 14,
+			Color = C.Text,
+			Size = UDim2.fromOffset(0, CONTROL_ROW_H),
+			AutoX = true,
+			ZIndex = 5,
+			Parent = line,
+		})
+		act.LayoutOrder = 100
 	end
 end
 

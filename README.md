@@ -80,7 +80,9 @@ bridge to the gate plaza, and you are on the island roads (your car switches to 
 itself, and back when you drive home). PADDOCK takes you home. The flying car (the Robux Aero-Formula, a GP-1 whose wheels swing flat
 into ducted-fan rotors when you press FLY) can fly out and back under one 1,200 ceiling, and so
 can the Sky Shuttle helicopter from its helipad (FLY starts the rotors, E and Q climb and descend,
-W and S fly forward and back, A and D turn, LAND sets it down). Roam earns no lap or race cash. Crash into the street furniture and it breaks: benches splinter into planks, lamp posts snap at
+W and S fly forward and back, A and D turn, LAND sets it down). In either, a controls card left of
+the tacho shows the keys for the mode you are in (F to fly or land, E and Q to climb and dive or
+descend, Up and Down to pitch the car; gamepad button pictures on a controller). Roam earns no lap or race cash. Crash into the street furniture and it breaks: benches splinter into planks, lamp posts snap at
 the base and topple, hedges and bushes are knocked flat, cafe sets, chairs, cones and junk scatter
 (the heavier the prop, the more speed it costs you); everyone nearby sees it, and it stands again
 three minutes later. The island's terrain should be baked

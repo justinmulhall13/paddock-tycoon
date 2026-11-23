@@ -423,6 +423,12 @@ the centre, is `docs/specs/island.md`.
   for every vehicle, under Server guard), so your own client doesn't pull you back inside it.
 - **Getting out of a car** works the same way (since 2026-11-22): **E gets out** (X too, gamepad
   B held, the touch GET OUT button at the screen edge; a GET OUT key hint sits over the tacho).
+  **Flight controls card** (2026-11-23): in a car that can fly (the Aero-Formula) or the
+  helicopter, a dark card left of the tacho lists the keys for the mode you are in. On the ground,
+  F FLY (helicopter: F START ROTORS). In the air, E CLIMB, Q DIVE, UP / DOWN NOSE UP AND DOWN,
+  F DRIVE. With the rotors turning, E CLIMB, Q DESCEND, W FORWARD, S BACK, F STOP ROTORS. With a
+  gamepad it shows the platform's button pictures (D-pad up, RB / LB, RT / LT, right stick). It is
+  hidden on touch, where the FLY / CLIMB / DIVE buttons are labelled.
   The car parks where it stopped, anchored, stood back on its wheels only if it was tipped past
   0.8 upright or left in the air, with a **Drive** prompt (Get in on the race grid) to get back
   in; Garage puts a parked plot car back in its bay after 20 s away, as with bikes. In flight E
@@ -657,10 +663,12 @@ the centre, is `docs/specs/island.md`.
   of the side menu. Pad labels are 160 × 72 (vehicle pads 172 × 102, 132 while locked; Robux
   pads 154 × 84) and hide while they would draw under the side menu.
 - **Chat** uses the new Roblox chat (`TextChatService`, set in `default.project.json`) with its
-  window moved to the right edge, centred vertically, so it never sits under the cash panel or
-  the side menu. A place still on the legacy chat gets the same: the client moves the legacy
-  chat window's frame to the right edge, centred, and puts it back whenever the chat moves it
-  (play-test 2026-11-23).
+  window in the top-right corner, so it never sits under the cash panel or the side menu. On a
+  desktop screen RaceHud drops the next-race pill (and QUIT RACE under it) and the podium toast
+  10 px below the chat window and its input bar while they show (checked 4 times a second);
+  touch layouts keep their slots. A place still on the legacy chat gets the same corner: the
+  client moves the legacy chat window's frame there and puts it back whenever the chat moves it
+  (owner, 2026-11-23).
 - **Settings keys.** T (assists), G (gearbox) and C (camera) apply at once. A pending choice
   ignores older server echoes until the server confirms it, and only the latest choice is sent.
   Full assists never overwrite the saved gearbox choice.

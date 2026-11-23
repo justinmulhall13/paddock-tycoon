@@ -2,6 +2,15 @@
 
 Updated 2026-11-23. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## After the play-test, 2026-11-23 (master)
+- `TextChatService.ChatVersion` switched to TextChatService in Properties; place saved.
+- **Chat in the top-right corner** (owner: centred on the right looked odd). RaceHud drops the
+  next-race pill, QUIT RACE and the podium toast below the open chat window on desktop screens.
+- **Flight controls card** left of the tacho for the Aero-Formula and the Sky Shuttle: the keys
+  that fly / land, climb, dive or descend, pitch, and start or stop the rotors, by mode and by
+  device (gamepad button pictures; hidden on touch). `DriveController.canFly()` added.
+- Not yet seen in Play: both (code synced only once Play stops).
+
 ## Play-test list, 2026-11-23 (branch playtest/1123, merged to master)
 1. **Bike rims/fenders broken** (the Rusty Roadster with the basket): BodyKit `bar()` built its
    CFrame from a left-handed matrix; mirrored parts render on the server but scramble when they
@@ -58,8 +67,6 @@ markers on floor 3's lobby. The cars were reviewed from all sides before (zscan:
 F3, F2, Rusty Roadster 0 pairs).
 
 Follow-ups:
-- Switch `TextChatService.ChatVersion` to TextChatService by hand in Properties (the legacy-chat
-  move covers it meanwhile).
 - Not seen in Play: the bike on a client (the mirrored-matrix cause is removed), the chat at
   phone and laptop sizes, the end-of-race teleport and a random grid box in a live race.
 - `Config/TyrePace` is stale for every vehicle (regenerating it changes all of them; left as

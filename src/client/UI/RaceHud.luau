@@ -30,6 +30,8 @@ local TweenService = game:GetService("TweenService")
 local TextService = game:GetService("TextService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local GuiService = game:GetService("GuiService")
+local TextChatService = game:GetService("TextChatService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Races = require(Shared.Config.Races)
@@ -3130,6 +3132,29 @@ end
 ------------------------------------------------------------------------------------------------
 -- Init
 
+-- Roblox's chat window opens in the top right (Main.client), right over the next-race pill and the
+-- podium toast. On a desktop screen they drop below the chat window and its input bar while those
+-- show (owner, 2026-11-23: chat top right, not middle right). The pill's home is 64 px down.
+local CHIP_TOP = 64
+local CHAT_GAP = 10
+local chatDrop = 0 -- px the top-right panels move down for the chat
+
+-- The bottom of the chat window and its input bar, in screen px (this gui ignores the top-bar
+-- inset; the chat's AbsolutePosition is measured below it). nil when no chat window shows.
+local function chatBottom(): number?
+	local win = TextChatService:FindFirstChildOfClass("ChatWindowConfiguration")
+	if not (win and win.Enabled and win.AbsoluteSize.Y > 0) then
+		return nil
+	end
+	local bottom = win.AbsolutePosition.Y + win.AbsoluteSize.Y
+	local bar = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
+	if bar and bar.Enabled and bar.AbsoluteSize.Y > 0 then
+		bottom = math.max(bottom, bar.AbsolutePosition.Y + bar.AbsoluteSize.Y)
+	end
+	local inset = GuiService:GetGuiInset()
+	return bottom + inset.Y
+end
+
 local function fitScales()
 	local u = ui
 	local camera = workspace.CurrentCamera
@@ -3148,7 +3173,7 @@ local function fitScales()
 	end
 	local panelScale = if touch then topFit(u.chip.holder.Size.X.Offset) else s -- the pill's fitted width
 	u.stackScale.Scale = panelScale
-	u.stack.Position = UDim2.fromOffset(math.floor((area.X - STACK_W * panelScale) / 2), 64)
+	u.stack.Position = UDim2.fromOffset(math.floor((area.X - STACK_W * panelScale) / 2), CHIP_TOP)
 	-- the chip and the podium toast share the top right with DriveInput's pedals while seated
 	local onFoot = not seated()
 	local chipScale = if touch and onFoot then panelScale else s
@@ -3168,7 +3193,26 @@ local function fitScales()
 	-- the podium toast: on touch screens it would sit under DriveInput's pedal cluster (top
 	-- right, ending 62 % down, drawn above this gui), so it moves up into the chip's slot (the
 	-- chip is hidden in Results, which outlasts the toast)
-	u.toast.holder.Position = UDim2.new(1, -12, 0, if touch then TOAST_TOP_TOUCH else TOAST_TOP)
+	-- on a desktop screen both drop below an open chat window (touch layouts keep their slots)
+	local drop = if touch then 0 else chatDrop
+	u.chip.holder.Position = UDim2.new(1, -12, 0, CHIP_TOP + drop)
+	u.toast.holder.Position = UDim2.new(1, -12, 0, (if touch then TOAST_TOP_TOUCH else TOAST_TOP) + drop)
+end
+
+-- Follows the chat window (it opens, closes and resizes on its own; its size has no change signal
+-- worth trusting), refitting only when the drop changes.
+local function followChat()
+	task.spawn(function()
+		while true do
+			local bottom = chatBottom()
+			local drop = if bottom then math.max(0, math.ceil(bottom + CHAT_GAP - CHIP_TOP)) else 0
+			if drop ~= chatDrop then
+				chatDrop = drop
+				fitScales()
+			end
+			task.wait(0.25)
+		end
+	end)
 end
 
 local function refreshTeamColours()
@@ -3271,6 +3315,7 @@ function RaceHud.init()
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
 	bindCamera()
 	built.gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitScales) -- the safe area can settle late
+	followChat()
 	built.chip.holder:GetPropertyChangedSignal("Size"):Connect(fitScales) -- fitChip resized the pill
 	-- a font that finished loading after the pill was sized changes the caption's bounds: refit
 	local chipUi = built.chip
