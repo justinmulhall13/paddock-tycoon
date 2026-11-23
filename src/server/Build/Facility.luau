@@ -21,7 +21,7 @@
 --                    X 13.5..60.3 Z -219..-210 up every storey to the roof, a helipad on the
 --                    roof's east end (centre X 52 Z -186)
 --   Team Office      walk-up kiosk on the back wall of the trailer, the shed or the hall
---   bike stands      tiers 0..1: a rack by the start line X -35..-20, Z -159..-152 (Config/
+--   bike stands      tiers 0..1: a rack by the start line X -46..-31, Z -159..-152 (Config/
 --                    GarageSlots STANDS_FRONT), tier 2 the same 2 further back (STANDS_CLUB);
 --                    then X 21..41, Z -237..-227 (STANDS_HQ)
 --   shoe cart        tiers 0..2: X -6.2..0.2, Z -161.5..-159 (Config/Land SHOE_CART)
@@ -891,7 +891,7 @@ end
 
 -- ─────────────────────────────── stage 1: steel workshop ───────────────────────────────
 -- Walk-in steel shed over the middle four bays of the garage row (Config/GarageSlots: the two
--- karts, the Formula Junior and the Formula 3), each with its own roller-door opening onto the
+-- karts, the Cigar Classic and the Formula 3), each with its own roller-door opening onto the
 -- track side and a doorway at the back into the back room: a front door from the promenade, the
 -- workbench, the Team Office kiosk, the buy pads, and a mezzanine office in the east corner
 -- (desks, a filing cabinet, a whiteboard, a rug) over the tyre store. Its stair (8.4 wide, 25

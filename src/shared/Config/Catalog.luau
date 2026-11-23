@@ -98,13 +98,13 @@ Catalog.Items = {
 	item("t_club", "Club Circuit", "Track", 45_000, { "t_kerbs", "t_tyrewall", "l_farm" }, { trackTier = 2 }, "A proper club circuit with sweeping esses."),
 	item("t_gravel", "Gravel Traps", "Track", 50_000, { "t_club" }, { prestige = 10 }, "Gravel run-off on the fast corners."),
 	item("t_armco", "Armco Guardrail", "Track", 55_000, { "t_club" }, { prestige = 10 }, "Double steel guardrail on posts."),
-	item("v_F4", "Formula Junior", "Team", 60_000, { "v_RacingKart", "t_club" }, { vehicle = "F4" }, "Your first single-seater race car."),
+	item("v_F4", "Cigar Classic", "Team", 60_000, { "v_RacingKart", "t_club" }, { vehicle = "F4" }, "Your first single-seater: a sixties racer on wire wheels."),
 	item("f_factory", "Factory Floor", "Facility", 65_000, { "f_bay2", "l_west" }, { facilityStage = 2, prestige = 12 }, "A clean white build hall with car lifts."),
 	item("t_stand1", "Steel Grandstand", "Track", 140_000, { "t_bleach1", "t_club" }, { fans = 16 }, "Tiered steel seating for a real crowd."),
 	item("t_lights", "Start-Light Gantry", "Track", 150_000, { "t_club" }, { prestige = 10 }, "Five red lights over the grid."),
 	item("f_lobby", "Reception & Trophy Cabinet", "Facility", 160_000, { "f_factory" }, { prestige = 10 }, "A lobby with a glass cabinet for your trophies."),
 	item("t_banners", "Sponsor Banners", "Track", 170_000, { "t_boards1", "t_club" }, { sponsors = 14 }, "Big vinyl banners on the fences."),
-	item("v_F3", "Formula 3", "Team", 180_000, { "v_F4" }, { vehicle = "F3" }, "Multi-element wings and a V6."),
+	item("v_F3", "Formula 3", "Team", 180_000, { "v_F4" }, { vehicle = "F3" }, "High nose, one big rear wing and a V6."),
 	item("l_hill", "Hillside", "Track", 200_000, { "l_farm" }, { land = 5, prestige = 6 }, "The far hillside. Room for a national circuit."),
 	item("f_floor2", "Design Office (Floor 2)", "Facility", 270_000, { "f_lobby" }, { facilityStage = 3, prestige = 12 }, "A second storey of engineers and CFD screens."),
 
@@ -115,7 +115,7 @@ Catalog.Items = {
 	item("a_driver2", "Hire Second Driver", "Team", 380_000, { "a_driver1", "v_F3" }, { aiDrivers = 2 }, "A second driver lapping for your team. Doubles your passive income."),
 	item("t_stand2", "Covered Grandstand", "Track", 400_000, { "t_stand1", "t_national" }, { fans = 20 }, "A grandstand with a cantilever roof in team colours."),
 	item("f_glass", "Glass Facade", "Facility", 450_000, { "f_floor2" }, { prestige = 12 }, "Floor-to-ceiling glass and steel."),
-	item("v_F2", "Formula 2", "Team", 500_000, { "v_F3", "t_national" }, { vehicle = "F2" }, "Turbo V6, DRS, almost GP pace."),
+	item("v_F2", "Formula 2", "Team", 500_000, { "v_F3", "t_national" }, { vehicle = "F2" }, "Low nose, dark sidepods, turbo V6 and DRS."),
 	item("t_led", "LED Sponsor Boards", "Track", 550_000, { "t_banners", "t_national" }, { sponsors = 18 }, "Animated LED boards around the lap."),
 	item("f_sim", "Simulator Room", "Facility", 600_000, { "f_floor2" }, { prestige = 12 }, "A cockpit on a motion rig with a wrap-around screen."),
 	item("l_estate", "The Whole Estate", "Track", 700_000, { "l_hill" }, { land = 6, prestige = 6 }, "Every last acre, fence to fence. A championship circuit needs it."),
@@ -136,10 +136,10 @@ Catalog.Items = {
 	item("f_hospitality", "Hospitality Suite", "Facility", 7_000_000, { "f_floor3" }, { sponsors = 20 }, "A rooftop lounge for VIP guests."),
 	item("t_podium", "Podium", "Track", 7_500_000, { "t_gp" }, { prestige = 14 }, "A three-step podium with champagne."),
 	item("f_helipad", "Rooftop Helipad", "Facility", 8_000_000, { "f_hospitality" }, { prestige = 16 }, "A helicopter lands on your roof."),
-	-- the owner (2026-11-22): a helicopter that really flies, "with a price so high that no one will
-	-- ever be able to get" it. Cash only (no Robux pass), on its pad on the helipad. The price is
-	-- exact in a double (under 2^53) and Format.cash shows it as $999T.
-	item("v_Helicopter", "Sky Shuttle", "Team", 999_999_999_999_999, { "f_helipad" }, { vehicle = "Helicopter" }, "A real helicopter that lives on your helipad."),
+	-- the owner (2026-11-22): a helicopter that really flies, priced far out of reach; cash only (no
+	-- Robux pass), on its pad on the helipad. 2026-11-23: $100B (was $999T), a late-game goal.
+	-- Format.cash shows it as $100B.
+	item("v_Helicopter", "Sky Shuttle", "Team", 100_000_000_000, { "f_helipad" }, { vehicle = "Helicopter" }, "A real helicopter that lives on your helipad."),
 	item("t_nightrig", "Night Race LED Rig", "Track", 8_500_000, { "t_flood", "t_gp" }, { prestige = 18 }, "LED ribbons outline the whole circuit at night."),
 	item("t_crew", "Pit Crew", "Team", 9_000_000, { "t_pitlane", "t_gp" }, { prestige = 14 }, "A full pit crew in team overalls."),
 

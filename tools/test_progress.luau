@@ -66,7 +66,7 @@ do
 		local v = Vehicles.ById[id]
 		check(Vehicles.allowedOn(v, 0) and not Vehicles.allowedOn(v, 1) and Vehicles.allowedOn(v, 2) and Vehicles.allowedOn(v, 4), id .. ": allowed on every plot track but the Kart Circuit")
 	end
-	check(Vehicles.allowedOn(Vehicles.ById.RentalKart, 1) and not Vehicles.allowedOn(Vehicles.ById.F4, 1), "Kart Circuit: karts yes, Formula Junior not yet")
+	check(Vehicles.allowedOn(Vehicles.ById.RentalKart, 1) and not Vehicles.allowedOn(Vehicles.ById.F4, 1), "Kart Circuit: karts yes, Cigar Classic not yet")
 end
 
 local d = P.derive({ v_RustyBike = true, t_junk = true })
@@ -177,20 +177,21 @@ for tier = 0, 4 do
 						have = math.max(have, lt.level - 1)
 					end
 					check(Land.inside(Land.rect(have), p.x, p.z, -PAD_R), ("t%d s%d: %s pad (%.0f, %.0f) is off the land owned when it shows"):format(tier, stage, it.id, p.x, p.z))
-					table.insert(list, { id = it.id, x = p.x, z = p.z })
+					table.insert(list, { id = it.id, x = p.x, z = p.z, y = p.y or 0 })
 				end
 			end
 		end
 		for i, r in L.robux do
 			check(Land.inside(Land.rect(trackLand), r.x, r.z, -PAD_R), ("t%d s%d: Robux pad %d is off the owned land"):format(tier, stage, i))
-			table.insert(list, { id = "ROBUX" .. i, x = r.x, z = r.z })
+			table.insert(list, { id = "ROBUX" .. i, x = r.x, z = r.z, y = r.y or 0 })
 		end
 		check(#L.robux >= 4, ("t%d s%d: only %d Robux pads"):format(tier, stage, #L.robux))
 		for i = 1, #list do
 			for j = i + 1, #list do
 				local a, b = list[i], list[j]
 				local dist = math.sqrt((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2)
-				if dist < GAP then
+				-- pads on different floors of the HQ (a storey is 12 up) never meet
+				if dist < GAP and math.abs(a.y - b.y) < 4 then
 					-- a requirement chain may share one home (only one of them is ever buyable)
 					local ca, cb = Catalog.ById[a.id], Catalog.ById[b.id]
 					local chain = ca ~= nil and cb ~= nil and (closure(a.id)[b.id] == true or closure(b.id)[a.id] == true)
@@ -384,11 +385,14 @@ do
 		local sx, sz = Land.spawn(tier)
 		local hw = Tracks.byTier(tier).width / 2
 		local edge = Tracks.MAIN_STRAIGHT_Z - hw
-		-- the track link reaches the track (or the pit lane) east of the spawn mat, inside the bare apron
+		-- the track link reaches the track (or the pit lane) west of the spawn mat, inside the bare
+		-- apron, just before the start/finish line (X 0, the race runs +X): close enough that the
+		-- line is the first thing a car crosses (play-test 2026-11-23)
 		for _, pit in { false, true } do
 			local link = Land.trackLink(tier, pit and tier >= 3)
 			local r = link.rect
-			check(not inRect(r, sx, sz, 4.5 + 1) and r.x0 > 0 and r.x1 <= 16, ("t%d: track link X %g..%g must clear the spawn mat and stay in the bare apron"):format(tier, r.x0, r.x1))
+			check(not inRect(r, sx, sz, 4.5 + 1) and r.x0 >= Land.plaza(tier).x0 and r.x1 < 0, ("t%d: track link X %g..%g must clear the spawn mat and stay in the bare apron before the line"):format(tier, r.x0, r.x1))
+			check(r.x0 >= -30, ("t%d: track link X %g..%g joins too far before the line"):format(tier, r.x0, r.x1))
 			check(r.z0 == Land.LANE_Z1, ("t%d: track link must start at the garage lane"):format(tier))
 			local want = if tier == 0 then edge - Land.VERGE_IN elseif pit and tier >= 3 then edge - 13 else edge
 			check(math.abs(r.z1 - want) < 1e-6, ("t%d: track link ends at %.1f, not at the track side %.1f"):format(tier, r.z1, want))
@@ -476,8 +480,9 @@ do
 						local gx, gz = GarageSlots.ghostSpot(v.id, stage, tier, v.length)
 						if row.front then
 							check(gx ~= nil and gz ~= nil and math.abs((gz :: number) - p.z) >= v.length / 2 + 4, ("t%d s%d: %s pad overlaps its bike"):format(tier, stage, v.id))
-							-- by the start line: near the spawn and the track
-							check(math.sqrt((p.x - sx) ^ 2 + (p.z - sz) ^ 2) <= 30 and math.abs(p.z - edge) <= 15, ("t%d: %s pad is not by the start line"):format(tier, v.id))
+							-- by the start line: near the spawn and the track (the rack stands west of the
+							-- track link since 2026-11-23, so the far stand is up to 37 studs off)
+							check(math.sqrt((p.x - sx) ^ 2 + (p.z - sz) ^ 2) <= 38 and math.abs(p.z - edge) <= 15, ("t%d: %s pad is not by the start line"):format(tier, v.id))
 						end
 					end
 				end

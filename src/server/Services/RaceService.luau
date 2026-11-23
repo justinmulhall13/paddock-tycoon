@@ -1425,7 +1425,7 @@ local function buildGrid(id: number, event: Races.Event): Race?
 	for p in entered do
 		p:SetAttribute("LapStart", nil)
 	end
-	-- slow cars start at the front
+	-- who keeps a place when the grid is over-full: the slower cars (boxes are drawn below)
 	table.sort(list, function(a, b)
 		if a.vmax ~= b.vmax then
 			return a.vmax < b.vmax
@@ -1460,18 +1460,22 @@ local function buildGrid(id: number, event: Races.Event): Race?
 		},
 		quiet = false,
 	}
+	-- AI rivals fill small grids, in rival team colours, on cars near the entrants'
+	local aiCount = math.clamp(Races.AI_FILL_TO - #list, 0, Races.MAX_GRID - #list)
+	-- every entrant draws a random grid box; the AI take the rest from the front back
+	local mySlots, aiSlots = Races.gridSlots(#list, #list + aiCount, function(n: number): number
+		return rng:NextInteger(1, n)
+	end)
 	local usedTeams: { [string]: boolean } = {}
 	for i, e in list do
 		local plot = Plots.of(e.player)
 		local team = if plot then plot.team.id else Teams.List[1].id
 		usedTeams[team] = true
-		local car = newCar("p" .. e.player.UserId, e.player, e.player.DisplayName, team, e.vehicle, i)
+		local car = newCar("p" .. e.player.UserId, e.player, e.player.DisplayName, team, e.vehicle, mySlots[i])
 		table.insert(r.cars, car)
 		r.byPlayer[e.player] = car
 		e.player:SetAttribute("RaceVehicle", e.vehicle)
 	end
-	-- AI rivals fill small grids, in rival team colours, on cars near the entrants'
-	local aiCount = math.clamp(Races.AI_FILL_TO - #list, 0, Races.MAX_GRID - #list)
 	if aiCount > 0 then
 		local names = shuffled(Races.AI_NAMES)
 		local rivals = {}
@@ -1521,7 +1525,7 @@ local function buildGrid(id: number, event: Races.Event): Race?
 		local lo = math.clamp(mid + Races.AI_SKILL_SPREAD[1], Races.AI_SKILL[1], Races.AI_SKILL[2])
 		local hi = math.clamp(mid + Races.AI_SKILL_SPREAD[2], lo, Races.AI_SKILL[2])
 		for k, a in ais do
-			local slot = #list + k
+			local slot = aiSlots[k]
 			local car = newCar("ai" .. k, nil, a.name, a.team, a.vehicle, slot)
 			car.skill = math.floor(rng:NextNumber(lo, hi) / 0.005 + 0.5) * 0.005
 			car.d0 = lineDistance(CircuitPath.gridSlot(slot).Position)
@@ -1730,10 +1734,24 @@ local function onFootAtCircuit(player: Player): boolean
 	return CircuitPath.contains(pos, 8) or inPitComplex(pos)
 end
 
--- Race over (or aborted): clear the race cars and send the entrants still at the circuit home:
--- everyone in their race car, out of it with the car still parked (the get-back-in countdown),
--- and on foot at the circuit after the car was removed (retired, or out after the flag).
--- Retired drivers who already went back to their plot (maybe driving there) are left alone.
+-- On foot (not seated in anything) and not already standing on their own plot.
+local function awayOnFoot(player: Player): boolean
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not hum or not root or hum.Health <= 0 or hum.SeatPart ~= nil then
+		return false
+	end
+	local plot = Plots.of(player)
+	return not (plot and Plots.contains(plot, root.Position))
+end
+
+-- Race over (or aborted), once the results have shown: clear the race cars and send the entrants
+-- home to their paddock (owner, 2026-11-23: "automatically teleport the player back"): everyone
+-- in their race car, out of it with the car still parked (the get-back-in countdown), on foot at
+-- the circuit after the car was removed, and every classified driver (finished, or running at the
+-- end) on foot anywhere away from their plot (the stands, the podium, the plaza). A retired driver
+-- who already left, or anyone who has since got into another vehicle, is left alone.
 local function cleanup(r: Race?)
 	if r then
 		for _, car in r.cars do
@@ -1744,7 +1762,8 @@ local function cleanup(r: Race?)
 				if inRaceCar then
 					VehicleService.despawn(p)
 				end
-				if inRaceCar or onFootAtCircuit(p) then
+				local classified = not car.dnf and not car.disqualified
+				if inRaceCar or onFootAtCircuit(p) or (classified and awayOnFoot(p)) then
 					sendHome(p)
 				end
 				clearEntry(p)

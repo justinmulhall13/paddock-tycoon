@@ -724,7 +724,7 @@ local function pitCrew(ctx: Ctx, m: Model)
 	local zo = STRAIGHT_Z - hw - 13
 	-- on the pit lane at their boxes (2026-11-22: the garage lane runs along the garages' mouths,
 	-- where they used to stand), the lollipop at the front of the box, the six stepped out toward
-	-- the box's outer end so the east crew keeps off the track link's end (Config/Land PIT_CREW)
+	-- the box's outer end; both crews on the east boxes, off the track link's end (Config/Land PIT_CREW)
 	local z, y = zo + 1.6, SY
 	local crew = Land.PIT_CREW
 	for _, gx in crew.boxes do

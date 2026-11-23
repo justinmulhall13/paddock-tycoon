@@ -150,7 +150,7 @@ the centre, is `docs/specs/island.md`.
    Hypercar parks in its factory bay (on the floor), or stays in the corner before the factory.
    A spot the built plot can't take sends its vehicle to the overflow row at Z -244. A car in its
    bay shows "Drive out" (E, or a click): you get in on the garage lane in front of the bay, nose
-   along the lane toward the track link (`Land.driveOutSpot`; the Rental Kart's bay faces the link,
+   along the lane toward the track link (`Land.driveOutSpot`; the Formula 3's bay faces the link,
    so straight down it), and drive it up the link onto the track or along the paddock road and
    out through the gate onto the island (`VehicleService.driveOut`, Plot mode; leaving the plot
    box hands it over to free roam). "Take to track" (F) puts you on the start line as before;
@@ -166,7 +166,7 @@ the centre, is `docs/specs/island.md`.
    Hillside, Championship the Whole Estate). Land resets with the season; old saves get the land
    their tracks imply written in on load.
 4. Vehicle ladder: **on foot → Rusty Roadster → Carbon Sprint (bikes) → Rental Kart → Shifter Kart
-   → Formula Junior → Formula 3 → Formula 2 → GP-1**, then GP-1 Evo (S2), GP-1 Champion (S3),
+   → Cigar Classic → Formula 3 → Formula 2 → GP-1**, then GP-1 Evo (S2), GP-1 Champion (S3),
    Heritage '76 (S4). Robux: Apex Hypercar, Aero-Formula (flying). Off the ladder: the Sky Shuttle
    helicopter on the rooftop helipad (see **Sky Shuttle helicopter** under Driving physics), priced
    so no team will ever own it. 14 vehicles in total.
@@ -194,6 +194,10 @@ the centre, is `docs/specs/island.md`.
    (`bestLaps[trackId]`, `bestLapCars[trackId]`; save v4 merged the old per-car bests, keeping
    the fastest). The lap panel's BEST, the purple sectors, the timing tower and TRACK RECORD all
    use the track's record, so swapping car never resets it; beating it plays a small toast.
+   Laps are judged, stored and sent in the whole milliseconds the HUD shows (`Util/LapRecord`):
+   a lap is a record only when it moves the shown best by at least 0.001 s (play-test
+   2026-11-23: a lap a fraction of a millisecond quicker showed TRACK RECORD while the saved best
+   on screen stayed the same).
 7. Once you own any vehicle, **race the Grand Prix** every 15 minutes for prize cash. The circuit
    is driven only in these races.
 8. Complete the plot, pay the New Season fee, rebirth: +0.8x lap cash per season (additive),
@@ -215,8 +219,10 @@ the centre, is `docs/specs/island.md`.
   | One-Lap Shootout | 1 | x0.8 |
 
 - **Grid.** Up to 12 cars. Each entrant brings their fastest owned ground vehicle (bikes count;
-  on foot cannot enter). Grid order is reversed by top speed, so slow cars start at the front.
-  Fictional AI rivals fill small grids up to 8 cars, on cars one rung either side of the
+  on foot cannot enter). Every entrant draws a random grid box, anywhere from pole to the back
+  (`Races.gridSlots`; owner, play-test 2026-11-23: "the player always starts first"); the AI fill
+  the boxes left over from the front back, slowest car first. Fictional AI rivals fill small
+  grids up to 8 cars, on cars one rung either side of the
   entrants'. Their pace adapts to the field: an entrant's skill is the ideal lap of the car
   their circuit best was set in over that best (0.8 before they have one), and the AI spread
   runs from 9% slower to 2% faster than the median entrant, inside 0.62-0.985 of the ideal
@@ -247,7 +253,10 @@ the centre, is `docs/specs/island.md`.
   the AI would have run rather than a field frozen part-way. That run-out is silent (no toasts,
   no standings updates), every AI stop in it goes ahead without waiting for a busy crew, and an
   AI lap in it can beat the retired player's fastest lap and so take the fastest-lap bonus from
-  them.
+  them. The results show for 10 s (`Races.RESULTS_SECONDS`), then every entrant is sent home to
+  their paddock: anyone in their race car, on foot at the circuit or in the pits, and every
+  classified driver on foot anywhere away from their plot (the stands, the podium, the plaza);
+  a driver who already left in another vehicle is left alone (owner, play-test 2026-11-23).
 - **Tyres and traction** (`Config/Tyres`). Every race car's traction starts at 100% and wears
   at the 10 Hz race tick, from distance and cornering load: 0.72% per 1,000 studs plus 5.5% per
   1,000 studs per g of lateral load (capped at 5 g; 0.4 of the old rate since 2026-11-19, the
@@ -546,9 +555,9 @@ the centre, is `docs/specs/island.md`.
   tubular skids on bent cross tubes, a four-blade main rotor 20 across on a cowled mast, accent
   stripes and blade tips in the team livery; no real make). Vehicles `Helicopter` (class `Helicopter`,
   `flying`, `heli`, length 22, vmax 110 studs/s); `Catalog` `v_Helicopter`, Team branch, needs the
-  Rooftop Helipad, **$999,999,999,999,999** in cash, never sold for Robux (`luxury`: left out of
-  the plot's completion, the season gate, the sim and the price calibration; Format shows $999T,
-  under 2^53 so the sum stays exact). Its buy pad (the VEHICLE card) stands on the helipad's deck
+  Rooftop Helipad, **$100,000,000,000** ($100B, owner 2026-11-23; was $999T) in cash, never sold
+  for Robux (`luxury`: left out of the plot's completion, the season gate, the sim and the price
+  calibration). Its buy pad (the VEHICLE card) stands on the helipad's deck
   13 from the centre (`GarageSlots.helipadPad`) once the helipad stands, and only then; walking
   onto it says what it costs without offering a cash pack. Admin `/grant`, grant-all and DevHook
   unlock it like everything else. Owned, it parks on the helipad (`GarageSlots.forVehicle`: a
@@ -648,7 +657,10 @@ the centre, is `docs/specs/island.md`.
   of the side menu. Pad labels are 160 × 72 (vehicle pads 172 × 102, 132 while locked; Robux
   pads 154 × 84) and hide while they would draw under the side menu.
 - **Chat** uses the new Roblox chat (`TextChatService`, set in `default.project.json`) with its
-  window moved to the right edge, centred vertically, so it never sits under the side menu.
+  window moved to the right edge, centred vertically, so it never sits under the cash panel or
+  the side menu. A place still on the legacy chat gets the same: the client moves the legacy
+  chat window's frame to the right edge, centred, and puts it back whenever the chat moves it
+  (play-test 2026-11-23).
 - **Settings keys.** T (assists), G (gearbox) and C (camera) apply at once. A pending choice
   ignores older server echoes until the server confirms it, and only the latest choice is sent.
   Full assists never overwrite the saved gearbox choice.
@@ -720,7 +732,9 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   that runs on over car bridges to the island; palms and food trucks on the quay strips).
 - The circuit (~4,500–5,500 studs, 44 wide) has a long south main straight, a heavy braking zone
   into T1, fast sweepers, a chicane and a hairpin; a pit lane with 6 team garages; a 12-box grid;
-  a start gantry with five light pairs; grandstands; tyre walls, armco and catch fences. It is
+  a start gantry with five light pairs; grandstands; tyre walls, armco and catch fences (cars
+  stop at the barriers' colliders; an invisible FootBarrier wall from the ground to each fence's
+  rail stops walkers: owner, play-test 2026-11-23, "the track fences are not solid"). It is
   dressed as a sponsored Grand Prix stadium (see **Grand Prix stadium** at the end).
 - The **race lobby** (`World.Lobby`) is the spawn: a RACE LOBBY pad on the south promenade, a
   GRAND PRIX arch with a team-colour band over the opening in the promenade wall, and a paved
@@ -729,7 +743,9 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 - The **infield plaza** holds the trophy monument, the Robux showroom (Aero-Formula and
   Hypercar on turntables), the daily kiosk and the three leaderboards. Two footbridges link the
   promenades to the infield over the track.
-- Each plot: a team fence round the land you own, wasteland beyond it, team HQ at the promenade
+- Each plot: a team fence round the land you own (9 studs to the rail; its parts are car
+  barriers, and an invisible FootBarrier wall to the post tops stops walkers too, past any jump:
+  owner, play-test 2026-11-23), wasteland beyond it, team HQ at the promenade
   edge, pit lane, track, trackside props. The HQ is walk-in at every stage: stage 0 is a camp
   (a site trailer with a sofa, shoe shelf, driver desk and the Team Office cabinet; a tarp
   gazebo with a folding table; the kart container and carports in the garage row), stage 1 a
@@ -749,8 +765,12 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   under a flight. Each flight's soffit (its opaque underside) collides, so the default camera
   following a climber pulls in under the flight above instead of passing into it and losing the
   character behind its treads. The pocket under the core's first landing (X 52..60, behind the
-  hall run's top) is kept empty for the building's next-floor buy pad (f_floor2 to f_skylounge),
-  a dead end away from the stair's foot at the core's west end. Every wall, floor, glass panel, rail and stair a player can touch collides; only
+  hall run's top) is kept empty for Floor 2's buy pad, a dead end away from the stair's foot at
+  the core's west end. Every other building pad stands on the top floor, directly under what it
+  builds (`Land.buildingHome`; owner, play-test 2026-11-23: "pads on the ground floor sell
+  third-floor items"): the Glass Facade's and the next storey's in the top storey's lobby at
+  X 42, Z -190 (Floor 3's on floor 2, Floor 4's on floor 3, the Sky Lounge's on floor 4), the
+  rooftop Hospitality Suite's and Helipad's beside it at X 53, Z -190. Every wall, floor, glass panel, rail and stair a player can touch collides; only
   decoration (treads over the ramp, lights, rugs, frames, signs on walls, leaves) is walk-through.
   The floors (owner: "very empty and dystopian"): carpet, a warm ceiling with warm panel lights,
   and wood partitions at X 10 and X -26 (8.5-high doorways) that break the 130-stud sight line;
@@ -1418,13 +1438,16 @@ and the yachts still float.
   that spot once the West Lot is owned (`Land.gateDriveway`). The tyre store closes the first
   route at the factory stage, so the factory needs the West Lot. From there the garage lane
   (`Land.garageLane`, Z -170 to -162.5) runs along every bay's mouth to X 71, and the track link
-  (`Land.trackLink`, X 2 to 13) branches off it to the track: onto the Dirt Track's verge, up a
+  (`Land.trackLink`, X -26 to -15, west of the spawn) branches off it to the track, joining the
+  main straight 15 to 26 studs before the start/finish line, heading the race's way, so the
+  first crossing starts a lap (owner, play-test 2026-11-23: it used to join just past the line,
+  wasting the first lap); the bike rack stands west of it (X -46 to -31). Onto the Dirt Track's verge, up a
   ramp (1 in 10 or gentler) through a gap in the armco onto the main straight from the Kart
   Circuit on, and onto the pit lane's surface once the pit lane is built. Buy pads, light poles,
   structure spots, trackside dressing and the Dirt Track's props keep out of it, and out of the
   front rects (`Land.frontRects`: the link, the bike rack, the shoe cart). The pit crews stand on
-  the pit lane at the two middle boxes, stepped out toward each box's outer end, so the east crew
-  keeps off the link's end (`Land.PIT_CREW`). A car in its garage bay drives out onto the lane
+  the pit lane at the two east boxes (X 17 and 51), stepped out toward each box's outer end, off
+  the link's end and the spawn (`Land.PIT_CREW`). A car in its garage bay drives out onto the lane
   (Garage "Drive out", above).
 - **Calling a car away from home** (the Tablet's garage, anywhere off your plot): a ground car is
   built on the nearest road within 200 (the promenade and paddock roads included, on the

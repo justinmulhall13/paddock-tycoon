@@ -122,7 +122,7 @@ Vehicles.List = {
 	},
 	{
 		id = "F4",
-		name = "Formula Junior",
+		name = "Cigar Classic",
 		class = "Formula",
 		order = 5,
 		vmax = 90,
@@ -133,7 +133,7 @@ Vehicles.List = {
 		length = 14,
 		seat = "Cockpit",
 		handling = h(60, 28, 9, 1.9, 0.4, 110, 0.45, 2.6, 0.42),
-		blurb = "Your first real single-seater. Wings, halo, slicks.",
+		blurb = "A sixties single-seater: cigar body, wire wheels, no wings.",
 	},
 	{
 		id = "F3",
@@ -148,7 +148,7 @@ Vehicles.List = {
 		length = 15,
 		seat = "Cockpit",
 		handling = h(68, 27, 8, 2.0, 0.6, 130, 0.45, 2.6, 0.4),
-		blurb = "Bigger wings, sharper sidepods, proper pace.",
+		blurb = "Wings at last: a high nose and a V6 with proper pace.",
 	},
 	{
 		id = "F2",
@@ -163,7 +163,7 @@ Vehicles.List = {
 		length = 16,
 		seat = "Cockpit",
 		handling = h(76, 26, 7, 2.1, 0.8, 150, 0.45, 2.6, 0.4),
-		blurb = "One step from the top. Turbo V6 and DRS.",
+		blurb = "One step from the top. Low nose, turbo V6 and DRS.",
 	},
 	{
 		id = "F1",

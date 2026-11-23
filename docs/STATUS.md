@@ -1,6 +1,70 @@
 # Development status
 
-Updated 2026-11-22. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-11-23. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## Play-test list, 2026-11-23 (branch playtest/1123, merged to master)
+1. **Bike rims/fenders broken** (the Rusty Roadster with the basket): BodyKit `bar()` built its
+   CFrame from a left-handed matrix; mirrored parts render on the server but scramble when they
+   replicate to a client. Right-handed now; every vehicle has 0 mirrored parts.
+2. **Road link to the track** joined just past the start/finish line (X 2..13, the race runs +X
+   from X 0), so the first lap was wasted. `Land.trackLink` is now X -26..-15, west of the spawn:
+   cars join 15 to 26 studs before the line heading +X at every tier (onto the pit lane from the
+   National Circuit). The bike rack moved west to X -33 / -44 (`GarageSlots.STANDS_FRONT/CLUB`),
+   the west paddock light pole to X -52, the pit crews to the east boxes (X 17, 51); the
+   Formula 3's bay now faces the link on Drive out. test_progress checks the link ends before the
+   line.
+3. **Formula Junior** is now the **Cigar Classic**: a sixties single-seater (cigar body, exposed
+   driver, round mirrors, roll hoop, three-pane wrap-round windscreen, intake stacks, swept
+   exhausts, wishbones, skinny tyres on chrome 24-spoke wire wheels with knock-off spinners, no
+   wings; BodyKit `classic`). Physics `clA` 5.6 -> 3.4 (no wings).
+4. **Lap records not saved**: Services/Laps clocks laps on its 10 Hz tick and compared raw floats,
+   so a lap a fraction of a millisecond quicker showed TRACK RECORD while the shown and saved best
+   stayed the same. `Util/LapRecord` judges, stores and sends laps in the whole milliseconds the
+   HUD shows; `tools/test_lap_record.luau` reproduces the old phantom records and checks the HUD
+   and save agree. (In Studio the unpublished place runs without saves anyway: "[SaveStore] place
+   is not published", so nothing persists between Play sessions there.)
+5. **Paddock fence**: 9 studs to the rail (was 7) and an invisible FootBarrier wall to the post
+   tops on every run (the fence parts are car barriers, which characters walk through). Builder
+   signature bumped (Fence v2).
+6. **F3 vs F2**: F3 has a high nose with a dark cone, small rounded sidepods, a one-flap front wing
+   and a single low rear wing on dark endplates, no shark fin; F2 a droop nose, three-flap front
+   wing, dark sidepods with accent lips, accent shark fin and endplates, beam wing. Physics:
+   F3 mu 1.52 / clA 4.5, F2 1.62 / 4.3 (LapTimes regenerated; GP ideal F4 69.2 s, F3 62.3, F2
+   58.7; test_physics passes).
+7. **Grand Prix fences**: every catch fence (walls, armco, tyre walls, the pit wall) has an
+   invisible FootBarrier wall from the ground to its rail; cars still stop at the barrier
+   colliders.
+8. **Grid**: `Races.gridSlots` gives every entrant a random box; the AI fill the rest front to back
+   (`tools/test_grid.luau`).
+9. **End of the Grand Prix**: results show 10 s (`RESULTS_SECONDS`, was 14), then every entrant is
+   sent home: in their race car, on foot at the circuit or the pits, and every classified driver on
+   foot anywhere away from their plot.
+10. **Buy pads on the wrong floor**: `Land.buildingHome`: Floor 2's pad stays in the hall's pocket;
+    the Glass Facade's and each next storey's stand in the top storey's lobby (X 42, Z -190),
+    the Hospitality Suite's and Helipad's beside it (X 53, Z -190), so each is on the floor
+    directly under what it builds. test_facility checks each stands on a real floor at the top
+    storey, clear of anything that collides; test_progress compares pads per floor.
+11. **Sky Shuttle** costs $100B (was $999T); test_heli updated.
+12. **Chat over the HUD**: the place still runs the legacy chat (ChatVersion cannot be set by
+    MCP), so the client also moves the legacy chat window to the right edge, centred, and keeps it
+    there; the TextChatService window is set right/centre too.
+
+Checks: selene 0/0; every `tools/*.luau` test, bundled test_facility and test_wrap,
+test_roam -a, test_island_build -a, check_tracks, check_circuit, check_island and the sim pass.
+Studio (Edit mode, preview plots): the link at the Kart Circuit (gravel strip west of the spawn
+to the straight) and at the top tier (onto the pit lane in front of the Formula 3's bay, crews on
+the east boxes), the rack west of it, the 9-stud fence (foot walls meet the door pillars), pad
+markers on floor 3's lobby. The cars were reviewed from all sides before (zscan: Cigar Classic,
+F3, F2, Rusty Roadster 0 pairs).
+
+Follow-ups:
+- Switch `TextChatService.ChatVersion` to TextChatService by hand in Properties (the legacy-chat
+  move covers it meanwhile).
+- Not seen in Play: the bike on a client (the mirrored-matrix cause is removed), the chat at
+  phone and laptop sizes, the end-of-race teleport and a random grid box in a live race.
+- `Config/TyrePace` is stale for every vehicle (regenerating it changes all of them; left as
+  committed).
+- The Carbon Sprint's chainring touches a bar at 0.004 (at the z-fight scanner's threshold).
 
 ## Pad cards hide behind walls; ghosts only for the next buys (2026-11-22, synced and saved)
 - Owner, on the Kart Circuit at the workshop stage: the workshop pads' cards ($18K Team Emblem,

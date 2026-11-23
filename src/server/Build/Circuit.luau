@@ -672,6 +672,18 @@ local function fence(parent: Instance, p1: Vector3, p2: Vector3, baseY: number, 
 			})
 		end
 	end
+	-- the fence is see-through dressing and the barrier in front of it a car barrier, both of
+	-- which walkers pass (Services/Physics); an invisible wall from the ground to the rail stops
+	-- them at the fence line (owner, play-test 2026-11-23: "the track fences are not solid").
+	-- Cars never see it (FootBarrier): they stop at the barrier's collider.
+	longBox(parent, p1, p2, Vector3.zero, 0, (railY - 0.15) / 2, 0.6, railY + 0.15, 0, {
+		Transparency = 1,
+		CastShadow = false,
+		CanQuery = false,
+		CanTouch = false,
+		CollisionGroup = "FootBarrier",
+		Name = "FenceFoot",
+	})
 end
 
 -- A barrier wall piece in front of a grandstand, waiting for its stretch's wrap: s0 / s1 are its

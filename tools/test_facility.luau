@@ -23,8 +23,8 @@
 --   * roof walk: a character (2 wide, 5.4 tall, stepping up at most 1) walks from the stair
 --     bulkhead out of its door onto the roof, up the helipad's steps onto the pad, onto the
 --     hospitality deck and into the sky lounge, whichever of them the stage has
---   * buy pads: the building's next-floor pad (Config/Land) stands clear of anything that collides
---     and away from the walk to the stair's foot
+--   * buy pads: the building's next-floor and rooftop pads (Config/Land) stand on the top floor,
+--     on a floor that is there, clear of anything that collides and away from the stair's foot
 --   * z-fighting: no two visible axis-aligned faces share a plane and overlap facing the same way
 --     (unless a third part's opposite face covers the overlap)
 -- Exits non-zero on any failure.
@@ -653,9 +653,11 @@ local function checkRoofWalk(tag, parts, models, stage)
 	return cells
 end
 
--- The building's next-floor buy pad (a walk-over pad: it buys the moment the owner's root comes
--- within 3.4 of its centre) stands clear of anything that collides and away from the stair's foot.
-local BUILDING_CHAIN = { "f_floor2", "f_glass", "f_floor3", "f_floor4", "f_skylounge" }
+-- The building's buy pads (walk-over pads: one buys the moment the owner's root comes within 3.4
+-- of its centre) stand clear of anything that collides and away from the stair's foot, on a floor
+-- that is there, directly under what they build: the next storey's and the rooftop's on the
+-- current top floor (play-test 2026-11-23: third-floor items were sold on the ground floor).
+local BUILDING_CHAIN = { "f_floor2", "f_glass", "f_floor3", "f_floor4", "f_skylounge", "f_hospitality", "f_helipad" }
 local function checkBuildingPad(tag, parts, stage)
 	if stage < 2 then
 		return
@@ -671,6 +673,20 @@ local function checkBuildingPad(tag, parts, stage)
 				end
 			end
 			local y = h.y or 0
+			local n = Land.hqStoreys(stage)
+			local want = if n == 0 then Land.FLOOR_FACTORY else Land.storeyFloorY(n)
+			if math.abs(y - want) > 1e-6 then
+				fail("%s: %s pad stands at y %.2f, not on the top floor (y %.2f)", tag, id, y, want)
+			end
+			local floored = false
+			for _, e in parts do
+				if e.p.CanCollide and math.abs(e.hi.Y - y) <= 0.25 and h.x >= e.lo.X and h.x <= e.hi.X and h.z >= e.lo.Z and h.z <= e.hi.Z then
+					floored = true
+				end
+			end
+			if not floored then
+				fail("%s: no floor under the %s pad at (%.1f, %.2f, %.1f)", tag, id, h.x, y, h.z)
+			end
 			for _, e in parts do
 				if e.p.CanCollide and e.hi.Y > y + 0.2 and e.lo.Y < y + 6 then
 					local qx = math.clamp(h.x, e.lo.X, e.hi.X)

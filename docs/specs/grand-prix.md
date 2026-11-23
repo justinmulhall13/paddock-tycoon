@@ -542,7 +542,7 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
       `raceBoosts`). The fastest-lap bonus and the record bonus are added on top.
     - Stats: `data.race.*`.
     - RewardService.check. Celebrate "RaceWin" / "Podium". RaceResult goes to everyone.
-- **Results** (state Results): after `RESULTS_SECONDS`, despawn race cars, send entrants home
+- **Results** (state Results): after `RESULTS_SECONDS` (10), despawn race cars, send entrants home
   (`Plots.spawnCFrame`), and go back to Idle.
 - **Race laps** go to `Leaderboards.submitLap` when valid and update
   `data.race.gpBest/gpBestVehicle`.

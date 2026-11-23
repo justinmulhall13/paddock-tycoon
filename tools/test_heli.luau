@@ -10,7 +10,7 @@
 -- hands off, descends; flies forward to its top speed and no further; turns; lands upright and
 -- softly on its skids (asked to, and by itself when the engine is cut in the air); never flips or
 -- goes NaN under full inputs at 30, 60 and 144 fps.
--- Price: the cash price renders as $999T (no scientific notation), the item needs the helipad,
+-- Price: the cash price renders as $100B (no scientific notation), the item needs the helipad,
 -- isn't sold for Robux, and is never part of a complete plot or the economy sim's shopping list.
 local Shim = require("./lib/rbxshim")
 local VehicleSpecs = require("../src/shared/Vehicle/VehicleSpecs")
@@ -385,15 +385,15 @@ check(v ~= nil and v.heli == true and v.flying == true, "Vehicles: the Helicopte
 check(v ~= nil and v.pass == nil, "Vehicles: the Helicopter is not sold for Robux")
 check(it ~= nil, "Catalog: no v_Helicopter")
 if it then
-	check(it.price == 999_999_999_999_999, "Catalog: price %s", tostring(it.price))
+	check(it.price == 100_000_000_000, "Catalog: price %s, want 100 billion (owner, 2026-11-23)", tostring(it.price))
 	check(it.price < 2 ^ 53 and it.price == math.floor(it.price), "Catalog: the price is not exact in a double")
 	check(table.find(it.requires, "f_helipad") ~= nil, "Catalog: v_Helicopter must require the helipad")
 	check(it.luxury == true, "Catalog: v_Helicopter must be luxury")
 	check(it.effects.vehicle == ID, "Catalog: v_Helicopter unlocks %s", tostring(it.effects.vehicle))
 	local shown = Format.cash(it.price)
-	check(shown == "$999T", "Format.cash(price) = %s, want $999T", shown)
+	check(shown == "$100B", "Format.cash(price) = %s, want $100B", shown)
 	check(not string.find(shown, "e", 1, true), "Format.cash(price) in scientific notation: %s", shown)
-	check(Format.commas(it.price) == "999,999,999,999,999", "Format.commas(price) = %s", Format.commas(it.price))
+	check(Format.commas(it.price) == "100,000,000,000", "Format.commas(price) = %s", Format.commas(it.price))
 	-- a complete plot never needs it, and the economy sim never buys it
 	local owned: { [string]: any } = {}
 	for _, c in Catalog.Items do

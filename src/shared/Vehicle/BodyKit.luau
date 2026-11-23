@@ -142,7 +142,9 @@ local function bar(parent: Instance, a: Vector3, b: Vector3, width: number, thic
 	local y = z:Cross(x).Unit
 	local p = Instance.new("Part")
 	p.Size = Vector3.new(width, thick, d.Magnitude)
-	p.CFrame = CFrame.fromMatrix((a + b) / 2, x, y, -z)
+	-- right-handed basis (x cross y = z): a mirrored matrix renders on the server but cannot be
+	-- replicated, so clients scrambled each bike fender segment (play-test 2026-11-23)
+	p.CFrame = CFrame.fromMatrix((a + b) / 2, x, y, z)
 	apply(p, style)
 	p.Name = "Bar"
 	p.Parent = parent
@@ -446,7 +448,7 @@ local function bikeWheel(parent: Instance, name: string, pos: Vector3, r: number
 end
 
 ------------------------------------------------------------------------------------------------
--- formula cars (F4 .. GP-1 Champion, the Aero-Formula)
+-- formula cars (F3 .. GP-1 Champion, the Aero-Formula)
 
 type Dims = {
 	wb: number,
@@ -470,8 +472,14 @@ local function dimsOf(id: string): Dims
 end
 
 type FormulaOpts = {
-	tier: number, -- 1 F4, 2 F3, 3 F2, 4 GP-1, 5 Evo, 6 Champion
+	tier: number, -- 2 F3, 3 F2, 4 GP-1, 5 Evo, 6 Champion (the F4 is the 1960s classic below)
 	compound: Style,
+	-- F3 and F2 read as different cars at a glance (owner, 2026-11-23: "they look too similar"):
+	--   F3  high nose with a dark nose cone, small rounded sidepods, one-flap front wing, a single
+	--       low rear wing on dark endplates, no shark fin
+	--   F2  low drooping nose, three-flap front wing, tall dark (Secondary) sidepods with Accent
+	--       lips, Accent shark fin and endplates, beam wing and an Accent top flap
+	look: string?,
 	accentWings: boolean?, -- endplates / fins in the Accent colour
 	goldRims: boolean?,
 	rotors: boolean?, -- Aero-Formula: each wheel carries the hidden ducted fan it becomes in flight
@@ -491,13 +499,21 @@ local function formula(model: Model, d: Dims, o: FormulaOpts)
 
 	-- nose and survival cell (closed top ahead of the cockpit)
 	local tip = zF - 2.7
+	local look = o.look
+	local droop = if look == "F2" then 0.2 else 0 -- the F2's nose tip sits lower
 	local noseRings = {
-		ring(tip, 0, 0.16, 0.2, 0.13, 0.6, 0.71, 0.8),
-		ring(zF - 1.15, 0, 0.4, 0.48, 0.34, 0.5, 0.82, 1.06),
+		ring(tip, 0, 0.16, 0.2, 0.13, 0.6 - droop, 0.71 - droop, 0.8 - droop),
+		ring(zF - 1.15, 0, 0.4, 0.48, 0.34, 0.5 - droop * 0.6, 0.82 - droop * 0.6, 1.06 - droop * 0.5),
 		ring(zF + 0.9, 0, 0.78, 0.88, 0.64, 0.34, 0.95, 1.38),
 		ring(-0.8, 0, 0.98, 1.06, 0.86, 0.34, 0.95, 1.46),
 	}
-	loft(model, noseRings, ST.primary, ST.secondary, ST.primary)
+	if look == "F3" then
+		-- dark nose cone, then the painted survival cell
+		loft(model, { noseRings[1], noseRings[2] }, ST.secondary, ST.secondary, nil)
+		loft(model, { noseRings[2], noseRings[3], noseRings[4] }, ST.primary, nil, ST.primary)
+	else
+		loft(model, noseRings, ST.primary, ST.secondary, ST.primary)
+	end
 	-- cockpit walls (open cockpit from -0.8 to 2.0)
 	local wallL: Ring = {
 		Vector3.new(-0.98, 0.34, 0),
@@ -533,20 +549,25 @@ local function formula(model: Model, d: Dims, o: FormulaOpts)
 	loft(model, engine, ST.primary, ST.primary, ST.carbon)
 	-- airbox intake (in front of the airbox face, never on its plane)
 	box(model, Vector3.new(0.44, 0.38, 0.12), CFrame.new(0, airTop - 0.36, 1.9), ST.matte, "Intake")
-	if tier >= 2 then
+	if tier >= 3 then
 		-- shark fin: thin wedge rising out of the airbox, tall at the front
 		local z0, z1 = 2.1, zR + 0.8
 		local h = airTop + 0.05 - 1.2
-		wedgePart(model, Vector3.new(0.06, h, z1 - z0), CFrame.new(0, 1.2 + h / 2, (z0 + z1) / 2) * CFrame.Angles(0, math.pi, 0), if o.accentWings then ST.accent else ST.secondary)
+		wedgePart(model, Vector3.new(0.06, h, z1 - z0), CFrame.new(0, 1.2 + h / 2, (z0 + z1) / 2) * CFrame.Angles(0, math.pi, 0), if o.accentWings or look == "F2" then ST.accent else ST.secondary)
 	end
 	-- rear light
 	box(model, Vector3.new(0.34, 0.16, 0.1), CFrame.new(0, 0.6, zR + 1.0), ST.redLight, "RainLight")
 
 	-- sidepods
-	local podScale = if tier <= 1 then 0.86 elseif tier <= 3 then 0.94 else 1
+	local podScale = if look == "F3" then 0.84 elseif look == "F2" then 1 elseif tier <= 3 then 0.94 else 1
+	local podStyle = if look == "F2" then ST.secondary else ST.primary
+	local podTop = if look == "F2" then 0.1 else 0 -- the F2's sidepods stand taller
+	-- the F2's dark pods sit a little higher off the floor: at 0.36 the inside of their bottom slab
+	-- shares a plane with the engine cover's (invisible while both were Primary)
+	local podBottom = if look == "F2" then 0.42 else 0.36
 	local function pod(side: number)
 		local function at(z: number, cx: number, hwB: number, hwM: number, hwT: number, yM: number, yT: number): Ring
-			return ring(z, side * cx, hwB * podScale, hwM * podScale, hwT * podScale, 0.36, yM, yT)
+			return ring(z, side * cx, hwB * podScale, hwM * podScale, hwT * podScale, podBottom, yM, yT + podTop)
 		end
 		local rings = {
 			at(-1.0, 1.5, 0.52, 0.56, 0.42, 0.86, 1.26),
@@ -559,9 +580,9 @@ local function formula(model: Model, d: Dims, o: FormulaOpts)
 				rings[i] = mirrorRing(mirrorRing(r)) -- same order; points already mirrored by cx sign
 			end
 		end
-		loft(model, rings, ST.primary, ST.matte, ST.primary)
+		loft(model, rings, podStyle, ST.matte, podStyle)
 		-- intake lip
-		box(model, Vector3.new(1.0 * podScale, 0.1, 0.14), CFrame.new(side * 1.5, 1.32, -1.06), ST.secondary, "PodLip")
+		box(model, Vector3.new(1.0 * podScale, 0.1, 0.14), CFrame.new(side * 1.5, 1.32 + podTop, -1.06), if look == "F2" then ST.accent else ST.secondary, "PodLip")
 		-- mirror on a stalk
 		local mount = Vector3.new(side * 1.06, 1.3, -0.6)
 		local mirror = Vector3.new(side * 1.5, 1.66, -0.75)
@@ -584,13 +605,13 @@ local function formula(model: Model, d: Dims, o: FormulaOpts)
 	local span = 2 * (hwFront + d.ww / 2) - 0.08
 	local wz = tip + 0.2
 	box(model, Vector3.new(span - 0.2, 0.1, 1.05), CFrame.new(0, 0.36, wz), ST.secondary, "FrontWing")
-	local flaps = if tier <= 1 then 1 elseif tier <= 4 then 2 else 3
+	local flaps = if look == "F3" then 1 elseif look == "F2" then 3 elseif tier <= 4 then 2 else 3
 	for k = 1, flaps do
 		local f = box(model, Vector3.new(span - 0.4 - k * 0.3, 0.07, 0.48), CFrame.new(0, 0.42 + k * 0.17, wz + 0.25 + k * 0.28) * CFrame.Angles(math.rad(14 + k * 9), 0, 0), if k == flaps then ST.primary else ST.secondary, "Flap")
 		f.Name = "Flap" .. k
 	end
 	for _, side in { -1, 1 } do
-		box(model, Vector3.new(0.08, 0.72, 1.5), CFrame.new(side * (span / 2 - 0.04), 0.6, wz + 0.18), if o.accentWings then ST.accent else ST.primary, "Endplate")
+		box(model, Vector3.new(0.08, 0.72, 1.5), CFrame.new(side * (span / 2 - 0.04), 0.6, wz + 0.18), if o.accentWings or look == "F2" then ST.accent else ST.primary, "Endplate")
 	end
 	-- nose pylons
 	for _, side in { -1, 1 } do
@@ -600,12 +621,20 @@ local function formula(model: Model, d: Dims, o: FormulaOpts)
 	-- rear wing
 	local ex = inR - 0.18
 	local rz = zR + 1.6
-	for _, side in { -1, 1 } do
-		box(model, Vector3.new(0.1, 1.6, 1.8), CFrame.new(side * ex, 1.85, rz), if o.accentWings then ST.accent else ST.primary, "RearEndplate")
-	end
 	local wingW = 2 * ex - 0.05
-	box(model, Vector3.new(wingW, 0.12, 0.86), CFrame.new(0, 2.2, rz + 0.05), ST.secondary, "RearWing")
-	box(model, Vector3.new(wingW, 0.08, 0.5), CFrame.new(0, 2.5, rz - 0.18) * CFrame.Angles(math.rad(-24), 0, 0), ST.primary, "RearFlap")
+	if look == "F3" then
+		-- one low, deep plane on dark square endplates
+		for _, side in { -1, 1 } do
+			box(model, Vector3.new(0.1, 1.2, 1.5), CFrame.new(side * ex, 1.65, rz), ST.secondary, "RearEndplate")
+		end
+		box(model, Vector3.new(wingW, 0.14, 1.1), CFrame.new(0, 1.95, rz) * CFrame.Angles(math.rad(-10), 0, 0), ST.primary, "RearWing")
+	else
+		for _, side in { -1, 1 } do
+			box(model, Vector3.new(0.1, 1.6, 1.8), CFrame.new(side * ex, 1.85, rz), if o.accentWings or look == "F2" then ST.accent else ST.primary, "RearEndplate")
+		end
+		box(model, Vector3.new(wingW, 0.12, 0.86), CFrame.new(0, 2.2, rz + 0.05), ST.secondary, "RearWing")
+		box(model, Vector3.new(wingW, 0.08, 0.5), CFrame.new(0, 2.5, rz - 0.18) * CFrame.Angles(math.rad(-24), 0, 0), if look == "F2" then ST.accent else ST.primary, "RearFlap")
+	end
 	if tier >= 3 then
 		box(model, Vector3.new(wingW, 0.07, 0.42), CFrame.new(0, 1.22, rz + 0.25), ST.secondary, "BeamWing")
 	end
@@ -734,6 +763,196 @@ local function heritage(model: Model, d: Dims)
 	carWheel(model, "Wheel_RL", Vector3.new(-hwRear, d.rr, zR), d.rr, d.ww, opts)
 	carWheel(model, "Wheel_RR", Vector3.new(hwRear, d.rr, zR), d.rr, d.ww, opts)
 	seat(floor, CFrame.new(0, 0.66, 0.8))
+end
+
+------------------------------------------------------------------------------------------------
+-- The Classic (ladder id F4): an original 1960s-style single-seater (owner, 2026-11-23). A
+-- cigar-shaped tube body with a round radiator mouth, an open cockpit with the driver sitting up in
+-- the wind behind a small wraparound screen, a chrome roll hoop and head fairing, exhausts and
+-- intake stacks on the rear deck, exposed wishbones, no wings, and tall skinny tyres on wire wheels.
+
+-- Wire wheel: a skinny ribbed tyre (two tube tori side by side), a chrome drum rim of chord boxes
+-- (alternately 0.02 narrower so neighbours never share a side face), laced spokes crossing from
+-- both hub flanges, and a knock-off spinner on the outer face. The invisible "Tyre" cylinder keeps
+-- the wheel's physical radius and width for VehicleService. `out` is +1 for a right-hand wheel.
+local function wireWheel(parent: Instance, name: string, pos: Vector3, r: number, w: number, out: number)
+	local m = Instance.new("Model")
+	m.Name = name
+	local tyre = cyl(m, w, 2 * r, pos, Vector3.xAxis, ST.tyre, "Tyre")
+	tyre.Transparency = 1
+	m.PrimaryPart = tyre
+	local SEG = 16
+	local tubeD = 0.34 -- tyre section height
+	local half = 0.1 -- tube centres either side of the tread centre (tyre ~0.54 wide, a shallow centre groove)
+	local tubeR = r - tubeD / 2
+	local function at(R: number, a: number, x: number): Vector3
+		return pos + Vector3.new(x, math.sin(a) * R, math.cos(a) * R)
+	end
+	local rimR = r - tubeD + 0.02 -- the rim's outer face, tucked just under the tyre
+	local rimT = 0.08
+	for i = 1, SEG do
+		local a0, a1 = (i - 1) / SEG * math.pi * 2, i / SEG * math.pi * 2
+		for _, x in { -half, half } do
+			local p0, p1 = at(tubeR, a0, x), at(tubeR, a1, x)
+			cyl(m, (p1 - p0).Magnitude + tubeD * 0.5, tubeD, (p0 + p1) / 2, (p1 - p0).Unit, ST.tyre, "TyreSeg")
+		end
+		local q0, q1 = at(rimR - rimT / 2, a0, 0), at(rimR - rimT / 2, a1, 0)
+		local mid = (q0 + q1) / 2
+		local radial = (mid - pos).Unit
+		local seg = Instance.new("Part")
+		seg.Size = Vector3.new(if i % 2 == 0 then 0.5 else 0.48, rimT, (q1 - q0).Magnitude + 0.04)
+		seg.CFrame = CFrame.fromMatrix(mid, Vector3.xAxis, radial, -(q1 - q0).Unit)
+		apply(seg, ST.chrome)
+		seg.Name = "RimSeg"
+		seg.Parent = m
+	end
+	-- hub barrel, spokes laced from both flanges to the far side of the rim, knock-off spinner
+	cyl(m, 0.56, 0.26, pos, Vector3.xAxis, ST.chrome, "Hub")
+	local inner = rimR - rimT + 0.02
+	local SPOKES = 24
+	for i = 1, SPOKES do
+		local a = (i + 0.5) / SPOKES * math.pi * 2
+		local side = if i % 2 == 0 then 1 else -1
+		local hubP = pos + Vector3.new(side * 0.22, math.sin(a + 0.3) * 0.11, math.cos(a + 0.3) * 0.11)
+		rod(m, hubP, at(inner, a, -side * 0.12), 0.035, ST.chrome)
+	end
+	local sp = pos + Vector3.new(out * 0.36, 0, 0)
+	cyl(m, 0.16, 0.3, sp, Vector3.xAxis, ST.chrome, "Spinner")
+	box(m, Vector3.new(0.08, 0.62, 0.1), CFrame.new(sp + Vector3.new(out * 0.02, 0, 0)), ST.chrome, "SpinnerEar")
+	box(m, Vector3.new(0.06, 0.1, 0.62), CFrame.new(sp + Vector3.new(out * 0.03, 0, 0)), ST.chrome, "SpinnerEar")
+	m.Parent = parent
+end
+
+-- Twelve-point oval cross-section at z (centre height cy, half-width rx, half-height ry). Point k
+-- sits at angle 30k degrees from the bottom, turning towards +X: point 1 is the keel, 4 the right
+-- side, 7 the top, 10 the left side.
+local function oval(z: number, cy: number, rx: number, ry: number): Ring
+	local r = table.create(12)
+	for k = 0, 11 do
+		local a = math.rad(k * 30)
+		table.insert(r, Vector3.new(rx * math.sin(a), cy - ry * math.cos(a), z))
+	end
+	return r
+end
+
+local function classic(model: Model, d: Dims)
+	local zF, zR = -d.wb / 2, d.wb / 2
+	local hwFront, hwRear = d.tf / 2, d.tr / 2
+	local TYRE_W = 0.54 -- the skinny tyre's visible width (the physics width is d.ww)
+
+	-- the cigar: nose band (Secondary) and round radiator mouth, painted body to the cockpit
+	local cock = { cy = 1.02, rx = 1.05, ry = 0.7 } -- the body's widest section, through the cockpit
+	local z0, z1 = -1.3, 1.2 -- open cockpit
+	local nose = {
+		oval(zF - 1.6, 0.86, 0.36, 0.3),
+		oval(zF - 0.85, 0.88, 0.6, 0.46),
+	}
+	local front = {
+		nose[2],
+		oval(zF + 0.35, 0.92, 0.82, 0.58),
+		oval(-2.4, 0.98, 0.98, 0.67),
+		oval(z0, cock.cy, cock.rx, cock.ry),
+	}
+	loft(model, nose, ST.secondary, ST.matte, nil)
+	loft(model, front, ST.primary, nil, ST.matte)
+	-- cockpit tub: the oval's lower part with the top cut away, its walls 0.14 thick
+	local function tubRing(z: number): Ring
+		local outer, inner = {}, {}
+		for _, k in { 8, 9, 10, 11, 0, 1, 2, 3, 4 } do
+			local a = math.rad(k * 30)
+			table.insert(outer, Vector3.new(cock.rx * math.sin(a), cock.cy - cock.ry * math.cos(a), z))
+			table.insert(inner, 1, Vector3.new((cock.rx - 0.14) * math.sin(a), cock.cy - (cock.ry - 0.14) * math.cos(a), z))
+		end
+		for _, p in inner do
+			table.insert(outer, p)
+		end
+		return outer
+	end
+	loft(model, { tubRing(z0), tubRing(z1) }, ST.primary, nil, nil)
+	local floor = box(model, Vector3.new(0.9, 0.12, z1 - z0 - 0.1), CFrame.new(0, 0.5, (z0 + z1) / 2), ST.matte, "CockpitFloor")
+	-- rear body to a small tail
+	loft(model, {
+		oval(z1, cock.cy, cock.rx, cock.ry),
+		oval(2.4, 1.0, 1.0, 0.67),
+		oval(3.8, 0.94, 0.84, 0.56),
+		oval(zR + 0.6, 0.84, 0.56, 0.42),
+		oval(zR + 1.8, 0.74, 0.28, 0.22),
+	}, ST.primary, ST.matte, ST.matte)
+	-- head fairing behind the driver, its front face a dark headrest pad
+	loft(model, {
+		ring(z1 + 0.05, 0, 0.34, 0.36, 0.24, 1.3, 1.85, 2.06),
+		ring(3.6, 0, 0.18, 0.2, 0.1, 1.2, 1.52, 1.6),
+	}, ST.primary, ST.matte, ST.primary)
+
+	-- small wraparound windscreen on the scuttle, chrome-framed on top
+	-- three panes on an arc around a point over the seat, each leaning back, their feet sunk in the
+	-- scuttle; a chrome rod runs along each top edge
+	local wsY = cock.cy + cock.ry - 0.08
+	local arcC = Vector3.new(0, wsY, z0 + 0.55)
+	local arcR = 0.95
+	for _, deg in { -36, 0, 36 } do
+		local a = math.rad(deg)
+		local foot = arcC + Vector3.new(math.sin(a) * arcR, -math.abs(math.sin(a)) * 0.22, -math.cos(a) * arcR)
+		local face = CFrame.lookAt(foot, Vector3.new(arcC.X, foot.Y, arcC.Z)) * CFrame.Angles(math.rad(-22), 0, 0)
+		local pane = box(model, Vector3.new(0.6, 0.46, 0.05), face * CFrame.new(0, 0.2, 0), ST.glass, "Screen")
+		local top = pane.CFrame * CFrame.new(0, 0.24, 0)
+		rod(model, top:PointToWorldSpace(Vector3.new(-0.31, 0, 0)), top:PointToWorldSpace(Vector3.new(0.31, 0, 0)), 0.045, ST.chrome)
+	end
+	-- round mirrors on short stalks
+	for _, s in { -1, 1 } do
+		local base = Vector3.new(s * 0.8, cock.cy + 0.45, z0 - 0.55)
+		local head = Vector3.new(s * 1.1, cock.cy + 0.78, z0 - 0.6)
+		rod(model, base, head, 0.05, ST.chrome)
+		cyl(model, 0.06, 0.24, head + Vector3.new(0, 0, 0.03), Vector3.zAxis, ST.chrome, "Mirror")
+	end
+
+	-- chrome roll hoop over the head fairing
+	local hz = z1 + 0.2
+	local hl, hr = Vector3.new(-0.3, 2.35, hz + 0.05), Vector3.new(0.3, 2.35, hz + 0.05)
+	rod(model, Vector3.new(-0.34, 1.45, hz), hl, 0.09, ST.chrome)
+	rod(model, Vector3.new(0.34, 1.45, hz), hr, 0.09, ST.chrome)
+	rod(model, hl, hr, 0.09, ST.chrome)
+	ball(model, 0.1, hl, ST.chrome)
+	ball(model, 0.1, hr, ST.chrome)
+
+	-- intake stacks through the rear deck and swept exhausts either side of the tail
+	for _, s in { -1, 1 } do
+		for _, z in { 2.7, 3.2 } do
+			cyl(model, 0.5, 0.18, Vector3.new(s * 0.5, 1.52, z), Vector3.yAxis, ST.chrome, "Stack")
+		end
+		for k = 0, 1 do
+			local a = Vector3.new(s * 0.75, 0.72 + k * 0.16, 2.6 + k * 0.4)
+			local b = Vector3.new(s * (0.98 + k * 0.1), 0.8 + k * 0.16, 3.6 + k * 0.2)
+			local c = Vector3.new(s * (0.7 + k * 0.12), 1.0 + k * 0.16, zR + 1.5 - k * 0.25)
+			rod(model, a, b, 0.12, ST.chrome)
+			rod(model, b, c, 0.12, ST.chrome)
+			ball(model, 0.12, b, ST.chrome)
+			cyl(model, 0.22, 0.18, c + (c - b).Unit * 0.08, c - b, ST.chrome, "Trumpet")
+		end
+	end
+
+	-- exposed wishbones and coil-over dampers (static; the wheels steer and travel inside them)
+	local function corner(s: number, hubX: number, hubY: number, z: number, bodyX: number)
+		local up = Vector3.new(s * hubX, hubY + 0.3, z)
+		local lo = Vector3.new(s * hubX, hubY - 0.3, z)
+		for _, dz in { -0.5, 0.5 } do
+			rod(model, Vector3.new(s * bodyX, 1.18, z + dz), up, 0.07, ST.steel)
+			rod(model, Vector3.new(s * bodyX, 0.62, z + dz), lo, 0.07, ST.steel)
+		end
+		local top = Vector3.new(s * (bodyX - 0.05), 1.4, z + 0.15)
+		local bot = Vector3.new(s * (hubX - 0.25), hubY - 0.22, z + 0.05)
+		rod(model, top, bot, 0.16, ST.chrome)
+	end
+	for _, s in { -1, 1 } do
+		corner(s, hwFront - TYRE_W / 2 - 0.3, d.rf, zF, 0.6)
+		corner(s, hwRear - TYRE_W / 2 - 0.3, d.rr, zR, 0.6)
+	end
+
+	wireWheel(model, "Wheel_FL", Vector3.new(-hwFront, d.rf, zF), d.rf, d.ww, -1)
+	wireWheel(model, "Wheel_FR", Vector3.new(hwFront, d.rf, zF), d.rf, d.ww, 1)
+	wireWheel(model, "Wheel_RL", Vector3.new(-hwRear, d.rr, zR), d.rr, d.ww, -1)
+	wireWheel(model, "Wheel_RR", Vector3.new(hwRear, d.rr, zR), d.rr, d.ww, 1)
+	seat(floor, CFrame.new(0, 0.62, 0.25))
 end
 
 ------------------------------------------------------------------------------------------------
@@ -1307,9 +1526,8 @@ end
 ------------------------------------------------------------------------------------------------
 
 local FORMULA: { [string]: FormulaOpts } = {
-	F4 = { tier = 1, compound = ST.stripeWhite },
-	F3 = { tier = 2, compound = ST.stripeYellow },
-	F2 = { tier = 3, compound = ST.stripeYellow },
+	F3 = { tier = 2, compound = ST.stripeWhite, look = "F3" },
+	F2 = { tier = 3, compound = ST.stripeYellow, look = "F2" },
 	F1 = { tier = 4, compound = ST.stripeRed },
 	F1Evo = { tier = 5, compound = ST.stripeRed },
 	F1Champion = { tier = 6, compound = ST.stripeRed, accentWings = true, goldRims = true },
@@ -1418,6 +1636,8 @@ function BodyKit.build(vehicleId: string): Model
 	local f = FORMULA[vehicleId]
 	if f then
 		formula(model, d, f)
+	elseif vehicleId == "F4" then
+		classic(model, d)
 	elseif vehicleId == "Heritage76" then
 		heritage(model, d)
 	elseif vehicleId == "Hypercar" then
