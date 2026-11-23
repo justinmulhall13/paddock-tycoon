@@ -10,8 +10,9 @@
 -- nothing buyable is hidden.
 --
 -- Vehicle pads show from the start, so every vehicle can be found: each one not owned has its
--- pad in front of its ghost (Services/Garage), with a VEHICLE tag, its name, its top speed and
--- price. One that can't be bought yet is grey and says what it needs first ("REQUIRES FORMULA 3",
+-- pad in its spot, with a VEHICLE tag, its name, its top speed and price. One buyable now glows
+-- red / green in front of its ghost (Services/Garage); one that can't be bought yet is a flat grey
+-- marker with no ghost, and its card (up close) says what it needs first ("REQUIRES FORMULA 3",
 -- "UNLOCKS IN SEASON 2"); stepping on it says so in a toast.
 --
 -- Robux pads (Robux green, with the Robux glyph) stand together in the Robux corner by the
@@ -52,6 +53,7 @@ local PAD_D = 8 -- dark rim disc (Config/Land PAD_R = PAD_D / 2)
 local GLOW_D = 6.6 -- neon disc inside it
 local BASE_H = 0.4 -- rim top sits 0.4 above the floor under the pad
 local GLOW_PROUD = 0.1 -- neon top 0.1 above the rim (no coplanar faces)
+local LOCKED_H = BASE_H -- a locked vehicle's grey marker: the rim alone (tools/check_tracks keeps ground under it)
 local LABEL_UP = 4.6 -- label centre above the floor under the pad (fits under the trailer ceiling)
 local MAX_BUY_HEIGHT = 14 -- root height above the pad's floor up to which a player can buy
 local REACH = 3.4 -- root within this many studs (flat) of the pad centre counts as on it
@@ -243,6 +245,26 @@ local function disc(name: string, origin: CFrame, rimColor: Color3, glowColor: C
 	return m, rim, glow
 end
 
+-- A locked vehicle's pad (2026-11-22, the owner: the empty bays looked messy): a plain, flat grey
+-- disc, no neon, no price painted on it and no ghost over it (Services/Garage). Its card still
+-- shows up close (LOCKED_LABEL_RANGE) and stepping on it says what it needs.
+local function lockedMarker(name: string, origin: CFrame): (Model, BasePart)
+	local m = Instance.new("Model")
+	m.Name = name
+	local rim = Geometry.cylinder(m, LOCKED_H, PAD_D, origin * CFrame.new(0, LOCKED_H / 2, 0) * CFrame.Angles(0, 0, math.pi / 2), {
+		Color = LOCKED,
+		Material = Enum.Material.SmoothPlastic,
+		Name = "Rim",
+	})
+	rim.Anchored = true
+	rim.CanTouch = false
+	rim.CastShadow = false
+	rim.TopSurface = Enum.SurfaceType.Smooth
+	rim.BottomSurface = Enum.SurfaceType.Smooth
+	m.PrimaryPart = rim
+	return m, rim
+end
+
 -- Text painted on the neon disc's top cap. The cylinder's axis points up, so its top cap is the
 -- Right face; that face's "up" (part +Y) lands on plot -X. The box stays inside the circle.
 local function paint(glow: BasePart, value: string, font: Font, rich: boolean)
@@ -332,13 +354,19 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 	local origin = plot.origin * CFrame.new(at.x, at.y, at.z)
 	local vid = it.effects.vehicle
 	local vehicle = if vid then Vehicles.ById[vid] else nil
-	local m, rim, glow = disc("Pad_" .. it.id, origin, RIM, if lock then LOCKED else STOP)
+	local m: Model, rim: BasePart, glow: BasePart
+	if lock then
+		m, rim = lockedMarker("Pad_" .. it.id, origin)
+		glow = rim
+	else
+		m, rim, glow = disc("Pad_" .. it.id, origin, RIM, STOP)
+		paint(glow, Format.cash(it.price), TITLE_FONT, false)
+	end
 	m:SetAttribute("ItemId", it.id)
 	m:SetAttribute("Price", it.price)
 	if lock then
 		m:SetAttribute("Locked", lock)
 	end
-	paint(glow, Format.cash(it.price), TITLE_FONT, false)
 
 	-- Compact white card with the solid dark outline, every text exactly 14 px but the 16 px price
 	-- (2026-11-22, the owner: "icons are too big"; the old cards were 160 x 72 and 204 x 106).

@@ -13,6 +13,11 @@
 --     at the largest size no solid part in front of it and no nearer drawn label cuts, or hides
 --     (on a phone a card is a far larger share of the screen, and at full size the container's
 --     walls cut both karts' cards)
+--   * every other label hides while a solid part stands between the camera and it (2026-11-22,
+--     the owner: the workshop pads' cards showed through the open garage fronts, half cut by the
+--     bay pillars): a few labels at a time, in reach and on screen, least recently checked first,
+--     each against a PLAIN_COLUMNS x PLAIN_ROWS grid of rays (LabelSight.decide, no nearer-card
+--     rule); vehicles (workspace.Vehicles) never hide a card, so driving past one does not flicker
 -- Client side, so the motion is smooth and costs no network traffic.
 --
 -- API: PadFX.init()
@@ -35,6 +40,7 @@ local SIGHT_EVERY = 0.05 -- seconds between the show-whole checks
 local SEE_THROUGH = 0.5 -- a part at least this transparent hides nothing (the displays' hitboxes)
 local CARD_STANDOFF = 0.02 -- studs: a sight ray stops this short of the card
 local SKIP_RESET = 5 -- seconds a see-through part or a character stays left out of the rays
+local PLAIN_BUDGET = 6 -- other labels checked per SIGHT_EVERY (15 rays each at most)
 
 local player = Players.LocalPlayer
 
@@ -50,6 +56,7 @@ type Entry = {
 	scale: UIScale?,
 	k: number,
 	cap: number, -- a show-whole label's largest scale for now (the size its last check chose)
+	checkedAt: number, -- when the sight check last ran on an other label
 	-- this frame: where it draws (its offset included), its distance, whether it is in reach
 	pos: Vector3,
 	d: number,
@@ -77,6 +84,7 @@ local function add(inst: Instance)
 		scale = nil,
 		k = 1,
 		cap = 1,
+		checkedAt = 0,
 		pos = Vector3.zero,
 		d = math.huge,
 		inReach = false,
@@ -190,6 +198,17 @@ local skipped: { Instance } = {}
 local skippedAt = 0
 local sightAt = 0
 
+-- Rays start each SKIP_RESET with only the vehicles left out (they move: a card would blink as
+-- cars pass in front of it).
+local function resetSkipped()
+	table.clear(skipped)
+	local vehicles = workspace:FindFirstChild("Vehicles")
+	if vehicles then
+		table.insert(skipped, vehicles)
+	end
+	sightParams.FilterDescendantsInstances = skipped
+end
+
 local function characterOf(inst: Instance): Model?
 	local m = inst:FindFirstAncestorWhichIsA("Model")
 	if m and m:FindFirstChildOfClass("Humanoid") then
@@ -237,12 +256,47 @@ end
 -- step down to MIN_SCALE that no solid part cuts and no drawn label nearer the camera overlaps,
 -- or hidden. A size larger than the one it draws at (or any size while hidden) must be clear by
 -- LabelSight.MARGIN, so it does not flicker between sizes.
+-- Every other label in reach and on screen, a few at a time (least recently checked first): it
+-- draws only while no solid part covers it.
+local function checkPlain(cam: Camera, now: number)
+	local eye = cam.CFrame.Position
+	local look = cam.CFrame.LookVector
+	local vp = cam.ViewportSize
+	local list: { BillboardGui } = {}
+	for gui, e in labels do
+		if e.showWhole or not e.inReach then
+			continue
+		end
+		local p = cam:WorldToViewportPoint(e.pos)
+		local hw, hh = gui.Size.X.Offset / 2, gui.Size.Y.Offset / 2
+		if p.Z > 0 and p.X + hw > 0 and p.X - hw < vp.X and p.Y + hh > 0 and p.Y - hh < vp.Y then
+			table.insert(list, gui)
+		end
+	end
+	table.sort(list, function(a, b)
+		return labels[a].checkedAt < labels[b].checkedAt
+	end)
+	for i = 1, math.min(PLAIN_BUDGET, #list) do
+		local gui = list[i]
+		local e = labels[gui]
+		e.checkedAt = now
+		local p = cam:WorldToViewportPoint(e.pos)
+		local z = (e.pos - eye):Dot(look)
+		local whole = LabelSight.decide(e.whole, boxAt(p, gui.Size.X.Offset, gui.Size.Y.Offset), {}, function(x: number, y: number): boolean
+			return blockedAt(cam, eye, look, z, x, y)
+		end, LabelSight.PLAIN_COLUMNS, LabelSight.PLAIN_ROWS)
+		if whole ~= e.whole then
+			e.whole = whole
+			gui.Enabled = e.clear and whole
+		end
+	end
+end
+
 local function checkSight(cam: Camera)
 	local now = os.clock()
 	if now - skippedAt > SKIP_RESET then
 		skippedAt = now
-		table.clear(skipped)
-		sightParams.FilterDescendantsInstances = skipped
+		resetSkipped()
 	end
 	local eye = cam.CFrame.Position
 	local look = cam.CFrame.LookVector
@@ -307,6 +361,7 @@ local function checkSight(cam: Camera)
 end
 
 function PadFX.init()
+	resetSkipped()
 	for _, tag in TAGS do
 		for _, inst in CollectionService:GetTagged(tag) do
 			add(inst)
@@ -359,6 +414,7 @@ function PadFX.init()
 		if t - sightAt >= SIGHT_EVERY then
 			sightAt = t
 			checkSight(cam)
+			checkPlain(cam, t)
 		end
 	end)
 end

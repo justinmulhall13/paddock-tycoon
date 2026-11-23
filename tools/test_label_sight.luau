@@ -92,6 +92,23 @@ for y = 100, 134 - rowPitch, 1 do
 end
 check(caughtRow, "a bar one row pitch tall anywhere over the card hides it")
 
+-- the coarser grid the other pad cards use: a pillar one plain column pitch wide anywhere over the
+-- card hides it, and a clear card stays drawn
+local plainPitch = (140 + 2 * M) / (LabelSight.PLAIN_COLUMNS - 1)
+local caughtPlain = true
+for x = 100, 240 - plainPitch, 1 do
+	local post = function(px: number, _y: number): boolean
+		return px >= x and px <= x + plainPitch
+	end
+	if LabelSight.decide(true, card, {}, post, LabelSight.PLAIN_COLUMNS, LabelSight.PLAIN_ROWS) then
+		caughtPlain = false
+		print(("a post %.1f px wide at x %d slipped between the plain samples"):format(plainPitch, x))
+		break
+	end
+end
+check(caughtPlain, "plain grid: a post one column pitch wide anywhere over the card hides it")
+check(LabelSight.decide(true, card, {}, clear, LabelSight.PLAIN_COLUMNS, LabelSight.PLAIN_ROWS), "plain grid: a clear card stays drawn")
+
 if failures > 0 then
 	error(("%d of %d label sight checks failed"):format(failures, checks))
 end

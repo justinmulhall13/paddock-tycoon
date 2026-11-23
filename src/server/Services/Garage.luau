@@ -44,9 +44,10 @@
 -- label are only rebuilt when a vehicle moves. A layout that a vehicle pushed off a slot is done
 -- again from scratch once that vehicle is removed. A Robux car the owner doesn't have (the
 -- Aero-Formula, the Apex Hypercar) stands locked in its own spot in the Robux corner with a Robux
--- card (GarageSlots.forVehicle with `locked`), and using it opens its pass purchase instead. Every
--- other vehicle not owned yet stands as a see-through ghost in its own spot, its buy pad in front
--- of it (see "ghosts" below), so the whole ladder can be found from the start. Nothing runs per frame (a parked bike is looked at once a second).
+-- card (GarageSlots.forVehicle with `locked`), and using it opens its pass purchase instead. A
+-- vehicle the owner can buy next stands as a see-through ghost in its own spot, its buy pad in
+-- front of it (see "ghosts" below); one still locked has only its pad's flat grey marker and its
+-- bay's name board, so the whole ladder can be found from the start without a row of ghosts. Nothing runs per frame (a parked bike is looked at once a second).
 --
 -- API: Garage.init()
 local CollectionService = game:GetService("CollectionService")
@@ -59,6 +60,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Catalog = require(Shared.Config.Catalog)
 local GarageSlots = require(Shared.Config.GarageSlots)
 local Land = require(Shared.Config.Land)
+local Progress = require(Shared.Config.Progress)
 local Shop = require(Shared.Config.Shop)
 local Tracks = require(Shared.Config.Tracks)
 local Vehicles = require(Shared.Config.Vehicles)
@@ -977,8 +979,8 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 end
 
 -- ─────────────────────────────── ghosts ───────────────────────────────
--- A vehicle not owned yet (not a Robux car: those stand locked with their Robux card) shows a
--- see-through, colourless copy of itself where it will park (GarageSlots.ghostSpot): every car in
+-- A vehicle the owner can buy next (requirements met, not owned; not a Robux car: those stand
+-- locked with their Robux card) shows a see-through, colourless copy of itself where it will park (GarageSlots.ghostSpot): every car in
 -- its own bay, every bike at its stand, with its buy pad in front of it (BuyPads). Nothing on it
 -- collides, touches, takes queries or casts a shadow, and it has no box, prompt or label: the
 -- pad's card names it. Cars stand on the bay's floor (no lift until bought) or the ground of a bay
@@ -1040,12 +1042,17 @@ local function clearGhosts(ps: PlotState)
 	end
 end
 
--- Bring the ghosts in line with what the owner has: one per vehicle not owned, rebuilt only when
+-- Bring the ghosts in line with what the owner has: one per vehicle buyable now, rebuilt only when
 -- its spot or floor changes (a new track tier moves the bikes, a new HQ stage the floors).
 local function refreshGhosts(ps: PlotState, s: PlayerData.Session, tier: number, stage: number)
 	local want: { [string]: boolean } = {}
 	for _, v in Vehicles.List do
 		if v.pass or owns(s, v) then
+			continue
+		end
+		-- only the vehicles the owner can buy next (2026-11-22, the owner: the empty bays looked
+		-- messy); a locked bay keeps just its flat grey marker (BuyPads) and its name board
+		if not Progress.available(s.data.owned, s.data.rebirths, Catalog.vehicleItemId(v.id)) then
 			continue
 		end
 		local p = prepare(v)
