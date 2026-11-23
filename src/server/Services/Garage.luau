@@ -694,35 +694,43 @@ local function fetchPrice(label: TextLabel, key: string)
 	end)
 end
 
--- Robux-green card on the locked showcase, as on the Robux pads (BuyPads), bobbing (PadFX).
+-- Robux-green card on the locked showcase, as on the Robux pads (BuyPads: the same compact
+-- layout, only as wide as its words), bobbing (PadFX).
 local function showcaseLabel(anchor: Attachment, key: string): BillboardGui
 	local pass = Shop.PassByKey[key]
 	local words = SHOWCASE_TEXT[key] or { "ROBUX CAR", "EXCLUSIVE" }
-	local gui, card = billboard(anchor, 154, 84, "RobuxPadLabel")
+	local function width(s: string, size: number, font: Enum.Font): number
+		return TextService:GetTextSize(s, size, font, Vector2.new(2000, 400)).X
+	end
+	local pillW = 2 * math.ceil((width("9,999", 16, Enum.Font.FredokaOne) + 40) / 2)
+	local textW = math.max(90, width(words[1], 18, Enum.Font.FredokaOne), width(words[2], 14, Enum.Font.BuilderSansBold), pillW)
+	textW = 2 * math.ceil(textW / 2)
+	-- card: 3 top, 22 title, 16 line, 4 gap, 20 pill, 4 bottom; 6 px each side
+	local gui, card = billboard(anchor, textW + 18, 75, "RobuxPadLabel")
 	gui:SetAttribute("BobAmplitude", 0.35)
 	gui:SetAttribute("BobPeriod", 1.6)
 	card.BackgroundColor3 = ROBUX
-	corner(card, 13)
-	outline(card, 3, Enum.ApplyStrokeMode.Border)
-	local title = text(card, "Title", TITLE_FONT, 21, WHITE)
-	title.Position = UDim2.fromOffset(6, 2)
-	title.Size = UDim2.new(1, -12, 0, 26)
+	corner(card, 10)
+	outline(card, 2, Enum.ApplyStrokeMode.Border)
+	local title = text(card, "Title", TITLE_FONT, 18, WHITE)
+	title.Position = UDim2.fromOffset(6, 3)
+	title.Size = UDim2.fromOffset(textW, 22)
 	title.Text = words[1]
-	outline(title, 2, Enum.ApplyStrokeMode.Contextual) -- 21 px light text
+	outline(title, 1.5, Enum.ApplyStrokeMode.Contextual) -- 18 px light text
 	local sub = text(card, "Sub", BODY_FONT, 14, WHITE)
-	sub.Position = UDim2.fromOffset(6, 27)
-	sub.Size = UDim2.new(1, -12, 0, 18)
+	sub.Position = UDim2.fromOffset(6, 25)
+	sub.Size = UDim2.fromOffset(textW, 16)
 	sub.Text = words[2]
 	local pill = Instance.new("Frame")
 	pill.Name = "PricePill"
-	pill.AnchorPoint = Vector2.new(0.5, 1)
-	pill.Position = UDim2.new(0.5, 0, 1, -6)
-	pill.Size = UDim2.fromOffset(92, 26)
+	pill.AnchorPoint = Vector2.new(0.5, 0)
+	pill.Position = UDim2.new(0.5, 0, 0, 45)
+	pill.Size = UDim2.fromOffset(pillW, 20)
 	pill.BackgroundColor3 = WHITE
 	pill.Parent = card
-	corner(pill, 13)
+	corner(pill, 10)
 	outline(pill, 2, Enum.ApplyStrokeMode.Border)
-	local price = text(pill, "Price", TITLE_FONT, 18, ROBUX)
+	local price = text(pill, "Price", TITLE_FONT, 16, ROBUX)
 	price.Size = UDim2.fromScale(1, 1)
 	price.RichText = true
 	price.Text = robuxRich(if pass then pass.price else 0)

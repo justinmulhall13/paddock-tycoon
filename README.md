@@ -29,7 +29,7 @@ price painted on the disc and the name and price floating above it. Walk onto a 
 round and find them. Every trackside upgrade (junk clearing, cones, hay, lights, chairs, signs,
 bleachers and the rest) raises the cash every lap pays, and its pad shows by how much
 ("+$3 PER LAP"). Every vehicle has its pad from the start, in front of a see-through ghost of
-itself, with a VEHICLE tag, its top speed and price; one you can't buy yet is grey and says what it
+itself, with a compact card (name, top speed, a VEHICLE tag and the price); one you can't buy yet is grey and says what it
 needs first. Bays the HQ doesn't cover yet are staked out on the ground. A paddock road runs from
 the gate along the garage fronts and branches off to the track (or the pit lane): "Drive out" (E)
 on a car in its bay puts you in it on that lane, to drive onto the track or out through the gate

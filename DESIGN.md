@@ -79,10 +79,14 @@ the centre, is `docs/specs/island.md`.
    the track tier and HQ stage, never on what else is owned, so nothing shuffles under you. Only
    upgrades you can buy next show, except vehicles: every vehicle you don't own has its pad from
    the start, in front of a see-through ghost of itself in its own spot, so the whole ladder can
-   be found. A vehicle pad's card (204 wide, no text under 14 px) has a dark VEHICLE tag, the name,
-   TOP SPEED in km/h and the price; one you can't buy yet is grey and says what it needs first
-   ("REQUIRES FORMULA 3", "UNLOCKS IN SEASON 2", on up to two lines), and stepping on it says so
-   in a toast. The price is painted on each
+   be found. A vehicle pad's card has the name, TOP SPEED in km/h and a bottom row
+   of a dark VEHICLE tag beside the price; one you can't buy yet is grey and says what it needs
+   first ("REQUIRES FORMULA 3", "UNLOCKS IN SEASON 2", wrapped), and stepping on it says so
+   in a toast. Pad cards are compact (2026-11-22, the owner: "icons are too big"): every line is
+   14 px (the price 16 px on a 20 px pill, a Robux card's title 18 px), and each card is only as
+   wide as its words (90 to 140 px of text, measured with TextService on the server; longer
+   names wrap), so the Rusty Roadster's card went from 204 x 106 to 134 x 69 and Running
+   Shoes' from 160 x 72 to 114 x 53; Robux cards from 162 x 84 to at most 138 x 75. The price is painted on each
    disc and a white card with the name and a green / red price pill floats above it (client `PadFX` shrinks far cards in a few
    fixed steps, down to 0.65 of full size, so a field of pads doesn't cover the screen). Buying is
    edge-triggered from the owner's position, so a pad that appears under you never buys until

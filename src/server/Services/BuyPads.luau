@@ -29,6 +29,7 @@ local CollectionService = game:GetService("CollectionService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextService = game:GetService("TextService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Catalog = require(Shared.Config.Catalog)
@@ -76,7 +77,19 @@ local OUTLINE = Color3.fromRGB(20, 20, 30)
 local INK = Color3.fromRGB(24, 26, 40)
 local NOTE_INK = Color3.fromRGB(84, 92, 124) -- the "+N MORE HERE" line on a white card
 local GAIN_INK = Color3.fromRGB(22, 150, 62) -- the "+$x PER LAP" line on a white card
-local LINE_H = 18 -- each extra line under the name makes the card this much taller
+-- Card layout (px; 2026-11-22, the owner: "icons are too big"). Text is never under 14 px.
+local TEXT_SIZE = 14 -- every line on an item card
+local PRICE_SIZE = 16 -- the price on its pill
+local LINE_H = 16 -- each line of text
+local CARD_PAD = 6 -- text inset, each side
+local CARD_TOP = 3
+local CARD_BOTTOM = 4
+local ROW_GAP = 4 -- above the bottom row, and between the VEHICLE tag and the pill
+local PILL_H = 20
+local PILL_MIN_W = 52
+local CARD_MIN_TEXT = 90 -- a card's text width, from this...
+local CARD_MAX_TEXT = 140 -- ...to this; longer names and needs wrap
+local ROBUX_TITLE = 18 -- a Robux card's title
 local LOCKED = Color3.fromRGB(150, 154, 166) -- a vehicle pad whose requirements aren't met yet
 local WHITE = Color3.new(1, 1, 1)
 local ROBUX = Color3.fromRGB(0, 176, 111)
@@ -288,6 +301,33 @@ local function topSpeed(v: Vehicles.Vehicle): number
 	return math.floor(v.vmax * Vehicles.DISPLAY_SPEED_SCALE + 0.5)
 end
 
+-- Card text widths, measured once per string on the server (TextService works server side) so
+-- every card is only as wide as its words. Whole pixels: the client draws the card unscaled up close.
+local measured: { [string]: Vector2 } = {}
+local function measure(s: string, size: number, font: Enum.Font, wrapAt: number?): Vector2
+	local k = ("%s|%d|%s|%d"):format(s, size, font.Name, wrapAt or 0)
+	local hit = measured[k]
+	if hit then
+		return hit
+	end
+	local ok, v = pcall(function()
+		return TextService:GetTextSize(s, size, font, Vector2.new(wrapAt or 2000, 400))
+	end)
+	-- a fallback that over-estimates (0.7 em a character), should the call ever fail
+	local got = if ok then v else Vector2.new(math.ceil(#s * size * 0.7), size)
+	measured[k] = got
+	return got
+end
+
+-- The lines a wrapped text box needs at `size` px inside `w` px.
+local function lines(s: string, size: number, font: Enum.Font, w: number): number
+	return math.max(1, math.floor(measure(s, size, font, w).Y / size + 0.5))
+end
+
+local function even(n: number): number
+	return 2 * math.ceil(n / 2)
+end
+
 local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: Land.Spot, more: number, gain: string, lock: string?): ItemPad
 	local origin = plot.origin * CFrame.new(at.x, at.y, at.z)
 	local vid = it.effects.vehicle
@@ -300,27 +340,55 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 	end
 	paint(glow, Format.cash(it.price), TITLE_FONT, false)
 
-	-- compact white card with the solid dark outline, no text under 14 px. An upgrade's (160 x 72):
-	-- item name (two lines of 14..16 px), then the price on a green / red pill. A vehicle's (204
-	-- wide): a dark VEHICLE tag, the name on one line (14..16 px), its top speed, then the price
-	-- pill (grey while locked, with what it needs above it on up to two lines of 14 px: the longest,
-	-- "REQUIRES CHAMPIONSHIP CIRCUIT", breaks after its first word). Each extra line under the name
-	-- makes it LINE_H taller: "+$x PER LAP" for an upgrade that raises lap cash, "+N MORE HERE" with
-	-- buyable items waiting behind it on the same home.
-	local w: number, y: number = 160, 38 -- card width, and the height of what stands over the pill
+	-- Compact white card with the solid dark outline, every text exactly 14 px but the 16 px price
+	-- (2026-11-22, the owner: "icons are too big"; the old cards were 160 x 72 and 204 x 106).
+	-- Only as wide as its words (CARD_MIN_TEXT..CARD_MAX_TEXT, longer names wrap): the name, then
+	-- for a vehicle its top speed, then "+$x PER LAP" for an upgrade that raises lap cash, "+N MORE
+	-- HERE" with buyable items waiting behind it on the same home, what a locked vehicle needs
+	-- first, and the bottom row: a vehicle's dark VEHICLE tag beside the price pill (green / red,
+	-- grey while locked).
+	local name = string.upper(it.name)
+	local speedText = if vehicle then ("TOP SPEED %d km/h"):format(topSpeed(vehicle)) else ""
+	local priceText = Format.cash(it.price)
+	local moreText = if more > 0 then ("+%d MORE HERE"):format(more) else ""
+	local pillW = even(math.max(PILL_MIN_W, measure(priceText, PRICE_SIZE, Enum.Font.FredokaOne).X + 18))
+	local tagW = if vehicle then even(measure("VEHICLE", TEXT_SIZE, Enum.Font.BuilderSansBold).X + 12) else 0
+	local textW = math.max(
+		CARD_MIN_TEXT,
+		measure(name, TEXT_SIZE, Enum.Font.FredokaOne).X,
+		if vehicle then measure(speedText, TEXT_SIZE, Enum.Font.BuilderSansBold).X else 0,
+		if gain ~= "" then measure(gain, TEXT_SIZE, Enum.Font.FredokaOne).X else 0,
+		if moreText ~= "" then measure(moreText, TEXT_SIZE, Enum.Font.BuilderSansBold).X else 0,
+		tagW + (if vehicle then ROW_GAP else 0) + pillW
+	)
+	textW = even(math.min(CARD_MAX_TEXT, math.ceil(textW)))
+	local nameLines = lines(name, TEXT_SIZE, Enum.Font.FredokaOne, textW)
+	local needLines = if vehicle and lock then lines(lock, TEXT_SIZE, Enum.Font.BuilderSansBold, textW) else 0
+
+	local cardW = textW + 2 * CARD_PAD
+	local y = CARD_TOP -- the next line's top, in the card
+	local rows: { { kind: string, y: number, h: number } } = {}
+	local function row(kind: string, h: number)
+		table.insert(rows, { kind = kind, y = y, h = h })
+		y += h
+	end
+	row("name", nameLines * LINE_H)
 	if vehicle then
-		w, y = 204, 68
+		row("speed", LINE_H)
 	end
 	if gain ~= "" then
-		y += LINE_H
+		row("gain", LINE_H)
 	end
-	if more > 0 then
-		y += LINE_H
+	if moreText ~= "" then
+		row("more", LINE_H)
 	end
-	if vehicle and lock then
-		y += 36
+	if needLines > 0 then
+		row("needs", needLines * LINE_H)
 	end
-	local h = if vehicle then y + 38 else math.max(72, y + 34)
+	y += ROW_GAP
+	local bottomY = y
+	y += PILL_H + CARD_BOTTOM
+	local w, h = cardW + 6, y + 6
 	local gui = billboard(rim, origin, w, h, if vehicle and lock then LOCKED_LABEL_RANGE else ITEM_LABEL_RANGE)
 	CollectionService:AddTag(gui, "PadLabel") -- client PadFX shrinks it with distance
 	local card = Instance.new("Frame")
@@ -329,80 +397,59 @@ local function makeItemPad(plot: Plots.Plot, st: State, it: Catalog.Item, at: La
 	card.Size = UDim2.new(1, -6, 1, -6)
 	card.Position = UDim2.fromOffset(3, 3)
 	card.Parent = gui
-	corner(card, 12)
-	outline(card, 3, Enum.ApplyStrokeMode.Border)
-	local line = 38 -- where the line under the name goes
+	corner(card, 10)
+	outline(card, 2, Enum.ApplyStrokeMode.Border)
+	for _, r in rows do
+		local label: TextLabel
+		if r.kind == "name" then
+			label = text(card, "ItemName", TITLE_FONT, TEXT_SIZE, INK)
+			label.Text = name
+		elseif r.kind == "speed" then
+			label = text(card, "TopSpeed", BODY_FONT, TEXT_SIZE, NOTE_INK)
+			label.Text = speedText
+		elseif r.kind == "gain" then
+			label = text(card, "LapGain", TITLE_FONT, TEXT_SIZE, GAIN_INK)
+			label.Text = gain
+		elseif r.kind == "more" then
+			label = text(card, "More", BODY_FONT, TEXT_SIZE, NOTE_INK)
+			label.Text = moreText
+		else
+			label = text(card, "Needs", BODY_FONT, TEXT_SIZE, INK)
+			label.Text = lock or ""
+		end
+		label.Position = UDim2.fromOffset(CARD_PAD, r.y)
+		label.Size = UDim2.fromOffset(textW, r.h)
+		label.TextWrapped = true
+	end
+
+	-- bottom row, centred: [VEHICLE] [price]
+	local rowW = tagW + (if vehicle then ROW_GAP else 0) + pillW
+	local x = (cardW - rowW) // 2
 	if vehicle then
 		local tag = Instance.new("Frame")
 		tag.Name = "VehicleTag"
-		tag.Position = UDim2.fromOffset(8, 6)
-		tag.Size = UDim2.fromOffset(80, 20)
+		tag.Position = UDim2.fromOffset(x, bottomY)
+		tag.Size = UDim2.fromOffset(tagW, PILL_H)
 		tag.BackgroundColor3 = INK
 		tag.Parent = card
-		corner(tag, 10)
-		local tt = text(tag, "Tag", BODY_FONT, 14, WHITE)
+		corner(tag, PILL_H // 2)
+		local tt = text(tag, "Tag", BODY_FONT, TEXT_SIZE, WHITE)
 		tt.Size = UDim2.fromScale(1, 1)
 		tt.Text = "VEHICLE"
-		local name = text(card, "ItemName", TITLE_FONT, 16, INK)
-		name.Position = UDim2.fromOffset(8, 27)
-		name.Size = UDim2.new(1, -16, 0, 22)
-		name.Text = string.upper(it.name)
-		name.TextScaled = true
-		local limit = Instance.new("UITextSizeConstraint")
-		limit.MinTextSize = 14
-		limit.MaxTextSize = 16
-		limit.Parent = name
-		local speed = text(card, "TopSpeed", BODY_FONT, 14, NOTE_INK)
-		speed.Position = UDim2.fromOffset(8, 49)
-		speed.Size = UDim2.new(1, -16, 0, 17)
-		speed.Text = ("TOP SPEED %d km/h"):format(topSpeed(vehicle :: Vehicles.Vehicle))
-		line = 66
-	else
-		local name = text(card, "ItemName", TITLE_FONT, 16, INK)
-		name.Position = UDim2.fromOffset(8, 3)
-		name.Size = UDim2.new(1, -16, 0, 34)
-		name.Text = string.upper(it.name)
-		name.TextWrapped = true
-		name.TextScaled = true
-		local limit = Instance.new("UITextSizeConstraint")
-		limit.MinTextSize = 14
-		limit.MaxTextSize = 16
-		limit.Parent = name
-	end
-	if gain ~= "" then
-		local gl = text(card, "LapGain", TITLE_FONT, 14, GAIN_INK)
-		gl.Position = UDim2.fromOffset(8, line)
-		gl.Size = UDim2.new(1, -16, 0, 16)
-		gl.Text = gain
-		line += LINE_H
-	end
-	if more > 0 then
-		local note = text(card, "More", BODY_FONT, 14, NOTE_INK)
-		note.Position = UDim2.fromOffset(8, line)
-		note.Size = UDim2.new(1, -16, 0, 16)
-		note.Text = ("+%d MORE HERE"):format(more)
-		line += LINE_H
-	end
-	if vehicle and lock then
-		local why = text(card, "Needs", BODY_FONT, 14, INK)
-		why.Position = UDim2.fromOffset(8, line + 1)
-		why.Size = UDim2.new(1, -16, 0, 34)
-		why.Text = lock
-		why.TextWrapped = true
+		x += tagW + ROW_GAP
 	end
 	local pill = Instance.new("Frame")
 	pill.Name = "PricePill"
-	pill.AnchorPoint = Vector2.new(0.5, 1)
-	pill.Position = UDim2.new(0.5, 0, 1, -5)
-	pill.Size = UDim2.fromOffset(104, 24)
+	pill.Position = UDim2.fromOffset(x, bottomY)
+	pill.Size = UDim2.fromOffset(pillW, PILL_H)
 	pill.BackgroundColor3 = if lock then LOCKED else STOP
 	pill.Parent = card
-	corner(pill, 12)
+	corner(pill, PILL_H // 2)
 	outline(pill, 2, Enum.ApplyStrokeMode.Border)
-	local price = text(pill, "Price", TITLE_FONT, 18, WHITE)
+	local price = text(pill, "Price", TITLE_FONT, PRICE_SIZE, WHITE)
 	price.Size = UDim2.fromScale(1, 1)
-	price.Text = Format.cash(it.price)
-	outline(price, 1.5, Enum.ApplyStrokeMode.Contextual) -- 18 px white on green / red: a solid outline reads
+	price.Text = priceText
+	outline(price, 1.5, Enum.ApplyStrokeMode.Contextual) -- 16 px white on green / red: a solid outline reads
 
 	m.Parent = st.folder
 	return { model = m, glow = glow, pill = pill, itemId = it.id, cost = it.price, at = at, affordable = nil, more = more, gain = gain, lock = lock }
@@ -466,9 +513,15 @@ local function makeRobuxPad(plot: Plots.Plot, st: State, o: Offer, at: Land.Spot
 	paint(glow, ('<font family="%s" weight="bold">%s</font>'):format(BUILDER, ROBUX_GLYPH), TITLE_FONT, true)
 	-- no sparkles and no light: the pads sit in their corner, on offer but never in the way
 
-	-- compact Robux-green card (162 x 84): big title, a short line under it, the price on a white
-	-- pill. Long titles shrink to fit (14..21 px), the line is 14 px.
-	local gui = billboard(rim, origin, 162, 84, ROBUX_LABEL_RANGE)
+	-- compact Robux-green card, only as wide as its words: the title (18 px), a short line under
+	-- it (14 px; "+20% CASH FOREVER", the longest, is 144 px), the price on a white pill wide enough
+	-- for a four-digit live price.
+	local pillW = even(measure("9,999", PRICE_SIZE, Enum.Font.FredokaOne).X + 40)
+	local textW = math.max(CARD_MIN_TEXT, measure(o.title, ROBUX_TITLE, Enum.Font.FredokaOne).X, measure(o.sub, TEXT_SIZE, Enum.Font.BuilderSansBold).X, pillW)
+	textW = even(math.ceil(textW))
+	local titleH, subH = ROBUX_TITLE + 4, LINE_H
+	local cardH = CARD_TOP + titleH + subH + ROW_GAP + PILL_H + CARD_BOTTOM
+	local gui = billboard(rim, origin, textW + 2 * CARD_PAD + 6, cardH + 6, ROBUX_LABEL_RANGE)
 	CollectionService:AddTag(gui, "RobuxPadLabel")
 	gui:SetAttribute("BobAmplitude", 0.15)
 	gui:SetAttribute("BobPeriod", 2.6)
@@ -478,33 +531,27 @@ local function makeRobuxPad(plot: Plots.Plot, st: State, o: Offer, at: Land.Spot
 	card.Size = UDim2.new(1, -6, 1, -6)
 	card.Position = UDim2.fromOffset(3, 3)
 	card.Parent = gui
-	corner(card, 13)
-	outline(card, 3, Enum.ApplyStrokeMode.Border)
-	local title = text(card, "Title", TITLE_FONT, 21, WHITE)
-	title.Position = UDim2.fromOffset(6, 2)
-	title.Size = UDim2.new(1, -12, 0, 26)
+	corner(card, 10)
+	outline(card, 2, Enum.ApplyStrokeMode.Border)
+	local title = text(card, "Title", TITLE_FONT, ROBUX_TITLE, WHITE)
+	title.Position = UDim2.fromOffset(CARD_PAD, CARD_TOP)
+	title.Size = UDim2.fromOffset(textW, titleH)
 	title.Text = o.title
-	title.TextScaled = true -- "AUTO-COLLECT" needs 170 px at 21: it drops to about 18
-	local titleLimit = Instance.new("UITextSizeConstraint")
-	titleLimit.MinTextSize = 14
-	titleLimit.MaxTextSize = 21
-	titleLimit.Parent = title
-	outline(title, 2, Enum.ApplyStrokeMode.Contextual) -- 18..21 px text
-	local sub = text(card, "Sub", BODY_FONT, 14, WHITE)
-	sub.Position = UDim2.fromOffset(6, 27)
-	sub.Size = UDim2.new(1, -12, 0, 18)
+	outline(title, 1.5, Enum.ApplyStrokeMode.Contextual) -- 18 px light text
+	local sub = text(card, "Sub", BODY_FONT, TEXT_SIZE, WHITE)
+	sub.Position = UDim2.fromOffset(CARD_PAD, CARD_TOP + titleH)
+	sub.Size = UDim2.fromOffset(textW, subH)
 	sub.Text = o.sub
-	-- "+20% CASH FOREVER", the longest, is 144 px at 14: the 144 px line takes it whole
 	local pill = Instance.new("Frame")
 	pill.Name = "PricePill"
-	pill.AnchorPoint = Vector2.new(0.5, 1)
-	pill.Position = UDim2.new(0.5, 0, 1, -6)
-	pill.Size = UDim2.fromOffset(92, 26)
+	pill.AnchorPoint = Vector2.new(0.5, 0)
+	pill.Position = UDim2.new(0.5, 0, 0, CARD_TOP + titleH + subH + ROW_GAP)
+	pill.Size = UDim2.fromOffset(pillW, PILL_H)
 	pill.BackgroundColor3 = WHITE
 	pill.Parent = card
-	corner(pill, 13)
+	corner(pill, PILL_H // 2)
 	outline(pill, 2, Enum.ApplyStrokeMode.Border)
-	local price = text(pill, "Price", TITLE_FONT, 18, ROBUX)
+	local price = text(pill, "Price", TITLE_FONT, PRICE_SIZE, ROBUX)
 	price.Size = UDim2.fromScale(1, 1)
 	price.RichText = true
 	price.Text = robuxRich(cfgPrice)
