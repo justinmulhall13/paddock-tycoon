@@ -852,7 +852,7 @@ local racingKart: Params = {
 table.insert(PARAMS, racingKart)
 
 do
-	local f4 = formula("F4", 120000, 1.6, 0.85, 5.6, 3.0)
+	local f4 = formula("F4", 120000, 1.6, 0.85, 3.4, 3.0)
 	f4.real = {
 		length = 4.4,
 		wheelbase = 2.75,
@@ -900,7 +900,7 @@ do
 	}
 	table.insert(PARAMS, f4)
 
-	local f3 = formula("F3", 280000, 1.56, 1.0, 4.8, 3.8)
+	local f3 = formula("F3", 280000, 1.52, 1.0, 4.5, 3.8)
 	f3.real = {
 		length = 4.97,
 		wheelbase = 3.0,
@@ -947,7 +947,7 @@ do
 	}
 	table.insert(PARAMS, f3)
 
-	local f2 = formula("F2", 455000, 1.62, 1.15, 4.0, 4.5)
+	local f2 = formula("F2", 455000, 1.62, 1.15, 4.3, 4.5)
 	f2.real = {
 		length = 5.22,
 		wheelbase = 3.135,

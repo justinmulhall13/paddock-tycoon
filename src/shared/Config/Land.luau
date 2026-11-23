@@ -183,14 +183,17 @@ end
 --     of the row to the driveway: the corridor between the vault and the garage row at the camp and
 --     the workshop, or on round the north of the vault to the West Lot's driveway once that is
 --     owned (Land.driveway, which runs on through the gate onto the promenade road and the island);
---   * the track link from the lane across the lawn to the main straight, east of the spawn
---     (X LINK_X0..LINK_X1, inside the bare apron the Dirt Track keeps clear): onto the dirt verge on
+--   * the track link from the lane across the lawn to the main straight, west of the spawn
+--     (X LINK_X0..LINK_X1, inside the bare apron the Dirt Track keeps clear), so a car joins the
+--     straight 15 to 26 studs before the start/finish line (X 0) heading +X and its first crossing
+--     starts a lap (owner, play-test 2026-11-23: it used to join just past the line, so the first
+--     lap was wasted): onto the dirt verge on
 --     the Dirt Track, up a ramp onto the asphalt (Build/TrackLayers leaves a gap in the armco
 --     there), or up a ramp onto the pit lane from the National Circuit on.
 Land.LANE_Z0 = -170 -- the bay openings (GarageSlots.BAY_Z1)
 Land.LANE_Z1 = -162.5 -- the paddock's edge kerb is at -162 (Build/Base)
-Land.LINK_X0 = 2
-Land.LINK_X1 = 13
+Land.LINK_X0 = -26
+Land.LINK_X1 = -15 -- 7 studs west of the spawn (X -8 to tier 2, -4 on the pit lane)
 Land.LINK_RAMP = 6 -- studs of ramp up to a raised surface at the link's end
 Land.VERGE_IN = 3.2 -- Dirt Track: the link stops this far past the dirt edge, where the verge rises past it
 
@@ -246,10 +249,10 @@ end
 -- front of it (the shoes take turns on it: Running Shoes, Trail Runners, Carbon Spikes); from the
 -- National Circuit on the pit lane takes that ground and the shoes go back inside the HQ.
 -- The pit crews from the National Circuit on (Build/Trackside pitCrew): on the pit lane at the two
--- middle pit boxes (X -17 and 17), the lollipop man at the box's centre and the six round the car
--- stepped out toward the box's outer end (`dx`, mirrored on the west box), so the east crew stays
--- clear of the track link's end on the pit lane (X LINK_X0..LINK_X1).
-Land.PIT_CREW = { boxes = { -17, 17 }, dx = { -1.6, 0.7, 3, 5.3, 7.6, 9.9 }, halfWidth = 0.8 }
+-- east pit boxes (X 17 and 51), the lollipop man at the box's centre and the six round the car
+-- stepped out toward the box's outer end (`dx`), clear of the track link's end on the pit lane
+-- (X LINK_X0..LINK_X1, west of the line since 2026-11-23) and of the spawn (X -4).
+Land.PIT_CREW = { boxes = { 17, 51 }, dx = { -1.6, 0.7, 3, 5.3, 7.6, 9.9 }, halfWidth = 0.8 }
 function Land.pitCrewXs(): { number }
 	local out: { number } = {}
 	for _, gx in Land.PIT_CREW.boxes do
@@ -350,18 +353,11 @@ local STAGE_HOMES: { [string]: { Home } } = {
 	f_bay2 = { { -35, -205, 0 }, { -35, -205, 0 }, { -84, -184, 0 } }, -- behind the bay it builds
 	f_emblem = { { 8, -206, FW }, { 8, -206, FW }, { -14, -206, FF } },
 	f_factory = { { -16, -216, FW }, { -16, -216, FW }, { -16, -216, FW } },
-	-- the building itself: floor 2 -> glass -> floor 3 -> floor 4 -> sky lounge. In the dead-end
-	-- pocket under the stair core's first landing (Build/Facility keeps it empty), away from the
-	-- walk to the stair's foot at X 13.5..16, which a walk-over pad must never sit on.
+	-- the building itself: floor 2 -> glass -> floor 3 -> floor 4 -> sky lounge, and the roof's
+	-- hospitality deck and helipad: on the floor directly under what they build (BUILDING_HOMES
+	-- below; owner, play-test 2026-11-23: "pads on the ground floor sell third-floor items").
 	f_lobby = { { 0, -243, 0 }, { 0, -243, 0 }, { 0, -243, 0 } },
-	f_floor2 = { { 56.15, -214.55, FF }, { 56.15, -214.55, FF }, { 56.15, -214.55, FF } },
-	f_glass = { { 56.15, -214.55, FF }, { 56.15, -214.55, FF }, { 56.15, -214.55, FF } },
-	f_floor3 = { { 56.15, -214.55, FF }, { 56.15, -214.55, FF }, { 56.15, -214.55, FF } },
-	f_floor4 = { { 56.15, -214.55, FF }, { 56.15, -214.55, FF }, { 56.15, -214.55, FF } },
-	f_skylounge = { { 56.15, -214.55, FF }, { 56.15, -214.55, FF }, { 56.15, -214.55, FF } },
 	f_ribbon = { { 28, -206, FF }, { 28, -206, FF }, { 28, -206, FF } },
-	f_hospitality = { { -40, -220, FF }, { -40, -220, FF }, { -40, -220, FF } },
-	f_helipad = { { -40, -220, FF }, { -40, -220, FF }, { -40, -220, FF } },
 	f_lake = { { 0, -243, 0 }, { 0, -243, 0 }, { 0, -243, 0 } },
 	-- inside the gate, east of the driveway's throat
 	f_door = { { -73, -242, 0 }, { -73, -242, 0 }, { -73, -242, 0 } },
@@ -370,6 +366,45 @@ local STAGE_HOMES: { [string]: { Home } } = {
 	f_windtunnel = { { 160, -182, 0 }, { 160, -182, 0 }, { 160, -182, 0 } },
 	f_museum = { { 258, -178, 0 }, { 258, -178, 0 }, { 258, -178, 0 } },
 }
+
+-- The building's pads from the factory on (stage 2+), each on the floor directly under what it
+-- builds, so the owner climbs to the top to grow the building (play-test 2026-11-23):
+--   * the next storey (floor 2, the glass for the storeys, floor 3, floor 4, the sky lounge) on
+--     the current top floor: the factory hall's pad in the dead-end pocket under the stair core's
+--     first landing (Build/Facility keeps it empty), each storey's in its lobby room at NEXT_PAD,
+--     north of the stair's arrival (Build/Facility lobbyRoom: clear of the reception desk, the
+--     lounge's rug and sofas and the walk out of the arrival at X 50..61, Z -209.6..-201);
+--   * the rooftop hospitality deck and the helipad on the top storey too, at ROOF_PAD beside it.
+-- Never on the walk to the stair's foot at X 12..21 (tools/test_facility checks every one stands
+-- clear of anything that collides, on a floor the stairs reach). Pad y is the carpet's top.
+local NEXT_PAD = { 42, -190 }
+local ROOF_PAD = { 53, -190 }
+local POCKET = { 56.15, -214.55 }
+-- Upper storeys at an HQ stage (Build/Facility storeys: stage 2 is the hall alone, stage 6's sky
+-- lounge stands on floor 4's roof).
+function Land.hqStoreys(stage: number): number
+	return math.clamp(stage - 2, 0, 3)
+end
+-- The carpet top of upper storey f (1 = floor 2), as Build/Facility storey builds it.
+function Land.storeyFloorY(f: number): number
+	return GarageSlots.HQ_GROUND_H + (f - 1) * GarageSlots.HQ_FLOOR_H + 0.9
+end
+local NEXT_FLOOR: { [string]: boolean } = { f_floor2 = true, f_glass = true, f_floor3 = true, f_floor4 = true, f_skylounge = true }
+local ROOFTOP: { [string]: boolean } = { f_hospitality = true, f_helipad = true }
+local function buildingHome(id: string, stage: number): Spot?
+	if not (NEXT_FLOOR[id] or ROOFTOP[id]) then
+		return nil
+	end
+	local n = Land.hqStoreys(stage)
+	if n == 0 then
+		-- the factory hall alone (floor 2 is the only one for sale; it needs the factory, and the
+		-- rooftop items need floor 3): the hall's pocket
+		return { x = POCKET[1], z = POCKET[2], y = Land.FLOOR_FACTORY }
+	end
+	local p = if ROOFTOP[id] then ROOF_PAD else NEXT_PAD
+	return { x = p[1], z = p[2], y = Land.storeyFloorY(n) }
+end
+Land.buildingHome = buildingHome
 
 -- A vehicle's pad: in its bay's mouth, in front of the car's ghost (on the building's floor where
 -- the building covers the bay, on the ground where the bay is only staked out), or on the track
@@ -772,7 +807,7 @@ local DIRT_POLES: { { number } } = {
 -- (2026-11-22: off the garage lane and the track link, west of the bike rack; from the National
 -- Circuit on, with the pit lane right in front of the garage lane, the string runs east of the
 -- garage row and the west pole stands only where the strip is deep enough)
-local PADDOCK_LOW: { { number } } = { { -47, -158, -47, -140 }, { 26, -158, 26, -140 }, { -90, -155, -90, -140 }, { 84, -160, 84, -140 } }
+local PADDOCK_LOW: { { number } } = { { -52, -158, -52, -140 }, { 26, -158, 26, -140 }, { -90, -155, -90, -140 }, { 84, -160, 84, -140 } }
 local PADDOCK_HIGH: { { number } } = { { -66, -159.2, -66, -140 }, { 88, -165.5, 88, -150 }, { 114, -184, 100, -170 } }
 local GEN_LOW, GEN_HIGH = { 20, -157.5 }, { 92.5, -166 } -- the generator: by the east paddock pole
 local CAMP_POLE = { 6, -214, -20, -214 } -- behind the kart bays, between the trailer and the gazebo, while the camp stands
@@ -979,6 +1014,10 @@ function Land.padLayout(input: LayoutInput): Layout
 		end
 		if ROLE[it.id] == "shoes" and tier <= Land.SHOE_MAX_TIER then
 			return { x = Land.SHOE_PAD[1], z = Land.SHOE_PAD[2], y = 0 }, true
+		end
+		local bh = buildingHome(it.id, stage)
+		if bh then
+			return bh, true
 		end
 		local role = ROLE[it.id] or it.id
 		local h = STAGE_HOMES[role]

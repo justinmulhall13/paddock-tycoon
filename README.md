@@ -52,7 +52,7 @@ the factory hall with a glazed stair core up every floor to the roof (wide, gent
 landings and 10 studs of headroom), every upper floor furnished (a lobby with reception, a lounge
 and team photos, then the Design Office, Trophy Hall or Esports Lounge behind warm wood
 partitions), a rooftop helipad with the Sky Shuttle helicopter's buy pad on it (it really flies,
-but at $999,999,999,999,999 nobody is meant to afford it), a tyre store, a walk-in simulator room and
+for $100B in cash, a late-game goal), a tyre store, a walk-in simulator room and
 museum. The HQ
 button opens the garage, where you pick which of your vehicles to drive; Team and Season are at
 the Team Office kiosk inside your HQ.
@@ -182,6 +182,8 @@ luau tools/sim.luau              # economy pacing: milestone times for a typical
 luau tools/calibrate.luau | python3 tools/apply_prices.py   # regenerate catalog prices (land prices are hand-tuned: check the diff)
 luau tools/test_progress.luau    # progression, land and buy-pad placement checks
 luau tools/test_lap_cash.luau    # passive rate (AI drivers only), each upgrade's "+$x PER LAP", lap records per track and vault save migrations
+luau tools/test_lap_record.luau  # plot lap records judged in the shown milliseconds: every TRACK RECORD moves the shown best, the save matches the HUD
+luau tools/test_grid.luau        # Grand Prix grid boxes: every entrant draws a random box, the AI fill the rest front to back
 luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability, bike skid and turning circles, hitch at speed, tier-0 lap drift)
 luau tools/test_engine_sound.luau # engine voices: every profile in range, each car distinct from its ladder neighbours
 luau tools/test_heli.luau        # the helicopter: spool-up, climb, hover, descent, touchdown, autoland, top speed, turning, never flipping (four frame rates), its price rules

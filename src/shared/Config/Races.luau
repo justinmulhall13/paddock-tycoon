@@ -81,7 +81,7 @@ Races.OPEN_SECONDS = Races.ENTRY_LEAD - Races.GRID_SECONDS - 5 * Races.LIGHT_INT
 Races.LIGHTS_OUT_DELAY = { 0.6, 2.4 } -- random hold with all five lit
 Races.FINISH_GRACE = 50 -- after the winner finishes, others have this long to cross the line
 Races.MAX_DURATION = 9 * 60 -- hard cap from lights out
-Races.RESULTS_SECONDS = 14 -- results shown before cars are cleared
+Races.RESULTS_SECONDS = 10 -- results shown, then every entrant is sent home to their paddock (2026-11-23: was 14)
 Races.JUMP_START_PENALTY = 5
 Races.JUMP_START_DISTANCE = 2.5 -- studs moved before lights out = jump start
 -- Fastest believable GP lap as a fraction of the car's ideal lap (LapTimes.GP). A racing line beats
@@ -106,6 +106,23 @@ end
 
 Races.MAX_GRID = 12
 Races.AI_FILL_TO = 8 -- AI rivals fill the grid up to this many cars when players are few
+
+-- Grid boxes for a race of `players` entrants and `total` cars (owner, 2026-11-23: "the player
+-- always starts first"). Each entrant draws a random box anywhere on the grid; the AI rivals fill
+-- the boxes left over from the front back, in the order RaceService sorts them (slowest first).
+-- `pick(n)` returns a whole number in 1..n (RaceService passes its Random). Returns the entrants'
+-- boxes (in entrant order) and the AI boxes (front to back).
+function Races.gridSlots(players: number, total: number, pick: (n: number) -> number): ({ number }, { number })
+	local free = table.create(total)
+	for i = 1, total do
+		table.insert(free, i)
+	end
+	local mine = table.create(players)
+	for _ = 1, math.min(players, total) do
+		table.insert(mine, table.remove(free, pick(#free)) :: number)
+	end
+	return mine, free
+end
 -- AI rivals are set around the entrants' own pace so a race stays close at every level. An
 -- entrant's skill is the ideal lap / their best lap on the circuit (LapTimes.GP of the car the
 -- best was set in), or AI_SKILL_DEFAULT before they have one. The field spreads over

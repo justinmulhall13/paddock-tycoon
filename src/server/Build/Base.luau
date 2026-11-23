@@ -21,7 +21,7 @@ local HALF_X = World.PLOT_SIZE_X / 2
 local HALF_Z = World.PLOT_SIZE_Z / 2
 local DOOR_X = World.DOOR_LOCAL_X
 local DOOR_W = World.DOOR_WIDTH
-local FENCE_H = 7
+local FENCE_H = 9 -- the team fence's top rail (2026-11-23: was 7, low enough to jump onto)
 
 local YARD = Color3.fromRGB(128, 104, 76) -- packed dirt under the camp
 local SCRUB = Color3.fromRGB(104, 128, 64) -- unmowed lawn round the Dirt Track
@@ -353,6 +353,18 @@ local function fenceRun(ctx: Builder.Ctx, m: Model, a: Vector3, b: Vector3, wrap
 		CastShadow = false,
 		Name = "Mesh",
 	})
+	-- the fence parts are car barriers, which characters walk through (Services/Physics); an
+	-- invisible wall up to the post tops stops walkers too, past any jump (owner, play-test
+	-- 2026-11-23: "the paddock fences are not solid"). Cars never see it (FootBarrier).
+	local fm = mid(0.6)
+	Geometry.part(m, Vector3.new(len, FENCE_H + 0.5, 0.6), ctx.CF(fm.X, (FENCE_H + 0.5) / 2, fm.Z, yaw), {
+		Transparency = 1,
+		CastShadow = false,
+		CanQuery = false,
+		CanTouch = false,
+		CollisionGroup = "FootBarrier",
+		Name = "FootWall",
+	})
 end
 
 local function fence(ctx: Builder.Ctx, m: Model)
@@ -365,7 +377,7 @@ local function fence(ctx: Builder.Ctx, m: Model)
 	fenceRun(ctx, m, Vector3.new(x1, 0, z1), Vector3.new(x0, 0, z1), true)
 	fenceRun(ctx, m, Vector3.new(x0, 0, z1), Vector3.new(x0, 0, z0), true)
 	for _, p in m:GetChildren() do
-		if p:IsA("BasePart") then
+		if p:IsA("BasePart") and p.CollisionGroup ~= "FootBarrier" then
 			Geometry.carBarrier(p)
 		end
 	end
@@ -626,7 +638,7 @@ Builder.register({
 	{
 		name = "Fence",
 		signature = function(ctx)
-			return "L" .. ctx.derived.land
+			return "L" .. ctx.derived.land .. " v2" -- v2: taller, and solid on foot (2026-11-23)
 		end,
 		build = fence,
 	},

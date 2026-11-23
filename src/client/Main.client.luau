@@ -120,7 +120,11 @@ player:GetAttributeChangedSignal("TeamId"):Connect(applyAccent)
 
 -- The HUD sizes its pills and tags from measured text, so the fonts load first (a few frames).
 -- Roblox's chat window opens in the top-left corner by default, under the cash panel and the side
--- menu (TopBar) and, in a race, the timing tower. Keep it on the right, clear of the HUD.
+-- menu (TopBar) and, in a race, the timing tower. Keep it on the right, vertically centred, clear
+-- of the HUD (the top-right race chips and the bottom-right drive gauges), whichever chat the place
+-- runs: TextChatService through its window configuration, the legacy chat (a place whose
+-- ChatVersion is still LegacyChatService, play-test 2026-11-23) by moving its window frame, and
+-- again whenever the legacy chat puts it back.
 do
 	local TextChatService = game:GetService("TextChatService")
 	local chatWindow = TextChatService:FindFirstChildOfClass("ChatWindowConfiguration")
@@ -128,6 +132,26 @@ do
 		chatWindow.HorizontalAlignment = Enum.HorizontalAlignment.Right
 		chatWindow.VerticalAlignment = Enum.VerticalAlignment.Center
 	end
+	task.spawn(function()
+		local gui = player:WaitForChild("PlayerGui"):WaitForChild("Chat", 60)
+		local frame = gui and gui:WaitForChild("Frame", 30)
+		if not (frame and frame:IsA("GuiObject")) then
+			return
+		end
+		local ANCHOR = Vector2.new(1, 0.5)
+		local AT = UDim2.new(1, -8, 0.5, 0)
+		local function place()
+			if frame.AnchorPoint ~= ANCHOR then
+				frame.AnchorPoint = ANCHOR
+			end
+			if frame.Position ~= AT then
+				frame.Position = AT
+			end
+		end
+		place()
+		frame:GetPropertyChangedSignal("Position"):Connect(place)
+		frame:GetPropertyChangedSignal("AnchorPoint"):Connect(place)
+	end)
 end
 
 Kit.preloadFonts(5)

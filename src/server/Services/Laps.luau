@@ -14,6 +14,7 @@ local Progress = require(Shared.Config.Progress)
 local Vehicles = require(Shared.Config.Vehicles)
 local TrackPath = require(Shared.Track.TrackPath)
 local FootPace = require(Shared.Track.FootPace)
+local LapRecord = require(Shared.Util.LapRecord)
 local Net = require(Shared.Net.Net)
 local PlayerData = require(script.Parent.PlayerData)
 local Plots = require(script.Parent.Plots)
@@ -226,20 +227,22 @@ local function completeLap(player: Player, st: State, path: TrackPath.Path, now:
 	end
 	local key = trackKey(path)
 	local prev = d.bestLaps[key]
-	-- the track record on this layout, in any vehicle or on foot
-	local record = prev == nil or t < prev
+	-- the track record on this layout, in any vehicle or on foot, judged in the whole milliseconds
+	-- the HUD shows (Util/LapRecord): the lap that is a record is the one that changes the best
+	local verdict = LapRecord.judge(prev, t)
+	local record = verdict.record
 	if record then
-		d.bestLaps[key] = t
+		d.bestLaps[key] = verdict.time
 		d.bestLapCars[key] = st.mode
 		PlayerData.patch(player, "bestLapCars")
 		PlayerData.patch(player, "bestLaps")
 	end
 	PlayerData.patch(player, "stats")
 	Net.event("Lap"):FireClient(player, {
-		time = t,
+		time = verdict.time,
 		cash = math.floor(cash + 0.5),
 		best = d.bestLaps[key],
-		delta = if prev then t - prev else nil,
+		delta = verdict.delta,
 		streak = st.streak,
 		clean = st.clean,
 		sectors = st.splits,

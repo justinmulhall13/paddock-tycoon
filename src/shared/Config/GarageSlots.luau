@@ -248,8 +248,8 @@ export type Stand = { vehicle: string, x: number, z: number }
 export type StandRow = { stands: { Stand }, nose: number, yaw: number, padZ: number, front: boolean }
 GarageSlots.STANDS_FRONT = {
 	stands = {
-		{ vehicle = "RustyBike", x = -22, z = -158 },
-		{ vehicle = "RoadBike", x = -33, z = -158 },
+		{ vehicle = "RustyBike", x = -33, z = -158 }, -- west of the track link (Config/Land, 2026-11-23)
+		{ vehicle = "RoadBike", x = -44, z = -158 },
 	},
 	nose = -158,
 	yaw = 0,
@@ -258,8 +258,8 @@ GarageSlots.STANDS_FRONT = {
 } :: StandRow
 GarageSlots.STANDS_CLUB = {
 	stands = {
-		{ vehicle = "RustyBike", x = -22, z = -160 },
-		{ vehicle = "RoadBike", x = -33, z = -160 },
+		{ vehicle = "RustyBike", x = -33, z = -160 },
+		{ vehicle = "RoadBike", x = -44, z = -160 },
 	},
 	nose = -160,
 	yaw = 0,
