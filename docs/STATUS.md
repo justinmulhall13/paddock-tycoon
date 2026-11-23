@@ -2,6 +2,20 @@
 
 Updated 2026-11-22. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Smaller pad cards (2026-11-22, synced to Studio and saved)
+- Owner: "icons are too big" (screenshot at the Dirt Track start); asked which, they chose the pad
+  cards (the side menu and the pad discs are unchanged).
+- BuyPads cards reflowed, not scaled: every line 14 px, the price 16 px on a 20 px pill, a
+  vehicle's VEHICLE tag moved beside the price (one row fewer), outlines 2 px, and each card only
+  as wide as its words (TextService on the server, 90 to 140 px of text; long names and needs
+  wrap). Measured in Play: Rusty Roadster 204 x 106 -> 136 x 69, Running Shoes 160 x 72 -> 118 x
+  53, locked vehicles about 140 x 101 (was 204 x 142), Robux pads 162 x 84 -> 108..144 x 75. The
+  Garage showcase card on a locked Robux car uses the same compact layout. PadFX unchanged (it
+  still shrinks far cards; up close they draw at full size, so text stays 14 px).
+- Studio review (Play, plot claimed): the start (Rusty Roadster, Running Shoes), the locked kart
+  cards in the bays and the Robux corner; crisp, no clipping, no script errors.
+- Checks: selene 0/0; test_progress, test_label_sight, check_tracks and the other tests pass.
+
 ## Play-test list, 2026-11-22 (five parallel branches + the helicopter, merged, synced to Studio and saved)
 Owner's play-test list, done on branches playtest/{economy,driving,tracks,layout,buildings,heli}, each
 reviewed adversarially and fixed, then merged (merge fixes in d44bc69, 9587ab1).
