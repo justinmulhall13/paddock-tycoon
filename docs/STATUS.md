@@ -1,6 +1,19 @@
 # Development status
 
-Updated 2026-11-23. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-11-24. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## Music: rotating playlists (2026-11-24, branch qa/pass-1124)
+- Owner hated the soundtrack (one lo-fi loop round the paddock, one race loop). Now two
+  playlists in `Config/Sounds`, all Roblox-licensed library music (APM Music, one Monstercat),
+  ids confirmed as audio with GetProductInfo: `MusicPaddock` (7 bright, bouncy pop / funk tracks)
+  and `MusicRace` (6 driving rock / electro / dance tracks); names in comments there.
+- `Controllers/Ambience`: each zone plays its playlist shuffled (`Util/Playlist`, a shuffle bag:
+  every track once per pass, never the same track twice running), cross-fading track to track
+  over 4 s as each ends. The zone cross-fade, settings.music and the driving duck are unchanged.
+  A track not loaded after 12 s is skipped for the session. A zone that goes quiet pauses; back
+  within 25 s it resumes, after longer (a whole race, say) it moves on to its next track.
+- `tools/test_playlist.luau` checks the rotation and the configured lists.
+- Not yet heard in Play (code not synced to Studio).
 
 ## Foot laps: a step-off buffer (2026-11-24, master)
 - Owner: "if I step off while running even slightly it doesn't count the lap. Make it have a

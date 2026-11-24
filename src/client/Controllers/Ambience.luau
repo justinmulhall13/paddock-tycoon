@@ -1,10 +1,16 @@
 --!strict
 -- Ambient sound, client side.
 --
---   Music  Sounds.MusicLofi around the plots, promenades and plaza; Sounds.MusicRace while a
---          race is on (RaceState Grid..Finishing) for entrants and for anyone inside the circuit
---          zone. Equal-power cross-fade over MUSIC_FADE seconds through a "Music" SoundGroup
---          whose volume follows settings.music; ducked a little while driving.
+--   Music  Two zones, each a shuffled playlist (Util/Playlist): Sounds.MusicPaddock around the
+--          plots, promenades and plaza; Sounds.MusicRace while a race is on (RaceState
+--          Grid..Finishing) for entrants and for anyone inside the circuit zone. The zones
+--          cross-fade (equal power, MUSIC_FADE seconds) through a "Music" SoundGroup whose volume
+--          follows settings.music; ducked a little while driving. Within a zone, each track
+--          cross-fades into the next as it ends (TRACK_FADE), never the same track twice running.
+--          A track that has not loaded after LOAD_TIMEOUT seconds is skipped for the session. A
+--          zone that falls silent pauses where it is; back within RESUME_WINDOW it resumes,
+--          after longer it moves on to its next track (the rotation carries on, it never
+--          restarts from the first track).
 --   Crowd  Sounds.Crowd from every grandstand in Config/Circuit.Stands (the data
 --          Build/Circuit builds the stands from). Each stand is a line source: its emitter
 --          slides along the seating to the point nearest the listener. A murmur between races,
@@ -27,6 +33,7 @@ local Races = require(Shared.Config.Races)
 local Sounds = require(Shared.Config.Sounds)
 local World = require(Shared.Config.World)
 local TrackPath = require(Shared.Track.TrackPath)
+local Playlist = require(Shared.Util.Playlist)
 local Net = require(Shared.Net.Net)
 local State = require(script.Parent.Parent.State)
 local DayNight = require(script.Parent.DayNight)
@@ -38,13 +45,17 @@ local S = Races.States
 
 local RATE = 10 -- Hz
 
-local MUSIC_FADE = 3 -- seconds for a full cross-fade
-local LOFI_LEVEL = 0.45
+local MUSIC_FADE = 3 -- seconds for a full cross-fade between the zones
+local PADDOCK_LEVEL = 0.4
 local RACE_LEVEL = 0.42
+local TRACK_FADE = 4 -- seconds: one track into the next within a zone
+local LOAD_TIMEOUT = 12 -- seconds a track may take to load before it is skipped
+local RETRY_ALL = 90 -- seconds before a zone whose every track failed tries them all again
+local RESUME_WINDOW = 25 -- a zone silent for longer moves on to its next track
 local DRIVE_DUCK = 0.7
 local DEFAULT_MUSIC = 0.5
 local CIRCUIT_MARGIN = 20 -- studs past the circuit zone that still count as "at the race" ...
-local CIRCUIT_EXIT = 45 -- ... and how far past it the listener must go before the lo-fi returns
+local CIRCUIT_EXIT = 45 -- ... and how far past it the listener must go before the paddock music returns
 -- (the main grandstands' back rows sit at |z| ~373, so a seated spectator's camera is often just
 -- outside |z| 375; the margin and the hysteresis keep the race music from flapping there)
 
@@ -199,31 +210,191 @@ local function newSound(name: string, id: string, parent: Instance, group: Sound
 	return s
 end
 
-local function setPlaying(s: Sound, on: boolean, restart: boolean?)
+local function setPlaying(s: Sound, on: boolean)
 	if on and not s.IsPlaying then
-		if s.IsPaused and not restart then
+		if s.IsPaused then
 			s:Resume()
 		else
 			s:Play()
 		end
 	elseif not on and s.IsPlaying then
-		if restart then
-			s:Stop()
-		else
-			s:Pause()
-		end
+		s:Pause()
 	end
 end
 
 ------------------------------------------------------------------------------------------------
 -- Music
 
+-- A zone's two decks: the current track and the one fading out behind it.
+type Deck = {
+	sound: Sound,
+	track: number?, -- playlist index loaded on this deck
+	gain: number, -- 0..1 track fade, shaped equal-power into the volume
+	target: number,
+	waiting: boolean, -- loading; plays once loaded
+	waited: number, -- seconds spent loading while the zone was audible
+	ended: boolean,
+}
+type Channel = {
+	tracks: { string },
+	list: Playlist.Playlist,
+	decks: { Deck },
+	cur: number, -- index into decks
+	silent: boolean,
+	silentFor: number,
+	retry: number, -- seconds until every failed track is tried again (when none is playable)
+}
+
 local musicGroup: SoundGroup? = nil
-local lofi: Sound? = nil
-local raceMusic: Sound? = nil
-local mix = 0 -- 0 = lo-fi, 1 = race music
+local paddock: Channel? = nil
+local raceChannel: Channel? = nil
+local mix = 0 -- 0 = paddock music, 1 = race music
 local duck = 1
 local atRace = false -- listener counts as at the circuit (with hysteresis)
+
+local function trackList(v: any): { string }
+	local out = {}
+	if type(v) == "table" then
+		for _, id in v do
+			if type(id) == "string" and id ~= "" then
+				table.insert(out, id)
+			end
+		end
+	elseif type(v) == "string" then
+		table.insert(out, v)
+	end
+	return out
+end
+
+local function newChannel(name: string, tracks: { string }, group: SoundGroup): Channel
+	local decks = {}
+	for k = 1, 2 do
+		local s = newSound(name .. k, "", group, group)
+		s.Looped = false
+		local deck: Deck = { sound = s, track = nil, gain = 0, target = 0, waiting = false, waited = 0, ended = false }
+		s.Ended:Connect(function()
+			deck.ended = true
+		end)
+		table.insert(decks, deck)
+	end
+	return {
+		tracks = tracks,
+		list = Playlist.new(#tracks, function(n: number): number
+			return rng:NextInteger(1, n)
+		end),
+		decks = decks,
+		cur = 1,
+		silent = true,
+		silentFor = math.huge,
+		retry = 0,
+	}
+end
+
+-- Load the zone's next track onto deck d (it plays once loaded).
+local function load(ch: Channel, d: Deck)
+	d.sound:Stop()
+	d.gain, d.target, d.ended, d.waited = 0, 0, false, 0
+	local i = Playlist.next(ch.list)
+	d.track = i
+	d.waiting = i ~= nil
+	if i then
+		d.sound.SoundId = ch.tracks[i]
+	else
+		d.sound.SoundId = ""
+		ch.retry = RETRY_ALL
+	end
+end
+
+-- Move on: the current track fades out behind the next one, dealt onto the idle deck.
+local function advance(ch: Channel)
+	ch.decks[ch.cur].target = 0
+	ch.cur = 3 - ch.cur
+	load(ch, ch.decks[ch.cur])
+end
+
+-- The current track did not load: drop it for the session and load the next in its place (the
+-- other deck may still be fading out the track before it).
+local function skip(ch: Channel, d: Deck)
+	if d.track then
+		Playlist.markFailed(ch.list, d.track)
+	end
+	load(ch, d)
+end
+
+local function updateChannel(ch: Channel, dt: number, volume: number)
+	if volume <= 0.002 then
+		for _, d in ch.decks do
+			d.sound.Volume = 0
+			if d.sound.IsPlaying then
+				d.sound:Pause()
+			end
+		end
+		if not ch.silent then
+			ch.silent = true
+			ch.silentFor = 0
+		end
+		ch.silentFor += dt
+		return
+	end
+	if ch.silent then
+		ch.silent = false
+		if ch.decks[ch.cur].track == nil or ch.silentFor > RESUME_WINDOW then
+			-- back after a long break: the next track from its start, the old one dropped
+			for _, d in ch.decks do
+				d.sound:Stop()
+				d.gain, d.target = 0, 0
+			end
+			advance(ch)
+		end
+	end
+
+	local d = ch.decks[ch.cur]
+	if d.track == nil then
+		ch.retry -= dt
+		if ch.retry <= 0 and #ch.tracks > 0 then
+			Playlist.resetFailed(ch.list)
+			advance(ch)
+			d = ch.decks[ch.cur]
+		end
+	end
+	if d.waiting then
+		local fresh = d.waited == 0 -- the SoundId was set this tick; IsLoaded may not have reset yet
+		d.waited += dt
+		if not fresh and d.sound.IsLoaded then
+			if d.sound.TimeLength > 0 then
+				d.waiting = false
+				d.target = 1
+				d.sound.TimePosition = 0
+				d.sound:Play()
+			else
+				skip(ch, d)
+			end
+		elseif d.waited > LOAD_TIMEOUT then
+			skip(ch, d)
+		end
+	elseif d.track ~= nil then
+		local len = d.sound.TimeLength
+		if d.ended or (len > TRACK_FADE * 3 and d.sound.TimePosition >= len - TRACK_FADE) then
+			advance(ch)
+		end
+	end
+
+	for k, deck in ch.decks do
+		deck.gain = approach(deck.gain, deck.target, dt / TRACK_FADE)
+		local current = k == ch.cur
+		local want = not deck.waiting and not deck.ended and deck.track ~= nil and (current or deck.gain > 0)
+		deck.sound.Volume = volume * math.sin(deck.gain * math.pi / 2)
+		if want and not deck.sound.IsPlaying then
+			if deck.sound.IsPaused then
+				deck.sound:Resume()
+			else
+				deck.sound:Play()
+			end
+		elseif not want and not current and deck.sound.IsPlaying then
+			deck.sound:Stop()
+		end
+	end
+end
 
 local function buildMusic()
 	local existing = SoundService:FindFirstChild("Music")
@@ -236,12 +407,12 @@ local function buildMusic()
 		group.Parent = SoundService
 	end
 	musicGroup = group
-	lofi = newSound("MusicLofi", Sounds.MusicLofi, group, group)
-	raceMusic = newSound("MusicRace", Sounds.MusicRace, group, group)
+	paddock = newChannel("MusicPaddock", trackList(Sounds.MusicPaddock), group)
+	raceChannel = newChannel("MusicRace", trackList(Sounds.MusicRace), group)
 end
 
 local function updateMusic(dt: number, state: string, here: Vector3)
-	local group, a, b = musicGroup, lofi, raceMusic
+	local group, a, b = musicGroup, paddock, raceChannel
 	if not group or not a or not b then
 		return
 	end
@@ -252,12 +423,10 @@ local function updateMusic(dt: number, state: string, here: Vector3)
 	duck = approach(duck, if driving() then DRIVE_DUCK else 1, dt / 1.5)
 	group.Volume = musicSetting
 	local muted = musicSetting <= 0.001
-	local va = math.cos(mix * math.pi / 2) * LOFI_LEVEL * duck
-	local vb = math.sin(mix * math.pi / 2) * RACE_LEVEL * duck
-	a.Volume = va
-	b.Volume = vb
-	setPlaying(a, not muted and va > 0.002)
-	setPlaying(b, not muted and vb > 0.002, true) -- race music starts from the top each race
+	local va = if muted then 0 else math.cos(mix * math.pi / 2) * PADDOCK_LEVEL * duck
+	local vb = if muted then 0 else math.sin(mix * math.pi / 2) * RACE_LEVEL * duck
+	updateChannel(a, dt, va)
+	updateChannel(b, dt, vb)
 end
 
 ------------------------------------------------------------------------------------------------
