@@ -45,7 +45,7 @@ Shop.Products = {
 	{ key = "Income10", id = 0, name = "Sponsor Bonus", price = 29, kind = "IncomeMinutes", amount = 10, icon = "Cash", desc = "10 minutes of your current income, right now." },
 	{ key = "Income60", id = 0, name = "Title Sponsor", price = 149, kind = "IncomeMinutes", amount = 60, icon = "Cash", desc = "1 hour of your current income, right now." },
 	{ key = "Income360", id = 0, name = "Factory Deal", price = 599, kind = "IncomeMinutes", amount = 360, icon = "Cash", desc = "6 hours of your current income, right now." },
-	{ key = "Boost15", id = 0, name = "2x Boost (15 min)", price = 49, kind = "Boost", amount = 15, icon = "X2", desc = "Double cash for 15 minutes. Stacks with 2x Cash." },
+	{ key = "Boost15", id = 0, name = "2x Boost (15 minutes)", price = 49, kind = "Boost", amount = 15, icon = "X2", desc = "Double cash for 15 minutes. Stacks with 2x Cash." },
 	{ key = "Boost60", id = 0, name = "2x Boost (1 hour)", price = 129, kind = "Boost", amount = 60, icon = "X2", desc = "Double cash for 1 hour. Stacks with 2x Cash." },
 	{ key = "RaceDay", id = 0, name = "Race Day Bonus", price = 99, kind = "RaceBoost", amount = 3, icon = "Flag", desc = "Triple the prize of your next Grand Prix." },
 	{ key = "SeasonFee", id = 0, name = "Pay the Season Fee", price = 299, kind = "SeasonFee", amount = 0, icon = "Trophy", desc = "Cover the New Season fee once your plot is complete." },

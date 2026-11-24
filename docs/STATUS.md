@@ -2,6 +2,22 @@
 
 Updated 2026-11-24. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Robux: pass checks, replayed packs, celebrations, calmer shop (2026-11-24, branch qa/pass-1124, offline only)
+- Monetization: a pass check that fails twice on join no longer switches the pass off for the
+  session; it stays unknown and is retried (10 s, doubling to 60 s) until it answers, and
+  passesChecked (which the offline pay waits for) only turns true then. An income pack, Starter
+  Pack or Season Fee cash replayed on join waits up to 30 s for the check so 2x Cash and VIP
+  count. Bought passes and products now fire the Purchase celebration (PASS UNLOCKED / PURCHASE
+  COMPLETE) besides the toast.
+- Shop and Offers: no pulse, shine or bouncing ribbons on Robux buttons (the Aero-Formula hero,
+  Starter banner and popup, every buy card, the NEED MORE card, the STARTER side button);
+  `Kit.robuxButton` no longer shines by default. Still moving and not touched here: the Tablet
+  Robux pills and cards, RaceHud's boost tag and race-day button, the Rewards LAST CHANCE ribbon.
+- No abbreviations in the shop: the boost cards read "15" / "60" with "Minutes of double cash",
+  the Starter chip "2X 30 MINUTES" (the narrow banner drops the word CASH from the cash chip to
+  keep both on the row), the product "2x Boost (15 minutes)".
+- Checked in `tools/services/receipts.luau` (new pass cases); the UI is not seen in Play.
+
 ## Saves: four data-loss fixes (2026-11-24, branch qa/pass-1124, offline only)
 - SaveStore: every write carries its session and a rising sequence number (`writer` on the
   entry, `session` on the lock). A save still retrying that lands after the final write is

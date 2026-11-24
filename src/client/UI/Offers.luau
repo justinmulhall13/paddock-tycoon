@@ -263,7 +263,7 @@ local function buildPopup(gui: ScreenGui): Popup
 	win.title.Position = UDim2.fromOffset(side, 0)
 	win.title.Size = UDim2.new(1, -2 * side, 1, 0)
 	win.title.TextXAlignment = Enum.TextXAlignment.Center
-	Kit.ribbon(win.root, "LIMITED", C.Red, { Corner = "TopLeft" })
+	Kit.ribbon(win.root, "LIMITED", C.Red, { Corner = "TopLeft", Attention = "none" })
 
 	local body = win.body
 	local bodyW = POP_W - 2 * BODY_PAD
@@ -494,7 +494,6 @@ local function showStarterButton()
 		color = C.Pink,
 		label = clock(Shop.starterLeft()),
 		price = Shop.price(STARTER_KEY),
-		attention = "bounce", -- whole-pixel hop: the label stays crisp
 	}
 	local ok, err = pcall(TopBar.registerOffer, STARTER_BUTTON, spec, function()
 		Offers.openStarter()

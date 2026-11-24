@@ -492,19 +492,6 @@ local function box(parent: Instance, name: string, color: Color3, radius: number
 	return f
 end
 
--- Starts or stops the idle shine on a buy button (never restarted while it runs).
-local function setShine(b: GuiObject, on: boolean)
-	if (b:GetAttribute("Shine") == true) == on then
-		return
-	end
-	b:SetAttribute("Shine", on)
-	if on then
-		Kit.attention(b, "shine", { Delay = math.random() * 1.6 })
-	else
-		Kit.stopAttention(b, "shine")
-	end
-end
-
 local function chequer(parent: Instance, size: number)
 	local n = 4
 	local cell = math.floor(size * 0.6 / n)
@@ -710,7 +697,7 @@ local function buildCard(parent: Instance, order: number, kind: Kind, key: strin
 	root.Size = UDim2.fromOffset(CARD_MIN_W, cardH)
 
 	local spec = RIBBONS[key]
-	local ribbon = if spec then Kit.ribbon(root, spec.text, spec.color, { Corner = "TopLeft" }) else nil
+	local ribbon = if spec then Kit.ribbon(root, spec.text, spec.color, { Corner = "TopLeft", Attention = "none" }) else nil
 	return {
 		key = key,
 		kind = kind,
@@ -781,9 +768,8 @@ local function buildHero(): Hero
 		Parent = root,
 	})
 	button.Selectable = true
-	Kit.attention(button, "pulse", { Color = C.RobuxBright })
 	local spec = RIBBONS[HERO_KEY] or { text = "POPULAR", color = C.Red }
-	local ribbon = Kit.ribbon(root, spec.text, spec.color, { Corner = "TopLeft" })
+	local ribbon = Kit.ribbon(root, spec.text, spec.color, { Corner = "TopLeft", Attention = "none" })
 	return {
 		root = root,
 		art = art,
@@ -860,10 +846,8 @@ local function buildStarter(): Starter
 		Parent = root,
 	})
 	button.Selectable = true
-	Kit.attention(button, "pulse", { Color = C.Yellow })
-	setShine(button, true)
 	local spec = RIBBONS[STARTER_KEY] or { text = "LIMITED", color = C.Red }
-	Kit.ribbon(root, spec.text, spec.color, { Corner = "TopRight" })
+	Kit.ribbon(root, spec.text, spec.color, { Corner = "TopRight", Attention = "none" })
 	return {
 		root = root,
 		title = title,
@@ -1094,7 +1078,6 @@ local function styleBuy(b: TextButton, mode: BuyMode, price: number?, text: stri
 	b.BackgroundColor3 = fill
 	b.TextColor3 = C.Text
 	b.Active = mode == "Buy"
-	setShine(b, mode == "Buy")
 	if mode == "Buy" then
 		b.RichText = true
 		setText(b, Kit.robuxRich(price or 0))
@@ -1203,8 +1186,8 @@ local function refreshProducts(u: Ui)
 			value = "+" .. Format.cash(cashValueOf(p) or 0)
 			caption = "At your income right now"
 		elseif p.kind == "Boost" then
-			value = ("%d MIN"):format(p.amount)
-			caption = "Of double cash"
+			value = tostring(p.amount) -- (the unit in the caption keeps it short beside the ON chip)
+			caption = "Minutes of double cash"
 			local left = boostRemaining()
 			if left > 0 then
 				chipText, chipColor = "ON " .. Format.duration(left), C.Purple
@@ -1265,9 +1248,10 @@ local function refreshStarter(u: Ui)
 	end
 	local product = ShopConfig.ProductByKey[STARTER_KEY]
 	if product then
-		setText(st.cashText, "+" .. Format.cash(cashValueOf(product) or 0) .. " CASH")
-		local minutes = product.boostMinutes or 0
-		setText(st.boostText, if st.compact then ("2X %d MIN"):format(minutes) else ("2X CASH %d MIN"):format(minutes))
+		-- (unabbreviated, so the narrow banner drops the CASH word to keep both chips on the row)
+		local cash = "+" .. Format.cash(cashValueOf(product) or 0)
+		setText(st.cashText, if st.compact then cash else cash .. " CASH")
+		setText(st.boostText, ("2X %d MINUTES"):format(product.boostMinutes or 0))
 		refreshBuyButton(st.button, "Product", STARTER_KEY, product.id, product.price)
 	end
 	local t = math.ceil(left)
@@ -1301,9 +1285,6 @@ local function refreshPasses(u: Ui)
 	end
 	u.hero.ribbon.Visible = not owned
 	u.hero.owned.Visible = owned
-	if owned then
-		Kit.stopAttention(u.hero.button, "pulse")
-	end
 end
 
 local function refreshAll()
