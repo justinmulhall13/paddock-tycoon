@@ -80,6 +80,11 @@ end
 local function migrate(data: { [string]: any })
 	local defaults = PlayerData.DEFAULT :: { [string]: any }
 	data.version = if type(data.version) == "number" then data.version else 1
+	if data.version > PlayerData.VERSION then
+		-- saved by a newer build (items, settings and fields this one does not know): change
+		-- nothing; the player is sent to rejoin on a new server (onPlayerAdded)
+		return
+	end
 	-- SaveStore.reconcile has already filled missing keys (nested ones too); here we repair types
 	-- for the dictionaries the Grand Prix update reads, so old or damaged saves load cleanly.
 	fixType(data, {
@@ -391,6 +396,13 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 	local data = profile.data :: Data
+	if (data.version :: number) > PlayerData.VERSION then
+		-- this server runs an older build than the one that last saved: it must never write the
+		-- save back with its migrations (it would drop items it does not know)
+		player:Kick("This server is out of date. Please rejoin to play on the latest version.")
+		SaveStore.release(player.UserId, player)
+		return
+	end
 	local inGroup = false
 	if game.CreatorType == Enum.CreatorType.Group then
 		local ok, result = pcall(function()

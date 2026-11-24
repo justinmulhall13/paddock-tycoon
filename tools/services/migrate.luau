@@ -11,8 +11,9 @@
 -- while good values are kept; the settings enums; raceBoosts floored at 0; a v1 or v2 save with
 -- items gets the Owner Door (f_door), one with nothing owned does not, a v3 save does not; a GP
 -- best under the lap floor (faked) is dropped and a real one kept; receipts older than 90 days
--- (or not a time) are pruned; owned ids missing from the Catalog are dropped. Errors (exit
--- status 1) on any failure.
+-- (or not a time) are pruned; owned ids missing from the Catalog are dropped; a save from a
+-- newer build is left alone (version, unknown items and settings kept). Errors (exit status 1)
+-- on any failure.
 local SvcLoad = require("../lib/svcload")
 local Catalog = require("../../src/shared/Config/Catalog")
 local Economy = require("../../src/shared/Config/Economy")
@@ -189,6 +190,22 @@ do
 	local d = load(deepCopy(good))
 	check(d.cash == 12345 and d.rebirths == 1 and d.raceBoosts == 2 and d.seasonCredit == 1, "good save: numbers changed")
 	check(d.owned[someItem] and d.owned.f_door and d.daily.streak == 4 and d.daily.saved == true, "good save: owned or daily changed")
+end
+
+-- 9. a save from a newer build (an older server loaded it) is left exactly as it was
+do
+	local newer = PlayerData.VERSION + 1
+	local d = load({
+		version = newer,
+		owned = { [someItem] = true, x_newitem = true },
+		settings = { door = "Open", music = 0.5, sfx = 1, assists = "Standard", gearbox = "Auto", camera = "Drone" },
+		race = { started = 1, finishes = 1, wins = 0, podiums = 0, gpBest = 1, gpBestVehicle = "F1" },
+		receipts = { old = sched.os.time() - 400 * DAY },
+	})
+	check(d.version == newer, "newer save: version turned back to %s", tostring(d.version))
+	check(d.owned.x_newitem == true and d.owned[someItem] == true, "newer save: an item this build does not know was dropped")
+	check(d.settings.camera == "Drone", "newer save: an unknown setting was reset")
+	check(d.race.gpBest == 1, "newer save: the GP best was dropped")
 end
 
 check(#sched.errors == 0, "%d task errors", #sched.errors)
