@@ -2,6 +2,20 @@
 
 Updated 2026-11-24. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Saves: four data-loss fixes (2026-11-24, branch qa/pass-1124, offline only)
+- SaveStore: every write carries its session and a rising sequence number (`writer` on the
+  entry, `session` on the lock). A save still retrying that lands after the final write is
+  skipped and never relocks a released save; a rejoin's session is safe from the old session's
+  slow save. On shutdown the final write no longer waits behind a save in flight, and requests
+  stop retrying after 20 s (BindToClose has 30 s).
+- PlayerData: a save written by a newer build is left untouched by the migration, and the player
+  is kicked with "This server is out of date. Please rejoin to play on the latest version." so
+  an old server never drops items it does not know. Publish with Migrate to Latest Update.
+- Offline driver pay: saves keep the loaded lastOnline until AIDrivers has settled the time
+  away (`Session.offlinePaid`), so leaving (or a shutdown) within the first seconds no longer
+  loses it.
+- Checked in `tools/services/savestore.luau` and `migrate.luau`; not seen in Play.
+
 ## Offline tests for money and saves; TyrePace regenerated (2026-11-24, branch qa/pass-1124)
 - `Config/TyrePace` was stale for every ground vehicle, so AI rivals on old tyres faded more (or
   less) than a player in the same car: a Racing Kart AI at 40 % grip ran 22.7 % off its fresh lap

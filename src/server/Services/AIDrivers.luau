@@ -109,6 +109,8 @@ end
 local OFFLINE_DELAY = 4 -- seconds after the save loads
 local PASS_WAIT = 30 -- longest wait after that for the pass check before paying without it
 local function offline(player: Player, s: PlayerData.Session, joinedAt: number)
+	-- settled from here on (nothing below yields): saves may stamp lastOnline now
+	s.offlinePaid = true
 	local last = s.data.lastOnline
 	local vehicle = s.derived.bestVehicle
 	if last <= 0 or s.derived.aiDrivers <= 0 or not vehicle then

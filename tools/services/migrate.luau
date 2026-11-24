@@ -30,6 +30,16 @@ local check = C.check
 
 local sched = SvcLoad.sched()
 local migrate, template = nil, nil
+local nextProfile, released = nil, {}
+local net = SvcLoad.fakeNet()
+net.event("Ready").OnServerEvent = SvcLoad.signal(sched)
+local players = {
+	GetPlayers = function()
+		return {}
+	end,
+	PlayerAdded = SvcLoad.signal(sched),
+	PlayerRemoving = SvcLoad.signal(sched),
+}
 local PlayerData = SvcLoad.load(source, "PlayerData", {
 	sched = sched,
 	stubs = {
@@ -43,14 +53,22 @@ local PlayerData = SvcLoad.load(source, "PlayerData", {
 				return { length = 4915 }
 			end,
 		},
-		["Shared.Net.Net"] = SvcLoad.fakeNet(),
+		["Shared.Net.Net"] = net,
 		["Shared.Util.SaveMigrate"] = SaveMigrate,
 		["Services.SaveStore"] = {
 			configure = function(default, fn)
 				template, migrate = default, fn
 			end,
+			load = function()
+				return nextProfile
+			end,
+			release = function(userId)
+				released[userId] = true
+			end,
 		},
 	},
+	services = { Players = players },
+	game = { CreatorType = "User" },
 })
 assert(type(migrate) == "function" and template == PlayerData.DEFAULT, "PlayerData did not configure SaveStore with its migrator")
 local DEFAULT = PlayerData.DEFAULT
@@ -206,6 +224,42 @@ do
 	check(d.owned.x_newitem == true and d.owned[someItem] == true, "newer save: an item this build does not know was dropped")
 	check(d.settings.camera == "Drone", "newer save: an unknown setting was reset")
 	check(d.race.gpBest == 1, "newer save: the GP best was dropped")
+end
+
+-- 10. joining: a newer build's save is not played here; saves keep the loaded lastOnline until
+-- the offline driver pay has run (a quick leave or a shutdown still pays the time away next join)
+do
+	PlayerData.init()
+	local function join(userId, data)
+		local p = { UserId = userId, Name = "P" .. userId, Parent = {}, attrs = {} }
+		function p:Kick(msg)
+			self.kicked = msg
+			self.Parent = nil
+		end
+		function p:SetAttribute(k, v)
+			self.attrs[k] = v
+		end
+		nextProfile = { userId = userId, player = p, data = load(data), released = false }
+		players.PlayerAdded._fire(p)
+		sched.advance(1)
+		return p, nextProfile
+	end
+	local p, profile = join(21, { version = PlayerData.VERSION + 1, owned = { x_newitem = true } })
+	check(p.kicked ~= nil and released[21] and PlayerData.get(p) == nil, "newer save: the player was not sent to rejoin (or a session started)")
+	check(profile.stamp == nil, "newer save: a stamp was set")
+	local away = sched.os.time() - 12 * 3600
+	local q, prof = join(22, { lastOnline = away })
+	local s = PlayerData.get(q)
+	check(s ~= nil and s.offlinePaid == false, "join: no session, or offline pay marked done before it ran")
+	local snap = deepCopy(prof.data)
+	prof.stamp(snap)
+	check(snap.lastOnline == away, "join: a save before the offline pay ran reset lastOnline")
+	s.offlinePaid = true
+	sched.advance(5)
+	snap = deepCopy(prof.data)
+	prof.stamp(snap)
+	check(snap.lastOnline == sched.os.time(), "join: a save after the offline pay did not stamp lastOnline")
+	check(prof.data.lastOnline == away, "join: the stamp changed the live lastOnline")
 end
 
 check(#sched.errors == 0, "%d task errors", #sched.errors)

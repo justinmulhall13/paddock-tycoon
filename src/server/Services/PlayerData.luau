@@ -50,6 +50,7 @@ export type Session = {
 	derived: Progress.Derived,
 	passes: { [string]: boolean },
 	passesChecked: boolean, -- the first pass ownership check is done (Monetization); offline pay waits for it
+	offlinePaid: boolean, -- AIDrivers has settled the time away (paid, or nothing due); until then saves keep the loaded lastOnline
 	group: boolean,
 	joinedAt: number,
 	playtimeClaimed: { [number]: boolean },
@@ -420,6 +421,7 @@ local function onPlayerAdded(player: Player)
 		derived = Progress.derive(data.owned, trophyCount(data)),
 		passes = {},
 		passesChecked = false,
+		offlinePaid = false,
 		group = inGroup,
 		joinedAt = workspace:GetServerTimeNow(),
 		playtimeClaimed = {},
@@ -428,9 +430,10 @@ local function onPlayerAdded(player: Player)
 	sessions[player] = s
 	-- Every write stamps lastOnline and the play time so far into the saved copy only, so a missed
 	-- final write can't pay offline earnings for time spent online. The live lastOnline stays as
-	-- loaded for the offline payout (AIDrivers).
+	-- loaded for the offline payout (AIDrivers). A session that ends before that payout ran (a quick
+	-- leave, a shutdown) saves the loaded lastOnline, so the time away is paid on the next join.
 	profile.stamp = function(snapshot: { [string]: any })
-		snapshot.lastOnline = os.time()
+		snapshot.lastOnline = if s.offlinePaid then os.time() else data.lastOnline
 		snapshot.stats.playSeconds += math.floor(workspace:GetServerTimeNow() - s.joinedAt)
 	end
 	player:SetAttribute("TrackTier", s.derived.trackTier)
