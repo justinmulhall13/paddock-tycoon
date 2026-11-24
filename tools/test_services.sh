@@ -1,0 +1,23 @@
+#!/bin/sh
+# Offline tests of the server services that handle money and saves, each on the REAL source with a
+# mocked Roblox (tools/lib/svcload.luau). The luau CLI cannot read files, so this hands each test
+# its service's source. One luau at a time; stops at the first failure (exit status 1).
+#   sh tools/test_services.sh          (from anywhere; a few seconds)
+#   receipts     Monetization ProcessReceipt (with the real Purchases behind the Season Fee)
+#   savestore    SaveStore session locks, lock stealing, rejoin handover, BindToClose
+#   laps         the plot lap validator (Laps.step): valid laps, cuts, the floor, resets
+#   purchases    Purchases.buy and newSeason: spend, season fee, credit, prepaid, final season
+#   race_payout  the Grand Prix payout: classification, prizes, Race Day boost, stats
+#   migrate      PlayerData's save migration: damaged saves, Owner Door, GP best, pruning
+#   daily        RewardService's daily streak and the Streak Save
+set -e
+cd "$(dirname "$0")/.."
+S=src/server/Services
+luau tools/services/receipts.luau -a "$(cat $S/Monetization.luau)" "$(cat $S/Purchases.luau)" < /dev/null
+luau tools/services/savestore.luau -a "$(cat $S/SaveStore.luau)" < /dev/null
+luau tools/services/laps.luau -a "$(cat $S/Laps.luau)" < /dev/null
+luau tools/services/purchases.luau -a "$(cat $S/Purchases.luau)" < /dev/null
+luau tools/services/race_payout.luau -a "$(cat $S/RaceService.luau)" < /dev/null
+luau tools/services/migrate.luau -a "$(cat $S/PlayerData.luau)" < /dev/null
+luau tools/services/daily.luau -a "$(cat $S/RewardService.luau)" < /dev/null
+echo "service tests passed"

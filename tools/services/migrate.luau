@@ -1,0 +1,195 @@
+--!nocheck
+-- Save migration in Services/PlayerData (the migrator it hands SaveStore.configure): the REAL
+-- source with the real Catalog, Economy, Progress, Races, Vehicles and Util/SaveMigrate, and
+-- stand-ins for SaveStore, Net and CircuitPath (only its length is read, for vehicles with no
+-- Grand Prix row). From the repo root (tools/test_services.sh runs every service test):
+--
+--   luau tools/services/migrate.luau -a "$(cat src/server/Services/PlayerData.luau)"
+--
+-- Checks that damaged saves load cleanly without losing progress: a wrong type or NaN in every
+-- repaired field (top level and the nested stats, race, settings and daily) takes the default
+-- while good values are kept; the settings enums; raceBoosts floored at 0; a v1 or v2 save with
+-- items gets the Owner Door (f_door), one with nothing owned does not, a v3 save does not; a GP
+-- best under the lap floor (faked) is dropped and a real one kept; receipts older than 90 days
+-- (or not a time) are pruned; owned ids missing from the Catalog are dropped. Errors (exit
+-- status 1) on any failure.
+local SvcLoad = require("../lib/svcload")
+local Catalog = require("../../src/shared/Config/Catalog")
+local Economy = require("../../src/shared/Config/Economy")
+local Progress = require("../../src/shared/Config/Progress")
+local Races = require("../../src/shared/Config/Races")
+local Vehicles = require("../../src/shared/Config/Vehicles")
+local LapTimes = require("../../src/shared/Config/LapTimes")
+local SaveMigrate = require("../../src/shared/Util/SaveMigrate")
+
+local USAGE = 'luau tools/services/migrate.luau -a "$(cat src/server/Services/PlayerData.luau)"'
+local source = SvcLoad.source((...), "PlayerData", USAGE)
+local C = SvcLoad.checker("migrate")
+local check = C.check
+
+local sched = SvcLoad.sched()
+local migrate, template = nil, nil
+local PlayerData = SvcLoad.load(source, "PlayerData", {
+	sched = sched,
+	stubs = {
+		["Shared.Config.Catalog"] = Catalog,
+		["Shared.Config.Economy"] = Economy,
+		["Shared.Config.Progress"] = Progress,
+		["Shared.Config.Races"] = Races,
+		["Shared.Config.Vehicles"] = Vehicles,
+		["Shared.Track.CircuitPath"] = {
+			get = function()
+				return { length = 4915 }
+			end,
+		},
+		["Shared.Net.Net"] = SvcLoad.fakeNet(),
+		["Shared.Util.SaveMigrate"] = SaveMigrate,
+		["Services.SaveStore"] = {
+			configure = function(default, fn)
+				template, migrate = default, fn
+			end,
+		},
+	},
+})
+assert(type(migrate) == "function" and template == PlayerData.DEFAULT, "PlayerData did not configure SaveStore with its migrator")
+local DEFAULT = PlayerData.DEFAULT
+local DAY = 86400
+
+local function deepCopy(t)
+	if type(t) ~= "table" then
+		return t
+	end
+	local out = {}
+	for k, v in t do
+		out[k] = deepCopy(v)
+	end
+	return out
+end
+-- a save as SaveStore hands it over: the template's missing keys filled in first (reconcile)
+local function reconcile(data, tmpl)
+	for k, v in tmpl do
+		if data[k] == nil then
+			data[k] = deepCopy(v)
+		elseif type(v) == "table" and type(data[k]) == "table" and next(v) ~= nil and #v == 0 then
+			reconcile(data[k], v)
+		end
+	end
+end
+local function load(data)
+	reconcile(data, DEFAULT)
+	migrate(data)
+	return data
+end
+local defaultsBefore = deepCopy(DEFAULT)
+
+local someItem = Catalog.Items[1].id
+assert(someItem ~= "f_door", "pick another item")
+
+-- 1. wrong types and NaN take the default; good values stay
+do
+	local nan = 0 / 0
+	local d = load({
+		version = 4,
+		cash = "abc",
+		lifetimeCash = nan,
+		rebirths = 2,
+		boostSeconds = nan,
+		lastOnline = "yesterday",
+		owned = 7,
+		trophies = "none",
+		bestLaps = { [someItem] = nil },
+		bestLapCars = 3,
+		receipts = false,
+		stats = "broken",
+		race = { started = 4, finishes = "x", wins = nan, podiums = 1, gpBest = "fast", gpBestVehicle = 12 },
+		settings = 5,
+		daily = { streak = "seven", lastDay = 20000, saved = "yes" },
+		raceBoosts = "two",
+		seasonCredit = nan,
+	})
+	check(d.cash == 0 and d.lifetimeCash == 0 and d.boostSeconds == 0 and d.lastOnline == 0, "types: a bad top-level number was kept")
+	check(d.rebirths == 2, "types: a good rebirths value was lost")
+	check(type(d.owned) == "table" and type(d.trophies) == "table" and type(d.bestLapCars) == "table" and type(d.receipts) == "table", "types: a bad dictionary was kept")
+	check(type(d.stats) == "table" and d.stats.laps == 0 and d.stats.cleanLaps == 0, "types: stats not repaired")
+	check(d.race.started == 4 and d.race.podiums == 1, "types: good race stats lost")
+	check(d.race.finishes == 0 and d.race.wins == 0 and d.race.gpBest == 0 and d.race.gpBestVehicle == "", "types: bad race fields kept")
+	check(type(d.settings) == "table" and d.settings.assists == "Standard" and d.settings.music == 0.5, "types: settings not repaired")
+	check(d.daily.streak == 0 and d.daily.lastDay == 20000 and d.daily.saved == false, "types: daily not repaired field by field")
+	check(d.raceBoosts == 0 and d.seasonCredit == 0, "types: raceBoosts or seasonCredit kept bad")
+	check(d.version == PlayerData.VERSION, "types: version not brought up to date")
+	-- the repairs copied the defaults: changing the save leaves PlayerData.DEFAULT alone
+	d.settings.music = 0.1
+	d.stats.laps = 50
+	d.daily.streak = 9
+	check(DEFAULT.settings.music == defaultsBefore.settings.music and DEFAULT.stats.laps == 0 and DEFAULT.daily.streak == 0, "types: a repaired field shares its table with DEFAULT")
+end
+
+-- 2. the settings enums
+do
+	local d = load({ settings = { door = "Open", music = 0.2, sfx = 0.7, assists = "Cheat", gearbox = "Paddles", camera = "Drone" } })
+	check(d.settings.door == "Open" and d.settings.music == 0.2 and d.settings.sfx == 0.7, "settings: good values lost")
+	check(d.settings.assists == "Standard" and d.settings.gearbox == "Auto" and d.settings.camera == "Chase", "settings: unknown enum values kept")
+	local e = load({ settings = { door = "Wide", assists = "Pro", gearbox = "Manual", camera = "Cockpit" } })
+	check(e.settings.door == "Locked" and e.settings.assists == "Pro" and e.settings.gearbox == "Manual" and e.settings.camera == "Cockpit", "settings: enums wrongly reset")
+end
+
+-- 3. raceBoosts: whole and never negative
+do
+	check(load({ raceBoosts = -3 }).raceBoosts == 0, "raceBoosts: negative kept")
+	check(load({ raceBoosts = 2.7 }).raceBoosts == 2, "raceBoosts: not floored")
+	check(load({ raceBoosts = 4 }).raceBoosts == 4, "raceBoosts: a good count changed")
+end
+
+-- 4. the Owner Door: granted to a v1 or v2 team that had started, not to an empty save or a v3 one
+do
+	local v1 = load({ version = 1, owned = { [someItem] = true }, stats = { laps = 3, playSeconds = 0, cleanLaps = 0, drops = 5 } })
+	check(v1.owned.f_door == true and v1.owned[someItem] == true, "door: a v1 save with items did not get the Owner Door")
+	check(v1.stats.drops == nil and v1.stats.laps == 3, "v1: random drops not removed (or laps lost)")
+	check(load({ version = 2, owned = { [someItem] = true } }).owned.f_door == true, "door: a v2 save with items did not get the Owner Door")
+	check(load({ version = 1, owned = {} }).owned.f_door == nil, "door: an empty v1 save got the Owner Door")
+	check(load({ version = 3, owned = { [someItem] = true } }).owned.f_door == nil, "door: a v3 save got the Owner Door again")
+	check(load({ version = "old", owned = { [someItem] = true } }).owned.f_door == true, "door: a save with a broken version is not treated as v1")
+end
+
+-- 5. a GP best under the lap floor (faked before the floor existed) is dropped; a real one kept
+do
+	local floor = Races.minLap("F1", Vehicles.ById.F1.vmax, 4915)
+	local faked = load({ race = { started = 1, finishes = 1, wins = 0, podiums = 0, gpBest = floor * 0.5, gpBestVehicle = "F1" } })
+	check(faked.race.gpBest == 0 and faked.race.gpBestVehicle == "", "gpBest: a faked best was kept")
+	check(faked.race.started == 1 and faked.race.finishes == 1, "gpBest: dropping it lost the race stats")
+	local real = LapTimes.GP.F1 * 1.04
+	local kept = load({ race = { started = 1, finishes = 1, wins = 1, podiums = 1, gpBest = real, gpBestVehicle = "F1" } })
+	check(kept.race.gpBest == real and kept.race.gpBestVehicle == "F1", "gpBest: a real best was dropped")
+	local edge = load({ race = { started = 1, finishes = 1, wins = 0, podiums = 0, gpBest = floor, gpBestVehicle = "F1" } })
+	check(edge.race.gpBest == floor, "gpBest: a best exactly on the floor was dropped")
+end
+
+-- 6. receipts older than 90 days (or not a time) are pruned
+do
+	local now = sched.os.time()
+	local d = load({ receipts = { fresh = now - 89 * DAY, old = now - 91 * DAY, bad = "x" } })
+	check(d.receipts.fresh ~= nil, "receipts: an 89-day receipt was pruned")
+	check(d.receipts.old == nil, "receipts: a 91-day receipt was kept")
+	check(d.receipts.bad == nil, "receipts: a receipt without a time was kept")
+end
+
+-- 7. owned ids missing from the Catalog are dropped; the rest kept
+do
+	local d = load({ version = 4, owned = { [someItem] = true, renamed_item = true } })
+	check(d.owned[someItem] == true, "owned: a catalog item was dropped")
+	check(d.owned.renamed_item == nil, "owned: an unknown id was kept")
+end
+
+-- 8. a good current save comes through unchanged
+do
+	local good = deepCopy(DEFAULT)
+	good.cash, good.rebirths, good.raceBoosts, good.seasonCredit = 12345, 1, 2, 1
+	good.owned = { [someItem] = true, f_door = true }
+	good.daily = { streak = 4, lastDay = 20500, saved = true }
+	local d = load(deepCopy(good))
+	check(d.cash == 12345 and d.rebirths == 1 and d.raceBoosts == 2 and d.seasonCredit == 1, "good save: numbers changed")
+	check(d.owned[someItem] and d.owned.f_door and d.daily.streak == 4 and d.daily.saved == true, "good save: owned or daily changed")
+end
+
+check(#sched.errors == 0, "%d task errors", #sched.errors)
+C.finish()

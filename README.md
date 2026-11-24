@@ -198,6 +198,8 @@ luau tools/test_touch_look.luau  # drive free-look: touch drag-look, mouse ease-
 luau tools/test_breakables.luau  # breakable props: speed lost by prop and car weight, the server's hit checks, the agreed timings
 python3 tools/lib/islandbundle.py tools/test_facility.luau && luau build/test_facility.luau   # HQ at every stage: collision, stair width, pitch, headroom and camera sight lines, floor furnishing, the roof walk, helipad (the Sky Shuttle parked on it), buy pad spot, z-fighting
 selene src                       # lint (selene.toml, roblox std)
+sh tools/test_services.sh        # the services that handle money and saves, on their real source with a mocked Roblox (tools/services/): Robux receipts, SaveStore locks and rejoins, the plot lap validator, purchases and the New Season, the Grand Prix payout, save migration, the daily streak
+sh tools/check_generated.sh      # fails when Config/LapTimes or Config/TyrePace no longer match their generators
 ```
 
 Emberfrost Island tools. `--codegen` (native code) makes them several times faster; `check_island`
@@ -223,6 +225,7 @@ python3 tools/lib/clibundle.py . tools/gen_laptimes.luau build/gen_laptimes.luau
 luau build/gen_laptimes.luau > src/shared/Config/LapTimes.luau   # ideal laps, plus Dirt Track foot laps
 python3 tools/lib/clibundle.py . tools/gen_tyres.luau build/gen_tyres.luau
 luau build/gen_tyres.luau > src/shared/Config/TyrePace.luau      # Grand Prix laps on worn tyres
+sh tools/check_generated.sh      # both tables match their generators
 ```
 
 In Studio, `tools/dev/zscan2.luau` scans a model (`_G.zsRoot`) for z-fighting faces. It skips

@@ -2,6 +2,20 @@
 
 Updated 2026-11-24. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Offline tests for money and saves; TyrePace regenerated (2026-11-24, branch qa/pass-1124)
+- `Config/TyrePace` was stale for every ground vehicle, so AI rivals on old tyres faded more (or
+  less) than a player in the same car: a Racing Kart AI at 40 % grip ran 22.7 % off its fresh lap
+  where the physics gives 15.3 %. Regenerated with `tools/gen_tyres.luau` (karts, bikes and the
+  Heritage 76 fade less; the F-cars move by under 0.5 %). Not raced in Play yet.
+- `tools/check_generated.sh` fails when `Config/LapTimes` or `Config/TyrePace` no longer match
+  their generators (each generator, given the committed table, compares instead of printing).
+- `tools/test_services.sh` runs new offline tests of the services that handle money and saves,
+  each on the REAL source with a mocked Roblox (`tools/lib/svcload.luau`, tests in
+  `tools/services/`): Robux receipts (idempotent, saved before acknowledging, the Season Fee),
+  SaveStore session locks and rejoin handover, the plot lap validator, Purchases.buy and the New
+  Season, the Grand Prix payout, PlayerData's save migration and the daily streak. No game code
+  changed for them (test hooks are pasted onto the source by the tests).
+
 ## Music: rotating playlists (2026-11-24, branch qa/pass-1124)
 - Owner hated the soundtrack (one lo-fi loop round the paddock, one race loop). Now two
   playlists in `Config/Sounds`, all Roblox-licensed library music (APM Music, one Monstercat),
@@ -122,8 +136,7 @@ F3, F2, Rusty Roadster 0 pairs).
 Follow-ups:
 - Not seen in Play: the bike on a client (the mirrored-matrix cause is removed), the chat at
   phone and laptop sizes, the end-of-race teleport and a random grid box in a live race.
-- `Config/TyrePace` is stale for every vehicle (regenerating it changes all of them; left as
-  committed).
+- `Config/TyrePace` was stale for every vehicle: regenerated 2026-11-24 (see the top).
 - The Carbon Sprint's chainring touches a bar at 0.004 (at the z-fight scanner's threshold).
 
 ## Pad cards hide behind walls; ghosts only for the next buys (2026-11-22, synced and saved)

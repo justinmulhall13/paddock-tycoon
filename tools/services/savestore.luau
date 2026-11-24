@@ -1,0 +1,261 @@
+--!nocheck
+-- Session locking in Services/SaveStore, where lost progress would come from. Runs the REAL
+-- source on an in-memory DataStore (UpdateAsync with a transform; it can fail or take time) and a
+-- fake clock. From the repo root (tools/test_services.sh runs every service test):
+--
+--   luau tools/services/savestore.luau -a "$(cat src/server/Services/SaveStore.luau)"
+--
+-- Checks: a first join locks a fresh save; another server's fresh lock blocks the load (nothing
+-- written) until LOCK_WAIT_SECONDS, then is taken with its data; a stale lock is taken at once; a
+-- stolen lock makes save() return false and leaves the other server's data alone; release writes
+-- and clears the lock; a quick rejoin during the final write reads what it wrote (a new profile,
+-- not the released one); leaving mid-load frees the lock; failing requests are retried, and a load
+-- that keeps failing kicks; BindToClose releases everyone. Errors (exit status 1) on any failure.
+local SvcLoad = require("../lib/svcload")
+
+local USAGE = 'luau tools/services/savestore.luau -a "$(cat src/server/Services/SaveStore.luau)"'
+local source = SvcLoad.source((...), "SaveStore", USAGE)
+local C = SvcLoad.checker("savestore")
+local check = C.check
+
+local LOCK_WAIT_SECONDS = 30
+local LOCK_EXPIRE_SECONDS = 60 * 30
+
+local function deepCopy(t)
+	if type(t) ~= "table" then
+		return t
+	end
+	local out = {}
+	for k, v in t do
+		out[k] = deepCopy(v)
+	end
+	return out
+end
+
+local sched = SvcLoad.sched()
+
+-- In-memory DataStore: values are copied in and out as if serialised.
+local store = { entries = {}, writes = {}, fail = {}, latency = 0 } -- fail[key]: requests left to fail
+function store:UpdateAsync(key, transform)
+	if self.latency > 0 then
+		sched.task.wait(self.latency)
+	end
+	if (self.fail[key] or 0) > 0 then
+		self.fail[key] -= 1
+		error("mock DataStore: request failed")
+	end
+	local new = transform(deepCopy(self.entries[key]))
+	if new ~= nil then
+		self.entries[key] = deepCopy(new)
+		self.writes[key] = (self.writes[key] or 0) + 1
+	end
+	return new
+end
+
+local closeFn = nil
+local warnings = {}
+local SaveStore = SvcLoad.load(source, "SaveStore", {
+	sched = sched,
+	quiet = true,
+	warnings = warnings,
+	game = {
+		JobId = "jobA",
+		GameId = 1,
+		BindToClose = function(_, fn)
+			closeFn = fn
+		end,
+	},
+	services = {
+		DataStoreService = {
+			GetDataStore = function()
+				return store
+			end,
+		},
+		HttpService = {
+			GenerateGUID = function()
+				return "guid"
+			end,
+		},
+	},
+})
+
+local migrated = 0
+SaveStore.configure({ cash = 0, owned = {}, stats = { laps = 0, cleanLaps = 0 } }, function(data)
+	migrated += 1
+	data.migratedOnce = true
+end)
+
+local playersIn = {}
+local function newPlayer(userId)
+	local p = { UserId = userId, Name = "P" .. userId, Parent = playersIn, kicked = nil }
+	function p:Kick(msg)
+		self.kicked = msg
+		self.Parent = nil
+	end
+	return p
+end
+local function entry(userId)
+	return store.entries["player_" .. userId]
+end
+
+-- 1. first join: a fresh save, filled from the template, migrated, locked by this server
+do
+	local p = newPlayer(1)
+	local profile = sched.run(SaveStore.load, p)
+	check(profile ~= nil, "first join: no profile")
+	check(profile and profile.data.cash == 0 and profile.data.stats.cleanLaps == 0, "first join: template not filled")
+	check(profile and profile.data.migratedOnce == true and migrated == 1, "first join: migrator not run once")
+	check(entry(1) and entry(1).lock and entry(1).lock.job == "jobA", "first join: entry not locked by this server")
+	check(SaveStore.get(p) == profile and SaveStore.getById(1) == profile, "first join: profile not registered")
+	check(sched.run(SaveStore.load, p) == profile, "same session loading again does not hand back its profile")
+end
+
+-- 2. a save missing a nested key is reconciled; unknown keys are kept
+do
+	store.entries.player_2 = { data = { cash = 77, stats = { laps = 3 }, extra = "kept" } }
+	local profile = sched.run(SaveStore.load, newPlayer(2))
+	check(profile and profile.data.cash == 77 and profile.data.stats.laps == 3, "reconcile: saved values lost")
+	check(profile and profile.data.stats.cleanLaps == 0 and type(profile.data.owned) == "table", "reconcile: missing keys not filled")
+	check(profile and profile.data.extra == "kept", "reconcile: an unknown key was dropped")
+end
+
+-- 3. another server's fresh lock blocks the load, then is taken after LOCK_WAIT_SECONDS
+do
+	store.entries.player_3 = { data = { cash = 500 }, lock = { job = "jobB", time = sched.os.time() } }
+	local t0 = sched.now
+	local h = sched.start(SaveStore.load, newPlayer(3))
+	sched.advance(LOCK_WAIT_SECONDS - 5)
+	check(not h.done, "fresh foreign lock: load finished before the wait was over")
+	check(entry(3).lock.job == "jobB" and (store.writes.player_3 or 0) == 0, "fresh foreign lock: written while blocked")
+	sched.advance(15)
+	local profile = h.done and h.result[1]
+	check(profile ~= nil, "fresh foreign lock: never taken")
+	check(profile and profile.data.cash == 500, "fresh foreign lock: the other server's data was not read")
+	check(entry(3).lock.job == "jobA", "fresh foreign lock: not taken over")
+	check(sched.now - t0 >= LOCK_WAIT_SECONDS, "fresh foreign lock: taken too early")
+	local took = false
+	for _, w in warnings do
+		if string.find(w, "took over session lock for 3 from jobB", 1, true) then
+			took = true
+		end
+	end
+	check(took, "fresh foreign lock: the takeover was not logged")
+end
+
+-- 4. a stale lock (a dead server) is taken at once
+do
+	store.entries.player_4 = { data = { cash = 9 }, lock = { job = "jobB", time = sched.os.time() - LOCK_EXPIRE_SECONDS - 1 } }
+	local t0 = sched.now
+	local profile = sched.run(SaveStore.load, newPlayer(4))
+	check(profile and profile.data.cash == 9, "stale lock: data not loaded")
+	check(sched.now - t0 < 1, "stale lock: waited %.1f s", sched.now - t0)
+	check(entry(4).lock.job == "jobA", "stale lock: not taken")
+end
+
+-- 5. save writes; a stolen lock makes save() false and leaves the other server's data alone
+do
+	local profile = SaveStore.getById(1)
+	profile.data.cash = 1234
+	check(sched.run(SaveStore.save, 1) == true, "save: returned false")
+	check(entry(1).data.cash == 1234 and entry(1).lock.job == "jobA", "save: not written with the lock kept")
+	entry(1).lock = { job = "jobB", time = sched.os.time() }
+	entry(1).data.cash = 999999
+	profile.data.cash = 1
+	check(sched.run(SaveStore.save, 1) == false, "stolen lock: save() reported success")
+	check(entry(1).data.cash == 999999 and entry(1).lock.job == "jobB", "stolen lock: overwrote the other server's data")
+	-- the release of a stolen session writes nothing either
+	sched.run(SaveStore.release, 1)
+	check(entry(1).data.cash == 999999 and entry(1).lock.job == "jobB", "stolen lock: release overwrote the other server")
+	check(SaveStore.getById(1) == nil, "stolen lock: profile kept after release")
+end
+
+-- 6. release writes and clears the lock; a released profile no longer saves
+do
+	local profile = SaveStore.getById(2)
+	profile.data.cash = 88
+	sched.run(SaveStore.release, 2)
+	check(entry(2).lock == nil and entry(2).data.cash == 88, "release: lock not cleared or data not written")
+	check(SaveStore.getById(2) == nil, "release: profile still registered")
+	check(sched.run(SaveStore.save, 2) == false, "release: save() after release reported success")
+	-- release with another player as owner leaves the profile alone
+	local p = newPlayer(5)
+	local prof = sched.run(SaveStore.load, p)
+	sched.run(SaveStore.release, 5, newPlayer(5))
+	check(SaveStore.getById(5) == prof and not prof.released, "release: another session's owner released this one")
+	sched.run(SaveStore.release, 5, p)
+	check(SaveStore.getById(5) == nil, "release: the owner's release did not free it")
+end
+
+-- 7. a quick rejoin into this server while the final write is landing reads what it wrote
+do
+	local p1 = newPlayer(6)
+	local first = sched.run(SaveStore.load, p1)
+	first.data.cash = 4242
+	store.latency = 2
+	p1.Parent = nil
+	local rel = sched.start(SaveStore.release, 6, p1)
+	local p2 = newPlayer(6)
+	local second = sched.run(SaveStore.load, p2)
+	store.latency = 0
+	check(rel.done, "rejoin: load returned before the old session's final write")
+	check(second ~= nil and second ~= first, "rejoin: handed back the released profile")
+	check(second and second.data.cash == 4242, "rejoin: did not read the final write (cash %s)", tostring(second and second.data.cash))
+	check(second and not second.released and second.player == p2, "rejoin: the new profile is not live")
+	check(entry(6).lock and entry(6).lock.job == "jobA", "rejoin: the new session holds no lock")
+	-- the new session saves
+	second.data.cash = 5000
+	check(sched.run(SaveStore.save, 6) == true and entry(6).data.cash == 5000, "rejoin: the new session does not save")
+end
+
+-- 8. a rejoin whose old session never released (its owner left without one) frees it first
+do
+	local p1 = newPlayer(7)
+	local first = sched.run(SaveStore.load, p1)
+	first.data.cash = 70
+	p1.Parent = nil -- left, no release
+	local second = sched.run(SaveStore.load, newPlayer(7))
+	check(second ~= nil and second ~= first and second.data.cash == 70, "orphaned session: rejoin did not get the old session's data")
+end
+
+-- 9. leaving mid-load frees the lock and registers nothing
+do
+	store.latency = 1
+	local p = newPlayer(8)
+	local h = sched.start(SaveStore.load, p)
+	p.Parent = nil
+	sched.advance(10)
+	store.latency = 0
+	check(h.done and h.result[1] == nil, "left mid-load: a profile was returned")
+	check(SaveStore.getById(8) == nil, "left mid-load: a profile stayed registered")
+	check(entry(8) and entry(8).lock == nil, "left mid-load: the lock was not freed")
+end
+
+-- 10. failing requests are retried; a load that keeps failing kicks and returns nil
+do
+	store.fail.player_9 = 2
+	local profile = sched.run(SaveStore.load, newPlayer(9))
+	check(profile ~= nil and entry(9).lock.job == "jobA", "retry: two failures then success did not load")
+	store.fail.player_10 = 5
+	local p = newPlayer(10)
+	local none = sched.run(SaveStore.load, p)
+	check(none == nil and p.kicked ~= nil, "retry: five failures did not kick")
+	check(SaveStore.getById(10) == nil, "retry: a failed load registered a profile")
+end
+
+-- 11. BindToClose releases every session
+do
+	local a = sched.run(SaveStore.load, newPlayer(11))
+	local b = sched.run(SaveStore.load, newPlayer(12))
+	a.data.cash, b.data.cash = 11, 12
+	check(closeFn ~= nil, "BindToClose: nothing bound")
+	sched.run(closeFn)
+	check(next({ SaveStore.getById(11), SaveStore.getById(12) }) == nil, "BindToClose: sessions still registered")
+	check(entry(11).lock == nil and entry(11).data.cash == 11, "BindToClose: session 11 not written and released")
+	check(entry(12).lock == nil and entry(12).data.cash == 12, "BindToClose: session 12 not written and released")
+	-- a load that finishes after the server started closing frees its lock at once
+	local late = sched.run(SaveStore.load, newPlayer(13))
+	check(late == nil and SaveStore.getById(13) == nil and entry(13).lock == nil, "closing: a late load kept its lock")
+end
+
+check(#sched.errors == 0, "%d task errors", #sched.errors)
+C.finish()

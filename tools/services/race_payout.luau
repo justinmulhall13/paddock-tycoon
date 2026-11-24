@@ -1,0 +1,225 @@
+--!nocheck
+-- The Grand Prix payout in Services/RaceService: the REAL payout and isClassified (reached through
+-- a test hook) with the real Races, Shop and Format, and stand-ins for PlayerData, RewardService
+-- and Net (the other modules RaceService loads are empty stand-ins: payout never reads them).
+-- From the repo root (tools/test_services.sh runs every service test):
+--
+--   luau tools/services/race_payout.luau -a "$(cat src/server/Services/RaceService.luau)"
+--
+-- Checks cash, raceBoosts and the race stats for: P1 and P3 finishes, a finisher past the prize
+-- table, a classified car that did not finish (paid its place, not counted as a finish or
+-- podium), a DNF after lap 1 (the DNF prize), an AFK car on lap 0 (nothing, keeps its Race Day
+-- boost), a disqualified car (nothing), a player who left, the fastest lap and new record
+-- bonuses, the Pit Wall pass, and the Race Day boost used exactly once per paid race.
+-- Errors (exit status 1) on any failure.
+local SvcLoad = require("../lib/svcload")
+local Races = require("../../src/shared/Config/Races")
+local Shop = require("../../src/shared/Config/Shop")
+local Format = require("../../src/shared/Util/Format")
+
+local USAGE = 'luau tools/services/race_payout.luau -a "$(cat src/server/Services/RaceService.luau)"'
+local HOOK = "RaceService.__t = { payout = payout, isClassified = isClassified }"
+local source = SvcLoad.source((...), "RaceService", USAGE, HOOK)
+local C = SvcLoad.checker("race_payout")
+local check = C.check
+
+local sched = SvcLoad.sched()
+local net = SvcLoad.fakeNet()
+local PD = SvcLoad.fakePlayerData(sched, {
+	cash = 0,
+	lifetimeCash = 0,
+	raceBoosts = 0,
+	race = { started = 0, finishes = 0, wins = 0, podiums = 0, gpBest = 0, gpBestVehicle = "" },
+})
+PD.rate = 10
+local rewardChecks = 0
+local stubs = {
+	["Shared.Config.Races"] = Races,
+	["Shared.Config.Shop"] = Shop,
+	["Shared.Util.Format"] = Format,
+	["Shared.Net.Net"] = net,
+	["Services.PlayerData"] = PD,
+	["Services.RewardService"] = {
+		check = function()
+			rewardChecks += 1
+		end,
+	},
+}
+for _, name in { "Shared.Config.Circuit", "Shared.Config.Vehicles", "Shared.Config.Catalog", "Shared.Config.Teams", "Shared.Config.LapTimes", "Shared.Config.Tyres", "Shared.Vehicle.VehicleSpecs", "Shared.Track.TrackPath", "Shared.Track.CircuitPath", "Shared.Track.PitLane", "Shared.Track.SpeedProfile", "Services.Plots", "Services.VehicleService", "Services.Leaderboards", "Services.Lobby", "Services.PitService" } do
+	stubs[name] = {}
+end
+local RaceService = SvcLoad.load(source, "RaceService", { sched = sched, stubs = stubs })
+local T = RaceService.__t
+assert(T and T.payout and T.isClassified, "RaceService test hook missing")
+local RACE_DAY = (Shop.ProductByKey.RaceDay and Shop.ProductByKey.RaceDay.amount) or 3
+
+local GP
+for _, e in Races.Events do
+	if e.key == "GrandPrix" then
+		GP = e
+	end
+end
+assert(GP and GP.laps >= 2, "no Grand Prix event of 2+ laps")
+local race = { event = GP, laps = GP.laps }
+
+local n = 0
+local function newCar(opts, data)
+	n += 1
+	local p = { UserId = n, Name = "P" .. n, Parent = true }
+	local s = PD.join(p, data)
+	if opts.pitWall then
+		s.passes.PitWall = true
+	end
+	local car = {
+		id = "car" .. n,
+		player = p,
+		finished = opts.finished == true,
+		dnf = opts.dnf == true,
+		disqualified = opts.disqualified == true,
+		lap = opts.lap or 0,
+		newRecord = opts.newRecord == true,
+	}
+	return car, s
+end
+-- the prize rules as Config/Races states them (income seconds and floor, times the event's mult)
+local function income(seconds, floor)
+	return math.max(floor, PD.rate * seconds)
+end
+local function placePrize(pos, mult)
+	local sec = Races.PRIZE_SECONDS[pos] or Races.PRIZE_FINISHER.seconds
+	local fl = Races.PRIZE_FLOOR[pos] or Races.PRIZE_FINISHER.floor
+	return income(sec * mult, fl * mult)
+end
+local function pay(car, pos, fastest, r)
+	return T.payout(r or race, car, pos, fastest == true)
+end
+local function stats(s)
+	local d = s.data.race
+	return d.finishes, d.wins, d.podiums
+end
+local function same(s, f, w, p, name)
+	local a, b, c = stats(s)
+	check(a == f and b == w and c == p, "%s: finishes/wins/podiums %d/%d/%d, wanted %d/%d/%d", name, a, b, c, f, w, p)
+end
+local half = math.max(1, math.ceil(GP.laps / 2))
+
+-- P1 and P3 finishes
+do
+	local car, s = newCar({ finished = true, lap = GP.laps })
+	local cash = pay(car, 1)
+	local want = math.floor(placePrize(1, GP.prizeMult) + 0.5)
+	check(cash == want and s.data.cash == want, "P1: paid %d, wanted %d", s.data.cash, want)
+	same(s, 1, 1, 1, "P1")
+	check(#net.of("Celebrate", car.player) == 1 and net.of("Celebrate", car.player)[1].args[1] == "RaceWin", "P1: no win celebration")
+
+	local car3, s3 = newCar({ finished = true, lap = GP.laps })
+	pay(car3, 3)
+	check(s3.data.cash == math.floor(placePrize(3, GP.prizeMult) + 0.5), "P3: paid %d", s3.data.cash)
+	same(s3, 1, 0, 1, "P3")
+	check(net.of("Celebrate", car3.player)[1] and net.of("Celebrate", car3.player)[1].args[1] == "Podium", "P3: no podium celebration")
+
+	local car9, s9 = newCar({ finished = true, lap = GP.laps })
+	pay(car9, #Races.PRIZE_SECONDS + 3)
+	check(s9.data.cash == math.floor(income(Races.PRIZE_FINISHER.seconds * GP.prizeMult, Races.PRIZE_FINISHER.floor * GP.prizeMult) + 0.5), "past the prize table: paid %d", s9.data.cash)
+	same(s9, 1, 0, 0, "past the prize table")
+end
+
+-- classified but not finished (running at the end with half the distance): paid its place, not a finish
+do
+	local car, s = newCar({ finished = false, lap = half })
+	check(T.isClassified(race, car), "classified: half the distance is not classified")
+	pay(car, 2)
+	check(s.data.cash == math.floor(placePrize(2, GP.prizeMult) + 0.5), "classified: paid %d", s.data.cash)
+	same(s, 0, 0, 0, "classified, not finished")
+	check(#net.of("Celebrate", car.player) == 0, "classified, not finished: celebrated a podium")
+	local short = newCar({ finished = false, lap = half - 1 })
+	check(half - 1 < 1 or not T.isClassified(race, short), "classified: under half the distance is classified")
+end
+
+-- a DNF after lap 1: the DNF prize; a DNF is never classified even with laps done
+do
+	local car, s = newCar({ dnf = true, lap = 1 })
+	pay(car, 4)
+	check(s.data.cash == math.floor(income(Races.PRIZE_DNF.seconds * GP.prizeMult, Races.PRIZE_DNF.floor * GP.prizeMult) + 0.5), "DNF after lap 1: paid %d", s.data.cash)
+	same(s, 0, 0, 0, "DNF")
+	local late = newCar({ dnf = true, lap = GP.laps - 1 })
+	check(not T.isClassified(race, late), "DNF: a retired car is classified")
+end
+
+-- an AFK car on lap 0: nothing, and it keeps its Race Day boost
+do
+	local car, s = newCar({ lap = 0 }, { raceBoosts = 1 })
+	local cash = pay(car, 6)
+	check(cash == 0 and s.data.cash == 0, "AFK on lap 0: paid %d", s.data.cash)
+	check(s.data.raceBoosts == 1, "AFK on lap 0: the Race Day boost was used")
+	same(s, 0, 0, 0, "AFK")
+end
+
+-- disqualified: nothing, boost kept, no stats; a player who left: nothing
+do
+	local car, s = newCar({ finished = true, lap = GP.laps, disqualified = true }, { raceBoosts = 1 })
+	check(pay(car, 1) == 0 and s.data.cash == 0 and s.data.raceBoosts == 1, "disqualified: paid or used the boost")
+	same(s, 0, 0, 0, "disqualified")
+	local gone, gs = newCar({ finished = true, lap = GP.laps })
+	gone.player.Parent = nil
+	check(pay(gone, 1) == 0 and gs.data.cash == 0, "left the game: paid")
+end
+
+-- the fastest lap and new record bonuses (on top of the place; not tripled by Race Day)
+do
+	local car, s = newCar({ finished = true, lap = GP.laps, newRecord = true })
+	pay(car, 2, true)
+	local want = placePrize(2, GP.prizeMult) + income(Races.FASTEST_LAP_BONUS.seconds, Races.FASTEST_LAP_BONUS.floor) + income(Races.RECORD_BONUS.seconds, Races.RECORD_BONUS.floor)
+	check(s.data.cash == math.floor(want + 0.5), "bonuses: paid %d, wanted %d", s.data.cash, math.floor(want + 0.5))
+	-- an AFK car with the fastest lap flag gets only the bonus
+	local afk, as = newCar({ lap = 0 })
+	pay(afk, 7, true)
+	check(as.data.cash == math.floor(income(Races.FASTEST_LAP_BONUS.seconds, Races.FASTEST_LAP_BONUS.floor) + 0.5), "fastest lap on lap 0: paid %d", as.data.cash)
+end
+
+-- the Pit Wall pass multiplies the position prize
+do
+	local car, s = newCar({ finished = true, lap = GP.laps, pitWall = true })
+	pay(car, 1)
+	check(s.data.cash == math.floor(placePrize(1, GP.prizeMult) * Shop.PIT_WALL_PRIZE_MULT + 0.5), "Pit Wall: paid %d", s.data.cash)
+end
+
+-- Race Day: each paid race uses exactly one boost and triples the place prize
+do
+	local car, s = newCar({ finished = true, lap = GP.laps, pitWall = true }, { raceBoosts = 2 })
+	pay(car, 1, true)
+	local want = placePrize(1, GP.prizeMult) * Shop.PIT_WALL_PRIZE_MULT * RACE_DAY + income(Races.FASTEST_LAP_BONUS.seconds, Races.FASTEST_LAP_BONUS.floor)
+	check(s.data.cash == math.floor(want + 0.5), "Race Day: paid %d, wanted %d", s.data.cash, math.floor(want + 0.5))
+	check(s.data.raceBoosts == 1, "Race Day: %d boosts left after one race, wanted 1", s.data.raceBoosts)
+	-- the next race (a DNF after lap 1, still a paid prize) uses the second
+	local car2 = newCar({ dnf = true, lap = 1 })
+	car2.player = car.player
+	pay(car2, 5)
+	check(s.data.raceBoosts == 0, "Race Day: the second paid race did not use the second boost")
+	-- and with none left nothing goes negative
+	local car3 = newCar({ finished = true, lap = GP.laps })
+	car3.player = car.player
+	pay(car3, 1)
+	check(s.data.raceBoosts == 0, "Race Day: boosts went below 0")
+end
+
+-- a one-lap Shootout classifies after one lap
+do
+	local shoot
+	for _, e in Races.Events do
+		if e.laps == 1 then
+			shoot = e
+		end
+	end
+	if shoot then
+		local r = { event = shoot, laps = 1 }
+		local car, s = newCar({ lap = 1 })
+		check(T.isClassified(r, car), "Shootout: one lap is not classified")
+		pay(car, 1, false, r)
+		check(s.data.cash == math.floor(placePrize(1, shoot.prizeMult) + 0.5), "Shootout: paid %d", s.data.cash)
+		same(s, 0, 0, 0, "Shootout running at the end")
+	end
+end
+
+check(#sched.errors == 0, "%d task errors", #sched.errors)
+C.finish()
