@@ -1018,6 +1018,12 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 - Prices are read live with `GetProductInfoAsync`; the config price is only a fallback label.
   Ids in `Config/Shop.luau` stay 0 until the place is published; a 0 id is never sent to
   MarketplaceService. In Studio, set the workspace attribute `DevAllPasses` to own every pass.
+- Pass ownership is checked on join (two tries per pass). A pass whose check fails both times
+  stays unknown, not "not owned": it is checked again 10 s later, then every 20, 40 and 60 s
+  until MarketplaceService answers, and only then does the offline driver pay stop waiting for
+  it. An income pack (and the Starter Pack, Season Fee cash) replayed on join waits up to 30 s
+  for the check so 2x Cash and VIP count. A bought pass, and every product with a thank-you,
+  plays the Purchase celebration (PASS UNLOCKED / PURCHASE COMPLETE) as well as the toast.
 
 ## Art direction
 - Clean, bright, readable; every team colour shows up on the HQ, kerbs, barriers and cars.

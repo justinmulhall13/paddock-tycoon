@@ -12,7 +12,13 @@
 -- loads; a player not in the server; an unknown product id (never acknowledged); a grant that
 -- throws (nothing recorded, the retry grants once); the Season Fee with a complete plot (one New
 -- Season, no credit), without one (one credit), and with every season left already covered or at
--- the final season (no credit, income cash instead). Errors (exit status 1) on any failure.
+-- the final season (no credit, income cash instead); the Celebrate send after a granted product.
+-- Game passes (refreshPasses): an owner's passes applied after the check, a 0 id never sent; a
+-- check failing twice leaves the pass unknown (not false) and passesChecked false, and is retried
+-- until it answers (stopping once it does or the player leaves); an income pack replayed on join
+-- waits for the check (2x Cash counts), or pays without it after the wait; a purchase during a
+-- slow check is not taken away and celebrates; DevAllPasses only in Studio. Errors (exit status
+-- 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Shop = require("../../src/shared/Config/Shop")
 local Catalog = require("../../src/shared/Config/Catalog")
@@ -45,6 +51,17 @@ end
 local function productId(key)
 	return assert(TestShop.ProductByKey[key], "no product " .. key).id
 end
+local function passOf(key)
+	for _, q in TestShop.Passes do
+		if q.key == key then
+			return q
+		end
+	end
+	error("no pass " .. key)
+end
+local function passId(key)
+	return passOf(key).id
+end
 
 local sched = SvcLoad.sched()
 local net = SvcLoad.fakeNet()
@@ -68,15 +85,34 @@ function PD.wait(player, timeout)
 	return PD.sessions[player]
 end
 
+-- income counts 2x Cash, as the real incomeRate does (so a pack paid before the pass check shows)
+function PD.incomeSeconds(player, seconds, minimum)
+	local s = PD.sessions[player]
+	local mult = if s and s.passes.CashX2 == true then 2 else 1
+	return math.max(minimum or 0, PD.rate * mult * seconds)
+end
+
 local saves = { ok = true, calls = 0 }
 local streakSaves = 0
 local byUserId = {}
 local plots = {}
+-- game-pass ownership: owned[userId][passId]; failing[userId] = true (every pass) or { [passId] = true }
+-- throws; delay makes each check yield that long; calls lists the pass ids asked about
+local passMarket = { owned = {}, failing = {}, delay = 0, calls = {} }
+local function ownsPassAsync(_, userId, passId)
+	table.insert(passMarket.calls, passId)
+	if passMarket.delay > 0 then
+		sched.task.wait(passMarket.delay)
+	end
+	local f = passMarket.failing[userId]
+	if f == true or (type(f) == "table" and f[passId]) then
+		error("HTTP 503 (Service Unavailable)")
+	end
+	return (passMarket.owned[userId] or {})[passId] == true
+end
 local market = {
 	PromptGamePassPurchaseFinished = SvcLoad.signal(sched),
-	UserOwnsGamePassAsync = function()
-		return false
-	end,
+	UserOwnsGamePassAsync = ownsPassAsync,
 }
 local players = {
 	GetPlayerByUserId = function(_, id)
@@ -117,7 +153,7 @@ local Purchases = SvcLoad.load(purchasesSource, "Purchases", {
 		["Services.RewardService"] = rewardStub,
 	},
 })
-local Monetization = SvcLoad.load(monetizationSource, "Monetization", {
+local monetizationOpts = {
 	sched = sched,
 	quiet = true,
 	services = { MarketplaceService = market, Players = players },
@@ -136,7 +172,8 @@ local Monetization = SvcLoad.load(monetizationSource, "Monetization", {
 		["Services.Purchases"] = Purchases,
 		["Services.RewardService"] = rewardStub,
 	},
-})
+}
+local Monetization, monetizationEnv = SvcLoad.load(monetizationSource, "Monetization", monetizationOpts)
 Monetization.init()
 local processReceipt = market.ProcessReceipt
 assert(type(processReceipt) == "function", "Monetization.init did not set ProcessReceipt")
@@ -148,7 +185,7 @@ local function newPlayer(data, loaded)
 	byUserId[p.UserId] = p
 	plots[p] = { id = n }
 	if loaded ~= false then
-		PD.join(p, data)
+		PD.join(p, data).passesChecked = true -- (the pass cases below join with it false)
 	end
 	return p
 end
@@ -303,6 +340,182 @@ do
 	local r = newPlayer({ cash = 0, owned = {}, rebirths = cap - 2, seasonCredit = 1 })
 	local f = PD.get(r).data
 	check(process(receipt(r, "SeasonFee")) == GRANTED and f.seasonCredit == 2 and f.cash == 0, "SeasonFee one season left uncovered: credit %d", f.seasonCredit)
+end
+
+-- every Robux product that grants with a thank-you also gets the celebration (product key)
+do
+	local p = newPlayer({ cash = 0 })
+	check(process(receipt(p, "Boost15")) == GRANTED, "celebrate: not granted")
+	local c = net.of("Celebrate", p)
+	check(#c == 1 and c[1].args[1] == "Purchase" and c[1].args[2] == "Boost15", "celebrate: %d Celebrate sends for a product", #c)
+	-- a replay of a recorded receipt does not celebrate again
+	local info = receipt(p, "RaceDay", "celebrate-dup")
+	process(info)
+	process(table.clone(info))
+	check(#net.of("Celebrate", p) == 2, "celebrate: a replayed receipt celebrated again")
+end
+
+------------------------------------------------------------------------------------------------
+-- Game passes: the ownership check on join (refreshPasses), purchases and DevAllPasses
+
+-- joins like PlayerData: passes {} and passesChecked false, then Loaded fires
+local function joinChecked(data)
+	local p = newPlayer(nil, false)
+	local s = PD.join(p, data)
+	s.passesChecked = false
+	PD.Loaded._fire(p, s)
+	return p, s
+end
+
+-- an owner's passes are applied after the check; a 0 id is never sent to MarketplaceService
+do
+	local turbo = passOf("TurboShoes")
+	local realTurbo = turbo.id
+	turbo.id = 0
+	passMarket.calls = {}
+	local userId = 100 + n + 1
+	passMarket.owned[userId] = { [passId("CashX2")] = true, [passId("FlyingCar")] = true, [realTurbo] = true }
+	local p, s = joinChecked({ cash = 0 })
+	check(p.UserId == userId, "owner: test setup")
+	sched.advance(1)
+	check(s.passesChecked == true, "owner: passesChecked not set")
+	check(s.passes.CashX2 == true and s.passes.FlyingCar == true, "owner: owned passes not applied")
+	check(s.passes.VIP == false and s.passes.Hypercar == false, "owner: unowned passes not false")
+	check(s.passes.TurboShoes == false, "owner: a pass with id 0 counted as owned")
+	local sentZero = false
+	for _, id in passMarket.calls do
+		if id == 0 then
+			sentZero = true
+		end
+	end
+	check(not sentZero, "owner: a 0 pass id was sent to UserOwnsGamePassAsync")
+	turbo.id = realTurbo
+end
+
+-- both attempts failing: the pass stays unknown (not false), passesChecked stays false, and the
+-- check is retried until it answers; passes that did answer are applied at once
+do
+	local userId = 100 + n + 1
+	passMarket.owned[userId] = { [passId("CashX2")] = true, [passId("FlyingCar")] = true }
+	passMarket.failing[userId] = { [passId("CashX2")] = true }
+	local p, s = joinChecked({ cash = 0 })
+	check(p.UserId == userId, "failing: test setup")
+	sched.advance(5)
+	check(s.passesChecked ~= true, "failing: passesChecked set although a check failed")
+	check(s.passes.CashX2 == nil, "failing: a failed check set the pass to %s", tostring(s.passes.CashX2))
+	check(s.passes.FlyingCar == true, "failing: the passes that answered were not applied")
+	-- a whole outage, then MarketplaceService comes back
+	passMarket.failing[userId] = true
+	sched.advance(30)
+	check(s.passesChecked ~= true and s.passes.CashX2 == nil, "failing: outage set the pass")
+	check(s.passes.FlyingCar == true, "failing: a retry during the outage took a known pass away")
+	passMarket.failing[userId] = nil
+	sched.advance(130)
+	check(s.passesChecked == true, "failing: not retried after MarketplaceService came back")
+	check(s.passes.CashX2 == true, "failing: the retry did not apply the pass")
+	-- the retry loop has stopped: no more checks
+	local calls = #passMarket.calls
+	sched.advance(300)
+	check(#passMarket.calls == calls, "failing: kept checking after every pass answered")
+	-- a player who leaves while failing: the retry loop ends
+	passMarket.failing[100 + n + 1] = true
+	local q, _ = joinChecked({ cash = 0 })
+	sched.advance(5)
+	PD.sessions[q] = nil
+	sched.advance(3) -- (the check in flight stops at the next pass)
+	passMarket.failing[q.UserId] = nil
+	calls = #passMarket.calls
+	sched.advance(300)
+	check(#passMarket.calls == calls, "failing: kept checking after the player left")
+end
+
+-- an income pack replayed on join waits for the pass check, so 2x Cash counts
+do
+	local userId = 100 + n + 1
+	passMarket.owned[userId] = { [passId("CashX2")] = true }
+	passMarket.delay = 3
+	local p, s = joinChecked({ cash = 0 })
+	check(p.UserId == userId, "replay: test setup")
+	local h = sched.start(processReceipt, receipt(p, "Income10"))
+	sched.advance(120)
+	passMarket.delay = 0
+	check(h.done and h.result[1] == GRANTED, "replay: not granted")
+	check(s.passes.CashX2 == true and s.data.cash == PD.rate * 2 * 600, "replay: paid %s, want %s (2x Cash)", tostring(s.data.cash), tostring(PD.rate * 2 * 600))
+	-- a check that keeps failing: paid after the wait, without the multiplier
+	local qId = 100 + n + 1
+	passMarket.owned[qId] = { [passId("CashX2")] = true }
+	passMarket.failing[qId] = true
+	local q, t = joinChecked({ cash = 0 })
+	check(q.UserId == qId, "replay outage: test setup")
+	local h2 = sched.start(processReceipt, receipt(q, "Income10"))
+	sched.advance(29)
+	check(not h2.done, "replay: did not wait for the pass check")
+	sched.advance(5)
+	check(h2.done and h2.result[1] == GRANTED and t.data.cash == PD.rate * 600, "replay outage: cash %s", tostring(t.data.cash))
+	PD.sessions[q] = nil
+	passMarket.failing[q.UserId] = nil
+	sched.advance(120)
+end
+
+-- a purchase during a slow check is not taken away when the check answers "not owned"; it celebrates
+do
+	passMarket.delay = 3
+	local p, s = joinChecked({ cash = 0 })
+	sched.advance(1)
+	market.PromptGamePassPurchaseFinished._fire(p, passId("FlyingCar"), true)
+	check(s.passes.FlyingCar == true, "bought here: purchase not applied")
+	sched.advance(60)
+	passMarket.delay = 0
+	check(s.passesChecked == true, "bought here: check not done")
+	check(s.passes.FlyingCar == true, "bought here: the slow check took the pass away")
+	local c = net.of("Celebrate", p)
+	check(#c == 1 and c[1].args[1] == "Purchase" and c[1].args[2] == "FlyingCar", "bought here: %d Celebrate sends", #c)
+	-- a cancelled prompt grants nothing
+	market.PromptGamePassPurchaseFinished._fire(p, passId("VIP"), false)
+	check(s.passes.VIP == false, "cancelled prompt: VIP granted")
+end
+
+-- DevAllPasses only counts in Studio
+do
+	monetizationEnv.workspace:SetAttribute("DevAllPasses", true)
+	local _, s = joinChecked({ cash = 0 })
+	sched.advance(1)
+	check(s.passesChecked == true and s.passes.CashX2 == false and s.passes.FlyingCar == false, "DevAllPasses: counted outside Studio")
+	monetizationEnv.workspace:SetAttribute("DevAllPasses", nil)
+
+	local studioPD = SvcLoad.fakePlayerData(sched, { cash = 0, receipts = {} })
+	local studioMarket = { PromptGamePassPurchaseFinished = SvcLoad.signal(sched), UserOwnsGamePassAsync = ownsPassAsync }
+	local opts = table.clone(monetizationOpts)
+	opts.services = {
+		MarketplaceService = studioMarket,
+		Players = players,
+		RunService = {
+			IsStudio = function()
+				return true
+			end,
+			IsServer = function()
+				return true
+			end,
+		},
+	}
+	opts.stubs = table.clone(monetizationOpts.stubs)
+	opts.stubs["Services.PlayerData"] = studioPD
+	local StudioMonetization, studioEnv = SvcLoad.load(monetizationSource, "Monetization", opts)
+	StudioMonetization.init()
+	check(studioEnv.workspace:GetAttribute("DevAllPasses") == false, "DevAllPasses: toggle not shown in Studio")
+	studioEnv.workspace:SetAttribute("DevAllPasses", true)
+	local sp = { UserId = 777777, Name = "Studio", Parent = true }
+	local ss = studioPD.join(sp, nil)
+	ss.passesChecked = false
+	passMarket.calls = {}
+	studioPD.Loaded._fire(sp, ss)
+	sched.advance(1)
+	local all = true
+	for _, q in TestShop.Passes do
+		all = all and ss.passes[q.key] == true
+	end
+	check(ss.passesChecked == true and all, "DevAllPasses: not every pass owned in Studio")
+	check(#passMarket.calls == 0, "DevAllPasses: still asked MarketplaceService")
 end
 
 check(#sched.errors == 0, "%d task errors", #sched.errors)
