@@ -881,10 +881,15 @@ local function tryBuy(plot: Plots.Plot, player: Player, itemId: string)
 	lastFail[player] = now
 	local it = Catalog.ById[itemId]
 	local s = PlayerData.get(player)
-	-- (the Sky Shuttle, priced past any bank: no "Need $x more", so no cash pack is offered for it)
-	local text = if it and s and s.data.cash < it.price and it.luxury
-		then ("The %s costs $%s. No team has ever had that much."):format(it.name, Format.commas(it.price))
-		elseif it and s and s.data.cash < it.price then ("Need %s more for the %s"):format(Format.cash(it.price - s.data.cash), it.name)
+	-- The Sky Shuttle, a late-game goal: its price and the progress so far, never "Need $x more"
+	-- (a Bad "Need" toast offers a cash pack, and none should be offered against it)
+	if it and s and s.data.cash < it.price and it.luxury then
+		local text = ("The %s costs $%s. You have %s so far."):format(it.name, Format.commas(it.price), Format.cash(math.max(0, s.data.cash)))
+		Net.event("Notify"):FireClient(player, text, "Info")
+		return
+	end
+	local text = if it and s and s.data.cash < it.price
+		then ("Need %s more for the %s"):format(Format.cash(it.price - s.data.cash), it.name)
 		else tostring(why or "Can't buy that yet")
 	Net.event("Notify"):FireClient(player, text, "Bad")
 end

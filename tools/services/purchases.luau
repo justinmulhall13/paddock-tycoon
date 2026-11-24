@@ -7,7 +7,8 @@
 --
 -- Checks buy (bad id, still loading, no paddock, the throttle, too little cash with the right
 -- message and no grant, the Sky Shuttle's price message, success, already owned, a missing
--- requirement, the "Plot complete!" note) and newSeason (incomplete plot, paying the fee, too
+-- requirement, the "Plot complete!" note only on the completing buy and never pointing at a New
+-- Season in the final one) and newSeason (incomplete plot, paying the fee, too
 -- little cash, a season credit, a prepaid fee that leaves credits alone, the final-season cap),
 -- checking cash, owned, rebirths and seasonCredit after each. Errors (exit status 1) on failure.
 local SvcLoad = require("../lib/svcload")
@@ -181,6 +182,46 @@ do
 	end
 	check(said, "buy: no Plot complete note after the last item")
 	check(Progress.isComplete(PD.get(p).data.owned, 0), "buy: plot not complete after the last item")
+end
+
+-- after the plot is complete, the Sky Shuttle buy does not repeat the note (a New Season would
+-- take the Shuttle away); in the final season the note does not point at a New Season
+do
+	local lux
+	for _, it in Catalog.Items do
+		if it.luxury then
+			lux = it
+		end
+	end
+	local function said(p, text)
+		for _, t in notes(p) do
+			if string.find(t, text, 1, true) then
+				return true
+			end
+		end
+		return false
+	end
+	local p = newPlayer({ cash = lux.price, owned = complete(lux.rebirth), rebirths = lux.rebirth })
+	check(buy(p, lux.id) == true, "buy: Sky Shuttle refused with enough cash")
+	check(not said(p, "Plot complete!"), "buy: the Sky Shuttle repeated the Plot complete note")
+
+	local cap = Purchases.FINAL_REBIRTH
+	check(cap == Catalog.MAX_GATED_REBIRTH + 6, "FINAL_REBIRTH %s", tostring(cap))
+	local owned = complete(cap)
+	local last
+	for id in owned do
+		local trial = table.clone(owned)
+		trial[id] = nil
+		if Land.level(trial) == Land.level(owned) and Progress.available(trial, cap, id) then
+			last = Catalog.ById[id]
+			break
+		end
+	end
+	assert(last, "no buyable last item in the final season")
+	owned[last.id] = nil
+	local q = newPlayer({ cash = last.price, owned = owned, rebirths = cap })
+	check(buy(q, last.id) == true, "buy: final-season last item refused")
+	check(said(q, "Plot complete!") and not said(q, "New Season"), "buy: final-season note points at a New Season")
 end
 
 -- newSeason

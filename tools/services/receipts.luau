@@ -11,7 +11,8 @@
 -- again); a receipt that arrives before the save has loaded (waits for it) or whose save never
 -- loads; a player not in the server; an unknown product id (never acknowledged); a grant that
 -- throws (nothing recorded, the retry grants once); the Season Fee with a complete plot (one New
--- Season, no credit) and without one (one credit). Errors (exit status 1) on any failure.
+-- Season, no credit), without one (one credit), and with every season left already covered or at
+-- the final season (no credit, income cash instead). Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Shop = require("../../src/shared/Config/Shop")
 local Catalog = require("../../src/shared/Config/Catalog")
@@ -282,6 +283,26 @@ do
 	local e = PD.get(q).data
 	check(process(receipt(q, "SeasonFee")) == GRANTED, "SeasonFee incomplete: not granted")
 	check(e.seasonCredit == 1 and e.rebirths == 0 and e.cash == 5, "SeasonFee incomplete: credit %d rebirths %d", e.seasonCredit, e.rebirths)
+end
+
+-- the Season Fee when the credits held already cover every season left (or at the final season):
+-- no dead credit, two hours of income instead
+do
+	local cap = Purchases.FINAL_REBIRTH
+	local want = math.max(500, PD.rate * 120 * 60)
+	local p = newPlayer({ cash = 0, owned = {}, rebirths = cap - 1, seasonCredit = 1 })
+	local d = PD.get(p).data
+	check(process(receipt(p, "SeasonFee")) == GRANTED, "SeasonFee covered: not granted")
+	check(d.seasonCredit == 1 and d.rebirths == cap - 1 and d.cash == want, "SeasonFee covered: credit %d rebirths %d cash %s", d.seasonCredit, d.rebirths, tostring(d.cash))
+
+	local q = newPlayer({ cash = 0, owned = complete(cap), rebirths = cap })
+	local e = PD.get(q).data
+	check(process(receipt(q, "SeasonFee")) == GRANTED, "SeasonFee final: not granted")
+	check(e.seasonCredit == 0 and e.rebirths == cap and e.cash == want and next(e.owned) ~= nil, "SeasonFee final: credit %d rebirths %d cash %s", e.seasonCredit, e.rebirths, tostring(e.cash))
+
+	local r = newPlayer({ cash = 0, owned = {}, rebirths = cap - 2, seasonCredit = 1 })
+	local f = PD.get(r).data
+	check(process(receipt(r, "SeasonFee")) == GRANTED and f.seasonCredit == 2 and f.cash == 0, "SeasonFee one season left uncovered: credit %d", f.seasonCredit)
 end
 
 check(#sched.errors == 0, "%d task errors", #sched.errors)

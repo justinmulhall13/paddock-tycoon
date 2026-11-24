@@ -168,8 +168,12 @@ the centre, is `docs/specs/island.md`.
 4. Vehicle ladder: **on foot → Rusty Roadster → Carbon Sprint (bikes) → Rental Kart → Shifter Kart
    → Cigar Classic → Formula 3 → Formula 2 → GP-1**, then GP-1 Evo (S2), GP-1 Champion (S3),
    Heritage '76 (S4). Robux: Apex Hypercar, Aero-Formula (flying). Off the ladder: the Sky Shuttle
-   helicopter on the rooftop helipad (see **Sky Shuttle helicopter** under Driving physics), priced
-   so no team will ever own it. 14 vehicles in total.
+   helicopter on the rooftop helipad (see **Sky Shuttle helicopter** under Driving physics), $100B,
+   a late-game goal (owner, 2026-11-23); its pad names the price and the cash so far ("You have
+   $60B so far"), never "Need $x more", so no cash pack is offered against it. A New Season takes
+   it away with the rest of the plot, so the "Plot complete!" toast fires only on the buy that
+   completes the plot (and in the final season says so instead of pointing at a New Season).
+   14 vehicles in total.
    The two Robux cars drive on every plot track but the Kart Circuit (`Vehicles.offTracks`,
    `Vehicles.allowedOn`; owner, 2026-11-20): its r12-r18 hairpins are too tight for their GP-size
    bodies even at a crawl, so they sit that tier out ("Too big for the Kart Circuit" on the
@@ -990,7 +994,9 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 - Passes: Aero-Formula 999, 2x Cash 299, VIP 399, Apex Hypercar 499,
   Pit Wall 149 (+50% Grand Prix cash), Gold Livery 149, Neon Trails 99, Turbo Shoes 49.
 - Products: income packs (10 min 29, 1 h 149, 6 h 599), 2x boosts (15 min 49, 1 h 129),
-  Race Day Bonus 99 (triple one race's prize), Season Fee 299, Streak Save 49, Starter Pack 99
+  Race Day Bonus 99 (triple one race's prize), Season Fee 299 (banked as a credit for the next
+  New Season; once the credits held cover every season left the card shows ALL PAID, and a fee
+  that still arrives pays 2 hours of income instead), Streak Save 49, Starter Pack 99
   (once per session while its offer runs). A Streak Save
   bought ahead of time lasts until a missed day uses it; the shop shows STREAK SAVED while one
   is held. Shop and Rewards scroll on short phone screens instead of refusing to open, and

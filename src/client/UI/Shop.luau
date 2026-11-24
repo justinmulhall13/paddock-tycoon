@@ -1159,6 +1159,13 @@ local function finalSeason(): boolean
 	return rebirths ~= nil and rebirths >= FINAL_REBIRTH
 end
 
+-- The Season Fees already held cover every season left: one more could never be used.
+local function feesCovered(): boolean
+	local rebirths = num(State.get("rebirths"))
+	local credit = num(State.get("seasonCredit")) or 0
+	return rebirths ~= nil and rebirths + credit >= FINAL_REBIRTH
+end
+
 -- A Save My Streak is already held: a second one would add nothing.
 local function streakSaved(): boolean
 	local daily = State.get("daily")
@@ -1233,6 +1240,11 @@ local function refreshProducts(u: Ui)
 				setText(card.caption, "This is the final season")
 			end
 			styleBuy(card.button, "OffSale", nil, "FINAL SEASON")
+		elseif p.kind == "SeasonFee" and feesCovered() then
+			if card.caption then
+				setText(card.caption, "Every season left is paid for")
+			end
+			styleBuy(card.button, "Done", nil, "ALL PAID")
 		elseif p.kind == "StreakSave" and saved then
 			styleBuy(card.button, "Done", nil, "STREAK SAVED")
 		else
@@ -1672,6 +1684,10 @@ function Shop.prompt(key: string)
 	end
 	if kind == "Product" and key == "SeasonFee" and finalSeason() then
 		toast("This is the final season. There is no fee left to pay.", "Info")
+		return
+	end
+	if kind == "Product" and key == "SeasonFee" and feesCovered() then
+		toast("Your Season Fees already cover every season left.", "Info")
 		return
 	end
 	if kind == "Product" and key == "StreakSave" and streakSaved() then

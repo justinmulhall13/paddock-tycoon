@@ -23,6 +23,7 @@ local Monetization = {}
 
 local DEV_ATTRIBUTE = "DevAllPasses"
 local INCOME_FLOOR = 500 -- minimum cash for an income pack, however early in the game
+local SEASON_FEE_CASH_MINUTES = 120 -- a Season Fee with no season left to cover pays this much income
 local RECEIPT_LOAD_WAIT = 60 -- seconds a receipt waits for its player's save to finish loading
 
 -- Passes bought in this session. An ownership check that started before the purchase may come
@@ -136,6 +137,13 @@ local function grant(player: Player, product: Shop.Product): (boolean, string?)
 	elseif product.kind == "SeasonFee" then
 		if Progress.isComplete(d.owned, d.rebirths) and Purchases.newSeason(player, true) then
 			return true, nil -- the New Season flow celebrates on its own
+		end
+		if d.rebirths + d.seasonCredit >= Purchases.FINAL_REBIRTH then
+			-- every season left is already paid for (or this is the final one): a credit could
+			-- never be used, so the fee comes back as two hours of income instead
+			local cash = PlayerData.incomeSeconds(player, SEASON_FEE_CASH_MINUTES * 60, INCOME_FLOOR)
+			PlayerData.addCash(player, cash)
+			return true, ("Every season left is already paid for, so your Season Fee came back as cash: +%s"):format(Format.cash(cash))
 		end
 		d.seasonCredit += 1
 		PlayerData.patch(player, "seasonCredit")
