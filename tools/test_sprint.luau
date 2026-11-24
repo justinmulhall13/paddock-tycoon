@@ -189,6 +189,30 @@ for _, net in NETS do
 end
 -- the record of the bug: in Studio the old way surged over and over round the bends
 check(oldWorst > 3 * NEW_MAX, ("the old cap should reproduce the surging in Studio (worst %d in %d laps)"):format(oldWorst, LAPS))
+-- the step-off buffer on foot laps (owner, 2026-11-24): Services/Laps runs it at 10 Hz
+do
+	local TICK = 0.1
+	-- one step off `secs` long, `over` studs past the edge, after `before` seconds off this lap
+	local function step(secs: number, over: number, inside: boolean, before: number?): boolean
+		local offFor, offTotal, void = 0, before or 0, false
+		for _ = 1, math.floor(secs / TICK + 0.5) do
+			local off, hard = FootPace.offTrack(over, inside)
+			local v
+			offFor, offTotal, v = FootPace.buffer(offFor, offTotal, off, hard, TICK)
+			void = void or v
+		end
+		return void
+	end
+	check(not step(0.5, 1.5, true), "buffer: half a second 1.5 studs into a bend's infield counts")
+	check(not step(1.0, 5, false), "buffer: a full second 5 studs off the outside counts")
+	check(step(1.2, 5, false), "buffer: 1.2 s off the outside is void")
+	check(step(0.1, FootPace.INSIDE_HARD + 0.5, true), "buffer: a cut deep into the infield is void at once")
+	check(step(0.1, FootPace.VOID_HARD + 0.5, false), "buffer: far off the outside is void at once")
+	check(not step(0.9, 2, true, 2.0), "buffer: steps off adding up to 2.9 s count")
+	check(step(0.9, 2, true, 2.5), "buffer: steps off adding up to over 3 s are void")
+	check(not step(5, FootPace.INSIDE, true) and not step(5, FootPace.VOID, false), "buffer: right on the limits is still on the track")
+	table.insert(lines, ("step-off buffer: %.1f s a step, %.1f s a lap, void at once past %d studs inside / %d out"):format(FootPace.GRACE, FootPace.GRACE_LAP, FootPace.INSIDE_HARD, FootPace.VOID_HARD))
+end
 print(table.concat(lines, "\n"))
 if #failures > 0 then
 	print(#failures .. " check(s) FAILED:")

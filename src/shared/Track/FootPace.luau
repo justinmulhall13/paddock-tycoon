@@ -29,6 +29,40 @@ FootPace.LAG = 0.25 -- seconds from the server seeing a runner to the runner mov
 FootPace.CLEAN = 1
 FootPace.INSIDE = 0.8
 FootPace.VOID = 3.5
+-- The step-off buffer (owner, 2026-11-24: "if I step off while running even slightly it doesn't
+-- count the lap"): past INSIDE or VOID the runner is off the track, but the lap only goes void
+-- once one step off lasts longer than GRACE, or the steps off in a lap add up to more than
+-- GRACE_LAP. Past INSIDE_HARD into a bend's infield, or VOID_HARD anywhere, it is void at once (a
+-- real cut across the infield). A short stray step costs nothing; the cornering cap already makes
+-- the inside of a bend the slow line, so a moment there gains no time.
+FootPace.GRACE = 1.0 -- s
+FootPace.GRACE_LAP = 3.0 -- s
+FootPace.INSIDE_HARD = 3
+FootPace.VOID_HARD = 8
+
+-- A runner `over` studs past the dirt edge (on the inside of a bend or not): off the track
+-- (forgiven for a moment), and past the hard limit (void at once).
+function FootPace.offTrack(over: number, inside: boolean): (boolean, boolean)
+	if inside then
+		return over > FootPace.INSIDE, over > FootPace.INSIDE_HARD
+	end
+	return over > FootPace.VOID, over > FootPace.VOID_HARD
+end
+
+-- One tick of the buffer: this step off's length and the lap's total after `dt` more seconds off
+-- (or back on: the step ends, the total stays), and whether the lap is now void.
+function FootPace.buffer(offFor: number, offTotal: number, off: boolean, hard: boolean, dt: number): (number, number, boolean)
+	if hard then
+		return offFor, offTotal, true
+	end
+	if not off then
+		return 0, offTotal, false
+	end
+	offFor += dt
+	offTotal += dt
+	-- (a hair of slack, so GRACE seconds of ticks are still inside it)
+	return offFor, offTotal, offFor > FootPace.GRACE + 1e-6 or offTotal > FootPace.GRACE_LAP + 1e-6
+end
 
 -- Radius of a line `lat` studs right of the centreline at a frame with this curvature, or
 -- math.huge off the bends. +curvature turns right, so +lat is the inside of a right-hander.

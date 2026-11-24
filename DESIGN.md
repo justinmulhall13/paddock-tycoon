@@ -831,9 +831,12 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
     (Until 2026-11-20 each stack had its own square, world-aligned box whose corners stuck half a
     stud out past the tyres every 3 studs and spun slow cars round them.) On foot the lap rules
     back them up (`Track/FootPace`): more than 1 stud off the dirt and the lap is no longer
-    clean; more than 0.8 stud past it on the inside of a bend, or 3.5 studs anywhere else, voids
-    it. The checks start once a runner has been on the dirt since the line (the spawn and pads
-    sit off it), and "Lap not counted" shows only after 90% of a lap.
+    clean; more than 0.8 stud past it on the inside of a bend, or 3.5 studs anywhere else, is off
+    the track, but with a buffer (owner, 2026-11-24): the lap is void only once one step off lasts
+    over 1 s or the steps off in a lap add up to over 3 s (`FootPace.buffer`), or at once past 3
+    studs into a bend's infield or 8 studs anywhere (a real cut). The checks start once a runner
+    has been on the dirt since the line (the spawn and pads sit off it), and "Lap not counted"
+    shows only after 90% of a lap.
   - **Berms** (`TrackLayers`, still built on any tier-0 bend tighter than r17, so none on the
     oval): solid, rounded banks of loose dirt on the outside of a tight bend, with the hay
     standing out past them and the Builder's structure-spot bands reaching `HAIRPIN_HAY` further.

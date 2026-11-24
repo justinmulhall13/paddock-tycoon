@@ -48,6 +48,8 @@ type State = {
 	valid: boolean,
 	clean: boolean,
 	onDirt: boolean, -- on foot round the Dirt Track: been on the dirt since the line
+	offFor: number, -- ... seconds of the current step off the dirt (FootPace.buffer)
+	offTotal: number, -- ... seconds off the dirt this lap
 	streak: number,
 	splits: { number },
 	sectorBest: { [string]: { number } },
@@ -67,6 +69,8 @@ local function newState(): State
 		valid = true,
 		clean = true,
 		onDirt = false,
+		offFor = 0,
+		offTotal = 0,
 		streak = 0,
 		splits = {},
 		sectorBest = {},
@@ -130,6 +134,7 @@ local function resetLap(st: State)
 	st.valid = true
 	st.clean = true
 	st.onDirt = false
+	st.offFor, st.offTotal = 0, 0
 	st.splits = {}
 end
 
@@ -316,11 +321,17 @@ local function step(player: Player, st: State, now: number)
 		if st.onDirt and over > FootPace.CLEAN then
 			st.clean = false
 		end
-		-- void: cut the inside of a bend, left the dirt, or never got on it after the line
-		local cut = inside and over > FootPace.INSIDE
-		local left = st.onDirt and over > FootPace.VOID
+		-- void: off the dirt (into a bend's infield past INSIDE, or past VOID once on it) for longer
+		-- than the step-off buffer allows, a real cut past the hard limits, or never on the dirt
+		-- after the line
+		local off, hard = FootPace.offTrack(over, inside)
+		if not inside and not st.onDirt then
+			off, hard = false, false -- (the spawn and the pads sit off the dirt: see `never`)
+		end
+		local void
+		st.offFor, st.offTotal, void = FootPace.buffer(st.offFor, st.offTotal, off, hard, TICK)
 		local never = not st.onDirt and st.timing and st.progress > firstBend(path)
-		if cut or left or never then
+		if void or never then
 			st.valid = false
 		end
 	else
@@ -362,6 +373,7 @@ local function step(player: Player, st: State, now: number)
 		st.valid = true
 		st.clean = true
 		st.onDirt = footOver ~= nil and footOver <= FootPace.CLEAN
+		st.offFor, st.offTotal = 0, 0
 		st.splits = {}
 		return
 	end

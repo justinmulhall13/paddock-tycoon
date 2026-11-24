@@ -2,6 +2,14 @@
 
 Updated 2026-11-23. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Foot laps: a step-off buffer (2026-11-24, master)
+- Owner: "if I step off while running even slightly it doesn't count the lap. Make it have a
+  slight buffer." On foot round the Dirt Track a lap was void the moment the runner was 0.8 stud
+  into a bend's infield or 3.5 studs off anywhere. Now that is "off the track", and the lap is
+  void only when one step off lasts over 1 s, the steps off add up to over 3 s in a lap, or the
+  runner goes past 3 studs into the infield / 8 studs anywhere (FootPace GRACE, GRACE_LAP,
+  INSIDE_HARD, VOID_HARD). The clean-lap streak rule (1 stud) is unchanged. test_sprint checks it.
+
 ## Flying vehicles: Space gets out, helicopter climb, GP circuit (2026-11-24, master)
 - Owner: "make jump or space get out of the helicopter and flying car"; "the flying car is also
   still rubber banding and glitching really bad".
