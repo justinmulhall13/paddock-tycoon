@@ -10,7 +10,8 @@
 -- stolen lock makes save() return false and leaves the other server's data alone; release writes
 -- and clears the lock; a quick rejoin during the final write reads what it wrote (a new profile,
 -- not the released one); leaving mid-load frees the lock; failing requests are retried, and a load
--- that keeps failing kicks; BindToClose releases everyone. Errors (exit status 1) on any failure.
+-- that keeps failing kicks; a slow save still retrying never lands over the final write (or a
+-- rejoin's session); BindToClose releases everyone at once, inside 30 s, even behind a slow save. Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 
 local USAGE = 'luau tools/services/savestore.luau -a "$(cat src/server/Services/SaveStore.luau)"'
@@ -242,16 +243,61 @@ do
 	check(SaveStore.getById(10) == nil, "retry: a failed load registered a profile")
 end
 
--- 11. BindToClose releases every session
+-- 11. a slow save still retrying when the player leaves never lands over the final write
+do
+	local p = newPlayer(15)
+	local profile = sched.run(SaveStore.load, p)
+	profile.data.cash = 100
+	store.latency, store.fail.player_15 = 3, 4 -- this save takes about 45 s (four failures, backoff)
+	local slow = sched.start(SaveStore.save, 15)
+	sched.advance(1)
+	profile.data.cash = 500
+	p.Parent = nil
+	sched.run(SaveStore.release, 15, p)
+	sched.advance(120)
+	store.latency = 0
+	check(slow.done and slow.result[1] == true, "slow save: did not finish, or reported a failure though the final write holds its data")
+	check(entry(15).data.cash == 500, "slow save: the older snapshot overwrote the final write (cash %s)", tostring(entry(15).data.cash))
+	check(entry(15).lock == nil and SaveStore.getById(15) == nil, "slow save: the save was locked again after the release")
+	-- an old session's slow save does not land over the next session (a rejoin into this server)
+	local p1 = newPlayer(16)
+	local first = sched.run(SaveStore.load, p1)
+	first.data.cash = 1
+	store.latency, store.fail.player_16 = 3, 4
+	local old = sched.start(SaveStore.save, 16)
+	sched.advance(1)
+	store.latency = 0
+	p1.Parent = nil
+	sched.run(SaveStore.release, 16, p1)
+	local second = sched.run(SaveStore.load, newPlayer(16))
+	second.data.cash = 2
+	sched.run(SaveStore.save, 16)
+	sched.advance(120)
+	check(old.done and entry(16).data.cash == 2, "rejoin: the old session's slow save overwrote the new one (cash %s)", tostring(entry(16).data.cash))
+	check(entry(16).lock and entry(16).lock.session == second.session, "rejoin: the new session lost its lock")
+end
+
+-- 12. BindToClose releases every session, without waiting behind a slow save, inside 30 s
 do
 	local a = sched.run(SaveStore.load, newPlayer(11))
 	local b = sched.run(SaveStore.load, newPlayer(12))
-	a.data.cash, b.data.cash = 11, 12
+	local c = sched.run(SaveStore.load, newPlayer(14))
+	a.data.cash, b.data.cash, c.data.cash = 11, 12, 100
+	store.latency, store.fail.player_14 = 3, 4
+	local slow = sched.start(SaveStore.save, 14)
+	sched.advance(1)
+	c.data.cash = 500
 	check(closeFn ~= nil, "BindToClose: nothing bound")
+	local t0 = sched.now
 	sched.run(closeFn)
-	check(next({ SaveStore.getById(11), SaveStore.getById(12) }) == nil, "BindToClose: sessions still registered")
+	local took = sched.now - t0
+	sched.advance(120)
+	store.latency = 0
+	check(took < 25, "BindToClose: took %.1f s (it gives up at 25)", took)
+	check(next({ SaveStore.getById(11), SaveStore.getById(12), SaveStore.getById(14) }) == nil, "BindToClose: sessions still registered")
 	check(entry(11).lock == nil and entry(11).data.cash == 11, "BindToClose: session 11 not written and released")
 	check(entry(12).lock == nil and entry(12).data.cash == 12, "BindToClose: session 12 not written and released")
+	check(slow.done and entry(14).data.cash == 500 and entry(14).lock == nil, "BindToClose: a slow save kept the final write out (cash %s)", tostring(entry(14).data.cash))
 	-- a load that finishes after the server started closing frees its lock at once
 	local late = sched.run(SaveStore.load, newPlayer(13))
 	check(late == nil and SaveStore.getById(13) == nil and entry(13).lock == nil, "closing: a late load kept its lock")

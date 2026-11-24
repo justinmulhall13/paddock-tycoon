@@ -16,6 +16,7 @@ local LOCK_WAIT_SECONDS = 30 -- a fresh lock from another server is taken after 
 local LOCK_RETRY_SECONDS = 3
 local RELEASE_WAIT_SECONDS = 60 -- a rejoin waits this long for this server's last write of the old session
 local MAX_RETRIES = 5
+local CLOSE_BUDGET_SECONDS = 20 -- while closing, requests stop retrying after this (BindToClose gets 30 s)
 
 export type Profile = {
 	userId: number,
@@ -24,7 +25,9 @@ export type Profile = {
 	loadedAt: number,
 	lastSave: number,
 	released: boolean,
-	saving: boolean,
+	inFlight: number, -- writes in flight (a later one does not wait forever behind a slow one)
+	session: number, -- this session's id on this server: its writes carry it with a rising seq
+	seq: number, -- the last write's sequence number; an older write never lands over a newer one
 	usingFallback: boolean, -- true when DataStores are unavailable (unpublished place); nothing is saved
 	stamp: ((snapshot: { [string]: any }) -> ())?, -- set by PlayerData: adds live session fields to each write
 }
@@ -34,6 +37,8 @@ local profiles: { [number]: Profile } = {}
 local template: { [string]: any } = {}
 local migrate: ((data: { [string]: any }) -> ())? = nil
 local closing = false -- set by BindToClose: a load that finishes after this frees its lock at once
+local closeDeadline = math.huge -- os.clock() past which a request is not retried (set by BindToClose)
+local sessionCount = 0
 
 local store: DataStore? = nil
 if game.GameId == 0 then
@@ -79,7 +84,11 @@ local function retry<T>(label: string, fn: () -> T): (boolean, T?)
 			return true, result
 		end
 		lastErr = result
-		task.wait(math.min(2 ^ attempt, 16))
+		local pause = math.min(2 ^ attempt, 16)
+		if attempt == MAX_RETRIES or os.clock() + pause > closeDeadline then
+			break -- the server is closing: no time for another try
+		end
+		task.wait(pause)
 	end
 	warn(("[SaveStore] %s failed after %d attempts: %s"):format(label, MAX_RETRIES, tostring(lastErr)))
 	return false, nil
@@ -127,10 +136,15 @@ function SaveStore.load(player: Player): Profile?
 		loadedAt = os.time(),
 		lastSave = os.time(),
 		released = false,
-		saving = false,
+		inFlight = 0,
+		session = 0,
+		seq = 0,
 		usingFallback = store == nil,
 		stamp = nil,
 	}
+
+	sessionCount += 1
+	profile.session = sessionCount
 
 	if store then
 		local stolenFrom: string? = nil
@@ -154,7 +168,7 @@ function SaveStore.load(player: Player): Profile?
 						end
 						stolenFrom = lock.job -- waited long enough: take it (logged below)
 					end
-					old.lock = { job = jobId, time = os.time() }
+					old.lock = { job = jobId, time = os.time(), session = profile.session }
 					result = old
 					return old
 				end)
@@ -214,14 +228,17 @@ local function write(profile: Profile, releaseLock: boolean): boolean
 	if not store or profile.usingFallback then
 		return true
 	end
-	if profile.saving then
-		-- wait for in-flight save to finish
+	if profile.inFlight > 0 then
+		-- let the in-flight save finish first (fewer requests at once); never while closing: the
+		-- final write goes at once and its higher seq keeps the older one from landing over it
 		local t0 = os.clock()
-		while profile.saving and os.clock() - t0 < 30 do
+		while profile.inFlight > 0 and not closing and os.clock() - t0 < 30 do
 			task.wait(0.2)
 		end
 	end
-	profile.saving = true
+	profile.inFlight += 1
+	profile.seq += 1
+	local seq = profile.seq
 	local snapshot = deepCopy(profile.data)
 	local stamp = profile.stamp
 	if stamp then
@@ -230,35 +247,43 @@ local function write(profile: Profile, releaseLock: boolean): boolean
 			warn(("[SaveStore] stamp failed for %d: %s"):format(profile.userId, tostring(err)))
 		end
 	end
-	local lockLost = false
+	local lockLost, stale = false, false
 	local ok = retry("save " .. profile.userId, function()
 		(store :: DataStore):UpdateAsync(key(profile.userId), function(old)
 			old = old or {}
-			if old.lock and old.lock.job ~= jobId then
-				-- another server stole the session; do not overwrite its newer data
+			lockLost, stale = false, false
+			local by = old.writer
+			if type(by) == "table" and by.job == jobId and by.session == profile.session and (by.seq or 0) >= seq then
+				-- a newer write of this session (its snapshot holds all of this one) already landed
+				stale = true
+				return nil
+			end
+			local lock = old.lock
+			if (lock and (lock.job ~= jobId or lock.session ~= profile.session)) or (lock == nil and not releaseLock) then
+				-- another server (or a later session) holds the save, or it was released: do not
+				-- overwrite newer data or lock a save no live session is behind
 				lockLost = true
 				return nil
 			end
-			lockLost = false
 			old.data = snapshot
-			old.lock = if releaseLock then nil else { job = jobId, time = os.time() }
+			old.lock = if releaseLock then nil else { job = jobId, time = os.time(), session = profile.session }
+			old.writer = { job = jobId, session = profile.session, seq = seq }
 			old.savedAt = os.time()
 			return old
 		end)
 		return true
 	end)
-	profile.saving = false
+	profile.inFlight -= 1
 	if lockLost then
 		-- nothing was written (callers such as ProcessReceipt must not treat this as saved)
-		warn(("[SaveStore] save skipped for %d: another server holds the session lock"):format(profile.userId))
+		warn(("[SaveStore] save skipped for %d: another session holds the session lock"):format(profile.userId))
 		return false
 	end
-	if ok then
+	if ok and not stale then
 		profile.lastSave = os.time()
 	end
 	return ok
 end
-
 function SaveStore.save(userId: number): boolean
 	local profile = profiles[userId]
 	if not profile or profile.released then
@@ -298,6 +323,7 @@ end)
 
 game:BindToClose(function()
 	closing = true
+	closeDeadline = os.clock() + CLOSE_BUDGET_SECONDS
 	if RunService:IsStudio() and store == nil then
 		return
 	end
