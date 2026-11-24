@@ -103,6 +103,8 @@ local STREAM_TIMEOUT = 6 -- seconds RequestStreamAroundAsync may wait
 local HELI_BOOM_L = 8.6 -- the helicopter's tail boom collider, behind its cabin box
 local HELI_BOOM_UP = 0.85 -- its centre over the cabin box's centre
 local HELI_EXIT_DROP = 1.5 -- nothing this far under a helicopter's skids: it is still in the air
+local AIR_EXIT_PROBE = 1500 -- studs searched under a flying vehicle for ground to set it down on (ceiling 1,200)
+local AIR_EXIT_FLAT = 0.7 -- the ground a flying vehicle is set down on must face up at least this much (normal Y)
 local CIRCUIT_KEEP_OUT = 6 -- studs past the circuit zone the flying car may not come down to
 local CIRCUIT_LIFT = 60 -- height above the circuit surface the flying car is lifted to
 local GOLD_LIVERY = Color3.fromHex("#D4AF37")
@@ -1432,6 +1434,15 @@ local function resetCar(car: Car, cf: CFrame, reason: string, wasAnchored: boole
 	-- held anchored while the server owns it: server-side the car has no downforce or suspension
 	-- forces, so an unanchored car would drop from the reset height at full gravity
 	local anchoredBefore = if wasAnchored == nil then chassis.Anchored else wasAnchored
+	-- in the output, so a "rubber banding" report can be matched to the server moving the car
+	print(("[VehicleService] reset %s (%s, %s%s) at %.0f studs/s: %s"):format(
+		car.player.Name,
+		car.vehicle.id,
+		car.mode,
+		if car.model:GetAttribute("Flying") == true then ", flying" else "",
+		chassis.AssemblyLinearVelocity.Magnitude,
+		reason
+	))
 	freeze(chassis)
 	car.model:PivotTo(cf)
 	chassis.AssemblyLinearVelocity = Vector3.zero
@@ -1466,18 +1477,31 @@ local function speedLimit(car: Car, flying: boolean): number
 	return limit * 1.35 + 20
 end
 
--- The Aero-Formula off a race: the GP circuit is closed, so a car that lands on it (or flies
--- low over it) is lifted clear of the zone in flight mode, keeping its heading.
+-- A flying vehicle on its wheels or skids on the closed GP circuit (off a race; nothing is driven
+-- there): when it can fly, its flight comes on where it is, with no teleport, and the client's
+-- flight floor (DriveController flightFloor) lifts it smoothly to CIRCUIT_FLOOR over the surface
+-- (owner, 2026-11-24: fly over it, never drive on it, no snapping). Without the pass it is lifted
+-- clear as before (frozen, CIRCUIT_LIFT up, flight off: it comes down off the zone's edge).
 local function liftOffCircuit(car: Car, pos: Vector3)
+	local s = PlayerData.get(car.player)
+	if car.vehicle.heli or (s and s.passes.FlyingCar) then
+		if car.model:GetAttribute("Flying") ~= true then
+			car.model:SetAttribute("Flying", true)
+			notify(car.player, "The Grand Prix circuit is closed between races: fly off it", "Info")
+		end
+		return
+	end
 	local look = car.chassis.CFrame.LookVector
 	local flat = Vector3.new(look.X, 0, look.Z)
 	flat = if flat.Magnitude < 0.1 then Vector3.new(0, 0, -1) else flat.Unit
 	local p = Vector3.new(pos.X, CircuitPath.SURFACE_Y + CIRCUIT_LIFT, pos.Z)
-	local s = PlayerData.get(car.player)
-	if car.vehicle.heli or (s and s.passes.FlyingCar) then
-		car.model:SetAttribute("Flying", true) -- (a helicopter is lifted clear with its rotors on)
-	end
 	resetCar(car, CFrame.lookAt(p, p + flat), "The Grand Prix circuit is closed between races")
+end
+
+-- Over the Grand Prix circuit zone at any height (its surface-height test, CIRCUIT_KEEP_OUT wider):
+-- where a flying vehicle may not land, switch its flight off or set down for an exit.
+local function overCircuit(pos: Vector3): boolean
+	return CircuitPath.contains(Vector3.new(pos.X, CircuitPath.SURFACE_Y, pos.Z), CIRCUIT_KEEP_OUT)
 end
 
 -- One speed sample: true once the over-limit samples (with decay) reach SPEED_STRIKES. `flat`
@@ -1875,14 +1899,15 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 		car.lastCheck = now
 		return
 	end
-	if flying and CircuitPath.contains(pos, CIRCUIT_KEEP_OUT) then
+	local look = car.chassis.CFrame.LookVector
+	local hx, hz = look.X, look.Z
+	local rule = Roam.rule(car, pos.X, pos.Y, pos.Z, flying, now)
+	if rule == "circuit" and car.vehicle.flying then
+		-- a flyer on its wheels or skids there: flight on in place, no teleport (liftOffCircuit)
 		liftOffCircuit(car, pos)
 		car.lastCheck = now
 		return
 	end
-	local look = car.chassis.CFrame.LookVector
-	local hx, hz = look.X, look.Z
-	local rule = Roam.rule(car, pos.X, pos.Y, pos.Z, flying, now)
 	if rule then
 		local cf: CFrame
 		local reason: string
@@ -1988,12 +2013,10 @@ local function guardCar(car: Car, now: number)
 		closedWhy = closed
 	end
 	if flying then
+		-- flying over the Grand Prix circuit is allowed at any height (owner, 2026-11-24): the
+		-- client's flight floor (DriveController flightFloor) keeps it CIRCUIT_FLOOR over the
+		-- surface, and landing there is refused (flightRemote, setDownForExit)
 		inside = insideWorld(pos, true)
-		if inside and car.mode == "Plot" and CircuitPath.contains(pos, CIRCUIT_KEEP_OUT) then
-			liftOffCircuit(car, pos)
-			car.lastCheck = now
-			return
-		end
 	elseif car.mode == "Plot" then
 		if car.vehicle.flying then
 			inside = insideWorld(pos, true)
@@ -2347,6 +2370,55 @@ local function airborne(car: Car): boolean
 	return workspace:Raycast(c, Vector3.new(0, -math.max(reach, HELI_EXIT_DROP), 0), params) == nil
 end
 
+-- Getting out in the air (Space or gamepad A in the Aero-Formula or the Sky Shuttle; owner,
+-- 2026-11-24): the vehicle is set down on the ground straight under it first (flight off, its
+-- pivot on the ground, facing the way it flew, anchored as every parked vehicle is), so the driver
+-- always steps out onto the ground or the pad, never in mid-air. Refused, with the reason, over
+-- water or ground too steep to stand a vehicle on. Returns nil once it stands there.
+local function setDownForExit(car: Car): string?
+	local ignore: { Instance } = { car.model }
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(ignore, p.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignore
+	params.RespectCanCollide = true
+	params.IgnoreWater = false
+	local c = car.chassis.Position
+	local hit = workspace:Raycast(c, Vector3.new(0, -AIR_EXIT_PROBE, 0), params)
+	if not hit then
+		return "Fly over land to get out"
+	end
+	local p = hit.Position
+	local sea = Island ~= nil and IslandShape ~= nil and p.Y < Island.WATER_Y + 0.5 and IslandShape.isWater(p.X, p.Z)
+	if hit.Material == Enum.Material.Water or sea then
+		return "Fly over land to get out"
+	end
+	if hit.Normal.Y <= AIR_EXIT_FLAT then
+		return "Find flatter ground to get out"
+	end
+	if car.mode ~= "Race" and overCircuit(p) then
+		return "You can't land on the Grand Prix circuit"
+	end
+	local cf = car.chassis.CFrame
+	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+	if look.Magnitude < 0.1 then
+		local up = if cf.LookVector.Y > 0 then -cf.UpVector else cf.UpVector
+		look = Vector3.new(up.X, 0, up.Z)
+	end
+	look = if look.Magnitude > 1e-3 then look.Unit else Vector3.new(0, 0, -1)
+	car.model:SetAttribute("Flying", false)
+	car.chassis.AssemblyLinearVelocity = Vector3.zero
+	car.chassis.AssemblyAngularVelocity = Vector3.zero
+	car.chassis.Anchored = true
+	-- the model's pivot is the ground under its centre (build: chassis.PivotOffset)
+	car.model:PivotTo(CFrame.lookAt(p, p + look))
+	return nil
+end
+
 local function exitRemote(player: Player)
 	if throttled(player, "exit", EXIT_COOLDOWN) then
 		return
@@ -2360,14 +2432,14 @@ local function exitRemote(player: Player)
 		notify(player, "Use QUIT RACE to leave the race", "Info")
 		return
 	end
-	if car.vehicle.flying and car.model:GetAttribute("Flying") == true then
-		notify(player, "Land first to get out", "Info")
-		return
-	end
-	if car.vehicle.heli and airborne(car) then
-		-- rotors off but still coming down (it lands itself): nobody steps out in mid-air
-		notify(player, "Land first to get out", "Info")
-		return
+	-- in flight, or a helicopter still coming down with its rotors off: set it down first
+	local inAir = (car.vehicle.flying and car.model:GetAttribute("Flying") == true) or (car.vehicle.heli and airborne(car))
+	if inAir then
+		local why = setDownForExit(car)
+		if why then
+			notify(player, why, "Info")
+			return
+		end
 	end
 	local char = player.Character
 	-- beside the car in world space (left of its heading, above its centre, upright), so a
@@ -2418,6 +2490,11 @@ local function flightRemote(player: Player, on: any)
 	-- (the helicopter flies on its own; the Aero-Formula needs its pass)
 	if not car.vehicle.heli and not s.passes.FlyingCar then
 		notify(player, "Flight needs the Aero-Formula pass", "Bad")
+		return
+	end
+	-- the circuit is flown over, never landed on: no landing (or rotors off) anywhere over it
+	if not on and overCircuit(car.chassis.Position) then
+		notify(player, "You can't land on the Grand Prix circuit", "Info")
 		return
 	end
 	car.model:SetAttribute("Flying", on)

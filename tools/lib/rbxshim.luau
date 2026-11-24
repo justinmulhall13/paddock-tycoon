@@ -517,6 +517,10 @@ export type Patch = { x0: number, x1: number, z0: number, z1: number, material: 
 function Shim.flatGround(patches: { Patch }?): (origin: any, direction: any, radius: number) -> any
 	return function(origin: any, direction: any, radius: number): any
 		local len = direction.Magnitude
+		-- as Roblox: a Spherecast longer than 1,024 studs is an error, not a miss
+		if len > 1024 then
+			error(string.format("Attempt to shapecast with distance %f. The maximum distance is 1024.", len), 2)
+		end
 		if len <= 0 then
 			return nil
 		end

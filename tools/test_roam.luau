@@ -372,7 +372,7 @@ check(not R.inHubBox(1328, 0) and not R.inHubBox(0, 1300) and not R.inHubBox(-14
 
 -- rule
 local st: any = {}
-check(R.rule(st, 500, 300, 200, true, 0) == nil, "flying over the circuit at 300: nothing (the guard lifts it off)")
+check(R.rule(st, 500, 300, 200, true, 0) == nil, "flying over the circuit at 300: nothing (it may fly over it)")
 check(R.rule(st, -1000, 1100, 900, true, 0) == nil, "flying over the paddocks at 1100: nothing")
 check(R.rule(st, 0, 1, 0, false, 0) == "circuit", "a ground car on the Grand Prix circuit: circuit")
 check(R.rule(st, 900, 1, -370, false, 0) == "circuit", "inside the promenade wall: circuit")
@@ -956,9 +956,41 @@ do
 	local fc = plotCar(pf, "AeroFormula", v3(-1450, 60, 700), v3(0, 0, 1))
 	fc.model:SetAttribute("Flying", true)
 	local fBefore = pf.root.Position
+	-- (2026-11-24: Space gets out in the air; the vehicle is set down on the ground under it first)
+	-- nothing under it (the mock's default ray misses): refused, still flying, nobody moved
 	T.exitRemote(pf)
 	advance(1)
-	check(lastNote(pf) == "Land first to get out" and pf.root.Position == fBefore, "exit while flying: refused (%s)", tostring(lastNote(pf)))
+	check(lastNote(pf) == "Fly over land to get out" and pf.root.Position == fBefore and fc.model:GetAttribute("Flying") == true, "exit while flying over nothing: refused (%s)", tostring(lastNote(pf)))
+	local savedFlyRay = workspaceMock.Raycast
+	-- over water: refused
+	workspaceMock.Raycast = function(_self: any, origin: any, _dir: any): any
+		return { Position = v3(origin.X, 2, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Water" }
+	end
+	T.exitRemote(pf)
+	advance(1)
+	check(lastNote(pf) == "Fly over land to get out" and fc.model:GetAttribute("Flying") == true, "exit while flying over water: refused (%s)", tostring(lastNote(pf)))
+	-- over land at y 20: set down there (flight off, anchored, pivot on the ground), driver out
+	-- (the exit spot's room check runs now: nothing stands in the way)
+	local savedFlyBox, savedOverlap = workspaceMock.GetPartBoundsInBox, env.OverlapParams
+	workspaceMock.GetPartBoundsInBox = function(): any
+		return {}
+	end
+	env.OverlapParams = { new = function(): any
+		return {}
+	end }
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any): any
+		if origin.Y + dir.Y > 20 then
+			return nil
+		end
+		return { Position = v3(origin.X, 20, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Grass" }
+	end
+	T.exitRemote(pf)
+	advance(1)
+	local set = fc.model:GetPivot().Position
+	check(fc.model:GetAttribute("Flying") == false and fc.chassis.Anchored == true and math.abs(set.Y - 20) < 1e-6, "exit while flying: set down on the ground (flying %s, y %.1f)", tostring(fc.model:GetAttribute("Flying")), set.Y)
+	check(pf.root.Position ~= fBefore and pf.root.Position.Y < 30, "exit while flying: the driver steps out on the ground (y %.1f)", pf.root.Position.Y)
+	workspaceMock.Raycast = savedFlyRay
+	workspaceMock.GetPartBoundsInBox, env.OverlapParams = savedFlyBox, savedOverlap
 	drop(fc)
 end
 
@@ -1065,6 +1097,38 @@ advance(1)
 T.flightRemote(pq, true)
 check(car.model:GetAttribute("Flying") == false and (lastNote(pq) or ""):find("Grand Prix") ~= nil, "flight refused in a race")
 drop(car)
+
+-- o. the Grand Prix circuit (owner, 2026-11-24): flown over at any height, never landed or driven on
+do
+	local po = newPlayer("O", 1)
+	-- a Roam Aero-Formula flying low over the circuit (20 over its surface): left alone
+	local oc = newCar(po, "AeroFormula", v3(500, 20, 100), v3(1, 0, 0), 1, 1)
+	oc.model:SetAttribute("Flying", true)
+	advance(1)
+	T.guardCar(oc, clock)
+	check(#oc.model.pivots == 0 and oc.model:GetAttribute("Flying") == true and oc.chassis.Anchored == false, "flying low over the circuit: not moved (%d pivots)", #oc.model.pivots)
+	-- landing (flight off) anywhere over it: refused
+	advance(1)
+	T.flightRemote(po, false)
+	check(oc.model:GetAttribute("Flying") == true and (lastNote(po) or ""):find("can't land") ~= nil, "landing over the circuit: refused (%s)", tostring(lastNote(po)))
+	-- getting out over it: refused (it would be set down on the circuit)
+	local savedRayO = workspaceMock.Raycast
+	workspaceMock.Raycast = function(_self: any, origin: any): any
+		return { Position = v3(origin.X, 0, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Asphalt" }
+	end
+	advance(1)
+	T.exitRemote(po)
+	check(oc.model:GetAttribute("Flying") == true and (lastNote(po) or ""):find("can't land") ~= nil, "getting out over the circuit: refused (%s)", tostring(lastNote(po)))
+	workspaceMock.Raycast = savedRayO
+	drop(oc)
+	-- one on its wheels on the circuit: its flight comes on where it is, no teleport
+	advance(1)
+	local ow = newCar(po, "AeroFormula", v3(0, 1, 0), v3(1, 0, 0), 1, 1)
+	advance(1)
+	T.guardCar(ow, clock)
+	check(ow.model:GetAttribute("Flying") == true and #ow.model.pivots == 0 and ow.chassis.Anchored == false, "an Aero-Formula on its wheels on the circuit: flight on in place (%d pivots)", #ow.model.pivots)
+	drop(ow)
+end
 
 for _, line in gaps do
 	print("KNOWN GAP " .. line)

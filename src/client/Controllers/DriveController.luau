@@ -108,6 +108,22 @@ local function flightCeiling(model: Model): number
 	return if m then m.config.FLIGHT_CEILING else World.FLIGHT_CEILING
 end
 
+-- Over the Grand Prix circuit (outside a race) the flying vehicles fly but never land or drive
+-- (owner, 2026-11-24): a floor CIRCUIT_FLOOR studs over the surface that the flight model eases
+-- to a stop on, wherever the circuit zone (CircuitPath.contains, at surface height, plus
+-- CIRCUIT_FLOOR_MARGIN) is under the vehicle. -math.huge elsewhere.
+local CIRCUIT_FLOOR = 12 -- studs over the circuit surface (the fences are 9)
+local CIRCUIT_FLOOR_MARGIN = 6 -- studs past the circuit zone (the server's CIRCUIT_KEEP_OUT)
+local function overCircuit(pos: Vector3): boolean
+	return CircuitPath.contains(Vector3.new(pos.X, CircuitPath.SURFACE_Y, pos.Z), CIRCUIT_FLOOR_MARGIN)
+end
+local function flightFloor(model: Model, pos: Vector3): number
+	if model:GetAttribute("Mode") == "Race" or not overCircuit(pos) then
+		return -math.huge
+	end
+	return CircuitPath.SURFACE_Y + CIRCUIT_FLOOR
+end
+
 local DriveController = {}
 
 local player = Players.LocalPlayer
@@ -362,7 +378,10 @@ local function canExit(): (boolean, string?)
 	if s.model:GetAttribute("Mode") == "Race" and s.model:GetAttribute("RaceDone") ~= true then
 		return false, "Use QUIT RACE to leave the race"
 	end
-	if s.flying or s.airborne then
+	-- the Aero-Formula and the Sky Shuttle can get out in the air: the server sets them down on
+	-- the ground under them first (VehicleService setDownForExit; E climbs there, so Space, gamepad
+	-- A or the GET OUT button does it)
+	if (s.flying or s.airborne) and not (s.canFly or s.spec.heli ~= nil) then
 		return false, "Land first to get out"
 	end
 	return true, nil
@@ -912,6 +931,7 @@ local function onStep(dt: number)
 			-- VehiclePhysics reads its ceiling field every step (a lower one clamps the hold altitude)
 			local sd = s.sim :: any
 			sd.ceiling = flightCeiling(s.model)
+			sd.floor = flightFloor(s.model, cf.Position)
 		end
 	end
 	if s.roam and not s.flying then
@@ -1057,6 +1077,11 @@ local function toggleFlight()
 		return
 	end
 	lastFlight = now
+	-- (the server refuses it too)
+	if s.flying and s.model:GetAttribute("Mode") ~= "Race" and overCircuit(s.chassis.Position) then
+		DriveInput.toast("You can't land on the Grand Prix circuit")
+		return
+	end
 	Net.event("Flight"):FireServer(not s.flying)
 end
 
@@ -1408,6 +1433,18 @@ function DriveController.init()
 	initialised = true
 	DriveInput.init()
 	VehicleFX.init()
+	-- streaming holds the player's own physics while the area around them loads: in the output,
+	-- with the vehicle and its speed, so a "rubber banding" report can be matched to a pause
+	player:GetPropertyChangedSignal("GameplayPaused"):Connect(function()
+		local s = current
+		local speed = if s then s.chassis.AssemblyLinearVelocity.Magnitude else 0
+		print(("[DriveController] gameplay %s (%s at %.0f studs/s%s)"):format(
+			if player.GameplayPaused then "paused while the world loads" else "resumed",
+			if s then s.vehicle.id else "on foot",
+			speed,
+			if s and s.flying then ", flying" else ""
+		))
+	end)
 	local level = validLevel(player:GetAttribute("Assists"))
 	if level then
 		assistLevel = level

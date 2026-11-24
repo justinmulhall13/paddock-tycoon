@@ -1227,6 +1227,23 @@ local function flightTest(id: string): string
 	check(id, w.offset < -0.5 * spec.suspension.travel / S, "flight: wheels should hang at droop")
 	check(id, rig.sim.telemetry.flying, "flight: telemetry.flying false")
 	check(id, rig.bad == nil, "flight: " .. tostring(rig.bad))
+	-- the flight floor (over the Grand Prix circuit): a full dive, nose down, stops on it
+	do
+		local sd = rig.sim :: any
+		local floorY = rig.body.py - 100
+		sd.floor = floorY
+		local lowest = math.huge
+		for _ = 1, 60 * 15 do
+			inp.lift = -1
+			inp.pitch = -1
+			setInput(rig, 1, 0, 0)
+			frame(rig, 1 / 60)
+			lowest = math.min(lowest, rig.body.py)
+		end
+		inp.pitch = 0
+		check(id, lowest >= floorY - 1, string.format("flight: dove %.1f studs under the floor", floorY - lowest))
+		sd.floor = -math.huge
+	end
 	-- land: switch off and fall back to the ground, wheels take the load
 	rig.sim:setFlight(false)
 	rig.body.py = rig.cog + 4

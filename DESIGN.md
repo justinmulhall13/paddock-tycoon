@@ -428,11 +428,19 @@ the centre, is `docs/specs/island.md`.
   F FLY (helicopter: F START ROTORS). In the air, E CLIMB, Q DIVE, UP / DOWN NOSE UP AND DOWN,
   F DRIVE. With the rotors turning, E CLIMB, Q DESCEND, W FORWARD, S BACK, F STOP ROTORS. With a
   gamepad it shows the platform's button pictures (D-pad up, RB / LB, RT / LT, right stick). It is
-  hidden on touch, where the FLY / CLIMB / DIVE buttons are labelled.
+  hidden on touch, where the FLY / CLIMB / DIVE buttons are labelled. Its last row is SPACE GET
+  OUT (gamepad A); the tacho's E hint is off in these two.
+  **Space or gamepad A gets out of the Aero-Formula and the Sky Shuttle** (owner, 2026-11-24),
+  on the ground or in the air (E keeps climbing in flight). In the air the server
+  (`setDownForExit`) first sets the vehicle down on the ground straight under it (flight off,
+  facing the way it flew, anchored and parked as any other), then the driver steps out beside it
+  onto that ground or pad. It refuses over water ("Fly over land to get out") and on ground too
+  steep to stand on (normal Y 0.7 or less). These two have no Space handbrake (gamepad X still
+  is); in every other vehicle Space is the handbrake and A stays sunk.
   The car parks where it stopped, anchored, stood back on its wheels only if it was tipped past
   0.8 upright or left in the air, with a **Drive** prompt (Get in on the race grid) to get back
   in; Garage puts a parked plot car back in its bay after 20 s away, as with bikes. In flight E
-  and Q climb and dive and E does not get you out ("Land first to get out"); in a race E, X and
+  and Q climb and dive and E does not get you out (Space does, above); in a race E, X and
   the button do nothing before the flag ("Use QUIT RACE to leave the race"), both checked on the
   server too. Manual shifting moved to Left Shift / Left Control (Q still shifts down on the
   ground; gamepad R1 / L1). The gamepad camera is the right stick click on every vehicle (Y too
@@ -1497,8 +1505,17 @@ and the yachts still float.
 - **Flight.** One ceiling everywhere: 1,200 (absolute), over the island and over your own plot
   alike, while free roam is open to you; the highest ground is 986. A Roam Aero-Formula flies
   inside |x|, |z| ≤ 7,000, at least 10 over the ground or the sea ("That's the edge of the flying
-  zone"). It can fly over any paddock but cannot land in a closed one (the door rule) or come down
-  on the Grand Prix circuit (it is lifted off). Leaving and coming home work as for ground cars
+  zone"). It can fly over any paddock but cannot land in a closed one (the door rule).
+  **The Grand Prix circuit is flown over, never landed or driven on** (owner, 2026-11-24), for the
+  Aero-Formula and the Sky Shuttle alike: no server keep-out while flying (the old lift to 60
+  studs over the surface was a snap), a flight floor 12 studs over the circuit surface wherever
+  the circuit zone (6 studs wider) is underneath (`DriveController` flightFloor sets
+  `VehiclePhysics` `floor`; the descent eases to a stop on it, as on the ceiling, and a vehicle
+  under it climbs back, a helicopter off its skids too), and landing, rotors off or getting out
+  over it are refused ("You can't land on the Grand Prix circuit", client and server). A flyer
+  that is on its wheels or skids there anyway gets its flight switched on in place (no teleport)
+  and the floor lifts it; without the pass it is lifted clear as before. The circuit's car
+  colliders are 5 studs high and the paddock fences 9, under the floor. Leaving and coming home work as for ground cars
   (the plot box, at any height). The client reads the ceiling at 10 Hz: 1,200 once the island is
   ready and you are not in a Grand Prix, else 420. In flight its wheels are ducted-fan rotors
   (**Aero-Formula transform** under Driving physics).

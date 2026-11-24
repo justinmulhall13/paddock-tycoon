@@ -235,6 +235,33 @@ do
 	check(rig.bad == nil, "climb/hover/descend: %s", tostring(rig.bad))
 end
 
+-- the flight floor (DriveController over the Grand Prix circuit, 2026-11-24): Q held all the way
+-- down stops on it, never under it; on its skids under a floor with the engine on it lifts off
+-- by itself and settles on it
+do
+	local rig = airborne(60)
+	local sd = rig.sim :: any
+	local floorY = rig.body.py - 40
+	sd.floor = floorY
+	local lowest = math.huge
+	set(rig, 0, 0, 0, -1)
+	run(rig, 15, DT, function(r)
+		lowest = math.min(lowest, r.body.py)
+	end)
+	check(lowest >= floorY - 0.5, "floor: Q held went %.2f studs under it", floorY - lowest)
+	check(math.abs(rig.body.py - floorY) < 1, "floor: settled %.2f studs off it", rig.body.py - floorY)
+
+	local parked = makeRig()
+	run(parked, 2, DT)
+	local pd = parked.sim :: any
+	pd.floor = parked.body.py + 12
+	parked.sim:setFlight(true)
+	set(parked, 0, 0, 0, 0)
+	run(parked, hp.spoolUp + 12, DT)
+	check(math.abs(parked.body.py - pd.floor) < 1.5, "floor: from the skids it rose to %.1f, want %.1f", parked.body.py, pd.floor)
+	check(parked.bad == nil and rig.bad == nil, "floor: %s", tostring(parked.bad or rig.bad))
+end
+
 -- the height readout keeps counting past the flight model's ground probe (80 studs)
 do
 	local rig = airborne(300)

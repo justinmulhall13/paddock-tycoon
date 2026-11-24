@@ -14,6 +14,8 @@
 --           While flying: E/Q climb/dive (so E never gets out in the air), Up/Down pitch.
 --           The helicopter (Options.heli): F starts and stops the rotors; while they turn E/Q
 --           climb/descend and W/S fly forward/back; E gets out once it stands with them off.
+--           Space (gamepad A) gets out of the Aero-Formula and the helicopter, in the air too
+--           (the server sets them down first); they have no Space handbrake (gamepad X still is).
 --           On a bike (Options.bike): W pedal, S brake, A/D steer, E (or X) get off; no handbrake,
 --           no shifting and no gearbox toggle (the rider's box shifts itself).
 --           Whether getting out is allowed (never in a race before the flag: QUIT RACE is the way
@@ -673,6 +675,10 @@ local function onKey(_: string, state: Enum.UserInputState, io: InputObject): En
 			if options.bike or not flyingNow then
 				fire("exit")
 			end
+		elseif code == Enum.KeyCode.Space then
+			if options.canFly or options.heli then
+				fire("exit")
+			end
 		elseif code == Enum.KeyCode.Q then
 			shiftDownQueued = not options.bike and not flyingNow
 		elseif code == Enum.KeyCode.LeftShift then
@@ -734,6 +740,11 @@ local function onPad(_: string, state: Enum.UserInputState, io: InputObject): En
 		end
 	elseif code == Enum.KeyCode.ButtonB then
 		padExitAt = if began then os.clock() else nil
+	elseif code == Enum.KeyCode.ButtonA then
+		-- A (Jump) gets out of the flying vehicles; in every other vehicle it stays sunk
+		if began and (options.canFly or options.heli) then
+			fire("exit")
+		end
 	elseif code == Enum.KeyCode.DPadUp then
 		if began then
 			fire("flight")
@@ -1083,7 +1094,8 @@ function DriveInput.read(dt: number, speed: number, assists: string, flying: boo
 	input.steer = math.clamp(steer, -1, 1)
 
 	-- a bicycle has no handbrake (and no gear lever, below)
-	input.handbrake = not options.bike and (keys[Enum.KeyCode.Space] == true or padHandbrake or touchHandbrake)
+	local spaceBrake = keys[Enum.KeyCode.Space] == true and not (options.canFly or options.heli) -- Space gets out of those
+	input.handbrake = not options.bike and (spaceBrake or padHandbrake or touchHandbrake)
 
 	-- shifting (edges) or, in the air, climb/dive and pitch
 	if flying then

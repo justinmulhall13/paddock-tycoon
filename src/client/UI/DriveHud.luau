@@ -1229,7 +1229,10 @@ function refreshHint()
 	if b.hintKey.Text ~= key then
 		b.hintKey.Text = key
 	end
-	local carShown = exitOk and not touch
+	-- the flying vehicles list Space / A in their controls card instead (E climbs in the air)
+	local spec = DriveController.spec()
+	local flyer = DriveController.canFly() or (spec ~= nil and spec.heli ~= nil)
+	local carShown = exitOk and not touch and not flyer
 	if u.carHint.Visible ~= carShown then
 		u.carHint.Visible = carShown
 	end
@@ -1251,8 +1254,10 @@ local KEY_WORDS: { [Enum.KeyCode]: string } = {
 	[K.S] = "S",
 	[K.Up] = "UP",
 	[K.Down] = "DOWN",
+	[K.Space] = "SPACE",
 }
-local function controlRows(heli: boolean, flying: boolean): { ControlRow }
+local GET_OUT_ROW: ControlRow = { keys = { K.Space }, pad = { K.ButtonA }, action = "GET OUT" }
+local function modeRows(heli: boolean, flying: boolean): { ControlRow }
 	if heli then
 		if not flying then
 			return { { keys = { K.F }, pad = { K.DPadUp }, action = "START ROTORS" } }
@@ -1274,6 +1279,13 @@ local function controlRows(heli: boolean, flying: boolean): { ControlRow }
 		{ keys = { K.Up, K.Down }, pad = { K.Thumbstick2 }, action = "NOSE UP AND DOWN" },
 		{ keys = { K.F }, pad = { K.DPadUp }, action = "DRIVE" },
 	}
+end
+
+-- The mode's rows, then Space / A to get out (it sets the vehicle down first in the air).
+local function controlRows(heli: boolean, flying: boolean): { ControlRow }
+	local rows = modeRows(heli, flying)
+	table.insert(rows, GET_OUT_ROW)
+	return rows
 end
 
 local function keyCap(parent: Instance, code: Enum.KeyCode, pad: boolean, order: number)
@@ -1331,6 +1343,7 @@ function refreshControls(heli: boolean, flying: boolean)
 		return
 	end
 	controlsShape = shape
+	refreshHint() -- the tacho's E hint is off in the flying vehicles
 	local card = u.controls
 	for _, child in card:GetChildren() do
 		if child:IsA("GuiObject") then

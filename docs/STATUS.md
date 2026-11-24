@@ -2,6 +2,38 @@
 
 Updated 2026-11-23. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Flying vehicles: Space gets out, helicopter climb, GP circuit (2026-11-24, master)
+- Owner: "make jump or space get out of the helicopter and flying car"; "the flying car is also
+  still rubber banding and glitching really bad".
+- **Space / gamepad A** get out of the Aero-Formula and the Sky Shuttle, in the air too: the server
+  sets the vehicle down on the ground under it first (`VehicleService` `setDownForExit`; refused
+  over water or steep ground). The controls card has a SPACE GET OUT row. They lose the Space
+  handbrake (gamepad X still works).
+- **Helicopter glitch found**: above 80 studs its height readout cast a 1,500-stud Spherecast;
+  Roblox refuses any over 1,024, so every step there errored and DriveController dropped all
+  forces for that frame (the owner's last session logged "Attempt to shapecast with distance
+  1500"). The Sky Shuttle fell, caught itself and climbed again. Now cast in pieces of 1,000
+  (`CAST_MAX`). `tools/lib/rbxshim` refuses casts over 1,024 like Roblox, so test_heli fails on
+  the old code.
+- Owner, later: "the helocopter cannot fly upwards it keeps rubber banding down during climb".
+  That is the cast above exactly: under 80 studs it climbs, over 80 every step failed and it
+  dropped. test_heli now flies its altitude checks with the 1,024 limit enforced.
+- **GP circuit** (owner: "fly over the GP circuit, but not drive on it"): flight over it at any
+  height with no server keep-out (the old 60-stud lift was a snap, felt as rubber banding over the
+  circuit), a 12-stud flight floor over it (`VehiclePhysics.floor`, set by DriveController), and
+  landing, rotors off or getting out over it refused. A flyer on its wheels there gets flight on
+  in place. Shop and catalog text no longer promise "land on any track". New checks: test_heli
+  and test_physics (the floor holds a full descent / nose-down dive; the helicopter rises off its
+  skids to it), test_roam (no move flying low over it, landing and exit refused, flight on in place).
+- **Aero-Formula**: besides the circuit lift, no cause found offline. Its flight is smooth in the harness at 60 fps, 30 fps
+  and with 1/15 s hitches (at most 0.16 rad/s wobble per frame, 1.3 studs of altitude bob),
+  only the helicopter cast a probe over 1,024, the driver owns it (`keepOwner`), the wheel fold
+  is client-side Motor6D.Transform only, and its 152 studs/s cruise is well under the 236 studs/s
+  server limit. New output lines catch it next time: `[VehicleService] reset ...` (server: every
+  reset with vehicle, mode, flying, speed, reason) and `[DriveController] gameplay paused ...`
+  (client: streaming pauses with the vehicle and speed). If neither shows while it glitches, it
+  is the frame rate (Studio Play has run at 15 fps here).
+
 ## After the play-test, 2026-11-23 (master)
 - `TextChatService.ChatVersion` switched to TextChatService in Properties; place saved.
 - **Chat in the top-right corner** (owner: centred on the right looked odd). RaceHud drops the

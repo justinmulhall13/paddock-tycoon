@@ -139,7 +139,7 @@ local BACKDROP_ALPHA = 0.45
 
 -- Short, punchy card copy (the config text stays the long description).
 local SHORT: { [string]: string } = {
-	FlyingCar = "Fly anywhere. Land on any track.",
+	FlyingCar = "Fly anywhere. Land on your own track.",
 	CashX2 = "Double cash from everything. Forever.",
 	VIP = "+20% cash from everything. Forever.",
 	Hypercar = "An exclusive closed-cockpit hypercar.",
@@ -171,7 +171,7 @@ local HERO = {
 	tagline = "THE GP CAR THAT FLIES",
 	bullets = {
 		"Real GP-1 body on four normal wheels",
-		"Lift off anywhere, land on any track",
+		"Lift off anywhere, land on your own track",
 		"Earns like your best car",
 	},
 	owned = "Yours! Pick it at your HQ tablet.",

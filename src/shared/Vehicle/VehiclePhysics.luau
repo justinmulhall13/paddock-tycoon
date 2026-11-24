@@ -225,6 +225,12 @@ local HELI_SKID_DAMPING = 0.9 -- skid spring damping ratio
 local HELI_SKID_GRIP = 8 -- 1/s: skid friction toward rest, per unit of the contact's static mass
 local HELI_PROBE = 80 -- studs: the ground probe straight down from the CoM
 local HELI_FAR_PROBE = 1500 -- studs: the height readout's probe once that misses (past any ceiling)
+-- studs per shapecast: Roblox refuses a Spherecast longer than 1,024 studs (it errors, the step
+-- fails and the driver's client drops every force for that frame), so a longer probe is cast in
+-- pieces. A single 1,500-stud cast did exactly that above HELI_PROBE: the Sky Shuttle lost its
+-- thrust every frame there, fell, caught itself and climbed again (owner, 2026-11-24:
+-- "rubber banding and glitching really bad").
+local CAST_MAX = 1000
 local HELI_AIR = 0.35 -- m: skids this high with none touching = in the air
 local HELI_SUB_LIFT = 0.9 -- weights of thrust a rotor below liftOff can make
 local HELI_IDLE_LIFT = 0.3 -- weights of thrust idling on the skids at full rotor speed
@@ -382,6 +388,8 @@ type SimData = {
 	gearboxPref: GearboxMode,
 	flying: boolean,
 	ceiling: number,
+	floor: number, -- absolute Y a flying vehicle eases to a stop at (and climbs back to): over the
+	-- Grand Prix circuit, which is flown over but never landed or driven on (DriveController sets it)
 	-- constants
 	bike: boolean,
 	kartJack: boolean,
@@ -837,6 +845,7 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		gearboxPref = "Auto",
 		flying = false,
 		ceiling = opts.flightCeiling or DEFAULT_CEILING,
+		floor = -math.huge,
 		bike = bike,
 		kartJack = spec.kind == "Kart" and spec.diff == "Locked",
 		rider = eng.rider == true,
@@ -1148,6 +1157,15 @@ local function flightStep(self: Sim, dt: number, input: Input, body: Body): (Vec
 	if self.flightAlt > self.ceiling then
 		self.flightAlt = self.ceiling
 	end
+	-- the floor, as the ceiling upside down: the descent eases to a stop on it, and under it the
+	-- target is a climb back up to it
+	local over = (alt - self.floor) * S
+	if over < 20 then
+		vyT = max(vyT, -over * 0.5)
+	end
+	if self.flightAlt < self.floor then
+		self.flightAlt = self.floor
+	end
 	local ayCmd = math.clamp((vyT - vys) * 3, -aMax, aMax)
 	fy += mass * (G + ayCmd)
 
@@ -1308,8 +1326,19 @@ local function heliStep(self: Sim, dt: number, input: Input, body: Body, cast: C
 		agl = max(0, (probe.distance + 0.5 - self.heliDrop) * S)
 		shownAgl = agl
 	else
-		local far = cast(com, Vector3.new(0, -HELI_FAR_PROBE, 0), 0.5)
-		shownAgl = if far then max(agl, (far.distance + 0.5 - self.heliDrop) * S) else HELI_FAR_PROBE * S
+		-- HELI_FAR_PROBE in pieces of at most CAST_MAX (each starts where the last one ended)
+		local farDist: number? = nil
+		local reach = HELI_PROBE -- the short probe already found nothing above this
+		while reach < HELI_FAR_PROBE do
+			local len = min(CAST_MAX, HELI_FAR_PROBE - reach)
+			local far = cast(com - Vector3.new(0, reach, 0), Vector3.new(0, -len, 0), 0.5)
+			if far then
+				farDist = reach + far.distance
+				break
+			end
+			reach += len
+		end
+		shownAgl = if farDist then max(agl, (farDist + 0.5 - self.heliDrop) * S) else HELI_FAR_PROBE * S
 	end
 	local grounded = contacts > 0
 	local airborne = not grounded and agl > HELI_AIR
@@ -1344,7 +1373,8 @@ local function heliStep(self: Sim, dt: number, input: Input, body: Body, cast: C
 	-- collective: a climb rate (lift input), the held height, or the autopilot's descent; eased
 	-- to a touchdown near the ground; idle on the skids with no lift asked for
 	local thrust = 0
-	local flyMode = (not grounded or liftIn > 0.05) and rotor > 0
+	-- (on its skids under the flight floor, over the GP circuit, it lifts off by itself)
+	local flyMode = (not grounded or liftIn > 0.05 or (self.flying and alt < self.floor)) and rotor > 0
 	if flyMode then
 		local aStop = max(hp.liftG * G * rotor * rotor - G, 1)
 		local vyT
@@ -1367,6 +1397,13 @@ local function heliStep(self: Sim, dt: number, input: Input, body: Body, cast: C
 		end
 		if self.heliAlt > self.ceiling then
 			self.heliAlt = self.ceiling
+		end
+		local over = (alt - self.floor) * S -- the floor (above): ease to a stop on it, climb back to it
+		if over < 20 then
+			vyT = max(vyT, -over * 0.5)
+		end
+		if self.heliAlt < self.floor then
+			self.heliAlt = self.floor
 		end
 		local ayCmd = math.clamp((vyT - vys) * HELI_VY_GAIN, -0.8 * G, 0.8 * G)
 		thrust = math.clamp(mass * (G + ayCmd) / max(U.Y, 0.5), 0, maxT)
