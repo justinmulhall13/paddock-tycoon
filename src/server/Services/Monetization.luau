@@ -81,6 +81,7 @@ local function refreshPasses(player: Player)
 	if PlayerData.get(player) ~= s then
 		return -- left while checking
 	end
+	s.passesChecked = true -- no yield before the passes below are written: the offline payout sees them
 	local bought = boughtHere[player]
 	local changed = false
 	for key, owned in result do

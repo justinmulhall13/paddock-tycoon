@@ -49,6 +49,7 @@ export type Session = {
 	data: Data,
 	derived: Progress.Derived,
 	passes: { [string]: boolean },
+	passesChecked: boolean, -- the first pass ownership check is done (Monetization); offline pay waits for it
 	group: boolean,
 	joinedAt: number,
 	playtimeClaimed: { [number]: boolean },
@@ -406,6 +407,7 @@ local function onPlayerAdded(player: Player)
 		data = data,
 		derived = Progress.derive(data.owned, trophyCount(data)),
 		passes = {},
+		passesChecked = false,
 		group = inGroup,
 		joinedAt = workspace:GetServerTimeNow(),
 		playtimeClaimed = {},

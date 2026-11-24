@@ -186,7 +186,7 @@ the centre, is `docs/specs/island.md`.
    is paid into cash once on load). Their rate, `Progress.aiRate` (drivers x AI lap cash / the
    car's lap x 1.15), is the cash panel's "+$x/s" and the only per-second figure on the HUD; it
    does not show before the first driver. Offline they earn 25% of it for up to 8 hours, paid in
-   on join.
+   on join once the game-pass check is done (2x Cash and VIP count; at most 30 s extra wait).
    **Lap cash from upgrades.** Every upgrade with fans, sponsors or prestige points (the junk
    clearing, cones, hay, Yard Lights, start line, chairs, signs, bleachers, kerbs and the rest,
    land and HQ upgrades too) adds its points as a percentage to every lap's cash, player and AI

@@ -105,14 +105,16 @@ local function tickPlot(plot: Plots.Plot, now: number)
 	end
 end
 
--- Offline earnings: paid into cash on join.
-local function offline(player: Player, s: PlayerData.Session)
+-- Offline earnings: paid into cash on join, once the pass check is done (2x Cash and VIP count).
+local OFFLINE_DELAY = 4 -- seconds after the save loads
+local PASS_WAIT = 30 -- longest wait after that for the pass check before paying without it
+local function offline(player: Player, s: PlayerData.Session, joinedAt: number)
 	local last = s.data.lastOnline
 	local vehicle = s.derived.bestVehicle
 	if last <= 0 or s.derived.aiDrivers <= 0 or not vehicle then
 		return
 	end
-	local away = math.min(os.time() - last, Economy.OFFLINE_CAP_SECONDS)
+	local away = math.min(joinedAt - last, Economy.OFFLINE_CAP_SECONDS)
 	if away < 60 then
 		return
 	end
@@ -132,7 +134,17 @@ end
 
 function AIDrivers.init()
 	PlayerData.Loaded:Connect(function(player: Player, s: PlayerData.Session)
-		task.delay(4, offline, player, s)
+		local joinedAt = os.time()
+		task.spawn(function()
+			task.wait(OFFLINE_DELAY)
+			local t0 = os.clock()
+			while not s.passesChecked and os.clock() - t0 < PASS_WAIT and PlayerData.get(player) == s do
+				task.wait(0.5)
+			end
+			if PlayerData.get(player) == s then
+				offline(player, s, joinedAt)
+			end
+		end)
 	end)
 	Plots.Released:Connect(clear)
 	-- lap clock (1 Hz)
