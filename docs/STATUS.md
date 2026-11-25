@@ -1,6 +1,17 @@
 # Development status
 
-Updated 2026-11-24. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-11-25. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## Security: game passes, race entry, flying over a free paddock (2026-11-25, branch qa/pass-1124, offline only)
+- A game pass is granted from PromptGamePassPurchaseFinished only after
+  `UserOwnsGamePassAsync` confirms it (Monetization `confirmPurchase`: up to 8 asks over about a
+  minute, one at a time per pass; Studio still takes the signal's word, as test purchases never
+  show as owned). A faked "purchased" signal grants nothing; an unconfirmed real one shows on the
+  next join's check. receipts.luau covers a forged signal, a spammed one and a lagging answer.
+- `clearEntry` also takes the player off RaceService's own `entered` list, so a second QUIT RACE
+  after retiring answers "You're not entered" instead of "The race has started" (race_exit.luau).
+- A player with no paddock flying high over a free one (the fly-over rule) is no longer given it;
+  landing in it still claims it (door.luau).
 
 ## World: flyers and closed paddocks, footbridges, haze, bridge silhouettes (2026-11-25, branch qa/pass-1124, offline only)
 - Landing, rotors off and getting out over another team's paddock whose door keeps you out are

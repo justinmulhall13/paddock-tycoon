@@ -39,7 +39,7 @@ the centre, is `docs/specs/island.md`.
 ## Core loop
 1. Join in the **race lobby** on the south promenade, right behind the starting grid. A claim
    screen offers the six team colours (taken ones show their owner; QUICK PICK takes the first
-   free one); walking into a free paddock claims it too. Once claimed, TELEPORT TO MY PADDOCK
+   free one); walking into a free paddock claims it too (or landing in one: flying high over it does not). Once claimed, TELEPORT TO MY PADDOCK
    (or the PADDOCK button in the side menu, any time off a race) puts you on the spawn mat 9
    studs off the Dirt Track's edge by the start line, facing along the main straight with the camera behind
    you, so the first thing to do is run. Every respawn lands there (`Config/Land.spawn`; on the

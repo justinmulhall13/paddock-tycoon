@@ -12,6 +12,7 @@
 --   * one flying low over it (under Plots.FLYOVER_HEIGHT, among the roofs) is sent out
 --   * one high up with its flight off (falling in) is sent out
 --   * an open door lets everyone in
+--   * a player with no paddock flying high over a free one is not given it; landing in it is
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Shim = require("../lib/rbxshim")
@@ -186,6 +187,21 @@ local pivots0 = visitor.Character.pivots
 visitor.root.Position = centre + Vector3.new(-20, 4, 0)
 sched.advance(1)
 check(visitor.Character.pivots == pivots0, "an open door: the visitor walks in")
+
+-- a player with no paddock flying high over a free one is not given it; landing in it claims it
+do
+	local free = Plots.list[3]
+	check(free.owner == nil, "plot 3 is free (test setup)")
+	local fc = free.origin.Position
+	local drifter = newPlayer("Drifter", fc + Vector3.new(0, 800, 0))
+	PD.join(drifter, { owned = {}, settings = { door = "Open" } })
+	sit(drifter, "Helicopter", true)
+	sched.advance(1)
+	check(Plots.of(drifter) == nil and free.owner == nil, "flying 800 over a free paddock: claimed it")
+	drifter.root.Position = fc + Vector3.new(0, 20, 0)
+	sched.advance(0.5)
+	check(Plots.of(drifter) == free, "landing in a free paddock: not claimed")
+end
 
 check(#sched.errors == 0, "no task errors (%d)", #sched.errors)
 C.finish()

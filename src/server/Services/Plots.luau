@@ -317,8 +317,11 @@ function Plots.init(contentFolder: Folder)
 				if root then
 					local plot = Plots.at(root.Position)
 					if plot and plot.owner == nil and byPlayer[player] == nil and PlayerData.get(player) then
-						-- classic tycoon: walking into a free paddock claims it
-						claimPlot(player, plot)
+						-- classic tycoon: walking into a free paddock claims it (flying high over
+						-- one does not; landing in it does)
+						if not flyingOver(plot, player, root) then
+							claimPlot(player, plot)
+						end
 					elseif plot and not isAllowed(plot, player) and not flyingOver(plot, player, root) then
 						eject(plot, player)
 					end
