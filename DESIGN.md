@@ -438,12 +438,14 @@ the centre, is `docs/specs/island.md`.
   on the ground or in the air (E keeps climbing in flight). In the air the server
   (`setDownForExit`) first sets the vehicle down on the ground straight under it (flight off,
   facing the way it flew, anchored and parked as any other), then the driver steps out beside it
-  onto that ground or pad. It refuses over water ("Fly over land to get out") and on ground too
+  onto that ground or pad, parked along the slope (up = the ground's normal, so neither end is
+  buried in a hill). It refuses over water ("Fly over land to get out") and on ground too
   steep to stand on (normal Y 0.7 or less). Any other vehicle got out of high in the air (no
   ground within 14 studs under it: a car off a jump or a bridge, the Aero-Formula dropping after
   LAND) is set down the same way first ("Land first to get out" over the sea), and one its driver
   leaves up there (a death in flight) is set down when it goes vacant, or sent back when there is
-  no ground to stand it on, so nothing is left anchored in the sky. The set-down and parking rays
+  no ground to stand it on, so nothing is left anchored in the sky. A flyer left without the exit
+  (a reset or a death) parks with its flight off, rotors stopped and wheels back, on the pad too. The set-down and parking rays
   see what a car collides with, never another vehicle, and go through the invisible CarBarrier
   walls along the rails. These two have no Space handbrake (gamepad X still
   is); in every other vehicle Space is the handbrake and A stays sunk.
@@ -1529,7 +1531,10 @@ and the yachts still float.
 - **Flight.** One ceiling everywhere: 1,200 (absolute), over the island and over your own plot
   alike, while free roam is open to you; the highest ground is 986. A Roam Aero-Formula flies
   inside |x|, |z| ≤ 7,000, at least 10 over the ground or the sea ("That's the edge of the flying
-  zone"). It can fly over any paddock but cannot land in a closed one (the door rule).
+  zone"; the client's flight floor stops a descent 10 over the open sea, the same easing as over
+  the circuit, so only the server's backstop teleports). It can fly over any paddock but cannot
+  land in a closed one (the door rule: a flyer more than 120 over the plot's ground, above every
+  roof, is flying over it; lower than that the door sends it out).
   **The Grand Prix circuit is flown over, never landed or driven on** (owner, 2026-11-24), for the
   Aero-Formula and the Sky Shuttle alike: no server keep-out while flying (the old lift to 60
   studs over the surface was a snap), a flight floor 12 studs over the circuit surface wherever
@@ -1537,7 +1542,8 @@ and the yachts still float.
   `VehiclePhysics` `floor`; the descent eases to a stop on it, as on the ceiling, and a vehicle
   under it climbs back, a helicopter off its skids too), and landing, rotors off or getting out
   over it are refused ("You can't land on the Grand Prix circuit", client and server). A flyer
-  that is on its wheels or skids there anyway gets its flight switched on in place (no teleport)
+  that is on its wheels or skids there anyway gets its flight switched on in place (no teleport;
+  in free roam only over that same zone, so a landing on the infield or a grandstand roof stands)
   and the floor lifts it; without the pass it is lifted clear as before. The circuit's car
   colliders are 5 studs high and the paddock fences 9, under the floor. Leaving and coming home work as for ground cars
   (the plot box, at any height). The client reads the ceiling at 10 Hz: 1,200 once the island is

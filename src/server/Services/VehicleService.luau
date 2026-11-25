@@ -1101,6 +1101,20 @@ end
 -- EXIT_AIR over the ground) or tipped past PARK_UPRIGHT: one sitting on its wheels, on a slope
 -- or a bank too, stays exactly where it stopped. Returns false when there is no ground within
 -- PARK_PROBE (onVacant then sets it down with the long probe).
+-- A parked vehicle's frame with its pivot (the ground under its centre) at `p`, facing the flat
+-- unit `look`, on ground facing `normal`: its look tilted into the slope so neither the nose nor
+-- the tail sinks into a hill; a car also rolls with a side slope (up = the normal), a bike stays
+-- upright (no lean).
+local function groundFrame(p: Vector3, look: Vector3, normal: Vector3, bike: boolean): CFrame
+	local n = if normal.Magnitude > 1e-3 and normal.Y > 0.05 then normal.Unit else Vector3.yAxis
+	local along = look - n * look:Dot(n)
+	if along.Magnitude < 1e-3 then
+		return CFrame.lookAt(p, p + look)
+	end
+	along = along.Unit
+	return CFrame.lookAt(p, p + along, if bike then Vector3.yAxis else n)
+end
+
 local function standParked(car: Car): boolean
 	local cf = car.model:GetPivot()
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
@@ -1123,7 +1137,7 @@ local function standParked(car: Car): boolean
 	if not bike and cf.UpVector.Y >= PARK_UPRIGHT and cf.Position.Y - hit.Position.Y <= EXIT_AIR then
 		return true -- on its wheels
 	end
-	car.model:PivotTo(CFrame.lookAt(hit.Position, hit.Position + look.Unit))
+	car.model:PivotTo(groundFrame(hit.Position, look.Unit, hit.Normal, bike))
 	return true
 end
 
@@ -1168,6 +1182,12 @@ local function onVacant(car: Car)
 	car.chassis.AssemblyLinearVelocity = Vector3.zero
 	car.chassis.AssemblyAngularVelocity = Vector3.zero
 	car.chassis.Anchored = true
+	if car.vehicle.flying or car.vehicle.heli then
+		-- left without the Exit remote (a reset or a death in flight): flight off, so a parked
+		-- flyer never keeps its rotors spinning or its wheels folded as fans; it takes off again
+		-- from the ground when its driver gets back in and presses F
+		car.model:SetAttribute("Flying", false)
+	end
 	if car.mode ~= "Race" and not standParked(car) then
 		-- nothing under it within PARK_PROBE (a driver who died in flight, one who got out of a car
 		-- falling off a bridge): set it down on the ground straight under it, flight off, rather
@@ -1948,10 +1968,17 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 	local hx, hz = look.X, look.Z
 	local rule = Roam.rule(car, pos.X, pos.Y, pos.Z, flying, now)
 	if rule == "circuit" and car.vehicle.flying then
-		-- a flyer on its wheels or skids there: flight on in place, no teleport (liftOffCircuit)
-		liftOffCircuit(car, pos)
-		car.lastCheck = now
-		return
+		local s = PlayerData.get(car.player)
+		local canFly = car.vehicle.heli or (s ~= nil and s.passes.FlyingCar == true)
+		if not canFly or overCircuit(pos) then
+			-- a flyer on its wheels or skids there: flight on in place, no teleport (liftOffCircuit)
+			liftOffCircuit(car, pos)
+			car.lastCheck = now
+			return
+		end
+		-- landed in the stadium off the circuit zone (the infield, a grandstand roof): allowed, the
+		-- same no-landing area as LAND, STOP ROTORS and getting out (overCircuit), as the plot guard
+		rule = nil
 	end
 	if rule then
 		local cf: CFrame
@@ -2449,8 +2476,8 @@ function setDownForExit(car: Car): string?
 	car.chassis.AssemblyLinearVelocity = Vector3.zero
 	car.chassis.AssemblyAngularVelocity = Vector3.zero
 	car.chassis.Anchored = true
-	-- the model's pivot is the ground under its centre (build: chassis.PivotOffset)
-	car.model:PivotTo(CFrame.lookAt(p, p + look))
+	-- the model's pivot is the ground under its centre (build: chassis.PivotOffset), on the slope
+	car.model:PivotTo(groundFrame(p, look, hit.Normal, car.vehicle.seat == "Bike"))
 	return nil
 end
 

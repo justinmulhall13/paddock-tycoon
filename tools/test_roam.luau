@@ -1166,6 +1166,45 @@ do
 	T.onVacant(hc2)
 	check(hc2.destroyed and T.active[ph2] == nil, "left in flight over the sea: sent back")
 
+	-- a reset with the rotors turning on the pad (ground right under it): parked with flight off,
+	-- so its rotors stop on every client
+	carGroundAt(20)
+	local ph3 = newPlayer("H3", 2, v3(4000, 9, 505))
+	local hc3 = plotCar(ph3, "Helicopter", v3(4000, 20, 500), v3(0, 0, 1))
+	hc3.model:SetAttribute("Flying", true)
+	hc3.seat.Occupant = nil
+	T.onVacant(hc3)
+	check(not hc3.destroyed and hc3.chassis.Anchored == true and hc3.model:GetAttribute("Flying") == false, "left with the rotors on, on the pad: parked, flight off (flying %s)", tostring(hc3.model:GetAttribute("Flying")))
+	drop(hc3)
+	-- an Aero-Formula hovering 8 over the ground when its driver resets: parked on the ground, wheels back
+	local ph4 = newPlayer("H4", 2, v3(4000, 9, 505))
+	local hc4 = plotCar(ph4, "AeroFormula", v3(4000, 28, 500), v3(0, 0, 1))
+	hc4.model:SetAttribute("Flying", true)
+	hc4.seat.Occupant = nil
+	T.onVacant(hc4)
+	check(not hc4.destroyed and hc4.model:GetAttribute("Flying") == false, "left hovering low: parked, flight off (flying %s)", tostring(hc4.model:GetAttribute("Flying")))
+	drop(hc4)
+
+	-- set down on a 30 degree hillside: parked along the slope (up = the ground's normal), so
+	-- neither end is buried in the hill
+	local slope = v3(0, math.cos(math.rad(30)), math.sin(math.rad(30)))
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any, params: any): any
+		if params and params.CollisionGroup == "Car" and dir.Y < 0 and origin.Y >= 20 and origin.Y + dir.Y <= 20 then
+			return { Position = v3(origin.X, 20, origin.Z), Instance = {}, Normal = slope, Material = "Grass" }
+		end
+		return nil
+	end
+	local ps = newPlayer("S", 2, v3(4000, 9, 505))
+	local sc = plotCar(ps, "AeroFormula", v3(4000, 80, 500), v3(0, 0, 1))
+	sc.model:SetAttribute("Flying", true)
+	advance(1)
+	T.exitRemote(ps)
+	advance(1)
+	local sp = sc.model:GetPivot()
+	local up = sp.UpVector
+	check(sc.model:GetAttribute("Flying") == false and near(sp.Position.Y, 20, 1e-6) and near(up.X, slope.X, 1e-3) and near(up.Y, slope.Y, 1e-3) and near(up.Z, slope.Z, 1e-3), "set down on a slope: along the slope (up %.2f %.2f %.2f)", up.X, up.Y, up.Z)
+	drop(sc)
+
 	-- getting out over a guard rail: set down on the road, not on its invisible barrier (y 25)
 	local barrier: any = { CollisionGroup = "CarBarrier", Name = "RailBarrier" }
 	local groups: { any } = {}
@@ -1257,6 +1296,18 @@ do
 	T.guardCar(ow, clock)
 	check(ow.model:GetAttribute("Flying") == true and #ow.model.pivots == 0 and ow.chassis.Anchored == false, "an Aero-Formula on its wheels on the circuit: flight on in place (%d pivots)", #ow.model.pivots)
 	drop(ow)
+	-- landed inside the stadium but off the circuit zone (a grandstand roof): the landing stands,
+	-- the guard never switches its flight back on (one no-landing area: the zone)
+	advance(1)
+	local og = newCar(po, "AeroFormula", v3(0, 20, 360), v3(1, 0, 0), 1, 1)
+	og.model:SetAttribute("Flying", true)
+	advance(1)
+	T.flightRemote(po, false)
+	check(og.model:GetAttribute("Flying") == false, "landing in the stadium off the circuit zone: accepted")
+	advance(1)
+	T.guardCar(og, clock)
+	check(og.model:GetAttribute("Flying") == false and #og.model.pivots == 0, "landed off the circuit zone: the guard leaves it landed (%d pivots, flying %s)", #og.model.pivots, tostring(og.model:GetAttribute("Flying")))
+	drop(og)
 end
 
 for _, line in gaps do
