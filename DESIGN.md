@@ -439,7 +439,13 @@ the centre, is `docs/specs/island.md`.
   (`setDownForExit`) first sets the vehicle down on the ground straight under it (flight off,
   facing the way it flew, anchored and parked as any other), then the driver steps out beside it
   onto that ground or pad. It refuses over water ("Fly over land to get out") and on ground too
-  steep to stand on (normal Y 0.7 or less). These two have no Space handbrake (gamepad X still
+  steep to stand on (normal Y 0.7 or less). Any other vehicle got out of high in the air (no
+  ground within 14 studs under it: a car off a jump or a bridge, the Aero-Formula dropping after
+  LAND) is set down the same way first ("Land first to get out" over the sea), and one its driver
+  leaves up there (a death in flight) is set down when it goes vacant, or sent back when there is
+  no ground to stand it on, so nothing is left anchored in the sky. The set-down and parking rays
+  see what a car collides with, never another vehicle, and go through the invisible CarBarrier
+  walls along the rails. These two have no Space handbrake (gamepad X still
   is); in every other vehicle Space is the handbrake and A stays sunk.
   The car parks where it stopped, anchored, stood back on its wheels only if it was tipped past
   0.8 upright or left in the air, with a **Drive** prompt (Get in on the race grid) to get back

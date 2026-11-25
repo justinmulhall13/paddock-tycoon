@@ -907,7 +907,22 @@ check(VS.roamCar(pn) == car.model, "roamCar returns the Roam car")
 VS.endRoam(pn)
 check(car.destroyed and car.model.Parent == nil and T.active[pn] == nil and VS.roamCar(pn) == nil, "endRoam removes it")
 
+-- Vehicle ground (rays in the Car group, as VehicleService's groundRay casts them) at height `y`
+-- under every point; the exit spot's own rays (Character group) still see nothing, so it takes its
+-- side spot. Returns the Raycast mock it replaced.
+local function carGroundAt(y: number): any
+	local saved = workspaceMock.Raycast
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any, params: any): any
+		if params and params.CollisionGroup == "Car" and dir.Y < 0 and origin.Y >= y and origin.Y + dir.Y <= y then
+			return { Position = v3(origin.X, y, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Grass" }
+		end
+		return nil
+	end
+	return saved
+end
+
 -- m. exit parks it; it goes after 120 s away, stays while the owner is near
+local savedGroundM = carGroundAt(9) -- the cars below stand on the ground (their pivot at y 9)
 local po = newPlayer("O", 2, v3(-1450, 9, 705))
 car = newCar(po, "F1", v3(-1450, 9, 700), v3(0, 0, 1), 1, 1)
 T.exitRemote(po)
@@ -950,6 +965,7 @@ do
 	advance(1)
 	check(pr3.root.Position ~= before, "exit in a race after the flag: the driver gets out")
 	drop(rc)
+	workspaceMock.Raycast = savedGroundM
 
 	advance(1)
 	local pf = newPlayer("F", 2, v3(-1450, 9, 705))
@@ -1053,8 +1069,10 @@ do
 		n += 1
 		local p = newPlayer("Exit" .. n, 2, v3(3000, y + 1, 505))
 		local c = newCar(p, "F1", v3(3000, y + 1, 500), v3(0, 0, 1), 1, 1)
-		c.model.GetPivot = function(): any
-			return CFrame.new(v3(3000, y, 500)) -- the ground under the car centre (build: PivotOffset)
+		c.model.GetPivot = function(self: any): any
+			-- the ground under the car centre (build: PivotOffset), until it is set down
+			local last = self.pivots[#self.pivots]
+			return last or CFrame.new(v3(3000, y, 500))
 		end
 		T.exitRemote(p)
 		check(not c.destroyed, "exit on terrain: the Roam car stays parked")
@@ -1078,11 +1096,122 @@ do
 	q = exitAt(20)
 	check(at(q, 2996, 23, 500), "exit under an overhang: the next clear spot (%s)", tostring(q))
 	overhang = nil
-	-- in the air (an Aero-Formula 40 over the ground): no floor under it, the old side spot
+	-- high in the air (a car 40 over the ground, off a jump): it is set down on the ground under
+	-- it first, so the driver steps out on the ground (it used to stay anchored in the sky, the
+	-- driver dropped from the side spot)
 	q = exitAt(60)
-	check(at(q, 3004, 63.5, 500), "exit in the air: the side spot as before (%s)", tostring(q))
+	check(at(q, 3004, 23, 500), "exit high in the air: set down, the driver on the ground (%s)", tostring(q))
 	workspaceMock.Raycast, workspaceMock.GetPartBoundsInBox = savedRay, savedBox
 	workspaceMock.Terrain = nil
+end
+
+-- m3. nothing left anchored in the sky: getting out of any vehicle high in the air sets it down
+-- first; a vehicle whose driver leaves it there (a death in flight) is set down or sent back; the
+-- set-down ray goes through the invisible CarBarrier walls; a reset never lets a parked car go
+do
+	local savedRay = workspaceMock.Raycast
+	local savedBox, savedOverlap = workspaceMock.GetPartBoundsInBox, env.OverlapParams
+	workspaceMock.GetPartBoundsInBox = function(): any
+		return {}
+	end
+	env.OverlapParams = { new = function(): any
+		return {}
+	end }
+	local function water(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.Y + dir.Y > 2 then
+			return nil
+		end
+		return { Position = v3(origin.X, 2, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Water" }
+	end
+
+	-- a kart falling off a bridge, 40 over the ground: E sets it down, the driver steps out low
+	carGroundAt(20)
+	local pk = newPlayer("K", 2, v3(4000, 60, 505))
+	local kc = newCar(pk, "F1", v3(4000, 60, 500), v3(0, 0, 1), 1, 1)
+	advance(1)
+	T.exitRemote(pk)
+	advance(1)
+	local kp = kc.model:GetPivot().Position
+	check(near(kp.Y, 20, 1e-6) and kc.chassis.Anchored == true and not kc.destroyed, "a car got out of in a fall: set down on the ground (y %.1f)", kp.Y)
+	check(pk.root.Position.Y < 30, "a car got out of in a fall: the driver steps out on the ground (y %.1f)", pk.root.Position.Y)
+	drop(kc)
+
+	-- the same over the sea: refused, nothing moved
+	workspaceMock.Raycast = water
+	local pk2 = newPlayer("K2", 2, v3(4000, 60, 505))
+	local kc2 = newCar(pk2, "F1", v3(4000, 60, 500), v3(0, 0, 1), 1, 1)
+	local k2Before = pk2.root.Position
+	advance(1)
+	T.exitRemote(pk2)
+	advance(1)
+	check(lastNote(pk2) == "Land first to get out" and #kc2.model.pivots == 0 and pk2.root.Position == k2Before, "a car falling into the sea: getting out refused (%s)", tostring(lastNote(pk2)))
+	drop(kc2)
+
+	-- a driver who dies in the Sky Shuttle at 500: it is set down, flight off, not left hovering
+	carGroundAt(20)
+	local ph = newPlayer("H", 2, v3(4000, 9, 505))
+	local hc = plotCar(ph, "Helicopter", v3(4000, 500, 500), v3(0, 0, 1))
+	hc.model:SetAttribute("Flying", true)
+	hc.seat.Occupant = nil
+	T.onVacant(hc)
+	local hp = hc.model:GetPivot().Position
+	check(not hc.destroyed and near(hp.Y, 20, 1e-6) and hc.chassis.Anchored == true and hc.model:GetAttribute("Flying") == false, "left in flight: set down on the ground (y %.1f, flying %s)", hp.Y, tostring(hc.model:GetAttribute("Flying")))
+	drop(hc)
+	-- the same over the sea: sent back, never anchored in the sky
+	workspaceMock.Raycast = water
+	local ph2 = newPlayer("H2", 2, v3(4000, 9, 505))
+	local hc2 = plotCar(ph2, "Helicopter", v3(4000, 500, 500), v3(0, 0, 1))
+	hc2.model:SetAttribute("Flying", true)
+	hc2.seat.Occupant = nil
+	T.onVacant(hc2)
+	check(hc2.destroyed and T.active[ph2] == nil, "left in flight over the sea: sent back")
+
+	-- getting out over a guard rail: set down on the road, not on its invisible barrier (y 25)
+	local barrier: any = { CollisionGroup = "CarBarrier", Name = "RailBarrier" }
+	local groups: { any } = {}
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any, params: any): any
+		table.insert(groups, params and params.CollisionGroup)
+		if dir.Y >= 0 then
+			return nil
+		end
+		for _, e in (params and params.FilterDescendantsInstances) or {} do
+			if e == barrier then
+				return if origin.Y + dir.Y <= 20 then { Position = v3(origin.X, 20, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Asphalt" } else nil
+			end
+		end
+		return if origin.Y + dir.Y <= 25 then { Position = v3(origin.X, 25, origin.Z), Instance = barrier, Normal = v3(0, 1, 0), Material = "Plastic" } else nil
+	end
+	local pb = newPlayer("B", 2, v3(4000, 9, 505))
+	local bc = plotCar(pb, "AeroFormula", v3(4000, 80, 500), v3(0, 0, 1))
+	bc.model:SetAttribute("Flying", true)
+	advance(1)
+	T.exitRemote(pb)
+	advance(1)
+	local bp = bc.model:GetPivot().Position
+	check(near(bp.Y, 20, 1e-6) and bc.model:GetAttribute("Flying") == false, "set down past an invisible barrier onto the road (y %.1f)", bp.Y)
+	check(groups[1] == "Car", "the set-down ray is cast in the Car group (%s)", tostring(groups[1]))
+	drop(bc)
+
+	-- a reset (the island still forming) then E within 0.2 s: the parked plot car stays anchored
+	carGroundAt(9)
+	local pz = newPlayer("Z", 2, v3(-1450, 9, 705))
+	local zc = plotCar(pz, "F1", v3(-1450, 9, 700), v3(0, 0, 1))
+	T.resetCar(zc, CFrame.new(v3(-1450, 9, 700)), "The island is still forming")
+	zc.seat.Occupant = nil
+	T.onVacant(zc)
+	advance(1)
+	check(zc.chassis.Anchored == true, "parked right after a reset: stays anchored")
+	drop(zc)
+	-- with the driver still in, the reset hands the car back as before
+	local pz2 = newPlayer("Z2", 2, v3(-1450, 9, 705))
+	local zc2 = plotCar(pz2, "F1", v3(-1450, 9, 700), v3(0, 0, 1))
+	T.resetCar(zc2, CFrame.new(v3(-1450, 9, 700)), "The island is still forming")
+	advance(1)
+	check(zc2.chassis.Anchored == false and zc2.chassis.owner == pz2, "a reset with the driver in: released to the driver")
+	drop(zc2)
+
+	workspaceMock.Raycast = savedRay
+	workspaceMock.GetPartBoundsInBox, env.OverlapParams = savedBox, savedOverlap
 end
 
 -- n. flight toggle is allowed in Roam, refused in a race

@@ -1054,24 +1054,20 @@ local function giveOwnership(car: Car)
 	end)
 end
 
--- A bike left at speed, leaned over or in the air stands upright on the ground under it, facing
--- the way it went (the model's pivot is the ground under its centre), instead of freezing in
--- whatever pose it had. A car is only moved when it was left in the air (its pivot more than
--- EXIT_AIR over the ground) or tipped past PARK_UPRIGHT: one sitting on its wheels, on a slope
--- or a bank too, stays exactly where it stopped. No ground within PARK_PROBE: it stays where it is.
-local function standParked(car: Car)
-	local cf = car.model:GetPivot()
-	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
-	if look.Magnitude < 0.1 then
-		-- nose straight up or down: the roof points back or forward
-		local up = if cf.LookVector.Y > 0 then -cf.UpVector else cf.UpVector
-		look = Vector3.new(up.X, 0, up.Z)
-		if look.Magnitude < 0.1 then
-			return
+local GROUND_BARRIERS = 8 -- CarBarrier walls a ground ray may pass through before it gives up
+
+-- The ground a vehicle would stand on, straight down from `origin` for `reach` studs: what a car
+-- collides with (the Car group: never another vehicle or a character), and never one of the
+-- invisible CarBarrier walls along the rails and the circuit (DriveController.cast: they are not
+-- road), which the ray goes on through. Water counts (the callers refuse it themselves).
+local function groundRay(car: Car, origin: Vector3, reach: number): RaycastResult?
+	local ignore: { Instance } = { car.model }
+	for _, name in { "Vehicles", "GhostCars" } do
+		local f = workspace:FindFirstChild(name)
+		if f then
+			table.insert(ignore, f)
 		end
 	end
-	local bike = car.vehicle.seat == "Bike"
-	local ignore: { Instance } = { car.model }
 	for _, p in Players:GetPlayers() do
 		if p.Character then
 			table.insert(ignore, p.Character)
@@ -1079,17 +1075,60 @@ local function standParked(car: Car)
 	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = ignore
 	params.RespectCanCollide = true
-	local hit = workspace:Raycast(cf.Position + Vector3.new(0, 3, 0), Vector3.new(0, -(PARK_PROBE + 3), 0), params)
-	if not hit or hit.Normal.Y <= 0.7 then
-		return
+	params.CollisionGroup = "Car"
+	params.IgnoreWater = false
+	for _ = 1, GROUND_BARRIERS do
+		params.FilterDescendantsInstances = ignore
+		local hit = workspace:Raycast(origin, Vector3.new(0, -reach, 0), params)
+		if not hit or hit.Instance.CollisionGroup ~= "CarBarrier" then
+			return hit
+		end
+		table.insert(ignore, hit.Instance)
+	end
+	return nil
+end
+
+-- No ground within PARK_PROBE under the vehicle's pivot (the ground under its centre): it is high
+-- in the air (off a jump or a bridge, flying, or dropping after LAND).
+local function farAboveGround(car: Car): boolean
+	return groundRay(car, car.model:GetPivot().Position + Vector3.new(0, 3, 0), PARK_PROBE + 3) == nil
+end
+
+-- A bike left at speed, leaned over or in the air stands upright on the ground under it, facing
+-- the way it went (the model's pivot is the ground under its centre), instead of freezing in
+-- whatever pose it had. A car is only moved when it was left in the air (its pivot more than
+-- EXIT_AIR over the ground) or tipped past PARK_UPRIGHT: one sitting on its wheels, on a slope
+-- or a bank too, stays exactly where it stopped. Returns false when there is no ground within
+-- PARK_PROBE (onVacant then sets it down with the long probe).
+local function standParked(car: Car): boolean
+	local cf = car.model:GetPivot()
+	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+	if look.Magnitude < 0.1 then
+		-- nose straight up or down: the roof points back or forward
+		local up = if cf.LookVector.Y > 0 then -cf.UpVector else cf.UpVector
+		look = Vector3.new(up.X, 0, up.Z)
+		if look.Magnitude < 0.1 then
+			return true
+		end
+	end
+	local bike = car.vehicle.seat == "Bike"
+	local hit = groundRay(car, cf.Position + Vector3.new(0, 3, 0), PARK_PROBE + 3)
+	if not hit then
+		return false
+	end
+	if hit.Normal.Y <= 0.7 then
+		return true
 	end
 	if not bike and cf.UpVector.Y >= PARK_UPRIGHT and cf.Position.Y - hit.Position.Y <= EXIT_AIR then
-		return -- on its wheels
+		return true -- on its wheels
 	end
 	car.model:PivotTo(CFrame.lookAt(hit.Position, hit.Position + look.Unit))
+	return true
 end
+
+-- (below: sets a vehicle down on the ground under it with the long probe, flight off)
+local setDownForExit: (car: Car) -> string?
 
 -- A parked Roam car stays until its owner has been away from it (no character, or farther than
 -- ROAM_PARK_REACH) for ROAM_PARK_SECONDS in a row; getting back in ends the watch.
@@ -1129,8 +1168,14 @@ local function onVacant(car: Car)
 	car.chassis.AssemblyLinearVelocity = Vector3.zero
 	car.chassis.AssemblyAngularVelocity = Vector3.zero
 	car.chassis.Anchored = true
-	if car.mode ~= "Race" then
-		standParked(car)
+	if car.mode ~= "Race" and not standParked(car) then
+		-- nothing under it within PARK_PROBE (a driver who died in flight, one who got out of a car
+		-- falling off a bridge): set it down on the ground straight under it, flight off, rather
+		-- than leave it anchored in the sky; over the sea or a cliff face it goes back instead
+		if setDownForExit(car) ~= nil then
+			destroyCar(car)
+			return
+		end
 	end
 	local prompt = car.prompt
 	if prompt then
@@ -1454,8 +1499,8 @@ local function resetCar(car: Car, cf: CFrame, reason: string, wasAnchored: boole
 	car.model:SetAttribute("ResetAt", workspace:GetServerTimeNow())
 	notify(car.player, reason, "Bad")
 	task.delay(OWNER_RETURN_DELAY, function()
-		-- a parked race car, Roam car or bike (driver out) stays anchored, as onVacant left it
-		if car.destroyed or anchoredBefore or ((car.mode ~= "Plot" or car.vehicle.seat == "Bike") and car.vacantSince ~= nil) then
+		-- a parked vehicle (driver out) stays anchored, as onVacant left it
+		if car.destroyed or anchoredBefore or car.vacantSince ~= nil then
 			return
 		end
 		chassis.Anchored = false
@@ -2375,20 +2420,10 @@ end
 -- pivot on the ground, facing the way it flew, anchored as every parked vehicle is), so the driver
 -- always steps out onto the ground or the pad, never in mid-air. Refused, with the reason, over
 -- water or ground too steep to stand a vehicle on. Returns nil once it stands there.
-local function setDownForExit(car: Car): string?
-	local ignore: { Instance } = { car.model }
-	for _, p in Players:GetPlayers() do
-		if p.Character then
-			table.insert(ignore, p.Character)
-		end
-	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = ignore
-	params.RespectCanCollide = true
-	params.IgnoreWater = false
-	local c = car.chassis.Position
-	local hit = workspace:Raycast(c, Vector3.new(0, -AIR_EXIT_PROBE, 0), params)
+-- Also used by onVacant for a vehicle left high in the air, and for a ground car got out of in a
+-- fall. The ground ray skips the invisible CarBarrier walls and other vehicles (groundRay).
+function setDownForExit(car: Car): string?
+	local hit = groundRay(car, car.chassis.Position, AIR_EXIT_PROBE)
 	if not hit then
 		return "Fly over land to get out"
 	end
@@ -2432,12 +2467,17 @@ local function exitRemote(player: Player)
 		notify(player, "Use QUIT RACE to leave the race", "Info")
 		return
 	end
-	-- in flight, or a helicopter still coming down with its rotors off: set it down first
-	local inAir = (car.vehicle.flying and car.model:GetAttribute("Flying") == true) or (car.vehicle.heli and airborne(car))
+	-- in flight, a helicopter still coming down with its rotors off, or any vehicle high in the
+	-- air (a car off a jump or a bridge, the Aero-Formula dropping after LAND): set it down first,
+	-- so it never stays anchored in the sky with the driver falling beside it
+	local flyer = car.vehicle.flying == true or car.vehicle.heli == true
+	local inAir = (car.vehicle.flying and car.model:GetAttribute("Flying") == true)
+		or (car.vehicle.heli and airborne(car))
+		or farAboveGround(car)
 	if inAir then
 		local why = setDownForExit(car)
 		if why then
-			notify(player, why, "Info")
+			notify(player, if flyer then why else "Land first to get out", "Info")
 			return
 		end
 	end
