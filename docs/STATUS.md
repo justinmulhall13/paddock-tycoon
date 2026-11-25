@@ -2,6 +2,19 @@
 
 Updated 2026-11-25. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Meta: admin tests off the global boards, the daily kiosk, the daily clock (2026-11-25, branch qa/pass-1124, offline only)
+- Admin cash, setcash, next, grant and passes on (AdminService and the Studio DevHook) mark the
+  save `adminTested` (new saved field, default false; player attribute AdminTested). Leaderboards
+  `collect` skips MOST SEASONS and TOP EARNERS for it, so owner test cash can't sit at the top of
+  every server's board for good; GP laps still count; `/reset` clears the mark. Entries written
+  before this change stay in the stores. DevHook grant and upto now patch "owned" before the
+  refresh (client lists and the Owner Door). New offline test `tools/services/admin_boards.luau`.
+- The plaza DAILY REWARD kiosk has a client "Daily Reward / Open" prompt (E, 8 studs, on foot) that
+  opens the DAILY tab (Rewards). Not seen in Play.
+- The daily claim state, its dot and the NEXT REWARD IN countdown use the server clock only, so a
+  device clock a minute off no longer lights CLAIM early or holds it back after UTC midnight.
+- The Rewards panel's abbreviated times were already spelled out in 6e8f8f7.
+
 ## Performance: Grand Prix rivals far from the camera leave the scene (2026-11-25, branch qa/pass-1124, offline only)
 - GhostCars takes a race rival's model out of workspace.GhostCars (unparented, not posed) when it
   is more than 1200 studs from the camera, and puts it back within 1100 (`cullRace`, every half

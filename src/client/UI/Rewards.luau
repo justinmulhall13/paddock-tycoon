@@ -6,11 +6,13 @@
 --     progress bar for the counts the client knows (laps, Grands Prix started, podiums, wins,
 --     seasons). Each trophy adds 2% cash; the header shows the total bonus.
 --   * DAILY: the 7-day streak strip (Rewards.Daily) from State.data.daily. Claimability mirrors
---     RewardService.dailyState: UTC days from os.time() (the server clock is used instead when the
---     device clock is more than two minutes off). CLAIM calls Net.func("ClaimDaily"). After a
+--     RewardService.dailyState: UTC days from the server clock (workspace:GetServerTimeNow), so the
+--     day turns over when the server's does, whatever the device clock says. CLAIM calls Net.func("ClaimDaily"). After a
 --     missed day the panel offers the Save My Streak product before the streak resets.
 --   * GIFTS: Rewards.Playtime timers from State.data.joinedAt (server time) and
 --     State.data.playtimeClaimed. CLAIM calls Net.func("ClaimPlaytime"):InvokeServer(index).
+--   * The DAILY REWARD kiosk in the plaza (Build/WorldHub tags its counter "DailyKiosk") gets a
+--     local "Daily Reward" prompt (E, 8 studs, on foot only) that opens the DAILY tab.
 --   * The REWARDS top-bar button shows a badge while anything can be claimed: TopBar.setBadge
 --     with the count, or our own dot on the button when TopBar has no setBadge. The count is also
 --     published as the LocalPlayer attribute "RewardsClaimable" (number).
@@ -33,6 +35,7 @@ local TextService = game:GetService("TextService")
 local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RewardsConfig = require(Shared.Config.Rewards)
@@ -106,12 +109,12 @@ local TOAST_H = 48
 local TOAST_TEXT = 18
 
 local DAY = 86400
-local CLOCK_TOLERANCE = 120 -- seconds the device clock may drift before the server clock is used
 local GIFT_MIN_CASH = 50 -- mirrors RewardService: a playtime gift pays at least this much
 local GIFT_SLACK = 1 -- seconds added to each gift timer so the server clock has surely passed it
 local GIFT_SPACING = 0.6 -- RewardService accepts one ClaimPlaytime per 0.5 s per player
 local TOAST_SECONDS = 2.8
 local BADGE_SCAN_DELAYS = { 1, 3, 8 }
+local KIOSK_TAG = "DailyKiosk" -- the plaza kiosk's counter (Build/WorldHub)
 
 local POP_IN = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local POP_OUT = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
@@ -208,14 +211,10 @@ end
 ------------------------------------------------------------------------------------------------
 -- Reward state (mirrors RewardService)
 
--- UTC seconds: os.time(), unless the device clock disagrees with the server by minutes.
+-- UTC seconds on the server's clock: RewardService decides the day with its own os.time(), so a
+-- device clock a minute off must not light CLAIM early or hold it back after midnight.
 local function utcNow(): number
-	local t = os.time()
-	local server = workspace:GetServerTimeNow()
-	if math.abs(server - t) > CLOCK_TOLERANCE then
-		return math.floor(server)
-	end
-	return t
+	return math.floor(workspace:GetServerTimeNow())
 end
 
 local function incomeRate(): number
@@ -1936,6 +1935,53 @@ function Rewards.init()
 			end
 		end
 	end)
+
+	-- the plaza kiosk: a prompt of this client's own in front of the counter (the counter streams
+	-- in and out, so each copy gets one as it arrives), shown on foot only so E stays with a vehicle
+	local kioskPrompts: { ProximityPrompt } = {}
+	local function gateKiosk(prompt: ProximityPrompt)
+		local on = player:GetAttribute("Vehicle") == nil
+		if prompt.Enabled ~= on then
+			prompt.Enabled = on
+		end
+	end
+	local function addKiosk(inst: Instance)
+		if not inst:IsA("BasePart") or inst:FindFirstChild("DailyKioskPrompt") then
+			return
+		end
+		local att = Instance.new("Attachment")
+		att.Name = "DailyKioskPrompt"
+		-- chest height, just clear of the counter's plaza face (the counter's -Z side)
+		att.Position = Vector3.new(0, 1.2, -inst.Size.Z / 2 - 0.6)
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.ObjectText = "Daily Reward"
+		prompt.ActionText = "Open"
+		prompt.KeyboardKeyCode = Enum.KeyCode.E
+		prompt.HoldDuration = 0
+		prompt.MaxActivationDistance = 8
+		prompt.Parent = att
+		prompt.Triggered:Connect(function()
+			Rewards.open("Daily")
+		end)
+		gateKiosk(prompt)
+		table.insert(kioskPrompts, prompt)
+		prompt.Destroying:Connect(function()
+			local i = table.find(kioskPrompts, prompt)
+			if i then
+				table.remove(kioskPrompts, i)
+			end
+		end)
+		att.Parent = inst
+	end
+	player:GetAttributeChangedSignal("Vehicle"):Connect(function()
+		for _, prompt in kioskPrompts do
+			gateKiosk(prompt)
+		end
+	end)
+	CollectionService:GetInstanceAddedSignal(KIOSK_TAG):Connect(addKiosk)
+	for _, inst in CollectionService:GetTagged(KIOSK_TAG) do
+		addKiosk(inst)
+	end
 
 	task.spawn(registerTopBar)
 end

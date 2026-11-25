@@ -715,6 +715,9 @@ the centre, is `docs/specs/island.md`.
   check. Reads refresh every 60 s, staggered (the lap board first, so the record is known early);
   seasons/earnings writes are debounced to 120 s per player; laps are written when they improve.
   Writes go through `UpdateAsync` and never replace a better stored value.
+- A save the admin tools have given cash, items or passes (`adminTested`, set by AdminService and
+  the Studio DevHook, cleared by an admin reset) never reaches MOST SEASONS or TOP EARNERS, here or
+  in the stores: a written entry can never go down again. Its GP laps still count.
 - Boards merge the global top 10 with live in-server values, so they update between reads and
   fall back to in-server data in Studio or when DataStores fail.
 
@@ -783,7 +786,8 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   viewing terrace with benches in the gap between the main grandstands, looking over the back of
   the grid.
 - The **infield plaza** holds the trophy monument, the Robux showroom (Aero-Formula and
-  Hypercar on turntables), the daily kiosk and the three leaderboards. Two footbridges link the
+  Hypercar on turntables), the daily kiosk (a "Daily Reward / Open" prompt at its counter, E, 8 studs, on foot, opens
+  the DAILY tab of the rewards panel) and the three leaderboards. Two footbridges link the
   promenades to the infield over the track.
 - Each plot: a team fence round the land you own (9 studs to the rail; its parts are car
   barriers, and an invisible FootBarrier wall to the post tops stops walkers too, past any jump:
