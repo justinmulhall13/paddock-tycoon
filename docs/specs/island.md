@@ -867,7 +867,7 @@ Runtime-built models cannot use `ModelLevelOfDetail` StreamingMesh, so each buil
 Mount Emberhold, Stormhorn Ridge, The Anvil) as sheets of 256 cells, each cell 2 triangles of 2
 wedges with vertices under the final ground (lowered until every triangle interior stays at least 2
 under it), the plume vent, and each bridge's towers, cables and deck (the truss as two girders; it
-shows from `ShowBeyond` 450 of the camera on). 857 parts (cap 900), tagged
+shows from `ShowBeyond` 450 of the camera on, or from the streamed radius when that is less). 857 parts (cap 900), tagged
 `IslandSilhouette`, CanCollide, CanQuery and CastShadow false. The client hides them where its own
 terrain has streamed in (the far view's probed radius) and, until that is measured, within
 `Island.Streaming.silhouetteHide` 800 of the camera.

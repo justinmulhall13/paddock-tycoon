@@ -1643,7 +1643,9 @@ and the yachts still float.
   height: from Y 150 to Y 700 Density falls to 0.62 and Haze to 0.36 of the ground values, eased,
   ten times a second. The ground values travel as the Atmosphere's `BaseDensity` and `BaseHaze`
   attributes, set by `WorldHub.lighting` and kept in step by DayNight's looks, so dusk and night
-  thin the same way.
+  thin the same way. DayNight still writes Density and Haze themselves (about 5 times a second
+  through dusk and dawn); IslandFX puts its local values back in the same frame each one
+  replicates, so the haze never flashes to the ground value high up or inside the HQ.
 - **Water.** WaterTransparency is 0.3 (was 0.45), so the deep straits read dark over the Mud bed
   instead of milky.
 
@@ -1661,8 +1663,9 @@ and the yachts still float.
   client hides them inside the radius it has streamed in. A bridge silhouette carries a
   `ShowBeyond` attribute (450): a client at Automatic graphics quality culls the real bridge's
   small parts from about 540, well inside the streamed radius, so the bridge silhouette shows
-  from 450 of the camera on, and its deck carries the stiffening truss as two solid girders, so
-  from afar the deck reads its full depth instead of a thin plate.
+  from 450 of the camera on (or from the streamed radius, when a low-memory client holds less
+  than that, so no gap opens between the two), and its deck carries the stiffening truss as two
+  solid girders, so from afar the deck reads its full depth instead of a thin plate.
 - **Far view.** The server computes a coarse 256-stud mesh of the island once (`Island/FarView`:
   2,405 triangles, about 0.8 s) and publishes it as `ReplicatedStorage.IslandFar`, a
   27,617-character StringValue. The client (`Controllers/IslandFar`) builds it locally as wedges in
