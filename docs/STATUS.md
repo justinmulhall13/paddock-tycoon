@@ -2,6 +2,15 @@
 
 Updated 2026-11-25. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Performance: Grand Prix rivals far from the camera leave the scene (2026-11-25, branch qa/pass-1124, offline only)
+- GhostCars takes a race rival's model out of workspace.GhostCars (unparented, not posed) when it
+  is more than 1200 studs from the camera, and puts it back within 1100 (`cullRace`, every half
+  second with the plot scan). Its race state keeps running, so it reappears in place; PitCrew
+  already copes with a missing ghost model, and VehicleFX skips unparented ones. Out on the island
+  a player no longer carries up to 12 race-car clones in the scene for the whole 15 minutes; from
+  the plots (370-400 studs from the circuit) only the rivals on the far side of the lap drop out.
+  No offline harness for client controllers; not seen in Play.
+
 ## Security: game passes, race entry, flying over a free paddock (2026-11-25, branch qa/pass-1124, offline only)
 - A game pass is granted from PromptGamePassPurchaseFinished only after
   `UserOwnsGamePassAsync` confirms it (Monetization `confirmPurchase`: up to 8 asks over about a

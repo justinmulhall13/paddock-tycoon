@@ -8,6 +8,8 @@
 --     On a pit stop (standings field `pit`, Config/Tyres) a rival follows the server's speed down
 --     the pit lane (Track/PitLane), stops in its team's box and is jacked up for the crew
 --     (ReplicatedStorage.PitStops, drawn by PitCrew); its model carries GhostId = the race car id.
+--     A rival more than 1200 studs from the camera is taken out of the scene (model unparented,
+--     not posed; its race state still runs) and put back within 1100 studs.
 --   * The plot AI drivers (plot attributes AIDrivers / AIVehicle / AILapTime / AIEpoch / AITier).
 --     Their position is a pure function of server time, so every client agrees: the
 --     SpeedProfile of the plot track, scaled so the lap takes exactly AILapTime. Built only
@@ -48,7 +50,9 @@ local METERS_PER_STUD = 0.448 -- VehicleSpecs.METERS_PER_STUD (bike lean from la
 local G = 9.81
 local PLOT_BUILD = 900 -- build plot ghosts within this many studs of the camera
 local PLOT_DROP = 1000 -- ... and drop them past this (hysteresis)
-local PLOT_SCAN = 0.5 -- seconds between plot scans
+local PLOT_SCAN = 0.5 -- seconds between plot scans (and race rival range checks)
+local RACE_HIDE = 1200 -- take a race rival out of the scene past this many studs from the camera
+local RACE_SHOW = 1100 -- ... and put it back within this (hysteresis)
 local SNAP = 140 -- studs of disagreement with the server before a rival snaps
 local CORRECT = 2.2 -- 1/s, soft correction toward the server distance
 local COOLDOWN = 0.55 -- pace after the flag
@@ -574,7 +578,7 @@ local function nameTag(rigRoot: BasePart, name: string, teamId: string?)
 	bb.Parent = rigRoot
 end
 
-local function spawnRig(vehicleId: string, teamId: string?, label: string?): Rig?
+local function spawnRig(vehicleId: string, teamId: string?, label: string?, hidden: boolean?): Rig?
 	local v = Vehicles.ById[vehicleId]
 	if not v then
 		return nil
@@ -600,7 +604,7 @@ local function spawnRig(vehicleId: string, teamId: string?, label: string?): Rig
 	if label then
 		nameTag(root, label, teamId)
 	end
-	model.Parent = ghostFolder()
+	model.Parent = if hidden then nil else ghostFolder()
 	local r: Rig = {
 		model = model,
 		root = root,
@@ -712,6 +716,7 @@ type RaceGhost = {
 	pitV: number, -- the server's speed on the pit run (studs/s)
 	pitQuiet: number, -- os.clock() until which pace estimates are skipped (just out of the pits)
 	team: string?,
+	hidden: boolean, -- out of range: model unparented and not posed (cullRace)
 }
 
 local raceGhosts: { [string]: RaceGhost } = {}
@@ -843,12 +848,15 @@ local function newRaceGhost(car: { [string]: any }, path: TrackPath.Path): RaceG
 	if not vehicle or not Vehicles.ById[vehicle] then
 		return nil
 	end
-	local r = spawnRig(vehicle, str(car.team), str(car.name))
+	local lane = laneFor(car.id)
+	local camera = workspace.CurrentCamera
+	local at = TrackPath.sample(path, num(car.distance) or 0, lane).Position
+	local hidden = camera ~= nil and (at - camera.CFrame.Position).Magnitude > RACE_HIDE
+	local r = spawnRig(vehicle, str(car.team), str(car.name), hidden)
 	if not r then
 		return nil
 	end
 	local ok, profile = pcall(SpeedProfile.build, path, vehicle, nil)
-	local lane = laneFor(car.id)
 	r.model:SetAttribute("GhostId", car.id) -- PitCrew finds the car its crew works on by this
 	return {
 		id = car.id,
@@ -874,6 +882,7 @@ local function newRaceGhost(car: { [string]: any }, path: TrackPath.Path): RaceG
 		pitV = 0,
 		pitQuiet = 0,
 		team = str(car.team),
+		hidden = hidden,
 	}
 end
 
@@ -1038,7 +1047,7 @@ local function stepRace(dt: number, now: number, camPos: Vector3)
 			end
 			g.v = speed
 			g.lateral += (g.lane - g.lateral) * math.min(1, dt * LANE_RATE)
-			if due(r, camPos) then
+			if not g.hidden and due(r, camPos) then
 				local bay = PitLane.bay(g.team)
 				local cf = if stopped and bay
 					then bay.box
@@ -1084,8 +1093,35 @@ local function stepRace(dt: number, now: number, camPos: Vector3)
 		end
 		local rate = if g.aim ~= g.lane then AVOID_RATE else LANE_RATE
 		g.lateral += (g.aim - g.lateral) * math.min(1, dt * rate)
-		if due(r, camPos) then
+		if not g.hidden and due(r, camPos) then
 			pose(r, path, g.d, g.lateral, speed, now)
+		end
+	end
+end
+
+-- Race rivals far from the camera leave the scene, like the plot ghosts past PLOT_DROP: the
+-- model is unparented (nothing to render) and not posed, while its race state keeps running in
+-- stepRace, so it comes back where it should be. Rivals sit on the circuit or the pit lane beside
+-- it, so the lap position stands in for the pose of a hidden one.
+local function cullRace(camPos: Vector3)
+	local path = circuit
+	if not path then
+		return
+	end
+	for _, g in raceGhosts do
+		local r = g.rig
+		local at = if g.started
+			then TrackPath.sample(path, g.d, g.lateral).Position
+			elseif g.placed then r.lastPos
+			else TrackPath.sample(path, g.serverD, g.lane).Position
+		local distance = (at - camPos).Magnitude
+		if g.hidden and distance < RACE_SHOW then
+			g.hidden = false
+			r.fresh = true -- posed on the next frame whatever the distance
+			r.model.Parent = ghostFolder()
+		elseif not g.hidden and distance > RACE_HIDE then
+			g.hidden = true
+			r.model.Parent = nil
 		end
 	end
 end
@@ -1217,6 +1253,7 @@ local function step(dt: number)
 		if next(raceGhosts) ~= nil and now - lastRaceUpdate > STALE and not raceStarted() then
 			clearRace()
 		end
+		cullRace(camPos)
 	end
 	stepRace(dt, now, camPos)
 	stepPlots(workspace:GetServerTimeNow(), now, camPos)
