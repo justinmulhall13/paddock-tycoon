@@ -2,6 +2,40 @@
 
 Updated 2026-11-25. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## QA pass, 2026-11-24 (branch qa/pass-1124, merged to master 2026-11-25, offline only)
+A full QA pass over the game. Every fix below has its own section further down; none has been
+seen in Play yet (the code is not synced to Studio). What a player will notice:
+- New soundtrack: rotating paddock and race playlists (7 bright pop / funk tracks round the
+  paddock, 6 driving rock / electro / dance tracks in a race), shuffled with no back-to-back
+  repeats and cross-faded track to track, instead of one loop each.
+- Saves and money: a slow save can no longer overwrite newer progress on leave or shutdown; an
+  out-of-date server no longer deletes items bought on a newer version; offline driver pay is no
+  longer lost by leaving right after joining and counts 2x Cash and VIP even when the pass check is
+  slow; game passes are no longer lost for a session when the join check fails, and unlock only
+  once Roblox confirms you own them; the Season Fee never banks a credit you cannot use.
+- Races: QUIT RACE, a disqualification or losing the race car never leaves you locked out or stuck;
+  pressing QUIT RACE twice no longer says the race has started; shortcut laps no longer set lap
+  records and the CLEAN STREAK resets straight away; Grand Prix AI rivals fade on old tyres as the
+  physics does.
+- Flying and vehicles: vehicles never stay frozen in the sky when you get out; flyers land, park
+  and skim the sea cleanly; flying high over a closed paddock no longer drags you down to its door,
+  and flyers cannot land in one; flying over a free paddock no longer claims it; cars can no longer
+  drive onto the footbridges from the hub end.
+- World: Club Circuit buy pads are no longer covered by the armco, folding chairs or a banner pole;
+  hedges and lamps along the promenade break for everyone at full speed; knocked-down lamps light
+  up again at night; no haze flashes at dusk and dawn and no bridge gaps on low-memory devices.
+- Sound and effects: parked cars switch their engines off, AI cars have engine sound, other
+  players' tyres squeal where yours do; Neon Trails switch off while you sit in a vehicle.
+- UI: calmer Robux tiles and buttons (no pulse or shine), spelled-out times and dates, chat top
+  right, gamepad B closes the garage cleanly; the Sky Shuttle pad shows its $100B price and your
+  progress; the plaza Daily Reward kiosk opens your daily reward, and the daily claim follows the
+  server clock.
+- Admin test cash and unlocks no longer land on the global Top Earners and Most Seasons boards.
+- Performance: Grand Prix rivals far from you leave the scene until you come back near them.
+- Offline suite at the merge: selene, every tools/test_* and check_* (test_physics included), the
+  four bundled / source-argument tests, test_trackside_pads, tools/test_services.sh,
+  tools/check_generated.sh (LapTimes and TyrePace current) and the sim (plot maxed 4.20 h) pass.
+
 ## Meta: admin tests off the global boards, the daily kiosk, the daily clock (2026-11-25, branch qa/pass-1124, offline only)
 - Admin cash, setcash, next, grant and passes on (AdminService and the Studio DevHook) mark the
   save `adminTested` (new saved field, default false; player attribute AdminTested). Leaderboards
