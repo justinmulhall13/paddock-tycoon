@@ -28,13 +28,17 @@ local RECEIPT_LOAD_WAIT = 60 -- seconds a receipt waits for its player's save to
 local RECEIPT_PASS_WAIT = 30 -- then, for income packs, the longest wait for the pass check (2x Cash, VIP)
 local PASS_RETRY_FIRST = 10 -- seconds before a failed pass check is tried again (then doubling)
 local PASS_RETRY_MAX = 60
+-- seconds between the ownership checks that confirm a pass purchase (about a minute in all:
+-- Roblox's ownership answer can lag a real purchase by a few seconds)
+local PASS_CONFIRM_WAITS = { 0, 1, 2, 3, 5, 8, 13, 30 }
 -- products paid from the income rate, which counts 2x Cash and VIP
 local INCOME_KINDS = { IncomeMinutes = true, StarterPack = true, SeasonFee = true }
 
--- Passes bought in this session. An ownership check that started before the purchase may come
--- back "not owned"; it must not take the pass away again.
+-- Passes bought in this session and confirmed by MarketplaceService. An ownership check that
+-- started before the purchase may come back "not owned"; it must not take the pass away again.
 local boughtHere: { [Player]: { [string]: boolean } } = {}
 local retrying: { [Player]: boolean } = {} -- a failed pass check is being retried
+local confirming: { [Player]: { [string]: boolean } } = {} -- pass purchases being confirmed
 
 local passById: { [number]: Shop.Pass } = {}
 for _, p in Shop.Passes do
@@ -140,6 +144,30 @@ local function refreshPasses(player: Player)
 	retrying[player] = nil
 end
 
+-- The purchase-finished signal's wasPurchased flag is not proof of a purchase (exploit clients
+-- have faked it): only UserOwnsGamePassAsync is. Asked a few times, since the answer can lag a
+-- real purchase. Studio test purchases never show as owned, so Studio takes the signal's word.
+local function confirmPurchase(player: Player, passId: number): boolean
+	if RunService:IsStudio() then
+		return true
+	end
+	for _, wait in PASS_CONFIRM_WAITS do
+		if wait > 0 then
+			task.wait(wait)
+		end
+		if not PlayerData.get(player) then
+			return false -- left (or not loaded yet: the join check will find the pass)
+		end
+		local ok, has = pcall(function()
+			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, passId)
+		end)
+		if ok and has == true then
+			return PlayerData.get(player) ~= nil -- (not left during the check)
+		end
+	end
+	return false
+end
+
 local function onPassPurchase(player: Player, passId: number, purchased: boolean)
 	if not purchased then
 		return
@@ -148,6 +176,18 @@ local function onPassPurchase(player: Player, passId: number, purchased: boolean
 	if not pass then
 		warn(("[Monetization] purchase of unknown pass id %s"):format(tostring(passId)))
 		return
+	end
+	local pending = confirming[player] or {}
+	if pending[pass.key] then
+		return -- already being confirmed (a repeated signal asks nothing more)
+	end
+	pending[pass.key] = true
+	confirming[player] = pending
+	local confirmed = confirmPurchase(player, passId)
+	pending[pass.key] = nil
+	if not confirmed then
+		warn(("[Monetization] pass %s for %d not confirmed by MarketplaceService"):format(pass.key, player.UserId))
+		return -- a real purchase still shows on the next join's check
 	end
 	local bought = boughtHere[player] or {}
 	bought[pass.key] = true
@@ -292,6 +332,7 @@ function Monetization.init()
 	Players.PlayerRemoving:Connect(function(player)
 		boughtHere[player] = nil
 		retrying[player] = nil
+		confirming[player] = nil
 	end)
 	for player in PlayerData.all() do
 		task.spawn(refreshPasses, player)

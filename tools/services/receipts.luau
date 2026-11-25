@@ -17,7 +17,8 @@
 -- check failing twice leaves the pass unknown (not false) and passesChecked false, and is retried
 -- until it answers (stopping once it does or the player leaves); an income pack replayed on join
 -- waits for the check (2x Cash counts), or pays without it after the wait; a purchase during a
--- slow check is not taken away and celebrates; DevAllPasses only in Studio. Errors (exit status
+-- slow check is not taken away and celebrates; a faked purchase signal grants nothing, a purchase
+-- whose ownership answer lags still unlocks; DevAllPasses only in Studio. Errors (exit status
 -- 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Shop = require("../../src/shared/Config/Shop")
@@ -99,16 +100,19 @@ local plots = {}
 -- game-pass ownership: owned[userId][passId]; failing[userId] = true (every pass) or { [passId] = true }
 -- throws; delay makes each check yield that long; calls lists the pass ids asked about
 local passMarket = { owned = {}, failing = {}, delay = 0, calls = {} }
+-- (the answer is what was true when the check was asked: a slow check can answer stale)
 local function ownsPassAsync(_, userId, passId)
 	table.insert(passMarket.calls, passId)
+	local f = passMarket.failing[userId]
+	local fails = f == true or (type(f) == "table" and f[passId])
+	local answer = (passMarket.owned[userId] or {})[passId] == true
 	if passMarket.delay > 0 then
 		sched.task.wait(passMarket.delay)
 	end
-	local f = passMarket.failing[userId]
-	if f == true or (type(f) == "table" and f[passId]) then
+	if fails then
 		error("HTTP 503 (Service Unavailable)")
 	end
-	return (passMarket.owned[userId] or {})[passId] == true
+	return answer
 end
 local market = {
 	PromptGamePassPurchaseFinished = SvcLoad.signal(sched),
@@ -462,7 +466,9 @@ do
 	passMarket.delay = 3
 	local p, s = joinChecked({ cash = 0 })
 	sched.advance(1)
+	passMarket.owned[p.UserId] = { [passId("FlyingCar")] = true } -- the real purchase
 	market.PromptGamePassPurchaseFinished._fire(p, passId("FlyingCar"), true)
+	sched.advance(4) -- the ownership check confirming it
 	check(s.passes.FlyingCar == true, "bought here: purchase not applied")
 	sched.advance(60)
 	passMarket.delay = 0
@@ -473,6 +479,37 @@ do
 	-- a cancelled prompt grants nothing
 	market.PromptGamePassPurchaseFinished._fire(p, passId("VIP"), false)
 	check(s.passes.VIP == false, "cancelled prompt: VIP granted")
+end
+
+-- a faked purchase-finished signal (wasPurchased true, nothing bought) grants nothing, even after
+-- the session's checks; a real purchase whose ownership answer lags a few seconds still unlocks
+do
+	local p, s = joinChecked({ cash = 0 })
+	sched.advance(1)
+	check(s.passesChecked == true and s.passes.CashX2 == false, "forged: test setup")
+	local calls0 = #passMarket.calls
+	market.PromptGamePassPurchaseFinished._fire(p, passId("CashX2"), true)
+	market.PromptGamePassPurchaseFinished._fire(p, passId("VIP"), true)
+	for _ = 1, 20 do -- a spammed signal asks no more than one confirmation per pass
+		market.PromptGamePassPurchaseFinished._fire(p, passId("VIP"), true)
+	end
+	sched.advance(90)
+	check(s.passes.CashX2 == false and s.passes.VIP == false, "forged: an unpaid pass was granted (CashX2 %s, VIP %s)", tostring(s.passes.CashX2), tostring(s.passes.VIP))
+	check(#net.of("Celebrate", p) == 0, "forged: celebrated an unpaid pass")
+	local asked = #passMarket.calls - calls0
+	check(asked > 0 and asked <= 2 * 8, "forged: %d ownership checks for two faked passes", asked)
+	-- the same player now really buys VIP, and the ownership answer shows it only 4 s later
+	market.PromptGamePassPurchaseFinished._fire(p, passId("VIP"), true)
+	sched.advance(2)
+	check(s.passes.VIP == false, "lagging: granted before ownership was confirmed")
+	passMarket.owned[p.UserId] = { [passId("VIP")] = true }
+	sched.advance(10)
+	check(s.passes.VIP == true and s.passes.CashX2 == false, "lagging: a confirmed purchase was not applied (VIP %s)", tostring(s.passes.VIP))
+	local c = net.of("Celebrate", p)
+	check(#c == 1 and c[1].args[2] == "VIP", "lagging: %d Celebrate sends", #c)
+	-- a later check never takes the confirmed pass away
+	sched.advance(60)
+	check(s.passes.VIP == true, "lagging: the pass was taken away")
 end
 
 -- DevAllPasses only counts in Studio
