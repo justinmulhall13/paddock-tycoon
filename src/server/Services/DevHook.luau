@@ -1,7 +1,9 @@
 --!strict
 -- Studio-only test hook. Plugin code (the command bar, Studio MCP) runs with its own module cache,
 -- so it can't reach live server state through require. This BindableFunction in ServerStorage
--- gives it a fixed set of test commands instead. Never created outside Studio.
+-- gives it a fixed set of test commands instead. Never created outside Studio. grant, upto,
+-- pass, cash and setcash mark the save admin-tested like AdminService does, so Studio test
+-- progress never reaches the global MOST SEASONS and TOP EARNERS boards.
 --   ServerStorage.DevHook:Invoke("grant")              -- own every season-1 item (+ $50K)
 --   ServerStorage.DevHook:Invoke("upto", price)          -- own every season-1 item costing at most
 --                                                         price (a mid-game plot for reviews)
@@ -39,11 +41,14 @@ local commands: { [string]: (Player, ...any) -> any } = {
 		if not s then
 			return "no session"
 		end
+		PlayerData.markAdminTested(p)
 		for _, it in Catalog.Items do
 			if it.rebirth <= s.data.rebirths then
 				s.data.owned[it.id] = true
 			end
 		end
+		-- "owned" first: the client's lists and the Owner Door rule (Plots) follow it
+		PlayerData.patch(p, "owned")
 		PlayerData.refresh(p)
 		PlayerData.addCash(p, 50000)
 		local plot = Plots.of(p)
@@ -58,11 +63,13 @@ local commands: { [string]: (Player, ...any) -> any } = {
 		if not s or not limit then
 			return "no session or price"
 		end
+		PlayerData.markAdminTested(p)
 		for _, it in Catalog.Items do
 			if it.rebirth <= s.data.rebirths and it.price <= limit and not it.luxury then
 				s.data.owned[it.id] = true
 			end
 		end
+		PlayerData.patch(p, "owned")
 		PlayerData.refresh(p)
 		local plot = Plots.of(p)
 		if plot then
@@ -71,10 +78,14 @@ local commands: { [string]: (Player, ...any) -> any } = {
 		return ("best=%s tier=%d stage=%d"):format(tostring(s.derived.bestVehicle), s.derived.trackTier, s.derived.facilityStage)
 	end,
 	pass = function(p: Player, key: any, on: any)
+		if on ~= false then
+			PlayerData.markAdminTested(p)
+		end
 		PlayerData.setPass(p, tostring(key), on ~= false)
 		return "ok"
 	end,
 	cash = function(p: Player, amount: any)
+		PlayerData.markAdminTested(p)
 		PlayerData.addCash(p, tonumber(amount) or 0)
 		return "ok"
 	end,
@@ -83,6 +94,7 @@ local commands: { [string]: (Player, ...any) -> any } = {
 		if not s then
 			return "no session"
 		end
+		PlayerData.markAdminTested(p)
 		s.data.cash = math.max(0, tonumber(amount) or 0)
 		PlayerData.patch(p, "cash")
 		return "ok"

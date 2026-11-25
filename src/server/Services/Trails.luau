@@ -1,7 +1,8 @@
 --!strict
 -- Neon Trails pass: team-colour light trails behind the owner's car (from each rear tyre) and their
 -- shoes. Built on the server so every client sees them; a 1 Hz sweep adds and removes them as the
--- pass, the character and the active car change (a handful of players, so polling is cheap).
+-- pass, the character and the active car change (a handful of players, so polling is cheap). The
+-- shoe trails show on foot only: in a seat (a car, a bike, the helicopter) they switch off at once.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -108,6 +109,24 @@ local function decorateCar(player: Player, car: Model)
 	car:SetAttribute(TAG, teamOf(player).id)
 end
 
+-- Shoe trails on only while the character is out of any seat.
+local function syncFeet(char: Model)
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local onFoot = hum == nil or hum.SeatPart == nil
+	for _, name in FOOT_PARTS do
+		local foot = char:FindFirstChild(name)
+		if foot then
+			for _, d in foot:GetChildren() do
+				if d:IsA("Trail") and d.Name == TAG then
+					d.Enabled = onFoot
+				end
+			end
+		end
+	end
+end
+
+local watched: { [Humanoid]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+
 local function carsOf(player: Player): { Model }
 	local out = {}
 	local folder = workspace:FindFirstChild("Vehicles")
@@ -139,6 +158,15 @@ local function sweep(player: Player)
 	local char = player.Character
 	if char then
 		refresh(char, decorateCharacter)
+		syncFeet(char)
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum and not watched[hum] then
+			watched[hum] = true
+			local c = char
+			hum:GetPropertyChangedSignal("SeatPart"):Connect(function()
+				syncFeet(c)
+			end)
+		end
 	end
 	for _, car in carsOf(player) do
 		refresh(car, decorateCar)

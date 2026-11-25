@@ -17,6 +17,9 @@ local RewardService = require(script.Parent.RewardService)
 
 local Purchases = {}
 
+-- newSeason stops here: the last season a team can reach (the client mirrors it).
+Purchases.FINAL_REBIRTH = Catalog.MAX_GATED_REBIRTH + 6
+
 local lastBuy: { [Player]: number } = {}
 local seasonHooks: { (Player) -> () } = {}
 
@@ -47,6 +50,7 @@ local function buy(player: Player, itemId: any): (boolean, string?)
 		return false, why
 	end
 	local it = Catalog.ById[itemId]
+	local wasComplete = Progress.isComplete(s.data.owned, s.data.rebirths)
 	if not PlayerData.spend(player, it.price) then
 		if it.luxury then
 			-- (no "Need $x more" for the Sky Shuttle: Notify would offer a cash pack against it)
@@ -60,8 +64,13 @@ local function buy(player: Player, itemId: any): (boolean, string?)
 	Net.event("Celebrate"):FireClient(player, "Purchase", itemId)
 	task.spawn(PlotBuild.rebuild, plot, true)
 	RewardService.check(player)
-	if Progress.isComplete(s.data.owned, s.data.rebirths) then
-		Net.event("Notify"):FireClient(player, "Plot complete! Start the New Season at the Team Office in your HQ.", "Gold")
+	-- only the buy that completes the plot says so (the Sky Shuttle comes after, and a New Season
+	-- would take it away); the final season has no New Season to point at
+	if not wasComplete and Progress.isComplete(s.data.owned, s.data.rebirths) then
+		local text = if s.data.rebirths >= Purchases.FINAL_REBIRTH
+			then "Plot complete! This is the final season. Your team is a dynasty."
+			else "Plot complete! Start the New Season at the Team Office in your HQ."
+		Net.event("Notify"):FireClient(player, text, "Gold")
 	end
 	return true, nil
 end
@@ -81,7 +90,7 @@ function Purchases.newSeason(player: Player, prepaid: boolean?): (boolean, strin
 	if not Progress.isComplete(d.owned, d.rebirths) then
 		return false, "Finish every upgrade first"
 	end
-	if d.rebirths >= Catalog.MAX_GATED_REBIRTH + 6 then
+	if d.rebirths >= Purchases.FINAL_REBIRTH then
 		return false, "You've reached the final season"
 	end
 	local fee = Progress.seasonFee(d.rebirths)

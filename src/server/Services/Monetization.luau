@@ -23,11 +23,22 @@ local Monetization = {}
 
 local DEV_ATTRIBUTE = "DevAllPasses"
 local INCOME_FLOOR = 500 -- minimum cash for an income pack, however early in the game
+local SEASON_FEE_CASH_MINUTES = 120 -- a Season Fee with no season left to cover pays this much income
 local RECEIPT_LOAD_WAIT = 60 -- seconds a receipt waits for its player's save to finish loading
+local RECEIPT_PASS_WAIT = 30 -- then, for income packs, the longest wait for the pass check (2x Cash, VIP)
+local PASS_RETRY_FIRST = 10 -- seconds before a failed pass check is tried again (then doubling)
+local PASS_RETRY_MAX = 60
+-- seconds between the ownership checks that confirm a pass purchase (about a minute in all:
+-- Roblox's ownership answer can lag a real purchase by a few seconds)
+local PASS_CONFIRM_WAITS = { 0, 1, 2, 3, 5, 8, 13, 30 }
+-- products paid from the income rate, which counts 2x Cash and VIP
+local INCOME_KINDS = { IncomeMinutes = true, StarterPack = true, SeasonFee = true }
 
--- Passes bought in this session. An ownership check that started before the purchase may come
--- back "not owned"; it must not take the pass away again.
+-- Passes bought in this session and confirmed by MarketplaceService. An ownership check that
+-- started before the purchase may come back "not owned"; it must not take the pass away again.
 local boughtHere: { [Player]: { [string]: boolean } } = {}
+local retrying: { [Player]: boolean } = {} -- a failed pass check is being retried
+local confirming: { [Player]: { [string]: boolean } } = {} -- pass purchases being confirmed
 
 local passById: { [number]: Shop.Pass } = {}
 for _, p in Shop.Passes do
@@ -49,17 +60,24 @@ function Monetization.owns(player: Player, passKey: string): boolean
 	return s ~= nil and s.passes[passKey] == true
 end
 
--- Ownership check for every pass, applied in one patch. Yields (MarketplaceService).
-local function refreshPasses(player: Player)
+-- Ownership check for every pass, applied in one patch. Yields (MarketplaceService). Returns
+-- false when a check failed twice: that pass keeps what we knew (nothing, right after joining),
+-- passesChecked stays false and the caller retries later.
+local function checkPasses(player: Player): boolean
 	local s = PlayerData.get(player)
 	if not s then
-		return
+		return true
 	end
 	local dev = devAllPasses()
 	local result: { [string]: boolean } = {}
+	local failed = false
 	for _, pass in Shop.Passes do
-		local owned = dev
-		if not owned and pass.id ~= 0 then
+		if PlayerData.get(player) ~= s then
+			return true -- left while checking
+		end
+		local owned: boolean? = dev
+		if not dev and pass.id ~= 0 then
+			owned = nil
 			for attempt = 1, 2 do
 				local ok, has = pcall(function()
 					return MarketplaceService:UserOwnsGamePassAsync(player.UserId, pass.id)
@@ -69,16 +87,22 @@ local function refreshPasses(player: Player)
 					break
 				elseif attempt == 2 then
 					warn(("[Monetization] pass check %s for %d failed: %s"):format(pass.key, player.UserId, tostring(has)))
-					owned = s.passes[pass.key] == true -- keep what we knew
 				else
 					task.wait(2)
 				end
 			end
 		end
-		result[pass.key] = owned
+		if owned == nil then
+			failed = true -- unknown: not "not owned"
+		else
+			result[pass.key] = owned
+		end
 	end
 	if PlayerData.get(player) ~= s then
-		return -- left while checking
+		return true -- left while checking
+	end
+	if not failed then
+		s.passesChecked = true -- no yield before the passes below are written: the offline payout sees them
 	end
 	local bought = boughtHere[player]
 	local changed = false
@@ -95,6 +119,53 @@ local function refreshPasses(player: Player)
 		PlayerData.patch(player, "passes")
 		PlayerData.patch(player, "incomeRate")
 	end
+	return not failed
+end
+
+-- Checks every pass; if MarketplaceService is failing, keeps retrying (one loop per player) with
+-- a growing wait until every check answers or the player leaves.
+local function refreshPasses(player: Player)
+	if checkPasses(player) or retrying[player] then
+		return
+	end
+	local s = PlayerData.get(player)
+	if not s then
+		return
+	end
+	retrying[player] = true
+	local wait = PASS_RETRY_FIRST
+	while PlayerData.get(player) == s do
+		task.wait(wait)
+		if PlayerData.get(player) ~= s or checkPasses(player) then
+			break
+		end
+		wait = math.min(wait * 2, PASS_RETRY_MAX)
+	end
+	retrying[player] = nil
+end
+
+-- The purchase-finished signal's wasPurchased flag is not proof of a purchase (exploit clients
+-- have faked it): only UserOwnsGamePassAsync is. Asked a few times, since the answer can lag a
+-- real purchase. Studio test purchases never show as owned, so Studio takes the signal's word.
+local function confirmPurchase(player: Player, passId: number): boolean
+	if RunService:IsStudio() then
+		return true
+	end
+	for _, wait in PASS_CONFIRM_WAITS do
+		if wait > 0 then
+			task.wait(wait)
+		end
+		if not PlayerData.get(player) then
+			return false -- left (or not loaded yet: the join check will find the pass)
+		end
+		local ok, has = pcall(function()
+			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, passId)
+		end)
+		if ok and has == true then
+			return PlayerData.get(player) ~= nil -- (not left during the check)
+		end
+	end
+	return false
 end
 
 local function onPassPurchase(player: Player, passId: number, purchased: boolean)
@@ -106,11 +177,24 @@ local function onPassPurchase(player: Player, passId: number, purchased: boolean
 		warn(("[Monetization] purchase of unknown pass id %s"):format(tostring(passId)))
 		return
 	end
+	local pending = confirming[player] or {}
+	if pending[pass.key] then
+		return -- already being confirmed (a repeated signal asks nothing more)
+	end
+	pending[pass.key] = true
+	confirming[player] = pending
+	local confirmed = confirmPurchase(player, passId)
+	pending[pass.key] = nil
+	if not confirmed then
+		warn(("[Monetization] pass %s for %d not confirmed by MarketplaceService"):format(pass.key, player.UserId))
+		return -- a real purchase still shows on the next join's check
+	end
 	local bought = boughtHere[player] or {}
 	bought[pass.key] = true
 	boughtHere[player] = bought
 	PlayerData.setPass(player, pass.key, true)
 	notify(player, ("Thanks! %s unlocked."):format(pass.name), "Gold")
+	Net.event("Celebrate"):FireClient(player, "Purchase", pass.key)
 end
 
 -- Applies one product. Returns false when it could not be granted (try again later), plus the
@@ -136,6 +220,13 @@ local function grant(player: Player, product: Shop.Product): (boolean, string?)
 	elseif product.kind == "SeasonFee" then
 		if Progress.isComplete(d.owned, d.rebirths) and Purchases.newSeason(player, true) then
 			return true, nil -- the New Season flow celebrates on its own
+		end
+		if d.rebirths + d.seasonCredit >= Purchases.FINAL_REBIRTH then
+			-- every season left is already paid for (or this is the final one): a credit could
+			-- never be used, so the fee comes back as two hours of income instead
+			local cash = PlayerData.incomeSeconds(player, SEASON_FEE_CASH_MINUTES * 60, INCOME_FLOOR)
+			PlayerData.addCash(player, cash)
+			return true, ("Every season left is already paid for, so your Season Fee came back as cash: +%s"):format(Format.cash(cash))
 		end
 		d.seasonCredit += 1
 		PlayerData.patch(player, "seasonCredit")
@@ -179,6 +270,20 @@ local function processReceipt(info: { [string]: any }): Enum.ProductPurchaseDeci
 			warn(("[Monetization] receipt for unknown product id %d"):format(productId))
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
+		if INCOME_KINDS[product.kind] then
+			-- a receipt replayed on join lands before the pass check: wait for it so 2x Cash and
+			-- VIP count (paid without them if the check is still failing after the wait)
+			local t0 = os.clock()
+			while not s.passesChecked and os.clock() - t0 < RECEIPT_PASS_WAIT and PlayerData.get(player) == s do
+				task.wait(0.5)
+			end
+			if PlayerData.get(player) ~= s then
+				return Enum.ProductPurchaseDecision.NotProcessedYet
+			end
+			if s.data.receipts[purchaseId] ~= nil then
+				return if SaveStore.save(userId) then Enum.ProductPurchaseDecision.PurchaseGranted else Enum.ProductPurchaseDecision.NotProcessedYet
+			end
+		end
 		local ok, granted, text = pcall(grant, player, product)
 		if not ok or not granted then
 			if not ok then
@@ -189,6 +294,9 @@ local function processReceipt(info: { [string]: any }): Enum.ProductPurchaseDeci
 		s.data.receipts[purchaseId] = os.time()
 		if text then
 			pcall(notify, player, text, "Gold")
+			pcall(function()
+				Net.event("Celebrate"):FireClient(player, "Purchase", product.key)
+			end)
 		end
 	end
 	-- Persist before acknowledging; if this fails Roblox retries and the recorded receipt stops a
@@ -223,6 +331,8 @@ function Monetization.init()
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		boughtHere[player] = nil
+		retrying[player] = nil
+		confirming[player] = nil
 	end)
 	for player in PlayerData.all() do
 		task.spawn(refreshPasses, player)

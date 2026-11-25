@@ -6,6 +6,7 @@
 -- Run from the repo root:
 --   python3 tools/lib/clibundle.py . tools/gen_laptimes.luau build/gen_laptimes.luau
 --   luau build/gen_laptimes.luau > src/shared/Config/LapTimes.luau
+-- tools/check_generated.sh checks the committed table is current.
 --# selene: allow(undefined_variable)
 local SpeedProfile = REQ("src/shared/Track/SpeedProfile")
 local TrackPath = REQ("src/shared/Track/TrackPath")
@@ -72,4 +73,26 @@ table.insert(out, ("\t[0] = { %s },"):format(table.concat(footCells, ", ")))
 table.insert(out, "} :: { [number]: { { number } } }")
 table.insert(out, "")
 table.insert(out, "return LapTimes")
-print(table.concat(out, "\n"))
+-- With the committed table's source as the argument (tools/check_generated.sh), check it instead
+-- of printing: fails when the committed table is stale.
+local text = table.concat(out, "\n")
+local committed = ...
+if type(committed) ~= "string" then
+	print(text)
+else
+	local want = string.split((string.gsub(text, "%s+$", "")), "\n")
+	local have = string.split((string.gsub(committed, "%s+$", "")), "\n")
+	local stale = 0
+	for i = 1, math.max(#want, #have) do
+		if want[i] ~= have[i] then
+			stale += 1
+			if stale <= 3 then
+				print(("line %d\n  committed: %s\n  generated: %s"):format(i, have[i] or "(none)", want[i] or "(none)"))
+			end
+		end
+	end
+	if stale > 0 then
+		error(("src/shared/Config/LapTimes.luau is stale (%d lines differ): re-run the generator (README, Tools)"):format(stale), 0)
+	end
+	print("src/shared/Config/LapTimes.luau is current")
+end

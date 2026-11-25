@@ -72,18 +72,17 @@ function Format.delta(seconds: number): string
 	return string.format("%s%d.%03d", if seconds < 0 then "-" else "+", ms // 1000, ms % 1000)
 end
 
--- 3725 -> "1h 2m", 125 -> "2m 5s", 9 -> "9s"
-function Format.duration(seconds: number): string
+-- A clock for elapsed or remaining time, with no unit letters (visible text has no abbreviations):
+-- 3725 -> "1:02:05", 125 -> "2:05", 9 -> "0:09"
+function Format.clock(seconds: number): string
 	local t = math.max(0, math.floor(seconds + 0.5))
 	local h = t // 3600
 	local m = (t % 3600) // 60
 	local s = t % 60
 	if h > 0 then
-		return string.format("%dh %dm", h, m)
-	elseif m > 0 then
-		return string.format("%dm %ds", m, s)
+		return string.format("%d:%02d:%02d", h, m, s)
 	end
-	return string.format("%ds", s)
+	return string.format("%d:%02d", m, s)
 end
 
 function Format.percent(fraction: number): string

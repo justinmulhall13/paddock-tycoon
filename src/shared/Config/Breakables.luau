@@ -54,8 +54,14 @@ Breakables.HEDGE_SECTION = 6 -- studs: promenade hedges are built in sections th
 -- Server checks on a reported hit
 Breakables.REACH = 14 -- studs past the prop's own radius the chassis may be (the car moves on)
 Breakables.LAG = 0.5 -- s of travel allowed for the report's latency
-Breakables.RATE = 30 -- hits per RATE_WINDOW per player
+-- Not too often: hits cost RATE_COST (1 unless listed) and a player may spend RATE per
+-- RATE_WINDOW, with at most RATE_MAX_HITS hits of any kind. The densest line is a promenade
+-- hedge row: a lamp every 60 studs and eight 6-stud hedge sections between them (3 per 60
+-- studs), so the fastest car (185 studs/s) along it spends about 28 per window.
+Breakables.RATE = 36
 Breakables.RATE_WINDOW = 3
+Breakables.RATE_MAX_HITS = 100
+Breakables.RATE_COST = { Hedge = 0.25, Bush = 0.25, Cone = 0.25 } :: { [string]: number }
 
 -- The share of its speed a car of `carKg` gives up breaking `kind` (0..1).
 function Breakables.speedLoss(carKg: number, kind: string): number
@@ -87,6 +93,26 @@ function Breakables.plausible(dist: number, radius: number, serverSpeed: number,
 		return false, "far"
 	end
 	return true, nil
+end
+
+export type RateLog = { { t: number, cost: number } }
+
+-- Whether one more hit on a prop of `kind` at time `now` (s) fits the player's rate budget;
+-- when it does it is logged in `log` (the player's recent hits, oldest first).
+function Breakables.rateAllow(log: RateLog, now: number, kind: string): boolean
+	while #log > 0 and now - log[1].t > Breakables.RATE_WINDOW do
+		table.remove(log, 1)
+	end
+	local cost = Breakables.RATE_COST[kind] or 1
+	local spent = 0
+	for _, h in log do
+		spent += h.cost
+	end
+	if #log >= Breakables.RATE_MAX_HITS or spent + cost > Breakables.RATE + 1e-6 then
+		return false
+	end
+	table.insert(log, { t = now, cost = cost })
+	return true
 end
 
 -- Clamp a reported velocity to the car's speed cap.

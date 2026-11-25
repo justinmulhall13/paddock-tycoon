@@ -133,6 +133,22 @@ end
 
 Plots.isAllowed = isAllowed
 
+-- A flyer (its vehicle's Flying attribute on) this high over a plot's ground is flying over it,
+-- never in it: the door rule only stops landing in a closed paddock (DESIGN Flight). The HQ's top
+-- (the sky lounge and the rooftop helipad) is under 80, so 120 leaves room for a hovering
+-- helicopter over the roof.
+Plots.FLYOVER_HEIGHT = 120
+
+local function flyingOver(plot: Plot, player: Player, root: BasePart): boolean
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	local seat = hum and hum.SeatPart
+	local vehicle = seat and seat:FindFirstAncestorWhichIsA("Model")
+	if not vehicle or vehicle:GetAttribute("IsVehicle") ~= true or vehicle:GetAttribute("Flying") ~= true then
+		return false
+	end
+	return root.Position.Y - plot.origin.Position.Y > Plots.FLYOVER_HEIGHT
+end
+
 local function eject(plot: Plot, player: Player)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -301,9 +317,12 @@ function Plots.init(contentFolder: Folder)
 				if root then
 					local plot = Plots.at(root.Position)
 					if plot and plot.owner == nil and byPlayer[player] == nil and PlayerData.get(player) then
-						-- classic tycoon: walking into a free paddock claims it
-						claimPlot(player, plot)
-					elseif plot and not isAllowed(plot, player) then
+						-- classic tycoon: walking into a free paddock claims it (flying high over
+						-- one does not; landing in it does)
+						if not flyingOver(plot, player, root) then
+							claimPlot(player, plot)
+						end
+					elseif plot and not isAllowed(plot, player) and not flyingOver(plot, player, root) then
 						eject(plot, player)
 					end
 				end

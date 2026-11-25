@@ -33,6 +33,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Breakables = require(Shared.Config.Breakables)
 local Net = require(Shared.Net.Net)
 
+local DayNight = require(script.Parent.DayNight)
 local DriveController = require(script.Parent.DriveController)
 
 local Controller = {}
@@ -42,6 +43,7 @@ local HIT_LOW = 5 -- parts starting this far over the prop's ground make its hit
 local STUB = 0.9 -- a snapped pole's stub height over the ground
 
 type Saved = { part: BasePart, t: number, collide: boolean, query: boolean, touch: boolean }
+type SavedLight = { light: Light, enabled: boolean }
 type Rec = {
 	inst: Instance,
 	kind: string,
@@ -57,17 +59,21 @@ type Rec = {
 	confirmed: boolean,
 	saved: { Saved },
 	guis: { Instance },
-	lights: { Light },
+	lights: { SavedLight },
+	shared: { Instance }, -- parts, lights and guis another broken prop hid first (a bulb string)
 	extras: { BasePart },
 	conn: RBXScriptConnection?,
 }
 type Group = { parts: { BasePart }, born: number, rec: Rec?, fading: boolean }
 
 local recs: { [Instance]: Rec } = {}
-local hiddenBy: { [BasePart]: Rec } = {} -- a part two props share (a bulb string) is saved once
+-- Every broken prop that hides a part, light or gui, the one that saved it first. A bulb string
+-- two yard poles share is saved once and comes back only when neither pole is down.
+local holders: { [Instance]: { Rec } } = {}
 local grid: { [number]: { Rec } } = {}
 local groups: { Group } = {}
 local debrisCount = 0
+local fadingParts = 0 -- of debrisCount, the parts already fading out
 local maxDebris = Breakables.MAX_DEBRIS
 local folder: Folder? = nil
 local hitEvent: RemoteEvent? = nil
@@ -230,6 +236,7 @@ local function fadeGroup(g: Group)
 		return
 	end
 	g.fading = true
+	fadingParts += #g.parts
 	local info = TweenInfo.new(Breakables.FADE)
 	for _, p in g.parts do
 		if p.Parent then
@@ -241,6 +248,7 @@ local function fadeGroup(g: Group)
 			p:Destroy()
 		end
 		debrisCount -= #g.parts
+		fadingParts -= #g.parts
 		local i = table.find(groups, g)
 		if i then
 			table.remove(groups, i)
@@ -255,8 +263,8 @@ local function addGroup(parts: { BasePart }, rec: Rec?)
 	local g: Group = { parts = parts, born = os.clock(), rec = rec, fading = false }
 	table.insert(groups, g)
 	debrisCount += #parts
-	-- over the cap: the oldest groups go first
-	local over = debrisCount - maxDebris
+	-- over the cap: the oldest groups go first (those already fading count as gone)
+	local over = debrisCount - fadingParts - maxDebris
 	for _, old in groups do
 		if over <= 0 then
 			break
@@ -350,12 +358,26 @@ end
 ------------------------------------------------------------------------------------------------
 -- Hide and restore
 
+-- Whether `rec` is the first to hide `x`. When another broken prop already did, `rec` is
+-- added as a holder too (and keeps `x` in rec.shared) so `x` stays hidden until both are up.
+local function hold(rec: Rec, x: Instance): boolean
+	local list = holders[x]
+	if list then
+		if not table.find(list, rec) then
+			table.insert(list, rec)
+			table.insert(rec.shared, x)
+		end
+		return false
+	end
+	holders[x] = { rec }
+	return true
+end
+
 local function hide(rec: Rec, inst: Instance)
 	for _, p in partsOf(inst) do
-		if hiddenBy[p] then
+		if not hold(rec, p) then
 			continue
 		end
-		hiddenBy[p] = rec
 		table.insert(rec.saved, { part = p, t = p.Transparency, collide = p.CanCollide, query = p.CanQuery, touch = p.CanTouch })
 		if not p:GetAttribute("Stay") then
 			p.Transparency = 1
@@ -365,24 +387,59 @@ local function hide(rec: Rec, inst: Instance)
 		p.CanTouch = false
 	end
 	for _, d in inst:GetDescendants() do
-		if d:IsA("Light") and not d:GetAttribute("Smashed") then
-			d:SetAttribute("Smashed", true)
-			d.Enabled = false
-			table.insert(rec.lights, d)
-		elseif (d:IsA("SurfaceGui") or d:IsA("BillboardGui")) and (d :: any).Enabled then
-			(d :: any).Enabled = false
-			table.insert(rec.guis, d)
+		if d:IsA("Light") then
+			if hold(rec, d) then
+				table.insert(rec.lights, { light = d, enabled = d.Enabled })
+				d:SetAttribute("Smashed", true)
+				d.Enabled = false
+			end
+		elseif (d:IsA("SurfaceGui") or d:IsA("BillboardGui")) and (holders[d] or (d :: any).Enabled) then
+			if hold(rec, d) then
+				(d :: any).Enabled = false
+				table.insert(rec.guis, d)
+			end
 		end
 	end
 end
 
-local function restore(rec: Rec)
-	rec.broken = false
-	rec.predictedAt = nil
-	rec.confirmed = false
+-- `rec` lets go of `x`: the next broken holder (or nil when none is left) takes it over.
+local function heirOf(rec: Rec, x: Instance): Rec?
+	local list = holders[x]
+	if not list then
+		return nil
+	end
+	local i = table.find(list, rec)
+	if i then
+		table.remove(list, i)
+	end
+	local heir = list[1]
+	if not heir then
+		holders[x] = nil
+		return nil
+	end
+	local j = table.find(heir.shared, x)
+	if j then
+		table.remove(heir.shared, j)
+	end
+	return heir
+end
+
+-- Everything `rec` hid stands again, except what another broken prop still holds: that one
+-- takes the saved look over and puts it back when it stands up itself.
+local function release(rec: Rec)
+	for _, x in rec.shared do
+		local list = holders[x]
+		local i = list and table.find(list, rec)
+		if list and i then
+			table.remove(list, i)
+		end
+	end
+	table.clear(rec.shared)
 	for _, s in rec.saved do
-		hiddenBy[s.part] = nil
-		if s.part.Parent then
+		local heir = heirOf(rec, s.part)
+		if heir then
+			table.insert(heir.saved, s)
+		elseif s.part.Parent then
 			s.part.Transparency = s.t
 			s.part.CanCollide = s.collide
 			s.part.CanQuery = s.query
@@ -390,16 +447,34 @@ local function restore(rec: Rec)
 		end
 	end
 	table.clear(rec.saved)
-	local night = workspace:GetAttribute("Night") == true
-	for _, l in rec.lights do
-		l:SetAttribute("Smashed", nil)
-		l.Enabled = night
+	for _, sl in rec.lights do
+		local heir = heirOf(rec, sl.light)
+		if heir then
+			table.insert(heir.lights, sl)
+		else
+			sl.light:SetAttribute("Smashed", nil)
+			if not DayNight.refresh(sl.light) then
+				sl.light.Enabled = sl.enabled
+			end
+		end
 	end
 	table.clear(rec.lights)
 	for _, g in rec.guis do
-		(g :: any).Enabled = true
+		local heir = heirOf(rec, g)
+		if heir then
+			table.insert(heir.guis, g)
+		else
+			(g :: any).Enabled = true
+		end
 	end
 	table.clear(rec.guis)
+end
+
+local function restore(rec: Rec)
+	rec.broken = false
+	rec.predictedAt = nil
+	rec.confirmed = false
+	release(rec)
 	for _, e in rec.extras do
 		e:Destroy()
 	end
@@ -696,6 +771,7 @@ local function add(inst: Instance)
 		saved = {},
 		guis = {},
 		lights = {},
+		shared = {},
 		extras = {},
 		conn = nil,
 	}
@@ -735,11 +811,9 @@ local function remove(inst: Instance)
 		e:Destroy()
 	end
 	table.clear(rec.extras)
-	for _, sv in rec.saved do
-		if hiddenBy[sv.part] == rec then
-			hiddenBy[sv.part] = nil
-		end
-	end
+	-- streaming out: what it hid outside itself (a linked bulb string) stands again, or passes
+	-- to the other broken pole that holds it
+	release(rec)
 end
 
 ------------------------------------------------------------------------------------------------

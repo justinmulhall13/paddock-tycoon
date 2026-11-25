@@ -14,7 +14,8 @@
 -- Tagged instances that arrive later (plot rebuilds, streaming) are picked up through
 -- CollectionService signals and set to the current state straight away.
 --
--- API: DayNight.init(), DayNight.isNight(): boolean, DayNight.Changed (night: boolean)
+-- API: DayNight.init(), DayNight.isNight(): boolean, DayNight.Changed (night: boolean),
+--      DayNight.refresh(light): boolean
 local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
@@ -114,14 +115,11 @@ end
 
 local function applyLight(r: LightRec, step: number)
 	r.step = step
-	if r.light:GetAttribute("Smashed") then
-		-- a broken lamp (Controllers/Breakables, local attribute) stays dark
-		r.light.Enabled = false
-		return
-	end
 	local f = step / STEPS
 	r.light.Brightness = r.base * f
-	r.light.Enabled = f > 0
+	-- a broken lamp (Controllers/Breakables, local attribute Smashed) stays dark, but keeps its
+	-- brightness in step so it lights properly once it stands again
+	r.light.Enabled = f > 0 and not r.light:GetAttribute("Smashed")
 end
 
 local function applyNeon(r: NeonRec, step: number)
@@ -175,6 +173,17 @@ local function updateAll(): boolean
 		end
 	end
 	return busy
+end
+
+-- Puts a light DayNight manages back to the current day or night look (a lamp that stood up
+-- again after it was smashed). False when DayNight does not manage it.
+function DayNight.refresh(light: Light): boolean
+	local r = lights[light]
+	if not r then
+		return false
+	end
+	applyLight(r, quantise(levelFor(r.delay, os.clock())))
+	return true
 end
 
 ------------------------------------------------------------------------------------------------

@@ -211,6 +211,13 @@ for i = 1, 6 do
 		origin = CFrame.new(spot.x, 0, spot.z) * CFrame.Angles(0, math.rad(spot.yaw), 0),
 	}
 end
+-- the real rule (Services/Plots): the plot-local box, 640 x 500, shrunk by margin
+local function plotContains(plot: any, pos: any, margin: number?): boolean
+	local l = plot.origin:PointToObjectSpace(pos)
+	local m = margin or 0
+	return math.abs(l.X) <= World.PLOT_SIZE_X / 2 - m and l.Z >= -World.PLOT_SIZE_Z / 2 + m and l.Z <= World.PLOT_SIZE_Z / 2 - m
+end
+local closedDoors: { [number]: boolean } = {} -- plot index -> its Owner Door is Locked
 local stubs: { [string]: any } = {
 	["Shared.Config.Vehicles"] = Vehicles,
 	["Shared.Config.World"] = World,
@@ -270,11 +277,18 @@ local stubs: { [string]: any } = {
 		of = function(p: any): any
 			return if p.plotIndex then plotsList[p.plotIndex] else nil
 		end,
-		-- the real rule (Services/Plots): the plot-local box, 640 x 500, shrunk by margin
-		contains = function(plot: any, pos: any, margin: number?): boolean
-			local l = plot.origin:PointToObjectSpace(pos)
-			local m = margin or 0
-			return math.abs(l.X) <= World.PLOT_SIZE_X / 2 - m and l.Z >= -World.PLOT_SIZE_Z / 2 + m and l.Z <= World.PLOT_SIZE_Z / 2 - m
+		contains = plotContains,
+		at = function(pos: any): any
+			for _, plot in plotsList do
+				if plotContains(plot, pos) then
+					return plot
+				end
+			end
+			return nil
+		end,
+		-- the door rule (Services/Plots isAllowed): a plot in closedDoors keeps everyone but its owner out
+		isAllowed = function(plot: any, player: any): boolean
+			return closedDoors[plot.index] ~= true or player.plotIndex == plot.index
 		end,
 	},
 }
@@ -907,7 +921,22 @@ check(VS.roamCar(pn) == car.model, "roamCar returns the Roam car")
 VS.endRoam(pn)
 check(car.destroyed and car.model.Parent == nil and T.active[pn] == nil and VS.roamCar(pn) == nil, "endRoam removes it")
 
+-- Vehicle ground (rays in the Car group, as VehicleService's groundRay casts them) at height `y`
+-- under every point; the exit spot's own rays (Character group) still see nothing, so it takes its
+-- side spot. Returns the Raycast mock it replaced.
+local function carGroundAt(y: number): any
+	local saved = workspaceMock.Raycast
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any, params: any): any
+		if params and params.CollisionGroup == "Car" and dir.Y < 0 and origin.Y >= y and origin.Y + dir.Y <= y then
+			return { Position = v3(origin.X, y, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Grass" }
+		end
+		return nil
+	end
+	return saved
+end
+
 -- m. exit parks it; it goes after 120 s away, stays while the owner is near
+local savedGroundM = carGroundAt(9) -- the cars below stand on the ground (their pivot at y 9)
 local po = newPlayer("O", 2, v3(-1450, 9, 705))
 car = newCar(po, "F1", v3(-1450, 9, 700), v3(0, 0, 1), 1, 1)
 T.exitRemote(po)
@@ -950,6 +979,7 @@ do
 	advance(1)
 	check(pr3.root.Position ~= before, "exit in a race after the flag: the driver gets out")
 	drop(rc)
+	workspaceMock.Raycast = savedGroundM
 
 	advance(1)
 	local pf = newPlayer("F", 2, v3(-1450, 9, 705))
@@ -1053,8 +1083,10 @@ do
 		n += 1
 		local p = newPlayer("Exit" .. n, 2, v3(3000, y + 1, 505))
 		local c = newCar(p, "F1", v3(3000, y + 1, 500), v3(0, 0, 1), 1, 1)
-		c.model.GetPivot = function(): any
-			return CFrame.new(v3(3000, y, 500)) -- the ground under the car centre (build: PivotOffset)
+		c.model.GetPivot = function(self: any): any
+			-- the ground under the car centre (build: PivotOffset), until it is set down
+			local last = self.pivots[#self.pivots]
+			return last or CFrame.new(v3(3000, y, 500))
 		end
 		T.exitRemote(p)
 		check(not c.destroyed, "exit on terrain: the Roam car stays parked")
@@ -1078,11 +1110,161 @@ do
 	q = exitAt(20)
 	check(at(q, 2996, 23, 500), "exit under an overhang: the next clear spot (%s)", tostring(q))
 	overhang = nil
-	-- in the air (an Aero-Formula 40 over the ground): no floor under it, the old side spot
+	-- high in the air (a car 40 over the ground, off a jump): it is set down on the ground under
+	-- it first, so the driver steps out on the ground (it used to stay anchored in the sky, the
+	-- driver dropped from the side spot)
 	q = exitAt(60)
-	check(at(q, 3004, 63.5, 500), "exit in the air: the side spot as before (%s)", tostring(q))
+	check(at(q, 3004, 23, 500), "exit high in the air: set down, the driver on the ground (%s)", tostring(q))
 	workspaceMock.Raycast, workspaceMock.GetPartBoundsInBox = savedRay, savedBox
 	workspaceMock.Terrain = nil
+end
+
+-- m3. nothing left anchored in the sky: getting out of any vehicle high in the air sets it down
+-- first; a vehicle whose driver leaves it there (a death in flight) is set down or sent back; the
+-- set-down ray goes through the invisible CarBarrier walls; a reset never lets a parked car go
+do
+	local savedRay = workspaceMock.Raycast
+	local savedBox, savedOverlap = workspaceMock.GetPartBoundsInBox, env.OverlapParams
+	workspaceMock.GetPartBoundsInBox = function(): any
+		return {}
+	end
+	env.OverlapParams = { new = function(): any
+		return {}
+	end }
+	local function water(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.Y + dir.Y > 2 then
+			return nil
+		end
+		return { Position = v3(origin.X, 2, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Water" }
+	end
+
+	-- a kart falling off a bridge, 40 over the ground: E sets it down, the driver steps out low
+	carGroundAt(20)
+	local pk = newPlayer("K", 2, v3(4000, 60, 505))
+	local kc = newCar(pk, "F1", v3(4000, 60, 500), v3(0, 0, 1), 1, 1)
+	advance(1)
+	T.exitRemote(pk)
+	advance(1)
+	local kp = kc.model:GetPivot().Position
+	check(near(kp.Y, 20, 1e-6) and kc.chassis.Anchored == true and not kc.destroyed, "a car got out of in a fall: set down on the ground (y %.1f)", kp.Y)
+	check(pk.root.Position.Y < 30, "a car got out of in a fall: the driver steps out on the ground (y %.1f)", pk.root.Position.Y)
+	drop(kc)
+
+	-- the same over the sea: refused, nothing moved
+	workspaceMock.Raycast = water
+	local pk2 = newPlayer("K2", 2, v3(4000, 60, 505))
+	local kc2 = newCar(pk2, "F1", v3(4000, 60, 500), v3(0, 0, 1), 1, 1)
+	local k2Before = pk2.root.Position
+	advance(1)
+	T.exitRemote(pk2)
+	advance(1)
+	check(lastNote(pk2) == "Land first to get out" and #kc2.model.pivots == 0 and pk2.root.Position == k2Before, "a car falling into the sea: getting out refused (%s)", tostring(lastNote(pk2)))
+	drop(kc2)
+
+	-- a driver who dies in the Sky Shuttle at 500: it is set down, flight off, not left hovering
+	carGroundAt(20)
+	local ph = newPlayer("H", 2, v3(4000, 9, 505))
+	local hc = plotCar(ph, "Helicopter", v3(4000, 500, 500), v3(0, 0, 1))
+	hc.model:SetAttribute("Flying", true)
+	hc.seat.Occupant = nil
+	T.onVacant(hc)
+	local hp = hc.model:GetPivot().Position
+	check(not hc.destroyed and near(hp.Y, 20, 1e-6) and hc.chassis.Anchored == true and hc.model:GetAttribute("Flying") == false, "left in flight: set down on the ground (y %.1f, flying %s)", hp.Y, tostring(hc.model:GetAttribute("Flying")))
+	drop(hc)
+	-- the same over the sea: sent back, never anchored in the sky
+	workspaceMock.Raycast = water
+	local ph2 = newPlayer("H2", 2, v3(4000, 9, 505))
+	local hc2 = plotCar(ph2, "Helicopter", v3(4000, 500, 500), v3(0, 0, 1))
+	hc2.model:SetAttribute("Flying", true)
+	hc2.seat.Occupant = nil
+	T.onVacant(hc2)
+	check(hc2.destroyed and T.active[ph2] == nil, "left in flight over the sea: sent back")
+
+	-- a reset with the rotors turning on the pad (ground right under it): parked with flight off,
+	-- so its rotors stop on every client
+	carGroundAt(20)
+	local ph3 = newPlayer("H3", 2, v3(4000, 9, 505))
+	local hc3 = plotCar(ph3, "Helicopter", v3(4000, 20, 500), v3(0, 0, 1))
+	hc3.model:SetAttribute("Flying", true)
+	hc3.seat.Occupant = nil
+	T.onVacant(hc3)
+	check(not hc3.destroyed and hc3.chassis.Anchored == true and hc3.model:GetAttribute("Flying") == false, "left with the rotors on, on the pad: parked, flight off (flying %s)", tostring(hc3.model:GetAttribute("Flying")))
+	drop(hc3)
+	-- an Aero-Formula hovering 8 over the ground when its driver resets: parked on the ground, wheels back
+	local ph4 = newPlayer("H4", 2, v3(4000, 9, 505))
+	local hc4 = plotCar(ph4, "AeroFormula", v3(4000, 28, 500), v3(0, 0, 1))
+	hc4.model:SetAttribute("Flying", true)
+	hc4.seat.Occupant = nil
+	T.onVacant(hc4)
+	check(not hc4.destroyed and hc4.model:GetAttribute("Flying") == false, "left hovering low: parked, flight off (flying %s)", tostring(hc4.model:GetAttribute("Flying")))
+	drop(hc4)
+
+	-- set down on a 30 degree hillside: parked along the slope (up = the ground's normal), so
+	-- neither end is buried in the hill
+	local slope = v3(0, math.cos(math.rad(30)), math.sin(math.rad(30)))
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any, params: any): any
+		if params and params.CollisionGroup == "Car" and dir.Y < 0 and origin.Y >= 20 and origin.Y + dir.Y <= 20 then
+			return { Position = v3(origin.X, 20, origin.Z), Instance = {}, Normal = slope, Material = "Grass" }
+		end
+		return nil
+	end
+	local ps = newPlayer("S", 2, v3(4000, 9, 505))
+	local sc = plotCar(ps, "AeroFormula", v3(4000, 80, 500), v3(0, 0, 1))
+	sc.model:SetAttribute("Flying", true)
+	advance(1)
+	T.exitRemote(ps)
+	advance(1)
+	local sp = sc.model:GetPivot()
+	local up = sp.UpVector
+	check(sc.model:GetAttribute("Flying") == false and near(sp.Position.Y, 20, 1e-6) and near(up.X, slope.X, 1e-3) and near(up.Y, slope.Y, 1e-3) and near(up.Z, slope.Z, 1e-3), "set down on a slope: along the slope (up %.2f %.2f %.2f)", up.X, up.Y, up.Z)
+	drop(sc)
+
+	-- getting out over a guard rail: set down on the road, not on its invisible barrier (y 25)
+	local barrier: any = { CollisionGroup = "CarBarrier", Name = "RailBarrier" }
+	local groups: { any } = {}
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any, params: any): any
+		table.insert(groups, params and params.CollisionGroup)
+		if dir.Y >= 0 then
+			return nil
+		end
+		for _, e in (params and params.FilterDescendantsInstances) or {} do
+			if e == barrier then
+				return if origin.Y + dir.Y <= 20 then { Position = v3(origin.X, 20, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Asphalt" } else nil
+			end
+		end
+		return if origin.Y + dir.Y <= 25 then { Position = v3(origin.X, 25, origin.Z), Instance = barrier, Normal = v3(0, 1, 0), Material = "Plastic" } else nil
+	end
+	local pb = newPlayer("B", 2, v3(4000, 9, 505))
+	local bc = plotCar(pb, "AeroFormula", v3(4000, 80, 500), v3(0, 0, 1))
+	bc.model:SetAttribute("Flying", true)
+	advance(1)
+	T.exitRemote(pb)
+	advance(1)
+	local bp = bc.model:GetPivot().Position
+	check(near(bp.Y, 20, 1e-6) and bc.model:GetAttribute("Flying") == false, "set down past an invisible barrier onto the road (y %.1f)", bp.Y)
+	check(groups[1] == "Car", "the set-down ray is cast in the Car group (%s)", tostring(groups[1]))
+	drop(bc)
+
+	-- a reset (the island still forming) then E within 0.2 s: the parked plot car stays anchored
+	carGroundAt(9)
+	local pz = newPlayer("Z", 2, v3(-1450, 9, 705))
+	local zc = plotCar(pz, "F1", v3(-1450, 9, 700), v3(0, 0, 1))
+	T.resetCar(zc, CFrame.new(v3(-1450, 9, 700)), "The island is still forming")
+	zc.seat.Occupant = nil
+	T.onVacant(zc)
+	advance(1)
+	check(zc.chassis.Anchored == true, "parked right after a reset: stays anchored")
+	drop(zc)
+	-- with the driver still in, the reset hands the car back as before
+	local pz2 = newPlayer("Z2", 2, v3(-1450, 9, 705))
+	local zc2 = plotCar(pz2, "F1", v3(-1450, 9, 700), v3(0, 0, 1))
+	T.resetCar(zc2, CFrame.new(v3(-1450, 9, 700)), "The island is still forming")
+	advance(1)
+	check(zc2.chassis.Anchored == false and zc2.chassis.owner == pz2, "a reset with the driver in: released to the driver")
+	drop(zc2)
+
+	workspaceMock.Raycast = savedRay
+	workspaceMock.GetPartBoundsInBox, env.OverlapParams = savedBox, savedOverlap
 end
 
 -- n. flight toggle is allowed in Roam, refused in a race
@@ -1128,6 +1310,54 @@ do
 	T.guardCar(ow, clock)
 	check(ow.model:GetAttribute("Flying") == true and #ow.model.pivots == 0 and ow.chassis.Anchored == false, "an Aero-Formula on its wheels on the circuit: flight on in place (%d pivots)", #ow.model.pivots)
 	drop(ow)
+	-- landed inside the stadium but off the circuit zone (a grandstand roof): the landing stands,
+	-- the guard never switches its flight back on (one no-landing area: the zone)
+	advance(1)
+	local og = newCar(po, "AeroFormula", v3(0, 20, 360), v3(1, 0, 0), 1, 1)
+	og.model:SetAttribute("Flying", true)
+	advance(1)
+	T.flightRemote(po, false)
+	check(og.model:GetAttribute("Flying") == false, "landing in the stadium off the circuit zone: accepted")
+	advance(1)
+	T.guardCar(og, clock)
+	check(og.model:GetAttribute("Flying") == false and #og.model.pivots == 0, "landed off the circuit zone: the guard leaves it landed (%d pivots, flying %s)", #og.model.pivots, tostring(og.model:GetAttribute("Flying")))
+	drop(og)
+end
+
+-- p. another team's paddock with its Owner Door locked (DESIGN Flight): flown over at any height,
+-- never landed in. Landing, rotors off and getting out over it are refused; once the door opens
+-- they are not.
+do
+	local pd = newPlayer("D", 4) -- a south-row player
+	closedDoors[2] = true -- the north middle paddock, round (0, 680)
+	for _, id in { "AeroFormula", "Helicopter" } do
+		advance(1)
+		local fc = newCar(pd, id, v3(0, 300, 680), v3(0, 0, 1), 1, 1)
+		fc.model:SetAttribute("Flying", true)
+		T.flightRemote(pd, false)
+		check(fc.model:GetAttribute("Flying") == true and lastNote(pd) == "You can't land in that paddock", "%s: landing over a locked paddock: refused (%s)", id, tostring(lastNote(pd)))
+		local saved = workspaceMock.Raycast
+		workspaceMock.Raycast = function(_self: any, origin: any, dir: any): any
+			if origin.Y + dir.Y > 1 then
+				return nil
+			end
+			return { Position = v3(origin.X, 1, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Grass" }
+		end
+		advance(1)
+		local before = pd.root.Position
+		T.exitRemote(pd)
+		advance(1)
+		check(fc.model:GetAttribute("Flying") == true and fc.chassis.Anchored ~= true and pd.root.Position == before and lastNote(pd) == "You can't land in that paddock", "%s: getting out over a locked paddock: refused (%s)", id, tostring(lastNote(pd)))
+		-- the door opens: landing there is allowed
+		closedDoors[2] = nil
+		advance(1)
+		T.flightRemote(pd, false)
+		check(fc.model:GetAttribute("Flying") == false, "%s: landing over an open paddock: accepted", id)
+		closedDoors[2] = true
+		workspaceMock.Raycast = saved
+		drop(fc)
+	end
+	closedDoors[2] = nil
 end
 
 for _, line in gaps do

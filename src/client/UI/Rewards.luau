@@ -6,11 +6,13 @@
 --     progress bar for the counts the client knows (laps, Grands Prix started, podiums, wins,
 --     seasons). Each trophy adds 2% cash; the header shows the total bonus.
 --   * DAILY: the 7-day streak strip (Rewards.Daily) from State.data.daily. Claimability mirrors
---     RewardService.dailyState: UTC days from os.time() (the server clock is used instead when the
---     device clock is more than two minutes off). CLAIM calls Net.func("ClaimDaily"). After a
+--     RewardService.dailyState: UTC days from the server clock (workspace:GetServerTimeNow), so the
+--     day turns over when the server's does, whatever the device clock says. CLAIM calls Net.func("ClaimDaily"). After a
 --     missed day the panel offers the Save My Streak product before the streak resets.
 --   * GIFTS: Rewards.Playtime timers from State.data.joinedAt (server time) and
 --     State.data.playtimeClaimed. CLAIM calls Net.func("ClaimPlaytime"):InvokeServer(index).
+--   * The DAILY REWARD kiosk in the plaza (Build/WorldHub tags its counter "DailyKiosk") gets a
+--     local "Daily Reward" prompt (E, 8 studs, on foot only) that opens the DAILY tab.
 --   * The REWARDS top-bar button shows a badge while anything can be claimed: TopBar.setBadge
 --     with the count, or our own dot on the button when TopBar has no setBadge. The count is also
 --     published as the LocalPlayer attribute "RewardsClaimable" (number).
@@ -33,6 +35,7 @@ local TextService = game:GetService("TextService")
 local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RewardsConfig = require(Shared.Config.Rewards)
@@ -106,12 +109,12 @@ local TOAST_H = 48
 local TOAST_TEXT = 18
 
 local DAY = 86400
-local CLOCK_TOLERANCE = 120 -- seconds the device clock may drift before the server clock is used
 local GIFT_MIN_CASH = 50 -- mirrors RewardService: a playtime gift pays at least this much
 local GIFT_SLACK = 1 -- seconds added to each gift timer so the server clock has surely passed it
 local GIFT_SPACING = 0.6 -- RewardService accepts one ClaimPlaytime per 0.5 s per player
 local TOAST_SECONDS = 2.8
 local BADGE_SCAN_DELAYS = { 1, 3, 8 }
+local KIOSK_TAG = "DailyKiosk" -- the plaza kiosk's counter (Build/WorldHub)
 
 local POP_IN = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local POP_OUT = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
@@ -124,7 +127,7 @@ local TIER_COLORS: { [string]: Color3 } = {
 	Silver = Color3.fromRGB(196, 202, 214),
 	Gold = C.Gold,
 }
-local MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+local MONTHS = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
 local TAB_ORDER: { Tab } = { "Trophies", "Daily", "Gifts" }
 
 local LOCKED_STATES: { [string]: boolean } = {
@@ -208,14 +211,10 @@ end
 ------------------------------------------------------------------------------------------------
 -- Reward state (mirrors RewardService)
 
--- UTC seconds: os.time(), unless the device clock disagrees with the server by minutes.
+-- UTC seconds on the server's clock: RewardService decides the day with its own os.time(), so a
+-- device clock a minute off must not light CLAIM early or hold it back after midnight.
 local function utcNow(): number
-	local t = os.time()
-	local server = workspace:GetServerTimeNow()
-	if math.abs(server - t) > CLOCK_TOLERANCE then
-		return math.floor(server)
-	end
-	return t
+	return math.floor(workspace:GetServerTimeNow())
 end
 
 local function incomeRate(): number
@@ -381,6 +380,7 @@ type DayTile = { root: Frame, value: TextLabel, extra: TextLabel, foot: Frame, f
 
 type GiftTile = {
 	root: Frame,
+	title: TextLabel,
 	value: TextLabel,
 	boost: TextLabel,
 	fill: Frame,
@@ -670,7 +670,7 @@ end
 local function buildGiftTile(parent: Instance, index: number, onClaim: () -> ()): GiftTile
 	local gift = RewardsConfig.Playtime[index]
 	local root = card(parent, "Gift" .. index, index)
-	local title = label(root, "Title", ("%d min"):format(gift.minute), Kit.Fonts.Title, 22)
+	local title = label(root, "Title", ("%d minutes"):format(gift.minute), Kit.Fonts.Title, 22)
 	title.Position = UDim2.fromOffset(14, 10)
 	title.Size = UDim2.new(1, -90, 0, 28)
 	local tag = label(root, "Tag", ("Gift %d"):format(index), Kit.Fonts.Body, 15, C.SubText)
@@ -702,7 +702,7 @@ local function buildGiftTile(parent: Instance, index: number, onClaim: () -> ())
 		OnClick = onClaim,
 		Parent = root,
 	})
-	return { root = root, value = value, boost = boost, fill = fill, button = button }
+	return { root = root, title = title, value = value, boost = boost, fill = fill, button = button }
 end
 
 local function makeDot(parent: GuiObject, size: number): Frame
@@ -864,7 +864,13 @@ local function refreshTrophies(u: Ui)
 			card.count.Visible = false
 			local when = num(at)
 			local date = if when and when > 0 then dateText(when) else ""
-			setText(card.status, if date ~= "" then "Earned " .. date else "Earned")
+			-- "Earned 24 September 2026"; a narrow card drops the "Earned" and keeps the whole date
+			local status = if date ~= "" then "Earned " .. date else "Earned"
+			if date ~= "" and TextService:GetTextSize(status, 14, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X > nameW then
+				status = date
+			end
+			setText(card.status, status)
+			fitLabel(card.status, 16, 14, nameW)
 			card.status.TextColor3 = tier
 			card.status.Visible = true
 		else
@@ -928,7 +934,16 @@ local function refreshDaily(u: Ui)
 		local cash, boostMinutes = dailyReward(day)
 		setText(tile.value, Format.cash(cash))
 		fitLabel(tile.value, 22, 14, tileW - 8)
-		setText(tile.extra, if boostMinutes then ("+%dm 2x"):format(boostMinutes) else "")
+		-- the boost in words: "+15 minutes 2x", or "+15 minutes" on a tile too narrow for it
+		local extra = ""
+		if boostMinutes then
+			extra = ("+%d minutes 2x"):format(boostMinutes)
+			if TextService:GetTextSize(extra, 14, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X > tileW - 8 then
+				extra = ("+%d minutes"):format(boostMinutes)
+			end
+		end
+		setText(tile.extra, extra)
+		fitLabel(tile.extra, 15, 14, tileW - 8)
 		local today = day == idx and info.can
 		if day < idx then
 			tile.root.BackgroundColor3 = C.PanelDark
@@ -964,7 +979,7 @@ local function refreshDaily(u: Ui)
 		styleButton(u.claimDaily, "Claim", ("CLAIM DAY %d"):format(info.streak))
 	else
 		local left = (info.today + 1) * DAY - utcNow()
-		styleButton(u.claimDaily, "Wait", "NEXT REWARD IN " .. Format.duration(left))
+		styleButton(u.claimDaily, "Wait", "NEXT REWARD IN " .. Format.clock(left))
 	end
 	if info.saveOffer then
 		u.offer.Visible = true
@@ -985,12 +1000,15 @@ end
 local function refreshGifts(u: Ui)
 	local elapsed = sessionSeconds()
 	local known = State.get("joinedAt") ~= nil
-	setText(u.sessionValue, if known then Format.duration(elapsed) else "--")
+	setText(u.sessionValue, if known then Format.clock(elapsed) else "--")
 	local rate = incomeRate()
+	local giftW = u.giftGrid.CellSize.X.Offset
 	for i, tile in u.gifts do
 		local gift = RewardsConfig.Playtime[i]
+		-- "45 minutes" beside the "Gift 7" tag: shrinks a little on the narrowest tiles
+		fitLabel(tile.title, 22, 16, giftW - 90)
 		setText(tile.value, Format.cash(math.max(GIFT_MIN_CASH, rate * gift.seconds)))
-		setText(tile.boost, if gift.boostMinutes then ("+%d min 2x cash"):format(gift.boostMinutes) else "")
+		setText(tile.boost, if gift.boostMinutes then ("+%d minutes 2x cash"):format(gift.boostMinutes) else "")
 		local need = giftNeed(i)
 		local state = if known then giftState(i, elapsed) else "Waiting"
 		if state == "Claimed" then
@@ -1689,9 +1707,9 @@ local function build(): Ui
 		end,
 		Parent = offer,
 	})
-	-- the save only exists until today's claim: a bouncing ribbon says so (inside the page's
-	-- clip, in the gap above the offer)
-	local offerRibbon = Kit.ribbon(offer, "LAST CHANCE", C.Red, { TextSize = 15 })
+	-- the save only exists until today's claim: a ribbon says so (inside the page's clip, in the
+	-- gap above the offer); it stays still, as Robux offers never move
+	local offerRibbon = Kit.ribbon(offer, "LAST CHANCE", C.Red, { TextSize = 15, Attention = "none" })
 	offerRibbon.Position = UDim2.fromOffset(10, -12)
 
 	-- GIFTS ---------------------------------------------------------------------------------------
@@ -1917,6 +1935,53 @@ function Rewards.init()
 			end
 		end
 	end)
+
+	-- the plaza kiosk: a prompt of this client's own in front of the counter (the counter streams
+	-- in and out, so each copy gets one as it arrives), shown on foot only so E stays with a vehicle
+	local kioskPrompts: { ProximityPrompt } = {}
+	local function gateKiosk(prompt: ProximityPrompt)
+		local on = player:GetAttribute("Vehicle") == nil
+		if prompt.Enabled ~= on then
+			prompt.Enabled = on
+		end
+	end
+	local function addKiosk(inst: Instance)
+		if not inst:IsA("BasePart") or inst:FindFirstChild("DailyKioskPrompt") then
+			return
+		end
+		local att = Instance.new("Attachment")
+		att.Name = "DailyKioskPrompt"
+		-- chest height, just clear of the counter's plaza face (the counter's -Z side)
+		att.Position = Vector3.new(0, 1.2, -inst.Size.Z / 2 - 0.6)
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.ObjectText = "Daily Reward"
+		prompt.ActionText = "Open"
+		prompt.KeyboardKeyCode = Enum.KeyCode.E
+		prompt.HoldDuration = 0
+		prompt.MaxActivationDistance = 8
+		prompt.Parent = att
+		prompt.Triggered:Connect(function()
+			Rewards.open("Daily")
+		end)
+		gateKiosk(prompt)
+		table.insert(kioskPrompts, prompt)
+		prompt.Destroying:Connect(function()
+			local i = table.find(kioskPrompts, prompt)
+			if i then
+				table.remove(kioskPrompts, i)
+			end
+		end)
+		att.Parent = inst
+	end
+	player:GetAttributeChangedSignal("Vehicle"):Connect(function()
+		for _, prompt in kioskPrompts do
+			gateKiosk(prompt)
+		end
+	end)
+	CollectionService:GetInstanceAddedSignal(KIOSK_TAG):Connect(addKiosk)
+	for _, inst in CollectionService:GetTagged(KIOSK_TAG) do
+		addKiosk(inst)
+	end
 
 	task.spawn(registerTopBar)
 end

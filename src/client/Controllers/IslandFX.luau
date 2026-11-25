@@ -605,11 +605,16 @@ local function stepShades(cam: Vector3)
 				if highQ then
 					hide = nearest(part, at) < (if useFar then farR else HIDE)
 				else
-					hide = nearest(part, cam) < (sh.near or TRUSS_SHOW_BEYOND)
+					-- and only where the real bridge has streamed in: a phone that holds 256 studs
+					-- keeps the girder from there on, not from TRUSS_SHOW_BEYOND
+					hide = nearest(part, cam) < (sh.near or TRUSS_SHOW_BEYOND) and (not useFar or nearest(part, at) < farR)
 				end
 			elseif sh.near then
+				-- within `near` of the camera, and (as a plain silhouette) wholly inside the streamed
+				-- radius, so a low-memory client sees no gap between its streamed edge and `near`
 				local dc = part.Position - cam
 				hide = dc.X * dc.X + dc.Y * dc.Y + dc.Z * dc.Z < sh.near * sh.near
+					and (not useFar or d.Magnitude + part.Size.Magnitude / 2 < farR)
 			elseif useFar then
 				hide = d.Magnitude + part.Size.Magnitude / 2 < farR
 			else
@@ -774,11 +779,15 @@ end
 ------------------------------------------------------------------------------------------------
 -- High air: thinner atmosphere the higher the camera (Island.HighAir), written locally over the
 -- ground-level values DayNight keeps in the Atmosphere's BaseDensity and BaseHaze attributes.
--- A server write (DayNight's dusk steps) is taken over again on the next step. Inside a part
--- tagged IndoorVolume the haze and density ease down to INDOOR_HAZE and INDOOR_DENSITY of that.
+-- A server write (DayNight steps Density and Haze about 5 times a second through dusk and dawn)
+-- is taken over again in the same frame (watchAir), not on the next step, so the haze never
+-- flashes to the full ground value high up or indoors. Inside a part tagged IndoorVolume the haze
+-- and density ease down to INDOOR_HAZE and INDOOR_DENSITY of that.
 
 local airAge = 0
 local atmosphere: Atmosphere? = nil
+local airDensityK, airHazeK = 1, 1 -- the last step's scales of the ground-level values
+local airConns: { RBXScriptConnection } = {}
 local INDOOR_TAG = "IndoorVolume"
 local INDOOR_DENSITY, INDOOR_HAZE = 0.25, 0.2
 local INDOOR_EASE = 0.25 -- of the way per atmosphere step
@@ -797,31 +806,57 @@ local function insideIndoor(cam: Vector3): boolean
 	return false
 end
 
-local function stepAir(cam: Vector3)
-	local camY = cam.Y
-	local atm = atmosphere
-	if not atm or atm.Parent ~= Lighting then
-		atm = Lighting:FindFirstChildOfClass("Atmosphere")
-		atmosphere = atm
-	end
-	if not atm then
-		return
-	end
+-- Writes the ground-level values times the last step's scales (no-op when they already stand).
+local function applyAir(atm: Atmosphere)
 	local bd, bh = atm:GetAttribute("BaseDensity"), atm:GetAttribute("BaseHaze")
 	if type(bd) ~= "number" or type(bh) ~= "number" then
 		return
 	end
-	local t = math.clamp((camY - AIR.from) / (AIR.to - AIR.from), 0, 1)
-	t = t * t * (3 - 2 * t)
-	indoor += ((if insideIndoor(cam) then 1 else 0) - indoor) * INDOOR_EASE
-	local density = bd * (1 + (AIR.density - 1) * t) * (1 + (INDOOR_DENSITY - 1) * indoor)
-	local haze = bh * (1 + (AIR.haze - 1) * t) * (1 + (INDOOR_HAZE - 1) * indoor)
+	local density, haze = bd * airDensityK, bh * airHazeK
 	if math.abs(atm.Density - density) > 1e-3 then
 		atm.Density = density
 	end
 	if math.abs(atm.Haze - haze) > 1e-3 then
 		atm.Haze = haze
 	end
+end
+
+-- Reapplies the local values whenever the server's replicate over them (or the ground values move).
+local function watchAir(atm: Atmosphere)
+	for _, c in airConns do
+		c:Disconnect()
+	end
+	table.clear(airConns)
+	local function reapply()
+		if atmosphere == atm then
+			applyAir(atm)
+		end
+	end
+	table.insert(airConns, atm:GetPropertyChangedSignal("Density"):Connect(reapply))
+	table.insert(airConns, atm:GetPropertyChangedSignal("Haze"):Connect(reapply))
+	table.insert(airConns, atm:GetAttributeChangedSignal("BaseDensity"):Connect(reapply))
+	table.insert(airConns, atm:GetAttributeChangedSignal("BaseHaze"):Connect(reapply))
+end
+
+local function stepAir(cam: Vector3)
+	local camY = cam.Y
+	local atm = atmosphere
+	if not atm or atm.Parent ~= Lighting then
+		atm = Lighting:FindFirstChildOfClass("Atmosphere")
+		atmosphere = atm
+		if atm then
+			watchAir(atm)
+		end
+	end
+	if not atm then
+		return
+	end
+	local t = math.clamp((camY - AIR.from) / (AIR.to - AIR.from), 0, 1)
+	t = t * t * (3 - 2 * t)
+	indoor += ((if insideIndoor(cam) then 1 else 0) - indoor) * INDOOR_EASE
+	airDensityK = (1 + (AIR.density - 1) * t) * (1 + (INDOOR_DENSITY - 1) * indoor)
+	airHazeK = (1 + (AIR.haze - 1) * t) * (1 + (INDOOR_HAZE - 1) * indoor)
+	applyAir(atm)
 end
 
 local function onRender(dt: number)

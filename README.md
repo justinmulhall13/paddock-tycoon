@@ -172,7 +172,9 @@ work as chat commands, which never reach the chat: `/cash 5m`, `/setcash 0`, `/n
 `/pass VIP off`, `/passes on`, `/race GrandPrix 0`, `/wear 40`, `/time night`, `/reset` and
 `/admin` (the panel toggle needs the new chat; the rest also work in the legacy chat, read on the
 server from `Player.Chatted`). Tyre wear (`/wear` and the panel) is refused on a bike, with
-"Bikes don't wear their tyres". Rojo's project file sets `TextChatService.ChatVersion` to
+"Bikes don't wear their tyres". Cash, setcash, next, grant and turning passes on (and the same
+in `ServerStorage.DevHook`) mark the save admin-tested: it stays off the global MOST SEASONS and
+TOP EARNERS boards until `/reset` starts a clean save (laps still count). Rojo's project file sets `TextChatService.ChatVersion` to
 `TextChatService`; in an existing place set it by hand.
 
 Vehicles are built in code by `src/shared/Vehicle/BodyKit.luau` and published to
@@ -186,6 +188,8 @@ luau tools/calibrate.luau | python3 tools/apply_prices.py   # regenerate catalog
 luau tools/test_progress.luau    # progression, land and buy-pad placement checks
 luau tools/test_lap_cash.luau    # passive rate (AI drivers only), each upgrade's "+$x PER LAP", lap records per track and vault save migrations
 luau tools/test_lap_record.luau  # plot lap records judged in the shown milliseconds: every TRACK RECORD moves the shown best, the save matches the HUD
+luau tools/test_format.luau      # time readouts are clocks ("1:05:00", "12:05"), never unit letters like "1h 5m"
+luau tools/test_playlist.luau    # music rotation: shuffled passes, no back-to-back repeats, failed tracks skipped; the configured paddock and race playlists
 luau tools/test_grid.luau        # Grand Prix grid boxes: every entrant draws a random box, the AI fill the rest front to back
 luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability, bike skid and turning circles, hitch at speed, tier-0 lap drift)
 luau tools/test_engine_sound.luau # engine voices: every profile in range, each car distinct from its ladder neighbours
@@ -196,7 +200,10 @@ luau tools/check_circuit.luau    # Grand Prix layout (length, radii, clearances,
 luau tools/test_touch_look.luau  # drive free-look: touch drag-look, mouse ease-back and touch button routing (mocked input)
 luau tools/test_breakables.luau  # breakable props: speed lost by prop and car weight, the server's hit checks, the agreed timings
 python3 tools/lib/islandbundle.py tools/test_facility.luau && luau build/test_facility.luau   # HQ at every stage: collision, stair width, pitch, headroom and camera sight lines, floor furnishing, the roof walk, helipad (the Sky Shuttle parked on it), buy pad spot, z-fighting
+python3 tools/lib/islandbundle.py tools/test_trackside_pads.luau && luau build/test_trackside_pads.luau   # buy pads against the real structure spots, and the track layers built for every pad that can show (nothing stands on a pad)
 selene src                       # lint (selene.toml, roblox std)
+sh tools/test_services.sh        # the services that handle money and saves, on their real source with a mocked Roblox (tools/services/): Robux receipts, SaveStore locks and rejoins, the plot lap validator, purchases and the New Season, the Grand Prix payout, save migration, the daily streak, the owner door, admin test progress kept off the global boards
+sh tools/check_generated.sh      # fails when Config/LapTimes or Config/TyrePace no longer match their generators
 ```
 
 Emberfrost Island tools. `--codegen` (native code) makes them several times faster; `check_island`
@@ -222,6 +229,7 @@ python3 tools/lib/clibundle.py . tools/gen_laptimes.luau build/gen_laptimes.luau
 luau build/gen_laptimes.luau > src/shared/Config/LapTimes.luau   # ideal laps, plus Dirt Track foot laps
 python3 tools/lib/clibundle.py . tools/gen_tyres.luau build/gen_tyres.luau
 luau build/gen_tyres.luau > src/shared/Config/TyrePace.luau      # Grand Prix laps on worn tyres
+sh tools/check_generated.sh      # both tables match their generators
 ```
 
 In Studio, `tools/dev/zscan2.luau` scans a model (`_G.zsRoot`) for z-fighting faces. It skips

@@ -39,7 +39,7 @@ the centre, is `docs/specs/island.md`.
 ## Core loop
 1. Join in the **race lobby** on the south promenade, right behind the starting grid. A claim
    screen offers the six team colours (taken ones show their owner; QUICK PICK takes the first
-   free one); walking into a free paddock claims it too. Once claimed, TELEPORT TO MY PADDOCK
+   free one); walking into a free paddock claims it too (or landing in one: flying high over it does not). Once claimed, TELEPORT TO MY PADDOCK
    (or the PADDOCK button in the side menu, any time off a race) puts you on the spawn mat 9
    studs off the Dirt Track's edge by the start line, facing along the main straight with the camera behind
    you, so the first thing to do is run. Every respawn lands there (`Config/Land.spawn`; on the
@@ -168,8 +168,12 @@ the centre, is `docs/specs/island.md`.
 4. Vehicle ladder: **on foot → Rusty Roadster → Carbon Sprint (bikes) → Rental Kart → Shifter Kart
    → Cigar Classic → Formula 3 → Formula 2 → GP-1**, then GP-1 Evo (S2), GP-1 Champion (S3),
    Heritage '76 (S4). Robux: Apex Hypercar, Aero-Formula (flying). Off the ladder: the Sky Shuttle
-   helicopter on the rooftop helipad (see **Sky Shuttle helicopter** under Driving physics), priced
-   so no team will ever own it. 14 vehicles in total.
+   helicopter on the rooftop helipad (see **Sky Shuttle helicopter** under Driving physics), $100B,
+   a late-game goal (owner, 2026-11-23); its pad names the price and the cash so far ("You have
+   $60B so far"), never "Need $x more", so no cash pack is offered against it. A New Season takes
+   it away with the rest of the plot, so the "Plot complete!" toast fires only on the buy that
+   completes the plot (and in the final season says so instead of pointing at a New Season).
+   14 vehicles in total.
    The two Robux cars drive on every plot track but the Kart Circuit (`Vehicles.offTracks`,
    `Vehicles.allowedOn`; owner, 2026-11-20): its r12-r18 hairpins are too tight for their GP-size
    bodies even at a crawl, so they sit that tier out ("Too big for the Kart Circuit" on the
@@ -182,7 +186,7 @@ the centre, is `docs/specs/island.md`.
    is paid into cash once on load). Their rate, `Progress.aiRate` (drivers x AI lap cash / the
    car's lap x 1.15), is the cash panel's "+$x/s" and the only per-second figure on the HUD; it
    does not show before the first driver. Offline they earn 25% of it for up to 8 hours, paid in
-   on join.
+   on join once the game-pass check is done (2x Cash and VIP count; at most 30 s extra wait).
    **Lap cash from upgrades.** Every upgrade with fans, sponsors or prestige points (the junk
    clearing, cones, hay, Yard Lights, start line, chairs, signs, bleachers, kerbs and the rest,
    land and HQ upgrades too) adds its points as a percentage to every lap's cash, player and AI
@@ -198,6 +202,11 @@ the centre, is `docs/specs/island.md`.
    a lap is a record only when it moves the shown best by at least 0.001 s (play-test
    2026-11-23: a lap a fraction of a millisecond quicker showed TRACK RECORD while the saved best
    on screen stayed the same).
+   Only a **clean** lap (never past the edge, `Services/Laps` CLEAN_MARGIN) can set a lap record
+   or a sector best: the insides of the bends are open, and a lap cut across the kerbs and grass
+   still pays (without the streak) but its time is not kept, so shortcut laps cannot hold the
+   record. A lap that went round but was not counted puts the clean streak on the lap panel
+   back to 0.
 7. Once you own any vehicle, **race the Grand Prix** every 15 minutes for prize cash. The circuit
    is driven only in these races.
 8. Complete the plot, pay the New Season fee, rebirth: +0.8x lap cash per season (additive),
@@ -300,7 +309,7 @@ the centre, is `docs/specs/island.md`.
 - **Lap floor.** No lap counts faster than 0.8 of the car's ideal lap (`LapTimes.GP`; the flying
   car's old lap-board entries take the GP-1's; it can no longer race). The best racing line is about 0.86 of
   the ideal, so only a client moving its car gets under it. In a race such a car is disqualified: no prize, no fastest lap (it passes to the next best), no record
-  bonus. The lap boards apply the same floor when they submit, load and read, so a faked lap
+  bonus; the race car is removed and the driver sent home, as QUIT RACE does. The lap boards apply the same floor when they submit, load and read, so a faked lap
   never shows. Plot laps use 0.75 of `LapTimes.Plot`.
 - **Classified** = took the flag, or still running with half the laps done when the race is
   called. The results card shows P<n> for both (CLASSIFIED in the time column) and DNF for the rest.
@@ -434,8 +443,16 @@ the centre, is `docs/specs/island.md`.
   on the ground or in the air (E keeps climbing in flight). In the air the server
   (`setDownForExit`) first sets the vehicle down on the ground straight under it (flight off,
   facing the way it flew, anchored and parked as any other), then the driver steps out beside it
-  onto that ground or pad. It refuses over water ("Fly over land to get out") and on ground too
-  steep to stand on (normal Y 0.7 or less). These two have no Space handbrake (gamepad X still
+  onto that ground or pad, parked along the slope (up = the ground's normal, so neither end is
+  buried in a hill). It refuses over water ("Fly over land to get out") and on ground too
+  steep to stand on (normal Y 0.7 or less). Any other vehicle got out of high in the air (no
+  ground within 14 studs under it: a car off a jump or a bridge, the Aero-Formula dropping after
+  LAND) is set down the same way first ("Land first to get out" over the sea), and one its driver
+  leaves up there (a death in flight) is set down when it goes vacant, or sent back when there is
+  no ground to stand it on, so nothing is left anchored in the sky. A flyer left without the exit
+  (a reset or a death) parks with its flight off, rotors stopped and wheels back, on the pad too. The set-down and parking rays
+  see what a car collides with, never another vehicle, and go through the invisible CarBarrier
+  walls along the rails. These two have no Space handbrake (gamepad X still
   is); in every other vehicle Space is the handbrake and A stays sunk.
   The car parks where it stopped, anchored, stood back on its wheels only if it was tipped past
   0.8 upright or left in the air, with a **Drive** prompt (Get in on the race grid) to get back
@@ -454,6 +471,12 @@ the centre, is `docs/specs/island.md`.
   Karts are small, buzzy, raspy and quiet (the Rental Kart a putting single, the Racing Kart a
   two-stroke); F4 to F2 get smoother up the ladder, the GP cars scream higher up it (the Champion
   highest), the Hypercar is the deepest and biggest; the bikes are silent.
+  The six voices go to the nearest engines within 300 studs: cars with a driver in them (a parked
+  car is switched off: VehicleService stamps `Parked` on it while nobody sits in it; a helicopter
+  is heard while its rotor spools down) and the AI rivals and plot AI drivers (GhostCars, their
+  revs from the speed they lap at). Another player's tyres squeal from their slip angle against the
+  tyre's peak, on the same mapping as your own car's physics, so a corner taken at the limit
+  sounds the same on every screen.
   `tools/test_engine_sound.luau` checks every profile's ranges and that each car is at least 3
   just-noticeable steps from its ladder neighbours.
 - **Free-look camera** (`DriveCamera`) on every vehicle: a right-mouse drag, the right stick or,
@@ -631,7 +654,10 @@ the centre, is `docs/specs/island.md`.
   fastest first (name, class, top speed; SELECTED or SUGGESTED), a tap enters or switches car,
   WITHDRAW leaves; it closes when entries close. On the grid and in the race a small red QUIT RACE
   (140 × 32) top right under the next-race pill (tap, then CONFIRM QUIT within 3 s) retires you,
-  removes the race car and sends you home (`LeaveRace`). Then start lights, the timing tower (top left,
+  removes the race car and sends you home (`LeaveRace`). A driver whose race is over early (quit,
+  disqualified, or the race car removed) is off the entry list at once, so free roam, the shop, the
+  rewards, the HQ and the claim panel open again; the results still list and pay them. A driver who
+  quits on the grid is never put back in a race car by the grid retry and does not count as a start. Then start lights, the timing tower (top left,
   level with the lap panel, 246 px wide with 24 px rows), the 360 × 72 lap panel at the top
   centre (lap, current, last delta, best, purple flash on a race-fastest lap; its 20 px sector
   strip shows on plot laps and is dropped in a race) and the results card. On touch
@@ -689,6 +715,9 @@ the centre, is `docs/specs/island.md`.
   check. Reads refresh every 60 s, staggered (the lap board first, so the record is known early);
   seasons/earnings writes are debounced to 120 s per player; laps are written when they improve.
   Writes go through `UpdateAsync` and never replace a better stored value.
+- A save the admin tools have given cash, items or passes (`adminTested`, set by AdminService and
+  the Studio DevHook, cleared by an admin reset) never reaches MOST SEASONS or TOP EARNERS, here or
+  in the stores: a written entry can never go down again. Its GP laps still count.
 - Boards merge the global top 10 with live in-server values, so they update between reads and
   fall back to in-server data in Studio or when DataStores fail.
 
@@ -757,7 +786,8 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   viewing terrace with benches in the gap between the main grandstands, looking over the back of
   the grid.
 - The **infield plaza** holds the trophy monument, the Robux showroom (Aero-Formula and
-  Hypercar on turntables), the daily kiosk and the three leaderboards. Two footbridges link the
+  Hypercar on turntables), the daily kiosk (a "Daily Reward / Open" prompt at its counter, E, 8 studs, on foot, opens
+  the DAILY tab of the rewards panel) and the three leaderboards. Two footbridges link the
   promenades to the infield over the track.
 - Each plot: a team fence round the land you own (9 studs to the rail; its parts are car
   barriers, and an invisible FootBarrier wall to the post tops stops walkers too, past any jump:
@@ -857,6 +887,12 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   straights are too short for the usual 6-8 stud gap between the dirt and a structure spot, so on
   tier 0 the Folding Chairs and the sponsor board ask for 16 studs (`Builder` `TIER0_GAP`; they
   land beside the main straight's start line and outside the north-east bend).
+- **Pads by the start line** (Kart and Club Circuits): the track upgrade's pad, like the bike
+  pads, keeps its rim 2 studs short of the armco line (track edge - 5); Trackside's boards,
+  banners and floodlights keep off it, the bike pads and the shoe pad (`Land.frontPads`). The Yard
+  Lights pad stands back by the paddock's edge kerb, clear of the Folding Chairs' spot.
+  `tools/test_trackside_pads.luau` checks every fixed pad home against the real structure spots
+  and builds the track layers round every pad that can show.
 - **Track edges** (owner, 2026-11-22: "The tracks should also be level with the grass cuz if I
   somehow drive off the track and try to get back on sometimes I can't or the car spazzes out").
   A wheel is a sphere cast that refuses ground facing less than 0.45 up, and the chassis box
@@ -973,7 +1009,7 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 ## Systems
 | System | Server | Client |
 |---|---|---|
-| Data | Session-locked DataStore (`SaveStore`), autosave 90 s, idempotent receipts, versioned migrations. Another server's fresh lock is waited on (up to 30 s) before it is taken; a rejoin waits for this server's own release; BindToClose waits for every release in flight. Every saved snapshot stamps lastOnline and play time | `Sync`/`Patch` replicated state |
+| Data | Session-locked DataStore (`SaveStore`), autosave 90 s, idempotent receipts, versioned migrations (a save written by a newer build is left untouched and the player is asked to rejoin, so an out-of-date server never drops items it does not know). Another server's fresh lock is waited on (up to 30 s) before it is taken; a rejoin waits for this server's own release; BindToClose waits for every release in flight. Every write carries its session and a rising sequence number, so an older write that lands late (a save still retrying) is skipped and never relocks a released save; while closing, the final write goes at once and requests stop retrying after 20 s. Every saved snapshot stamps lastOnline (once the offline driver pay has run, so a quick leave or a shutdown before it still pays the time away next join) and play time | `Sync`/`Patch` replicated state |
 | Plots | Assignment, ownership, door rules, teleport home | Door effects |
 | Builders | Builds track/facility/props and the world deterministically from owned items | Build-in animations |
 | Island | `IslandBuild`: builds Emberfrost Island's roads, bridges and landmarks in 8 ms slices at start, generates the terrain only when the bake stamp differs, publishes the far view, sets `IslandReady` | region banner, far view, headlights, rotors, lighthouse beam |
@@ -990,7 +1026,9 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 - Passes: Aero-Formula 999, 2x Cash 299, VIP 399, Apex Hypercar 499,
   Pit Wall 149 (+50% Grand Prix cash), Gold Livery 149, Neon Trails 99, Turbo Shoes 49.
 - Products: income packs (10 min 29, 1 h 149, 6 h 599), 2x boosts (15 min 49, 1 h 129),
-  Race Day Bonus 99 (triple one race's prize), Season Fee 299, Streak Save 49, Starter Pack 99
+  Race Day Bonus 99 (triple one race's prize), Season Fee 299 (banked as a credit for the next
+  New Season; once the credits held cover every season left the card shows ALL PAID, and a fee
+  that still arrives pays 2 hours of income instead), Streak Save 49, Starter Pack 99
   (once per session while its offer runs). A Streak Save
   bought ahead of time lasts until a missed day uses it; the shop shows STREAK SAVED while one
   is held. Shop and Rewards scroll on short phone screens instead of refusing to open, and
@@ -1012,6 +1050,12 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 - Prices are read live with `GetProductInfoAsync`; the config price is only a fallback label.
   Ids in `Config/Shop.luau` stay 0 until the place is published; a 0 id is never sent to
   MarketplaceService. In Studio, set the workspace attribute `DevAllPasses` to own every pass.
+- Pass ownership is checked on join (two tries per pass). A pass whose check fails both times
+  stays unknown, not "not owned": it is checked again 10 s later, then every 20, 40 and 60 s
+  until MarketplaceService answers, and only then does the offline driver pay stop waiting for
+  it. An income pack (and the Starter Pack, Season Fee cash) replayed on join waits up to 30 s
+  for the check so 2x Cash and VIP count. A bought pass, and every product with a thank-you,
+  plays the Purchase celebration (PASS UNLOCKED / PURCHASE COMPLETE) as well as the toast.
 
 ## Art direction
 - Clean, bright, readable; every team colour shows up on the HQ, kerbs, barriers and cars.
@@ -1408,8 +1452,8 @@ and the yachts still float.
 - **Glasswater Causeway:** the Coast Road crosses the lagoon at y 6 on an embankment with rock
   armour (1,264).
 - **Footbridges:** four bridges for walkers only, 286 long, from the hub quays (between the
-  existing bollards) to the gate plazas. Bollards and CarBarriers at the plaza end keep vehicles
-  off.
+  existing bollards) to the gate plazas. Bollards and CarBarriers at both ends keep vehicles
+  off (the hub end too: the quay strip beside the outer paddocks is open lawn a car can reach).
 
 ### Mount Emberhold
 - The volcano stands at (-400, -4,650): base radius 1,450, rim 560 at radius 340, 13 gullies, a
@@ -1508,7 +1552,12 @@ and the yachts still float.
 - **Flight.** One ceiling everywhere: 1,200 (absolute), over the island and over your own plot
   alike, while free roam is open to you; the highest ground is 986. A Roam Aero-Formula flies
   inside |x|, |z| ≤ 7,000, at least 10 over the ground or the sea ("That's the edge of the flying
-  zone"). It can fly over any paddock but cannot land in a closed one (the door rule).
+  zone"; the client's flight floor stops a descent 10 over the open sea, the same easing as over
+  the circuit, so only the server's backstop teleports). It can fly over any paddock but cannot
+  land in a closed one (the door rule: a flyer more than 120 over the plot's ground, above every
+  roof, is flying over it; lower than that the door sends it out). Landing, rotors off and
+  getting out over a paddock whose door keeps you out are refused at any height ("You can't land
+  in that paddock"), so the door never drops a flyer from high up onto the promenade.
   **The Grand Prix circuit is flown over, never landed or driven on** (owner, 2026-11-24), for the
   Aero-Formula and the Sky Shuttle alike: no server keep-out while flying (the old lift to 60
   studs over the surface was a snap), a flight floor 12 studs over the circuit surface wherever
@@ -1516,7 +1565,8 @@ and the yachts still float.
   `VehiclePhysics` `floor`; the descent eases to a stop on it, as on the ceiling, and a vehicle
   under it climbs back, a helicopter off its skids too), and landing, rotors off or getting out
   over it are refused ("You can't land on the Grand Prix circuit", client and server). A flyer
-  that is on its wheels or skids there anyway gets its flight switched on in place (no teleport)
+  that is on its wheels or skids there anyway gets its flight switched on in place (no teleport;
+  in free roam only over that same zone, so a landing on the infield or a grandstand roof stands)
   and the floor lifts it; without the pass it is lifted clear as before. The circuit's car
   colliders are 5 studs high and the paddock fences 9, under the floor. Leaving and coming home work as for ground cars
   (the plot box, at any height). The client reads the ceiling at 10 Hz: 1,200 once the island is
@@ -1603,7 +1653,9 @@ and the yachts still float.
   height: from Y 150 to Y 700 Density falls to 0.62 and Haze to 0.36 of the ground values, eased,
   ten times a second. The ground values travel as the Atmosphere's `BaseDensity` and `BaseHaze`
   attributes, set by `WorldHub.lighting` and kept in step by DayNight's looks, so dusk and night
-  thin the same way.
+  thin the same way. DayNight still writes Density and Haze themselves (about 5 times a second
+  through dusk and dawn); IslandFX puts its local values back in the same frame each one
+  replicates, so the haze never flashes to the ground value high up or inside the HQ.
 - **Water.** WaterTransparency is 0.3 (was 0.45), so the deep straits read dark over the Mud bed
   instead of milky.
 
@@ -1621,8 +1673,9 @@ and the yachts still float.
   client hides them inside the radius it has streamed in. A bridge silhouette carries a
   `ShowBeyond` attribute (450): a client at Automatic graphics quality culls the real bridge's
   small parts from about 540, well inside the streamed radius, so the bridge silhouette shows
-  from 450 of the camera on, and its deck carries the stiffening truss as two solid girders, so
-  from afar the deck reads its full depth instead of a thin plate.
+  from 450 of the camera on (or from the streamed radius, when a low-memory client holds less
+  than that, so no gap opens between the two), and its deck carries the stiffening truss as two
+  solid girders, so from afar the deck reads its full depth instead of a thin plate.
 - **Far view.** The server computes a coarse 256-stud mesh of the island once (`Island/FarView`:
   2,405 triangles, about 0.8 s) and publishes it as `ReplicatedStorage.IslandFar`, a
   27,617-character StringValue. The client (`Controllers/IslandFar`) builds it locally as wedges in
@@ -1655,7 +1708,7 @@ holds a part model calibrated to the same counts (`tools/lib/island_cal.luau`).
 
 | Budget | Cap | Measured |
 |---|---|---|
-| Island parts | 75,000 | 64,981: Roads 48,777, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 857 |
+| Island parts | 75,000 | 65,309: Roads 49,077, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 885 |
 | Island parts in any 1,024-stud circle | 14,000 | 11,274: 10,417 at the Windward Ladder's windings under the summit (-3,584, 3,328), plus the 857 Persistent |
 | Gate circles, hub parts included | 14,000 | West Gate 6,371, East Gate 5,327 |
 | Persistent parts | 900 | 857 |

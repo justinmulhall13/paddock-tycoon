@@ -458,6 +458,8 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
   - Renders AI rivals during races. Read standings (RaceUpdate) and interpolate along
     `CircuitPath.get()` between updates using `SpeedProfile` speeds. Rivals are client-side
     anchored models, CollisionGroup "Ghost", spinning wheels and team-tinted bodies.
+    A rival more than 1200 studs from the camera is taken out of the scene (model unparented,
+    not posed, race state still running) and put back within 1100 studs.
   - Also renders the plot AI drivers (plot attributes AIDrivers/AIVehicle/AILapTime/AIEpoch/AITier)
     as ghost cars on their plot track using `SpeedProfile.build(TrackPath.get(origin, tier), vehicle)`
     scaled so the lap takes AILapTime. Only build these within 900 studs of the camera.

@@ -38,6 +38,7 @@ PlayerData.DEFAULT = {
 	receipts = {}, -- [purchaseId] = unix time
 	settings = { door = "Locked", music = 0.5, sfx = 1, assists = "Standard", gearbox = "Auto", camera = "Chase" },
 	lastOnline = 0,
+	adminTested = false, -- the owner's admin tools gave this save cash or items: kept off the global boards
 }
 
 export type Data = typeof(PlayerData.DEFAULT)
@@ -49,6 +50,8 @@ export type Session = {
 	data: Data,
 	derived: Progress.Derived,
 	passes: { [string]: boolean },
+	passesChecked: boolean, -- the first pass ownership check is done (Monetization); offline pay waits for it
+	offlinePaid: boolean, -- AIDrivers has settled the time away (paid, or nothing due); until then saves keep the loaded lastOnline
 	group: boolean,
 	joinedAt: number,
 	playtimeClaimed: { [number]: boolean },
@@ -79,6 +82,11 @@ end
 local function migrate(data: { [string]: any })
 	local defaults = PlayerData.DEFAULT :: { [string]: any }
 	data.version = if type(data.version) == "number" then data.version else 1
+	if data.version > PlayerData.VERSION then
+		-- saved by a newer build (items, settings and fields this one does not know): change
+		-- nothing; the player is sent to rejoin on a new server (onPlayerAdded)
+		return
+	end
 	-- SaveStore.reconcile has already filled missing keys (nested ones too); here we repair types
 	-- for the dictionaries the Grand Prix update reads, so old or damaged saves load cleanly.
 	fixType(data, {
@@ -98,6 +106,7 @@ local function migrate(data: { [string]: any })
 		daily = defaults.daily,
 		raceBoosts = 0,
 		seasonCredit = 0,
+		adminTested = false,
 	})
 	fixType(data.stats, defaults.stats)
 	fixType(data.race, defaults.race)
@@ -336,6 +345,17 @@ function PlayerData.addCash(player: Player, amount: number)
 	PlayerData.patch(player, "cash")
 end
 
+-- The owner's admin tools (AdminService, DevHook) gave this save cash, items or passes: it is
+-- saved, and Leaderboards keeps the save off MOST SEASONS and TOP EARNERS from now on (an admin
+-- reset starts a clean save again).
+function PlayerData.markAdminTested(player: Player)
+	local s = sessions[player]
+	if s then
+		s.data.adminTested = true
+	end
+	player:SetAttribute("AdminTested", true)
+end
+
 function PlayerData.spend(player: Player, amount: number): boolean
 	local s = sessions[player]
 	-- (NaN fails every comparison, so `not (amount >= 0)` turns it away; an infinite price too)
@@ -390,6 +410,13 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 	local data = profile.data :: Data
+	if (data.version :: number) > PlayerData.VERSION then
+		-- this server runs an older build than the one that last saved: it must never write the
+		-- save back with its migrations (it would drop items it does not know)
+		player:Kick("This server is out of date. Please rejoin to play on the latest version.")
+		SaveStore.release(player.UserId, player)
+		return
+	end
 	local inGroup = false
 	if game.CreatorType == Enum.CreatorType.Group then
 		local ok, result = pcall(function()
@@ -406,6 +433,8 @@ local function onPlayerAdded(player: Player)
 		data = data,
 		derived = Progress.derive(data.owned, trophyCount(data)),
 		passes = {},
+		passesChecked = false,
+		offlinePaid = false,
 		group = inGroup,
 		joinedAt = workspace:GetServerTimeNow(),
 		playtimeClaimed = {},
@@ -414,14 +443,16 @@ local function onPlayerAdded(player: Player)
 	sessions[player] = s
 	-- Every write stamps lastOnline and the play time so far into the saved copy only, so a missed
 	-- final write can't pay offline earnings for time spent online. The live lastOnline stays as
-	-- loaded for the offline payout (AIDrivers).
+	-- loaded for the offline payout (AIDrivers). A session that ends before that payout ran (a quick
+	-- leave, a shutdown) saves the loaded lastOnline, so the time away is paid on the next join.
 	profile.stamp = function(snapshot: { [string]: any })
-		snapshot.lastOnline = os.time()
+		snapshot.lastOnline = if s.offlinePaid then os.time() else data.lastOnline
 		snapshot.stats.playSeconds += math.floor(workspace:GetServerTimeNow() - s.joinedAt)
 	end
 	player:SetAttribute("TrackTier", s.derived.trackTier)
 	player:SetAttribute("Rebirths", data.rebirths)
 	player:SetAttribute("LifetimeCash", data.lifetimeCash)
+	player:SetAttribute("AdminTested", data.adminTested)
 	player:SetAttribute("Assists", data.settings.assists)
 	player:SetAttribute("Gearbox", data.settings.gearbox)
 	player:SetAttribute("Camera", data.settings.camera)

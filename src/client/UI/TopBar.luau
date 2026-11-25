@@ -224,7 +224,7 @@ local function clockText(seconds: number): string
 	local m = (t % 3600) // 60
 	local s = t % 60
 	if h > 0 then
-		return string.format("%dh%02dm", h, m)
+		return string.format("%d:%02d:%02d", h, m, s)
 	end
 	return string.format("%d:%02d", m, s)
 end
@@ -523,7 +523,7 @@ end
 
 -- The 2X pill's text area: wide enough for its widest text, so the countdown never moves the pill.
 local function boostWidth(): number
-	return math.max(fredokaWidth("2X BOOST", 18), fredokaWidth("2X  00:00", 18), fredokaWidth("2X  0h00m", 18)) + 2
+	return math.max(fredokaWidth("2X BOOST", 18), fredokaWidth("2X  00:00", 18), fredokaWidth("2X  0:00:00", 18)) + 2
 end
 
 -- The 2X pill: its text area (sized once for its widest text), then the Robux price pill.

@@ -26,6 +26,7 @@ local HALF_Z = World.PLOT_SIZE_Z / 2
 local STRAIGHT_Z = -125
 local BRIDGE_X = 150
 local ARCH_GAP = 11 -- track edge -> arch foot centre (clear of armco + catch fence)
+local PAD_R = 4 -- buy pad radius (Services/BuyPads PAD_D / 2)
 local WHITE = Color3.fromRGB(236, 238, 240)
 local SMOOTH = Enum.Material.SmoothPlastic
 
@@ -155,6 +156,11 @@ local function blocked(ctx: Ctx, p: Vector3, pad: number): boolean
 	end
 	if Land.onFront(ctx.tier, l.X, l.Z, pad) then
 		return true -- the track link, the bike rack and the shoe cart (Config/Land; the rest of the paddock road is below Z -160)
+	end
+	for _, q in Land.frontPads(ctx.tier) do
+		if (l.X - q[1]) ^ 2 + (l.Z - q[2]) ^ 2 < (PAD_R + pad) ^ 2 then
+			return true -- their buy pads (the track upgrade's, the bikes', the shoes')
+		end
 	end
 	local function near(f: any, along: number, lateral: number): boolean
 		local d = p - f.position

@@ -271,8 +271,10 @@ local function sendHome(player: Player)
 	end
 end
 
--- Off the entry list (withdrawn, refused, or the race is over).
+-- Off the entry list (withdrawn, refused, retired, or the race is over). The entry count is the
+-- caller's (only registration counts it; the grid sets it from the cars).
 local function clearEntry(player: Player)
+	entered[player] = nil
 	player:SetAttribute("RaceEntered", nil)
 	player:SetAttribute("RaceVehicle", nil)
 end
@@ -508,6 +510,19 @@ local function endAIStop(car: Car)
 	car.pitLap = nil
 end
 
+-- The driver's race is over (flag taken, retired, or classified at the end): leaving the car now
+-- is not a retirement, so VehicleService skips its "get back in" warning and E gets out.
+local function markDone(car: Car)
+	local p = car.player
+	local model = if p and p.Parent then VehicleService.active(p) else nil
+	if model and model:GetAttribute("Mode") == "Race" then
+		model:SetAttribute("RaceDone", true)
+	end
+end
+
+-- A retired driver whose race car is gone is off the entry list at once (free roam, the shop, the
+-- rewards, the HQ and the claim panel open again). The car stays in the race (r.byPlayer), so the
+-- results still list and pay it.
 local function retire(car: Car, why: string?)
 	if car.dnf or car.finished then
 		return
@@ -522,17 +537,28 @@ local function retire(car: Car, why: string?)
 	if p and p.Parent then
 		p:SetAttribute("LapStart", nil)
 		notify(p, why or "You retired from the race", "Bad")
+		markDone(car) -- a retired driver can always get out (E), even if the car is still there
+		local model = VehicleService.active(p)
+		if not model or model:GetAttribute("Mode") ~= "Race" then
+			clearEntry(p)
+		end
 	end
 end
 
--- The driver's race is over (flag taken, or classified at the end): leaving the car now is not a
--- retirement, so VehicleService skips its "get back in" warning.
-local function markDone(car: Car)
+-- QUIT RACE or a disqualification: the race car goes away, the driver goes home and is off the
+-- entry list. The car stays in the race (r.byPlayer), so the results still list and pay it.
+local function sendOff(car: Car)
 	local p = car.player
-	local model = if p and p.Parent then VehicleService.active(p) else nil
-	if model and model:GetAttribute("Mode") == "Race" then
-		model:SetAttribute("RaceDone", true)
+	if not p or not p.Parent then
+		return
 	end
+	markDone(car)
+	local model = VehicleService.active(p)
+	if model and model:GetAttribute("Mode") == "Race" then
+		VehicleService.despawn(p)
+	end
+	sendHome(p)
+	clearEntry(p)
 end
 
 local function finish(r: Race, car: Car, tc: number)
@@ -579,6 +605,7 @@ local function raceCrossing(r: Race, car: Car, tc: number)
 		-- it forfeits everything it earned in this race, the fastest lap included
 		retire(car, "Disqualified: that lap was impossibly fast")
 		car.disqualified = true
+		sendOff(car) -- out of the race car and home, as QUIT RACE does
 		car.newRecord = false
 		local fastest = r.fastest
 		if fastest and fastest.id == car.id then
@@ -1373,8 +1400,8 @@ end
 
 local function spawnRacer(car: Car): boolean
 	local p = car.player
-	if not p or not p.Parent or car.spawned then
-		return car.spawned
+	if not p or not p.Parent or car.spawned or car.dnf then
+		return car.spawned -- a driver who quit on the grid is never put back in a race car
 	end
 	local ok, model = pcall(VehicleService.spawnAt, p, car.vehicle, CircuitPath.gridSlot(car.slot), "Race")
 	if ok and model then
@@ -1825,7 +1852,8 @@ local function runCycle()
 
 	local r = buildGrid(id, event)
 	if not r then
-		notifyAll(("No entries for the %s. Next race in %s"):format(event.name, Format.duration(slotAt - now())), "Info")
+		local minutes = math.max(1, math.floor((slotAt - now()) / 60 + 0.5))
+		notifyAll(("No entries for the %s. Next race in %d %s"):format(event.name, minutes, if minutes == 1 then "minute" else "minutes"), "Info")
 		cleanup(nil)
 		return
 	end
@@ -1854,16 +1882,18 @@ local function runCycle()
 	end
 	waitUntil(lightsAt)
 
-	-- anyone still without a car does not start
+	-- anyone who quit on the grid, or is still without a car, does not start
 	for i = #r.cars, 1, -1 do
 		local car = r.cars[i]
 		local p = car.player
-		if p and (not car.spawned or not p.Parent or VehicleService.active(p) == nil) then
+		if p and (car.dnf or not car.spawned or not p.Parent or VehicleService.active(p) == nil) then
 			table.remove(r.cars, i)
 			r.byPlayer[p] = nil
 			if p.Parent then
 				clearEntry(p)
-				notify(p, "You couldn't make the grid this time", "Bad")
+				if not car.dnf then -- a driver who quit was already told
+					notify(p, "You couldn't make the grid this time", "Bad")
+				end
 			end
 		end
 	end
@@ -1981,12 +2011,13 @@ local function leaveRace(player: Player): (boolean, string?)
 	local car = r and r.byPlayer[player]
 	if r and car and not car.dnf and not car.finished and r.state ~= States.Results then
 		retire(car, "You retired from the race")
-		markDone(car) -- no "get back in" countdown for the car going away
-		local model = VehicleService.active(player)
-		if model and model:GetAttribute("Mode") == "Race" then
-			VehicleService.despawn(player)
-		end
-		sendHome(player)
+		sendOff(car)
+		return true, nil
+	end
+	-- a retired driver who still has a race car (it was never taken away): out and home
+	local model = VehicleService.active(player)
+	if r and car and car.dnf and model and model:GetAttribute("Mode") == "Race" then
+		sendOff(car)
 		return true, nil
 	end
 	if not entered[player] then

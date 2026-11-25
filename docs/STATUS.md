@@ -1,6 +1,185 @@
 # Development status
 
-Updated 2026-11-23. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-11-25. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## QA pass, 2026-11-24 (branch qa/pass-1124, merged to master 2026-11-25, offline only)
+A full QA pass over the game. Every fix below has its own section further down; none has been
+seen in Play yet (the code is not synced to Studio). What a player will notice:
+- New soundtrack: rotating paddock and race playlists (7 bright pop / funk tracks round the
+  paddock, 6 driving rock / electro / dance tracks in a race), shuffled with no back-to-back
+  repeats and cross-faded track to track, instead of one loop each.
+- Saves and money: a slow save can no longer overwrite newer progress on leave or shutdown; an
+  out-of-date server no longer deletes items bought on a newer version; offline driver pay is no
+  longer lost by leaving right after joining and counts 2x Cash and VIP even when the pass check is
+  slow; game passes are no longer lost for a session when the join check fails, and unlock only
+  once Roblox confirms you own them; the Season Fee never banks a credit you cannot use.
+- Races: QUIT RACE, a disqualification or losing the race car never leaves you locked out or stuck;
+  pressing QUIT RACE twice no longer says the race has started; shortcut laps no longer set lap
+  records and the CLEAN STREAK resets straight away; Grand Prix AI rivals fade on old tyres as the
+  physics does.
+- Flying and vehicles: vehicles never stay frozen in the sky when you get out; flyers land, park
+  and skim the sea cleanly; flying high over a closed paddock no longer drags you down to its door,
+  and flyers cannot land in one; flying over a free paddock no longer claims it; cars can no longer
+  drive onto the footbridges from the hub end.
+- World: Club Circuit buy pads are no longer covered by the armco, folding chairs or a banner pole;
+  hedges and lamps along the promenade break for everyone at full speed; knocked-down lamps light
+  up again at night; no haze flashes at dusk and dawn and no bridge gaps on low-memory devices.
+- Sound and effects: parked cars switch their engines off, AI cars have engine sound, other
+  players' tyres squeal where yours do; Neon Trails switch off while you sit in a vehicle.
+- UI: calmer Robux tiles and buttons (no pulse or shine), spelled-out times and dates, chat top
+  right, gamepad B closes the garage cleanly; the Sky Shuttle pad shows its $100B price and your
+  progress; the plaza Daily Reward kiosk opens your daily reward, and the daily claim follows the
+  server clock.
+- Admin test cash and unlocks no longer land on the global Top Earners and Most Seasons boards.
+- Performance: Grand Prix rivals far from you leave the scene until you come back near them.
+- Offline suite at the merge: selene, every tools/test_* and check_* (test_physics included), the
+  four bundled / source-argument tests, test_trackside_pads, tools/test_services.sh,
+  tools/check_generated.sh (LapTimes and TyrePace current) and the sim (plot maxed 4.20 h) pass.
+
+## Meta: admin tests off the global boards, the daily kiosk, the daily clock (2026-11-25, branch qa/pass-1124, offline only)
+- Admin cash, setcash, next, grant and passes on (AdminService and the Studio DevHook) mark the
+  save `adminTested` (new saved field, default false; player attribute AdminTested). Leaderboards
+  `collect` skips MOST SEASONS and TOP EARNERS for it, so owner test cash can't sit at the top of
+  every server's board for good; GP laps still count; `/reset` clears the mark. Entries written
+  before this change stay in the stores. DevHook grant and upto now patch "owned" before the
+  refresh (client lists and the Owner Door). New offline test `tools/services/admin_boards.luau`.
+- The plaza DAILY REWARD kiosk has a client "Daily Reward / Open" prompt (E, 8 studs, on foot) that
+  opens the DAILY tab (Rewards). Not seen in Play.
+- The daily claim state, its dot and the NEXT REWARD IN countdown use the server clock only, so a
+  device clock a minute off no longer lights CLAIM early or holds it back after UTC midnight.
+- The Rewards panel's abbreviated times were already spelled out in 6e8f8f7.
+
+## Performance: Grand Prix rivals far from the camera leave the scene (2026-11-25, branch qa/pass-1124, offline only)
+- GhostCars takes a race rival's model out of workspace.GhostCars (unparented, not posed) when it
+  is more than 1200 studs from the camera, and puts it back within 1100 (`cullRace`, every half
+  second with the plot scan). Its race state keeps running, so it reappears in place; PitCrew
+  already copes with a missing ghost model, and VehicleFX skips unparented ones. Out on the island
+  a player no longer carries up to 12 race-car clones in the scene for the whole 15 minutes; from
+  the plots (370-400 studs from the circuit) only the rivals on the far side of the lap drop out.
+  No offline harness for client controllers; not seen in Play.
+
+## Security: game passes, race entry, flying over a free paddock (2026-11-25, branch qa/pass-1124, offline only)
+- A game pass is granted from PromptGamePassPurchaseFinished only after
+  `UserOwnsGamePassAsync` confirms it (Monetization `confirmPurchase`: up to 8 asks over about a
+  minute, one at a time per pass; Studio still takes the signal's word, as test purchases never
+  show as owned). A faked "purchased" signal grants nothing; an unconfirmed real one shows on the
+  next join's check. receipts.luau covers a forged signal, a spammed one and a lagging answer.
+- `clearEntry` also takes the player off RaceService's own `entered` list, so a second QUIT RACE
+  after retiring answers "You're not entered" instead of "The race has started" (race_exit.luau).
+- A player with no paddock flying high over a free one (the fly-over rule) is no longer given it;
+  landing in it still claims it (door.luau).
+
+## World: flyers and closed paddocks, footbridges, haze, bridge silhouettes (2026-11-25, branch qa/pass-1124, offline only)
+- Landing, rotors off and getting out over another team's paddock whose door keeps you out are
+  refused at any height ("You can't land in that paddock", VehicleService `overClosedPaddock`).
+  Flying over stays free (the 120-stud fly-over rule in Plots was already in). New offline test
+  `tools/services/door.luau` (in `tools/test_services.sh`) runs the real door loop; test_roam
+  checks the refusals.
+- Every footbridge has bollards and CarBarriers across its hub mouth too (`Footbridges.mouthInset`
+  2.5), so cars can no longer drive onto one from the quay strip. +28 island parts (65,309);
+  `tools/lib/island_cal.luau` refreshed from `measure_island` (its hub counts had drifted too).
+  **Not screenshot-reviewed in Studio yet.**
+- IslandFX puts its high-air and indoor haze back the same frame DayNight's Density and Haze
+  replicate (no dusk flashes); bridge silhouettes with ShowBeyond hide only where the real bridge
+  has streamed in as well (no gap on phones). Not seen in Play.
+- The infield plaza / race lobby landing loop was already fixed in 7238661.
+
+## Club Circuit pads clear of the armco, chairs and banners (2026-11-24, branch qa/pass-1124, offline only)
+- The track upgrade pad by the start line (Kart Circuit, Club Circuit) moved 3 studs back toward
+  the paddock (Z edge - 11, `Land.trackUpZ`): its rim stays 2 studs short of the armco line, so
+  the Armco Guardrail's rails no longer run across the Start-Light Gantry / National Circuit pad.
+- The Yard Lights pad on the Kart and Club Circuits moved from (32, -153) to (32, -158), by the
+  paddock's edge kerb: the Folding Chairs' spot reaches down to Z -153, so the chairs and fans
+  were built on the pad when the lights were skipped.
+- Trackside's boards, banners and floodlights keep off the pads by the start line
+  (`Land.frontPads`: the track upgrade's, the bikes' and the shoe pad): no banner pole on the
+  Rusty Roadster's pad, no banner over the shoe or bike pads.
+- New `tools/test_trackside_pads.luau` (bundled): every fixed pad home against the real Builder
+  spots, and the track layers built for every pad that can show (the item and what needs it not
+  owned). It lists older overlaps it does not fail on yet (KNOWN): Dirt Track hay by the start line
+  and Rusty Roadster pads, the picket fence by the West Lot pad, barriers beside the sponsor
+  sign's pad on its spot, the chairs' pad on the pit lane edge at the National Circuit.
+  test_progress checks the track upgrade pad against the armco line. Not seen in Play.
+
+## Races: leaving early never locks you out (2026-11-24, branch qa/pass-1124, offline only)
+- QUIT RACE, a disqualification and the race car being removed now take the driver off the entry
+  list at once (RaceEntered cleared): free roam, the shop, the rewards, the HQ and the CHOOSE YOUR
+  TEAM panel open again straight away instead of after the results. The results still pay them.
+- A disqualified driver is taken out of the race car and sent home (they were left in an untracked
+  car with E refused and no QUIT RACE). Every retirement now stamps RaceDone, LeaveRace takes out a
+  retired driver still in a held race car, and RaceHud shows QUIT RACE whenever you sit in a race
+  car without RaceDone.
+- QUIT RACE on the grid before your car was placed: the grid retry no longer puts you back in a
+  race car, and you are dropped from the grid without counting as a start or the "couldn't make the
+  grid" toast.
+- The "No entries" toast says "Next race in 14 minutes" instead of "14m 3s".
+- Checked in the new `tools/services/race_exit.luau` (in `tools/test_services.sh`); not seen in Play.
+
+## Robux: pass checks, replayed packs, celebrations, calmer shop (2026-11-24, branch qa/pass-1124, offline only)
+- Monetization: a pass check that fails twice on join no longer switches the pass off for the
+  session; it stays unknown and is retried (10 s, doubling to 60 s) until it answers, and
+  passesChecked (which the offline pay waits for) only turns true then. An income pack, Starter
+  Pack or Season Fee cash replayed on join waits up to 30 s for the check so 2x Cash and VIP
+  count. Bought passes and products now fire the Purchase celebration (PASS UNLOCKED / PURCHASE
+  COMPLETE) besides the toast.
+- Shop and Offers: no pulse, shine or bouncing ribbons on Robux buttons (the Aero-Formula hero,
+  Starter banner and popup, every buy card, the NEED MORE card, the STARTER side button);
+  `Kit.robuxButton` no longer shines by default. Still moving and not touched here: the Tablet
+  Robux pills and cards, RaceHud's boost tag and race-day button, the Rewards LAST CHANCE ribbon.
+- No abbreviations in the shop: the boost cards read "15" / "60" with "Minutes of double cash",
+  the Starter chip "2X 30 MINUTES" (the narrow banner drops the word CASH from the cash chip to
+  keep both on the row), the product "2x Boost (15 minutes)".
+- Checked in `tools/services/receipts.luau` (new pass cases); the UI is not seen in Play.
+- QA pass 2026-11-25 (UI): the HQ garage and Team Office Robux tiles, the Robux car BUY buttons and
+  EXCLUSIVE ribbons and the Rewards LAST CHANCE ribbon stay still too (no pulse, hop or shine);
+  RaceHud's boost tag and race-day button were not in that pass. Time readouts are clocks
+  (`Format.clock`: Rewards next reward and session time, the Shop boost chip, the 2X pill as
+  "1:05:00"); gifts and daily tiles say "minutes"; trophy dates spell the month; the gearbox reads
+  AUTOMATIC, the gamepad hint "right and left bumpers to shift", the Aero-Formula tagline "THE GRAND
+  PRIX CAR THAT FLIES". The legacy chat sits top right (the race pill drops below it too), and
+  gamepad B that closes the garage in a parked car no longer also starts the hold-B get-out.
+  Checked in `tools/test_format.luau`; not seen in Play.
+
+## Saves: four data-loss fixes (2026-11-24, branch qa/pass-1124, offline only)
+- SaveStore: every write carries its session and a rising sequence number (`writer` on the
+  entry, `session` on the lock). A save still retrying that lands after the final write is
+  skipped and never relocks a released save; a rejoin's session is safe from the old session's
+  slow save. On shutdown the final write no longer waits behind a save in flight, and requests
+  stop retrying after 20 s (BindToClose has 30 s).
+- PlayerData: a save written by a newer build is left untouched by the migration, and the player
+  is kicked with "This server is out of date. Please rejoin to play on the latest version." so
+  an old server never drops items it does not know. Publish with Migrate to Latest Update.
+- Offline driver pay: saves keep the loaded lastOnline until AIDrivers has settled the time
+  away (`Session.offlinePaid`), so leaving (or a shutdown) within the first seconds no longer
+  loses it.
+- Checked in `tools/services/savestore.luau` and `migrate.luau`; not seen in Play.
+
+## Offline tests for money and saves; TyrePace regenerated (2026-11-24, branch qa/pass-1124)
+- `Config/TyrePace` was stale for every ground vehicle, so AI rivals on old tyres faded more (or
+  less) than a player in the same car: a Racing Kart AI at 40 % grip ran 22.7 % off its fresh lap
+  where the physics gives 15.3 %. Regenerated with `tools/gen_tyres.luau` (karts, bikes and the
+  Heritage 76 fade less; the F-cars move by under 0.5 %). Not raced in Play yet.
+- `tools/check_generated.sh` fails when `Config/LapTimes` or `Config/TyrePace` no longer match
+  their generators (each generator, given the committed table, compares instead of printing).
+- `tools/test_services.sh` runs new offline tests of the services that handle money and saves,
+  each on the REAL source with a mocked Roblox (`tools/lib/svcload.luau`, tests in
+  `tools/services/`): Robux receipts (idempotent, saved before acknowledging, the Season Fee),
+  SaveStore session locks and rejoin handover, the plot lap validator, Purchases.buy and the New
+  Season, the Grand Prix payout, PlayerData's save migration and the daily streak. No game code
+  changed for them (test hooks are pasted onto the source by the tests).
+
+## Music: rotating playlists (2026-11-24, branch qa/pass-1124)
+- Owner hated the soundtrack (one lo-fi loop round the paddock, one race loop). Now two
+  playlists in `Config/Sounds`, all Roblox-licensed library music (APM Music, one Monstercat),
+  ids confirmed as audio with GetProductInfo: `MusicPaddock` (7 bright, bouncy pop / funk tracks)
+  and `MusicRace` (6 driving rock / electro / dance tracks); names in comments there.
+- `Controllers/Ambience`: each zone plays its playlist shuffled (`Util/Playlist`, a shuffle bag:
+  every track once per pass, never the same track twice running), cross-fading track to track
+  over 4 s as each ends. The zone cross-fade, settings.music and the driving duck are unchanged.
+  A track not loaded after 12 s is skipped for the session. A zone that goes quiet pauses; back
+  within 25 s it resumes, after longer (a whole race, say) it moves on to its next track.
+- `tools/test_playlist.luau` checks the rotation and the configured lists.
+- Not yet heard in Play (code not synced to Studio).
 
 ## Foot laps: a step-off buffer (2026-11-24, master)
 - Owner: "if I step off while running even slightly it doesn't count the lap. Make it have a
@@ -109,8 +288,7 @@ F3, F2, Rusty Roadster 0 pairs).
 Follow-ups:
 - Not seen in Play: the bike on a client (the mirrored-matrix cause is removed), the chat at
   phone and laptop sizes, the end-of-race teleport and a random grid box in a live race.
-- `Config/TyrePace` is stale for every vehicle (regenerating it changes all of them; left as
-  committed).
+- `Config/TyrePace` was stale for every vehicle: regenerated 2026-11-24 (see the top).
 - The Carbon Sprint's chainring touches a bar at 0.004 (at the z-fight scanner's threshold).
 
 ## Pad cards hide behind walls; ghosts only for the next buys (2026-11-22, synced and saved)

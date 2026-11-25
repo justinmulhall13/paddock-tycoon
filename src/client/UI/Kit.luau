@@ -15,7 +15,7 @@
 --    positions (Kit.crisp; even sizes when AnchorPoint is 0.5).
 --  * Light fills (white, silver, pastel) take dark ink (Colors.Ink) and no stroke: Kit.inkOn.
 --  * Robux: Colors.Robux fill, glyph Kit.ROBUX (U+E002, drawn in BuilderSans), price digits in
---    FredokaOne. Robux surfaces always move (Kit.attention) and wear ribbons (Kit.ribbon).
+--    FredokaOne. Robux buttons sit still (no pulse or shine) and may wear a ribbon (Kit.ribbon).
 --
 -- API (props tables are typed below)
 --  Fonts.*, Colors.*, accent (team colour), MIN_TEXT, ROBUX
@@ -1089,7 +1089,8 @@ function Kit.robuxRich(price: (number | string)?): string
 	return ('<font family="%s" weight="bold">%s</font> %s'):format(BUILDER, Kit.ROBUX, priceText(price))
 end
 
--- Robux-green buy button with the glyph price and an idle shine (Attention overrides; "none").
+-- Robux-green buy button with the glyph price. No idle motion unless Attention asks for one
+-- (owner, 2026-11-19: Robux not in your face).
 function Kit.robuxButton(props: ButtonProps & { Price: (number | string)? }): TextButton
 	return button({
 		Name = props.Name or "RobuxButton",
@@ -1109,7 +1110,7 @@ function Kit.robuxButton(props: ButtonProps & { Price: (number | string)? }): Te
 		LayoutOrder = props.LayoutOrder,
 		ZIndex = props.ZIndex,
 		Parent = props.Parent,
-		Attention = props.Attention or ("shine" :: AttentionKind),
+		Attention = props.Attention or "none",
 	})
 end
 

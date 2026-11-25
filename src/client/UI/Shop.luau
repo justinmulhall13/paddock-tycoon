@@ -168,7 +168,7 @@ local RIBBONS: { [string]: RibbonSpec } = {
 
 local HERO = {
 	title = "AERO-FORMULA",
-	tagline = "THE GP CAR THAT FLIES",
+	tagline = "THE GRAND PRIX CAR THAT FLIES",
 	bullets = {
 		"Real GP-1 body on four normal wheels",
 		"Lift off anywhere, land on your own track",
@@ -492,19 +492,6 @@ local function box(parent: Instance, name: string, color: Color3, radius: number
 	return f
 end
 
--- Starts or stops the idle shine on a buy button (never restarted while it runs).
-local function setShine(b: GuiObject, on: boolean)
-	if (b:GetAttribute("Shine") == true) == on then
-		return
-	end
-	b:SetAttribute("Shine", on)
-	if on then
-		Kit.attention(b, "shine", { Delay = math.random() * 1.6 })
-	else
-		Kit.stopAttention(b, "shine")
-	end
-end
-
 local function chequer(parent: Instance, size: number)
 	local n = 4
 	local cell = math.floor(size * 0.6 / n)
@@ -710,7 +697,7 @@ local function buildCard(parent: Instance, order: number, kind: Kind, key: strin
 	root.Size = UDim2.fromOffset(CARD_MIN_W, cardH)
 
 	local spec = RIBBONS[key]
-	local ribbon = if spec then Kit.ribbon(root, spec.text, spec.color, { Corner = "TopLeft" }) else nil
+	local ribbon = if spec then Kit.ribbon(root, spec.text, spec.color, { Corner = "TopLeft", Attention = "none" }) else nil
 	return {
 		key = key,
 		kind = kind,
@@ -781,9 +768,8 @@ local function buildHero(): Hero
 		Parent = root,
 	})
 	button.Selectable = true
-	Kit.attention(button, "pulse", { Color = C.RobuxBright })
 	local spec = RIBBONS[HERO_KEY] or { text = "POPULAR", color = C.Red }
-	local ribbon = Kit.ribbon(root, spec.text, spec.color, { Corner = "TopLeft" })
+	local ribbon = Kit.ribbon(root, spec.text, spec.color, { Corner = "TopLeft", Attention = "none" })
 	return {
 		root = root,
 		art = art,
@@ -860,10 +846,8 @@ local function buildStarter(): Starter
 		Parent = root,
 	})
 	button.Selectable = true
-	Kit.attention(button, "pulse", { Color = C.Yellow })
-	setShine(button, true)
 	local spec = RIBBONS[STARTER_KEY] or { text = "LIMITED", color = C.Red }
-	Kit.ribbon(root, spec.text, spec.color, { Corner = "TopRight" })
+	Kit.ribbon(root, spec.text, spec.color, { Corner = "TopRight", Attention = "none" })
 	return {
 		root = root,
 		title = title,
@@ -965,6 +949,12 @@ local function layoutHero(h: Hero, w: number)
 	h.title.TextSize = if fredokaWidth(HERO.title, 34) <= tw then 34 else 26
 	h.tagline.Position = UDim2.fromOffset(x, 56)
 	h.tagline.Size = UDim2.fromOffset(tw, 24)
+	-- the tagline spells "GRAND PRIX" out: a narrow hero steps its size down to fit (14 px floor)
+	local tagSize = 20
+	while tagSize > 14 and fredokaWidth(HERO.tagline, tagSize) > tw do
+		tagSize -= 1
+	end
+	h.tagline.TextSize = tagSize
 	for i, b in h.bullets do
 		b.Position = UDim2.fromOffset(x, 84 + (i - 1) * 22)
 		b.Size = UDim2.fromOffset(tw, 22)
@@ -1094,7 +1084,6 @@ local function styleBuy(b: TextButton, mode: BuyMode, price: number?, text: stri
 	b.BackgroundColor3 = fill
 	b.TextColor3 = C.Text
 	b.Active = mode == "Buy"
-	setShine(b, mode == "Buy")
 	if mode == "Buy" then
 		b.RichText = true
 		setText(b, Kit.robuxRich(price or 0))
@@ -1159,6 +1148,13 @@ local function finalSeason(): boolean
 	return rebirths ~= nil and rebirths >= FINAL_REBIRTH
 end
 
+-- The Season Fees already held cover every season left: one more could never be used.
+local function feesCovered(): boolean
+	local rebirths = num(State.get("rebirths"))
+	local credit = num(State.get("seasonCredit")) or 0
+	return rebirths ~= nil and rebirths + credit >= FINAL_REBIRTH
+end
+
 -- A Save My Streak is already held: a second one would add nothing.
 local function streakSaved(): boolean
 	local daily = State.get("daily")
@@ -1196,11 +1192,11 @@ local function refreshProducts(u: Ui)
 			value = "+" .. Format.cash(cashValueOf(p) or 0)
 			caption = "At your income right now"
 		elseif p.kind == "Boost" then
-			value = ("%d MIN"):format(p.amount)
-			caption = "Of double cash"
+			value = tostring(p.amount) -- (the unit in the caption keeps it short beside the ON chip)
+			caption = "Minutes of double cash"
 			local left = boostRemaining()
 			if left > 0 then
-				chipText, chipColor = "ON " .. Format.duration(left), C.Purple
+				chipText, chipColor = "ON " .. Format.clock(left), C.Purple
 			end
 		elseif p.kind == "RaceBoost" then
 			value = "X" .. tostring(p.amount)
@@ -1233,6 +1229,11 @@ local function refreshProducts(u: Ui)
 				setText(card.caption, "This is the final season")
 			end
 			styleBuy(card.button, "OffSale", nil, "FINAL SEASON")
+		elseif p.kind == "SeasonFee" and feesCovered() then
+			if card.caption then
+				setText(card.caption, "Every season left is paid for")
+			end
+			styleBuy(card.button, "Done", nil, "ALL PAID")
 		elseif p.kind == "StreakSave" and saved then
 			styleBuy(card.button, "Done", nil, "STREAK SAVED")
 		else
@@ -1253,9 +1254,10 @@ local function refreshStarter(u: Ui)
 	end
 	local product = ShopConfig.ProductByKey[STARTER_KEY]
 	if product then
-		setText(st.cashText, "+" .. Format.cash(cashValueOf(product) or 0) .. " CASH")
-		local minutes = product.boostMinutes or 0
-		setText(st.boostText, if st.compact then ("2X %d MIN"):format(minutes) else ("2X CASH %d MIN"):format(minutes))
+		-- (unabbreviated, so the narrow banner drops the CASH word to keep both chips on the row)
+		local cash = "+" .. Format.cash(cashValueOf(product) or 0)
+		setText(st.cashText, if st.compact then cash else cash .. " CASH")
+		setText(st.boostText, ("2X %d MINUTES"):format(product.boostMinutes or 0))
 		refreshBuyButton(st.button, "Product", STARTER_KEY, product.id, product.price)
 	end
 	local t = math.ceil(left)
@@ -1289,9 +1291,6 @@ local function refreshPasses(u: Ui)
 	end
 	u.hero.ribbon.Visible = not owned
 	u.hero.owned.Visible = owned
-	if owned then
-		Kit.stopAttention(u.hero.button, "pulse")
-	end
 end
 
 local function refreshAll()
@@ -1672,6 +1671,10 @@ function Shop.prompt(key: string)
 	end
 	if kind == "Product" and key == "SeasonFee" and finalSeason() then
 		toast("This is the final season. There is no fee left to pay.", "Info")
+		return
+	end
+	if kind == "Product" and key == "SeasonFee" and feesCovered() then
+		toast("Your Season Fees already cover every season left.", "Info")
 		return
 	end
 	if kind == "Product" and key == "StreakSave" and streakSaved() then

@@ -117,11 +117,22 @@ local CIRCUIT_FLOOR_MARGIN = 6 -- studs past the circuit zone (the server's CIRC
 local function overCircuit(pos: Vector3): boolean
 	return CircuitPath.contains(Vector3.new(pos.X, CircuitPath.SURFACE_Y, pos.Z), CIRCUIT_FLOOR_MARGIN)
 end
+-- Over the open sea (free roam) the same floor SEA_FLOOR over the surface: the descent eases to
+-- a stop over the water instead of diving in, where the server would pop it back up ("That's the
+-- edge of the flying zone"; its clamp, VehicleService flightClamp, stays the backstop).
+local SEA_FLOOR = 10 -- studs over the sea surface (the server's ROAM_FLIGHT_FLOOR)
 local function flightFloor(model: Model, pos: Vector3): number
-	if model:GetAttribute("Mode") == "Race" or not overCircuit(pos) then
+	if model:GetAttribute("Mode") == "Race" then
 		return -math.huge
 	end
-	return CircuitPath.SURFACE_Y + CIRCUIT_FLOOR
+	if overCircuit(pos) then
+		return CircuitPath.SURFACE_Y + CIRCUIT_FLOOR
+	end
+	local m = if workspace:GetAttribute("IslandReady") == true then island() else nil
+	if m and m.shape.isWater(pos.X, pos.Z) then
+		return m.config.WATER_Y + SEA_FLOOR
+	end
+	return -math.huge
 end
 
 local DriveController = {}

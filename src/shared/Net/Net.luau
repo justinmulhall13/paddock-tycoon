@@ -36,8 +36,9 @@ Net.ClientEvents = {
 Net.ServerEvents = {
 	"Sync", -- (state: table) full replicated profile snapshot
 	"Patch", -- (key: string, value: any) one replicated field changed
-	"Lap", -- (info: { time, cash, best, delta, streak, sectors, record })
-	"Sector", -- (info: { index, time, delta })
+	"Lap", -- (info: { time, cash, best, delta, streak, clean, sectors, record, vehicle }) a counted plot lap
+	"LapVoid", -- () a plot lap that went round was not counted (the clean streak is back to 0)
+	"Sector", -- (info: { index, time, delta, clean })
 	"Notify", -- (text: string, kind: "Info" | "Good" | "Bad" | "Gold")
 	"Celebrate", -- (kind: string, id: string)
 	"RaceUpdate", -- (standings: Races.Standings) ~4 Hz to everyone while a race runs
