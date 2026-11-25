@@ -271,8 +271,10 @@ local function sendHome(player: Player)
 	end
 end
 
--- Off the entry list (withdrawn, refused, or the race is over).
+-- Off the entry list (withdrawn, refused, retired, or the race is over). The entry count is the
+-- caller's (only registration counts it; the grid sets it from the cars).
 local function clearEntry(player: Player)
+	entered[player] = nil
 	player:SetAttribute("RaceEntered", nil)
 	player:SetAttribute("RaceVehicle", nil)
 end

@@ -8,7 +8,8 @@
 --
 -- Checks that a driver whose race is over is never stuck:
 --   * QUIT RACE mid-race: car removed, sent home, off the entry list (RaceEntered cleared, so free
---     roam, the shop, the HQ and the claim panel open again), still in the results
+--     roam, the shop, the HQ and the claim panel open again, and off the server's own list, so a
+--     second QUIT RACE does not answer "The race has started"), still in the results
 --   * disqualified for an impossible lap: the same (out of the car, home, off the list)
 --   * the race car removed (the re-entry window ran out): off the list
 --   * retired with the race car still there: RaceDone set (E gets out), and LeaveRace still takes
@@ -196,6 +197,7 @@ end
 local function offList(p, name)
 	check(p:GetAttribute("RaceEntered") == nil, "%s: still entered (RaceEntered %s)", name, tostring(p:GetAttribute("RaceEntered")))
 	check(p:GetAttribute("RaceVehicle") == nil, "%s: RaceVehicle still set", name)
+	check(T.entered[p] == nil, "%s: still on the server's entry list", name)
 end
 local function wentHome(p, want, name)
 	check(p.where[#p.where] == want, "%s: sent to %s, wanted %s", name, tostring(p.where[#p.where]), want)
@@ -218,6 +220,10 @@ do
 	offList(p, "quit mid-race")
 	check(r.byPlayer[p] == car, "quit mid-race: dropped from the results")
 	check(other:GetAttribute("RaceEntered") == RACE_ID, "quit mid-race: another driver lost their entry")
+	check(T.entered[other] == VID, "quit mid-race: another driver left the server's entry list")
+	-- QUIT RACE again: not "The race has started" (that was a driver still listed as entered)
+	local again, why = leave(p)
+	check(again == false and why == "You're not entered", "quit twice: answered %s", tostring(why))
 end
 
 -- QUIT RACE with no paddock: the lobby, and off the list (the claim panel shows again)
