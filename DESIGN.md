@@ -872,6 +872,12 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   straights are too short for the usual 6-8 stud gap between the dirt and a structure spot, so on
   tier 0 the Folding Chairs and the sponsor board ask for 16 studs (`Builder` `TIER0_GAP`; they
   land beside the main straight's start line and outside the north-east bend).
+- **Pads by the start line** (Kart and Club Circuits): the track upgrade's pad, like the bike
+  pads, keeps its rim 2 studs short of the armco line (track edge - 5); Trackside's boards,
+  banners and floodlights keep off it, the bike pads and the shoe pad (`Land.frontPads`). The Yard
+  Lights pad stands back by the paddock's edge kerb, clear of the Folding Chairs' spot.
+  `tools/test_trackside_pads.luau` checks every fixed pad home against the real structure spots
+  and builds the track layers round every pad that can show.
 - **Track edges** (owner, 2026-11-22: "The tracks should also be level with the grass cuz if I
   somehow drive off the track and try to get back on sometimes I can't or the car spazzes out").
   A wheel is a sphere cast that refuses ground facing less than 0.45 up, and the chassis box

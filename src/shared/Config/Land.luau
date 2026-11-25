@@ -549,21 +549,58 @@ local TIER_HOMES: { [string]: { [number]: { number } } } = {
 	t_podium = { [4] = { -130, -176 } },
 	t_bridge = { [4] = { 130, -166 } },
 	-- Yard Lights: by the east paddock pole they put up (the Dirt Track's is in DIRT_HOMES), off the
-	-- garage lane; east of the garage row once the pit lane takes the strip
-	t_yardlights = { [1] = { 32, -153 }, [2] = { 32, -153 }, [3] = { 109, -177 }, [4] = { 108, -174 } },
+	-- garage lane; east of the garage row once the pit lane takes the strip. On the Kart and Club
+	-- Circuits the Folding Chairs' spot (Build/Builder) reaches down to Z -153, so the pad stands
+	-- back against the paddock's edge kerb (Z -162), its rim clear of the chairs
+	-- (tools/test_trackside_pads.luau checks every fixed home against the real spots).
+	t_yardlights = { [1] = { 32, -158 }, [2] = { 32, -158 }, [3] = { 109, -177 }, [4] = { 108, -174 } },
 }
 
+-- The track upgrade pad's Z by the start line on the Kart and Club Circuits: its rim (4) two studs
+-- short of the armco line (track edge - 5).
+function Land.trackUpZ(tier: number): number
+	return Tracks.MAIN_STRAIGHT_Z - Tracks.byTier(tier).width / 2 - 5 - 2 - 4
+end
+
 local function spawnPads(tier: number): { [string]: Spot }
-	local _, sz = Land.spawn(tier)
 	local out: { [string]: Spot } = {}
 	-- (none on the Dirt Track: its pads have homes round the yard, DIRT_HOMES)
 	if tier >= 1 and tier <= 2 then
-		-- x 18: clear of the Club Circuit's sponsor banner, which stands in the plaza (Build/Trackside)
-		out.trackUp = { x = 18, z = sz - 2, y = 0 }
+		-- x 18: clear of the Club Circuit's sponsor banner, which stands in the plaza (Build/Trackside);
+		-- its rim 2 studs short of the armco line and the sponsor boards behind it (track edge - 5,
+		-- Build/TrackLayers STRAIGHT_BARRIER), like the bike pads (tools/test_progress.luau)
+		out.trackUp = { x = 18, z = Land.trackUpZ(tier), y = 0 }
 	elseif tier >= 3 then
 		-- east of the garage row, by the east end of the strip (the garage lane takes the rest)
 		out.trackUp = offPitVerge(tier, { x = 111, z = -162, y = 0 })
 	end
+	return out
+end
+
+-- The buy pads by the start line while the bike rack stands there (Kart and Club Circuits and the
+-- Dirt Track): the track upgrade's, the bikes' and the shoe cart's. Build/Trackside keeps its
+-- boards and banners off them. Plot-local {x, z}.
+local frontPadCache: { [number]: { { number } } } = {}
+function Land.frontPads(tier: number): { { number } }
+	local hit = frontPadCache[tier]
+	if hit then
+		return hit
+	end
+	local out: { { number } } = {}
+	if tier <= GarageSlots.FRONT_MAX_TIER then
+		local up = spawnPads(tier).trackUp
+		if up then
+			table.insert(out, { up.x, up.z })
+		end
+		local row = GarageSlots.standsFor(tier)
+		for _, st in row.stands do
+			table.insert(out, { st.x, row.padZ })
+		end
+	end
+	if tier <= Land.SHOE_MAX_TIER then
+		table.insert(out, { Land.SHOE_PAD[1], Land.SHOE_PAD[2] })
+	end
+	frontPadCache[tier] = out
 	return out
 end
 

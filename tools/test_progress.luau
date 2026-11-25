@@ -274,6 +274,13 @@ do
 			check(rectDist(rr, st.x, row.padZ) >= 4, ("t%d: %s pad runs under the bike rack"):format(tier, st.vehicle))
 			check(st.z == row.nose, ("t%d: %s stand off the rack's line"):format(tier, st.vehicle))
 		end
+		-- and so does the track upgrade's pad by the start line (Start-Light Gantry, then the
+		-- National Circuit, on the Club Circuit)
+		if tier >= 1 then
+			local L = Land.padLayout({ tier = tier, stage = 0, spots = {} })
+			local up = L.items[if tier == 1 then "t_club" else "t_national"]
+			check(up ~= nil and up.z + 4 <= edge - STRAIGHT_BARRIER - 2, ("t%d: the track upgrade pad's rim runs under the armco or the boards (Z %.1f)"):format(tier, edge - STRAIGHT_BARRIER))
+		end
 	end
 
 	-- the Apex Hypercar (a Robux car) shows in the Robux corner, never in front of the garages: its

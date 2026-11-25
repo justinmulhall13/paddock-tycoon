@@ -2,6 +2,23 @@
 
 Updated 2026-11-24. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Club Circuit pads clear of the armco, chairs and banners (2026-11-24, branch qa/pass-1124, offline only)
+- The track upgrade pad by the start line (Kart Circuit, Club Circuit) moved 3 studs back toward
+  the paddock (Z edge - 11, `Land.trackUpZ`): its rim stays 2 studs short of the armco line, so
+  the Armco Guardrail's rails no longer run across the Start-Light Gantry / National Circuit pad.
+- The Yard Lights pad on the Kart and Club Circuits moved from (32, -153) to (32, -158), by the
+  paddock's edge kerb: the Folding Chairs' spot reaches down to Z -153, so the chairs and fans
+  were built on the pad when the lights were skipped.
+- Trackside's boards, banners and floodlights keep off the pads by the start line
+  (`Land.frontPads`: the track upgrade's, the bikes' and the shoe pad): no banner pole on the
+  Rusty Roadster's pad, no banner over the shoe or bike pads.
+- New `tools/test_trackside_pads.luau` (bundled): every fixed pad home against the real Builder
+  spots, and the track layers built for every pad that can show (the item and what needs it not
+  owned). It lists older overlaps it does not fail on yet (KNOWN): Dirt Track hay by the start line
+  and Rusty Roadster pads, the picket fence by the West Lot pad, barriers beside the sponsor
+  sign's pad on its spot, the chairs' pad on the pit lane edge at the National Circuit.
+  test_progress checks the track upgrade pad against the armco line. Not seen in Play.
+
 ## Races: leaving early never locks you out (2026-11-24, branch qa/pass-1124, offline only)
 - QUIT RACE, a disqualification and the race car being removed now take the driver off the entry
   list at once (RaceEntered cleared): free roam, the shop, the rewards, the HQ and the CHOOSE YOUR
