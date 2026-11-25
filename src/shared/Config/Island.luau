@@ -293,7 +293,8 @@ Island.Footbridges = {
 	capH = 1.6, -- bent cap under the girders
 	rail = 4, -- glass rail height (CanCollide true for walkers)
 	spans = { { -1, 478 }, { -1, -482 }, { 1, 478 }, { 1, -482 } }, -- {sign, centre z}
-	bollards = 3, -- bollards across each plaza mouth, gaps 3 wide; CarBarrier in each gap
+	bollards = 3, -- bollards across each mouth (plaza and hub ends), gaps 3 wide; CarBarrier in each gap
+	mouthInset = 2.5, -- the hub-end bollard row's centre line, this far onto the deck from xHub
 }
 
 -- Car bridges: the promenade roads (Config/World PaddockRoad) run on over the channels to the gate

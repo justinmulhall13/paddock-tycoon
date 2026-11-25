@@ -173,7 +173,8 @@ walls, measured to the corner at (1,328, 568)). No step in the bed is steeper th
 | Girders | Two steel girders, 1.6 × 2.4, at dz ±6.4 under the deck |
 | Bents | 5 pile bents, 6 spans of 47.67. Each has a 1.6 cap and two Concrete cylinder piles (diameter 2.4) at dz ±6.4, down to the bed - 4 |
 | Rails | Glass, 4 tall, 0.03 in from the deck edge |
-| Landings | Between the existing quay bollards at z 458/498 and -462/-502; nothing at the hub end is modified |
+| Hub mouth | 3 Concrete bollards with 3-wide gaps and a CarBarrier in each gap, 2.5 onto the deck (`mouthInset`), as at the plaza end: the quay strip beside the outer paddocks is open lawn a car can reach |
+| Landings | Between the existing quay bollards at z 458/498 and -462/-502; the hub quay itself is not modified |
 
 ---
 
@@ -1201,7 +1202,7 @@ Set in `Island.Budget`; measured by `tools/measure_island.luau` and modelled by 
 
 | Budget | Limit | Measured |
 |---|---|---|
-| Island parts | 75,000 (check margin 300) | 64,981: Roads 48,777 (segments 46,632, walls 256, pads 400, plazas 572, footbridges 80, flares 197, armour 332, signs 284, other 24), Bridges 5,600, Landmarks 9,747 (dressing 9,000), Silhouettes 857 |
+| Island parts | 75,000 (check margin 300) | 65,309: Roads 49,077 (segments 46,644, walls 256, pads 400, plazas 636, footbridges 108, flares 197, armour 332, signs 284, other 220), Bridges 5,600, Landmarks 9,747 (dressing 9,000), Silhouettes 885 |
 | Island parts in any 1,024-stud circle | 14,000 | 10,417 at (-3,584, 3,328), the Windward Ladder's windings under the summit, + 857 Persistent = 11,274 |
 | Gate circles, hub included | 14,000 | West Gate 1,995 island + 857 + hub 3,519 = 6,371; East Gate 1,349 + 857 + 3,121 = 5,327 |
 | Persistent parts | 900 | 857 |

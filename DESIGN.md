@@ -1442,8 +1442,8 @@ and the yachts still float.
 - **Glasswater Causeway:** the Coast Road crosses the lagoon at y 6 on an embankment with rock
   armour (1,264).
 - **Footbridges:** four bridges for walkers only, 286 long, from the hub quays (between the
-  existing bollards) to the gate plazas. Bollards and CarBarriers at the plaza end keep vehicles
-  off.
+  existing bollards) to the gate plazas. Bollards and CarBarriers at both ends keep vehicles
+  off (the hub end too: the quay strip beside the outer paddocks is open lawn a car can reach).
 
 ### Mount Emberhold
 - The volcano stands at (-400, -4,650): base radius 1,450, rim 560 at radius 340, 13 gullies, a
@@ -1693,7 +1693,7 @@ holds a part model calibrated to the same counts (`tools/lib/island_cal.luau`).
 
 | Budget | Cap | Measured |
 |---|---|---|
-| Island parts | 75,000 | 64,981: Roads 48,777, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 857 |
+| Island parts | 75,000 | 65,309: Roads 49,077, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 885 |
 | Island parts in any 1,024-stud circle | 14,000 | 11,274: 10,417 at the Windward Ladder's windings under the summit (-3,584, 3,328), plus the 857 Persistent |
 | Gate circles, hub parts included | 14,000 | West Gate 6,371, East Gate 5,327 |
 | Persistent parts | 900 | 857 |

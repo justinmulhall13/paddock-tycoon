@@ -58,26 +58,26 @@ local CAL = {
 	dressingCircle = 1048, -- the densest 1024-stud circle of dressing
 	landmarkCircle = 299, -- the densest 1024-stud circle of landmark parts (the Wind Farm, 3072, 640)
 	-- inside each gate circle: the dressing, and the hub's own parts (WorldHub)
-	gates = { { dressing = 522, world = 3629 }, { dressing = 49, world = 3303 } }, -- hub: promenade hedges in breakable sections (2026-11-20)
+	gates = { { dressing = 522, world = 6247 }, { dressing = 49, world = 5421 } }, -- hub: promenade hedges in breakable sections (2026-11-20)
 	-- what tools/measure_island.luau counted (circle: the densest 1024-stud circle of island parts,
 	-- the Persistent ones left out; gates: the island parts in the West and East Gate circles)
 	measured = {
-		total = 65281,
+		total = 65309,
 		circle = 10404,
 		circleX = -3584,
 		circleZ = 3328,
-		gates = { 2027, 1488 },
+		gates = { 2041, 1502 },
 		by = {
 			armour = 332,
 			bridges = 5600,
 			dressing = 9000,
 			flares = 197,
-			footbridges = 80,
+			footbridges = 108,
 			landmarks = 9747,
 			other = 220,
 			pads = 400,
 			plazas = 636,
-			roads = 49049,
+			roads = 49077,
 			segments = 46644,
 			silhouettes = 885,
 			walls = 256,

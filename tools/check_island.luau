@@ -1582,7 +1582,7 @@ end
 --     a curve tighter than design^2 / 21.9 (plus a chevron board every 24 there);
 --   viaducts: 1 girder and 2 parapets + 2 CarBarriers per segment, a pier (2 columns + cap) per 64;
 --   crib walls as counted above; pads and plazas as listed; footbridges 5 parts (deck, 2 girders,
---     2 glass rails) and 3 a bent (cap and 2 piles); causeway armour per 64 studs; 3 parts a
+--     2 glass rails), 3 a bent (cap and 2 piles) and the hub mouth's bollards (bollards + 1 CarBarriers); causeway armour per 64 studs; 3 parts a
 --     causeway lamp.
 --
 -- Calibration against the builders (tools/lib/island_cal.luau). The rules count fewer parts than
@@ -1713,7 +1713,7 @@ for _, gt in Island.Gates do
 	end
 end
 local FB = Island.Footbridges
-local footOne = 5 + 3 * FB.bents
+local footOne = 5 + 3 * FB.bents + 2 * FB.bollards + 1
 local footParts = #FB.spans * footOne
 for _, sp in FB.spans do
 	addPt(sp[1] * (FB.xHub + FB.xGate) / 2, sp[2], footOne)

@@ -3020,6 +3020,22 @@ local function footbridge(root: Instance, sx: number, zc: number, index: number)
 			Geometry.cylinder(m, len + 0.2, F.pileD, CFrame.new(V(sx * ax, (capBottom + 0.2 + bed) / 2, pz)) * CFrame.Angles(0, 0, math.pi / 2), PILE)
 		end
 	end
+	-- bollards across the hub mouth too, a CarBarrier in every gap, as at the plaza end: the quay
+	-- strip beside the outer paddocks is open lawn, so a car could drive on from there and only
+	-- meet the plaza bollards 286 studs later
+	local bx = x0 + F.mouthInset
+	local nb = F.bollards
+	local gap = 3
+	local d = (F.width - (nb + 1) * gap) / nb
+	local gz = zc - hw
+	for k = 0, nb do
+		local g1 = gz + gap
+		beam(m, P(bx, gz, BAR_Y), P(bx, g1, BAR_Y), BAR_W, BAR_H, 0, 0, COLLIDER)
+		if k < nb then
+			Geometry.cylinder(m, 3.4, d, CFrame.new(V(sx * bx, y(bx) + 1.2, g1 + d / 2)) * CFrame.Angles(0, 0, math.pi / 2), BOLLARD)
+		end
+		gz = g1 + d
+	end
 end
 
 -- A car bridge (Island.CarBridges): the paddock road from the hub quay to the plaza quay face, an
