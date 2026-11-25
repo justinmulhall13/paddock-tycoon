@@ -63,6 +63,15 @@ Updated 2026-11-24. Newest first. A new chat should read this, then `CLAUDE.md`.
   the Starter chip "2X 30 MINUTES" (the narrow banner drops the word CASH from the cash chip to
   keep both on the row), the product "2x Boost (15 minutes)".
 - Checked in `tools/services/receipts.luau` (new pass cases); the UI is not seen in Play.
+- QA pass 2026-11-25 (UI): the HQ garage and Team Office Robux tiles, the Robux car BUY buttons and
+  EXCLUSIVE ribbons and the Rewards LAST CHANCE ribbon stay still too (no pulse, hop or shine);
+  RaceHud's boost tag and race-day button were not in that pass. Time readouts are clocks
+  (`Format.clock`: Rewards next reward and session time, the Shop boost chip, the 2X pill as
+  "1:05:00"); gifts and daily tiles say "minutes"; trophy dates spell the month; the gearbox reads
+  AUTOMATIC, the gamepad hint "right and left bumpers to shift", the Aero-Formula tagline "THE GRAND
+  PRIX CAR THAT FLIES". The legacy chat sits top right (the race pill drops below it too), and
+  gamepad B that closes the garage in a parked car no longer also starts the hold-B get-out.
+  Checked in `tools/test_format.luau`; not seen in Play.
 
 ## Saves: four data-loss fixes (2026-11-24, branch qa/pass-1124, offline only)
 - SaveStore: every write carries its session and a rising sequence number (`writer` on the

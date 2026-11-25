@@ -124,7 +124,7 @@ local TIER_COLORS: { [string]: Color3 } = {
 	Silver = Color3.fromRGB(196, 202, 214),
 	Gold = C.Gold,
 }
-local MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+local MONTHS = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
 local TAB_ORDER: { Tab } = { "Trophies", "Daily", "Gifts" }
 
 local LOCKED_STATES: { [string]: boolean } = {
@@ -381,6 +381,7 @@ type DayTile = { root: Frame, value: TextLabel, extra: TextLabel, foot: Frame, f
 
 type GiftTile = {
 	root: Frame,
+	title: TextLabel,
 	value: TextLabel,
 	boost: TextLabel,
 	fill: Frame,
@@ -670,7 +671,7 @@ end
 local function buildGiftTile(parent: Instance, index: number, onClaim: () -> ()): GiftTile
 	local gift = RewardsConfig.Playtime[index]
 	local root = card(parent, "Gift" .. index, index)
-	local title = label(root, "Title", ("%d min"):format(gift.minute), Kit.Fonts.Title, 22)
+	local title = label(root, "Title", ("%d minutes"):format(gift.minute), Kit.Fonts.Title, 22)
 	title.Position = UDim2.fromOffset(14, 10)
 	title.Size = UDim2.new(1, -90, 0, 28)
 	local tag = label(root, "Tag", ("Gift %d"):format(index), Kit.Fonts.Body, 15, C.SubText)
@@ -702,7 +703,7 @@ local function buildGiftTile(parent: Instance, index: number, onClaim: () -> ())
 		OnClick = onClaim,
 		Parent = root,
 	})
-	return { root = root, value = value, boost = boost, fill = fill, button = button }
+	return { root = root, title = title, value = value, boost = boost, fill = fill, button = button }
 end
 
 local function makeDot(parent: GuiObject, size: number): Frame
@@ -864,7 +865,13 @@ local function refreshTrophies(u: Ui)
 			card.count.Visible = false
 			local when = num(at)
 			local date = if when and when > 0 then dateText(when) else ""
-			setText(card.status, if date ~= "" then "Earned " .. date else "Earned")
+			-- "Earned 24 September 2026"; a narrow card drops the "Earned" and keeps the whole date
+			local status = if date ~= "" then "Earned " .. date else "Earned"
+			if date ~= "" and TextService:GetTextSize(status, 14, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X > nameW then
+				status = date
+			end
+			setText(card.status, status)
+			fitLabel(card.status, 16, 14, nameW)
 			card.status.TextColor3 = tier
 			card.status.Visible = true
 		else
@@ -928,7 +935,16 @@ local function refreshDaily(u: Ui)
 		local cash, boostMinutes = dailyReward(day)
 		setText(tile.value, Format.cash(cash))
 		fitLabel(tile.value, 22, 14, tileW - 8)
-		setText(tile.extra, if boostMinutes then ("+%dm 2x"):format(boostMinutes) else "")
+		-- the boost in words: "+15 minutes 2x", or "+15 minutes" on a tile too narrow for it
+		local extra = ""
+		if boostMinutes then
+			extra = ("+%d minutes 2x"):format(boostMinutes)
+			if TextService:GetTextSize(extra, 14, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X > tileW - 8 then
+				extra = ("+%d minutes"):format(boostMinutes)
+			end
+		end
+		setText(tile.extra, extra)
+		fitLabel(tile.extra, 15, 14, tileW - 8)
 		local today = day == idx and info.can
 		if day < idx then
 			tile.root.BackgroundColor3 = C.PanelDark
@@ -964,7 +980,7 @@ local function refreshDaily(u: Ui)
 		styleButton(u.claimDaily, "Claim", ("CLAIM DAY %d"):format(info.streak))
 	else
 		local left = (info.today + 1) * DAY - utcNow()
-		styleButton(u.claimDaily, "Wait", "NEXT REWARD IN " .. Format.duration(left))
+		styleButton(u.claimDaily, "Wait", "NEXT REWARD IN " .. Format.clock(left))
 	end
 	if info.saveOffer then
 		u.offer.Visible = true
@@ -985,12 +1001,15 @@ end
 local function refreshGifts(u: Ui)
 	local elapsed = sessionSeconds()
 	local known = State.get("joinedAt") ~= nil
-	setText(u.sessionValue, if known then Format.duration(elapsed) else "--")
+	setText(u.sessionValue, if known then Format.clock(elapsed) else "--")
 	local rate = incomeRate()
+	local giftW = u.giftGrid.CellSize.X.Offset
 	for i, tile in u.gifts do
 		local gift = RewardsConfig.Playtime[i]
+		-- "45 minutes" beside the "Gift 7" tag: shrinks a little on the narrowest tiles
+		fitLabel(tile.title, 22, 16, giftW - 90)
 		setText(tile.value, Format.cash(math.max(GIFT_MIN_CASH, rate * gift.seconds)))
-		setText(tile.boost, if gift.boostMinutes then ("+%d min 2x cash"):format(gift.boostMinutes) else "")
+		setText(tile.boost, if gift.boostMinutes then ("+%d minutes 2x cash"):format(gift.boostMinutes) else "")
 		local need = giftNeed(i)
 		local state = if known then giftState(i, elapsed) else "Waiting"
 		if state == "Claimed" then
@@ -1689,9 +1708,9 @@ local function build(): Ui
 		end,
 		Parent = offer,
 	})
-	-- the save only exists until today's claim: a bouncing ribbon says so (inside the page's
-	-- clip, in the gap above the offer)
-	local offerRibbon = Kit.ribbon(offer, "LAST CHANCE", C.Red, { TextSize = 15 })
+	-- the save only exists until today's claim: a ribbon says so (inside the page's clip, in the
+	-- gap above the offer); it stays still, as Robux offers never move
+	local offerRibbon = Kit.ribbon(offer, "LAST CHANCE", C.Red, { TextSize = 15, Attention = "none" })
 	offerRibbon.Position = UDim2.fromOffset(10, -12)
 
 	-- GIFTS ---------------------------------------------------------------------------------------

@@ -168,7 +168,7 @@ local RIBBONS: { [string]: RibbonSpec } = {
 
 local HERO = {
 	title = "AERO-FORMULA",
-	tagline = "THE GP CAR THAT FLIES",
+	tagline = "THE GRAND PRIX CAR THAT FLIES",
 	bullets = {
 		"Real GP-1 body on four normal wheels",
 		"Lift off anywhere, land on your own track",
@@ -949,6 +949,12 @@ local function layoutHero(h: Hero, w: number)
 	h.title.TextSize = if fredokaWidth(HERO.title, 34) <= tw then 34 else 26
 	h.tagline.Position = UDim2.fromOffset(x, 56)
 	h.tagline.Size = UDim2.fromOffset(tw, 24)
+	-- the tagline spells "GRAND PRIX" out: a narrow hero steps its size down to fit (14 px floor)
+	local tagSize = 20
+	while tagSize > 14 and fredokaWidth(HERO.tagline, tagSize) > tw do
+		tagSize -= 1
+	end
+	h.tagline.TextSize = tagSize
 	for i, b in h.bullets do
 		b.Position = UDim2.fromOffset(x, 84 + (i - 1) * 22)
 		b.Size = UDim2.fromOffset(tw, 22)
@@ -1190,7 +1196,7 @@ local function refreshProducts(u: Ui)
 			caption = "Minutes of double cash"
 			local left = boostRemaining()
 			if left > 0 then
-				chipText, chipColor = "ON " .. Format.duration(left), C.Purple
+				chipText, chipColor = "ON " .. Format.clock(left), C.Purple
 			end
 		elseif p.kind == "RaceBoost" then
 			value = "X" .. tostring(p.amount)

@@ -127,6 +127,7 @@ player:GetAttributeChangedSignal("TeamId"):Connect(applyAccent)
 -- chat puts it back.
 do
 	local TextChatService = game:GetService("TextChatService")
+	local GuiService = game:GetService("GuiService")
 	local chatWindow = TextChatService:FindFirstChildOfClass("ChatWindowConfiguration")
 	if chatWindow then
 		chatWindow.HorizontalAlignment = Enum.HorizontalAlignment.Right
@@ -138,8 +139,11 @@ do
 		if not (frame and frame:IsA("GuiObject")) then
 			return
 		end
-		local ANCHOR = Vector2.new(1, 0.5)
-		local AT = UDim2.new(1, -8, 0.5, 0)
+		-- top right, like the TextChatService window (below the Roblox top bar: the legacy Chat
+		-- gui keeps the inset unless it ignores it)
+		local top = if gui and gui:IsA("ScreenGui") and gui.IgnoreGuiInset then GuiService:GetGuiInset().Y + 8 else 8
+		local ANCHOR = Vector2.new(1, 0)
+		local AT = UDim2.new(1, -8, 0, top)
 		local function place()
 			if frame.AnchorPoint ~= ANCHOR then
 				frame.AnchorPoint = ANCHOR

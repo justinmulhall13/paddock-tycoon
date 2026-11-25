@@ -50,6 +50,7 @@ local GuiService = game:GetService("GuiService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local UserInputService = game:GetService("UserInputService")
+local ContextActionService = game:GetService("ContextActionService")
 local TextService = game:GetService("TextService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
@@ -553,6 +554,8 @@ local function segLayout(s: Segmented, width: number)
 	for i, b in s.buttons do
 		b.Size = UDim2.fromOffset(s.segW, TOUCH)
 		b.Position = UDim2.fromOffset((i - 1) * s.segW, 0)
+		-- labels are whole words ("AUTOMATIC"): a narrow segment shrinks its text a little
+		b.TextSize = fitSize(b.Text, 18, 14, s.segW - 12)
 	end
 	segPaint(s, false)
 end
@@ -1101,7 +1104,6 @@ type GarageCard = {
 	primary: TextButton,
 	ribbon: Frame, -- EXCLUSIVE, on a Robux car not owned yet
 	newRibbon: Frame, -- NEW, on a car bought this session and not driven yet
-	shining: boolean, -- the primary button is a Robux buy button (idle shine on)
 }
 
 type SettingsUi = {
@@ -1190,24 +1192,15 @@ do
 			return
 		end
 		local p = c.primary
-		local robuxFace = false
+		-- a Robux BUY face stays still (no idle shine): Robux is on offer, not in your face
 		if e.owned and e.tag == "DRIVING" then
 			setButton(p, busyVehicle == nil, "KEEP DRIVING", P.DRIVE_COLOR)
 		elseif e.owned then
 			setButton(p, e.trackOk and busyVehicle == nil, if busyVehicle == e.v.id then "..." else "DRIVE", P.DRIVE_COLOR)
 		elseif e.v.pass then
-			robuxFace = true
 			setRobux(p, robuxPrice(e.v.pass), "BUY")
 		else
 			setButton(p, false, if e.findable then "FIND ITS PAD" else "LOCKED", P.GHOST)
-		end
-		if robuxFace ~= c.shining then
-			c.shining = robuxFace
-			if robuxFace then
-				Kit.attention(p, "shine")
-			else
-				Kit.stopAttention(p, "shine")
-			end
 		end
 	end
 
@@ -1337,7 +1330,7 @@ do
 		local classValue = stat(2, "Class", "Class")
 		local lap = stat(3, "LapCash", "Lap cash")
 		local _, speedFill = meter(root, "SpeedBar", UDim2.fromOffset(14, 162), UDim2.new(1, -28, 0, 10), C.SubText)
-		local ribbon = Kit.ribbon(root, "EXCLUSIVE", C.Purple, { Corner = "TopRight", TextSize = 16 })
+		local ribbon = Kit.ribbon(root, "EXCLUSIVE", C.Purple, { Corner = "TopRight", TextSize = 16, Attention = "none" })
 		ribbon.Position = UDim2.new(1, 8, 0, -10) -- stays inside the 12 px gap above the card
 		ribbon.Visible = false
 		local newRibbon = Kit.ribbon(root, "NEW", C.Red, { Name = "NewRibbon", Corner = "TopRight", TextSize = 16 })
@@ -1363,7 +1356,6 @@ do
 			primary = primary,
 			ribbon = ribbon,
 			newRibbon = newRibbon,
-			shining = false,
 		}
 		ref.card = c
 		return c
@@ -1533,7 +1525,7 @@ do
 		refreshSettings(true)
 		local hint = if UserInputService.KeyboardEnabled
 			then "Left Shift / Left Control to shift"
-			elseif UserInputService.GamepadEnabled then "RB / LB to shift"
+			elseif UserInputService.GamepadEnabled then "right and left bumpers to shift"
 			else "shift with the + and - buttons"
 		flash(if mode == "Manual" then ("Gearbox: Manual (%s)"):format(hint) else "Gearbox: Automatic", "Good")
 	end
@@ -1555,13 +1547,13 @@ do
 		local assistsCaption = txt(root, "AssistsCaption", "Assists", Kit.Fonts.Title, 18, C.Text, UDim2.fromOffset(18, 46), UDim2.fromOffset(200, 22))
 		local gearboxCaption = txt(root, "GearboxCaption", "Gearbox", Kit.Fonts.Title, 18, C.Text, UDim2.fromOffset(420, 46), UDim2.fromOffset(200, 22))
 		local assists = segmented(root, "Assists", { "Full", "Standard", "Pro" }, { "FULL", "STANDARD", "PRO" }, pickAssists)
-		local gearbox = segmented(root, "Gearbox", { "Auto", "Manual" }, { "AUTO", "MANUAL" }, pickGearbox)
+		local gearbox = segmented(root, "Gearbox", { "Auto", "Manual" }, { "AUTOMATIC", "MANUAL" }, pickGearbox)
 		local desc = para(root, "Desc", 16, C.SubText, UDim2.fromOffset(18, 136), UDim2.new(1, -36, 0, 42))
 		return { root = root, assistsCaption = assistsCaption, gearboxCaption = gearboxCaption, assists = assists, gearbox = gearbox, desc = desc }
 	end
 
-	-- Big green Robux tiles: icon tile, pass name, one line, a white price pill (pulsing), a
-	-- ribbon on the headline ones and a staggered idle shine. A tap opens the Roblox prompt.
+	-- Big green Robux tiles: icon tile, pass name, one line, a white price pill and a ribbon on the
+	-- headline ones, all still (Robux on offer, not in your face). A tap opens the Roblox prompt.
 	local function buildStrip(top: Frame): (Frame, { PassTile })
 		local strip = Instance.new("Frame")
 		strip.Name = "RobuxStrip"
@@ -1601,13 +1593,13 @@ do
 				AnchorPoint = Vector2.new(1, 0),
 				Position = UDim2.new(1, -10, 0, 11),
 				ZIndex = 3,
-				Attention = "pulse",
+				Attention = "none",
 			})
 			local ribbon = spec.ribbon
 			if ribbon then
-				Kit.ribbon(root, ribbon, spec.ribbonColor, { Corner = "TopRight", TextSize = 15 })
+				-- Robux tiles stay still: no pulse, hop or shine
+				Kit.ribbon(root, ribbon, spec.ribbonColor, { Corner = "TopRight", TextSize = 15, Attention = "none" })
 			end
-			Kit.attention(root, "shine", { Delay = 0.8 * i })
 			tiles[i] = { root = root, key = key, title = title, sub = sub, pill = pill }
 		end
 		return strip, tiles
@@ -1876,10 +1868,9 @@ do
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.new(1, -14, 0, 9),
 			ZIndex = 3,
-			Attention = "pulse",
+			Attention = "none",
 		})
-		local ribbon = Kit.ribbon(root, "BEST VALUE", C.Red, { Corner = "TopRight", TextSize = 16 })
-		Kit.attention(root, "shine", { Delay = 0.8 })
+		local ribbon = Kit.ribbon(root, "BEST VALUE", C.Red, { Corner = "TopRight", TextSize = 16, Attention = "none" })
 		local p: PromoUi = { root = root, icon = icon, title = title, sub = sub, pill = pill, ribbon = ribbon, key = nil }
 		ref.promo = p
 		return p
@@ -3315,6 +3306,26 @@ do
 	end
 
 	-- `spot`: where you stood when the kiosk opened the office, for the walk-away close.
+	-- Gamepad B backs out (the season dialog first). Bound above DriveInput (High + 100), which
+	-- takes B while seated as the hold-to-get-out key: a press that closes the garage in a parked
+	-- car is sunk here, so it never starts the get-out as well.
+	local function bindGamepadClose(on: boolean)
+		local action = "PaddockTabletClose"
+		if on then
+			ContextActionService:BindActionAtPriority(action, function(_, inputState: Enum.UserInputState)
+				if inputState == Enum.UserInputState.Begin then
+					if dialogOpen then
+						closeDialog()
+					else
+						closeTablet()
+					end
+				end
+				return Enum.ContextActionResult.Sink
+			end, false, Enum.ContextActionPriority.High.Value + 200, Enum.KeyCode.ButtonB)
+		else
+			ContextActionService:UnbindAction(action)
+		end
+	end
 	local function openIn(mode: string, tab: string, spot: Vector3?)
 		if not built then
 			return
@@ -3345,6 +3356,7 @@ do
 		selectTab(tab, false)
 		sawGarage()
 		isOpen = true
+		bindGamepadClose(true)
 		player:SetAttribute("OpenPanel", PANEL_NAME) -- other panels close themselves
 		derivedFor = nil
 		bindPlot()
@@ -3376,6 +3388,7 @@ do
 			return
 		end
 		isOpen = false
+		bindGamepadClose(false)
 		dialogOpen = false
 		season.dialog.Visible = false
 		sh.shadeButton.Modal = false
@@ -3690,18 +3703,10 @@ do
 		onVehicleChanged()
 		trackVehicles() -- takes the owned-car baseline when the first Sync came before init
 
-		-- Gamepad B backs out (the season dialog first), B on a keyboard toggles the garage. Escape is
-		-- not bound: it always opens the Roblox menu as well, and that menu then holds the keys.
+		-- B on a keyboard toggles the garage (gamepad B backs out: bindGamepadClose). Escape is not
+		-- bound: it always opens the Roblox menu as well, and that menu then holds the keys.
 		UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 			local key = input.KeyCode
-			if key == Enum.KeyCode.ButtonB and isOpen then
-				if dialogOpen then
-					closeDialog()
-				else
-					closeTablet()
-				end
-				return
-			end
 			if key == Enum.KeyCode.B and not processed and UserInputService:GetFocusedTextBox() == nil then
 				Tablet.toggle()
 			end

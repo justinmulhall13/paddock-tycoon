@@ -3161,12 +3161,29 @@ local CHIP_TOP = 64
 local CHAT_GAP = 10
 local chatDrop = 0 -- px the top-right panels move down for the chat
 
+-- The legacy chat's window (a place whose ChatVersion is still LegacyChatService), placed top
+-- right by Main: its bottom edge in screen pixels, or nil when it is not showing.
+local function legacyChatBottom(): number?
+	local pg = player:FindFirstChildOfClass("PlayerGui")
+	local gui = pg and pg:FindFirstChild("Chat")
+	if not (gui and gui:IsA("ScreenGui") and gui.Enabled) then
+		return nil
+	end
+	local frame = gui:FindFirstChild("Frame")
+	if not (frame and frame:IsA("GuiObject") and frame.Visible and frame.AbsoluteSize.Y > 0) then
+		return nil
+	end
+	local bottom = frame.AbsolutePosition.Y + frame.AbsoluteSize.Y
+	return if gui.IgnoreGuiInset then bottom else bottom + GuiService:GetGuiInset().Y
+end
+
 -- The bottom of the chat window and its input bar, in screen px (this gui ignores the top-bar
--- inset; the chat's AbsolutePosition is measured below it). nil when no chat window shows.
+-- inset; the chat's AbsolutePosition is measured below it). nil when no chat window shows;
+-- the legacy chat when TextChatService has no window.
 local function chatBottom(): number?
 	local win = TextChatService:FindFirstChildOfClass("ChatWindowConfiguration")
 	if not (win and win.Enabled and win.AbsoluteSize.Y > 0) then
-		return nil
+		return legacyChatBottom()
 	end
 	local bottom = win.AbsolutePosition.Y + win.AbsoluteSize.Y
 	local bar = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
