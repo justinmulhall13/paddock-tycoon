@@ -1710,10 +1710,12 @@ local function onPlotLap(info: any)
 	end
 	local key = trackKey(path)
 	local d = num(info.delta)
+	-- a lap off the track (a cut included) pays but sets no best: no green or purple for it
+	local clean = info.clean ~= false
 	-- Laps flags the first lap on a layout as a record too, but only celebrates a beaten time
 	local record = info.record == true and d ~= nil
-	local dText = if record then "TRACK RECORD" elseif d then Format.delta(d) else "PERSONAL BEST"
-	local dColor = deltaColor(d, record)
+	local dText = if record then "TRACK RECORD" elseif d then Format.delta(d) elseif clean then "PERSONAL BEST" else ""
+	local dColor = if clean then deltaColor(d, record) else C.Yellow
 	plotLast[key] = {
 		time = t,
 		best = num(info.best),
@@ -1722,18 +1724,21 @@ local function onPlotLap(info: any)
 		streak = num(info.streak) or 0,
 	}
 	setLastBest(t, dText, dColor, num(info.best))
-	if record or d == nil or d < 0 then
+	if record or (clean and (d == nil or d < 0)) then
 		flashPurple()
 	end
-	-- third sector from the lap time and the S2 split
+	-- third sector from the lap time and the S2 split; like S1 and S2 (Services/Laps), the first
+	-- one on a layout is green (nothing to beat yet) and one run off the track is no best
 	local splits = info.sectors
 	if type(splits) == "table" then
 		local s2 = num(splits[2])
 		if s2 and t > s2 then
 			local s3 = t - s2
 			local prev = plotS3Best[key]
-			plotS3Best[key] = if prev then math.min(prev, s3) else s3
-			setSector(3, s3, if prev == nil or s3 < prev then C.Purple else C.Yellow)
+			if clean then
+				plotS3Best[key] = if prev then math.min(prev, s3) else s3
+			end
+			setSector(3, s3, if prev == nil then C.Green elseif clean and s3 < prev then C.Purple else C.Yellow)
 		end
 	end
 	local cash = num(info.cash)
@@ -1756,7 +1761,20 @@ local function onPlotSector(info: any)
 		clearSectors()
 	end
 	local d = num(info.delta)
-	setSector(k, t, if d == nil then C.Green elseif d < 0 then C.Purple else C.Yellow)
+	setSector(k, t, if d == nil then C.Green elseif d < 0 and info.clean ~= false then C.Purple else C.Yellow)
+end
+
+-- A plot lap that went round but was not counted: Laps has put the clean streak back to 0.
+local function onPlotLapVoid()
+	local path = clock.path
+	if clock.mode ~= "Plot" or not path then
+		return
+	end
+	local last = plotLast[trackKey(path)]
+	if last then
+		last.streak = 0
+	end
+	renderLapPanel()
 end
 
 ------------------------------------------------------------------------------------------------
@@ -3347,6 +3365,7 @@ function RaceHud.init()
 	Net.event("RaceResult").OnClientEvent:Connect(onRaceResult)
 	Net.event("Lap").OnClientEvent:Connect(onPlotLap)
 	Net.event("Sector").OnClientEvent:Connect(onPlotSector)
+	Net.event("LapVoid").OnClientEvent:Connect(onPlotLapVoid)
 
 	workspace:GetAttributeChangedSignal("RaceLit"):Connect(function()
 		local n = num(workspace:GetAttribute("RaceLit"))

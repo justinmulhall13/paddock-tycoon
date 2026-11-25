@@ -202,6 +202,11 @@ the centre, is `docs/specs/island.md`.
    a lap is a record only when it moves the shown best by at least 0.001 s (play-test
    2026-11-23: a lap a fraction of a millisecond quicker showed TRACK RECORD while the saved best
    on screen stayed the same).
+   Only a **clean** lap (never past the edge, `Services/Laps` CLEAN_MARGIN) can set a lap record
+   or a sector best: the insides of the bends are open, and a lap cut across the kerbs and grass
+   still pays (without the streak) but its time is not kept, so shortcut laps cannot hold the
+   record. A lap that went round but was not counted puts the clean streak on the lap panel
+   back to 0.
 7. Once you own any vehicle, **race the Grand Prix** every 15 minutes for prize cash. The circuit
    is driven only in these races.
 8. Complete the plot, pay the New Season fee, rebirth: +0.8x lap cash per season (additive),

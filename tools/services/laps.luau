@@ -13,7 +13,11 @@
 -- driving back and forth over the line (no lap and no "not counted" spam), a lap 1 ms under the
 -- floor (the ideal lap x LAP_FLOOR for a car; Economy.minLapTime for a flying-car or foot lap,
 -- which have no LapTimes row) while 1 ms over it counts, leaving the plot mid-lap and getting out
--- of the car mid-lap (the lap resets). Errors (exit status 1) on any failure.
+-- of the car mid-lap (the lap resets). A lap that cut the bends pays but sets no lap or sector best;
+-- a void lap resets the streak and tells the HUD (LapVoid). On foot round the Dirt Track: the
+-- step-off buffer (short steps off count but are not clean; long or added-up steps, a hard cut
+-- or never reaching the dirt void the lap; crossing the line from the spawn mat is fine).
+-- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Shim = require("../lib/rbxshim")
 local Spline = require("../../src/shared/Util/Spline")
@@ -56,6 +60,9 @@ local V3 = Shim.Vector3
 local LAP_FLOOR = 0.75 -- Services/Laps
 local WRAP = 18 -- Services/Laps WRAP_WINDOW
 local TIER = 1 -- the Kart Circuit: on foot there it is a plain lap (no Dirt Track cornering cap)
+local CLEAN_MARGIN = 3 -- Services/Laps
+-- the tier the rigs' plots have (case 14 switches to the Dirt Track, tier 0)
+local tier = TIER
 local CAR = "F4"
 
 local sched = SvcLoad.sched()
@@ -153,7 +160,7 @@ local function newRig(vehicleId)
 	end
 	rig.sit(vehicleId ~= nil)
 	local derived = Progress.derive({}, 0)
-	derived.trackTier = TIER
+	derived.trackTier = tier
 	local s = PD.join(player, nil)
 	s.derived = derived
 	rig.s = s
@@ -283,6 +290,7 @@ do
 	check(#laps(rig) == 1 and d.stats.laps == 1 and d.stats.cleanLaps == 0, "untidy lap: laps %d clean %d", d.stats.laps, d.stats.cleanLaps)
 	check(laps(rig)[1] and laps(rig)[1].args[1].clean == false and laps(rig)[1].args[1].streak == 0, "untidy lap: counted as clean")
 	check(d.cash == expectedCash(rig, CAR, 0), "untidy lap: cash %d", d.cash)
+	check(d.bestLaps[path.track.id] == nil and laps(rig)[1].args[1].record == false, "untidy lap: a first lap off the track was saved as the best")
 end
 
 -- 3. a jump ahead (teleport across the infield): void, and it says so
@@ -293,6 +301,7 @@ do
 	drive(rig, r)
 	check(#laps(rig) == 0 and rig.s.data.cash == 0 and rig.s.data.stats.laps == 0, "teleport: the lap paid")
 	check(notCounted(rig) == 1, "teleport: %d not-counted notes, wanted 1", notCounted(rig))
+	check(#net.of("LapVoid", rig.player) == 1, "teleport: the HUD was not told the lap was void")
 end
 
 -- 4. teleporting every tick (a client warping its root round the lap) never pays
@@ -325,6 +334,7 @@ do
 	drive(rig, timeRoute(route(start, moves), nil))
 	check(#laps(rig) == 0 and rig.s.data.cash == 0, "back and forth: paid")
 	check(notCounted(rig) == 0, "back and forth: %d not-counted notes", notCounted(rig))
+	check(#net.of("LapVoid", rig.player) == 0, "back and forth: told the HUD a lap was void")
 	-- over the line, back over it, then a full lap: reversing undid the start, so the first
 	-- forward crossing after it only restarts the lap and the full lap after it counts once
 	local rig2 = newRig(CAR)
@@ -411,6 +421,143 @@ do
 	local rig = newRig(fastest)
 	drive(rig, timeRoute(route(start, { { perTick, math.ceil(n / perTick) + 6 } }), LapTimes.Plot[TIER][fastest]))
 	check(perTick <= maxAdvance and #laps(rig) == 1, "%s at top speed (%d frames a tick, limit %d): the lap did not count", fastest, perTick, maxAdvance)
+end
+
+-- 12. a lap that cut the bends (past the edge, inside the lost margin) is quicker but no record:
+-- it pays without the streak; the best, its car and the sector bests stay; nothing celebrates
+do
+	local rig = newRig(CAR)
+	drive(rig, timeRoute(route(start, { { fpt, ticksPerLap + 6 } }), ideal))
+	local d = rig.s.data
+	local key = path.track.id
+	local best, bestCar = d.bestLaps[key], d.bestLapCars[key]
+	local sectorBests = table.clone(rig.st.sectorBest[key])
+	local cash0 = d.cash
+	local r = timeRoute(route(start, { { fpt, ticksPerLap + 6 } }), ideal * 0.9)
+	for k = 10, ticksPerLap - 4 do
+		r[k].lat = width / 2 + CLEAN_MARGIN + 3
+	end
+	drive(rig, r)
+	local got = laps(rig)
+	local cut = got[2] and got[2].args[1]
+	check(#got == 2 and cut ~= nil, "cut lap: %d laps counted, wanted 2", #got)
+	if cut then
+		check(cut.clean == false and cut.record == false and cut.streak == 0, "cut lap: clean %s record %s streak %s", tostring(cut.clean), tostring(cut.record), tostring(cut.streak))
+		check(cut.best == best and cut.delta ~= nil and cut.delta < 0, "cut lap: best %s delta %s, wanted the old best %s", tostring(cut.best), tostring(cut.delta), tostring(best))
+	end
+	check(d.bestLaps[key] == best and d.bestLapCars[key] == bestCar, "cut lap: the saved best moved to %s", tostring(d.bestLaps[key]))
+	check(d.cash - cash0 == expectedCash(rig, CAR, 0), "cut lap: paid %d, wanted %d", d.cash - cash0, expectedCash(rig, CAR, 0))
+	check(#net.of("Celebrate", rig.player) == 0, "cut lap: celebrated as a record")
+	for k, b in sectorBests do
+		check(rig.st.sectorBest[key][k] == b, "cut lap: sector %d best moved", k)
+	end
+	for _, sct in net.of("Sector", rig.player) do
+		if sct.args[1].index == 2 then
+			-- (the second lap's sector 2 is off the track)
+			check(sct.args[1].clean ~= nil, "cut lap: sector splits carry no clean flag")
+		end
+	end
+	-- and a clean lap after it still beats the old best and is the record
+	drive(rig, timeRoute(route(start, { { fpt, ticksPerLap + 6 } }), ideal * 0.95))
+	check(#laps(rig) == 3 and laps(rig)[3].args[1].record == true and d.bestLaps[key] < best, "cut lap: the clean lap after it is no record")
+end
+
+-- 13. a void lap after clean ones puts the streak back to 0, and tells the HUD
+do
+	local rig = newRig(CAR)
+	drive(rig, timeRoute(route(start, { { fpt, 2 * ticksPerLap + 6 } }), ideal))
+	check(rig.st.streak == 2, "void after clean: streak %d before, wanted 2", rig.st.streak)
+	local half = ticksPerLap // 2
+	drive(rig, timeRoute(route(start, { { fpt, half }, { 40, 1 }, { fpt, ticksPerLap - half - 20 + 6 } }), ideal))
+	check(rig.st.streak == 0 and #net.of("LapVoid", rig.player) == 1, "void after clean: streak %d, %d void notes", rig.st.streak, #net.of("LapVoid", rig.player))
+	drive(rig, timeRoute(route(start, { { fpt, ticksPerLap + 6 } }), ideal))
+	local got = laps(rig)
+	check(#got == 3 and got[3].args[1].streak == 1, "void after clean: the next clean lap is not streak 1")
+end
+
+-- 14. on foot round the Dirt Track (tier 0): FootPace's step-off buffer in the real Laps.step.
+-- The rigs run 1 frame a tick at a lap time well over the foot floor; `over` is studs past the
+-- dirt edge, on the outside of the bends (or either side on the straights) or the inside of bend 1.
+tier = 0
+path = TrackPath.get(Shim.CFrame.new(), 0)
+frames = path.frames
+n = #frames
+width = path.track.width
+do
+	local footLap = Economy.minLapTime(path.length, Progress.runSpeed(Progress.BASE_WALK, false, true)) * 1.5
+	local fstart = n - 6 -- the route crosses the line on its 8th tick, frame idx is on tick 7 + idx
+	local bend = n
+	for i, f in frames do
+		if math.abs(f.curvature) > FootPace.BEND then
+			bend = i
+			break
+		end
+	end
+	local mid = n // 2
+	local function outLat(idx, over)
+		local c = frames[idx].curvature
+		local side = if math.abs(c) > FootPace.BEND then -math.sign(c) else 1
+		return side * (width / 2 + over)
+	end
+	local function inLat(_idx, over)
+		return math.sign(frames[bend].curvature) * (width / 2 + over)
+	end
+	for i = bend, bend + 4 do
+		assert(math.abs(frames[i].curvature) > FootPace.BEND and math.sign(frames[i].curvature) == math.sign(frames[bend].curvature), "Dirt Track: bend 1 is under 5 frames long")
+	end
+	-- a foot lap with `edit(r)` applied to the route; returns laps counted, the first lap's clean
+	-- flag and the not-counted notes
+	local function footRun(laps_, edit)
+		local rig = newRig(nil)
+		local r = timeRoute(route(fstart, { { 1, laps_ * n + 12 } }), footLap)
+		if edit then
+			edit(r)
+		end
+		drive(rig, r)
+		local got = laps(rig)
+		return #got, got[1] and got[1].args[1].clean, notCounted(rig)
+	end
+	local function off(r, fromIdx, ticks, lat)
+		for k = 7 + fromIdx, 7 + fromIdx + ticks - 1 do
+			r[k].lat = lat(r[k].idx)
+		end
+	end
+	local function expect(name, wantLaps, wantClean, wantNotes, got, clean, notes)
+		check(got == wantLaps and notes == wantNotes and (wantClean == nil or clean == wantClean), "Dirt Track on foot, %s: %d laps (clean %s), %d not-counted notes; wanted %d (clean %s), %d", name, got, tostring(clean), notes, wantLaps, tostring(wantClean), wantNotes)
+	end
+	expect("centreline", 2, true, 0, footRun(2))
+	expect("0.5 s 4 studs off the outside", 1, false, 0, footRun(1, function(r)
+		off(r, mid, 5, function(i) return outLat(i, 4) end)
+	end))
+	expect("1.5 s 4 studs off the outside", 0, nil, 1, footRun(1, function(r)
+		off(r, mid, 15, function(i) return outLat(i, 4) end)
+	end))
+	expect("0.5 s 2 studs into bend 1", 1, false, 0, footRun(1, function(r)
+		off(r, bend, 5, function(i) return inLat(i, 2) end)
+	end))
+	expect("0.2 s 4 studs into bend 1", 0, nil, 1, footRun(1, function(r)
+		off(r, bend, 2, function(i) return inLat(i, 4) end)
+	end))
+	expect("one tick 9 studs out", 0, nil, 1, footRun(1, function(r)
+		off(r, mid, 1, function(i) return outLat(i, 9) end)
+	end))
+	expect("four 0.9 s steps off", 0, nil, 1, footRun(1, function(r)
+		for s = 0, 3 do
+			off(r, 12 + s * 14, 9, function(i) return outLat(i, 4) end)
+		end
+	end))
+	-- from the spawn mat (9 studs off at the line) onto the dirt before bend 1: a clean lap
+	expect("from the spawn mat", 1, true, 0, footRun(1, function(r)
+		for k = 1, 7 + 5 do
+			r[k].lat = outLat(r[k].idx, 9)
+		end
+	end))
+	-- never on the dirt before bend 1: void
+	expect("never on the dirt", 0, nil, 1, footRun(1, function(r)
+		for k = 1, 7 + bend + 5 do
+			r[k].lat = outLat(r[k].idx, 9)
+		end
+	end))
 end
 
 check(#sched.errors == 0, "%d task errors", #sched.errors)

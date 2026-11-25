@@ -1,7 +1,9 @@
 --!strict
 -- Lap timing for owners on their own track, on foot or in a vehicle (Mode "Plot" only; GP circuit
 -- laps are timed by RaceService). Progress is tracked as
--- in-order advancement along the track spline (10 Hz), so cutting the infield voids the lap.
+-- in-order advancement along the track spline (10 Hz): a jump ahead or wandering far off the
+-- track voids the lap, and a lap that left the track (past the edge, cuts included) still pays but
+-- is not clean, so it keeps no streak and sets no lap or sector best.
 -- Also owns character setup: run speed from shoes/passes and the "Character" collision group, and
 -- on the Dirt Track the cornering cap on foot (Track/FootPace).
 local Players = game:GetService("Players")
@@ -233,9 +235,11 @@ local function completeLap(player: Player, st: State, path: TrackPath.Path, now:
 	local key = trackKey(path)
 	local prev = d.bestLaps[key]
 	-- the track record on this layout, in any vehicle or on foot, judged in the whole milliseconds
-	-- the HUD shows (Util/LapRecord): the lap that is a record is the one that changes the best
+	-- the HUD shows (Util/LapRecord): the lap that is a record is the one that changes the best.
+	-- Only a clean lap can be one: the insides of the bends are open, so a lap that cut them over
+	-- the kerbs and grass (still inside LOST_MARGIN) is shorter and must not hold the record.
 	local verdict = LapRecord.judge(prev, t)
-	local record = verdict.record
+	local record = st.clean and verdict.record
 	if record then
 		d.bestLaps[key] = verdict.time
 		d.bestLapCars[key] = st.mode
@@ -366,6 +370,7 @@ local function step(player: Player, st: State, now: number)
 			-- only a lap that really went round; walking back and forth over the line is not one
 			Net.event("Notify"):FireClient(player, "Lap not counted: stay on the track!", "Bad")
 			st.streak = 0
+			Net.event("LapVoid"):FireClient(player) -- the HUD's clean streak goes back to 0 too
 		end
 		st.timing = true
 		st.lapStart = now
@@ -390,7 +395,8 @@ local function step(player: Player, st: State, now: number)
 				end
 				local sectorTime = split - (st.splits[k - 1] or 0)
 				local prevBest = bests[k]
-				if prevBest == nil or sectorTime < prevBest then
+				-- (a sector run off the track, a cut included, is timed but is no best)
+				if st.clean and (prevBest == nil or sectorTime < prevBest) then
 					bests[k] = sectorTime
 				end
 				table.insert(st.splits, split)
@@ -398,6 +404,7 @@ local function step(player: Player, st: State, now: number)
 					index = k,
 					time = sectorTime,
 					delta = if prevBest then sectorTime - prevBest else nil,
+					clean = st.clean,
 				})
 			end
 		end
