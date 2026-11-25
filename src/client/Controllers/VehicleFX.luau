@@ -17,10 +17,12 @@
 --         lean and crank angle.
 -- Local car: driven by VehiclePhysics telemetry. Remote cars: spin from forward speed, steer from
 --         yaw rate, suspension from one cheap ray per wheel (nearby cars only).
--- Audio:  a small pool of engine "voices" assigned to the nearest cars within AUDIO_RANGE. Each
---         car's voice is its spec's sound profile (Vehicle/EngineVoice): EngineLow and EngineHigh
---         cross-faded by rpm plus an "edge" layer (EngineHigh pitch-shifted an octave up or down),
---         shaped per car by PlaybackSpeed curves, EqualizerSoundEffect, DistortionSoundEffect,
+-- Audio:  a small pool of engine "voices" assigned to the nearest cars within AUDIO_RANGE with
+--         someone in them (a parked car, Parked attribute from VehicleService, is switched off),
+--         and to the nearest AI rivals and plot AI drivers (GhostCars: client-only, their rpm from
+--         the speed they are posed at). Each car's voice is its spec's sound profile
+--         (Vehicle/EngineVoice): EngineLow and EngineHigh cross-faded by rpm plus an "edge" layer
+--         (EngineHigh pitch-shifted an octave up or down), shaped per car by PlaybackSpeed curves, EqualizerSoundEffect, DistortionSoundEffect,
 --         PitchShiftSoundEffect and TremoloSoundEffect (set when a voice is given to a car), with
 --         the limiter stutter and the tyre squeal on top. Bikes have no
 --         engine: a low tyre-roll / wind loop, the freewheel ratchet ticking while coasting and
@@ -57,6 +59,11 @@ local VehicleSpecs = require(Shared.Vehicle.VehicleSpecs)
 local VehiclePhysics = require(Shared.Vehicle.VehiclePhysics)
 local EngineVoice = require(Shared.Vehicle.EngineVoice)
 local RiderRig = require(Shared.Vehicle.RiderRig)
+
+-- the AI rivals and plot AI drivers (protected: a ghost failure never takes the car effects down)
+type GhostSource = { forEach: (fn: (model: Model, root: BasePart, vehicleId: string, speed: number) -> ()) -> () }
+local okGhosts, ghostModule = pcall(require, script.Parent:WaitForChild("GhostCars"))
+local Ghosts: GhostSource? = if okGhosts and type(ghostModule) == "table" then ghostModule :: any else nil
 
 local VehicleFX = {}
 
@@ -247,6 +254,8 @@ export type Car = {
 	prevVy: number,
 	landCooldown: number,
 	squeal: number,
+	peakSlip: number, -- the tyres' peak slip angle (rad), for a remote car's skid estimate
+	ghost: boolean, -- an AI rival or plot AI driver (GhostCars): engine voice only
 	dist: number,
 	full: boolean,
 	wantVoice: boolean,
@@ -967,6 +976,8 @@ local function setupCar(model: Model)
 		prevVy = 0,
 		landCooldown = 0,
 		squeal = 0,
+		peakSlip = if sp then VehicleSpecs.peakSlip(sp.tyre.lat) else 0.2,
+		ghost = false,
 		dist = math.huge,
 		full = false,
 		wantVoice = false,
@@ -1172,7 +1183,7 @@ local function estimateEngine(car: Car, speed: number, accel: number, dt: number
 	rpm = math.max(wheelRpm * gb.ratios[g] * gb.final, sp.engine.idleRpm)
 	car.rpm = approach(car.rpm, math.min(rpm, sp.engine.limiterRpm), 12, dt)
 	car.limiter = rpm >= sp.engine.limiterRpm * 0.995
-	car.throttle = approach(car.throttle, math.clamp(accel / 10 + 0.2, 0, 1), 6, dt)
+	car.throttle = approach(car.throttle, EngineVoice.remoteThrottle(accel, speed), 6, dt)
 end
 
 local function stepRemote(car: Car, dt: number)
@@ -1222,13 +1233,15 @@ local function stepRemote(car: Car, dt: number)
 			-- slip estimate from the rigid-body velocity at the contact patch
 			if w.contact then
 				local pv = vel + ang:Cross(mount - pos)
-				local wr = right
+				local wr, wl = right, look
 				if w.steer ~= 0 then
-					-- the wheel's axle direction after turning by w.steer about up (+ = left)
-					wr = right * math.cos(w.steer) + look * math.sin(w.steer)
+					-- the wheel's axle and rolling directions after turning by w.steer about up (+ = left)
+					local c, s = math.cos(w.steer), math.sin(w.steer)
+					wr = right * c + look * s
+					wl = look * c - right * s
 				end
-				local lat = math.abs(pv:Dot(wr))
-				w.skid = math.clamp((lat - 5) / 12, 0, 1)
+				-- its slip angle against the tyre's peak, as the local physics squeals
+				w.skid = EngineVoice.remoteSkid(pv:Dot(wr), pv:Dot(wl), car.peakSlip)
 			else
 				w.skid = 0
 			end
@@ -1694,13 +1707,147 @@ local function byDistance(a: Car, b: Car): boolean
 	return a.dist < b.dist
 end
 
+-- AI rivals and plot AI drivers (GhostCars), by model: engine voices only.
+local ghostByModel: { [Model]: Car } = {}
+
+local function ghostCar(model: Model, root: BasePart, vid: string): Car
+	local cfg = Vehicles.ById[vid]
+	local okSpec, spec = pcall(VehicleSpecs.get, vid)
+	local sp: VehicleSpecs.Spec? = if okSpec then spec else nil
+	return {
+		model = model,
+		chassis = root,
+		id = vid,
+		spec = sp,
+		cfg = cfg,
+		wheels = {},
+		bodyJoint = nil,
+		leanPivot = Vector3.zero,
+		leanAxis = Vector3.zAxis,
+		bike = (sp ~= nil and sp.kind == "Bike") or (cfg ~= nil and cfg.class == "Bicycle"),
+		gp = cfg ~= nil and (cfg.class == "GP" or cfg.class == "Aero"),
+		travel = 0.35,
+		wheelbase = 1,
+		lock = 0,
+		maxLean = 0,
+		lean = 0,
+		steerEst = 0,
+		rpm = if sp then sp.engine.idleRpm else 1000,
+		idleRpm = if sp then sp.engine.idleRpm else 1000,
+		redlineRpm = if sp then sp.engine.redlineRpm else 8000,
+		limiter = false,
+		gear = 1,
+		throttle = 0,
+		prevSpeed = 0,
+		prevVy = 0,
+		landCooldown = 0,
+		squeal = 0,
+		peakSlip = 0.2,
+		ghost = true,
+		dist = math.huge,
+		full = false, -- never: no upshift pops (they need the car's own parts)
+		wantVoice = false,
+		voice = nil,
+		thruster = nil,
+		rotors = false,
+		fold = 0,
+		fanShown = false,
+		flyingAttr = false,
+		flying = false,
+		teamColor = Color3.new(1, 1, 1),
+		exhaust = Vector3.zero,
+		groundY = 0,
+		seat = nil,
+		riderJoint = nil,
+		riderWritten = nil,
+		riderBase = CFrame.identity,
+		crankJoint = nil,
+		pedals = {},
+		crankRest = 0,
+		crankRadius = 0,
+		crank = 0,
+		cadence = 0,
+		effort = 0,
+		coast = 10,
+		accelSmooth = 0,
+		riderGeom = nil,
+		rider = nil,
+		riderChar = nil,
+		bindRetry = 0,
+		posed = false,
+		heli = sp ~= nil and sp.heli ~= nil,
+		rotor = 0,
+		rotorAngle = 0,
+		tailAngle = 0,
+		rotorJoint = nil,
+		tailJoint = nil,
+		blades = {},
+		disc = nil,
+		conns = {},
+	}
+end
+
+local ghostDt, ghostCam = 0, Vector3.zero
+
+local function stepGhost(model: Model, root: BasePart, vid: string, speed: number)
+	if not model.Parent then
+		return
+	end
+	local car = ghostByModel[model]
+	if not car then
+		car = ghostCar(model, root, vid)
+		ghostByModel[model] = car
+	end
+	local c = car :: Car
+	if c.bike or c.heli or not c.spec then
+		c.dist = math.huge -- no engine (bikes), or nothing to drive it from
+		return
+	end
+	c.dist = (root.Position - ghostCam).Magnitude
+	if c.dist <= AUDIO_RANGE then
+		local accel = (speed - c.prevSpeed) / math.max(ghostDt, 1e-3)
+		estimateEngine(c, speed, accel, ghostDt)
+	end
+	c.prevSpeed = speed
+end
+
+local function stepGhosts(dt: number, camPos: Vector3)
+	for model, car in ghostByModel do
+		if not model.Parent then
+			ghostByModel[model] = nil
+			local v = car.voice
+			if v then
+				car.voice = nil
+				stopVoice(v)
+			end
+		end
+	end
+	local src = Ghosts
+	if src then
+		ghostDt, ghostCam = dt, camPos
+		src.forEach(stepGhost)
+	end
+end
+
+local function consider(car: Car)
+	car.wantVoice = false
+	local isLocal = car.model == localModel
+	if car.dist > AUDIO_RANGE and not isLocal then
+		return
+	end
+	-- a parked car is switched off (a helicopter still spooling down is heard to the end)
+	if EngineVoice.heard(isLocal, car.ghost or car.model:GetAttribute("Parked") ~= true, car.heli, car.rotor) then
+		table.insert(ranked, car)
+	end
+end
+
 local function assignVoices()
 	table.clear(ranked)
 	for _, car in cars do
-		car.wantVoice = false
-		if car.dist <= AUDIO_RANGE or car.model == localModel then
-			table.insert(ranked, car)
-		end
+		consider(car)
+	end
+	for _, car in ghostByModel do
+		consider(car)
 	end
 	table.sort(ranked, byDistance)
 	for i = 1, math.min(#ranked, MAX_VOICES) do
@@ -1855,6 +2002,8 @@ local function step(dt: number)
 	for _, car in cars do
 		local chassis = car.chassis
 		if not chassis.Parent then
+			-- streamed out: out of range, so its voice goes at the next assignVoices
+			car.dist = math.huge
 			continue
 		end
 		local isLocal = car.model == localModel
@@ -1910,6 +2059,7 @@ local function step(dt: number)
 		landing(car, dt)
 		updateThruster(car)
 	end
+	stepGhosts(dt, camPos)
 
 	voiceTimer += dt
 	if voiceTimer >= VOICE_PERIOD then

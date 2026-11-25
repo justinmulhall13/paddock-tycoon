@@ -1173,6 +1173,8 @@ end
 
 local function onVacant(car: Car)
 	car.player:SetAttribute("Vehicle", nil)
+	-- nobody in it: every client switches its engine sound off (VehicleFX) until someone gets back in
+	car.model:SetAttribute("Parked", true)
 	local stamp = os.clock()
 	car.vacantSince = stamp
 	car.wetSince = nil
@@ -1233,6 +1235,7 @@ local function onOccupant(car: Car)
 		end
 		makeMassless(car, char :: Instance)
 		car.vacantSince = nil
+		car.model:SetAttribute("Parked", nil)
 		local prompt = car.prompt
 		if prompt then
 			prompt.Enabled = false

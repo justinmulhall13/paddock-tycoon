@@ -127,6 +127,45 @@ end
 EngineVoice.mix(P.RentalKart, 0, 0, false, true, mix)
 check(mix.chopDepth > 0.4, "RentalKart: its single cylinder should putt at idle")
 
+-- other players' cars and the AI (VehicleFX estimates from the outside)
+check(EngineVoice.heard(true, false, false, 0), "the local car is always heard")
+check(EngineVoice.heard(false, true, false, 0), "a car with a driver is heard")
+check(EngineVoice.heard(false, nil, false, 0), "a car whose seat is unknown is heard")
+check(not EngineVoice.heard(false, false, false, 0), "a parked car with nobody in it must be switched off")
+check(EngineVoice.heard(false, false, true, 0.5), "a parked helicopter is heard while its rotor spools down")
+check(not EngineVoice.heard(false, false, true, 0), "a parked helicopter is silent once its rotor stops")
+check(EngineVoice.remoteThrottle(0, 0) == 0, "a car standing still idles with the throttle shut")
+check(math.abs(EngineVoice.remoteThrottle(0, 30) - 0.2) < 1e-9, "a cruising car holds a little throttle")
+check(EngineVoice.remoteThrottle(50, 30) == 1, "a hard-accelerating car is flat out")
+
+-- a remote tyre squeals where the local physics' would (VehiclePhysics: skid = (|alpha| / ap -
+-- 0.9) / 0.8, alpha = atan(vy / max(|vx|, 1.5 m/s))), whatever the speed
+local MPS = VehicleSpecs.METERS_PER_STUD
+local function localSkid(alpha: number, ap: number): number
+	return math.clamp((math.abs(alpha) / ap - 0.9) / 0.8, 0, 1)
+end
+for _, id in engines do
+	local spec = VehicleSpecs.get(id)
+	if not spec.heli then
+		local ap = VehicleSpecs.peakSlip(spec.tyre.lat)
+		for _, kmh in { 60, 120, 200, 250, 300 } do
+			local v = kmh / 3.6 / MPS -- studs/s
+			for _, share in { 0.5, 0.7, 0.85, 1.2, 1.6 } do
+				local alpha = share * ap
+				local lat, lon = v * math.sin(alpha), v * math.cos(alpha)
+				local remote = EngineVoice.remoteSkid(lat, lon, ap)
+				local want = localSkid(alpha, ap)
+				check(
+					math.abs(remote - want) < 0.02,
+					("%s: at %d km/h and %.2f of the peak slip a remote tyre skids %.2f, its own physics %.2f"):format(id, kmh, share, remote, want)
+				)
+			end
+		end
+		check(EngineVoice.remoteSkid(1, 0, ap) == 0, ("%s: a stopped car's jitter must not squeal"):format(id))
+		check(EngineVoice.remoteSkid(12, 2, ap) > 0.9, ("%s: a slow sideways slide squeals"):format(id))
+	end
+end
+
 print("ladder neighbours (just-noticeable steps): " .. table.concat(lines, ", "))
 local rows: { string } = {}
 for _, id in engines do

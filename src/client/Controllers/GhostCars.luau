@@ -18,6 +18,7 @@
 -- Motor6D.Transform). Nothing collides, is queried or touched (CollisionGroup "Ghost"). Bodies
 -- clone ReplicatedStorage.Assets.Vehicles[asset] when it exists, else a tidy placeholder.
 -- Updates are throttled by distance from the camera.
+-- Their sounds are stripped; VehicleFX gives the nearest ones an engine voice (GhostCars.forEach).
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -85,11 +86,14 @@ type Rig = {
 	lastPos: Vector3,
 	lastRender: number,
 	fresh: boolean, -- not posed yet: pose on the next frame whatever the distance
+	vehicleId: string,
+	speed: number, -- studs/s it was last posed at (VehicleFX's engine voices)
 }
 
 local folder: Folder? = nil
 local prepared: { [string]: Model } = {}
 local frameCount = 0
+local live: { [Rig]: boolean } = {} -- every rig on screen (GhostCars.forEach)
 
 local function num(v: any): number?
 	if type(v) == "number" and v == v and v < math.huge and v > -math.huge then
@@ -597,7 +601,7 @@ local function spawnRig(vehicleId: string, teamId: string?, label: string?): Rig
 		nameTag(root, label, teamId)
 	end
 	model.Parent = ghostFolder()
-	return {
+	local r: Rig = {
 		model = model,
 		root = root,
 		motors = motors,
@@ -610,10 +614,15 @@ local function spawnRig(vehicleId: string, teamId: string?, label: string?): Rig
 		lastPos = Vector3.new(0, -1e4, 0),
 		lastRender = os.clock(),
 		fresh = true,
+		vehicleId = vehicleId,
+		speed = 0,
 	}
+	live[r] = true
+	return r
 end
 
 local function destroyRig(r: Rig)
+	live[r] = nil
 	r.model:Destroy()
 end
 
@@ -654,6 +663,7 @@ local function pose(r: Rig, path: TrackPath.Path, distance: number, lateral: num
 	r.root.CFrame = cf
 	r.lastPos = cf.Position
 	r.fresh = false
+	r.speed = speed
 	local steer = math.clamp(-math.atan(r.wheelbase * curvature), -0.5, 0.5)
 	for w, motor in r.motors do
 		local spin = (r.spins[w] - speed * dt / r.radii[w]) % TAU
@@ -671,6 +681,7 @@ local function placeAt(r: Rig, cf: CFrame)
 	r.lastPos = cf.Position
 	r.lastRender = os.clock()
 	r.fresh = false
+	r.speed = 0
 end
 
 ------------------------------------------------------------------------------------------------
@@ -1231,6 +1242,14 @@ function GhostCars.init()
 			warn("[GhostCars] " .. tostring(err))
 		end
 	end)
+end
+
+-- Every ghost on screen (VehicleFX gives the nearest ones an engine voice): its model, the Root
+-- that carries its pose, its vehicle id and the speed it was last posed at (studs/s).
+function GhostCars.forEach(fn: (model: Model, root: BasePart, vehicleId: string, speed: number) -> ())
+	for r in live do
+		fn(r.model, r.root, r.vehicleId, r.speed)
+	end
 end
 
 -- Number of ghost models currently on screen (debugging / tests).

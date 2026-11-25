@@ -259,4 +259,43 @@ function EngineVoice.distance(a: Profile, b: Profile): number
 	return math.sqrt(s)
 end
 
+------------------------------------------------------------------------------------------------
+-- Cars this client only sees from the outside (other players' cars, the AI rivals and plot AI
+-- drivers): VehicleFX estimates what their physics would report.
+
+-- Whether a car's engine is heard at all: the local car always; any other one only with someone
+-- in it (`occupied`: its DriverSeat's Occupant; nil when the seat is not known, heard as before).
+-- A parked car is switched off, except a helicopter whose rotor is still spooling down.
+function EngineVoice.heard(isLocal: boolean, occupied: boolean?, heli: boolean, rotor: number): boolean
+	if isLocal or occupied ~= false then
+		return true
+	end
+	return heli and rotor > 0.01
+end
+
+-- Throttle (0..1) estimated from the forward acceleration (studs/s^2) and speed (studs/s): a
+-- little on to hold a cruise, none standing still (an idling engine, as the local car's).
+function EngineVoice.remoteThrottle(accel: number, speed: number): number
+	return math.clamp(accel / 10 + 0.2 * math.clamp(math.abs(speed) / 5, 0, 1), 0, 1)
+end
+
+-- Skid (0..1: squeal, marks, smoke) of a tyre seen only as a rigid body: its slip angle from the
+-- contact patch's velocity (`lat` across the wheel, `lon` along it, studs/s) over the tyre's peak
+-- slip angle (VehicleSpecs.peakSlip(spec.tyre.lat), radians), on the local physics' mapping
+-- (VehiclePhysics: (rho - 0.9) / 0.8), so a tyre squeals on every screen at the same point: past
+-- its grip, not merely at speed in a bend. `lon` has a floor (the physics' low-speed blend) and
+-- a slow sideways creep stays quiet, so replication jitter on a stopped car never squeals.
+EngineVoice.SLIP_SPEED_FLOOR = 4 -- studs/s (VehiclePhysics V_LO is 1.5 m/s)
+EngineVoice.SLIP_QUIET = 2 -- studs/s sideways below which nothing squeals (full from twice this)
+function EngineVoice.remoteSkid(lat: number, lon: number, peakSlip: number): number
+	local side = math.abs(lat)
+	if side <= EngineVoice.SLIP_QUIET then
+		return 0
+	end
+	local alpha = math.atan2(side, math.max(math.abs(lon), EngineVoice.SLIP_SPEED_FLOOR))
+	local skid = (alpha / math.max(peakSlip, 1e-3) - 0.9) / 0.8
+	skid *= math.min(1, (side - EngineVoice.SLIP_QUIET) / EngineVoice.SLIP_QUIET)
+	return math.clamp(skid, 0, 1)
+end
+
 return EngineVoice

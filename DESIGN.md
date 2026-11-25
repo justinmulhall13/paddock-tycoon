@@ -471,6 +471,12 @@ the centre, is `docs/specs/island.md`.
   Karts are small, buzzy, raspy and quiet (the Rental Kart a putting single, the Racing Kart a
   two-stroke); F4 to F2 get smoother up the ladder, the GP cars scream higher up it (the Champion
   highest), the Hypercar is the deepest and biggest; the bikes are silent.
+  The six voices go to the nearest engines within 300 studs: cars with a driver in them (a parked
+  car is switched off: VehicleService stamps `Parked` on it while nobody sits in it; a helicopter
+  is heard while its rotor spools down) and the AI rivals and plot AI drivers (GhostCars, their
+  revs from the speed they lap at). Another player's tyres squeal from their slip angle against the
+  tyre's peak, on the same mapping as your own car's physics, so a corner taken at the limit
+  sounds the same on every screen.
   `tools/test_engine_sound.luau` checks every profile's ranges and that each car is at least 3
   just-noticeable steps from its ladder neighbours.
 - **Free-look camera** (`DriveCamera`) on every vehicle: a right-mouse drag, the right stick or,
