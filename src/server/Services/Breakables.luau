@@ -20,7 +20,7 @@ local Net = require(Shared.Net.Net)
 local Service = {}
 
 local broken: { [Instance]: number } = {} -- prop -> server time of the hit
-local hits: { [Player]: { number } } = {}
+local hits: { [Player]: Breakables.RateLog } = {}
 
 local function pivotOf(prop: Instance): CFrame?
 	if prop:IsA("Model") then
@@ -68,21 +68,15 @@ local function speedCap(chassis: BasePart): number
 	return limit * 1.35 + 20
 end
 
-local function rateOk(player: Player): boolean
-	local now = os.clock()
-	local list = hits[player]
-	if not list then
-		list = {}
-		hits[player] = list
+-- A hedge section costs a quarter of a lamp (Breakables.rateAllow), so a fast car along a
+-- promenade hedge row is not refused halfway down it.
+local function rateOk(player: Player, kind: string): boolean
+	local log = hits[player]
+	if not log then
+		log = {}
+		hits[player] = log
 	end
-	while #list > 0 and now - list[1] > Breakables.RATE_WINDOW do
-		table.remove(list, 1)
-	end
-	if #list >= Breakables.RATE then
-		return false
-	end
-	table.insert(list, now)
-	return true
+	return Breakables.rateAllow(log, os.clock(), kind)
 end
 
 local function onHit(player: Player, prop: any, vel: any)
@@ -107,7 +101,8 @@ local function onHit(player: Player, prop: any, vel: any)
 	local v = vel :: Vector3
 	local cap = speedCap(chassis)
 	local ok = Breakables.plausible(dist, radiusOf(inst), serverSpeed, v.Magnitude, cap)
-	if not ok or not rateOk(player) then
+	local kind = inst:GetAttribute("Breakable")
+	if not ok or not rateOk(player, if type(kind) == "string" then kind else "") then
 		return
 	end
 	local now = workspace:GetServerTimeNow()

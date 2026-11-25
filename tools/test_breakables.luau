@@ -40,6 +40,60 @@ check(not (B.plausible(200, 1, 30, 30, CAP)), "a prop far from the car is refuse
 check((B.plausible(1 + B.REACH + 30 * B.LAG - 0.1, 1, 30, 30, CAP)), "the reach allows half a second of travel")
 check(not (B.plausible(0 / 0, 1, 30, 30, CAP)), "NaN is refused")
 
+-- the rate limit: a car along a promenade hedge row (a lamp every 60 studs, a 48-stud hedge run
+-- in 6-stud sections between them) breaks every prop it clips at speed
+local function drive(speed: number, seconds: number): (number, number)
+	local events: { { t: number, kind: string } } = {}
+	local x = 0
+	while x < speed * seconds do
+		table.insert(events, { t = x / speed, kind = "Lamp" })
+		for q = 0, 7 do
+			local hx = x + 6 + (q + 0.5) * 6
+			table.insert(events, { t = hx / speed, kind = "Hedge" })
+		end
+		x += 60
+	end
+	table.sort(events, function(a, b)
+		return a.t < b.t
+	end)
+	local log: B.RateLog = {}
+	local ok, refused = 0, 0
+	for _, e in events do
+		if e.t <= seconds then
+			if B.rateAllow(log, e.t, e.kind) then
+				ok += 1
+			else
+				refused += 1
+			end
+		end
+	end
+	return ok, refused
+end
+for _, speed in { 67, 100, 120, 185 } do
+	local ok, refused = drive(speed, 10)
+	check(refused == 0, ("hedge row at %d studs/s: %d refused of %d"):format(speed, refused, ok + refused))
+end
+-- spam is still refused: lamps over RATE, any kind over RATE_MAX_HITS
+do
+	local log: B.RateLog = {}
+	local n = 0
+	for i = 1, 200 do
+		if B.rateAllow(log, i * 0.001, "Lamp") then
+			n += 1
+		end
+	end
+	check(n == B.RATE, ("lamp spam stops at RATE (%d)"):format(n))
+	log = {}
+	n = 0
+	for i = 1, 400 do
+		if B.rateAllow(log, i * 0.001, "Cone") then
+			n += 1
+		end
+	end
+	check(n <= B.RATE_MAX_HITS, ("cone spam stops at RATE_MAX_HITS (%d)"):format(n))
+	check(B.rateAllow(log, 10, "Lamp"), "the budget comes back after the window")
+end
+
 -- timings the owner picked
 check(B.DEBRIS_LIFE == 30 and B.RESPAWN == 180, "debris 30 s, back in 3 min")
 check(B.MAX_DEBRIS_TOUCH <= B.MAX_DEBRIS, "phones get the smaller debris cap")
