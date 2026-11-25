@@ -128,8 +128,10 @@ local function flightFloor(model: Model, pos: Vector3): number
 	if overCircuit(pos) then
 		return CircuitPath.SURFACE_Y + CIRCUIT_FLOOR
 	end
+	-- (only once IslandFX has built the coast grids: before that isWater would build them here,
+	-- in one frame, a hitch of a second or more on a phone)
 	local m = if workspace:GetAttribute("IslandReady") == true then island() else nil
-	if m and m.shape.isWater(pos.X, pos.Z) then
+	if m and m.shape.ready() and m.shape.isWater(pos.X, pos.Z) then
 		return m.config.WATER_Y + SEA_FLOOR
 	end
 	return -math.huge
