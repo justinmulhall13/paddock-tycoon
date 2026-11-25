@@ -2,6 +2,21 @@
 
 Updated 2026-11-24. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## World: flyers and closed paddocks, footbridges, haze, bridge silhouettes (2026-11-25, branch qa/pass-1124, offline only)
+- Landing, rotors off and getting out over another team's paddock whose door keeps you out are
+  refused at any height ("You can't land in that paddock", VehicleService `overClosedPaddock`).
+  Flying over stays free (the 120-stud fly-over rule in Plots was already in). New offline test
+  `tools/services/door.luau` (in `tools/test_services.sh`) runs the real door loop; test_roam
+  checks the refusals.
+- Every footbridge has bollards and CarBarriers across its hub mouth too (`Footbridges.mouthInset`
+  2.5), so cars can no longer drive onto one from the quay strip. +28 island parts (65,309);
+  `tools/lib/island_cal.luau` refreshed from `measure_island` (its hub counts had drifted too).
+  **Not screenshot-reviewed in Studio yet.**
+- IslandFX puts its high-air and indoor haze back the same frame DayNight's Density and Haze
+  replicate (no dusk flashes); bridge silhouettes with ShowBeyond hide only where the real bridge
+  has streamed in as well (no gap on phones). Not seen in Play.
+- The infield plaza / race lobby landing loop was already fixed in 7238661.
+
 ## Club Circuit pads clear of the armco, chairs and banners (2026-11-24, branch qa/pass-1124, offline only)
 - The track upgrade pad by the start line (Kart Circuit, Club Circuit) moved 3 studs back toward
   the paddock (Z edge - 11, `Land.trackUpZ`): its rim stays 2 studs short of the armco line, so
