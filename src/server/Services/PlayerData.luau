@@ -38,6 +38,7 @@ PlayerData.DEFAULT = {
 	receipts = {}, -- [purchaseId] = unix time
 	settings = { door = "Locked", music = 0.5, sfx = 1, assists = "Standard", gearbox = "Auto", camera = "Chase" },
 	lastOnline = 0,
+	adminTested = false, -- the owner's admin tools gave this save cash or items: kept off the global boards
 }
 
 export type Data = typeof(PlayerData.DEFAULT)
@@ -105,6 +106,7 @@ local function migrate(data: { [string]: any })
 		daily = defaults.daily,
 		raceBoosts = 0,
 		seasonCredit = 0,
+		adminTested = false,
 	})
 	fixType(data.stats, defaults.stats)
 	fixType(data.race, defaults.race)
@@ -343,6 +345,17 @@ function PlayerData.addCash(player: Player, amount: number)
 	PlayerData.patch(player, "cash")
 end
 
+-- The owner's admin tools (AdminService, DevHook) gave this save cash, items or passes: it is
+-- saved, and Leaderboards keeps the save off MOST SEASONS and TOP EARNERS from now on (an admin
+-- reset starts a clean save again).
+function PlayerData.markAdminTested(player: Player)
+	local s = sessions[player]
+	if s then
+		s.data.adminTested = true
+	end
+	player:SetAttribute("AdminTested", true)
+end
+
 function PlayerData.spend(player: Player, amount: number): boolean
 	local s = sessions[player]
 	-- (NaN fails every comparison, so `not (amount >= 0)` turns it away; an infinite price too)
@@ -439,6 +452,7 @@ local function onPlayerAdded(player: Player)
 	player:SetAttribute("TrackTier", s.derived.trackTier)
 	player:SetAttribute("Rebirths", data.rebirths)
 	player:SetAttribute("LifetimeCash", data.lifetimeCash)
+	player:SetAttribute("AdminTested", data.adminTested)
 	player:SetAttribute("Assists", data.settings.assists)
 	player:SetAttribute("Gearbox", data.settings.gearbox)
 	player:SetAttribute("Camera", data.settings.camera)

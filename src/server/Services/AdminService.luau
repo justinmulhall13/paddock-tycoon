@@ -17,6 +17,10 @@
 --   wear <percent>         tyre wear of your race car (in a race)
 --   time <hour>            jump the server clock (0-24; day, night, dusk and dawn work too)
 --   reset                  start over: a fresh save (driving settings and Robux receipts kept)
+--
+-- cash, setcash, next, grant, pass and passes mark the save as admin-tested
+-- (PlayerData.markAdminTested): it stays off the global MOST SEASONS and TOP EARNERS boards, which
+-- never go down again once written. reset clears the mark with the rest of the save.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -71,6 +75,7 @@ commands.cash = function(p, a)
 	if not n or n <= 0 then
 		return false, "Usage: cash <amount>"
 	end
+	PlayerData.markAdminTested(p)
 	PlayerData.addCash(p, n)
 	return true, "Added " .. Format.cash(n)
 end
@@ -84,6 +89,7 @@ commands.setcash = function(p, a)
 	if not n then
 		return false, "Usage: setcash <amount>"
 	end
+	PlayerData.markAdminTested(p)
 	s.data.cash = n
 	PlayerData.patch(p, "cash")
 	return true, "Cash set to " .. Format.cash(n)
@@ -99,6 +105,7 @@ commands["next"] = function(p)
 		return false, "Nothing left to buy this season"
 	end
 	-- pay for it, then buy it the normal way (celebration, plot rebuild, rewards)
+	PlayerData.markAdminTested(p)
 	s.data.cash += it.price
 	local ok, why = Purchases.buy(p, it.id)
 	if not ok then
@@ -114,6 +121,7 @@ commands.grant = function(p)
 	if not s then
 		return false, "Still loading"
 	end
+	PlayerData.markAdminTested(p)
 	for _, it in Catalog.Items do
 		if it.rebirth <= s.data.rebirths then
 			s.data.owned[it.id] = true
@@ -138,12 +146,18 @@ commands.pass = function(p, key, on)
 		return false, "Passes: " .. table.concat(keys, ", ")
 	end
 	local want = onOff(on)
+	if want then
+		PlayerData.markAdminTested(p)
+	end
 	PlayerData.setPass(p, k, want)
 	return true, ("%s %s"):format(Shop.PassByKey[k].name, if want then "on" else "off")
 end
 
 commands.passes = function(p, on)
 	local want = onOff(on)
+	if want then
+		PlayerData.markAdminTested(p)
+	end
 	for _, pass in Shop.Passes do
 		PlayerData.setPass(p, pass.key, want)
 	end
@@ -197,6 +211,7 @@ commands.reset = function(p)
 		data[k] = v
 	end
 	p:SetAttribute("LifetimeCash", 0)
+	p:SetAttribute("AdminTested", false) -- a clean save again (fresh.adminTested is false)
 	PlayerData.refresh(p)
 	for k in fresh :: any do
 		PlayerData.patch(p, k)

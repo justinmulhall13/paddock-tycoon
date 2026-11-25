@@ -12,6 +12,7 @@
 #   migrate      PlayerData's save migration: damaged saves, Owner Door, GP best, pruning
 #   daily        RewardService's daily streak and the Streak Save
 #   door         Plots' owner door: on foot, flying over a locked paddock, flying low, an open door
+#   admin_boards admin and DevHook test progress stays off MOST SEASONS / TOP EARNERS; DevHook patches owned
 set -e
 cd "$(dirname "$0")/.."
 S=src/server/Services
@@ -24,4 +25,5 @@ luau tools/services/race_exit.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/migrate.luau -a "$(cat $S/PlayerData.luau)" < /dev/null
 luau tools/services/daily.luau -a "$(cat $S/RewardService.luau)" < /dev/null
 luau tools/services/door.luau -a "$(cat $S/Plots.luau)" < /dev/null
+luau tools/services/admin_boards.luau -a "$(cat $S/Leaderboards.luau)" "$(cat $S/AdminService.luau)" "$(cat $S/DevHook.luau)" < /dev/null
 echo "service tests passed"

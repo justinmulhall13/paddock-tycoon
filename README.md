@@ -172,7 +172,9 @@ work as chat commands, which never reach the chat: `/cash 5m`, `/setcash 0`, `/n
 `/pass VIP off`, `/passes on`, `/race GrandPrix 0`, `/wear 40`, `/time night`, `/reset` and
 `/admin` (the panel toggle needs the new chat; the rest also work in the legacy chat, read on the
 server from `Player.Chatted`). Tyre wear (`/wear` and the panel) is refused on a bike, with
-"Bikes don't wear their tyres". Rojo's project file sets `TextChatService.ChatVersion` to
+"Bikes don't wear their tyres". Cash, setcash, next, grant and turning passes on (and the same
+in `ServerStorage.DevHook`) mark the save admin-tested: it stays off the global MOST SEASONS and
+TOP EARNERS boards until `/reset` starts a clean save (laps still count). Rojo's project file sets `TextChatService.ChatVersion` to
 `TextChatService`; in an existing place set it by hand.
 
 Vehicles are built in code by `src/shared/Vehicle/BodyKit.luau` and published to
@@ -200,7 +202,7 @@ luau tools/test_breakables.luau  # breakable props: speed lost by prop and car w
 python3 tools/lib/islandbundle.py tools/test_facility.luau && luau build/test_facility.luau   # HQ at every stage: collision, stair width, pitch, headroom and camera sight lines, floor furnishing, the roof walk, helipad (the Sky Shuttle parked on it), buy pad spot, z-fighting
 python3 tools/lib/islandbundle.py tools/test_trackside_pads.luau && luau build/test_trackside_pads.luau   # buy pads against the real structure spots, and the track layers built for every pad that can show (nothing stands on a pad)
 selene src                       # lint (selene.toml, roblox std)
-sh tools/test_services.sh        # the services that handle money and saves, on their real source with a mocked Roblox (tools/services/): Robux receipts, SaveStore locks and rejoins, the plot lap validator, purchases and the New Season, the Grand Prix payout, save migration, the daily streak, the owner door
+sh tools/test_services.sh        # the services that handle money and saves, on their real source with a mocked Roblox (tools/services/): Robux receipts, SaveStore locks and rejoins, the plot lap validator, purchases and the New Season, the Grand Prix payout, save migration, the daily streak, the owner door, admin test progress kept off the global boards
 sh tools/check_generated.sh      # fails when Config/LapTimes or Config/TyrePace no longer match their generators
 ```
 

@@ -125,6 +125,7 @@ do
 		daily = { streak = "seven", lastDay = 20000, saved = "yes" },
 		raceBoosts = "two",
 		seasonCredit = nan,
+		adminTested = "yes",
 	})
 	check(d.cash == 0 and d.lifetimeCash == 0 and d.boostSeconds == 0 and d.lastOnline == 0, "types: a bad top-level number was kept")
 	check(d.rebirths == 2, "types: a good rebirths value was lost")
@@ -135,6 +136,8 @@ do
 	check(type(d.settings) == "table" and d.settings.assists == "Standard" and d.settings.music == 0.5, "types: settings not repaired")
 	check(d.daily.streak == 0 and d.daily.lastDay == 20000 and d.daily.saved == false, "types: daily not repaired field by field")
 	check(d.raceBoosts == 0 and d.seasonCredit == 0, "types: raceBoosts or seasonCredit kept bad")
+	check(d.adminTested == false, "types: a bad adminTested was kept")
+	check(load({}).adminTested == false, "types: an old save without adminTested did not get false")
 	check(d.version == PlayerData.VERSION, "types: version not brought up to date")
 	-- the repairs copied the defaults: changing the save leaves PlayerData.DEFAULT alone
 	d.settings.music = 0.1
@@ -205,7 +208,9 @@ do
 	good.cash, good.rebirths, good.raceBoosts, good.seasonCredit = 12345, 1, 2, 1
 	good.owned = { [someItem] = true, f_door = true }
 	good.daily = { streak = 4, lastDay = 20500, saved = true }
+	good.adminTested = true
 	local d = load(deepCopy(good))
+	check(d.adminTested == true, "good save: the admin-tested mark was lost (it would reach the global boards)")
 	check(d.cash == 12345 and d.rebirths == 1 and d.raceBoosts == 2 and d.seasonCredit == 1, "good save: numbers changed")
 	check(d.owned[someItem] and d.owned.f_door and d.daily.streak == 4 and d.daily.saved == true, "good save: owned or daily changed")
 end
@@ -260,6 +265,12 @@ do
 	prof.stamp(snap)
 	check(snap.lastOnline == sched.os.time(), "join: a save after the offline pay did not stamp lastOnline")
 	check(prof.data.lastOnline == away, "join: the stamp changed the live lastOnline")
+	-- the admin-tested mark: mirrored on join, set (saved) by markAdminTested
+	check(q.attrs.AdminTested == false, "join: AdminTested attribute not mirrored from the save")
+	local t = join(23, { adminTested = true })
+	check(t.attrs.AdminTested == true, "join: an admin-tested save joined without its AdminTested attribute")
+	PlayerData.markAdminTested(q)
+	check(s.data.adminTested == true and q.attrs.AdminTested == true, "markAdminTested: the save or the attribute was not marked")
 end
 
 check(#sched.errors == 0, "%d task errors", #sched.errors)

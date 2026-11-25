@@ -5,7 +5,9 @@
 -- with a Stat attribute ("Seasons" | "Money" | "GPLap") and a SurfaceGui holding Row1..Row10
 -- (TextLabels Rank, Name, Value and optionally Car). Boards show the global top 10 merged with
 -- live in-server values, so they stay current between refreshes, work in Studio without API
--- access and keep working when DataStores error.
+-- access and keep working when DataStores error. A save the owner's admin tools have touched
+-- (PlayerData "adminTested", mirrored as the player attribute AdminTested) never reaches MOST
+-- SEASONS or TOP EARNERS: test cash would sit at the top of every server's board for good.
 local CollectionService = game:GetService("CollectionService")
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
@@ -468,6 +470,9 @@ end
 
 local function collect(player: Player, rebirths: number, lifetimeCash: number)
 	names[player.UserId] = player.Name
+	if player:GetAttribute("AdminTested") == true then
+		return -- admin test progress (AdminService, DevHook) stays off the season and money boards
+	end
 	setLive("Seasons", player.UserId, rebirths)
 	setLive("Money", player.UserId, math.floor(lifetimeCash))
 end
