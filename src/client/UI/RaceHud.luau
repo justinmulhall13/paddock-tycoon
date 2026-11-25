@@ -3032,7 +3032,11 @@ end
 local function refreshQuit(u: Ui, s: string, mine: boolean)
 	local me = race.me
 	local running = mine and me ~= nil and me.finished ~= true and me.dnf ~= true
-	local on = running and (s == Races.States.Grid or s == Races.States.Lights or isRacing(s))
+	-- a safety net: sitting in a race car the server has not let go of (no RaceDone, so E is
+	-- refused) always offers QUIT RACE, whatever the standings say
+	local car = drivenVehicle()
+	local held = car ~= nil and car:GetAttribute("Mode") == "Race" and car:GetAttribute("RaceDone") ~= true
+	local on = (running or held) and (s == Races.States.Grid or s == Races.States.Lights or isRacing(s))
 	u.quit.Visible = on
 	if not on then
 		quitArmedUntil = 0

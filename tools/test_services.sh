@@ -8,6 +8,7 @@
 #   laps         the plot lap validator (Laps.step): valid laps, cuts, the floor, resets
 #   purchases    Purchases.buy and newSeason: spend, season fee, credit, prepaid, final season
 #   race_payout  the Grand Prix payout: classification, prizes, Race Day boost, stats
+#   race_exit    leaving a Grand Prix early: QUIT RACE, disqualified, car removed, quit on the grid
 #   migrate      PlayerData's save migration: damaged saves, Owner Door, GP best, pruning
 #   daily        RewardService's daily streak and the Streak Save
 set -e
@@ -18,6 +19,7 @@ luau tools/services/savestore.luau -a "$(cat $S/SaveStore.luau)" < /dev/null
 luau tools/services/laps.luau -a "$(cat $S/Laps.luau)" < /dev/null
 luau tools/services/purchases.luau -a "$(cat $S/Purchases.luau)" < /dev/null
 luau tools/services/race_payout.luau -a "$(cat $S/RaceService.luau)" < /dev/null
+luau tools/services/race_exit.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/migrate.luau -a "$(cat $S/PlayerData.luau)" < /dev/null
 luau tools/services/daily.luau -a "$(cat $S/RewardService.luau)" < /dev/null
 echo "service tests passed"

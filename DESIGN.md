@@ -304,7 +304,7 @@ the centre, is `docs/specs/island.md`.
 - **Lap floor.** No lap counts faster than 0.8 of the car's ideal lap (`LapTimes.GP`; the flying
   car's old lap-board entries take the GP-1's; it can no longer race). The best racing line is about 0.86 of
   the ideal, so only a client moving its car gets under it. In a race such a car is disqualified: no prize, no fastest lap (it passes to the next best), no record
-  bonus. The lap boards apply the same floor when they submit, load and read, so a faked lap
+  bonus; the race car is removed and the driver sent home, as QUIT RACE does. The lap boards apply the same floor when they submit, load and read, so a faked lap
   never shows. Plot laps use 0.75 of `LapTimes.Plot`.
 - **Classified** = took the flag, or still running with half the laps done when the race is
   called. The results card shows P<n> for both (CLASSIFIED in the time column) and DNF for the rest.
@@ -641,7 +641,10 @@ the centre, is `docs/specs/island.md`.
   fastest first (name, class, top speed; SELECTED or SUGGESTED), a tap enters or switches car,
   WITHDRAW leaves; it closes when entries close. On the grid and in the race a small red QUIT RACE
   (140 × 32) top right under the next-race pill (tap, then CONFIRM QUIT within 3 s) retires you,
-  removes the race car and sends you home (`LeaveRace`). Then start lights, the timing tower (top left,
+  removes the race car and sends you home (`LeaveRace`). A driver whose race is over early (quit,
+  disqualified, or the race car removed) is off the entry list at once, so free roam, the shop, the
+  rewards, the HQ and the claim panel open again; the results still list and pay them. A driver who
+  quits on the grid is never put back in a race car by the grid retry and does not count as a start. Then start lights, the timing tower (top left,
   level with the lap panel, 246 px wide with 24 px rows), the 360 × 72 lap panel at the top
   centre (lap, current, last delta, best, purple flash on a race-fastest lap; its 20 px sector
   strip shows on plot laps and is dropped in a race) and the results card. On touch

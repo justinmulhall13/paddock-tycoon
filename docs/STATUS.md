@@ -2,6 +2,20 @@
 
 Updated 2026-11-24. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Races: leaving early never locks you out (2026-11-24, branch qa/pass-1124, offline only)
+- QUIT RACE, a disqualification and the race car being removed now take the driver off the entry
+  list at once (RaceEntered cleared): free roam, the shop, the rewards, the HQ and the CHOOSE YOUR
+  TEAM panel open again straight away instead of after the results. The results still pay them.
+- A disqualified driver is taken out of the race car and sent home (they were left in an untracked
+  car with E refused and no QUIT RACE). Every retirement now stamps RaceDone, LeaveRace takes out a
+  retired driver still in a held race car, and RaceHud shows QUIT RACE whenever you sit in a race
+  car without RaceDone.
+- QUIT RACE on the grid before your car was placed: the grid retry no longer puts you back in a
+  race car, and you are dropped from the grid without counting as a start or the "couldn't make the
+  grid" toast.
+- The "No entries" toast says "Next race in 14 minutes" instead of "14m 3s".
+- Checked in the new `tools/services/race_exit.luau` (in `tools/test_services.sh`); not seen in Play.
+
 ## Robux: pass checks, replayed packs, celebrations, calmer shop (2026-11-24, branch qa/pass-1124, offline only)
 - Monetization: a pass check that fails twice on join no longer switches the pass off for the
   session; it stays unknown and is retried (10 s, doubling to 60 s) until it answers, and
