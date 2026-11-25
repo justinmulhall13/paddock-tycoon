@@ -199,7 +199,7 @@ luau tools/test_breakables.luau  # breakable props: speed lost by prop and car w
 python3 tools/lib/islandbundle.py tools/test_facility.luau && luau build/test_facility.luau   # HQ at every stage: collision, stair width, pitch, headroom and camera sight lines, floor furnishing, the roof walk, helipad (the Sky Shuttle parked on it), buy pad spot, z-fighting
 python3 tools/lib/islandbundle.py tools/test_trackside_pads.luau && luau build/test_trackside_pads.luau   # buy pads against the real structure spots, and the track layers built for every pad that can show (nothing stands on a pad)
 selene src                       # lint (selene.toml, roblox std)
-sh tools/test_services.sh        # the services that handle money and saves, on their real source with a mocked Roblox (tools/services/): Robux receipts, SaveStore locks and rejoins, the plot lap validator, purchases and the New Season, the Grand Prix payout, save migration, the daily streak
+sh tools/test_services.sh        # the services that handle money and saves, on their real source with a mocked Roblox (tools/services/): Robux receipts, SaveStore locks and rejoins, the plot lap validator, purchases and the New Season, the Grand Prix payout, save migration, the daily streak, the owner door
 sh tools/check_generated.sh      # fails when Config/LapTimes or Config/TyrePace no longer match their generators
 ```
 

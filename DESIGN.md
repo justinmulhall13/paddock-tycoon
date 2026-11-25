@@ -1545,7 +1545,9 @@ and the yachts still float.
   zone"; the client's flight floor stops a descent 10 over the open sea, the same easing as over
   the circuit, so only the server's backstop teleports). It can fly over any paddock but cannot
   land in a closed one (the door rule: a flyer more than 120 over the plot's ground, above every
-  roof, is flying over it; lower than that the door sends it out).
+  roof, is flying over it; lower than that the door sends it out). Landing, rotors off and
+  getting out over a paddock whose door keeps you out are refused at any height ("You can't land
+  in that paddock"), so the door never drops a flyer from high up onto the promenade.
   **The Grand Prix circuit is flown over, never landed or driven on** (owner, 2026-11-24), for the
   Aero-Formula and the Sky Shuttle alike: no server keep-out while flying (the old lift to 60
   studs over the surface was a snap), a flight floor 12 studs over the circuit surface wherever

@@ -211,6 +211,13 @@ for i = 1, 6 do
 		origin = CFrame.new(spot.x, 0, spot.z) * CFrame.Angles(0, math.rad(spot.yaw), 0),
 	}
 end
+-- the real rule (Services/Plots): the plot-local box, 640 x 500, shrunk by margin
+local function plotContains(plot: any, pos: any, margin: number?): boolean
+	local l = plot.origin:PointToObjectSpace(pos)
+	local m = margin or 0
+	return math.abs(l.X) <= World.PLOT_SIZE_X / 2 - m and l.Z >= -World.PLOT_SIZE_Z / 2 + m and l.Z <= World.PLOT_SIZE_Z / 2 - m
+end
+local closedDoors: { [number]: boolean } = {} -- plot index -> its Owner Door is Locked
 local stubs: { [string]: any } = {
 	["Shared.Config.Vehicles"] = Vehicles,
 	["Shared.Config.World"] = World,
@@ -270,11 +277,18 @@ local stubs: { [string]: any } = {
 		of = function(p: any): any
 			return if p.plotIndex then plotsList[p.plotIndex] else nil
 		end,
-		-- the real rule (Services/Plots): the plot-local box, 640 x 500, shrunk by margin
-		contains = function(plot: any, pos: any, margin: number?): boolean
-			local l = plot.origin:PointToObjectSpace(pos)
-			local m = margin or 0
-			return math.abs(l.X) <= World.PLOT_SIZE_X / 2 - m and l.Z >= -World.PLOT_SIZE_Z / 2 + m and l.Z <= World.PLOT_SIZE_Z / 2 - m
+		contains = plotContains,
+		at = function(pos: any): any
+			for _, plot in plotsList do
+				if plotContains(plot, pos) then
+					return plot
+				end
+			end
+			return nil
+		end,
+		-- the door rule (Services/Plots isAllowed): a plot in closedDoors keeps everyone but its owner out
+		isAllowed = function(plot: any, player: any): boolean
+			return closedDoors[plot.index] ~= true or player.plotIndex == plot.index
 		end,
 	},
 }
@@ -1308,6 +1322,42 @@ do
 	T.guardCar(og, clock)
 	check(og.model:GetAttribute("Flying") == false and #og.model.pivots == 0, "landed off the circuit zone: the guard leaves it landed (%d pivots, flying %s)", #og.model.pivots, tostring(og.model:GetAttribute("Flying")))
 	drop(og)
+end
+
+-- p. another team's paddock with its Owner Door locked (DESIGN Flight): flown over at any height,
+-- never landed in. Landing, rotors off and getting out over it are refused; once the door opens
+-- they are not.
+do
+	local pd = newPlayer("D", 4) -- a south-row player
+	closedDoors[2] = true -- the north middle paddock, round (0, 680)
+	for _, id in { "AeroFormula", "Helicopter" } do
+		advance(1)
+		local fc = newCar(pd, id, v3(0, 300, 680), v3(0, 0, 1), 1, 1)
+		fc.model:SetAttribute("Flying", true)
+		T.flightRemote(pd, false)
+		check(fc.model:GetAttribute("Flying") == true and lastNote(pd) == "You can't land in that paddock", "%s: landing over a locked paddock: refused (%s)", id, tostring(lastNote(pd)))
+		local saved = workspaceMock.Raycast
+		workspaceMock.Raycast = function(_self: any, origin: any, dir: any): any
+			if origin.Y + dir.Y > 1 then
+				return nil
+			end
+			return { Position = v3(origin.X, 1, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Grass" }
+		end
+		advance(1)
+		local before = pd.root.Position
+		T.exitRemote(pd)
+		advance(1)
+		check(fc.model:GetAttribute("Flying") == true and fc.chassis.Anchored ~= true and pd.root.Position == before and lastNote(pd) == "You can't land in that paddock", "%s: getting out over a locked paddock: refused (%s)", id, tostring(lastNote(pd)))
+		-- the door opens: landing there is allowed
+		closedDoors[2] = nil
+		advance(1)
+		T.flightRemote(pd, false)
+		check(fc.model:GetAttribute("Flying") == false, "%s: landing over an open paddock: accepted", id)
+		closedDoors[2] = true
+		workspaceMock.Raycast = saved
+		drop(fc)
+	end
+	closedDoors[2] = nil
 end
 
 for _, line in gaps do

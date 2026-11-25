@@ -11,6 +11,7 @@
 #   race_exit    leaving a Grand Prix early: QUIT RACE, disqualified, car removed, quit on the grid
 #   migrate      PlayerData's save migration: damaged saves, Owner Door, GP best, pruning
 #   daily        RewardService's daily streak and the Streak Save
+#   door         Plots' owner door: on foot, flying over a locked paddock, flying low, an open door
 set -e
 cd "$(dirname "$0")/.."
 S=src/server/Services
@@ -22,4 +23,5 @@ luau tools/services/race_payout.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/race_exit.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/migrate.luau -a "$(cat $S/PlayerData.luau)" < /dev/null
 luau tools/services/daily.luau -a "$(cat $S/RewardService.luau)" < /dev/null
+luau tools/services/door.luau -a "$(cat $S/Plots.luau)" < /dev/null
 echo "service tests passed"

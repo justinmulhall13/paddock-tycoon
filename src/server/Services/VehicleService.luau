@@ -1569,6 +1569,15 @@ local function overCircuit(pos: Vector3): boolean
 	return CircuitPath.contains(Vector3.new(pos.X, CircuitPath.SURFACE_Y, pos.Z), CIRCUIT_KEEP_OUT)
 end
 
+-- Over another team's paddock whose door keeps `player` out (Plots door rule), at any height: a
+-- flyer may fly over it but not land, switch its flight off or set down for an exit there (the
+-- door would only send it out to the promenade a moment later).
+local CLOSED_PADDOCK = "You can't land in that paddock"
+local function overClosedPaddock(player: Player, pos: Vector3): boolean
+	local plot = Plots.at(pos)
+	return plot ~= nil and not Plots.isAllowed(plot, player)
+end
+
 -- One speed sample: true once the over-limit samples (with decay) reach SPEED_STRIKES. `flat`
 -- measures the horizontal component only (Roam: a long fall off a mountain never strikes).
 local function speedStrike(car: Car, pos: Vector3, now: number, flying: boolean, flat: boolean): boolean
@@ -2465,6 +2474,9 @@ function setDownForExit(car: Car): string?
 	if car.mode ~= "Race" and overCircuit(p) then
 		return "You can't land on the Grand Prix circuit"
 	end
+	if car.mode ~= "Race" and overClosedPaddock(car.player, p) then
+		return CLOSED_PADDOCK
+	end
 	local cf = car.chassis.CFrame
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
 	if look.Magnitude < 0.1 then
@@ -2562,6 +2574,10 @@ local function flightRemote(player: Player, on: any)
 	-- the circuit is flown over, never landed on: no landing (or rotors off) anywhere over it
 	if not on and overCircuit(car.chassis.Position) then
 		notify(player, "You can't land on the Grand Prix circuit", "Info")
+		return
+	end
+	if not on and overClosedPaddock(player, car.chassis.Position) then
+		notify(player, CLOSED_PADDOCK, "Info")
 		return
 	end
 	car.model:SetAttribute("Flying", on)
