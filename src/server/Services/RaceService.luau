@@ -781,7 +781,18 @@ end
 
 local function trackPlayer(r: Race, car: Car, at: number)
 	local p = car.player
-	if not p or car.dnf or car.finished then
+	if not p or car.finished then
+		return
+	end
+	if car.dnf then
+		-- retired while the race car was still there: once that car is gone (they got out and the
+		-- re-entry window ran out), off the entry list, so QUIT RACE, free roam and the shop work again
+		if p.Parent and entered[p] then
+			local left = VehicleService.active(p)
+			if not left or left:GetAttribute("Mode") ~= "Race" then
+				clearEntry(p)
+			end
+		end
 		return
 	end
 	if not p.Parent then

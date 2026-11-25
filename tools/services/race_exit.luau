@@ -14,6 +14,7 @@
 --   * the race car removed (the re-entry window ran out): off the list
 --   * retired with the race car still there: RaceDone set (E gets out), and LeaveRace still takes
 --     the driver out and home
+--   * retired with the race car still there, then the car removed: off the list on the next tick
 --   * QUIT RACE on the grid before the car was placed: the grid retry never spawns one
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
@@ -28,6 +29,7 @@ local HOOK = [[RaceService.__t = {
 	leaveRace = leaveRace,
 	spawnRacer = spawnRacer,
 	raceCrossing = raceCrossing,
+	trackPlayer = trackPlayer,
 	entered = entered,
 	setRace = function(r) race = r end,
 }]]
@@ -110,7 +112,7 @@ for _, name in { "Shared.Config.Circuit", "Shared.Config.Catalog", "Shared.Confi
 end
 local RaceService, env = SvcLoad.load(source, "RaceService", { sched = sched, stubs = stubs })
 local T = RaceService.__t
-assert(T and T.retire and T.leaveRace and T.spawnRacer and T.raceCrossing and T.setRace, "RaceService test hook missing")
+assert(T and T.retire and T.leaveRace and T.spawnRacer and T.raceCrossing and T.trackPlayer and T.setRace, "RaceService test hook missing")
 local workspace = env.workspace
 
 -- a ground car with a GP lap time (its lap floor is LapTimes.GP x LAP_FLOOR)
@@ -275,6 +277,25 @@ do
 	check(models[p] == nil, "retired in the car: race car still there")
 	wentHome(p, HOME, "retired in the car")
 	offList(p, "retired in the car")
+end
+
+-- retired with the race car still there, then the car is removed (got out, re-entry window ran
+-- out): the next tracking tick takes the driver off the list, so QUIT RACE is not "started"
+do
+	local p, car = newDriver({ inCar = true })
+	local other, ocar = newDriver({ inCar = true })
+	local r = newRace(Races.States.Racing, { car, ocar })
+	T.retire(car, "You missed the start")
+	check(p:GetAttribute("RaceEntered") == RACE_ID, "retired then car removed: cleared while still in the car")
+	T.trackPlayer(r, car, 10)
+	check(T.entered[p] == VID, "retired then car removed: cleared while the race car is still there")
+	models[p] = nil
+	T.trackPlayer(r, car, 11)
+	offList(p, "retired then car removed")
+	check(r.byPlayer[p] == car, "retired then car removed: dropped from the results")
+	check(T.entered[other] == VID, "retired then car removed: another driver left the entry list")
+	local again, why = leave(p)
+	check(again == false and why == "You're not entered", "retired then car removed: QUIT RACE answered %s", tostring(why))
 end
 
 -- QUIT RACE on the grid before the car was placed: the grid retry never puts them back

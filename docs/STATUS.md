@@ -3,8 +3,10 @@
 Updated 2026-11-25. Newest first. A new chat should read this, then `CLAUDE.md`.
 
 ## QA pass, 2026-11-24 (branch qa/pass-1124, merged to master 2026-11-25, offline only)
-A full QA pass over the game. Every fix below has its own section further down; none has been
-seen in Play yet (the code is not synced to Studio). What a player will notice:
+A full QA pass over the game. Every fix below has its own section further down. Synced to Studio
+and saved 2026-11-25 (clean Play smoke test); not yet play-tested by the owner. Follow-up 2026-11-25:
+a driver who retired in the race car and then lost it (re-entry window ran out) is now off the
+entry list on the next race tick, so QUIT RACE, free roam and the shop work again before the results. What a player will notice:
 - New soundtrack: rotating paddock and race playlists (7 bright pop / funk tracks round the
   paddock, 6 driving rock / electro / dance tracks in a race), shuffled with no back-to-back
   repeats and cross-faded track to track, instead of one loop each.
