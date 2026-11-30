@@ -1,0 +1,292 @@
+--!nocheck
+-- Entering a Grand Prix before the lights in Services/RaceService: the REAL joinRace (JoinRace),
+-- leaveRace (LeaveRace) while entries are open, and the PlayerRemoving handler RaceService.init
+-- connects, with the real Races, Vehicles and Catalog, and stand-ins for VehicleService, Plots,
+-- Lobby, PitService, CircuitPath, PitLane, Net and PlayerData. From the repo root
+-- (tools/test_services.sh runs every service test):
+--
+--   luau tools/services/race_entry.luau -a "$(cat src/server/Services/RaceService.luau)"
+--
+-- Checks the entry count (RaceEntrants, which the grid is built from) and the RaceEntered /
+-- RaceVehicle attributes (they gate free roam, the shop and the HQ) through:
+--   * entering, then switching car (still one entrant), then withdrawing (none, attributes clear)
+--   * JoinRace and LeaveRace sharing one cooldown
+--   * a flying car, a car not owned, a pass car without the pass: refused, nothing changes
+--   * a full grid (Races.MAX_GRID): the next driver is refused, a driver already in can switch car
+--   * entering, then leaving the game: the count drops and the driver is off the entry list
+--   * entries closed (the grid is out): JoinRace refused, LeaveRace says the race has started
+-- Errors (exit status 1) on any failure.
+local SvcLoad = require("../lib/svcload")
+local Vector3 = require("../lib/rbxshim").Vector3
+local Races = require("../../src/shared/Config/Races")
+local Vehicles = require("../../src/shared/Config/Vehicles")
+local Catalog = require("../../src/shared/Config/Catalog")
+local LapTimes = require("../../src/shared/Config/LapTimes")
+
+local USAGE = 'luau tools/services/race_entry.luau -a "$(cat src/server/Services/RaceService.luau)"'
+local HOOK = [[RaceService.__t = {
+	joinRace = joinRace,
+	leaveRace = leaveRace,
+	entered = entered,
+	count = function() return enteredCount end,
+	lastCall = lastCall,
+}]]
+local source = SvcLoad.source((...), "RaceService", USAGE, HOOK)
+local C = SvcLoad.checker("race_entry")
+local check = C.check
+
+local sched = SvcLoad.sched()
+local net = SvcLoad.fakeNet()
+local PD = SvcLoad.fakePlayerData(sched, { cash = 0, owned = {}, race = { started = 0 } })
+
+local function attrs(o)
+	o.attrs = o.attrs or {}
+	function o.SetAttribute(self, k, v)
+		self.attrs[k] = v
+	end
+	function o.GetAttribute(self, k)
+		return self.attrs[k]
+	end
+	return o
+end
+
+local players = {
+	GetPlayers = function()
+		return {}
+	end,
+	GetPlayerByUserId = function()
+		return nil
+	end,
+	PlayerAdded = SvcLoad.signal(sched),
+	PlayerRemoving = SvcLoad.signal(sched),
+}
+
+local VS = {}
+function VS.active()
+	return nil
+end
+function VS.despawn() end
+function VS.occupied()
+	return false
+end
+
+local stubs = {
+	["Shared.Config.Races"] = Races,
+	["Shared.Config.Vehicles"] = Vehicles,
+	["Shared.Config.Catalog"] = Catalog,
+	["Shared.Config.LapTimes"] = LapTimes,
+	["Shared.Config.Shop"] = { ProductByKey = {} },
+	["Shared.Config.Tyres"] = { PIT_LIMIT = 80 },
+	["Shared.Track.CircuitPath"] = {
+		get = function()
+			return { frames = {}, spacing = 4, length = 1000, track = { width = 44 } }
+		end,
+		gridSlot = function()
+			return { Position = Vector3.new(0, 0, 0) }
+		end,
+	},
+	["Shared.Track.PitLane"] = {
+		window = function()
+			return { entry = 0, limitIn = 0, limitOut = 0, exit = 0 }
+		end,
+	},
+	["Shared.Net.Net"] = net,
+	["Services.PlayerData"] = PD,
+	["Services.VehicleService"] = VS,
+	["Services.Plots"] = {
+		of = function()
+			return nil
+		end,
+	},
+	["Services.Lobby"] = {
+		spawnCFrame = function()
+			return "lobby"
+		end,
+	},
+	["Services.PitService"] = {
+		init = function() end,
+		reset = function() end,
+		done = function() end,
+		cancelJack = function() end,
+	},
+	["Services.RewardService"] = { check = function() end },
+}
+for _, name in { "Shared.Config.Circuit", "Shared.Config.Teams", "Shared.Vehicle.VehicleSpecs", "Shared.Util.Format", "Shared.Track.TrackPath", "Shared.Track.SpeedProfile", "Services.Leaderboards" } do
+	stubs[name] = {}
+end
+local RaceService, env = SvcLoad.load(source, "RaceService", { sched = sched, stubs = stubs, services = { Players = players } })
+local T = RaceService.__t
+assert(T and T.joinRace and T.leaveRace and T.entered and T.count, "RaceService test hook missing")
+local workspace = env.workspace
+RaceService.init() -- connects PlayerRemoving; the first race cycle waits minutes for registration
+
+-- two ground cars bought with cash, a pass car and a flyer
+local ground = {}
+local passCar, flyer
+for _, v in Vehicles.List or {} do
+	if v.flying then
+		flyer = flyer or v
+	elseif v.pass then
+		passCar = passCar or v
+	else
+		table.insert(ground, v)
+	end
+end
+assert(#ground >= 2 and passCar and flyer, "Vehicles: need two cash cars, a pass car and a flyer")
+local CAR, CAR2 = ground[1].id, ground[2].id
+
+local n = 0
+local function newPlayer(owns)
+	n += 1
+	local p = attrs({ UserId = n, Name = "P" .. n, Parent = true })
+	local s = PD.join(p, { owned = {} })
+	for _, id in owns or { CAR, CAR2 } do
+		s.data.owned[Catalog.vehicleItemId(id)] = true
+	end
+	return p, s
+end
+
+local function open()
+	workspace:SetAttribute("RaceId", 3)
+	workspace:SetAttribute("RaceState", Races.States.Open)
+end
+local function entrants()
+	return workspace:GetAttribute("RaceEntrants")
+end
+local function cooled()
+	sched.advance(0.6) -- past the JoinRace / LeaveRace cooldown
+end
+local function isIn(p, vid, name)
+	check(p:GetAttribute("RaceEntered") == 3, "%s: RaceEntered %s, wanted 3", name, tostring(p:GetAttribute("RaceEntered")))
+	check(p:GetAttribute("RaceVehicle") == vid, "%s: RaceVehicle %s, wanted %s", name, tostring(p:GetAttribute("RaceVehicle")), vid)
+	check(T.entered[p] == vid, "%s: server list has %s, wanted %s", name, tostring(T.entered[p]), vid)
+end
+local function isOut(p, name)
+	check(p:GetAttribute("RaceEntered") == nil, "%s: still RaceEntered", name)
+	check(p:GetAttribute("RaceVehicle") == nil, "%s: still RaceVehicle", name)
+	check(T.entered[p] == nil, "%s: still on the server's entry list", name)
+end
+local function count(want, name)
+	check(T.count() == want and entrants() == want, "%s: %s entrants (attribute %s), wanted %d", name, tostring(T.count()), tostring(entrants()), want)
+end
+
+open()
+count(0, "start")
+
+-- enter, switch car, withdraw
+do
+	local p = newPlayer()
+	local ok, msg = T.joinRace(p, CAR)
+	check(ok == true, "enter: refused (%s)", tostring(msg))
+	isIn(p, CAR, "enter")
+	count(1, "enter")
+	-- JoinRace and LeaveRace share the cooldown
+	local quick, why = T.leaveRace(p)
+	check(quick == false and why == "One moment", "cooldown: LeaveRace right after JoinRace answered %s", tostring(why))
+	isIn(p, CAR, "cooldown")
+	cooled()
+	ok = T.joinRace(p, CAR2)
+	check(ok == true, "switch car: refused")
+	isIn(p, CAR2, "switch car")
+	count(1, "switch car")
+	cooled()
+	local left, said = T.leaveRace(p)
+	check(left == true and said == "You've withdrawn from the race", "withdraw: answered %s", tostring(said))
+	isOut(p, "withdraw")
+	count(0, "withdraw")
+	cooled()
+	local again, why2 = T.leaveRace(p)
+	check(again == false and why2 == "You're not entered", "withdraw twice: answered %s", tostring(why2))
+	count(0, "withdraw twice")
+end
+
+-- refused entries change nothing
+do
+	local p, s = newPlayer({ CAR, flyer.id, passCar.id })
+	if flyer.pass then
+		s.passes[flyer.pass] = true -- owned: refused for flying, not for ownership
+	end
+	local ok, why = T.joinRace(p, flyer.id)
+	check(ok == false and string.find(tostring(why), "can't race", 1, true) ~= nil, "flying car: answered %s", tostring(why))
+	cooled()
+	ok = T.joinRace(p, CAR2) -- not owned
+	check(ok == false, "car not owned: entered")
+	cooled()
+	ok = T.joinRace(p, passCar.id) -- bought pass cars go by the pass, not the item
+	check(ok == false, "pass car without the pass: entered")
+	cooled()
+	ok = T.joinRace(p, "NoSuchCar")
+	check(ok == false, "unknown car: entered")
+	cooled()
+	ok = T.joinRace(p, 5)
+	check(ok == false, "not a car id: entered")
+	isOut(p, "refused")
+	count(0, "refused")
+	-- the pass car with the pass is fine
+	cooled()
+	s.passes[passCar.pass] = true
+	ok = T.joinRace(p, passCar.id)
+	check(ok == true, "pass car with the pass: refused")
+	cooled()
+	T.leaveRace(p)
+	count(0, "pass car withdrawn")
+end
+
+-- a full grid
+do
+	local grid = {}
+	for i = 1, Races.MAX_GRID do
+		local p = newPlayer()
+		grid[i] = p
+		check(T.joinRace(p, CAR) == true, "full grid: entrant %d refused", i)
+	end
+	count(Races.MAX_GRID, "full grid")
+	local late = newPlayer()
+	local ok, why = T.joinRace(late, CAR)
+	check(ok == false and why == "The grid is full", "full grid: one more answered %s", tostring(why))
+	isOut(late, "full grid, one more")
+	count(Races.MAX_GRID, "full grid, one more")
+	cooled()
+	-- a driver already in can still switch car on a full grid
+	check(T.joinRace(grid[1], CAR2) == true, "full grid: switching car refused")
+	count(Races.MAX_GRID, "full grid, switch")
+	-- one leaves the game: a place opens
+	players.PlayerRemoving._fire(grid[2])
+	grid[2].Parent = nil
+	PD.sessions[grid[2]] = nil
+	count(Races.MAX_GRID - 1, "left the game")
+	check(T.entered[grid[2]] == nil, "left the game: still on the entry list (the grid would seat them)")
+	check(T.lastCall[grid[2]] == nil, "left the game: cooldown kept")
+	check(T.joinRace(late, CAR) == true, "a place opened: refused")
+	count(Races.MAX_GRID, "a place opened")
+	-- everyone withdraws: back to none, never below
+	cooled()
+	for i, p in grid do
+		if i ~= 2 then
+			T.leaveRace(p)
+		end
+	end
+	T.leaveRace(late)
+	count(0, "all withdrawn")
+	players.PlayerRemoving._fire(grid[3]) -- not entered: the count stays
+	count(0, "not entered left")
+end
+
+-- entries closed (the grid is out)
+do
+	local p = newPlayer()
+	T.joinRace(p, CAR)
+	count(1, "before the grid")
+	workspace:SetAttribute("RaceState", Races.States.Grid)
+	cooled()
+	local ok, why = T.joinRace(newPlayer(), CAR)
+	check(ok == false and why == "Entries are closed", "closed: JoinRace answered %s", tostring(why))
+	local left, why2 = T.leaveRace(p)
+	check(left == false and why2 == "The race has started", "closed: LeaveRace answered %s", tostring(why2))
+	isIn(p, CAR, "closed")
+	count(1, "closed")
+end
+
+check(sched.now < 170, "the test ran into the race cycle's own registration (%.1f s)", sched.now)
+check(#sched.errors == 0, "%d task errors: %s", #sched.errors, tostring(sched.errors[1]))
+C.finish()

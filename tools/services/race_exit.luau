@@ -315,4 +315,7 @@ do
 	check(T.spawnRacer(qcar) == true and models[q] ~= nil, "grid: an entered driver was not placed")
 end
 
+-- run out any delayed work (grid retries, re-entry windows), then: no task raised an error
+sched.advance(60)
+check(#sched.errors == 0, "%d task errors: %s", #sched.errors, tostring(sched.errors[1]))
 C.finish()
