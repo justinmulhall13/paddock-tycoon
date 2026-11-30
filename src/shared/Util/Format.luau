@@ -85,6 +85,13 @@ function Format.clock(seconds: number): string
 	return string.format("%d:%02d", m, s)
 end
 
+-- A short wait spelled out in whole seconds, rounded up (visible text has no "s"): 1 -> "1 second",
+-- 4.2 -> "5 seconds"
+function Format.seconds(seconds: number): string
+	local t = math.max(0, math.ceil(seconds - 1e-9))
+	return if t == 1 then "1 second" else string.format("%d seconds", t)
+end
+
 -- A finishing place for the race HUD, spelled as a place rather than "P3": 1 -> "1ST", 3 -> "3RD",
 -- 11 -> "11TH", 22 -> "22ND"
 function Format.ordinal(n: number): string

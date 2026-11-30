@@ -2156,7 +2156,7 @@ function RaceService.devRace(eventKey: string?, seconds: number?, force: boolean
 	local wait = math.max(lead, if type(seconds) == "number" then seconds else lead)
 	devNext = { event = event, at = now() + wait }
 	devToken += 1
-	return true, ("%s: lights in %d s"):format(if event then event.name else "Next race", math.floor(wait + 0.5))
+	return true, ("%s: lights in %s"):format(if event then event.name else "Next race", Format.seconds(math.floor(wait + 0.5)))
 end
 
 -- Studio, or an admin anywhere (DevHook / AdminService "wear"): sets the tyre wear (%) of `player`'s race car

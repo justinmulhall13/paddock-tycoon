@@ -58,6 +58,7 @@ local VehiclePhysics = require(Shared.Vehicle.VehiclePhysics)
 local TrackPath = require(Shared.Track.TrackPath)
 local CircuitPath = require(Shared.Track.CircuitPath)
 local Net = require(Shared.Net.Net)
+local Format = require(Shared.Util.Format)
 
 local DriveInput = require(script.Parent.DriveInput)
 local DriveCamera = require(script.Parent.DriveCamera)
@@ -1563,7 +1564,7 @@ function DriveController.reset()
 	local now = os.clock()
 	local remaining = RESET_COOLDOWN - (now - lastReset)
 	if remaining > 0 then
-		DriveInput.toast(string.format("Reset ready in %d s", math.ceil(remaining)))
+		DriveInput.toast("Reset ready in " .. Format.seconds(remaining))
 		return
 	end
 	if not s.chassis.Parent or s.chassis.Anchored then

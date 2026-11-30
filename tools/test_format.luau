@@ -58,6 +58,21 @@ for _, c in places do
 	check(got == c[2], "Format.ordinal(%s) = %q, want %q", tostring(c[1]), got, c[2] :: string)
 end
 
+-- short waits ("Reset ready in 5 seconds", "lights in 12 seconds") spell the unit out
+local waits: { { number | string } } = {
+	{ 1, "1 second" },
+	{ 0.4, "1 second" },
+	{ 1.2, "2 seconds" },
+	{ 5, "5 seconds" },
+	{ 12, "12 seconds" },
+	{ 0, "0 seconds" },
+}
+local secondsText = (Format :: any).seconds :: ((number) -> string)?
+for _, c in waits do
+	local got: string = if secondsText then secondsText(c[1] :: number) else "(missing)"
+	check(got == c[2], "Format.seconds(%s) = %q, want %q", tostring(c[1]), got, c[2] :: string)
+end
+
 -- the abbreviated form is gone, so nothing can show "1h 5m" again
 check((Format :: any).duration == nil, "Format.duration still exists (abbreviated units)")
 
