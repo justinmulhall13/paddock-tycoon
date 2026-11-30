@@ -11,7 +11,8 @@
 -- and clears the lock; a quick rejoin during the final write reads what it wrote (a new profile,
 -- not the released one); leaving mid-load frees the lock; failing requests are retried, and a load
 -- that keeps failing kicks; a slow save still retrying never lands over the final write (or a
--- rejoin's session); BindToClose releases everyone at once, inside 30 s, even behind a slow save. Errors (exit status 1) on any failure.
+-- rejoin's session); a load still retrying or waiting when its player leaves never takes the lock
+-- from a rejoin on this server; BindToClose releases everyone at once, inside 30 s, even behind a slow save. Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 
 local USAGE = 'luau tools/services/savestore.luau -a "$(cat src/server/Services/SaveStore.luau)"'
@@ -81,9 +82,14 @@ local SaveStore = SvcLoad.load(source, "SaveStore", {
 })
 
 local migrated = 0
+local leaveDuringMigrate = nil -- a player who leaves after the lock is taken, before load returns
 SaveStore.configure({ cash = 0, owned = {}, stats = { laps = 0, cleanLaps = 0 } }, function(data)
 	migrated += 1
 	data.migratedOnce = true
+	if leaveDuringMigrate then
+		leaveDuringMigrate.Parent = nil
+		leaveDuringMigrate = nil
+	end
 end)
 
 local playersIn = {}
@@ -228,7 +234,13 @@ do
 	store.latency = 0
 	check(h.done and h.result[1] == nil, "left mid-load: a profile was returned")
 	check(SaveStore.getById(8) == nil, "left mid-load: a profile stayed registered")
-	check(entry(8) and entry(8).lock == nil, "left mid-load: the lock was not freed")
+	check(entry(8) == nil or entry(8).lock == nil, "left mid-load: the save was left locked")
+	-- left just after the lock was taken: the lock is freed again
+	local q = newPlayer(17)
+	leaveDuringMigrate = q
+	local none = sched.run(SaveStore.load, q)
+	check(none == nil and SaveStore.getById(17) == nil, "left after locking: a profile was returned or kept")
+	check(entry(17) and entry(17).lock == nil, "left after locking: the lock was not freed")
 end
 
 -- 10. failing requests are retried; a load that keeps failing kicks and returns nil
@@ -275,6 +287,47 @@ do
 	sched.advance(120)
 	check(old.done and entry(16).data.cash == 2, "rejoin: the old session's slow save overwrote the new one (cash %s)", tostring(entry(16).data.cash))
 	check(entry(16).lock and entry(16).lock.session == second.session, "rejoin: the new session lost its lock")
+end
+
+-- 11b. an old session's load that lands late never takes the lock from a rejoin on this server
+do
+	-- the old load is in its retry backoff (requests failing) when the player leaves and rejoins
+	store.fail.player_30 = 3 -- attempts at 0, 2 and 6 s fail; the 4th would land at 14 s
+	local p1 = newPlayer(30)
+	local h1 = sched.start(SaveStore.load, p1)
+	sched.advance(3)
+	p1.Parent = nil
+	sched.advance(7)
+	local p2 = newPlayer(30)
+	local second = sched.run(SaveStore.load, p2)
+	check(second ~= nil, "late old load: the rejoin did not load")
+	sched.advance(30)
+	check(h1.done and h1.result[1] == nil, "late old load: the left player's load returned a profile")
+	check(entry(30).lock and second and entry(30).lock.session == second.session, "late old load: took the lock from the rejoin (lock session %s)", tostring(entry(30).lock and entry(30).lock.session))
+	second.data.cash = 300
+	check(sched.run(SaveStore.save, 30) == true and entry(30).data.cash == 300, "late old load: the rejoin's autosave was skipped")
+	sched.run(SaveStore.release, 30, p2)
+	check(entry(30).lock == nil and entry(30).data.cash == 300, "late old load: the rejoin's final write was skipped")
+	check(SaveStore.getById(30) == nil, "late old load: a profile stayed registered")
+
+	-- the old load is waiting out another server's fresh lock when the player leaves; that lock
+	-- is freed, the player rejoins and loads, then the old load wakes up
+	store.entries.player_31 = { data = { cash = 40 }, lock = { job = "jobB", time = sched.os.time() } }
+	local q1 = newPlayer(31)
+	local g1 = sched.start(SaveStore.load, q1)
+	sched.advance(1)
+	q1.Parent = nil
+	entry(31).lock = nil
+	local q2 = newPlayer(31)
+	local next2 = sched.run(SaveStore.load, q2)
+	check(next2 ~= nil and next2.data.cash == 40, "blocked old load: the rejoin did not load")
+	sched.advance(30)
+	check(g1.done and g1.result[1] == nil, "blocked old load: the left player's load returned a profile")
+	check(entry(31).lock and next2 and entry(31).lock.session == next2.session, "blocked old load: took the lock from the rejoin")
+	next2.data.cash = 50
+	check(sched.run(SaveStore.save, 31) == true and entry(31).data.cash == 50, "blocked old load: the rejoin's save was skipped")
+	sched.run(SaveStore.release, 31, q2)
+	check(entry(31).lock == nil and entry(31).data.cash == 50, "blocked old load: the rejoin's final write was skipped")
 end
 
 -- 12. BindToClose releases every session, without waiting behind a slow save, inside 30 s
