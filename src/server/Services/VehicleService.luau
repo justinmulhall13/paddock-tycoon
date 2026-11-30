@@ -1010,24 +1010,36 @@ local function restoreCharacter(car: Car)
 	for part, was in car.massless do
 		if part.Parent then
 			part.Massless = was
+			part.CollisionGroup = "Character" -- as Laps.setupCharacter gives every character part
 		end
 	end
 	table.clear(car.massless)
 end
 
--- The seated driver must not move the centre of mass.
+-- The seated driver must not move the centre of mass, nor catch on anything the car passes
+-- through: in the Driver group (Physics) a boulder or a tyre stack (FootBarrier) never meets the
+-- driver's head or torso and stops or flips the car around them.
 local function makeMassless(car: Car, char: Instance)
 	restoreCharacter(car)
 	local function add(d: Instance)
 		if d:IsA("BasePart") and car.massless[d] == nil then
 			car.massless[d] = d.Massless
 			d.Massless = true
+			d.CollisionGroup = "Driver"
 		end
 	end
 	for _, d in char:GetDescendants() do
 		add(d)
 	end
-	car.charConn = char.DescendantAdded:Connect(add)
+	car.charConn = char.DescendantAdded:Connect(function(d: Instance)
+		add(d)
+		-- Laps.setupCharacter's own DescendantAdded may run after this one and put it back
+		task.defer(function()
+			if d:IsA("BasePart") and car.massless[d] ~= nil then
+				d.CollisionGroup = "Driver"
+			end
+		end)
+	end)
 end
 
 local function destroyCar(car: Car)

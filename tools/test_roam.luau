@@ -33,7 +33,8 @@ local function vehicleServiceSource(): string
 	end
 	local hook = "VehicleService.__t = { guardCar = guardCar, active = active, "
 		.. "onVacant = onVacant, exitRemote = exitRemote, "
-		.. "flightRemote = flightRemote, resetCar = resetCar }\n"
+		.. "flightRemote = flightRemote, resetCar = resetCar, "
+		.. "makeMassless = makeMassless, restoreCharacter = restoreCharacter }\n"
 	return string.sub(text, 1, #text - #TAIL) .. hook .. TAIL .. "\n"
 end
 local source: string = vehicleServiceSource()
@@ -1308,6 +1309,55 @@ do
 
 	workspaceMock.Raycast = savedRay
 	workspaceMock.GetPartBoundsInBox, env.OverlapParams = savedBox, savedOverlap
+end
+
+-- m4. a seated driver is in the Driver group (Physics: hits only the world), so a boulder or a tyre
+-- stack the car passes through (FootBarrier) never catches their head and stops or flips the car;
+-- a part added while seated joins it; getting out puts every part back in Character, mass restored
+do
+	local function part(name: string): any
+		local p: any = { Name = name, Parent = true, Massless = false, CollisionGroup = "Character" }
+		function p.IsA(_self: any, cls: string): boolean
+			return cls == "BasePart"
+		end
+		return p
+	end
+	local listeners: { any } = {}
+	local head, torso = part("Head"), part("UpperTorso")
+	local char: any = {}
+	function char.GetDescendants(): any
+		return { head, torso }
+	end
+	char.DescendantAdded = {
+		Connect = function(_self: any, fn: any): any
+			table.insert(listeners, fn)
+			return { Disconnect = function()
+				table.remove(listeners, table.find(listeners, fn))
+			end }
+		end,
+	}
+	local pd = newPlayer("DG", 2, v3(-1450, 9, 705))
+	local dc = newCar(pd, "F1", v3(-1450, 9, 700), v3(0, 0, 1), 1, 1)
+	T.makeMassless(dc, char)
+	check(head.CollisionGroup == "Driver" and torso.CollisionGroup == "Driver" and head.Massless and torso.Massless, "seated: the driver's parts are massless, in the Driver group (%s)", head.CollisionGroup)
+	local hat = part("Handle")
+	local deferred: { any } = {}
+	local savedDefer = taskMock.defer
+	taskMock.defer = function(fn: any)
+		table.insert(deferred, fn)
+	end
+	for _, fn in table.clone(listeners) do
+		fn(hat)
+	end
+	hat.CollisionGroup = "Character" -- Laps.setupCharacter's own handler running after
+	taskMock.defer = savedDefer
+	for _, fn in deferred do
+		fn()
+	end
+	check(hat.CollisionGroup == "Driver" and hat.Massless, "seated: a part added later joins the Driver group (%s)", hat.CollisionGroup)
+	T.restoreCharacter(dc)
+	check(head.CollisionGroup == "Character" and hat.CollisionGroup == "Character" and not head.Massless and not hat.Massless and #listeners == 0, "out of the seat: back in Character, mass restored (%s)", head.CollisionGroup)
+	drop(dc)
 end
 
 -- n. flight toggle is allowed in Roam, refused in a race

@@ -16,6 +16,7 @@
 #   admin_boards admin and DevHook test progress stays off MOST SEASONS / TOP EARNERS; DevHook patches owned
 #   ai_offline   AI drivers' offline pay: waits for the pass check, quick leave, boost, cap
 #   buypads      when a buy pad fires: walked on (not driven or flown), Slow down retry, Sky Shuttle toast
+#   collision    Physics collision groups: cars, walkers, a seated driver (Driver), ghosts, debris
 set -e
 cd "$(dirname "$0")/.."
 S=src/server/Services
@@ -32,4 +33,5 @@ luau tools/services/door.luau -a "$(cat $S/Plots.luau)" < /dev/null
 luau tools/services/admin_boards.luau -a "$(cat $S/Leaderboards.luau)" "$(cat $S/AdminService.luau)" "$(cat $S/DevHook.luau)" < /dev/null
 luau tools/services/ai_offline.luau -a "$(cat $S/AIDrivers.luau)" < /dev/null
 luau tools/services/buypads.luau -a "$(cat $S/BuyPads.luau)" < /dev/null
+luau tools/services/collision.luau -a "$(cat $S/Physics.luau)" < /dev/null
 echo "service tests passed"
