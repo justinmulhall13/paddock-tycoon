@@ -1869,7 +1869,7 @@ local function runCycle()
 	end
 	local raceAt = slotAt
 	slotAt += Races.INTERVAL
-	local gridAt = raceAt - lightsSeq - Races.GRID_SECONDS
+	local gridAt = raceAt - Races.ENTRIES_CLOSE_LEAD -- the grid, then the five lights
 	local openAt = gridAt - Races.OPEN_SECONDS
 
 	workspace:SetAttribute("RaceId", id)

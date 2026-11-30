@@ -556,7 +556,6 @@ type PickCard = {
 	price: number?,
 	look: PickLook,
 	hover: boolean,
-	shining: boolean,
 }
 type PickerUi = {
 	holder: Frame,
@@ -865,7 +864,7 @@ do
 		local sub = label(root, "Sub", "", 14, 54, BANNER_TEXT_W, 18, Kit.Fonts.Body, 14, C.SubText)
 		sub.TextTruncate = Enum.TextTruncate.AtEnd
 		box(root, "Div", 228, 12, 2, 56, C.PanelDark).ZIndex = 3
-		local countCaption = label(root, "CountCaption", "STARTS IN", 238, 12, 80, 16, Kit.Fonts.Body, 14, C.SubText)
+		local countCaption = label(root, "CountCaption", "CLOSES IN", 238, 12, 80, 16, Kit.Fonts.Body, 14, C.SubText)
 		local count = label(root, "Count", "0:00", 238, 28, 80, 40, Kit.Fonts.Number, 32)
 		local button = Kit.button({
 			Name = "Action",
@@ -1173,7 +1172,7 @@ do
 		local count = label(root, "Count", "0:00", 0, 0, 84, PICK_INFO_H, Kit.Fonts.Number, 30, C.Text, Enum.TextXAlignment.Right)
 		count.AnchorPoint = Vector2.new(1, 0)
 		count.Position = UDim2.new(1, -PICK_SIDE, 0, PICK_INFO_Y)
-		local countCaption = label(root, "CountCaption", "STARTS IN", 0, 0, 100, PICK_INFO_H, Kit.Fonts.Body, 15, C.SubText, Enum.TextXAlignment.Right)
+		local countCaption = label(root, "CountCaption", "CLOSES IN", 0, 0, 100, PICK_INFO_H, Kit.Fonts.Body, 15, C.SubText, Enum.TextXAlignment.Right)
 		countCaption.AnchorPoint = Vector2.new(1, 0)
 		countCaption.Position = UDim2.new(1, -(PICK_SIDE + 84 + 8), 0, PICK_INFO_Y)
 
@@ -2505,15 +2504,7 @@ local function paintCard(c: PickCard)
 		c.tagText.TextColor3 = C.Text
 		setText(c.tagText, Kit.robuxRich(c.price))
 	end
-	-- the Robux price shines (attention restarts its phase, so only on a change)
-	if robux ~= c.shining then
-		c.shining = robux
-		if robux then
-			Kit.attention(c.tag, "shine", { Delay = 0.4 })
-		else
-			Kit.stopAttention(c.tag, "shine")
-		end
-	end
+	-- the Robux price is a plain, still tag (no shine, like the Shop and Offers)
 end
 
 local onPickCar: (string) -> ()
@@ -2564,7 +2555,6 @@ local function makePickCard(p: PickerUi, index: number): PickCard
 		price = nil,
 		look = "None",
 		hover = false,
-		shining = false,
 	}
 	-- hover only with a mouse: a tap fires MouseEnter without a matching MouseLeave
 	root.MouseEnter:Connect(function()
@@ -2702,7 +2692,7 @@ local function renderPicker(u: Ui, s: string, now: number)
 	local p = u.picker
 	setText(p.caption, eventLine())
 	local at = num(workspace:GetAttribute("RaceAt"))
-	local left = if at then math.max(0, at - now) else 0
+	local left = if at then math.max(0, at - Races.ENTRIES_CLOSE_LEAD - now) else 0 -- to entries closing
 	local second = math.ceil(left)
 	if second ~= lastPickerSecond then
 		lastPickerSecond = second
@@ -2918,7 +2908,7 @@ local function refreshBanner(u: Ui, s: string, now: number)
 		end
 	end
 	local at = num(workspace:GetAttribute("RaceAt"))
-	local left = if at then math.max(0, at - now) else 0
+	local left = if at then math.max(0, at - Races.ENTRIES_CLOSE_LEAD - now) else 0 -- to entries closing
 	local second = math.ceil(left)
 	if second ~= lastBannerSecond then
 		lastBannerSecond = second
@@ -3006,7 +2996,11 @@ end
 
 local function decideLapMode(s: string): string?
 	local current = num(workspace:GetAttribute("RaceId"))
-	if race.me and isRacing(s) and (current == nil or race.raceId == current) then
+	local me = race.me
+	-- a driver whose race is over (retired, quit, disqualified, or took the flag) and back on their
+	-- own plot gets the plot lap panel, not RETIRED / FINISHED until the results
+	local done = me ~= nil and (me.dnf == true or me.finished == true)
+	if me and isRacing(s) and (current == nil or race.raceId == current) and not (done and clock.mode == "Plot") then
 		return "Race"
 	end
 	if clock.mode == "Plot" and clock.timing then

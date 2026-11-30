@@ -76,8 +76,11 @@ Races.FIRST_DELAY = 4 * 60 -- the first race after a server starts
 Races.ENTRY_LEAD = 60 -- GO TO RACE opens this long before lights out (registration + grid + lights)
 Races.GRID_SECONDS = 12 -- cars sit on the grid (engines can rev, no drive) before the lights
 Races.LIGHT_INTERVAL = 1.0 -- seconds between each red light
+-- entries close (the grid forms) this long before lights out: the grid, then the five lights (17 s).
+-- GO TO RACE and the car picker count down to this, not to lights out.
+Races.ENTRIES_CLOSE_LEAD = Races.GRID_SECONDS + 5 * Races.LIGHT_INTERVAL
 -- registration window: what is left of the lead after the grid and the five lights (43 s)
-Races.OPEN_SECONDS = Races.ENTRY_LEAD - Races.GRID_SECONDS - 5 * Races.LIGHT_INTERVAL
+Races.OPEN_SECONDS = Races.ENTRY_LEAD - Races.ENTRIES_CLOSE_LEAD
 Races.LIGHTS_OUT_DELAY = { 0.6, 2.4 } -- random hold with all five lit
 Races.FINISH_GRACE = 50 -- after the winner finishes, others have this long to cross the line
 Races.MAX_DURATION = 9 * 60 -- hard cap from lights out
