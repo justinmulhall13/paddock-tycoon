@@ -121,8 +121,39 @@ local function overCircuit(pos: Vector3): boolean
 end
 -- Over the open sea (free roam) the same floor SEA_FLOOR over the surface: the descent eases to
 -- a stop over the water instead of diving in, where the server would pop it back up ("That's the
--- edge of the flying zone"; its clamp, VehicleService flightClamp, stays the backstop).
+-- edge of the flying zone"; its clamp, VehicleService flightClamp, stays the backstop). Open sea
+-- is the server's overSea test: isWater ground with the water itself, the seabed under it or
+-- nothing straight under the vehicle. A deck over the water (the harbour quays, the car bridges,
+-- the footbridges) is ground, landed on like any other.
 local SEA_FLOOR = 10 -- studs over the sea surface (the server's ROAM_FLIGHT_FLOOR)
+local SEA_PROBE = 1500 -- studs searched under the vehicle (the server's AIR_EXIT_PROBE)
+local SEA_BARRIERS = 4 -- invisible CarBarrier walls a probe goes on through
+local seaParams = RaycastParams.new() -- the wheel casts' filter (refreshFilter), with the water
+seaParams.FilterType = Enum.RaycastFilterType.Exclude
+seaParams.RespectCanCollide = true
+seaParams.CollisionGroup = "Car"
+seaParams.IgnoreWater = false
+local function openSeaUnder(pos: Vector3, waterY: number): boolean
+	local origin = pos
+	local reach = SEA_PROBE
+	for _ = 1, SEA_BARRIERS do
+		local hit = workspace:Raycast(origin, Vector3.new(0, -reach, 0), seaParams)
+		if not hit then
+			return true
+		end
+		local inst = hit.Instance
+		if not (inst:IsA("BasePart") and inst.CollisionGroup == "CarBarrier") then
+			return hit.Material == Enum.Material.Water or hit.Position.Y < waterY + 0.5
+		end
+		-- (a ray that starts inside a part never hits it: on down through the wall)
+		reach -= origin.Y - hit.Position.Y + 0.05
+		origin = hit.Position - Vector3.new(0, 0.05, 0)
+		if reach <= 0 then
+			return true
+		end
+	end
+	return true
+end
 local function flightFloor(model: Model, pos: Vector3): number
 	if model:GetAttribute("Mode") == "Race" then
 		return -math.huge
@@ -133,7 +164,7 @@ local function flightFloor(model: Model, pos: Vector3): number
 	-- (only once IslandFX has built the coast grids: before that isWater would build them here,
 	-- in one frame, a hitch of a second or more on a phone)
 	local m = if workspace:GetAttribute("IslandReady") == true then island() else nil
-	if m and m.shape.ready() and m.shape.isWater(pos.X, pos.Z) then
+	if m and m.shape.ready() and m.shape.isWater(pos.X, pos.Z) and openSeaUnder(pos, m.config.WATER_Y) then
 		return m.config.WATER_Y + SEA_FLOOR
 	end
 	return -math.huge
@@ -312,6 +343,7 @@ local function refreshFilter()
 		end
 	end
 	castParams.FilterDescendantsInstances = list
+	seaParams.FilterDescendantsInstances = list
 end
 
 local function cast(origin: Vector3, direction: Vector3, radius: number): VehiclePhysics.Hit?
