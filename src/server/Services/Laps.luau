@@ -104,8 +104,9 @@ local function subject(player: Player, derived: Progress.Derived): (BasePart?, s
 			local id = vehicle:GetAttribute("VehicleId") :: string
 			local v = Vehicles.ById[id]
 			local chassis = vehicle.PrimaryPart
-			-- (the helicopter never laps: it flies over the track, it doesn't race round it)
-			if v and chassis and not v.heli then
+			-- (the helicopter never laps: it flies over the track, it doesn't race round it; nor does
+			-- the flying car in flight, which could skim the bends: only its laps on the ground count)
+			if v and chassis and not v.heli and vehicle:GetAttribute("Flying") ~= true then
 				return chassis, id, v.vmax
 			end
 		end

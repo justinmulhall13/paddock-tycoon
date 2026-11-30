@@ -13,7 +13,8 @@
 -- driving back and forth over the line (no lap and no "not counted" spam), a lap 1 ms under the
 -- floor (the ideal lap x LAP_FLOOR for a car; Economy.minLapTime for a flying-car or foot lap,
 -- which have no LapTimes row) while 1 ms over it counts, leaving the plot mid-lap and getting out
--- of the car mid-lap (the lap resets). A lap that cut the bends pays but sets no lap or sector best;
+-- of the car mid-lap (the lap resets), and the flying car in flight (never timed; a flight mid-lap
+-- resets the lap). A lap that cut the bends pays but sets no lap or sector best;
 -- a void lap resets the streak and tells the HUD (LapVoid). On foot round the Dirt Track: the
 -- step-off buffer (short steps off count but are not clean; long or added-up steps, a hard cut
 -- or never reaching the dirt void the lap; crossing the line from the spawn mat is fine).
@@ -375,6 +376,26 @@ do
 	drive(runner, timeRoute(route(start, { { 1, n + 12 } }), footFloor + 0.001))
 	check(#laps(runner) == 1 and laps(runner)[1].args[1].vehicle == "Foot", "on foot: a lap over the floor did not count")
 	check(runner.s.data.cash == expectedCash(runner, "Foot", 1), "on foot: cash %d", runner.s.data.cash)
+
+	-- the flying car in flight is not timed: a lap flown round the plot track pays nothing, and
+	-- taking off mid-lap resets the lap (no "not counted" note); landed, the next lap counts
+	local aloft = newRig(flyer.id)
+	aloft.car.attrs.Flying = true
+	drive(aloft, timeRoute(route(start, { { fpt, 2 * ticksPerLap + 6 } }), flyFloor + 0.001))
+	check(#laps(aloft) == 0 and aloft.s.data.cash == 0 and aloft.s.data.stats.laps == 0, "flying car: a lap flown in the air paid")
+	local hop = newRig(flyer.id)
+	local r = timeRoute(route(start, { { fpt, ticksPerLap + 6 } }), flyFloor + 0.001)
+	r[ticksPerLap // 2].before = function(g)
+		g.car.attrs.Flying = true
+	end
+	r[ticksPerLap // 2 + 3].before = function(g)
+		g.car.attrs.Flying = false
+	end
+	drive(hop, r)
+	check(#laps(hop) == 0 and hop.s.data.cash == 0, "flying car: a lap with a flight in it paid")
+	check(notCounted(hop) == 0, "flying car: a lap with a flight in it was reported as voided")
+	drive(hop, timeRoute(route(start, { { fpt, ticksPerLap + 6 } }), flyFloor + 0.001))
+	check(#laps(hop) == 1 and hop.s.data.cash == expectedCash(hop, flyer.id, 1), "flying car: a ground lap after landing did not pay")
 end
 
 -- 9. getting out of the car mid-lap resets the lap: crossing the line on foot is no lap
