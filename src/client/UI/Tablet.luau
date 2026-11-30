@@ -2330,6 +2330,19 @@ do
 		end
 	end
 
+	-- Owned luxury items (the Sky Shuttle): a New Season takes them too, so the page and the
+	-- confirm dialog name them.
+	local function luxuryLost(): { Catalog.Item }
+		local out: { Catalog.Item } = {}
+		local owned = ownedSet()
+		for _, it in Catalog.Items do
+			if it.luxury and owned[it.id] then
+				table.insert(out, it)
+			end
+		end
+		return out
+	end
+
 	function refreshSeason()
 		local rb = rebirthCount()
 		local t = myTeam()
@@ -2363,7 +2376,10 @@ do
 		end
 		r2.box.BackgroundColor3 = if credit > 0 or money >= fee then C.Green else P.INNER
 
-		season.resets.Text = "Cash, upgrades, cars bought with cash and AI drivers."
+		local lost = luxuryLost()
+		season.resets.Text = if #lost > 0
+			then ("Cash, upgrades, cars bought with cash, AI drivers and your %s."):format(lost[1].name)
+			else "Cash, upgrades, cars bought with cash and AI drivers."
 		season.keeps.Text = "Trophies, lap records, race stats, passes and Robux cars."
 		local names = newContentNames(rb)
 		season.gainsCaption.Text = ("New in season %d"):format(rb + 2)
@@ -2398,6 +2414,9 @@ do
 				elseif credit > 0 then "Your prepaid season fee covers the cost."
 				else ("The %s fee comes out of your cash."):format(escapeRich(Format.cash(fee))),
 		}
+		for _, it in luxuryLost() do
+			table.insert(lines, ('<font color="#FF6868">Your %s goes too. It costs $%s to buy again.</font>'):format(escapeRich(it.name), Format.commas(it.price)))
+		end
 		if leftover >= 1 then
 			table.insert(lines, ('<font color="#FF6868">%s of leftover cash will not carry over.</font>'):format(escapeRich(Format.cash(leftover))))
 		end
