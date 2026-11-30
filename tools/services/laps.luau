@@ -66,7 +66,6 @@ end
 local V3 = Shim.Vector3
 
 local LAP_FLOOR = 0.75 -- Services/Laps
-local WRAP = 18 -- Services/Laps WRAP_WINDOW
 local TIER = 1 -- the Kart Circuit: on foot there it is a plain lap (no Dirt Track cornering cap)
 local CLEAN_MARGIN = 3 -- Services/Laps
 -- the tier the rigs' plots have (case 14 switches to the Dirt Track, tier 0)
@@ -194,12 +193,12 @@ local function route(startIdx, moves)
 	end
 	return out
 end
--- ticks where the route crosses the line forward (as Laps sees it)
+-- ticks where the route crosses the line forward (as Laps sees it: a forward step that wraps)
 local function crossings(r)
 	local out = {}
 	for k = 2, #r do
 		local a, b = r[k - 1].idx, r[k].idx
-		if a > n - WRAP and b <= WRAP then
+		if b < a and a - b > n / 2 then
 			table.insert(out, k)
 		end
 	end
@@ -553,6 +552,32 @@ do
 	-- a jump of 60 frames (240 studs) in one tick is more than the banked allowance
 	local rig = stallLap(0, 60)
 	check(#laps(rig) == 0 and notCounted(rig) == 1, "F1 Champion teleported 240 studs ahead: the lap counted")
+	-- the stall over the start line, at several phases: the catch-up jump lands well past the 18
+	-- frames either side of the line the old check looked at. The lap still counts (with no
+	-- not-counted note), and the next lap is timed as one lap, with its sector splits.
+	for _, case in { { 7, 30 }, { 7, 24 }, { 7, 8 }, { 5, 21 }, { 5, 3 }, { 2, 6 } } do
+		local k, before = case[1], case[2] -- stall ticks, frames short of the line when it starts
+		local rig = newRig(CHAMP)
+		local toGo = (n - before) - 10 -- from frame 10 (start + 4 ticks of 4) to n - before
+		local legs = { { 4, 4 }, { 0, stopTicks }, { 4, toGo // 4 } }
+		if toGo % 4 > 0 then
+			table.insert(legs, { toGo % 4, 1 })
+		end
+		table.insert(legs, { 0, k })
+		table.insert(legs, { 4 * (k + 1), 1 })
+		table.insert(legs, { 0, stopTicks })
+		table.insert(legs, { 4, math.ceil(n / 4) + 2 })
+		local r = route(start, legs)
+		drive(rig, timeRoute(r, nil))
+		local got = laps(rig)
+		local a, b = got[1] and got[1].args[1], got[2] and got[2].args[1]
+		local label = string.format("%.1f s stall over the line from %d frames short", (k + 1) * 0.1, before)
+		check(#got == 2 and a.clean and b.clean and notCounted(rig) == 0, "%s: %d laps, %d not-counted notes; wanted 2 clean laps", label, #got, notCounted(rig))
+		if a and b then
+			check(b.time < a.time * 1.2, "%s: the next lap took %.2f s against %.2f s (timed as two laps?)", label, b.time, a.time)
+			check(#b.sectors == #path.sectorIndex, "%s: the next lap has %d sector splits, wanted %d", label, #b.sectors, #path.sectorIndex)
+		end
+	end
 	-- TrackPath.nearest follows a jump past its search window instead of stopping at its edge
 	for _, jump in { 13, 20, 30 } do
 		local from = 40
@@ -561,17 +586,19 @@ do
 	end
 end
 
--- 15. a lap given up after leaving the track (reversed back over the line, or out of the car) costs
--- the clean streak as finishing it would have; a clean lap given up keeps it
+-- 15. a lap given up after leaving the track (reversed back over the line, out of the car, off the
+-- plot) costs the clean streak as finishing it would have; a clean lap given up keeps it, and so
+-- does one given up before its first sector line (a player who stops lapping: off to roam, to the
+-- paddock or a buy pad, just after the line)
 do
-	-- two clean laps, then from just past the line: 8 ticks forward (`wide`: off the track), 14 back
-	-- over the line and a full lap, with `edit(r)` applied; returns the full lap's streak, the
-	-- LapVoid notes, the laps and the not-counted notes
-	local function giveUp(wide, edit)
+	-- two clean laps, then from just past the line: `fwd` ticks forward (`wide`: off the track on
+	-- ticks 3 to 8), `fwd` + 6 back over the line and a full lap, with `edit(r)` applied; returns
+	-- the full lap's streak, the LapVoid notes, the laps and the not-counted notes
+	local function giveUp(wide, fwd, edit)
 		local rig = newRig(CAR)
 		drive(rig, timeRoute(route(start, { { fpt, 2 * ticksPerLap + 6 } }), ideal))
 		check(rig.st.streak == 2, "given-up lap: streak %d before, wanted 2", rig.st.streak)
-		local r = timeRoute(route(rig.st.idx, { { fpt, 8 }, { -fpt, 14 }, { fpt, ticksPerLap + 6 } }), ideal)
+		local r = timeRoute(route(rig.st.idx, { { fpt, fwd }, { -fpt, fwd + 6 }, { fpt, ticksPerLap + 6 } }), ideal)
 		if wide then
 			for k = 3, 8 do
 				r[k].lat = width / 2 + 6
@@ -584,20 +611,53 @@ do
 		local got = laps(rig)
 		return got[3] and got[3].args[1].streak, #net.of("LapVoid", rig.player), #got, notCounted(rig)
 	end
-	local streak, voids, count, notes = giveUp(true)
+	-- out of the car at tick `at`, back in 2 ticks later; off the plot the same way
+	local function hopOut(at)
+		return function(r)
+			r[at].before = function(g)
+				g.sit(false)
+			end
+			r[at + 2].before = function(g)
+				g.sit(true)
+			end
+		end
+	end
+	local function offPlot(at)
+		return function(r)
+			r[at].before = function(g)
+				onPlot[g.player] = false
+			end
+			r[at + 2].before = function(g)
+				onPlot[g.player] = nil
+			end
+		end
+	end
+	local near = 8 -- ticks: 16 frames, well short of the first sector line
+	local far = math.ceil(path.sectorIndex[1] / fpt) + 4 -- past the first sector line
+	local streak, voids, count, notes = giveUp(true, far)
 	check(count == 3 and streak == 1 and voids == 1 and notes == 0, "untidy lap reversed over the line: next lap streak %s, %d LapVoid, %d laps, %d notes; wanted 1, 1, 3, 0", tostring(streak), voids, count, notes)
-	streak, voids, count = giveUp(false)
+	streak, voids, count = giveUp(false, far)
 	check(count == 3 and streak == 3 and voids == 0, "clean lap reversed over the line: next lap streak %s, %d LapVoid; wanted 3, 0", tostring(streak), voids)
-	-- out of the car after running wide, back in before the line
-	streak, voids, count = giveUp(true, function(r)
-		r[10].before = function(g)
-			g.sit(false)
-		end
-		r[12].before = function(g)
-			g.sit(true)
-		end
-	end)
+	streak, voids, count = giveUp(true, far, hopOut(far))
 	check(count == 3 and streak == 1 and voids == 1, "untidy lap, out of the car: next lap streak %s, %d LapVoid; wanted 1, 1", tostring(streak), voids)
+	streak, voids, count = giveUp(true, far, offPlot(far))
+	check(count == 3 and streak == 1 and voids == 1, "untidy lap, off the plot: next lap streak %s, %d LapVoid; wanted 1, 1", tostring(streak), voids)
+	-- stopped just after the line: off the track, then back over the line, out of the car or off
+	-- the plot. No botched lap was run: the streak stays
+	streak, voids, count = giveUp(true, near)
+	check(count == 3 and streak == 3 and voids == 0, "off the track just after the line, back over it: next lap streak %s, %d LapVoid; wanted 3, 0", tostring(streak), voids)
+	streak, voids, count = giveUp(true, near, hopOut(10))
+	check(count == 3 and streak == 3 and voids == 0, "off the track just after the line, out of the car: next lap streak %s, %d LapVoid; wanted 3, 0", tostring(streak), voids)
+	streak, voids, count = giveUp(true, near, offPlot(10))
+	check(count == 3 and streak == 3 and voids == 0, "off the track just after the line, off the plot: next lap streak %s, %d LapVoid; wanted 3, 0", tostring(streak), voids)
+	-- wandering off past the lost margin just after the line (void, not merely untidy) and away
+	streak, voids, count = giveUp(false, near, function(r)
+		for k = 3, 10 do
+			r[k].lat = width * 3
+		end
+		offPlot(11)(r)
+	end)
+	check(count == 3 and streak == 3 and voids == 0, "wandered off just after the line, off the plot: next lap streak %s, %d LapVoid; wanted 3, 0", tostring(streak), voids)
 end
 
 -- 16. on foot round the Dirt Track (tier 0): FootPace's step-off buffer in the real Laps.step.

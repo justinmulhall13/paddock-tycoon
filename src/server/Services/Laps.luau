@@ -26,7 +26,6 @@ local RewardService = require(script.Parent.RewardService)
 local Laps = {}
 
 local TICK = 0.1
-local WRAP_WINDOW = 18 -- frames either side of the line that count as "at the line"
 local MIN_PROGRESS = 0.9 -- fraction of the lap that must be covered in order
 local CLEAN_MARGIN = 3 -- studs past the track edge before a lap stops being clean
 -- On foot round the Dirt Track, FootPace's limits replace CLEAN_MARGIN. They start once the
@@ -61,6 +60,7 @@ type State = {
 	timing: boolean,
 	lapStart: number,
 	progress: number,
+	reach: number, -- the furthest progress this lap (abandonLap: was it under way)
 	valid: boolean,
 	clean: boolean,
 	onDirt: boolean, -- on foot round the Dirt Track: been on the dirt since the line
@@ -86,6 +86,7 @@ local function newState(): State
 		timing = false,
 		lapStart = 0,
 		progress = 0,
+		reach = 0,
 		valid = true,
 		clean = true,
 		onDirt = false,
@@ -155,9 +156,13 @@ end
 
 -- A timed lap given up before the line (reversed back over it, out of the car, off the plot, a new
 -- character): one that had already left the track or been voided costs the clean streak, as
--- finishing it would have. A clean lap given up keeps the streak.
+-- finishing it would have. A clean lap given up keeps the streak, and so does one that never got as
+-- far as its first sector line: every crossing starts a lap, so a player who stops lapping (off to
+-- roam, to the paddock or a buy pad) leaves the track on a lap they never meant to run.
 local function abandonLap(player: Player, st: State)
-	if st.timing and (not st.valid or not st.clean) and st.streak > 0 then
+	local path = st.path
+	local begun = path ~= nil and st.reach >= (path.sectorIndex[1] or 1) - 1
+	if st.timing and begun and (not st.valid or not st.clean) and st.streak > 0 then
 		st.streak = 0
 		Net.event("LapVoid"):FireClient(player) -- the HUD's clean streak goes back to 0 too
 	end
@@ -166,6 +171,7 @@ end
 local function resetLap(st: State)
 	st.timing = false
 	st.progress = 0
+	st.reach = 0
 	st.valid = true
 	st.clean = true
 	st.onDirt = false
@@ -429,13 +435,18 @@ local function step(player: Player, st: State, now: number)
 			Net.event("Notify"):FireClient(player, WRONG_WAY_TEXT, "Info")
 		end
 	end
-	local crossed = last > n - WRAP_WINDOW and idx <= WRAP_WINDOW and delta > 0
-	local crossedBack = idx > n - WRAP_WINDOW and last <= WRAP_WINDOW and delta < 0
+	-- the line sits between frame n and frame 1: a step that wrapped round past it crossed it, however
+	-- far it went (a catch-up jump after a network stall can run 40 frames and more for a fast car;
+	-- until 2026-11-30 only a step ending within 18 frames either side counted, and a longer one
+	-- slipped past the line unseen: no pay, and the next lap was timed as two)
+	local crossed = delta > 0 and idx < last
+	local crossedBack = delta < 0 and idx > last
 	if crossedBack then
 		abandonLap(player, st)
 		st.progress -= n -- reversing over the line undoes the lap
 	end
 	st.progress += delta
+	st.reach = math.max(st.reach, st.progress)
 	if crossed then
 		if st.timing and st.valid and st.progress >= n * MIN_PROGRESS then
 			completeLap(player, st, path, now, vmax)
@@ -451,6 +462,7 @@ local function step(player: Player, st: State, now: number)
 		st.timing = true
 		st.lapStart = now
 		st.progress = idx - 1
+		st.reach = st.progress
 		st.valid = true
 		st.clean = true
 		st.onDirt = footOver ~= nil and footOver <= FootPace.CLEAN
