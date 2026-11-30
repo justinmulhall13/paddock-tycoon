@@ -345,10 +345,11 @@ local STAGE_HOMES: { [string]: { Home } } = {
 	driver = { { -29, -214, FT }, { -11, -206, FW }, { -42, -206, FF } },
 	crew = { { 106, -189, 0 }, { 19, -206, FW }, { -28, -206, FF } }, -- camp: east of the garage row
 	-- facility kit, where it is built: the chairs and the lamp east of the garage row (the garage
-	-- lane runs along the bays' mouths), the tools under the camp gazebo, then east of the row
+	-- lane runs along the bays' mouths), the tools under the camp gazebo (toward its open front, the
+	-- rim clear of the folding table's legs at Z -213.4, Build/Facility), then east of the row
 	f_chair = { { 79.5, -179, 0 }, { 79.5, -179, 0 }, { 79.5, -179, 0 } },
 	f_lamp = { { 96, -178, 0 }, { 96, -178, 0 }, { 96, -178, 0 } },
-	f_tools = { { 27, -211, 0 }, { 78, -166, 0 }, { 78, -166, 0 } },
+	f_tools = { { 27, -208.5, 0 }, { 78, -166, 0 }, { 78, -166, 0 } },
 	f_workshop = { { -6, -212, 0 }, { -6, -212, 0 }, { -6, -212, 0 } },
 	f_bay2 = { { -35, -205, 0 }, { -35, -205, 0 }, { -84, -184, 0 } }, -- behind the bay it builds
 	f_emblem = { { 8, -206, FW }, { 8, -206, FW }, { -14, -206, FF } },

@@ -201,7 +201,7 @@ luau tools/check_circuit.luau    # Grand Prix layout (length, radii, clearances,
 luau tools/test_touch_look.luau  # drive free-look: touch drag-look, mouse ease-back and touch button routing (mocked input)
 luau tools/test_breakables.luau  # breakable props: speed lost by prop and car weight, the server's hit checks, the agreed timings
 python3 tools/lib/islandbundle.py tools/test_facility.luau && luau build/test_facility.luau   # HQ at every stage: collision, stair width, pitch, headroom and camera sight lines, floor furnishing, the roof walk, helipad (the Sky Shuttle parked on it), buy pad spot, z-fighting
-python3 tools/lib/islandbundle.py tools/test_trackside_pads.luau && luau build/test_trackside_pads.luau   # buy pads against the real structure spots, and the track layers built for every pad that can show (nothing stands on a pad)
+python3 tools/lib/islandbundle.py tools/test_trackside_pads.luau && luau build/test_trackside_pads.luau   # buy pads against the real structure spots, and the track and HQ layers built for every pad that can show at every tier and HQ stage (nothing stands on a pad); the trackside structures against the barriers, the pit lane and the pit crew
 selene src                       # lint (selene.toml, roblox std)
 sh tools/test_services.sh        # the services that handle money and saves, on their real source with a mocked Roblox (tools/services/): Robux receipts, SaveStore locks and rejoins, the plot lap validator, purchases and the New Season, the Grand Prix payout, save migration, the daily streak, the owner door, admin test progress kept off the global boards
 sh tools/check_generated.sh      # fails when Config/LapTimes or Config/TyrePace no longer match their generators

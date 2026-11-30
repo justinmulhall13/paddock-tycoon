@@ -8,9 +8,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Progress = require(Shared.Config.Progress)
 local Land = require(Shared.Config.Land)
+local Tracks = require(Shared.Config.Tracks)
 local TrackPath = require(Shared.Track.TrackPath)
 local Palette = require(script.Parent.Palette)
 local Placement = require(script.Parent.Placement)
+local TrackEdge = require(script.Parent.TrackEdge)
 
 local Builder = {}
 
@@ -51,18 +53,26 @@ end
 Builder.SpotRequests = {
 	{ key = "stand3", length = 160, minLength = 96, depth = 34, gap = 14, prefer = 0.985, side = 1, window = 0.06 },
 	{ key = "chairs", length = 24, depth = 7, gap = 8, prefer = 0.02, side = 1, window = 0.5 },
-	{ key = "bleach1", length = 44, minLength = 32, depth = 13, gap = 10, prefer = 0.5, side = 1, window = 0.5 },
+	-- (the bleachers stand 15 off the edge and the sponsor sign 17, its pad's rim 12.5 out: a spot
+	-- can sit by a bend, where the barrier line flares out to the edge + 12 and the catch fence
+	-- stands 2 behind it, Build/TrackLayers; tools/test_trackside_pads checks both)
+	{ key = "bleach1", length = 44, minLength = 32, depth = 13, gap = 15, prefer = 0.5, side = 1, window = 0.5 },
 	{ key = "stand1", length = 72, minLength = 48, depth = 20, gap = 12, prefer = 0.3, side = 1, window = 0.5 },
 	{ key = "stand2", length = 96, minLength = 64, depth = 26, gap = 14, prefer = 0.7, side = 1, window = 0.5 },
 	{ key = "screen", length = 44, depth = 8, gap = 18, prefer = 0.15, side = 1, window = 0.5 },
 	{ key = "tower", length = 10, depth = 10, gap = 10, prefer = 0.06, side = 1, window = 0.2 },
-	{ key = "sign1", length = 14, depth = 3, gap = 6, prefer = 0.12, side = -1, window = 0.5 },
+	{ key = "sign1", length = 14, depth = 3, gap = 17, prefer = 0.12, side = -1, window = 0.5 },
 }
 
 local spotCache: { [string]: { [string]: Placement.Spot } } = {}
 local TIER0_GAP = 16 -- Dirt Track: the chairs and the sponsor sign stand this far off the dirt edge
 
 Builder.PADDOCK_Z = -162 -- plot-local: everything below this Z is HQ/yard/pit, not trackside
+-- The pit lane (National Circuit on, Build/Trackside): plot-local X within PIT_HALF_SPAN of the
+-- middle (Build/TrackLayers) and its entry and exit tapers PIT_TAPER further, from the paddock-side
+-- track edge out PIT_DEPTH, with the verge off its outer edge VERGE_W more (Build/TrackEdge).
+local PIT_HALF_SPAN = 150
+local PIT_TAPER, PIT_DEPTH, PIT_VERGE = TrackEdge.PIT_TAPER, TrackEdge.PIT_DEPTH, TrackEdge.VERGE_W
 
 -- Dirt Track (tier 0) bend bands: every frame within a few frames of a bend, with the distance
 -- from the centreline that its dressing can reach there (Build/TrackLayers: hay bales out to
@@ -114,7 +124,8 @@ end
 
 -- Spots stay inside the land this tier's track needs (Config/Land; it is always owned by then),
 -- out of the paddock, off the spawn apron by the start line and off the track link, the bike rack
--- and the shoe cart there. On the Dirt Track they also keep
+-- and the shoe cart there, and from the National Circuit on off the pit lane and its verge (whether
+-- or not it is bought: spots never move). On the Dirt Track they also keep
 -- off the bend bands and the yard's props and pads (Land.nearDirtProp).
 local function spotsFor(plotIndex: number, origin: CFrame, path: TrackPath.Path): { [string]: Placement.Spot }
 	local k = plotIndex .. ":" .. path.tier
@@ -125,9 +136,18 @@ local function spotsFor(plotIndex: number, origin: CFrame, path: TrackPath.Path)
 	local land = Land.forTrack(path.tier)
 	local plaza = Land.plaza(path.tier)
 	local bands = if path.tier == 0 then bendBands(path) else {}
+	local laneEdge = Tracks.MAIN_STRAIGHT_Z - path.track.width / 2 -- the pit lane's track-side edge
 	local function isFree(p: Vector3): boolean
 		local l = origin:PointToObjectSpace(p)
 		if Land.inside(plaza, l.X, l.Z, -2) then
+			return false
+		end
+		if
+			path.tier >= 3
+			and math.abs(l.X) < PIT_HALF_SPAN + PIT_TAPER + 4
+			and l.Z < laneEdge + 0.5
+			and l.Z > laneEdge - PIT_DEPTH - PIT_VERGE - 1
+		then
 			return false
 		end
 		-- the track link, the bike rack and the shoe cart by the start line (Config/Land)
