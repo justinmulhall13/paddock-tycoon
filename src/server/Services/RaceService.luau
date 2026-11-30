@@ -1451,6 +1451,51 @@ local function spawnRacer(car: Car): boolean
 	return false
 end
 
+-- The team each entrant races for (car colours, pit crew and box): their paddock's. One with no
+-- paddock yet (fresh in the race lobby) takes a team that no paddock owner holds and no other
+-- entrant races for, so two drivers never share a colour, a crew and a box. There is always one:
+-- one team per plot, and Plots turns players away past the last plot.
+local function entrantTeams(entrants: { Player }): { [Player]: string }
+	local teams: { [Player]: string } = {}
+	local taken: { [string]: boolean } = {}
+	for _, p in entrants do
+		local plot = Plots.of(p)
+		if plot then
+			teams[p] = plot.team.id
+			taken[plot.team.id] = true
+		end
+	end
+	local held: { [string]: boolean } = {}
+	for _, plot in Plots.list do
+		if plot.owner ~= nil then
+			held[plot.team.id] = true
+		end
+	end
+	for _, p in entrants do
+		if teams[p] == nil then
+			local pick: string? = nil
+			for _, t in Teams.List do
+				if not taken[t.id] and not held[t.id] then
+					pick = t.id
+					break
+				end
+			end
+			if pick == nil then
+				for _, t in Teams.List do
+					if not taken[t.id] then
+						pick = t.id
+						break
+					end
+				end
+			end
+			local team = pick or Teams.List[1].id
+			teams[p] = team
+			taken[team] = true
+		end
+	end
+	return teams
+end
+
 local function buildGrid(id: number, event: Races.Event): Race?
 	type Entry = { player: Player, vehicle: string, vmax: number, tie: number }
 	local list: { Entry } = {}
@@ -1515,9 +1560,13 @@ local function buildGrid(id: number, event: Races.Event): Race?
 		return rng:NextInteger(1, n)
 	end)
 	local usedTeams: { [string]: boolean } = {}
+	local drivers: { Player } = {}
+	for _, e in list do
+		table.insert(drivers, e.player)
+	end
+	local teamOf = entrantTeams(drivers)
 	for i, e in list do
-		local plot = Plots.of(e.player)
-		local team = if plot then plot.team.id else Teams.List[1].id
+		local team = teamOf[e.player]
 		usedTeams[team] = true
 		local car = newCar("p" .. e.player.UserId, e.player, e.player.DisplayName, team, e.vehicle, mySlots[i])
 		table.insert(r.cars, car)

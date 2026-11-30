@@ -15,6 +15,9 @@
 --   * a full grid (Races.MAX_GRID): the next driver is refused, a driver already in can switch car
 --   * entering, then leaving the game: the count drops and the driver is off the entry list
 --   * entries closed (the grid is out): JoinRace refused, LeaveRace says the race has started
+--   * the grid's teams (entrantTeams): a paddock owner races for their own team; an entrant with no
+--     paddock yet takes a team no paddock owner holds and no other entrant races for, never the
+--     Red owner's colour, crew and box
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Vector3 = require("../lib/rbxshim").Vector3
@@ -22,12 +25,14 @@ local Races = require("../../src/shared/Config/Races")
 local Vehicles = require("../../src/shared/Config/Vehicles")
 local Catalog = require("../../src/shared/Config/Catalog")
 local LapTimes = require("../../src/shared/Config/LapTimes")
+local Teams = require("../../src/shared/Config/Teams")
 
 local USAGE = 'luau tools/services/race_entry.luau -a "$(cat src/server/Services/RaceService.luau)"'
 local HOOK = [[RaceService.__t = {
 	joinRace = joinRace,
 	leaveRace = leaveRace,
 	entered = entered,
+	entrantTeams = entrantTeams,
 	count = function() return enteredCount end,
 	lastCall = lastCall,
 }]]
@@ -70,11 +75,19 @@ function VS.occupied()
 	return false
 end
 
+-- the six paddocks, one per team (Services/Plots), and who owns which
+local plotOf = {}
+local plotList = {}
+for i, t in Teams.List do
+	plotList[i] = { index = i, team = t, owner = nil }
+end
+
 local stubs = {
 	["Shared.Config.Races"] = Races,
 	["Shared.Config.Vehicles"] = Vehicles,
 	["Shared.Config.Catalog"] = Catalog,
 	["Shared.Config.LapTimes"] = LapTimes,
+	["Shared.Config.Teams"] = Teams,
 	["Shared.Config.Shop"] = { ProductByKey = {} },
 	["Shared.Config.Tyres"] = { PIT_LIMIT = 80 },
 	["Shared.Track.CircuitPath"] = {
@@ -94,9 +107,11 @@ local stubs = {
 	["Services.PlayerData"] = PD,
 	["Services.VehicleService"] = VS,
 	["Services.Plots"] = {
-		of = function()
-			return nil
+		-- plotOf[player] is their paddock (nil: none yet); list is every paddock, with its owner
+		of = function(p)
+			return plotOf[p]
 		end,
+		list = plotList,
 	},
 	["Services.Lobby"] = {
 		spawnCFrame = function()
@@ -111,7 +126,7 @@ local stubs = {
 	},
 	["Services.RewardService"] = { check = function() end },
 }
-for _, name in { "Shared.Config.Circuit", "Shared.Config.Teams", "Shared.Vehicle.VehicleSpecs", "Shared.Util.Format", "Shared.Track.TrackPath", "Shared.Track.SpeedProfile", "Services.Leaderboards" } do
+for _, name in { "Shared.Config.Circuit", "Shared.Vehicle.VehicleSpecs", "Shared.Util.Format", "Shared.Track.TrackPath", "Shared.Track.SpeedProfile", "Services.Leaderboards" } do
 	stubs[name] = {}
 end
 local RaceService, env = SvcLoad.load(source, "RaceService", { sched = sched, stubs = stubs, services = { Players = players } })
@@ -285,6 +300,33 @@ do
 	check(left == false and why2 == "The race has started", "closed: LeaveRace answered %s", tostring(why2))
 	isIn(p, CAR, "closed")
 	count(1, "closed")
+end
+
+-- the grid's teams: nobody shares a team, a colour, a crew and a box
+do
+	local red, blue = newPlayer(), newPlayer()
+	plotOf[red], plotList[1].owner = plotList[1], red -- Red (Vesuvio)
+	plotOf[blue], plotList[4].owner = plotList[4], blue -- Blue (Tempest)
+	local fresh1, fresh2 = newPlayer(), newPlayer() -- no paddock yet
+	local teams = T.entrantTeams({ fresh1, red, fresh2, blue })
+	check(teams[red] == "Vesuvio" and teams[blue] == "Tempest", "paddock owners race for their own teams (%s, %s)", tostring(teams[red]), tostring(teams[blue]))
+	check(teams[fresh1] ~= nil and teams[fresh2] ~= nil and teams[fresh1] ~= teams[fresh2], "two entrants with no paddock get different teams (%s, %s)", tostring(teams[fresh1]), tostring(teams[fresh2]))
+	for _, p in { fresh1, fresh2 } do
+		local t = teams[p]
+		check(t ~= "Vesuvio" and t ~= "Tempest", "an entrant with no paddock never takes an owner's team (%s)", tostring(t))
+	end
+	-- a paddock owned by someone not in the race is not taken either
+	local away = newPlayer()
+	plotOf[away], plotList[2].owner = plotList[2], away -- Orange (Kestrel), not racing
+	local t2 = T.entrantTeams({ fresh1, red })
+	check(t2[fresh1] ~= "Vesuvio" and t2[fresh1] ~= "Kestrel", "no paddock: not the team of an owner sitting the race out (%s)", tostring(t2[fresh1]))
+	-- alone, with no paddock, on a server where nobody holds one: a team all the same
+	for _, plot in plotList do
+		plot.owner = nil
+	end
+	table.clear(plotOf)
+	local t3 = T.entrantTeams({ fresh1 })
+	check(t3[fresh1] ~= nil, "no paddock, nobody holds one: still a team (%s)", tostring(t3[fresh1]))
 end
 
 check(sched.now < 170, "the test ran into the race cycle's own registration (%.1f s)", sched.now)
