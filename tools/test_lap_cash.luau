@@ -6,6 +6,7 @@
 --   * every upgrade with fans, sponsors or prestige raises the lap payout by its pad's
 --     "+$x PER LAP" (Progress.lapGain), at every point of a greedy season
 --   * Progress.incomeRate (race prizes, products) is unchanged by the refactor
+--   * no purchase lowers the AI drivers' pay or the income estimate
 --   * the v4 save migrations: lap bests per track (best across cars), vault paid into cash once
 local P = require("../src/shared/Config/Progress")
 local Catalog = require("../src/shared/Config/Catalog")
@@ -79,6 +80,10 @@ for rebirths = 0, Catalog.MAX_GATED_REBIRTH do
 		local gain = P.lapGain(it.id, before, gm)
 		owned[it.id] = true
 		local after = P.derive(owned)
+		-- a purchase never lowers the AI drivers' pay or the income estimate (prizes, gifts): a
+		-- new best car must also out-earn the old one per second on the current track
+		check(P.aiRate(after, gm) >= P.aiRate(before, gm) - 1e-9, ("buying %s lowers the AI drivers' pay"):format(it.id))
+		check(P.incomeRate(after, gm) >= P.incomeRate(before, gm) - 1e-9, ("buying %s lowers the income estimate"):format(it.id))
 		local e = it.effects
 		local pts = (e.fans or 0) + (e.sponsors or 0) + (e.prestige or 0)
 		if pts > 0 then
