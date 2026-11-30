@@ -296,6 +296,7 @@ local function placeholderBody(v: Vehicles.Vehicle, spec: VehicleSpecs.Spec): Mo
 	body.BottomSurface = Enum.SurfaceType.Smooth
 	body.Parent = m
 	m.WorldPivot = CFrame.identity
+	m:SetAttribute("Placeholder", true) -- tint paints it all over (a repaint must know)
 	return m
 end
 
@@ -635,13 +636,17 @@ local function placeholderWheels(spec: VehicleSpecs.Spec, names: { string }, bik
 	return out
 end
 
+local function hasGold(player: Player): boolean
+	local s = PlayerData.get(player)
+	return s ~= nil and s.passes.GoldLivery == true
+end
+
 -- Team paint: Paint = Primary takes the livery (team primary, or gold with the Gold Livery pass),
 -- Secondary / Accent the team's other colours. The placeholder box is painted all over.
 local function tint(player: Player, body: Model, placeholder: boolean)
 	local plot = Plots.of(player)
 	local team = plot and plot.team
-	local s = PlayerData.get(player)
-	local primary = if s and s.passes.GoldLivery then GOLD_LIVERY elseif team then Color3.fromHex(team.primary) else nil
+	local primary = if hasGold(player) then GOLD_LIVERY elseif team then Color3.fromHex(team.primary) else nil
 	if placeholder then
 		if primary then
 			for _, d in body:GetDescendants() do
@@ -653,6 +658,20 @@ local function tint(player: Player, body: Model, placeholder: boolean)
 		return
 	end
 	BodyKit.paint(body, primary, if team then Color3.fromHex(team.secondary) else nil, if team then Color3.fromHex(team.accent) else nil)
+end
+
+-- Gold Livery bought (or gone) while a car is out: repaint its body now, as Garage repaints the
+-- parked displays, instead of only on the next spawn.
+local function refreshLivery(car: Car)
+	local gold = hasGold(car.player)
+	if car.model:GetAttribute("GoldLivery") == gold then
+		return
+	end
+	local body = car.model:FindFirstChild("Body")
+	if body and body:IsA("Model") then
+		tint(car.player, body, body:GetAttribute("Placeholder") == true)
+	end
+	car.model:SetAttribute("GoldLivery", gold)
 end
 
 -- The get-back-in prompt on the seat (disabled until the car is left): "Ride" on a bike, "Drive"
@@ -941,6 +960,7 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, B
 
 	-- body: every remaining part welded to BodyRoot
 	tint(player, body, not fromAsset)
+	model:SetAttribute("GoldLivery", hasGold(player)) -- the livery it was painted with (refreshLivery)
 	for _, d in body:GetDescendants() do
 		if d:IsA("BasePart") and not moving[d] then
 			visual(d)
@@ -2647,7 +2667,8 @@ function VehicleService.init()
 		busy[player] = nil
 		lastCall[player] = nil
 	end)
-	-- a new season can take away the car being driven on the plot or the island
+	-- a new season can take away the car being driven on the plot or the island; a Gold Livery
+	-- bought while driving repaints it
 	PlayerData.Changed:Connect(function(player: Player, key: string)
 		if key ~= "owned" and key ~= "derived" and key ~= "passes" then
 			return
@@ -2655,6 +2676,8 @@ function VehicleService.init()
 		local car = active[player]
 		if car and not car.destroyed and (car.mode == "Plot" or car.mode == "Roam") and not canUse(player, car.vehicle, true) then
 			destroyCar(car)
+		elseif car and not car.destroyed and key == "passes" then
+			refreshLivery(car)
 		end
 	end)
 	task.spawn(function()

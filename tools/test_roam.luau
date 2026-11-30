@@ -8,7 +8,8 @@
 -- exposes the locals driven here; requires the REAL island modules (Config/Island,
 -- Island/IslandShape, Island/RoadPath) and Vehicles/VehicleSpecs. Part 1 checks the pure rules in
 -- VehicleService.Roam against real island points; part 2 drives the real guardCar (the Plot / Roam
--- handover at the plot box, no ROAM button), spawn, endRoam, exit and flight code paths on fake cars. Errors (exit status 1) when any check fails.
+-- handover at the plot box, no ROAM button), spawn, endRoam, exit and flight code paths on fake cars;
+-- part 3 the Gold Livery repaint of the car being driven. Errors (exit status 1) when any check fails.
 local Shim = require("./lib/rbxshim")
 local Island = require("../src/shared/Config/Island")
 local IslandShape = require("../src/shared/Island/IslandShape")
@@ -218,6 +219,8 @@ local function plotContains(plot: any, pos: any, margin: number?): boolean
 	return math.abs(l.X) <= World.PLOT_SIZE_X / 2 - m and l.Z >= -World.PLOT_SIZE_Z / 2 + m and l.Z <= World.PLOT_SIZE_Z / 2 - m
 end
 local closedDoors: { [number]: boolean } = {} -- plot index -> its Owner Door is Locked
+local paints: { any } = {} -- BodyKit.paint calls
+local dataChanged: { any } = {} -- handlers connected to PlayerData.Changed (VehicleService.init)
 local stubs: { [string]: any } = {
 	["Shared.Config.Vehicles"] = Vehicles,
 	["Shared.Config.World"] = World,
@@ -232,7 +235,12 @@ local stubs: { [string]: any } = {
 	},
 	["Shared.Config.Teams"] = { ById = {} },
 	["Shared.Config.Races"] = { REENTER_SECONDS = 20 },
-	["Shared.Vehicle.BodyKit"] = {},
+	["Shared.Vehicle.BodyKit"] = {
+		-- records each repaint (part 3: the Gold Livery on the car being driven)
+		paint = function(model: any, primary: any, secondary: any, accent: any)
+			table.insert(paints, { model = model, primary = primary, secondary = secondary, accent = accent })
+		end,
+	},
 	["Shared.Track.TrackPath"] = {
 		-- a stand-in track: ten frames at the plot origin (plotGrid only needs a frame to stand on)
 		get = function(origin: any): any
@@ -270,7 +278,12 @@ local stubs: { [string]: any } = {
 		get = function(p: any): any
 			return session(p)
 		end,
-		Changed = signal(),
+		Changed = {
+			Connect = function(_self: any, fn: any): any
+				table.insert(dataChanged, fn)
+				return { Disconnect = function() end }
+			end,
+		},
 		patch = function() end,
 	},
 	["Services.Plots"] = {
@@ -334,7 +347,9 @@ local env: any = setmetatable({
 	end,
 	Vector3 = Vector3,
 	CFrame = CFrame,
-	Color3 = { fromHex = function() end, fromRGB = function() end, new = function() end },
+	Color3 = { fromHex = function(hex: string): string
+		return hex -- the hex stands in for the colour (part 3 compares liveries)
+	end, fromRGB = function() end, new = function() end },
 	Enum = setmetatable({}, { __index = function(): any
 		return setmetatable({}, { __index = function(_: any, k: string): string
 			return k
@@ -1358,6 +1373,71 @@ do
 		drop(fc)
 	end
 	closedDoors[2] = nil
+end
+
+------------------------------------------------------------------------------------------------
+print("-- part 3: a Gold Livery bought while driving repaints the car in use")
+do
+	VS.init() -- connects the real PlayerData.Changed handler (its guard loop sleeps: nothing advances here)
+	check(#dataChanged == 1, "init connects one PlayerData.Changed handler (%d)", #dataChanged)
+	local function fire(player: any, key: string)
+		for _, fn in dataChanged do
+			fn(player, key)
+		end
+	end
+	-- a body as build leaves it: a Model named Body (the placeholder box carries Placeholder = true)
+	local function giveBody(car: any, placeholder: boolean): any
+		local shell: any = { Color = "white" }
+		function shell.IsA(_self: any, cls: string): boolean
+			return cls == "BasePart"
+		end
+		local body: any = { Name = "Body", shell = shell }
+		attributes(body)
+		if placeholder then
+			body:SetAttribute("Placeholder", true)
+		end
+		function body.IsA(_self: any, cls: string): boolean
+			return cls == "Model"
+		end
+		function body.GetDescendants(): any
+			return { shell }
+		end
+		function car.model.FindFirstChild(_self: any, n: string): any
+			return if n == "Body" then body else nil
+		end
+		car.model:SetAttribute("GoldLivery", false) -- built in team colours
+		return body
+	end
+	local pg = newPlayer("G", 3)
+	session(pg).passes.GoldLivery = nil
+	for _, mode in { "Plot", "Roam", "Race" } do
+		local c = plotCar(pg, "F1", v3(0, 1, 0), v3(1, 0, 0))
+		c.mode = mode
+		local body = giveBody(c, false)
+		table.clear(paints)
+		session(pg).passes.GoldLivery = true
+		fire(pg, "passes")
+		local p = paints[1]
+		check(#paints == 1 and p.model == body and p.primary == "#D4AF37", "%s car: Gold Livery bought while driving repaints its body gold (%d paints, %s)", mode, #paints, tostring(p and p.primary))
+		check(p ~= nil and p.secondary == "#00ff00" and p.accent == "#0000ff", "%s car: secondary and accent stay the team's", mode)
+		check(c.model:GetAttribute("GoldLivery") == true and not c.destroyed, "%s car: kept, marked gold", mode)
+		fire(pg, "passes")
+		fire(pg, "owned")
+		check(#paints == 1, "%s car: no repaint while the livery is unchanged (%d)", mode, #paints)
+		session(pg).passes.GoldLivery = nil
+		fire(pg, "passes")
+		check(#paints == 2 and paints[2].primary == "#ff0000", "%s car: back to the team primary when the pass is gone (%s)", mode, tostring(paints[2] and paints[2].primary))
+		drop(c)
+	end
+	-- the placeholder box (no asset) is painted all over
+	local c = plotCar(pg, "F1", v3(0, 1, 0), v3(1, 0, 0))
+	local body = giveBody(c, true)
+	table.clear(paints)
+	session(pg).passes.GoldLivery = true
+	fire(pg, "passes")
+	check(#paints == 0 and body.shell.Color == "#D4AF37", "placeholder car: its box turns gold (%s)", tostring(body.shell.Color))
+	drop(c)
+	session(pg).passes.GoldLivery = nil
 end
 
 for _, line in gaps do
