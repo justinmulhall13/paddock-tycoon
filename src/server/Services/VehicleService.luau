@@ -1091,9 +1091,13 @@ local GROUND_BARRIERS = 8 -- CarBarrier walls a ground ray may pass through befo
 -- The ground a vehicle would stand on, straight down from `origin` for `reach` studs: what a car
 -- collides with (the Car group: never another vehicle or a character), and never one of the
 -- invisible CarBarrier walls along the rails and the circuit (DriveController.cast: they are not
--- road), which the ray goes on through. Water counts (the callers refuse it themselves).
-local function groundRay(car: Car, origin: Vector3, reach: number): RaycastResult?
-	local ignore: { Instance } = { car.model }
+-- road), which the ray goes on through. Water counts (the callers refuse it themselves). `own` is
+-- the vehicle's model when it already stands in the world (it is never its own ground).
+local function groundRayFrom(own: Instance?, origin: Vector3, reach: number): RaycastResult?
+	local ignore: { Instance } = {}
+	if own then
+		table.insert(ignore, own)
+	end
 	for _, name in { "Vehicles", "GhostCars" } do
 		local f = workspace:FindFirstChild(name)
 		if f then
@@ -1119,6 +1123,10 @@ local function groundRay(car: Car, origin: Vector3, reach: number): RaycastResul
 		table.insert(ignore, hit.Instance)
 	end
 	return nil
+end
+
+local function groundRay(car: Car, origin: Vector3, reach: number): RaycastResult?
+	return groundRayFrom(car.model, origin, reach)
 end
 
 -- No ground within PARK_PROBE under the vehicle's pivot (the ground under its centre): it is high
@@ -2261,19 +2269,39 @@ local function helipadSpot(plot: Plots.Plot): CFrame?
 	return CFrame.new(pos) * plot.origin.Rotation
 end
 
+-- Ground a flying car can take off from, straight down from `origin`: what a car stands on
+-- (groundRayFrom: through the invisible CarBarrier walls, never on a vehicle or a character), and
+-- never the sea (the water, or the seabed under it) or the crater's lava lake.
+local function takeOffGround(origin: Vector3, reach: number): Vector3?
+	local hit = groundRayFrom(nil, origin, reach)
+	if not hit then
+		return nil
+	end
+	local p = hit.Position
+	if hit.Material == Enum.Material.Water then
+		return nil
+	end
+	if Island ~= nil and IslandShape ~= nil and p.Y < Island.WATER_Y + 0.5 and IslandShape.isWater(p.X, p.Z) then
+		return nil
+	end
+	if IslandShape ~= nil and IslandShape.lavaAt(p.X, p.Y + 1, p.Z) then
+		return nil
+	end
+	return p
+end
+
 -- The flying car takes off where the player stands: on the ground 8 studs ahead, facing ahead.
-local function takeOffSpot(char: Model, root: BasePart): CFrame
+-- With no such ground there (the sea, a drop past a cliff edge or a bridge rail), on the ground
+-- under the player instead; standing on nothing at all, just under their feet.
+local function takeOffSpot(root: BasePart): CFrame
 	local look = root.CFrame.LookVector
 	local flat = Vector3.new(look.X, 0, look.Z)
 	flat = if flat.Magnitude < 0.1 then Vector3.new(0, 0, -1) else flat.Unit
 	local spot = root.Position + flat * 8
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { folder, char }
-	params.RespectCanCollide = true
-	local hit = workspace:Raycast(spot + Vector3.new(0, 6, 0), Vector3.new(0, -60, 0), params)
-	local ground = if hit then hit.Position + Vector3.new(0, 0.2, 0) else spot - Vector3.new(0, 3, 0)
-	return CFrame.lookAt(ground, ground + flat)
+	local ground = takeOffGround(spot + Vector3.new(0, 6, 0), 60)
+		or takeOffGround(root.Position + Vector3.new(0, 1, 0), 60)
+	local at = if ground then ground + Vector3.new(0, 0.2, 0) else root.Position - Vector3.new(0, 3, 0)
+	return CFrame.lookAt(at, at + flat)
 end
 
 -- Remote "SpawnVehicle": on the owner's own plot, its track (Plot mode). Anywhere else, once free
@@ -2341,7 +2369,7 @@ function VehicleService.spawn(player: Player, vehicleId: any): (boolean, string?
 	if closed then
 		if v.flying and plot and (not Island or Roam.inHubBox(root.Position.X, root.Position.Z)) then
 			-- free roam shut: the flying car keeps the old world box over the paddocks
-			if not place(player, v, takeOffSpot(char, root), "Plot") then
+			if not place(player, v, takeOffSpot(root), "Plot") then
 				return false, "Couldn't spawn the car"
 			end
 			return true, nil
@@ -2350,7 +2378,7 @@ function VehicleService.spawn(player: Player, vehicleId: any): (boolean, string?
 	end
 	local at: CFrame?
 	if v.flying then
-		at = takeOffSpot(char, root)
+		at = takeOffSpot(root)
 	else
 		local look = root.CFrame.LookVector
 		at = Roam.spawnTarget(root.Position.X, root.Position.Z, look.X, look.Z, SPAWN_ROAD_REACH)

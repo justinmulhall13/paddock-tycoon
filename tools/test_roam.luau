@@ -36,7 +36,7 @@ local function vehicleServiceSource(): string
 		.. "onVacant = onVacant, exitRemote = exitRemote, "
 		.. "flightRemote = flightRemote, resetCar = resetCar, "
 		.. "makeMassless = makeMassless, restoreCharacter = restoreCharacter, "
-		.. "guardWalker = guardWalker }\n"
+		.. "guardWalker = guardWalker, takeOffSpot = takeOffSpot }\n"
 	return string.sub(text, 1, #text - #TAIL) .. hook .. TAIL .. "\n"
 end
 local source: string = vehicleServiceSource()
@@ -1563,6 +1563,85 @@ do
 	check(hb.model:GetAttribute("Flying") == false, "over a bridge across the water: the guard leaves the rotors off")
 	drop(hb)
 	workspaceMock.Raycast = saved
+end
+
+-- q2. where a called flying car takes off (off the plot): on the ground 8 studs ahead the way a car
+-- stands on it (Car group, through the invisible CarBarrier rails, never another player), never on
+-- the sea or with nothing under it: then on the ground under the player instead
+do
+	local saved = workspaceMock.Raycast
+	local savedPlayers = services.Players.GetPlayers
+	local barrier = { CollisionGroup = "CarBarrier", Name = "Collider" }
+	local other = newPlayer("TO2", 2)
+	services.Players.GetPlayers = function(): any
+		return { other }
+	end
+	local function filtered(params: any, inst: any): boolean
+		for _, f in (params and params.FilterDescendantsInstances) or {} do
+			if f == inst then
+				return true
+			end
+		end
+		return false
+	end
+	-- a road deck at y 9; a rail's collider (top y 14) and another player's character (top y 12)
+	-- over the spot 8 studs ahead (x > 1600), the open sea past x 1605
+	local function world(water: boolean): any
+		return function(_self: any, origin: any, dir: any, params: any): any
+			if dir.Y >= 0 then
+				return nil
+			end
+			if water and origin.X > 1605 then
+				return { Position = v3(origin.X, Island.WATER_Y, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Water" }
+			end
+			if origin.X > 1600 then
+				if not (params and params.CollisionGroup == "Car") then
+					return { Position = v3(origin.X, 14, origin.Z), Instance = barrier, Normal = v3(0, 1, 0), Material = "Plastic" }
+				end
+				if not filtered(params, barrier) then
+					return { Position = v3(origin.X, 14, origin.Z), Instance = barrier, Normal = v3(0, 1, 0), Material = "Plastic" }
+				end
+				if not filtered(params, other.Character) then
+					return { Position = v3(origin.X, 12, origin.Z), Instance = other.Character, Normal = v3(0, 1, 0), Material = "Plastic" }
+				end
+			end
+			return { Position = v3(origin.X, 9, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Concrete" }
+		end
+	end
+	local pt = newPlayer("TO", 1)
+	local function standAt(x: number)
+		local at = v3(x, 12, 1200)
+		pt.root.Position = at
+		pt.root.CFrame = CFrame.lookAt(at, at + v3(1, 0, 0))
+	end
+	-- facing a rail 8 studs ahead: on the road under it, not on top of the collider
+	workspaceMock.Raycast = world(false)
+	standAt(1596)
+	local cf = T.takeOffSpot(pt.root)
+	check(near(cf.Position.X, 1604, 1e-6) and near(cf.Position.Y, 9.2, 1e-6), "flying car called facing a rail: on the road (%s)", tostring(cf.Position))
+	check(cf.LookVector.X > 0.99, "flying car called: faces the way the player faces")
+	-- at the end of a pier facing the sea: on the pier under the player, not on the water
+	workspaceMock.Raycast = world(true)
+	standAt(1600)
+	cf = T.takeOffSpot(pt.root)
+	check(near(cf.Position.X, 1600, 1e-6) and near(cf.Position.Y, 9.2, 1e-6), "flying car called facing the sea: on the ground under the player (%s)", tostring(cf.Position))
+	-- at a cliff edge with nothing ahead within reach: on the ground under the player
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.X > 1605 then
+			return nil
+		end
+		return { Position = v3(origin.X, 9, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Rock" }
+	end
+	cf = T.takeOffSpot(pt.root)
+	check(near(cf.Position.X, 1600, 1e-6) and near(cf.Position.Y, 9.2, 1e-6), "flying car called at a cliff edge: on the ground under the player (%s)", tostring(cf.Position))
+	-- nothing under anyone (in the air): just under the player's feet, as before
+	workspaceMock.Raycast = function(): any
+		return nil
+	end
+	cf = T.takeOffSpot(pt.root)
+	check(near(cf.Position.X, 1600, 1e-6) and near(cf.Position.Y, 9, 1e-6), "flying car called in the air: under the player's feet (%s)", tostring(cf.Position))
+	workspaceMock.Raycast = saved
+	services.Players.GetPlayers = savedPlayers
 end
 
 ------------------------------------------------------------------------------------------------
