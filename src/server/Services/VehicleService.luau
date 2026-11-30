@@ -1132,8 +1132,9 @@ end
 -- whatever pose it had. A car is only moved when it was left in the air (its pivot more than
 -- EXIT_AIR over the ground) or tipped past PARK_UPRIGHT: one sitting on its wheels, on a slope
 -- or a bank too, stays exactly where it stopped. Returns false when there is no ground within
--- PARK_PROBE, or only ground too steep to stand on with the vehicle in the air over it (onVacant
--- then sets it down with the long probe, or sends it back).
+-- PARK_PROBE, only ground too steep to stand on with the vehicle in the air over it, or ground no
+-- vehicle is left on (noParking: the sea, the closed GP circuit, a locked paddock); onVacant then
+-- sets it down with the long probe, or sends it back.
 -- A parked vehicle's frame with its pivot (the ground under its centre) at `p`, facing the flat
 -- unit `look`, on ground facing `normal`: its look tilted into the slope so neither the nose nor
 -- the tail sinks into a hill; a car also rolls with a side slope (up = the normal), a bike stays
@@ -1148,6 +1149,9 @@ local function groundFrame(p: Vector3, look: Vector3, normal: Vector3, bike: boo
 	return CFrame.lookAt(p, p + along, if bike then Vector3.yAxis else n)
 end
 
+-- (below: why a vehicle may not stand on the ground `hit` found under it, nil when it may)
+local noParking: (car: Car, hit: RaycastResult) -> string?
+
 local function standParked(car: Car): boolean
 	local cf = car.model:GetPivot()
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
@@ -1161,7 +1165,9 @@ local function standParked(car: Car): boolean
 	end
 	local bike = car.vehicle.seat == "Bike"
 	local hit = groundRay(car, cf.Position + Vector3.new(0, 3, 0), PARK_PROBE + 3)
-	if not hit then
+	if not hit or noParking(car, hit) ~= nil then
+		-- (the sea, the closed GP circuit or a locked paddock under a flyer left hovering at its
+		-- flight floor there: never parked on it; setDownForExit refuses it too, so it goes back)
 		return false
 	end
 	if hit.Normal.Y <= AIR_EXIT_FLAT then
@@ -1617,6 +1623,19 @@ local function overClosedPaddock(player: Player, pos: Vector3): boolean
 	return plot ~= nil and not Plots.isAllowed(plot, player)
 end
 
+-- Over the open sea, where the client's flight floor (DriveController flightFloor) holds a flyer
+-- SEA_FLOOR over the water, so nothing can come down there: isWater ground with the water itself
+-- (or nothing) straight under the vehicle. A bridge or a deck over the water is ground.
+local SEA = "You can't land on the sea"
+local function overSea(car: Car): boolean
+	local p = car.chassis.Position
+	if Island == nil or IslandShape == nil or not IslandShape.isWater(p.X, p.Z) then
+		return false
+	end
+	local hit = groundRay(car, p, AIR_EXIT_PROBE)
+	return hit == nil or hit.Material == Enum.Material.Water or hit.Position.Y < Island.WATER_Y + 0.5
+end
+
 -- One speed sample: true once the over-limit samples (with decay) reach SPEED_STRIKES. `flat`
 -- measures the horizontal component only (Roam: a long fall off a mountain never strikes).
 local function speedStrike(car: Car, pos: Vector3, now: number, flying: boolean, flat: boolean): boolean
@@ -1994,8 +2013,12 @@ local function switchMode(car: Car, mode: Mode)
 	local last = car.model:GetAttribute("ModeNoteAt")
 	if mode == "Roam" and (type(last) ~= "number" or now - last > MODE_NOTE_GAP) then
 		car.model:SetAttribute("ModeNoteAt", now)
-		local verb = if car.vehicle.flying then "Fly" else "Drive"
-		notify(car.player, ("Free roam! %s anywhere on the island. Laps pay on your own track"):format(verb), "Good")
+		-- (the helicopter never laps: Laps.subject)
+		local text = if car.vehicle.heli
+			then "Free roam! Fly anywhere on the island"
+			elseif car.vehicle.flying then "Free roam! Fly anywhere on the island. Laps pay on your own track"
+			else "Free roam! Drive anywhere on the island. Laps pay on your own track"
+		notify(car.player, text, "Good")
 	end
 end
 
@@ -2009,6 +2032,14 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 	local plot = Plots.of(car.player)
 	if plot and Plots.contains(plot, pos, PLOT_ENTER) and pos.Y >= -20 then
 		switchMode(car, "Plot") -- the plot guard takes it from the next check
+		car.lastCheck = now
+		return
+	end
+	if car.vehicle.heli and not flying and overSea(car) then
+		-- the Sky Shuttle drifting out over the sea with its rotors off (STOP ROTORS near a coast):
+		-- the flight floor holds it there, so its rotors come back on, as over the circuit
+		car.model:SetAttribute("Flying", true)
+		notify(car.player, SEA, "Info")
 		car.lastCheck = now
 		return
 	end
@@ -2490,6 +2521,24 @@ local function airborne(car: Car): boolean
 	return workspace:Raycast(c, Vector3.new(0, -math.max(reach, HELI_EXIT_DROP), 0), params) == nil
 end
 
+-- The sea (the water, or the seabed under it), the closed GP circuit (off a race) and a paddock
+-- whose door keeps the driver out: no vehicle is set down or left parked there (setDownForExit,
+-- standParked). Returns the reason, or nil.
+function noParking(car: Car, hit: RaycastResult): string?
+	local p = hit.Position
+	local sea = Island ~= nil and IslandShape ~= nil and p.Y < Island.WATER_Y + 0.5 and IslandShape.isWater(p.X, p.Z)
+	if hit.Material == Enum.Material.Water or sea then
+		return "Fly over land to get out"
+	end
+	if car.mode ~= "Race" and overCircuit(p) then
+		return "You can't land on the Grand Prix circuit"
+	end
+	if car.mode ~= "Race" and overClosedPaddock(car.player, p) then
+		return CLOSED_PADDOCK
+	end
+	return nil
+end
+
 -- Getting out in the air (Space or gamepad A in the Aero-Formula or the Sky Shuttle; owner,
 -- 2026-11-24): the vehicle is set down on the ground straight under it first (flight off, its
 -- pivot on the ground, facing the way it flew, anchored as every parked vehicle is), so the driver
@@ -2502,19 +2551,13 @@ function setDownForExit(car: Car): string?
 	if not hit then
 		return "Fly over land to get out"
 	end
-	local p = hit.Position
-	local sea = Island ~= nil and IslandShape ~= nil and p.Y < Island.WATER_Y + 0.5 and IslandShape.isWater(p.X, p.Z)
-	if hit.Material == Enum.Material.Water or sea then
-		return "Fly over land to get out"
+	local why = noParking(car, hit)
+	if why then
+		return why
 	end
+	local p = hit.Position
 	if hit.Normal.Y <= AIR_EXIT_FLAT then
 		return "Find flatter ground to get out"
-	end
-	if car.mode ~= "Race" and overCircuit(p) then
-		return "You can't land on the Grand Prix circuit"
-	end
-	if car.mode ~= "Race" and overClosedPaddock(car.player, p) then
-		return CLOSED_PADDOCK
 	end
 	local cf = car.chassis.CFrame
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
@@ -2617,6 +2660,12 @@ local function flightRemote(player: Player, on: any)
 	end
 	if not on and overClosedPaddock(player, car.chassis.Position) then
 		notify(player, CLOSED_PADDOCK, "Info")
+		return
+	end
+	-- nor over the open sea: the flight floor would hold it over the water for good (the Sky
+	-- Shuttle with its rotors still turning and its controls dead)
+	if not on and overSea(car) then
+		notify(player, SEA, "Info")
 		return
 	end
 	car.model:SetAttribute("Flying", on)

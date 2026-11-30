@@ -661,6 +661,15 @@ car.chassis.Position = v3(-95, 1, 420)
 T.guardCar(car, clock + 110)
 check(car.mode == "Roam" and #notes == before and car.prompt.ActionText == "Drive", "out again within 20 s: Roam, no second toast, prompt kept")
 drop(car)
+-- the Sky Shuttle off its plot: its toast never promises laps (the helicopter never laps)
+do
+	local pah = newPlayer("AH", 2)
+	local hcar = plotCar(pah, "Helicopter", v3(-95, 1, 440), v3(0, 0, -1))
+	hcar.chassis.Position = v3(-95, 1, 425)
+	T.guardCar(hcar, clock + 200)
+	check(hcar.mode == "Roam" and lastNote(pah) == "Free roam! Fly anywhere on the island", "out in the Sky Shuttle: no laps in the toast (%s)", tostring(lastNote(pah)))
+	drop(hcar)
+end
 
 -- b. a Roam ground car on the Grand Prix circuit: back on the promenade road
 local pb = newPlayer("B", 1)
@@ -1215,6 +1224,30 @@ do
 	check(not hc4.destroyed and hc4.model:GetAttribute("Flying") == false, "left hovering low: parked, flight off (flying %s)", tostring(hc4.model:GetAttribute("Flying")))
 	drop(hc4)
 
+	-- the Sky Shuttle left hovering at the sea floor (its skids 3 over the water) and the
+	-- Aero-Formula 6 over the closed GP circuit (its flight floor): neither is parked on the water
+	-- or the racing surface, both go back
+	workspaceMock.Raycast = water
+	local ph5 = newPlayer("H5", 2, v3(4000, 9, 505))
+	local hc5 = plotCar(ph5, "Helicopter", v3(4000, 5, 500), v3(0, 0, 1))
+	hc5.model:SetAttribute("Flying", true)
+	hc5.seat.Occupant = nil
+	T.onVacant(hc5)
+	check(hc5.destroyed and #hc5.model.pivots == 0, "left hovering low over the sea: sent back, not parked on the water (%d pivots)", #hc5.model.pivots)
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.Y + dir.Y > 0 then
+			return nil
+		end
+		return { Position = v3(origin.X, 0, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Asphalt" }
+	end
+	local ph6 = newPlayer("H6", 1)
+	local hc6 = newCar(ph6, "AeroFormula", v3(500, 6, 100), v3(1, 0, 0), 1, 1)
+	hc6.model:SetAttribute("Flying", true)
+	hc6.seat.Occupant = nil
+	T.onVacant(hc6)
+	check(hc6.destroyed and #hc6.model.pivots == 0, "left hovering low over the GP circuit: sent back, not parked on it (%d pivots)", #hc6.model.pivots)
+	drop(hc6)
+
 	-- set down on a 30 degree hillside: parked along the slope (up = the ground's normal), so
 	-- neither end is buried in the hill
 	local slope = v3(0, math.cos(math.rad(30)), math.sin(math.rad(30)))
@@ -1451,6 +1484,53 @@ do
 		drop(fc)
 	end
 	closedDoors[2] = nil
+end
+
+-- q. the open sea (isWater ground, the flight floor holds a flyer 10 over it): never landed on.
+-- STOP ROTORS / LAND over it is refused; a Sky Shuttle that drifts out over it with its rotors off
+-- gets them back; over a bridge across the water the landing stands.
+do
+	check(IslandShape.isWater(1600, 1200), "fixture: (1600, 1200) is the sea")
+	local saved = workspaceMock.Raycast
+	local function sea(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.Y + dir.Y > Island.WATER_Y then
+			return nil
+		end
+		return { Position = v3(origin.X, Island.WATER_Y, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Water" }
+	end
+	workspaceMock.Raycast = sea
+	local ps = newPlayer("SEA", 1)
+	for _, id in { "Helicopter", "AeroFormula" } do
+		advance(1)
+		local fc = newCar(ps, id, v3(1600, Island.WATER_Y + 10, 1200), v3(1, 0, 0), 1, 1)
+		fc.model:SetAttribute("Flying", true)
+		T.flightRemote(ps, false)
+		check(fc.model:GetAttribute("Flying") == true and lastNote(ps) == "You can't land on the sea", "%s: landing over the sea: refused (%s)", id, tostring(lastNote(ps)))
+		drop(fc)
+	end
+	-- rotors off over land, then drifted out over the sea: the guard starts them again
+	advance(1)
+	local hd = newCar(ps, "Helicopter", v3(1600, Island.WATER_Y + 10, 1200), v3(1, 0, 0), 1, 1)
+	hd.model:SetAttribute("Flying", false)
+	T.guardCar(hd, clock)
+	check(hd.model:GetAttribute("Flying") == true and #hd.model.pivots == 0 and lastNote(ps) == "You can't land on the sea", "the Sky Shuttle drifting over the sea with its rotors off: rotors on (%s)", tostring(lastNote(ps)))
+	drop(hd)
+	-- a bridge deck 60 over the water: the landing stands
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.Y + dir.Y > 60 then
+			return nil
+		end
+		return { Position = v3(origin.X, 60, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Concrete" }
+	end
+	advance(1)
+	local hb = newCar(ps, "Helicopter", v3(1600, 80, 1200), v3(1, 0, 0), 1, 1)
+	hb.model:SetAttribute("Flying", true)
+	T.flightRemote(ps, false)
+	check(hb.model:GetAttribute("Flying") == false, "rotors off over a bridge across the water: accepted")
+	T.guardCar(hb, clock)
+	check(hb.model:GetAttribute("Flying") == false, "over a bridge across the water: the guard leaves the rotors off")
+	drop(hb)
+	workspaceMock.Raycast = saved
 end
 
 ------------------------------------------------------------------------------------------------
