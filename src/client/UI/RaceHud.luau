@@ -92,7 +92,7 @@ local Paint = {
 }
 
 local TICK = 0.1 -- lap clock / countdown rate
-local WRAP_WINDOW = 18 -- frames either side of the line that count as "at the line" (matches Laps)
+local WRAP_WINDOW = 18 -- frames either side of the line that count as "at the line" (Laps counts any wrapped step)
 local LOST_MARGIN = 2.5 -- track widths off the centreline before the local clock stops
 local MIN_PROGRESS = 0.9 -- fraction of the lap covered in order before a crossing completes it (Laps)
 local SAME_CROSSING = 2 -- seconds: a second report of a crossing this soon is the same crossing
@@ -1765,13 +1765,10 @@ local function onPlotSector(info: any)
 end
 
 -- A plot lap that went round but was not counted: Laps has put the clean streak back to 0.
+-- Also sent for a lap given up by leaving the plot, which the HUD sees first (the clock has left
+-- Plot mode by then), so it clears the streak whatever the mode: Laps keeps one streak per player.
 local function onPlotLapVoid()
-	local path = clock.path
-	if clock.mode ~= "Plot" or not path then
-		return
-	end
-	local last = plotLast[trackKey(path)]
-	if last then
+	for _, last in plotLast do
 		last.streak = 0
 	end
 	renderLapPanel()
