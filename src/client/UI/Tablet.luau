@@ -1216,7 +1216,7 @@ do
 		c.head.BackgroundColor3 = headColor
 		c.root.BackgroundColor3 = if dim then P.CARD_LOCKED else P.CARD
 		c.edge.Color = if tagged then C.Yellow else C.Outline
-		c.class.Text = string.upper(v.class)
+		c.class.Text = string.upper(Vehicles.className(v))
 		c.tagBox.Visible = tagged
 		c.tag.Text = e.tag
 		c.order.Visible = not tagged and not e.isNew -- the NEW ribbon sits over that corner
@@ -1227,8 +1227,8 @@ do
 		c.name.TextColor3 = if dim then C.SubText else C.Text
 		c.blurb.Text = v.blurb
 		c.speed.Text = kmh(v.vmax) .. " km/h"
-		c.classValue.Text = v.class
-		fitTitle(c.classValue, 20, 14, (w - 28) / 3 - 6) -- "Helicopter" is the longest class
+		c.classValue.Text = Vehicles.className(v)
+		fitTitle(c.classValue, 20, 14, (w - 28) / 3 - 6) -- "Grand Prix" and "Helicopter" are the longest
 		c.lap.Text = e.lap
 		c.speedFill.BackgroundColor3 = if dim then C.Disabled else color
 		setFill(c.speedFill, v.vmax / MAX_VMAX)

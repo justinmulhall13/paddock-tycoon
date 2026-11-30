@@ -37,6 +37,27 @@ for t = 0, 2 * 86400, 37 do
 	check(not got:find("%a"), "Format.clock(%d) = %q has letters", t, got)
 end
 
+-- race places read as places ("3RD"), never "P3"
+local places: { { number | string } } = {
+	{ 1, "1ST" },
+	{ 2, "2ND" },
+	{ 3, "3RD" },
+	{ 4, "4TH" },
+	{ 10, "10TH" },
+	{ 11, "11TH" },
+	{ 12, "12TH" },
+	{ 13, "13TH" },
+	{ 21, "21ST" },
+	{ 22, "22ND" },
+	{ 101, "101ST" },
+	{ 111, "111TH" },
+}
+local ordinal = (Format :: any).ordinal :: ((number) -> string)? -- loosely, so a missing function fails rather than crashes
+for _, c in places do
+	local got: string = if ordinal then ordinal(c[1] :: number) else "(missing)"
+	check(got == c[2], "Format.ordinal(%s) = %q, want %q", tostring(c[1]), got, c[2] :: string)
+end
+
 -- the abbreviated form is gone, so nothing can show "1h 5m" again
 check((Format :: any).duration == nil, "Format.duration still exists (abbreviated units)")
 

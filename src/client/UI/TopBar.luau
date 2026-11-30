@@ -763,7 +763,8 @@ local function steeringTop(u: Ui): number?
 	return math.floor(u.gui.AbsoluteSize.Y * 0.6)
 end
 
--- RaceHud's timing tower sits on the left while a race runs: the column gives it the room.
+-- RaceHud's timing tower sits on the left while you race: the column gives it the room. The tower
+-- shows only to entrants, so someone else's race leaves your cash and menu where they are.
 local function towerUp(): boolean
 	local pg = player:FindFirstChildOfClass("PlayerGui")
 	local hud = pg and pg:FindFirstChild("RaceHud")
@@ -774,7 +775,8 @@ local function towerUp(): boolean
 		end
 	end
 	local s = workspace:GetAttribute("RaceState")
-	return s == Races.States.Racing or s == Races.States.Finishing
+	local id = workspace:GetAttribute("RaceId")
+	return (s == Races.States.Racing or s == Races.States.Finishing) and id ~= nil and player:GetAttribute("RaceEntered") == id
 end
 
 local function visibleEntries(): { Entry }

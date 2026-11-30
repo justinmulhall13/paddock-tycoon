@@ -492,7 +492,7 @@ type Plaque = { gui: SurfaceGui, original: SurfaceGui? }
 local plaques: { [BasePart]: Plaque } = {}
 
 local function specLine(v: Vehicles.Vehicle): string
-	local kind = if v.pass then "GAME PASS" else string.upper(v.class)
+	local kind = if v.pass then "GAME PASS" else string.upper(Vehicles.className(v))
 	if v.flying then
 		return kind .. "  •  FLIES ANYWHERE"
 	end
@@ -836,7 +836,7 @@ local function fillRows(): boolean
 			rv.name = string.upper(car.name)
 			rv.color = if team then Color3.fromHex(team.primary) else C.Line
 			if car.dnf == true then
-				rv.gap = "DNF"
+				rv.gap = "RETIRED"
 			elseif k == 1 then
 				rv.gap = if car.finished == true then "FINISHED" else "LEADER"
 			else

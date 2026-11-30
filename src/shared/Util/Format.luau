@@ -85,6 +85,19 @@ function Format.clock(seconds: number): string
 	return string.format("%d:%02d", m, s)
 end
 
+-- A finishing place for the race HUD, spelled as a place rather than "P3": 1 -> "1ST", 3 -> "3RD",
+-- 11 -> "11TH", 22 -> "22ND"
+function Format.ordinal(n: number): string
+	local i = math.max(0, math.floor(n + 0.5))
+	local suffix = "TH"
+	local teen = i % 100
+	if teen < 11 or teen > 13 then
+		local last = i % 10
+		suffix = if last == 1 then "ST" elseif last == 2 then "ND" elseif last == 3 then "RD" else "TH"
+	end
+	return tostring(i) .. suffix
+end
+
 function Format.percent(fraction: number): string
 	return tostring(math.floor(fraction * 100 + 0.5)) .. "%"
 end

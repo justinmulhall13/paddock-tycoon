@@ -8,7 +8,8 @@
 --     over "x1000" in the centre. Bicycles show CADENCE on a 0..140 scale.
 --   * Speed in km/h under the gear, an F1-style 15-LED rev strip above (5 green, 5 red, 5 blue,
 --     filled by telemetry.shiftLight, flashing at the limiter).
---   * A side panel with throttle / brake bars, TC and ABS lamps, the assist level and A / M.
+--   * A side panel with throttle / brake bars, TRACTION and ANTI-LOCK lamps, the gearbox
+--     (AUTOMATIC / MANUAL) and the assist level.
 --   * Bicycles (telemetry.unit "CADENCE") get their own small panel instead: no tacho, no gears,
 --     no rev lights. A drawn bike icon, a big speed number, one PEDAL / COAST / BRAKE effort bar,
 --     the cadence in RPM (0 while coasting) and an "E  GET OFF" key hint over its corner (Y on a
@@ -63,7 +64,10 @@ local ROOT_W, ROOT_H = 286, 188
 local DIAL = 164
 local BEZEL = 68 -- gear bezel diameter
 local DIAL_X, DIAL_Y = ROOT_W - DIAL, 24
-local SIDE_W, SIDE_H = 116, 100
+-- The side panel left of the dial: one item per row, every word spelled out (no "THR" / "TC" / "A").
+-- It fills the column beside the dial, which the rev strip (centred over the dial) leaves free.
+local SIDE_W, SIDE_H = 116, 176
+local SIDE_X, SIDE_TEXT_W = 14, SIDE_W - 26 -- row inset and width (the accent stripe is at 5..10)
 local MARGIN = 10
 local SMALL_H = 600 -- viewports shorter than this shrink the tacho to fit
 
@@ -280,23 +284,24 @@ local function bar(parent: Instance, name: string, size: UDim2, color: Color3, z
 	return f
 end
 
-local function pedalBar(parent: Instance, label: string, y: number, color: Color3): Frame
+-- A pedal: its name on one line (y is the label's top), the bar just under it.
+local function pedalBar(parent: Instance, name: string, label: string, y: number, color: Color3): Frame
 	Kit.text({
-		Name = label .. "Label",
+		Name = name .. "Label",
 		Text = label,
 		Font = Kit.Fonts.Bold,
 		TextSize = 14,
 		Color = C.SubText,
-		Size = UDim2.fromOffset(30, 16),
-		Position = UDim2.fromOffset(14, y - 8),
+		Size = UDim2.fromOffset(SIDE_TEXT_W, 16),
+		Position = UDim2.fromOffset(SIDE_X, y),
 		Parent = parent,
 	})
 	local track = Instance.new("Frame")
-	track.Name = label .. "Track"
+	track.Name = name .. "Track"
 	track.BackgroundColor3 = LAMP_IDLE_BG
 	track.BorderSizePixel = 0
-	track.Size = UDim2.fromOffset(SIDE_W - 58, 6)
-	track.Position = UDim2.fromOffset(46, y - 3)
+	track.Size = UDim2.fromOffset(SIDE_TEXT_W, 6)
+	track.Position = UDim2.fromOffset(SIDE_X, y + 19)
 	track.ZIndex = 2
 	Kit.corner(track, 3)
 	track.Parent = parent
@@ -311,13 +316,13 @@ local function pedalBar(parent: Instance, label: string, y: number, color: Color
 	return fill
 end
 
-local function lamp(parent: Instance, name: string, text: string, x: number, width: number): (Frame, TextLabel)
+local function lamp(parent: Instance, name: string, text: string, y: number): (Frame, TextLabel)
 	local f = Instance.new("Frame")
 	f.Name = name
 	f.BackgroundColor3 = LAMP_IDLE_BG
 	f.BorderSizePixel = 0
-	f.Size = UDim2.fromOffset(width, 18)
-	f.Position = UDim2.fromOffset(x, 40)
+	f.Size = UDim2.fromOffset(SIDE_TEXT_W, 18)
+	f.Position = UDim2.fromOffset(SIDE_X, y)
 	f.ZIndex = 2
 	Kit.corner(f, 4)
 	f.Parent = parent
@@ -794,18 +799,18 @@ local function build(): Ui
 		Accent = teamPrimary(),
 		Parent = root,
 	})
-	local throttleFill = pedalBar(side, "THR", 14, THROTTLE)
-	local brakeFill = pedalBar(side, "BRK", 30, BRAKE)
-	local tcLamp, tcText = lamp(side, "TC", "TC", 14, 30)
-	local absLamp, absText = lamp(side, "ABS", "ABS", 48, 38)
+	local throttleFill = pedalBar(side, "Throttle", "THROTTLE", 8, THROTTLE)
+	local brakeFill = pedalBar(side, "Brake", "BRAKE", 38, BRAKE)
+	local tcLamp, tcText = lamp(side, "TC", "TRACTION", 70)
+	local absLamp, absText = lamp(side, "ABS", "ANTI-LOCK", 92)
 	Kit.text({
 		Name = "AssistCaption",
 		Text = "ASSISTS",
 		Font = Kit.Fonts.SemiBold,
 		TextSize = 14,
 		Color = C.SubText,
-		Size = UDim2.fromOffset(80, 16),
-		Position = UDim2.fromOffset(14, 62),
+		Size = UDim2.fromOffset(SIDE_TEXT_W, 16),
+		Position = UDim2.fromOffset(SIDE_X, 138),
 		Parent = side,
 	})
 	local assistValue = Kit.text({
@@ -814,22 +819,23 @@ local function build(): Ui
 		Font = Kit.Fonts.Black,
 		TextSize = 14,
 		Color = C.Text,
-		Size = UDim2.fromOffset(90, 16),
-		Position = UDim2.fromOffset(14, 78),
+		Size = UDim2.fromOffset(SIDE_TEXT_W, 16),
+		Position = UDim2.fromOffset(SIDE_X, 154),
 		Parent = side,
 	})
+	-- the gearbox chip: AUTOMATIC or MANUAL, white like the old letter box
 	local box = Instance.new("Frame")
 	box.Name = "Gearbox"
 	box.BackgroundColor3 = C.Text
 	box.BorderSizePixel = 0
-	box.Size = UDim2.fromOffset(18, 18)
-	box.Position = UDim2.fromOffset(SIDE_W - 24, 40)
+	box.Size = UDim2.fromOffset(SIDE_TEXT_W, 18)
+	box.Position = UDim2.fromOffset(SIDE_X, 114)
 	box.ZIndex = 2
 	Kit.corner(box, 4)
 	box.Parent = side
 	local boxLetter = Kit.text({
 		Name = "Letter",
-		Text = "A",
+		Text = "AUTOMATIC",
 		Font = Kit.Fonts.Black,
 		TextSize = 14,
 		Color = C.Carbon,
@@ -983,7 +989,7 @@ local function pollSettings(u: Ui)
 	end
 	if gearbox ~= lastGearbox then
 		lastGearbox = gearbox
-		u.boxLetter.Text = if gearbox == "Manual" then "M" else "A"
+		u.boxLetter.Text = if gearbox == "Manual" then "MANUAL" else "AUTOMATIC"
 	end
 end
 

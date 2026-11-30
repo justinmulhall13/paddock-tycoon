@@ -10,8 +10,8 @@
 --     see a LIVE pill while a race runs.
 --   * Start lights: five red light pairs for entrants, and the world's RaceLight parts (tag
 --     RaceLight, attribute Index) for everyone.
---   * Timing tower (left edge) during Racing / Finishing: the leader's lap on top, then position,
---     team swatch, name (the surname alone when the whole name is too long) and gap.
+--   * Timing tower (left edge) for entrants during Racing / Finishing: the leader's lap on top,
+--     then position, team swatch, name (the surname alone when the whole name is too long) and gap.
 --   * Lap panel (a compact strip, top centre): race laps and the owner's plot laps (Lap / Sector
 --     events), with sector boxes and a purple flash on a race-fastest lap. In a race the sector
 --     slot under it is left free for PitHud's traction gauge.
@@ -31,6 +31,7 @@ local TextService = game:GetService("TextService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GuiService = game:GetService("GuiService")
+local ContextActionService = game:GetService("ContextActionService")
 local TextChatService = game:GetService("TextChatService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -109,8 +110,8 @@ local TOWER_ROW = 24 -- row pitch (22 px rows)
 local TOWER_COL = {
 	SWATCH_X = 27,
 	NAME_X = 38,
-	GAP_W = 60, -- "+12.345", "+2 LAPS", "LEADER"
-	TAG_W = 40, -- "BEST" (the fastest lap), "+10s"
+	GAP_W = 60, -- "+12.345", "+2 LAPS", "LEADER", "OUT"
+	TAG_W = 44, -- "BEST" (the fastest lap), "+0:10" (a time penalty)
 	CHEQUER_W = 14,
 }
 local TOWER_H = TOWER_HEAD + 4 + Races.MAX_GRID * TOWER_ROW
@@ -1450,7 +1451,7 @@ local function renderLapPanel()
 			setTag(lap, override.text, override.color)
 		else
 			local pos = me and num(me.pos)
-			setTag(lap, if pos then "P" .. pos else "", C.Text)
+			setTag(lap, if pos then Format.ordinal(pos) else "", C.Text)
 		end
 		lap.strip.Visible = false
 		lap.root.Size = UDim2.fromOffset(LAP_W, LAP_PANEL_H)
@@ -1833,7 +1834,7 @@ end
 
 local function gapText(car: { [string]: any }, leader: { [string]: any }, length: number?): (string, Color3)
 	if car.dnf == true then
-		return "DNF", Paint.DIM_TEXT
+		return "OUT", Paint.DIM_TEXT -- retired (the column is too narrow for the word)
 	end
 	if car == leader then
 		-- the leader's lap is in the tower header
@@ -1929,7 +1930,7 @@ local function renderTower(st: { [string]: any })
 			row.tag.Visible = true
 			row.tag.BackgroundColor3 = C.Yellow
 			row.tagText.TextColor3 = C.Carbon
-			setText(row.tagText, string.format("+%ds", math.floor(penalty + 0.5)))
+			setText(row.tagText, "+" .. Format.clock(penalty))
 		elseif car.finished ~= true and fastestId == id then
 			-- the race's fastest lap: purple, as on the lap panel
 			row.tag.Visible = true
@@ -2102,7 +2103,7 @@ end
 
 local function resultTime(a: { [string]: any }, winnerTime: number?, isWinner: boolean): (string, Color3)
 	if a.finished ~= true then
-		return if classified(a) then "CLASSIFIED" else "DNF", Paint.DIM_TEXT
+		return if classified(a) then "CLASSIFIED" else "RETIRED", Paint.DIM_TEXT
 	end
 	local t = num(a.time)
 	if not t then
@@ -2255,7 +2256,7 @@ local function showCard(u: Ui, awards: { { [string]: any } }, mine: { [string]: 
 	res.footer.Position = UDim2.fromOffset(24, footerY)
 	res.footer.Visible = true
 	local pos = num(mine.pos)
-	res.myPos.Text = if classified(mine) and pos then "P" .. pos else "DNF"
+	res.myPos.Text = if classified(mine) and pos then tostring(pos) else "OUT" -- under the PLACE caption
 	res.flBadge.Visible = mine.fastestLap == true
 	res.recBadge.Visible = mine.newRecord == true
 	local boostY = footerY + RES_FOOT_H + 10
@@ -2629,7 +2630,7 @@ local function paintPicker(u: Ui): (number, string?)
 		c.id = v.id
 		c.root.Visible = true
 		setText(c.name, v.name)
-		setText(c.class, string.upper(v.class))
+		setText(c.class, string.upper(Vehicles.className(v)))
 		setText(c.speed, kmh(v.vmax) .. " km/h")
 		return c
 	end
@@ -2669,13 +2670,35 @@ local function paintPicker(u: Ui): (number, string?)
 	return #cars, chosen
 end
 
-local function closePicker()
+-- Gamepad B closes the picker, as it does every other panel (above DriveInput's High + 100).
+local PICKER_CLOSE_ACTION = "PaddockPickerClose"
+local closePicker: () -> ()
+
+local function bindPickerClose(on: boolean)
+	if on then
+		ContextActionService:BindActionAtPriority(PICKER_CLOSE_ACTION, function(_, inputState: Enum.UserInputState)
+			if inputState == Enum.UserInputState.Begin then
+				closePicker()
+			end
+			return Enum.ContextActionResult.Sink
+		end, false, Enum.ContextActionPriority.High.Value + 200, Enum.KeyCode.ButtonB)
+	else
+		ContextActionService:UnbindAction(PICKER_CLOSE_ACTION)
+	end
+end
+
+function closePicker()
 	pickerOpen = false
+	bindPickerClose(false)
 	if player:GetAttribute("OpenPanel") == PANEL_NAME then
 		player:SetAttribute("OpenPanel", nil)
 	end
 	local u = ui
 	if u then
+		local sel = GuiService.SelectedObject
+		if sel and sel:IsDescendantOf(u.picker.root) then
+			GuiService.SelectedObject = nil
+		end
 		setShown(u.picker.root, false)
 	end
 end
@@ -2737,16 +2760,25 @@ local function openPicker()
 	if not u or raceState() ~= Races.States.Open then
 		return
 	end
-	if not pickerOpen then
+	local opening = not pickerOpen
+	if opening then
 		pickerOpen = true
 		pickerKey = ""
 		lastPickerSecond = -1
 		u.picker.list.CanvasPosition = Vector2.zero
+		bindPickerClose(true)
 	end
 	player:SetAttribute("OpenPanel", PANEL_NAME) -- after pickerOpen: our own listener ignores it
 	repaintPicker()
 	setShown(u.banner.root, false) -- the picker takes the banner's place until it closes
 	setShown(u.picker.root, true)
+	if opening and UserInputService.GamepadEnabled then
+		-- a controller starts on your fastest car, or on the X with none (never on a Robux card,
+		-- where a press meant for the list would open a purchase prompt)
+		local first = u.picker.cards[1]
+		local own = first ~= nil and first.root.Visible and first.pass == nil
+		GuiService.SelectedObject = if own and first then first.root else u.picker.close
+	end
 end
 
 function onPickCar(id: string)
@@ -2984,10 +3016,12 @@ local function refreshLights(u: Ui, s: string, mine: boolean)
 	end
 end
 
-local function refreshTower(u: Ui, s: string)
+-- Entrants only: the tower slides the TopBar menu out of that corner, so a player who sat the race
+-- out keeps their cash and menu (they get the LIVE lap chip instead).
+local function refreshTower(u: Ui, s: string, mine: boolean)
 	local st = standings
 	local current = num(workspace:GetAttribute("RaceId"))
-	local show = isRacing(s) and st ~= nil and os.clock() - standingsAt < 5 and (current == nil or st.raceId == current)
+	local show = mine and isRacing(s) and st ~= nil and os.clock() - standingsAt < 5 and (current == nil or st.raceId == current)
 	if show and not u.tower.root.Visible and st then
 		renderTower(st)
 	end
@@ -3072,7 +3106,7 @@ local function refresh()
 	refreshChip(u, s, now, mine)
 	refreshLights(u, s, mine)
 	refreshQuit(u, s, mine)
-	refreshTower(u, s)
+	refreshTower(u, s, mine)
 	if s == Races.States.Open and shownState[u.results.root] then
 		hideResults()
 	end

@@ -163,7 +163,7 @@ Vehicles.List = {
 		length = 16,
 		seat = "Cockpit",
 		handling = h(76, 26, 7, 2.1, 0.8, 150, 0.45, 2.6, 0.4),
-		blurb = "One step from the top. Low nose, turbo V6 and DRS.",
+		blurb = "One step from the top. Low nose, turbo V6 and an opening rear wing.",
 	},
 	{
 		id = "F1",
@@ -292,6 +292,22 @@ Vehicles.List = {
 Vehicles.ById = {} :: { [string]: Vehicle }
 for _, v in Vehicles.List do
 	Vehicles.ById[v.id] = v
+end
+
+-- What the UI calls each class: whole words, never "GP" or "AERO" (the class keys stay as they are
+-- for the code that checks them).
+Vehicles.CLASS_NAMES = {
+	Bicycle = "Bicycle",
+	Kart = "Kart",
+	Formula = "Formula",
+	GP = "Grand Prix",
+	Hyper = "Hypercar",
+	Aero = "Flying Car",
+	Helicopter = "Helicopter",
+} :: { [string]: string }
+
+function Vehicles.className(v: Vehicle): string
+	return Vehicles.CLASS_NAMES[v.class] or v.class
 end
 
 -- True when `v` may be driven on a plot whose track is tier `tier` (VehicleService and the Tablet

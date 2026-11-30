@@ -195,7 +195,7 @@ Races.AI_NAMES = {
 Races.REENTER_SECONDS = 10
 
 -- Extra runtime field RaceService sets on every Standing in RaceUpdate payloads:
---   dnf: retired (left the server, or out of the car for REENTER_SECONDS). The HUD shows "DNF".
+--   dnf: retired (left the server, or out of the car for REENTER_SECONDS). The HUD shows "OUT" / "RETIRED".
 export type StandingFlags = { dnf: boolean }
 
 return Races
