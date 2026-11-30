@@ -2605,6 +2605,53 @@ function setDownForExit(car: Car): string?
 	return nil
 end
 
+-- In flight, a helicopter still coming down with its rotors off, or any vehicle high in the air
+-- (a car off a jump or a bridge, the Aero-Formula dropping after LAND): set it down before the
+-- driver gets out, so it never stays anchored in the sky with the driver falling beside it.
+local function inTheAir(car: Car): boolean
+	return (car.vehicle.flying and car.model:GetAttribute("Flying") == true)
+		or (car.vehicle.heli and airborne(car))
+		or farAboveGround(car)
+end
+
+-- Moves the driver out of the seat: beside the car in world space (left of its heading, above its
+-- centre, upright), so a flipped or rolled car never puts the driver into the ground; or to `to`.
+local function stepOut(car: Car, to: CFrame?)
+	local char = car.player.Character
+	local dest = to
+	if dest == nil then
+		local cf = car.chassis.CFrame
+		local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+		if look.Magnitude < 0.1 then
+			-- nose straight up or down: the roof points back or forward
+			local up = if cf.LookVector.Y > 0 then -cf.UpVector else cf.UpVector
+			look = Vector3.new(up.X, 0, up.Z)
+		end
+		look = if look.Magnitude > 1e-3 then look.Unit else Vector3.new(0, 0, -1)
+		-- measured now, while the car is still there
+		local left = cf.Position - look:Cross(Vector3.yAxis) * (car.chassis.Size.X / 2 + 3) + Vector3.new(0, 2.5, 0)
+		local side = exitSpot(car, look, left)
+		dest = CFrame.lookAt(side, side + look)
+	end
+	-- the car or bike parks where it stopped (onVacant): Drive / Ride / Get in prompt
+	unseat(car.seat)
+	if char and char.Parent then
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		task.spawn(function()
+			-- the client owns its character: a pivot sent while it still sits is overwritten by
+			-- its next physics update (it lands back on a parked car or bike), so wait for the
+			-- seat to clear first
+			local t0 = os.clock()
+			while hum and hum.SeatPart ~= nil and os.clock() - t0 < EXIT_SEAT_WAIT do
+				task.wait()
+			end
+			if char.Parent and dest then
+				char:PivotTo(dest)
+			end
+		end)
+	end
+end
+
 local function exitRemote(player: Player)
 	if throttled(player, "exit", EXIT_COOLDOWN) then
 		return
@@ -2618,51 +2665,31 @@ local function exitRemote(player: Player)
 		notify(player, "Use QUIT RACE to leave the race", "Info")
 		return
 	end
-	-- in flight, a helicopter still coming down with its rotors off, or any vehicle high in the
-	-- air (a car off a jump or a bridge, the Aero-Formula dropping after LAND): set it down first,
-	-- so it never stays anchored in the sky with the driver falling beside it
-	local flyer = car.vehicle.flying == true or car.vehicle.heli == true
-	local inAir = (car.vehicle.flying and car.model:GetAttribute("Flying") == true)
-		or (car.vehicle.heli and airborne(car))
-		or farAboveGround(car)
-	if inAir then
+	if inTheAir(car) then
 		local why = setDownForExit(car)
 		if why then
+			local flyer = car.vehicle.flying == true or car.vehicle.heli == true
 			notify(player, if flyer then why else "Land first to get out", "Info")
 			return
 		end
 	end
-	local char = player.Character
-	-- beside the car in world space (left of its heading, above its centre, upright), so a
-	-- flipped or rolled car never puts the driver into the ground
-	local cf = car.chassis.CFrame
-	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
-	if look.Magnitude < 0.1 then
-		-- nose straight up or down: the roof points back or forward
-		local up = if cf.LookVector.Y > 0 then -cf.UpVector else cf.UpVector
-		look = Vector3.new(up.X, 0, up.Z)
+	stepOut(car)
+end
+
+-- The driver lost the vehicle they sit in (a New Season bought from the Robux Shop on the island
+-- or in the air, an admin reset): set down and stepped out of like E does, then it goes. Where it
+-- cannot be set down (over the sea, the lava, the closed circuit, a locked paddock) the driver is
+-- sent home instead, never dropped from the sky.
+local function takeAway(car: Car)
+	if car.seat.Occupant ~= nil then
+		local home: CFrame? = nil
+		if inTheAir(car) and setDownForExit(car) ~= nil then
+			local plot = Plots.of(car.player)
+			home = if plot then Plots.spawnCFrame(plot) else nil
+		end
+		stepOut(car, home)
 	end
-	look = if look.Magnitude > 1e-3 then look.Unit else Vector3.new(0, 0, -1)
-	-- measured now, while the car is still there
-	local left = cf.Position - look:Cross(Vector3.yAxis) * (car.chassis.Size.X / 2 + 3) + Vector3.new(0, 2.5, 0)
-	local side = exitSpot(car, look, left)
-	-- the car or bike parks where it stopped (onVacant): Drive / Ride / Get in prompt
-	unseat(car.seat)
-	if char and char.Parent then
-		local hum = char:FindFirstChildOfClass("Humanoid")
-		task.spawn(function()
-			-- the client owns its character: a pivot sent while it still sits is overwritten by
-			-- its next physics update (it lands back on a parked car or bike), so wait for the
-			-- seat to clear first
-			local t0 = os.clock()
-			while hum and hum.SeatPart ~= nil and os.clock() - t0 < EXIT_SEAT_WAIT do
-				task.wait()
-			end
-			if char.Parent then
-				char:PivotTo(CFrame.lookAt(side, side + look))
-			end
-		end)
-	end
+	destroyCar(car)
 end
 
 local function flightRemote(player: Player, on: any)
@@ -2770,7 +2797,7 @@ function VehicleService.init()
 		end
 		local car = active[player]
 		if car and not car.destroyed and (car.mode == "Plot" or car.mode == "Roam") and not canUse(player, car.vehicle, true) then
-			destroyCar(car)
+			takeAway(car)
 		elseif car and not car.destroyed and key == "passes" then
 			refreshLivery(car)
 		end

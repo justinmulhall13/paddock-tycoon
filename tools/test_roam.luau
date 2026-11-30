@@ -9,7 +9,8 @@
 -- Island/IslandShape, Island/RoadPath) and Vehicles/VehicleSpecs. Part 1 checks the pure rules in
 -- VehicleService.Roam against real island points; part 2 drives the real guardCar (the Plot / Roam
 -- handover at the plot box, no ROAM button), spawn, endRoam, exit and flight code paths on fake cars;
--- part 3 the Gold Livery repaint of the car being driven. Errors (exit status 1) when any check fails.
+-- part 3 the Gold Livery repaint of the car being driven; part 4 a vehicle lost while driving it
+-- (a New Season from the Robux Shop): set down, the driver out on the ground or home. Errors (exit status 1) when any check fails.
 local Shim = require("./lib/rbxshim")
 local Island = require("../src/shared/Config/Island")
 local IslandShape = require("../src/shared/Island/IslandShape")
@@ -304,6 +305,10 @@ local stubs: { [string]: any } = {
 		-- the door rule (Services/Plots isAllowed): a plot in closedDoors keeps everyone but its owner out
 		isAllowed = function(plot: any, player: any): boolean
 			return closedDoors[plot.index] ~= true or player.plotIndex == plot.index
+		end,
+		-- a stand-in home spot: 5 over the plot origin (part 4 checks a driver sent there)
+		spawnCFrame = function(plot: any): any
+			return plot.origin * CFrame.new(0, 5, 0)
 		end,
 	},
 }
@@ -1623,6 +1628,74 @@ do
 	check(#paints == 0 and body.shell.Color == "#D4AF37", "placeholder car: its box turns gold (%s)", tostring(body.shell.Color))
 	drop(c)
 	session(pg).passes.GoldLivery = nil
+end
+
+------------------------------------------------------------------------------------------------
+print("-- part 4: a vehicle lost while driving it (a New Season from the Robux Shop) never drops the driver")
+do
+	local function fire(player: any, key: string)
+		for _, fn in dataChanged do
+			fn(player, key)
+		end
+	end
+	local savedRay, savedBox, savedOverlap = workspaceMock.Raycast, workspaceMock.GetPartBoundsInBox, env.OverlapParams
+	workspaceMock.GetPartBoundsInBox = function(): any
+		return {}
+	end
+	env.OverlapParams = { new = function(): any
+		return {}
+	end }
+	-- land at y 20 everywhere
+	local function land(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.Y + dir.Y > 20 then
+			return nil
+		end
+		return { Position = v3(origin.X, 20, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Grass" }
+	end
+	local function sea(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.Y + dir.Y > Island.WATER_Y then
+			return nil
+		end
+		return { Position = v3(origin.X, Island.WATER_Y, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Water" }
+	end
+	local function lose(player: any, id: string)
+		session(player).data.owned["vehicle_" .. id] = nil
+		fire(player, "owned")
+		session(player).data.owned["vehicle_" .. id] = true
+	end
+	-- the Sky Shuttle 1000 studs over land: set down, the driver steps out on the ground, then it goes
+	workspaceMock.Raycast = land
+	local ph = newPlayer("NS1", 3, v3(400, 1000, -2000))
+	local hc = newCar(ph, "Helicopter", v3(400, 1000, -2000), v3(1, 0, 0), 1, 1)
+	hc.model:SetAttribute("Flying", true)
+	lose(ph, "Helicopter")
+	advance(1)
+	check(hc.destroyed and hc.model.Parent == nil and T.active[ph] == nil, "Sky Shuttle lost in flight: removed")
+	check(#hc.model.pivots == 1 and math.abs(hc.model.pivots[1].Position.Y - 20) < 1e-6, "Sky Shuttle lost in flight: set down on the ground first (%d pivots)", #hc.model.pivots)
+	check(ph.root.Position.Y < 30 and ph.hum.Sit == false, "Sky Shuttle lost in flight: the driver is out on the ground, not left at 1000 (y %.1f)", ph.root.Position.Y)
+	-- a ground car out on the island: the driver steps out beside it
+	local pg = newPlayer("NS2", 3, v3(400, 20, -2000))
+	local gc = newCar(pg, "F1", v3(400, 20, -2000), v3(1, 0, 0), 1, 1)
+	lose(pg, "F1")
+	advance(1)
+	check(gc.destroyed and pg.hum.Sit == false and pg.root.Position ~= v3(400, 20, -2000) and pg.root.Position.Y < 30, "ground car lost on the island: the driver steps out beside it (y %.1f)", pg.root.Position.Y)
+	-- the Sky Shuttle over the sea (no set-down there): the driver is sent home, not dropped in it
+	workspaceMock.Raycast = sea
+	local pw = newPlayer("NS3", 3, v3(1600, 300, 1200))
+	local wc = newCar(pw, "Helicopter", v3(1600, 300, 1200), v3(1, 0, 0), 1, 1)
+	wc.model:SetAttribute("Flying", true)
+	lose(pw, "Helicopter")
+	advance(1)
+	local home = plotsList[3].origin.Position + v3(0, 5, 0)
+	check(wc.destroyed and (pw.root.Position - home).Magnitude < 1e-6, "Sky Shuttle lost over the sea: the driver is sent home (%s)", tostring(pw.root.Position))
+	-- a parked one (nobody in it) just goes, nobody moved
+	workspaceMock.Raycast = land
+	local pp = newPlayer("NS4", 3, v3(0, 20, 0))
+	local pc = newCar(pp, "F1", v3(10, 20, 0), v3(1, 0, 0), 1, 1)
+	pc.seat.Occupant = nil
+	lose(pp, "F1")
+	check(pc.destroyed and pp.root.Position == v3(0, 20, 0), "a parked car lost: removed, nobody moved")
+	workspaceMock.Raycast, workspaceMock.GetPartBoundsInBox, env.OverlapParams = savedRay, savedBox, savedOverlap
 end
 
 for _, line in gaps do
