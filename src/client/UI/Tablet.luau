@@ -1523,10 +1523,16 @@ do
 		gearboxDirty = true -- saved with the next SetAssists call (sent when the tablet closes)
 		player:SetAttribute("Gearbox", mode)
 		refreshSettings(true)
-		local hint = if UserInputService.KeyboardEnabled
-			then "Left Shift / Left Control to shift"
-			elseif UserInputService.GamepadEnabled then "right and left bumpers to shift"
-			else "shift with the + and - buttons"
+		-- the input in use, as DriveHud's hints pick it (a PC always has a keyboard, a touchscreen
+		-- laptop drives with the GEAR + and GEAR - buttons)
+		local last = UserInputService:GetLastInputType()
+		local touchOnly = UserInputService.TouchEnabled
+			and not UserInputService.KeyboardEnabled
+			and not UserInputService.GamepadEnabled
+		local hint = if last == Enum.UserInputType.Touch or touchOnly
+			then "shift with the + and - buttons"
+			elseif string.find(last.Name, "Gamepad", 1, true) ~= nil then "right and left bumpers to shift"
+			else "Left Shift / Left Control to shift"
 		flash(if mode == "Manual" then ("Gearbox: Manual (%s)"):format(hint) else "Gearbox: Automatic", "Good")
 	end
 

@@ -29,12 +29,14 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
+local TextService = game:GetService("TextService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Teams = require(Shared.Config.Teams)
 local Kit = require(script.Parent.Kit)
 local DriveController = require(script.Parent.Parent.Controllers.DriveController)
+local DriveInput = require(script.Parent.Parent.Controllers.DriveInput)
 
 local DriveHud = {}
 
@@ -88,6 +90,8 @@ local BIKE_MIN_TEXT = 14 -- smallest text on the bike panel: its UIScale never s
 local ICON_K = 0.6 -- the bike icon is drawn on a 92 x 60 grid at this scale
 local HINT_KEYS = { keyboard = "E", gamepad = "Y" } -- get on / off (DriveInput's binding)
 local CAR_HINT_KEYS = { keyboard = "E", gamepad = "B" } -- get out of a car (B is held)
+local CAR_HINT_ACTION = { keyboard = "GET OUT", gamepad = "HOLD TO GET OUT" }
+local HINT_W, HINT_H, HINT_ACTION_W = 98, 26, 64 -- the key hint tag and its action label (design px)
 
 local NEEDLE_RATE = 22 -- 1/s, needle smoothing
 local SETTINGS_POLL = 0.25
@@ -378,7 +382,7 @@ local function buildHint(parent: Instance, action: string): (Frame, TextLabel)
 	local hint = Kit.frame({
 		Name = "KeyHint",
 		Color = C.Carbon,
-		Size = UDim2.fromOffset(98, 26),
+		Size = UDim2.fromOffset(HINT_W, HINT_H),
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.new(1, 0, 0, -8),
 		Radius = 8,
@@ -414,7 +418,7 @@ local function buildHint(parent: Instance, action: string): (Frame, TextLabel)
 		TextSize = 14,
 		Color = C.Text,
 		Position = UDim2.fromOffset(28, 0),
-		Size = UDim2.fromOffset(64, 26),
+		Size = UDim2.fromOffset(HINT_ACTION_W, HINT_H),
 		ZIndex = 5,
 		Parent = hint,
 	})
@@ -1205,8 +1209,9 @@ local function fitScale()
 	if vp.Y < SMALL_H then
 		s = math.clamp(vp.Y / SMALL_H, 0.42, 1)
 	end
-	if UserInputService.TouchEnabled then
-		-- the touch pedals sit above the bottom 38 % of the screen: stay below them
+	if DriveInput.touchActive() then
+		-- the touch pedals sit above the bottom 38 % of the screen: stay below them (a touchscreen
+		-- laptop driven with the keyboard hides them, so the tacho keeps its size)
 		s = math.min(s, (vp.Y * 0.36 - MARGIN) / ROOT_H)
 		s = math.max(s, 0.3)
 	end
@@ -1247,6 +1252,16 @@ function refreshHint()
 	local carKey = if pad then CAR_HINT_KEYS.gamepad else CAR_HINT_KEYS.keyboard
 	if u.carHintKey.Text ~= carKey then
 		u.carHintKey.Text = carKey
+	end
+	-- B has to be held (DriveInput EXIT_HOLD): the gamepad tag says so, and widens to fit
+	local carAction = if pad then CAR_HINT_ACTION.gamepad else CAR_HINT_ACTION.keyboard
+	local action = u.carHint:FindFirstChild("Action")
+	if action and action:IsA("TextLabel") and action.Text ~= carAction then
+		action.Text = carAction
+		local w = math.ceil(TextService:GetTextSize(carAction, 14, Enum.Font.FredokaOne, Vector2.new(1000, 100)).X) + 2
+		w = math.max(HINT_ACTION_W, w)
+		action.Size = UDim2.fromOffset(w, HINT_H)
+		u.carHint.Size = UDim2.fromOffset(HINT_W - HINT_ACTION_W + w, HINT_H)
 	end
 end
 
@@ -1473,7 +1488,10 @@ function DriveHud.init()
 	ui = build()
 	fitScale()
 	refreshHint()
-	UserInputService.LastInputTypeChanged:Connect(refreshHint)
+	UserInputService.LastInputTypeChanged:Connect(function()
+		refreshHint()
+		fitScale() -- the touch pedals come and go with the input in use (DriveInput.touchActive)
+	end)
 
 	local function bindCamera()
 		local camera = workspace.CurrentCamera

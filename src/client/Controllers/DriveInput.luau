@@ -22,13 +22,16 @@
 --           out; never in flight) is the exit handler's call (DriveController).
 -- Gamepad:  RT/LT throttle/brake, left stick steer, X handbrake, RB/LB shift (climb/dive while
 --           flying), right stick look around (its up/down pitches the car while flying), Y camera
---           (on a bike: get off), right stick click camera, hold B exit, D-pad up flight, D-pad
---           down reset.
+--           (on a bike: get off), right stick click camera, hold B exit (a short tap says to
+--           hold it), D-pad up flight, D-pad down reset.
 -- Mouse:    hold the right button and drag to look around (round and up or down); it eases back
 --           when let go.
 -- Touch:    steer buttons (or tilt), analog pedals, handbrake, gear +/-, camera, reset, fly, and
 --           GET OUT (GET OFF on a bike), hidden while getting out is not allowed (setExit).
---           Bikes: PEDAL / BRAKE only (no handbrake, no gear buttons).
+--           Bikes: PEDAL / BRAKE only (no handbrake, no gear buttons); the helicopter: START
+--           ROTORS / STOP ROTORS, no gear buttons on the ground.
+--           On a device that also has a keyboard or gamepad they show only while touch is the
+--           input in use (touchActive).
 --           A drag on the right half of the screen that does not start on or just beside a button
 --           looks around like the mouse once it has moved a few pixels, and eases back when the
 --           finger lifts (FreeLook). A button only takes a touch that starts on it (or, for a
@@ -466,6 +469,7 @@ local function buildTouchUI(): TouchUI
 	tool("Reset", "RESET", 2)
 	local tilt = tool("Tilt", "TILT", 3)
 	local fly = tool("Fly", "FLY", 4)
+	fly.TextWrapped = true -- the helicopter's START ROTORS / STOP ROTORS take two lines
 	tool("Exit", "GET OUT", 5)
 	tilt.Visible = UserInputService.AccelerometerEnabled
 
@@ -739,7 +743,16 @@ local function onPad(_: string, state: Enum.UserInputState, io: InputObject): En
 			fire("camera")
 		end
 	elseif code == Enum.KeyCode.ButtonB then
+		local heldSince = padExitAt
 		padExitAt = if began then os.clock() else nil
+		-- let go before EXIT_HOLD: say how it works instead of doing nothing (only where getting
+		-- out is allowed; a hold in a race gets DriveController's own reason)
+		if released and heldSince and os.clock() - heldSince < EXIT_HOLD and exitShown then
+			DriveInput.toast(if options.bike
+				then "Press Y to get off"
+				elseif options.canFly or options.heli then "Press A to get out"
+				else "Hold B to get out")
+		end
 	elseif code == Enum.KeyCode.ButtonA then
 		-- A (Jump) gets out of the flying vehicles; in every other vehicle it stays sunk
 		if began and (options.canFly or options.heli) then
@@ -791,6 +804,38 @@ local function clearDevices()
 	input.handbrake, input.hold, input.shiftUp, input.shiftDown = false, false, false, false
 	input.pitch, input.lift = 0, 0
 	releaseAllTouches()
+	-- TILT stays on from drive to drive, but each drive takes its centre from how the phone is
+	-- held when it starts (the next DeviceGravityChanged), not from an earlier car
+	tiltNeutral = nil
+	tiltSteer = 0
+end
+
+-- The touch drive controls show on a touch-only device, and on one that also has a keyboard or
+-- a gamepad (a touchscreen laptop, a tablet with a controller) only while touch is the input in
+-- use, like Roblox's own touch controls.
+local function touchActive(): boolean
+	if not UserInputService.TouchEnabled then
+		return false
+	end
+	if not (UserInputService.KeyboardEnabled or UserInputService.GamepadEnabled) then
+		return true
+	end
+	return UserInputService:GetLastInputType() == Enum.UserInputType.Touch
+end
+
+-- Shows or hides the built touch controls while driving; hiding lets go of every held button.
+local function showTouch(on: boolean)
+	local ui = touchUI
+	if not ui or ui.gui.Enabled == on then
+		return
+	end
+	if not on then
+		releaseAllTouches()
+	end
+	ui.gui.Enabled = on
+	if on then
+		layoutTouch()
+	end
 end
 
 ------------------------------------------------------------------------------------------------
@@ -803,6 +848,12 @@ function DriveInput.init()
 		return
 	end
 	initialised = true
+	-- a touchscreen laptop or a tablet with a controller: the touch controls follow the input in use
+	UserInputService.LastInputTypeChanged:Connect(function()
+		if enabled then
+			showTouch(touchActive())
+		end
+	end)
 	UserInputService.WindowFocusReleased:Connect(function()
 		if enabled then
 			releaseHeld()
@@ -923,7 +974,7 @@ function DriveInput.enable(h: Handlers, opts: Options)
 		end
 		local ui = touchUI :: TouchUI
 		layoutTouch()
-		ui.gui.Enabled = true
+		ui.gui.Enabled = touchActive()
 		ui.fly.Visible = opts.canFly
 		local bike = opts.bike == true
 		ui.gas.Text = if bike then "PEDAL" else "GAS"
@@ -977,6 +1028,10 @@ function DriveInput.enabled(): boolean
 	return enabled
 end
 
+-- Whether the touch drive controls are the ones in use (touch-only device, or touch last used):
+-- DriveHud keeps the tachometer under the pedals only then.
+DriveInput.touchActive = touchActive
+
 -- Touch layout follows the gearbox and flight state (shift buttons become climb/dive).
 function DriveInput.setMode(manual: boolean, flying: boolean, canFly: boolean)
 	options.canFly = canFly
@@ -986,8 +1041,14 @@ function DriveInput.setMode(manual: boolean, flying: boolean, canFly: boolean)
 		return
 	end
 	ui.fly.Visible = canFly
-	ui.fly.Text = if flying then "LAND" else "FLY"
-	local shifts = flying or (manual and not options.bike)
+	-- the helicopter's button says what the keyboard and gamepad card says (it is on its skids
+	-- while the rotors spool up, so LAND would be wrong); two lines in the toolbar slot
+	ui.fly.Text = if options.heli
+		then (if flying then "STOP ROTORS" else "START ROTORS")
+		elseif flying then "LAND"
+		else "FLY"
+	-- the helicopter has a single gear: no GEAR + / GEAR - even with Manual saved
+	local shifts = flying or (manual and not options.bike and not options.heli)
 	ui.gearUp.Visible = shifts
 	ui.gearDown.Visible = shifts
 	ui.gearUp.Text = if flying then "CLIMB" else "GEAR +"
@@ -1081,7 +1142,8 @@ function DriveInput.read(dt: number, speed: number, assists: string, flying: boo
 	local steer = input.steer
 	if padSteer ~= 0 then
 		steer = approach(steer, padSteer, STEER_ANALOG, dt)
-	elseif tiltOn and touchUI ~= nil then
+	elseif tiltOn and touchUI ~= nil and touchUI.gui.Enabled then
+		-- (while the touch controls are hidden for the keyboard or a gamepad, they steer)
 		steer = approach(steer, tiltSteer, STEER_ANALOG, dt)
 	else
 		local left = keys[Enum.KeyCode.A] or keys[Enum.KeyCode.Left] or touchSteerLeft

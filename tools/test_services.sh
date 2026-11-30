@@ -21,6 +21,7 @@
 #   breakables   HitProp: only a seated driver in a car free to move; reach from the server's speed
 #   breakables_client  the client's broken props (Controllers/Breakables): a bulb string streaming in late hides
 #   sprint_hint  Controllers/Sprint: buying Running Shoes says how to sprint on the input in use, once
+#   drive_input  Controllers/DriveInput: B tap toast, helicopter touch pad, tilt centre, touch controls by input
 set -e
 cd "$(dirname "$0")/.."
 S=src/server/Services
@@ -41,4 +42,5 @@ luau tools/services/collision.luau -a "$(cat $S/Physics.luau)" < /dev/null
 luau tools/services/breakables.luau -a "$(cat $S/Breakables.luau)" < /dev/null
 luau tools/services/breakables_client.luau -a "$(cat src/client/Controllers/Breakables.luau)" < /dev/null
 luau tools/services/sprint_hint.luau -a "$(cat src/client/Controllers/Sprint.luau)" < /dev/null
+luau tools/services/drive_input.luau -a "$(cat src/client/Controllers/DriveInput.luau)" < /dev/null
 echo "service tests passed"
