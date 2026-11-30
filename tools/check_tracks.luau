@@ -496,3 +496,6 @@ for _, e in EDGE_SETS do
 end
 
 print(if ok then "all layouts OK" else "fix layouts")
+if not ok then
+	error("layout check failed", 0)
+end
