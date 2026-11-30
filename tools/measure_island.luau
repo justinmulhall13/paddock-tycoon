@@ -135,6 +135,8 @@ local lights, guis = 0, 0
 local asphalt: { [string]: { any } } = {} -- the asphalt parts ("Road") of each road, for the folds
 local signBoards: { { part: any, road: string } } = {} -- sign boards in the road models, for the sign check
 local colliders: { [string]: { any } } = {} -- CarBarrier colliders by road model (and pad), for the rail check
+local plazaRails: { { part: any, plaza: string } } = {} -- the gate plazas' rail beams, for the walkers' wall check
+local plazaWalls: { [string]: { any } } = {} -- the gate plazas' FootBarrier walls by plaza
 
 local function walk(node: any, chain: { string }, persist: boolean)
 	for _, c in rawget(node, "_kids") do
@@ -168,6 +170,16 @@ local function walk(node: any, chain: { string }, persist: boolean)
 				local site = SITE[chain[2] or ""]
 				local g = site or GROUP[name] or "other"
 				roadGroups[g] = (roadGroups[g] or 0) + 1
+				if site == "plazas" and name == "Rail" then
+					table.insert(plazaRails, { part = c, plaza = chain[3] or "" })
+				elseif site == "plazas" and c.CollisionGroup == "FootBarrier" then
+					local list = plazaWalls[chain[3] or ""]
+					if list == nil then
+						list = {}
+						plazaWalls[chain[3] or ""] = list
+					end
+					table.insert(list, c)
+				end
 				if name == "SignBoard" and site == nil and chain[2] ~= nil then
 					table.insert(signBoards, { part = c, road = chain[2] })
 				end
@@ -884,6 +896,47 @@ print(("CarBarriers over falls: %d road stations and %d pad-edge samples fall aw
 ))
 if #uncovered > 0 then
 	fail("%d falls beside a road or pad edge have no CarBarrier (listed above)", #uncovered)
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- walkers' walls along the gate plazas' quay and end rails: the rail and its CarBarrier let
+-- characters through (Services/Physics), so every stretch of rail beam must stand inside a
+-- FootBarrier wall reaching from under the beam to WALL_OVER above it (past a jump), or a walker
+-- steps off the quay into the channel
+-- ---------------------------------------------------------------------------------------------
+local WALL_OVER = 7.5
+local railSamples, openRail = 0, {}
+for _, r in plazaRails do
+	local cf, len = r.part.CFrame, r.part.Size.Z
+	local n = math.max(1, math.ceil(len / 2))
+	local walls = plazaWalls[r.plaza] or {}
+	for k = 0, n do
+		local p = cf:PointToWorldSpace(Vector3.new(0, 0, -len / 2 + 0.05 + (len - 0.1) * k / n))
+		railSamples += 1
+		local inside = false
+		for _, w in walls do
+			local lp = w.CFrame:PointToObjectSpace(p)
+			local sz = w.Size
+			if math.abs(lp.X) <= sz.X / 2 and math.abs(lp.Z) <= sz.Z / 2 + 0.01 and lp.Y >= -sz.Y / 2 + 1 and lp.Y <= sz.Y / 2 - WALL_OVER then
+				inside = true
+				break
+			end
+		end
+		if not inside then
+			table.insert(openRail, ("%s (%.1f, %.1f, %.1f)"):format(r.plaza, p.X, p.Y, p.Z))
+		end
+	end
+end
+print(("plaza walkers' walls: %d rail beams, %d samples; %d outside a wall%s"):format(
+	#plazaRails,
+	railSamples,
+	#openRail,
+	if #openRail > 0 then " (" .. table.concat(openRail, "; ", 1, math.min(#openRail, 20)) .. ")" else ""
+))
+if #plazaRails == 0 then
+	fail("no gate plaza rail beams found")
+elseif #openRail > 0 then
+	fail("%d samples of the gate plazas' rail beams have no walkers' wall (FootBarrier) round them: walkers step off into the channel", #openRail)
 end
 
 -- ---------------------------------------------------------------------------------------------
