@@ -10,7 +10,9 @@
 -- table, a classified car that did not finish (paid its place, not counted as a finish or
 -- podium), a DNF after lap 1 (the DNF prize), an AFK car on lap 0 (nothing, keeps its Race Day
 -- boost), a disqualified car (nothing), a player who left, the fastest lap and new record
--- bonuses, the Pit Wall pass, and the Race Day boost used exactly once per paid race.
+-- bonuses, the Pit Wall pass, and the Race Day boost used exactly once per paid race. And a winner
+-- who leaves the game in the finish grace (others still running): paid P1 and counted as a win as
+-- they leave (PlayerData.onLeaving), and listed with that prize, not paid again, in the results.
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Races = require("../../src/shared/Config/Races")
@@ -18,7 +20,14 @@ local Shop = require("../../src/shared/Config/Shop")
 local Format = require("../../src/shared/Util/Format")
 
 local USAGE = 'luau tools/services/race_payout.luau -a "$(cat src/server/Services/RaceService.luau)"'
-local HOOK = "RaceService.__t = { payout = payout, isClassified = isClassified }"
+local HOOK = [[RaceService.__t = {
+	payout = payout,
+	isClassified = isClassified,
+	settleLeaver = settleLeaver,
+	results = results,
+	setRace = function(r) race = r end,
+	setLapLength = function(l) lapLength = l end,
+}]]
 local source = SvcLoad.source((...), "RaceService", USAGE, HOOK)
 local C = SvcLoad.checker("race_payout")
 local check = C.check
@@ -45,12 +54,17 @@ local stubs = {
 		end,
 	},
 }
-for _, name in { "Shared.Config.Circuit", "Shared.Config.Vehicles", "Shared.Config.Catalog", "Shared.Config.Teams", "Shared.Config.LapTimes", "Shared.Config.Tyres", "Shared.Vehicle.VehicleSpecs", "Shared.Track.TrackPath", "Shared.Track.CircuitPath", "Shared.Track.PitLane", "Shared.Track.SpeedProfile", "Services.Plots", "Services.VehicleService", "Services.Leaderboards", "Services.Lobby", "Services.PitService" } do
+stubs["Services.VehicleService"] = {
+	active = function()
+		return nil
+	end,
+}
+for _, name in { "Shared.Config.Circuit", "Shared.Config.Vehicles", "Shared.Config.Catalog", "Shared.Config.Teams", "Shared.Config.LapTimes", "Shared.Config.Tyres", "Shared.Vehicle.VehicleSpecs", "Shared.Track.TrackPath", "Shared.Track.CircuitPath", "Shared.Track.PitLane", "Shared.Track.SpeedProfile", "Services.Plots", "Services.Leaderboards", "Services.Lobby", "Services.PitService" } do
 	stubs[name] = {}
 end
 local RaceService = SvcLoad.load(source, "RaceService", { sched = sched, stubs = stubs })
 local T = RaceService.__t
-assert(T and T.payout and T.isClassified, "RaceService test hook missing")
+assert(T and T.payout and T.isClassified and T.settleLeaver and T.results, "RaceService test hook missing")
 local RACE_DAY = (Shop.ProductByKey.RaceDay and Shop.ProductByKey.RaceDay.amount) or 3
 
 local GP
@@ -219,6 +233,68 @@ do
 		check(s.data.cash == math.floor(placePrize(1, shoot.prizeMult) + 0.5), "Shootout: paid %d", s.data.cash)
 		same(s, 0, 0, 0, "Shootout running at the end")
 	end
+end
+
+-- took the flag, then left the game during the finish grace while another driver is still running:
+-- settled as they leave (their save still loaded), and the results list it without paying twice
+do
+	T.setLapLength(1000)
+	PD.onLeaving(T.settleLeaver) -- as RaceService.init does
+	local function standing(car)
+		car.standing = { id = car.id, pos = 0, lap = car.lap, distance = 0, finished = car.finished, penalty = 0, dnf = car.dnf }
+		car.t = { distance = car.lap * 1000, speed = 50 }
+		car.checkpoints = {}
+		car.slot = 1
+		car.penalty = 0
+		car.traction = 100
+		car.pits = 0
+		car.name = car.player.Name
+	end
+	local winner, ws = newCar({ finished = true, lap = GP.laps }, { raceBoosts = 1 })
+	winner.time, winner.finishOrder = 300, 1
+	local other, os_ = newCar({ lap = GP.laps - 1 })
+	other.finishOrder = 0
+	standing(winner)
+	standing(other)
+	local r = {
+		id = 99,
+		event = GP,
+		laps = GP.laps,
+		state = Races.States.Finishing,
+		cars = { other, winner },
+		byPlayer = { [winner.player] = winner, [other.player] = other },
+		finishers = 1,
+		standings = { raceId = 99, state = Races.States.Finishing, cars = {} },
+	}
+	T.setRace(r)
+	PD.leave(winner.player) -- PlayerRemoving: the player is still parented while it runs
+	winner.player.Parent = nil
+	local want = math.floor(placePrize(1, GP.prizeMult) * RACE_DAY + 0.5)
+	check(ws.data.cash == want, "left in the grace: paid %d, wanted %d", ws.data.cash, want)
+	same(ws, 1, 1, 1, "left in the grace")
+	check(ws.data.raceBoosts == 0, "left in the grace: the Race Day boost was not used")
+	check(os_.data.cash == 0, "left in the grace: the driver still running was paid early")
+	-- the race ends: the leaver is listed P1 with that prize, the other driver is paid their place
+	other.finished, other.time, other.finishOrder = true, 400, 2
+	other.lap = GP.laps
+	T.results(r)
+	local result = net.of("RaceResult")[1]
+	local award
+	for _, a in (result and result.args[1].awards) or {} do
+		if a.id == winner.id then
+			award = a
+		end
+	end
+	check(award ~= nil and award.pos == 1 and award.cash == want, "left in the grace: results list %s", if award then ("P%d $%d"):format(award.pos, award.cash) else "nothing")
+	check(ws.data.cash == want, "left in the grace: paid twice (%d)", ws.data.cash)
+	check(os_.data.cash == math.floor(placePrize(2, GP.prizeMult) + 0.5), "left in the grace: P2 paid %d", os_.data.cash)
+	-- a driver who leaves while still running is not settled early (they retire: DNF prize at the end)
+	local runner, rs = newCar({ lap = 1 })
+	standing(runner)
+	local r2 = { id = 100, event = GP, laps = GP.laps, state = Races.States.Racing, cars = { runner }, byPlayer = { [runner.player] = runner }, finishers = 0, standings = { cars = {} } }
+	T.setRace(r2)
+	PD.leave(runner.player)
+	check(rs.data.cash == 0 and runner.paid == nil, "left while running: settled as a finisher")
 end
 
 check(#sched.errors == 0, "%d task errors", #sched.errors)

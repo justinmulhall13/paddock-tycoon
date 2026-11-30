@@ -16,6 +16,7 @@
 --     the driver out and home
 --   * retired with the race car still there, then the car removed: off the list on the next tick
 --   * QUIT RACE on the grid before the car was placed: the grid retry never spawns one
+--   * QUIT RACE while the grid car is still being placed: the car that lands is removed
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Vector3 = require("../lib/rbxshim").Vector3
@@ -313,6 +314,28 @@ do
 	local q, qcar = newDriver({ inCar = false })
 	newRace(Races.States.Grid, { qcar })
 	check(T.spawnRacer(qcar) == true and models[q] ~= nil, "grid: an entered driver was not placed")
+end
+
+-- QUIT RACE while the grid car is still being placed (VehicleService.place yields streaming the
+-- grid in): the car that lands afterwards is removed, not left held with nothing to release it
+do
+	local p, car = newDriver({ inCar = false })
+	newRace(Races.States.Grid, { car })
+	sched.advance(1) -- past the LeaveRace cooldown
+	local realSpawnAt = VS.spawnAt
+	local quitOk
+	VS.spawnAt = function(who, vehicle, cf, mode)
+		models[who] = nil -- place() clears the old car first, then yields
+		quitOk = T.leaveRace(who)
+		return realSpawnAt(who, vehicle, cf, mode)
+	end
+	local placed = T.spawnRacer(car)
+	VS.spawnAt = realSpawnAt
+	check(quitOk == true, "quit mid-spawn: LeaveRace refused")
+	check(placed == false and not car.spawned, "quit mid-spawn: counted as placed on the grid")
+	check(models[p] == nil, "quit mid-spawn: left in a held race car")
+	wentHome(p, HOME, "quit mid-spawn")
+	offList(p, "quit mid-spawn")
 end
 
 -- run out any delayed work (grid retries, re-entry windows), then: no task raised an error

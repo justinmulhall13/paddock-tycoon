@@ -129,6 +129,7 @@ type Car = {
 	jumped: boolean,
 	newRecord: boolean,
 	disqualified: boolean,
+	paid: number?, -- players: settled before the results (took the flag, then left the game)
 	-- tyres and pit stops
 	traction: number, -- % of a fresh tyre's grip left (Config/Tyres)
 	bike: boolean,
@@ -1415,6 +1416,15 @@ local function spawnRacer(car: Car): boolean
 		return car.spawned -- a driver who quit on the grid is never put back in a race car
 	end
 	local ok, model = pcall(VehicleService.spawnAt, p, car.vehicle, CircuitPath.gridSlot(car.slot), "Race")
+	if ok and model and (car.dnf or not p.Parent or entered[p] == nil) then
+		-- placing the car yields (streaming the grid in): a driver who quit, or left, meanwhile is
+		-- not left in a held race car that nothing would ever release
+		VehicleService.despawn(p)
+		if p.Parent then
+			sendHome(p)
+		end
+		return false
+	end
 	if ok and model then
 		car.spawned = true
 		-- the pit-lane limit (bikes too), and for cars fresh tyres and the pit details the drive
@@ -1713,11 +1723,15 @@ local function results(r: Race)
 			markDone(car)
 		end
 		local cash = 0
-		local ok, res = pcall(payout, r, car, pos, fastestLap)
-		if ok then
-			cash = res
+		if car.paid ~= nil then
+			cash = car.paid -- took the flag and left before the results: paid as they left
 		else
-			warn("[RaceService] payout: " .. tostring(res))
+			local ok, res = pcall(payout, r, car, pos, fastestLap)
+			if ok then
+				cash = res
+			else
+				warn("[RaceService] payout: " .. tostring(res))
+			end
 		end
 		table.insert(awards, {
 			id = car.id,
@@ -1742,6 +1756,24 @@ local function results(r: Race)
 		workspace:SetAttribute("RaceWinnerCar", winner.vehicle)
 	end
 	Net.event("RaceResult"):FireAllClients(result)
+end
+
+-- A driver who took the flag and leaves the game before the results (the finish grace while others
+-- are still running) is paid as they leave, at their place now (final once they have the flag),
+-- while their save is still loaded (PlayerData.onLeaving). results() then lists what they got.
+local function settleLeaver(player: Player)
+	local r = race
+	local car = r and r.byPlayer[player]
+	if not r or not car or not car.finished or car.paid ~= nil then
+		return
+	end
+	if r.state ~= States.Racing and r.state ~= States.Finishing then
+		return -- the results already paid them (or the race never started)
+	end
+	refreshStandings(r)
+	local pos = table.find(r.cars, car) or #r.cars
+	local fastest = r.fastest
+	car.paid = payout(r, car, pos, fastest ~= nil and fastest.id == car.id)
 end
 
 -- The pit building and the paddock apron behind it (Build/Circuit lays the apron PADDOCK_DEPTH
@@ -1900,6 +1932,11 @@ local function runCycle()
 		if p and (car.dnf or not car.spawned or not p.Parent or VehicleService.active(p) == nil) then
 			table.remove(r.cars, i)
 			r.byPlayer[p] = nil
+			-- a held race car left behind is never released once its driver is off the grid
+			local held = VehicleService.active(p)
+			if held and held:GetAttribute("Mode") == "Race" then
+				VehicleService.despawn(p)
+			end
 			if p.Parent then
 				clearEntry(p)
 				if not car.dnf then -- a driver who quit was already told
@@ -2141,6 +2178,7 @@ function RaceService.init()
 	for _, p in Players:GetPlayers() do
 		onPlayer(p)
 	end
+	PlayerData.onLeaving(settleLeaver)
 	Players.PlayerRemoving:Connect(function(player)
 		if entered[player] then
 			entered[player] = nil

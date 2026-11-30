@@ -63,6 +63,9 @@ local loadedEvent = Instance.new("BindableEvent")
 local changedEvent = Instance.new("BindableEvent")
 PlayerData.Loaded = loadedEvent.Event -- (player, session)
 PlayerData.Changed = changedEvent.Event -- (player, key)
+-- Run in order, at once, as a player leaves, while their session is still loaded and before the
+-- final save: the last chance to pay them (Players.PlayerRemoving handlers run in no set order).
+local leavingHooks: { (Player) -> () } = {}
 
 local ASSISTS = { Full = true, Standard = true, Pro = true }
 local GEARBOX = { Auto = true, Manual = true }
@@ -392,6 +395,11 @@ function PlayerData.setPass(player: Player, key: string, owned: boolean)
 	PlayerData.patch(player, "incomeRate")
 end
 
+-- fn(player) runs as the player leaves, with their session still loaded (see leavingHooks).
+function PlayerData.onLeaving(fn: (Player) -> ())
+	table.insert(leavingHooks, fn)
+end
+
 function PlayerData.markInput(player: Player)
 	local s = sessions[player]
 	if s then
@@ -466,6 +474,12 @@ function PlayerData.init()
 		task.spawn(onPlayerAdded, p)
 	end
 	Players.PlayerRemoving:Connect(function(player)
+		for _, hook in leavingHooks do
+			local ok, err = pcall(hook, player)
+			if not ok then
+				warn("[PlayerData] leaving hook: " .. tostring(err))
+			end
+		end
 		-- lastOnline and playSeconds come from profile.stamp, so a release BindToClose started first has them too
 		sessions[player] = nil
 		SaveStore.release(player.UserId, player)
