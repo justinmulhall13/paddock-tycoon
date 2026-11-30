@@ -1,7 +1,8 @@
 #!/bin/sh
-# Offline tests of the server services that handle money and saves, each on the REAL source with a
-# mocked Roblox (tools/lib/svcload.luau). The luau CLI cannot read files, so this hands each test
-# its service's source. One luau at a time; stops at the first failure (exit status 1).
+# Offline tests of the server services that handle money and saves (and the client's broken
+# props), each on the REAL source with a mocked Roblox (tools/lib/svcload.luau). The luau CLI cannot
+# read files, so this hands each test its service's source. One luau at a time; stops at the first
+# failure (exit status 1).
 #   sh tools/test_services.sh          (from anywhere; a few seconds)
 #   receipts     Monetization ProcessReceipt (with the real Purchases behind the Season Fee)
 #   savestore    SaveStore session locks, lock stealing, rejoin handover, BindToClose
@@ -18,6 +19,7 @@
 #   buypads      when a buy pad fires: walked on (not driven or flown), Slow down retry, Sky Shuttle toast
 #   collision    Physics collision groups: cars, walkers, a seated driver (Driver), ghosts, debris
 #   breakables   HitProp: only a seated driver in a car free to move; reach from the server's speed
+#   breakables_client  the client's broken props (Controllers/Breakables): a bulb string streaming in late hides
 set -e
 cd "$(dirname "$0")/.."
 S=src/server/Services
@@ -36,4 +38,5 @@ luau tools/services/ai_offline.luau -a "$(cat $S/AIDrivers.luau)" < /dev/null
 luau tools/services/buypads.luau -a "$(cat $S/BuyPads.luau)" < /dev/null
 luau tools/services/collision.luau -a "$(cat $S/Physics.luau)" < /dev/null
 luau tools/services/breakables.luau -a "$(cat $S/Breakables.luau)" < /dev/null
+luau tools/services/breakables_client.luau -a "$(cat src/client/Controllers/Breakables.luau)" < /dev/null
 echo "service tests passed"

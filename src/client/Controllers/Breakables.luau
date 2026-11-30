@@ -22,7 +22,8 @@
 -- Debris is client-local (group Debris: the world and itself, never a car or a walker), fades
 -- after DEBRIS_LIFE, and is capped at MAX_DEBRIS parts (oldest first). Stubs and flattened
 -- bushes stay until the prop comes back. A prop that streams in already broken shows broken,
--- without debris.
+-- without debris, and a linked bulb string whose parts stream in after its pole broke hides
+-- as they land.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -63,6 +64,7 @@ type Rec = {
 	shared: { Instance }, -- parts, lights and guis another broken prop hid first (a bulb string)
 	extras: { BasePart },
 	conn: RBXScriptConnection?,
+	linkConns: { RBXScriptConnection }, -- while broken: late arrivals in its linked bulb strings
 }
 type Group = { parts: { BasePart }, born: number, rec: Rec?, fading: boolean }
 
@@ -373,33 +375,82 @@ local function hold(rec: Rec, x: Instance): boolean
 	return true
 end
 
+-- One part, light or gui of a broken prop goes out of sight (what it looked like is saved).
+local function hideOne(rec: Rec, d: Instance)
+	if d:IsA("BasePart") then
+		if hold(rec, d) then
+			table.insert(rec.saved, { part = d, t = d.Transparency, collide = d.CanCollide, query = d.CanQuery, touch = d.CanTouch })
+			if not d:GetAttribute("Stay") then
+				d.Transparency = 1
+			end
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+		end
+	elseif d:IsA("Light") then
+		if hold(rec, d) then
+			table.insert(rec.lights, { light = d, enabled = d.Enabled })
+			d:SetAttribute("Smashed", true)
+			d.Enabled = false
+		end
+	elseif (d:IsA("SurfaceGui") or d:IsA("BillboardGui")) and (holders[d] or (d :: any).Enabled) then
+		if hold(rec, d) then
+			(d :: any).Enabled = false
+			table.insert(rec.guis, d)
+		end
+	end
+end
+
 local function hide(rec: Rec, inst: Instance)
-	for _, p in partsOf(inst) do
-		if not hold(rec, p) then
-			continue
-		end
-		table.insert(rec.saved, { part = p, t = p.Transparency, collide = p.CanCollide, query = p.CanQuery, touch = p.CanTouch })
-		if not p:GetAttribute("Stay") then
-			p.Transparency = 1
-		end
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-	end
+	hideOne(rec, inst)
 	for _, d in inst:GetDescendants() do
-		if d:IsA("Light") then
-			if hold(rec, d) then
-				table.insert(rec.lights, { light = d, enabled = d.Enabled })
-				d:SetAttribute("Smashed", true)
-				d.Enabled = false
-			end
-		elseif (d:IsA("SurfaceGui") or d:IsA("BillboardGui")) and (holders[d] or (d :: any).Enabled) then
-			if hold(rec, d) then
-				(d :: any).Enabled = false
-				table.insert(rec.guis, d)
+		hideOne(rec, d)
+	end
+end
+
+-- A linked bulb string is not part of its pole's Atomic model, so under streaming it (or any of
+-- its parts) can land after the pole broke, or stream out and back in while the pole is down.
+-- While `rec` is broken, whatever arrives hides like the rest. What is hidden now goes into
+-- `linked` (for debris); late arrivals never fly.
+local function watchLinked(rec: Rec, v: ObjectValue, linked: { Saved })
+	local sub: RBXScriptConnection? = nil
+	local function attach(target: Instance?, into: { Saved }?)
+		if sub then
+			sub:Disconnect()
+			sub = nil
+		end
+		if not target or not rec.broken then
+			return
+		end
+		local from = #rec.saved
+		hide(rec, target)
+		if into then
+			for i = from + 1, #rec.saved do
+				table.insert(into, rec.saved[i])
 			end
 		end
+		local c = target.DescendantAdded:Connect(function(d: Instance)
+			if rec.broken then
+				hide(rec, d)
+			end
+		end)
+		sub = c
+		table.insert(rec.linkConns, c)
 	end
+	table.insert(
+		rec.linkConns,
+		v:GetPropertyChangedSignal("Value"):Connect(function()
+			attach(v.Value, nil)
+		end)
+	)
+	attach(v.Value, linked)
+end
+
+local function unwatchLinked(rec: Rec)
+	for _, c in rec.linkConns do
+		c:Disconnect()
+	end
+	table.clear(rec.linkConns)
 end
 
 -- `rec` lets go of `x`: the next broken holder (or nil when none is left) takes it over.
@@ -474,6 +525,7 @@ local function restore(rec: Rec)
 	rec.broken = false
 	rec.predictedAt = nil
 	rec.confirmed = false
+	unwatchLinked(rec)
 	release(rec)
 	for _, e in rec.extras do
 		e:Destroy()
@@ -652,12 +704,8 @@ local function smash(rec: Rec, vel: Vector3, withDebris: boolean)
 	end
 	local linked: { Saved } = {}
 	for _, v in rec.inst:GetChildren() do
-		if v:IsA("ObjectValue") and v.Name == "Linked" and v.Value then
-			local from = #rec.saved
-			hide(rec, v.Value)
-			for i = from + 1, #rec.saved do
-				table.insert(linked, rec.saved[i])
-			end
+		if v:IsA("ObjectValue") and v.Name == "Linked" then
+			watchLinked(rec, v, linked)
 		end
 	end
 	local f = debrisFolder()
@@ -774,6 +822,7 @@ local function add(inst: Instance)
 		shared = {},
 		extras = {},
 		conn = nil,
+		linkConns = {},
 	}
 	recs[inst] = rec
 	local c, r = rec.centre, rec.reach
@@ -807,6 +856,7 @@ local function remove(inst: Instance)
 	if rec.conn then
 		rec.conn:Disconnect()
 	end
+	unwatchLinked(rec)
 	for _, e in rec.extras do
 		e:Destroy()
 	end
