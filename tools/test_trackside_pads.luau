@@ -51,9 +51,6 @@ local OVERHEAD_NAMES = { Tarp = true }
 -- Known overlaps outside this check's fixes so far, "tier:layer:pad": reported, not failed.
 -- Remove an entry once it is fixed (the run then says it no longer happens).
 local KNOWN = {
-	["0:Barriers:t_startline"] = "Dirt Track hay bales by the start line pad",
-	["0:Barriers:t_kart"] = "Dirt Track hay bales by the start line pad",
-	["0:Barriers:v_RustyBike"] = "Dirt Track hay bales by the Rusty Roadster's pad",
 	["0:DirtDressing:l_west"] = "the broken picket fence by the West Lot's pad",
 	["3:HQ:v_RustyBike"] = "the bike pads at the HQ stands, their rims 0.4 under the factory's glazing",
 	["3:HQ:v_RoadBike"] = "the bike pads at the HQ stands, their rims 0.4 under the factory's glazing",
