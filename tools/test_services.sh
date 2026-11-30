@@ -11,14 +11,18 @@
 #   race_payout  the Grand Prix payout: classification, prizes, Race Day boost, stats
 #   race_exit    leaving a Grand Prix early: QUIT RACE, disqualified, car removed, quit on the grid
 #   race_entry   entering a Grand Prix: enter, switch car, withdraw, refused cars, full grid, leaving
+#   race_cycle   whole race slots: no entries, quit on the grid, never placed, AI run-out, cleanup
 #   migrate      PlayerData's save migration: damaged saves, Owner Door, GP best, pruning
-#   daily        RewardService's daily streak and the Streak Save
+#   daily        RewardService's daily streak, the Streak Save and the playtime gifts
 #   door         Plots' owner door: on foot, flying over a locked paddock, flying low, an open door
 #   admin_boards admin and DevHook test progress stays off MOST SEASONS / TOP EARNERS; DevHook patches owned
 #   ai_offline   AI drivers' offline pay: waits for the pass check, quick leave, boost, cap
-#   buypads      when a buy pad fires: walked on (not driven or flown), Slow down retry, Sky Shuttle toast
+#   ai_online    AI drivers' lap clock: staggered laps, restarts, the two-driver cap, clearing
+#   buypads      when a buy pad fires: walked on (not driven or flown), Slow down retry, Sky Shuttle
+#                toast, no chain buying when the next pad comes up underfoot
 #   collision    Physics collision groups: cars, walkers, a seated driver (Driver), ghosts, debris
-#   breakables   HitProp: only a seated driver in a car free to move; reach from the server's speed
+#   breakables   HitProp: only a seated driver in a car free to move; reach from the server's speed;
+#                a hedge row at full speed; the remote's guards; respawn waits for a clear spot
 #   breakables_client  the client's broken props (Controllers/Breakables): a bulb string streaming in late hides
 #   sprint_hint  Controllers/Sprint: buying Running Shoes says how to sprint on the input in use, once
 #   drive_input  Controllers/DriveInput: B tap toast, helicopter touch pad, tilt centre, touch controls by input
@@ -32,11 +36,13 @@ luau tools/services/purchases.luau -a "$(cat $S/Purchases.luau)" < /dev/null
 luau tools/services/race_payout.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/race_exit.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/race_entry.luau -a "$(cat $S/RaceService.luau)" < /dev/null
+luau tools/services/race_cycle.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/migrate.luau -a "$(cat $S/PlayerData.luau)" < /dev/null
 luau tools/services/daily.luau -a "$(cat $S/RewardService.luau)" < /dev/null
 luau tools/services/door.luau -a "$(cat $S/Plots.luau)" < /dev/null
 luau tools/services/admin_boards.luau -a "$(cat $S/Leaderboards.luau)" "$(cat $S/AdminService.luau)" "$(cat $S/DevHook.luau)" < /dev/null
 luau tools/services/ai_offline.luau -a "$(cat $S/AIDrivers.luau)" < /dev/null
+luau tools/services/ai_online.luau -a "$(cat $S/AIDrivers.luau)" < /dev/null
 luau tools/services/buypads.luau -a "$(cat $S/BuyPads.luau)" < /dev/null
 luau tools/services/collision.luau -a "$(cat $S/Physics.luau)" < /dev/null
 luau tools/services/breakables.luau -a "$(cat $S/Breakables.luau)" < /dev/null

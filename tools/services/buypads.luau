@@ -16,6 +16,11 @@
 --     so far (Info), never "Need" (a Bad toast offers a cash pack)
 --   * a locked vehicle pad: says what it needs, no purchase attempt
 --   * a Robux pad: one purchase prompt per step on, none while seated
+--   * chain buying: on a home two items share (cheapest first), buying the first brings up the
+--     next one's pad under the owner's feet (PlayerData.Changed "owned" -> the deferred refresh);
+--     standing still on it buys nothing, stepping off and back on buys it. This runs a second
+--     copy of the service through BuyPads.init (its own poll loop and refresh), with the pad
+--     drawing swapped for plain tables
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Vector3 = require("../lib/rbxshim").Vector3
@@ -23,7 +28,12 @@ local Catalog = require("../../src/shared/Config/Catalog")
 local Format = require("../../src/shared/Util/Format")
 
 local USAGE = 'luau tools/services/buypads.luau -a "$(cat src/server/Services/BuyPads.luau)"'
-local HOOK = "BuyPads.__t = { states = states, poll = poll, MAX_BUY_HEIGHT = MAX_BUY_HEIGHT }"
+local HOOK = [[
+BuyPads.__t = { states = states, poll = poll, MAX_BUY_HEIGHT = MAX_BUY_HEIGHT }
+-- swaps the pad drawing (Instances, billboards, text measuring) for the test's stand-ins
+function BuyPads.__t.drawWith(item, robux)
+	makeItemPad, makeRobuxPad = item, robux
+end]]
 local source = SvcLoad.source((...), "BuyPads", USAGE, HOOK)
 local C = SvcLoad.checker("buypads")
 local check = C.check
@@ -295,4 +305,157 @@ do
 end
 
 check(#sched.errors == 0, "%d task errors: %s", #sched.errors, tostring(sched.errors[1]))
+
+-- chain buying: two items share one home; buying the first must not buy the second, which comes
+-- up under the owner's feet, until they step off and back on. A second copy of the service runs
+-- through BuyPads.init on its own clock: the real poll loop, PlayerData.Changed, queue, refresh.
+do
+	local sched2 = SvcLoad.sched()
+	local net2 = SvcLoad.fakeNet()
+	local PD2 = SvcLoad.fakePlayerData(sched2, { cash = 0, owned = {}, rebirths = 0 })
+	function PD2.lastingMult()
+		return 1
+	end
+	-- two everyday items (no vehicle, not the luxury one), cheapest first
+	local A, B
+	for _, it in Catalog.Items do
+		if not it.luxury and not it.effects.vehicle and it.price > 0 then
+			if not A then
+				A = it
+			elseif not B and it.price > A.price then
+				B = it
+			end
+		end
+	end
+	assert(A and B, "Catalog: need two everyday items")
+	local HOME = { x = 0, y = 0, z = 0 }
+	local plot2 = {
+		index = 1,
+		owner = nil,
+		model = {
+			FindFirstChild = function()
+				return {
+					IsA = function()
+						return true
+					end,
+				}
+			end,
+		},
+	}
+	local buys2 = {}
+	local owner2
+	local Purchases2 = {
+		buy = function(player, itemId)
+			table.insert(buys2, itemId)
+			local s2 = PD2.get(player)
+			s2.data.owned[itemId] = true
+			-- as Purchases: patch "owned" (PlayerData.Changed), then refresh ("derived")
+			PD2.Changed._fire(player, "owned")
+			PD2.Changed._fire(player, "derived")
+			return true, nil
+		end,
+	}
+	local stubs2 = table.clone(stubs)
+	stubs2["Services.PlayerData"] = PD2
+	stubs2["Services.Purchases"] = Purchases2
+	stubs2["Shared.Net.Net"] = net2
+	stubs2["Shared.Config.GarageSlots"] = { BayOf = {} }
+	stubs2["Shared.Config.Land"] = {
+		padLayout = function()
+			return { items = { [A.id] = HOME, [B.id] = HOME }, robux = {} }
+		end,
+	}
+	stubs2[".Build.Builder"] = {
+		spots = function()
+			return {}
+		end,
+	}
+	stubs2["Shared.Config.Progress"] = {
+		nextItems = function(owned)
+			local out = {}
+			for _, it in { A, B } do
+				if not owned[it.id] then
+					table.insert(out, it)
+				end
+			end
+			return out
+		end,
+		available = function()
+			return true, nil
+		end,
+		lapGain = function()
+			return 0
+		end,
+	}
+	stubs2["Services.Plots"] = {
+		list = { plot2 },
+		toLocal = function(_, pos)
+			return pos
+		end,
+		of = function(p)
+			return if plot2.owner == p then plot2 else nil
+		end,
+		Claimed = SvcLoad.signal(sched2),
+		Released = SvcLoad.signal(sched2),
+	}
+	local BuyPads2 = SvcLoad.load(source, "BuyPads", {
+		sched = sched2,
+		stubs = stubs2,
+		services = { CollectionService = {}, MarketplaceService = market, TextService = {} },
+		globals = { Font = font, Color3 = color3 },
+	})
+	local T2 = BuyPads2.__t
+	T2.drawWith(function(_plot, _st, it, at, more, gain, lock)
+		return { model = { Destroy = function() end }, glow = {}, pill = {}, itemId = it.id, cost = it.price, at = at, more = more, gain = gain, lock = lock }
+	end, function(_plot, _st, o, at)
+		return { model = { Destroy = function() end }, offer = o, at = at }
+	end)
+
+	local root2 = { Position = Vector3.new(-30, 3, 0) }
+	local hum2 = { Health = 100, SeatPart = nil }
+	owner2 = {
+		UserId = 2,
+		Name = "Owner2",
+		Parent = true,
+		Character = {
+			FindFirstChild = function(_, name)
+				return if name == "HumanoidRootPart" then root2 else nil
+			end,
+			FindFirstChildOfClass = function(_, class)
+				return if class == "Humanoid" then hum2 else nil
+			end,
+		},
+	}
+	local s2 = PD2.join(owner2, { cash = 10 * B.price, owned = {}, rebirths = 0 })
+	s2.derived.facilityStage = 0
+	plot2.owner = owner2
+	BuyPads2.init()
+	sched2.advance(0.5)
+	local st2 = T2.states[plot2.index]
+	check(st2 and st2.pads[A.id] and not st2.pads[B.id], "chain: the cheaper item's pad is not the one up on the shared home")
+	check(st2 and st2.pads[A.id] and st2.pads[A.id].more == 1, "chain: the pad up does not say +1 MORE HERE")
+
+	-- walk on: buys the first item; the next one's pad comes up under the owner's feet
+	root2.Position = Vector3.new(0, 3, 0)
+	sched2.advance(0.5)
+	check(#buys2 == 1 and buys2[1] == A.id, "chain: walking on bought %d items, wanted the first one", #buys2)
+	check(st2.pads[B.id] ~= nil and st2.pads[A.id] == nil, "chain: the next item's pad did not take the bought one's place")
+	-- standing still (and a hop) on the new pad: nothing more bought
+	sched2.advance(1)
+	root2.Position = Vector3.new(0.4, 8, 0)
+	sched2.advance(0.5)
+	root2.Position = Vector3.new(0, 3, 0)
+	sched2.advance(1)
+	check(#buys2 == 1, "chain: standing on the spot bought the next item too (%d buys)", #buys2)
+	-- step off and back on: now it buys
+	root2.Position = Vector3.new(-30, 3, 0)
+	sched2.advance(0.5)
+	root2.Position = Vector3.new(0, 3, 0)
+	sched2.advance(0.5)
+	check(#buys2 == 2 and buys2[2] == B.id, "chain: stepping off and back on did not buy the next item (%d buys)", #buys2)
+	sched2.advance(1)
+	check(#buys2 == 2 and next(st2.pads) == nil, "chain: bought again, or a pad left after both were bought")
+	check(#sched2.errors == 0, "chain: %d task errors: %s", #sched2.errors, tostring(sched2.errors[1]))
+end
+
 C.finish()

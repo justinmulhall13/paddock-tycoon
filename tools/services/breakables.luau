@@ -11,6 +11,14 @@
 --   * a car just left (unanchored, empty seat), or someone else in the seat: nothing
 --   * a seated car the server sees stopped, claiming 250 studs/s at a prop 100 studs away: nothing
 --   * a seated car the server still sees stopped (replication lag) claiming 37 at 12.5 studs: broken
+--   * the fastest car along a promenade hedge row (a lamp every 60 studs, eight hedge sections
+--     between): every hit lands, because a hedge costs a quarter of a lamp against the rate
+--     budget (the service passes the prop's Breakable kind); a lamp every 0.05 s is cut off
+--   * a prop that is not an Instance, a velocity that is not a Vector3, an untagged prop, one
+--     outside the workspace, one already broken, and a hit from someone not driving their own
+--     car (no car, someone else's car, a car whose OwnerUserId is not theirs): nothing
+--   * respawn: a broken prop stands again RESPAWN s later, but waits while a walker or a car is
+--     on the spot
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Shim = require("../lib/rbxshim")
@@ -54,6 +62,13 @@ local function inst(class, fields)
 	o.IsDescendantOf = function()
 		return true
 	end
+	o.GetChildren = function(self)
+		local out = {}
+		for _, ch in self.children do
+			table.insert(out, ch)
+		end
+		return out
+	end
 	return o
 end
 
@@ -86,6 +101,13 @@ local stubs = {
 	},
 	["Shared.Net.Net"] = net,
 }
+local playersList = {}
+local playersMock = {
+	GetPlayers = function()
+		return playersList
+	end,
+	PlayerRemoving = SvcLoad.signal(sched),
+}
 local collection = {
 	HasTag = function(_, i, tag)
 		return tag == Config.TAG and i.tagged == true
@@ -95,7 +117,7 @@ local collection = {
 local Service = SvcLoad.load(source, "Service", {
 	sched = sched,
 	stubs = stubs,
-	services = { CollectionService = collection },
+	services = { CollectionService = collection, Players = playersMock },
 	globals = {
 		workspace = workspaceMock,
 		typeof = function(v)
@@ -120,8 +142,8 @@ local car = inst("Model", { attrs = { OwnerUserId = 7, VehicleId = "Fast" }, chi
 chassis.Parent = car
 vehicles.children["Vehicle_7"] = car
 
-local function prop(x)
-	local p = inst("Model", { tagged = true, attrs = { Breakable = "Lamp" } })
+local function prop(x, kind)
+	local p = inst("Model", { tagged = true, attrs = { Breakable = kind or "Lamp" } })
 	p.GetPivot = function()
 		return CFrame.new(x, 0, 0)
 	end
@@ -168,6 +190,139 @@ check(not hit(prop(60), 250), "a car creeping at 5 claiming 250 breaks nothing 6
 -- replication lag: the server still sees the car stopped while it hits a lamp at 37 (Studio)
 setCar(false, hum, 0)
 check(hit(prop(12.5), 37), "a car the server still sees stopped breaks a lamp at 12.5 studs")
+
+-- the fastest car along a promenade hedge row: a lamp every 60 studs and eight 6-stud hedge
+-- sections between them, 900 studs at full speed. Every hit must land: a hedge costs a quarter
+-- of a lamp only when the service hands the rate check the prop's kind.
+local vmax = 185
+do
+	sched.advance(10) -- an empty rate window
+	local events = {}
+	for x = 0, 900, 60 do
+		table.insert(events, { x = x, kind = "Lamp" })
+		if x < 900 then
+			for k = 1, 8 do
+				table.insert(events, { x = x + 6 + (k - 1) * 6, kind = "Hedge" })
+			end
+		end
+	end
+	local t0, x0 = sched.now, chassis.Position.X
+	local landed, hedges = 0, 0
+	for _, e in events do
+		sched.advance(t0 + e.x / vmax - sched.now)
+		chassis.Position = Vector3.new(x0 + e.x - 4, 2, 0) -- 4 studs short of the prop, closing
+		setCar(false, hum, vmax)
+		local p = prop(x0 + e.x, e.kind)
+		hitEvent.OnServerEvent._fire(player, p, Vector3.new(vmax, 0, 0))
+		if p:GetAttribute("BrokenAt") ~= nil then
+			landed += 1
+		end
+		if e.kind == "Hedge" then
+			hedges += 1
+		end
+	end
+	check(hedges > 100 and landed == #events, "hedge row at %d studs/s: %d of %d hits landed", vmax, landed, #events)
+
+	-- lamps alone, one every 0.05 s: the budget runs out (a lamp costs a whole hit)
+	sched.advance(10)
+	local lamps = 0
+	for i = 1, 60 do
+		sched.advance(0.05)
+		chassis.Position = Vector3.new(x0 + 2000 + i * 9, 2, 0)
+		local p = prop(x0 + 2000 + i * 9 + 4, "Lamp")
+		hitEvent.OnServerEvent._fire(player, p, Vector3.new(vmax, 0, 0))
+		if p:GetAttribute("BrokenAt") ~= nil then
+			lamps += 1
+		end
+	end
+	check(lamps == Config.RATE, "a lamp every 0.05 s: %d landed, wanted the budget's %d", lamps, Config.RATE)
+end
+
+-- the remote's guards: none of these breaks anything
+sched.advance(10)
+chassis.Position = Vector3.new(0, 2, 0)
+setCar(false, hum, 30)
+do
+	local p = prop(10)
+	check(hit(p, 30), "guards: the plain hit no longer lands")
+	local at = p:GetAttribute("BrokenAt")
+	sched.advance(1)
+	check(not hit(p, 30) or p:GetAttribute("BrokenAt") == at, "guards: an already broken prop was broken again")
+	check(p:GetAttribute("BrokenAt") == at, "guards: BrokenAt changed on a second hit")
+
+	local fake = { attrs = {}, tagged = true } -- a table, not an Instance
+	sched.advance(0.5)
+	hitEvent.OnServerEvent._fire(player, fake, Vector3.new(30, 0, 0))
+	check(fake.attrs.BrokenAt == nil, "guards: a non-Instance prop was handled")
+	sched.advance(0.5)
+	hitEvent.OnServerEvent._fire(player, "Lamp", Vector3.new(30, 0, 0))
+	local q = prop(10)
+	sched.advance(0.5)
+	hitEvent.OnServerEvent._fire(player, q, { X = 30, Y = 0, Z = 0, R00 = 1 })
+	check(q:GetAttribute("BrokenAt") == nil, "guards: a velocity that is not a Vector3 was accepted")
+	sched.advance(0.5)
+	hitEvent.OnServerEvent._fire(player, q, 30)
+	check(q:GetAttribute("BrokenAt") == nil, "guards: a number velocity was accepted")
+
+	local untagged = prop(10)
+	untagged.tagged = false
+	check(not hit(untagged, 30), "guards: an untagged part broke")
+	local gone = prop(10)
+	gone.IsDescendantOf = function()
+		return false
+	end
+	check(not hit(gone, 30), "guards: a prop outside the workspace broke")
+	local already = prop(10)
+	already:SetAttribute("BrokenAt", 1)
+	sched.advance(0.5)
+	hitEvent.OnServerEvent._fire(player, already, Vector3.new(30, 0, 0))
+	check(already:GetAttribute("BrokenAt") == 1 and already:GetAttribute("HitVel") == nil, "guards: a prop broken elsewhere was hit again")
+
+	-- someone not driving their own car: a stranger in the owner's seat reporting the hit has no
+	-- Vehicle_8; a Vehicle_8 that is really the owner's (OwnerUserId 7) is not theirs either
+	local stranger = { UserId = 8, Character = inst("Model", { children = { Humanoid = otherHum } }) }
+	setCar(false, otherHum, 30)
+	local r = prop(10)
+	sched.advance(0.5)
+	hitEvent.OnServerEvent._fire(stranger, r, Vector3.new(30, 0, 0))
+	check(r:GetAttribute("BrokenAt") == nil, "guards: a stranger in someone else's car broke a prop")
+	vehicles.children["Vehicle_8"] = car -- the owner's car under the stranger's name
+	sched.advance(0.5)
+	hitEvent.OnServerEvent._fire(stranger, r, Vector3.new(30, 0, 0))
+	check(r:GetAttribute("BrokenAt") == nil, "guards: a car whose OwnerUserId is someone else's broke a prop")
+	vehicles.children["Vehicle_8"] = nil
+	setCar(false, hum, 30)
+end
+
+-- respawn: RESPAWN s after the hit the prop stands again, but not while a walker or a car is on
+-- the spot (RESPAWN_CLEAR past its reach)
+do
+	sched.advance(10)
+	chassis.Position = Vector3.new(5000, 2, 0)
+	setCar(false, hum, 30)
+	local p = prop(5010)
+	check(hit(p, 30), "respawn: the hit did not land")
+	chassis.Position = Vector3.new(9000, 2, 0) -- the car drives on
+	local root = inst("Part", { Position = Vector3.new(5012, 3, 0) })
+	local walker = { UserId = 9, Character = inst("Model", { children = { HumanoidRootPart = root } }) }
+	table.insert(playersList, walker)
+	sched.advance(Config.RESPAWN + 3 * Config.RESPAWN_RETRY)
+	check(p:GetAttribute("BrokenAt") ~= nil, "respawn: the prop stood up under a walker")
+	root.Position = Vector3.new(5010, 40, 0) -- right above, out of reach height
+	sched.advance(2 * Config.RESPAWN_RETRY)
+	check(p:GetAttribute("BrokenAt") == nil and p:GetAttribute("HitVel") == nil, "respawn: the prop did not stand once the walker was well above it")
+
+	chassis.Position = Vector3.new(6000, 2, 0)
+	local q = prop(6006) -- the car stops 6 studs short of it
+	check(hit(q, 30), "respawn: the second hit did not land")
+	sched.advance(Config.RESPAWN + 3 * Config.RESPAWN_RETRY) -- the car stays parked on the spot
+	check(q:GetAttribute("BrokenAt") ~= nil, "respawn: the prop stood up under a car")
+	root.Position = Vector3.new(6000, 3, 30) -- the walker is far enough off to the side
+	chassis.Position = Vector3.new(6000 + 6 + Config.REACH + Config.RESPAWN_CLEAR, 2, 0)
+	sched.advance(2 * Config.RESPAWN_RETRY)
+	check(q:GetAttribute("BrokenAt") == nil, "respawn: the prop did not stand once the car moved off")
+	table.clear(playersList)
+end
 
 check(#sched.errors == 0, "no task errors (%d)", #sched.errors)
 C.finish()
