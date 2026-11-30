@@ -269,9 +269,12 @@ local function write(profile: Profile, releaseLock: boolean): boolean
 				return nil
 			end
 			local lock = old.lock
-			if (lock and (lock.job ~= jobId or lock.session ~= profile.session)) or (lock == nil and not releaseLock) then
+			if lock == nil or lock.job ~= jobId or lock.session ~= profile.session then
 				-- another server (or a later session) holds the save, or it was released: do not
-				-- overwrite newer data or lock a save no live session is behind
+				-- overwrite newer data or lock a save no live session is behind. Even a release
+				-- needs its own lock: this session's lock is only cleared by its own release (a
+				-- retry of that one is caught as stale above) or another session's, so an empty lock
+				-- means another server took the save, played on it and released it
 				lockLost = true
 				return nil
 			end

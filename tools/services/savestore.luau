@@ -12,7 +12,8 @@
 -- not the released one); leaving mid-load frees the lock; failing requests are retried, and a load
 -- that keeps failing kicks; a slow save still retrying never lands over the final write (or a
 -- rejoin's session); a load still retrying or waiting when its player leaves never takes the lock
--- from a rejoin on this server; BindToClose releases everyone at once, inside 30 s, even behind a slow save. Errors (exit status 1) on any failure.
+-- from a rejoin on this server; a final write landing after another server took, saved and released
+-- the save never overwrites it; BindToClose releases everyone at once, inside 30 s, even behind a slow save. Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 
 local USAGE = 'luau tools/services/savestore.luau -a "$(cat src/server/Services/SaveStore.luau)"'
@@ -328,6 +329,27 @@ do
 	check(sched.run(SaveStore.save, 31) == true and entry(31).data.cash == 50, "blocked old load: the rejoin's save was skipped")
 	sched.run(SaveStore.release, 31, q2)
 	check(entry(31).lock == nil and entry(31).data.cash == 50, "blocked old load: the rejoin's final write was skipped")
+end
+
+-- 11c. this server's final write that lands after another server took the save, played on it and
+-- released it never overwrites that newer save (its Robux receipts included)
+do
+	local p = newPlayer(50)
+	local profile = sched.run(SaveStore.load, p)
+	profile.data.cash = 100
+	store.latency, store.fail.player_50 = 3, 4 -- the autosave is still retrying (about 45 s)
+	local slow = sched.start(SaveStore.save, 50)
+	sched.advance(1)
+	p.Parent = nil
+	local rel = sched.start(SaveStore.release, 50, p)
+	-- meanwhile server B waits out the lock, takes it, saves a purchase and releases
+	store.entries.player_50 = { data = { cash = 5000, receipts = { R1 = 1 } }, writer = { job = "jobB", session = 1, seq = 3 } }
+	sched.advance(120)
+	store.latency = 0
+	check(slow.done and rel.done, "late release: the autosave or the release never finished")
+	check(entry(50).data.cash == 5000 and entry(50).data.receipts and entry(50).data.receipts.R1 == 1, "late release: the old snapshot overwrote the other server's newer save (cash %s)", tostring(entry(50).data.cash))
+	check(entry(50).lock == nil and entry(50).writer.job == "jobB", "late release: the released save was locked or rewritten")
+	check(SaveStore.getById(50) == nil, "late release: the profile stayed registered")
 end
 
 -- 12. BindToClose releases every session, without waiting behind a slow save, inside 30 s
