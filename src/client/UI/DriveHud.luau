@@ -1132,7 +1132,9 @@ local function update(dt: number)
 		lastFlying = nil
 		u.gear.TextSize = if heli then HEIGHT_SIZE else GEAR_SIZE
 	end
-	refreshControls(heli, tel.flying == true)
+	-- (the helicopter's rows follow its rotors, as its keys do: still in the air with them off it
+	-- shows START ROTORS and GET OUT, not the in-flight rows)
+	refreshControls(heli, if heli then DriveController.flying() else tel.flying == true)
 	if flying ~= lastFlying then
 		lastFlying = flying
 		u.unitLabel.Text = if heli then "METRES"

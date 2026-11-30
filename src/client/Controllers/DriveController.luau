@@ -9,6 +9,7 @@
 --   DriveController.active(): boolean
 --   DriveController.vehicle(): Model?
 --   DriveController.spec(): VehicleSpecs.Spec?
+--   DriveController.flying(): boolean -- its flight is on (the Flying attribute)
 --   DriveController.telemetry(): VehiclePhysics.Telemetry?
 --   DriveController.Changed: RBXScriptSignal -- (model?) on enter / exit
 --   DriveController.settings(): { assists: string, gearbox: string, camera: string }
@@ -1517,6 +1518,13 @@ end
 function DriveController.spec(): VehicleSpecs.Spec?
 	local s = current
 	return if s then s.spec else nil
+end
+
+-- Its flight is on (the Flying attribute, what the keys act on: DriveInput's flying mode). The
+-- helicopter's telemetry says flying while it is still in the air with its rotors off.
+function DriveController.flying(): boolean
+	local s = current
+	return s ~= nil and s.flying
 end
 
 -- The vehicle in use can take off (the Aero-Formula; not the helicopter, whose rotors are its engine).
