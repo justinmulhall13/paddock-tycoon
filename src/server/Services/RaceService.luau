@@ -130,6 +130,7 @@ type Car = {
 	newRecord: boolean,
 	disqualified: boolean,
 	paid: number?, -- players: settled before the results (took the flag, then left the game)
+	paidFastest: boolean?, -- that settlement included the fastest-lap bonus
 	-- tyres and pit stops
 	traction: number, -- % of a fresh tyre's grip left (Config/Tyres)
 	bike: boolean,
@@ -1793,7 +1794,7 @@ local function results(r: Race)
 			classified = isClassified(r, car),
 			time = car.time,
 			best = car.best,
-			fastestLap = fastestLap,
+			fastestLap = if car.paid ~= nil then car.paidFastest == true else fastestLap,
 			newRecord = car.newRecord,
 		})
 	end
@@ -1808,8 +1809,13 @@ local function results(r: Race)
 end
 
 -- A driver who took the flag and leaves the game before the results (the finish grace while others
--- are still running) is paid as they leave, at their place now (final once they have the flag),
--- while their save is still loaded (PlayerData.onLeaving). results() then lists what they got.
+-- are still running) is paid as they leave, while their save is still loaded (PlayerData.onLeaving).
+-- results() then lists what they got. What the cars still running can yet do counts against them:
+-- every car still running takes the flag at its next crossing, so one a lap down whose race time
+-- (penalty included) could still come in under theirs may yet finish ahead (they took the flag
+-- first with a jump-start penalty), and they are settled at that worst place; and the fastest lap
+-- is paid only if no car still running can beat it on the lap it is on (else the results pay the
+-- final holder, and the leaver forfeits it).
 local function settleLeaver(player: Player)
 	local r = race
 	local car = r and r.byPlayer[player]
@@ -1820,9 +1826,27 @@ local function settleLeaver(player: Player)
 		return -- the results already paid them (or the race never started)
 	end
 	refreshStandings(r)
-	local pos = table.find(r.cars, car) or #r.cars
+	local sorted = table.find(r.cars, car) or #r.cars
+	local pos = sorted
 	local fastest = r.fastest
-	car.paid = payout(r, car, pos, fastest ~= nil and fastest.id == car.id)
+	local hasFastest = fastest ~= nil and fastest.id == car.id
+	local lo = r.lightsOut or 0
+	local mine = car.time or math.huge
+	for i, other in r.cars do
+		if other.finished or other.dnf then
+			continue
+		end
+		local t = other.t
+		local since = t.lastT -- its next crossing comes after its last sample
+		if i > sorted and (other.lap >= car.lap or (other.lap + 1 == car.lap and since - lo + other.penalty < mine)) then
+			pos += 1
+		end
+		if hasFastest and fastest and (t.lapStart == nil or since - t.lapStart < fastest.time) then
+			hasFastest = false
+		end
+	end
+	car.paidFastest = hasFastest
+	car.paid = payout(r, car, pos, hasFastest)
 end
 
 -- The pit building and the paddock apron behind it (Build/Circuit lays the apron PADDOCK_DEPTH

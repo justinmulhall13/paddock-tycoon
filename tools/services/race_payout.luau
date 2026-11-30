@@ -13,6 +13,10 @@
 -- bonuses, the Pit Wall pass, and the Race Day boost used exactly once per paid race. And a winner
 -- who leaves the game in the finish grace (others still running): paid P1 and counted as a win as
 -- they leave (PlayerData.onLeaving), and listed with that prize, not paid again, in the results.
+-- A leaver who took the flag first with a jump-start penalty, while a car a lap down can still come
+-- in under their time: settled at the place behind it, so only one winner is paid and counted. A
+-- leaver holding the fastest lap while a running car can still beat it: no bonus as they leave,
+-- the final holder alone is paid it in the results; with nobody left able to beat it, it is paid.
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Races = require("../../src/shared/Config/Races")
@@ -242,7 +246,7 @@ do
 	PD.onLeaving(T.settleLeaver) -- as RaceService.init does
 	local function standing(car)
 		car.standing = { id = car.id, pos = 0, lap = car.lap, distance = 0, finished = car.finished, penalty = 0, dnf = car.dnf }
-		car.t = { distance = car.lap * 1000, speed = 50 }
+		car.t = { distance = car.lap * 1000, speed = 50, lastT = 301, lapStart = 250 }
 		car.checkpoints = {}
 		car.slot = 1
 		car.penalty = 0
@@ -295,6 +299,101 @@ do
 	T.setRace(r2)
 	PD.leave(runner.player)
 	check(rs.data.cash == 0 and runner.paid == nil, "left while running: settled as a finisher")
+
+	local FL = income(Races.FASTEST_LAP_BONUS.seconds, Races.FASTEST_LAP_BONUS.floor)
+	local LO = 1000
+	-- the leaver has the flag (time `time`, penalty `pen`, best lap `best`); `other` is still on
+	-- its last lap (or `down` laps down), last sampled `since` seconds after lights out, on a lap
+	-- begun at `lapAt` seconds after lights out
+	local function grace(o)
+		local leaver, ls = newCar({ finished = true, lap = GP.laps })
+		local runner2, os2 = newCar({ lap = GP.laps - (o.down or 1) })
+		standing(leaver)
+		standing(runner2)
+		leaver.time, leaver.penalty, leaver.finishOrder, leaver.best = o.time, o.pen or 0, 1, o.best
+		runner2.finishOrder = 0
+		runner2.t.lastT, runner2.t.lapStart = LO + o.since, LO + (o.lapAt or o.since)
+		runner2.best = o.otherBest
+		local r = {
+			id = 200 + n,
+			event = GP,
+			laps = GP.laps,
+			state = Races.States.Finishing,
+			cars = { runner2, leaver },
+			byPlayer = { [leaver.player] = leaver, [runner2.player] = runner2 },
+			lightsOut = LO,
+			finishers = 1,
+			fastest = if o.best then { id = leaver.id, time = o.best } else nil,
+			standings = { raceId = 200 + n, state = Races.States.Finishing, cars = {} },
+		}
+		T.setRace(r)
+		PD.leave(leaver.player)
+		leaver.player.Parent = nil
+		return r, leaver, ls, runner2, os2
+	end
+	local function awardOf(r, car)
+		local all = net.of("RaceResult")
+		for _, ev in all do
+			local res = ev.args[1]
+			if res.raceId == r.id then
+				for _, a in res.awards do
+					if a.id == car.id then
+						return a
+					end
+				end
+			end
+		end
+		return nil
+	end
+	-- took the flag first with a 5 s jump-start penalty (time 305); the other driver, on their last
+	-- lap at 301 s, can still come in under it: the leaver is settled P2, and when the other crosses
+	-- at 302 they alone are paid and counted the win
+	do
+		local r, leaver, ls, other2, os2 = grace({ time = 305, pen = 5, since = 301 })
+		local p2 = math.floor(placePrize(2, GP.prizeMult) + 0.5)
+		check(ls.data.cash == p2, "penalised leaver: paid %d, wanted the P2 prize %d", ls.data.cash, p2)
+		same(ls, 1, 0, 1, "penalised leaver")
+		other2.finished, other2.time, other2.finishOrder, other2.lap = true, 302, 2, GP.laps
+		T.results(r)
+		check(os2.data.cash == math.floor(placePrize(1, GP.prizeMult) + 0.5), "penalised leaver: the winner paid %d", os2.data.cash)
+		same(os2, 1, 1, 1, "the driver who beat the penalised leaver")
+		local a = awardOf(r, leaver)
+		check(a ~= nil and a.pos == 2 and a.cash == p2, "penalised leaver: results list %s", if a then ("P%d $%d"):format(a.pos, a.cash) else "nothing")
+	end
+	-- the same, but the other driver is already past 305 s on their last lap, or a lap further
+	-- down: they cannot beat the leaver, who is paid P1
+	do
+		local _, _, ls = grace({ time = 305, pen = 5, since = 306 })
+		check(ls.data.cash == math.floor(placePrize(1, GP.prizeMult) + 0.5), "penalised leaver, unbeatable: paid %d", ls.data.cash)
+		same(ls, 1, 1, 1, "penalised leaver, unbeatable")
+		local _, _, ls2 = grace({ time = 305, pen = 5, since = 250, down = 2 })
+		check(ls2.data.cash == math.floor(placePrize(1, GP.prizeMult) + 0.5), "penalised leaver, other a lap down: paid %d", ls2.data.cash)
+	end
+	-- the leaver holds the fastest lap (60 s) but the other driver began their last lap 11 s ago:
+	-- no bonus as they leave; the other then laps in 55 s and the results pay them the bonus alone
+	do
+		local r, leaver, ls, other2, os2 = grace({ time = 300, best = 60, since = 301, lapAt = 290 })
+		local p1 = math.floor(placePrize(1, GP.prizeMult) + 0.5)
+		check(ls.data.cash == p1, "fastest-lap leaver: paid %d, wanted the P1 prize %d without the bonus", ls.data.cash, p1)
+		r.fastest = { id = other2.id, time = 55 }
+		other2.best, other2.finished, other2.time, other2.finishOrder, other2.lap = 55, true, 345, 2, GP.laps
+		T.results(r)
+		check(os2.data.cash == math.floor(placePrize(2, GP.prizeMult) + FL + 0.5), "fastest-lap leaver: the new holder paid %d", os2.data.cash)
+		local a, b = awardOf(r, leaver), awardOf(r, other2)
+		check(a ~= nil and a.fastestLap == false and a.cash == p1, "fastest-lap leaver: listed with the fastest lap or the wrong prize")
+		check(b ~= nil and b.fastestLap == true, "fastest-lap leaver: the new holder not listed with the fastest lap")
+	end
+	-- the other driver began their last lap 61 s ago: they cannot beat 60 s, so it is paid as the
+	-- leaver goes, listed in the results and not paid to anyone else
+	do
+		local r, leaver, ls, other2, os2 = grace({ time = 300, best = 60, since = 301, lapAt = 240 })
+		check(ls.data.cash == math.floor(placePrize(1, GP.prizeMult) + FL + 0.5), "fastest-lap leaver, unbeatable: paid %d", ls.data.cash)
+		other2.finished, other2.time, other2.finishOrder, other2.lap = true, 345, 2, GP.laps
+		T.results(r)
+		check(os2.data.cash == math.floor(placePrize(2, GP.prizeMult) + 0.5), "fastest-lap leaver, unbeatable: the other paid %d", os2.data.cash)
+		local a = awardOf(r, leaver)
+		check(a ~= nil and a.fastestLap == true, "fastest-lap leaver, unbeatable: not listed with the fastest lap")
+	end
 end
 
 check(#sched.errors == 0, "%d task errors", #sched.errors)
