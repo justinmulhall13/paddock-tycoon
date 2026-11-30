@@ -1,8 +1,8 @@
 --!strict
 -- Breakable props, server side (DESIGN "Breakable props", Config/Breakables). The driver's client
 -- sees its car about to hit a tagged prop, breaks it on its own screen at once and reports
--- HitProp(prop, velocity). Here the hit is checked (the player's own car, near enough, fast
--- enough, no faster than the car can go, not too often) and the prop is marked broken for everyone: attributes BrokenAt
+-- HitProp(prop, velocity). Here the hit is checked (the player's own car with them in the driver's
+-- seat, near enough, fast enough, no faster than the car can go, not too often) and the prop is marked broken for everyone: attributes BrokenAt
 -- (workspace:GetServerTimeNow()) and HitVel. Every client draws its own debris from those, so no
 -- loose part ever replicates. RESPAWN s later, once no car or walker is on the spot, both
 -- attributes clear and the prop stands again. The server's own copy never changes: nothing the
@@ -41,6 +41,8 @@ local function radiusOf(prop: Instance): number
 	return 4
 end
 
+-- The player's own car, only while they sit in its driver's seat and it is free to move: a parked
+-- (anchored, empty) car breaks nothing.
 local function chassisOf(player: Player): BasePart?
 	local folder = workspace:FindFirstChild("Vehicles")
 	local model = folder and folder:FindFirstChild("Vehicle_" .. player.UserId)
@@ -48,7 +50,16 @@ local function chassisOf(player: Player): BasePart?
 		return nil
 	end
 	local c = model:FindFirstChild("Chassis")
-	return if c and c:IsA("BasePart") then c else nil
+	if not c or not c:IsA("BasePart") or c.Anchored then
+		return nil
+	end
+	local seat = model:FindFirstChild("DriverSeat")
+	local character = player.Character
+	local hum = character and character:FindFirstChildOfClass("Humanoid")
+	if not hum or not seat or not seat:IsA("Seat") or seat.Occupant ~= hum then
+		return nil
+	end
+	return c
 end
 
 -- The speed guard's cap for this car (VehicleService speedLimit): top speed x 1.35 + 20, the

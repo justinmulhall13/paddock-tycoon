@@ -39,6 +39,14 @@ check((B.plausible(12.5, 1, 0, 37, CAP)), "a car the server still sees stopped (
 check(not (B.plausible(200, 1, 30, 30, CAP)), "a prop far from the car is refused")
 check((B.plausible(1 + B.REACH + 30 * B.LAG - 0.1, 1, 30, 30, CAP)), "the reach allows half a second of travel")
 check(not (B.plausible(0 / 0, 1, 30, 30, CAP)), "NaN is refused")
+-- the reach comes from the server's speed: a made-up claim cannot stretch it (a parked or
+-- creeping car with a claimed 250 studs/s breaking props 150 studs away)
+local FAST_CAP = 185 * 1.35 + 20
+check(not (B.plausible(100, 2, 0, 250, FAST_CAP)), "a stopped car claiming 250 cannot reach 100 studs")
+check(not (B.plausible(60, 2, 5, 250, FAST_CAP)), "a car creeping at 5 claiming 250 cannot reach 60 studs")
+check(not (B.plausible(2 + B.REACH + (5 + B.LAG_GAIN) * B.LAG + 0.1, 2, 5, 250, FAST_CAP)), "the claim adds at most LAG_GAIN to the reach")
+check((B.plausible(2 + B.REACH + (5 + B.LAG_GAIN) * B.LAG - 0.1, 2, 5, 250, FAST_CAP)), "a car speeding up still gets LAG_GAIN of its claim")
+check((B.plausible(2 + B.REACH + 180 * B.LAG - 0.1, 2, 180, 185, FAST_CAP)), "a car the server sees at speed keeps its full reach")
 
 -- the rate limit: a car along a promenade hedge row (a lamp every 60 studs, a 48-stud hedge run
 -- in 6-stud sections between them) breaks every prop it clips at speed

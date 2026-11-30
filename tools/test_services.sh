@@ -17,6 +17,7 @@
 #   ai_offline   AI drivers' offline pay: waits for the pass check, quick leave, boost, cap
 #   buypads      when a buy pad fires: walked on (not driven or flown), Slow down retry, Sky Shuttle toast
 #   collision    Physics collision groups: cars, walkers, a seated driver (Driver), ghosts, debris
+#   breakables   HitProp: only a seated driver in a car free to move; reach from the server's speed
 set -e
 cd "$(dirname "$0")/.."
 S=src/server/Services
@@ -34,4 +35,5 @@ luau tools/services/admin_boards.luau -a "$(cat $S/Leaderboards.luau)" "$(cat $S
 luau tools/services/ai_offline.luau -a "$(cat $S/AIDrivers.luau)" < /dev/null
 luau tools/services/buypads.luau -a "$(cat $S/BuyPads.luau)" < /dev/null
 luau tools/services/collision.luau -a "$(cat $S/Physics.luau)" < /dev/null
+luau tools/services/breakables.luau -a "$(cat $S/Breakables.luau)" < /dev/null
 echo "service tests passed"

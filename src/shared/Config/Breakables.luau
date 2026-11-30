@@ -54,6 +54,9 @@ Breakables.HEDGE_SECTION = 6 -- studs: promenade hedges are built in sections th
 -- Server checks on a reported hit
 Breakables.REACH = 14 -- studs past the prop's own radius the chassis may be (the car moves on)
 Breakables.LAG = 0.5 -- s of travel allowed for the report's latency
+-- studs/s the driver's claimed speed may add over the server's view when the reach is worked out
+-- (the server's copy lags a car that is speeding up): a claim alone never stretches the reach
+Breakables.LAG_GAIN = 20
 -- Not too often: hits cost RATE_COST (1 unless listed) and a player may spend RATE per
 -- RATE_WINDOW, with at most RATE_MAX_HITS hits of any kind. The densest line is a promenade
 -- hedge row: a lamp every 60 studs and eight 6-stud hedge sections between them (3 per 60
@@ -77,7 +80,9 @@ end
 -- chassis speed the server sees; `claimed`: the speed the driver reports; `cap`: the car's own
 -- speed cap (the speed guard's, top speed x 1.35 + 20). The claim is held to the cap, not to the
 -- server's view: that lags the driver by a few tenths of a second (in Studio Play a car launched
--- at 37 studs/s still read 0 on the server when it hit a lamp 0.3 s later).
+-- at 37 studs/s still read 0 on the server when it hit a lamp 0.3 s later). The reach, though,
+-- comes from the server's speed, plus at most LAG_GAIN of the claim: a car parked or creeping
+-- with a made-up 250 studs/s must not break props 150 studs away.
 function Breakables.plausible(dist: number, radius: number, serverSpeed: number, claimed: number, cap: number): (boolean, string?)
 	if claimed ~= claimed or serverSpeed ~= serverSpeed or dist ~= dist then
 		return false, "nan"
@@ -88,7 +93,8 @@ function Breakables.plausible(dist: number, radius: number, serverSpeed: number,
 	if claimed > cap then
 		return false, "speed"
 	end
-	local reach = radius + Breakables.REACH + math.max(serverSpeed, claimed) * Breakables.LAG
+	local speed = math.max(serverSpeed, math.min(claimed, serverSpeed + Breakables.LAG_GAIN))
+	local reach = radius + Breakables.REACH + speed * Breakables.LAG
 	if dist > reach then
 		return false, "far"
 	end
