@@ -46,6 +46,13 @@ local LAP_FLOOR = 0.75 -- fastest countable lap, as a fraction of the ideal (ski
 local SPEED_SLACK = 1.6
 local BURST = 0.6
 local SNAP_SLACK = 4 -- frames, for frame snapping
+-- Going round the wrong way: a lap starts and ends only on a forward crossing, so a runner or
+-- driver on the track heading backwards earns nothing and the HUD sits on OUT LAP. Once they have
+-- gone WRONG_WAY_SHARE of the lap backwards on the track (net of any going forwards; never off it,
+-- so a walk along the paddock is not one), a toast says so, at most every WRONG_WAY_COOLDOWN s.
+local WRONG_WAY_SHARE = 0.25
+local WRONG_WAY_COOLDOWN = 30
+local WRONG_WAY_TEXT = "Wrong way! Laps count the other way round"
 
 type State = {
 	path: TrackPath.Path?,
@@ -65,6 +72,8 @@ type State = {
 	splits: { number },
 	sectorBest: { [string]: { number } },
 	pace: number?, -- the cornering cap's run speed while it holds a runner back, else nil
+	back: number, -- frames gone backwards on the track since last going forwards (WRONG_WAY_SHARE)
+	wrongWayAt: number?, -- server time of the last wrong-way toast
 }
 
 local states: { [Player]: State } = {}
@@ -88,6 +97,8 @@ local function newState(): State
 		splits = {},
 		sectorBest = {},
 		pace = nil,
+		back = 0,
+		wrongWayAt = nil,
 	}
 end
 
@@ -160,6 +171,7 @@ local function resetLap(st: State)
 	st.onDirt = false
 	st.offFor, st.offTotal = 0, 0
 	st.splits = {}
+	st.back = 0
 end
 
 -- Frame index of the first bend after the start line (FootPace.BEND), per path.
@@ -404,6 +416,19 @@ local function step(player: Player, st: State, now: number)
 		st.valid = false -- jumped ahead along the lap: a cut or a teleport
 	end
 	st.budget = math.max(0, st.budget - math.max(delta, 0) * path.spacing)
+	if delta < 0 and dist <= width / 2 + CLEAN_MARGIN then
+		st.back += math.min(-delta, maxAdvance) -- (a respawn or teleport behind is no wrong way)
+	elseif delta > 0 then
+		st.back = math.max(0, st.back - delta)
+	end
+	if st.back >= n * WRONG_WAY_SHARE then
+		st.back = 0
+		local at = st.wrongWayAt
+		if at == nil or now - at >= WRONG_WAY_COOLDOWN then
+			st.wrongWayAt = now
+			Net.event("Notify"):FireClient(player, WRONG_WAY_TEXT, "Info")
+		end
+	end
 	local crossed = last > n - WRAP_WINDOW and idx <= WRAP_WINDOW and delta > 0
 	local crossedBack = idx > n - WRAP_WINDOW and last <= WRAP_WINDOW and delta < 0
 	if crossedBack then

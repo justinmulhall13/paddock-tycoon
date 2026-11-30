@@ -22,7 +22,9 @@
 -- a teleport is still void. On foot round the Dirt Track: the
 -- step-off buffer (short steps off count but are not clean; long or added-up steps, a hard cut
 -- or never reaching the dirt void the lap; crossing the line from the spawn mat is fine) and the
--- cornering-cap floor (a sprint hacked past the cap is not paid).
+-- cornering-cap floor (a sprint hacked past the cap is not paid). Running the Dirt Track the wrong
+-- way pays nothing but says so (a toast a quarter lap in, at most every 30 s); a short reverse over
+-- the line or a walk along the paddock off the dirt says nothing.
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Shim = require("../lib/rbxshim")
@@ -251,6 +253,16 @@ local function notCounted(rig)
 	end
 	return c
 end
+local WRONG_WAY = "Wrong way! Laps count the other way round" -- Services/Laps WRONG_WAY_TEXT
+local function wrongWay(rig)
+	local c = 0
+	for _, s in net.of("Notify", rig.player) do
+		if s.args[1] == WRONG_WAY then
+			c += 1
+		end
+	end
+	return c
+end
 local function expectedCash(rig, mode, streak)
 	local d = rig.s.derived
 	return math.floor(Economy.lapCash(path.track.lapBase, Progress.lapMult(mode, d), d.bonusPct, 1, Economy.streakMult(streak)) + 0.5)
@@ -341,6 +353,7 @@ do
 	check(#laps(rig) == 0 and rig.s.data.cash == 0, "back and forth: paid")
 	check(notCounted(rig) == 0, "back and forth: %d not-counted notes", notCounted(rig))
 	check(#net.of("LapVoid", rig.player) == 0, "back and forth: told the HUD a lap was void")
+	check(wrongWay(rig) == 0, "back and forth: %d wrong-way notes for a short reverse", wrongWay(rig))
 	-- over the line, back over it, then a full lap: reversing undid the start, so the first
 	-- forward crossing after it only restarts the lap and the full lap after it counts once
 	local rig2 = newRig(CAR)
@@ -638,6 +651,31 @@ do
 		check(got == wantLaps and notes == wantNotes and (wantClean == nil or clean == wantClean), "Dirt Track on foot, %s: %d laps (clean %s), %d not-counted notes; wanted %d (clean %s), %d", name, got, tostring(clean), notes, wantLaps, tostring(wantClean), wantNotes)
 	end
 	expect("centreline", 2, true, 0, footRun(2))
+
+	-- the wrong way round: no lap and no pay, but it says so (once a quarter lap in, then at most
+	-- every 30 s); a walk the same way along the paddock, off the dirt, says nothing
+	local back = newRig(nil)
+	drive(back, timeRoute(route(fstart, { { -1, n // 4 + 2 } }), nil))
+	check(#laps(back) == 0 and back.s.data.cash == 0, "Dirt Track the wrong way: paid")
+	check(wrongWay(back) == 1, "Dirt Track the wrong way: %d wrong-way notes a quarter lap in, wanted 1", wrongWay(back))
+	local wrongAt = net.of("Notify", back.player)[1]
+	check(wrongAt and wrongAt.args[2] == "Info", "Dirt Track the wrong way: the note is not an Info toast")
+	drive(back, timeRoute(route(back.st.idx, { { -1, 2 * n } }), nil)) -- 15 s more
+	check(wrongWay(back) == 1, "Dirt Track the wrong way: %d wrong-way notes inside 30 s, wanted 1", wrongWay(back))
+	drive(back, timeRoute(route(back.st.idx, { { -1, 3 * n } }), nil)) -- 22.5 s more
+	check(wrongWay(back) == 2, "Dirt Track the wrong way: %d wrong-way notes after 30 s, wanted 2", wrongWay(back))
+	check(#laps(back) == 0 and back.s.data.cash == 0, "Dirt Track the wrong way: paid")
+	local paddock = newRig(nil)
+	local pr = timeRoute(route(fstart, { { -1, n } }), nil)
+	for _, e in pr do
+		e.lat = outLat(e.idx, 15)
+	end
+	drive(paddock, pr)
+	check(wrongWay(paddock) == 0, "walking back past the dirt, off it: %d wrong-way notes", wrongWay(paddock))
+	-- turned round after the note: the next lap the right way counts
+	local turned = newRig(nil)
+	drive(turned, timeRoute(route(fstart, { { -1, n // 4 + 2 }, { 1, n // 4 + 2 + 12 + n } }), footLap))
+	check(wrongWay(turned) == 1 and #laps(turned) == 1, "turned round after the note: %d notes, %d laps; wanted 1, 1", wrongWay(turned), #laps(turned))
 	expect("0.5 s 4 studs off the outside", 1, false, 0, footRun(1, function(r)
 		off(r, mid, 5, function(i) return outLat(i, 4) end)
 	end))

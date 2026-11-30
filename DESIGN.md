@@ -60,7 +60,12 @@ the centre, is `docs/specs/island.md`.
    WalkSpeed and guessed whether you were sprinting from your speed; under the cap the two run at
    the same speed, so in Studio, where the walk speed arrives at once, the guess flipped tick to
    tick round the bends and a held Shift surged in and out. `tools/test_sprint.luau` keeps the
-   old way as the record and checks the new one runs steadily.)
+   old way as the record and checks the new one runs steadily.) Buying the shoes in play shows one
+   Info toast for the input in use: "Hold Shift to sprint" on a keyboard, "Press in and hold the
+   left stick to sprint" on a gamepad, nothing on touch, where the RUN button shows
+   (`Controllers/Sprint`, `tools/services/sprint_hint.luau`). Laps count only one way round: a
+   runner or driver who goes a quarter of a lap backwards on the track gets an Info toast "Wrong
+   way! Laps count the other way round", at most every 30 s (`Services/Laps`).
 3. Spend cash by **walking onto buy pads**, the classic tycoon button. Pads stand where each
    upgrade belongs, so buying means walking round the yard and into the buildings
    (`Config/Land.padLayout`): running shoes at a janky wooden shoe cart by the start line
@@ -541,7 +546,10 @@ the centre, is `docs/specs/island.md`.
   side.
 - **Plot barriers.** Each barrier's invisible collider starts at its visible track face (armco
   0.23, hay 1.1, foam 1.3, tyres 2.15 studs in from the barrier line), so cars stop at the
-  barrier and never sink into it. Where armco runs into a deeper corner barrier, an 8-stud wedge
+  barrier and never sink into it. On the Dirt Track a barrier steps in towards the track (never
+  nearer than the straights' line) wherever its back would come within 5 studs of a buy pad's
+  centre (the bike rack, the start line's pad, the yard's pad homes), so no hay bale stands on a
+  pad's disc or price. Where armco runs into a deeper corner barrier, an 8-stud wedge
   (about 13 degrees into a tyre wall) over the last of the rails turns a sliding car in instead
   of letting it snag on the corner. Every car stop in the game (CarBarrier: plot and circuit
   barriers, tyre markers, fences, guard rails, parapets) is frictionless and dead
