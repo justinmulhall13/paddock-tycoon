@@ -1644,6 +1644,35 @@ local function overSea(car: Car): boolean
 	return hit == nil or hit.Material == Enum.Material.Water or hit.Position.Y < Island.WATER_Y + 0.5
 end
 
+-- The Sky Shuttle drifting out over the open sea with its rotors off (STOP ROTORS near a coast or
+-- on a deck over the water): the flight floor holds it there, so its rotors come back on, as over
+-- the circuit. Free roam (guardRoam) and a Plot car off its plot while free roam is shut (guardCar).
+-- True when it did.
+local function seaDrift(car: Car, flying: boolean): boolean
+	if not car.vehicle.heli or flying or not overSea(car) then
+		return false
+	end
+	car.model:SetAttribute("Flying", true)
+	notify(car.player, SEA, "Info")
+	return true
+end
+
+-- Over the crater's lava lake (the ground straight under the vehicle is the lava, not the Crater
+-- Road causeway across it): no landing or rotors off there, as no vehicle is parked on it
+-- (noParking) and Roam.rule sends anything that touches it back to the causeway.
+local LAVA = "You can't land on the lava"
+local function overLava(car: Car): boolean
+	if IslandShape == nil then
+		return false
+	end
+	local hit = groundRay(car, car.chassis.Position, AIR_EXIT_PROBE)
+	if not hit then
+		return false
+	end
+	local p = hit.Position
+	return IslandShape.lavaAt(p.X, p.Y + 1, p.Z)
+end
+
 -- One speed sample: true once the over-limit samples (with decay) reach SPEED_STRIKES. `flat`
 -- measures the horizontal component only (Roam: a long fall off a mountain never strikes).
 local function speedStrike(car: Car, pos: Vector3, now: number, flying: boolean, flat: boolean): boolean
@@ -2043,11 +2072,7 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 		car.lastCheck = now
 		return
 	end
-	if car.vehicle.heli and not flying and overSea(car) then
-		-- the Sky Shuttle drifting out over the sea with its rotors off (STOP ROTORS near a coast):
-		-- the flight floor holds it there, so its rotors come back on, as over the circuit
-		car.model:SetAttribute("Flying", true)
-		notify(car.player, SEA, "Info")
+	if seaDrift(car, flying) then
 		car.lastCheck = now
 		return
 	end
@@ -2196,6 +2221,11 @@ local function guardCar(car: Car, now: number)
 			return
 		end
 		closedWhy = closed
+	end
+	if car.mode == "Plot" and seaDrift(car, flying) then
+		-- (entered in the Grand Prix, its owner's harbour behind the plot is still in its world box)
+		car.lastCheck = now
+		return
 	end
 	if flying then
 		-- flying over the Grand Prix circuit is allowed at any height (owner, 2026-11-24): the
@@ -2751,6 +2781,11 @@ local function flightRemote(player: Player, on: any)
 	-- Shuttle with its rotors still turning and its controls dead)
 	if not on and overSea(car) then
 		notify(player, SEA, "Info")
+		return
+	end
+	-- nor over the crater's lava lake: it would come down on the lava and be sent to the causeway
+	if not on and overLava(car) then
+		notify(player, LAVA, "Info")
 		return
 	end
 	car.model:SetAttribute("Flying", on)

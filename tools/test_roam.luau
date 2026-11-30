@@ -1547,6 +1547,20 @@ do
 	T.guardCar(hd, clock)
 	check(hd.model:GetAttribute("Flying") == true and #hd.model.pivots == 0 and lastNote(ps) == "You can't land on the sea", "the Sky Shuttle drifting over the sea with its rotors off: rotors on (%s)", tostring(lastNote(ps)))
 	drop(hd)
+	-- the same entered in the Grand Prix (free roam shut: a Plot car off its plot), drifted out
+	-- over the harbour behind its plot, inside the plot's world box: rotors on too
+	do
+		check(IslandShape.isWater(0, 1000) and math.abs(1000) < World.WORLD_HALF_Z, "fixture: (0, 1000) is the harbour inside the world box")
+		local pg = newPlayer("SEAGP", 2)
+		pg:SetAttribute("RaceEntered", "GrandPrix")
+		advance(1)
+		local hg = plotCar(pg, "Helicopter", v3(0, Island.WATER_Y + 10, 1000), v3(0, 0, 1))
+		hg.model:SetAttribute("Flying", false)
+		T.guardCar(hg, clock)
+		check(hg.mode == "Plot" and hg.model:GetAttribute("Flying") == true and #hg.model.pivots == 0 and lastNote(pg) == "You can't land on the sea", "entered in the Grand Prix, the Sky Shuttle drifting over the harbour with its rotors off: rotors on (%s)", tostring(lastNote(pg)))
+		drop(hg)
+		pg:SetAttribute("RaceEntered", nil)
+	end
 	-- a bridge deck 60 over the water: the landing stands
 	workspaceMock.Raycast = function(_self: any, origin: any, dir: any): any
 		if dir.Y >= 0 or origin.Y + dir.Y > 60 then
@@ -1562,6 +1576,37 @@ do
 	T.guardCar(hb, clock)
 	check(hb.model:GetAttribute("Flying") == false, "over a bridge across the water: the guard leaves the rotors off")
 	drop(hb)
+	workspaceMock.Raycast = saved
+end
+
+-- q1. the crater's lava lake: STOP ROTORS / LAND over it is refused (the flyer would come down on
+-- the lava and be sent to the causeway); over the Crater Road causeway across it they stand
+do
+	local saved = workspaceMock.Raycast
+	local groundY = 458 -- the lava surface (lake 458)
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.Y + dir.Y > groundY then
+			return nil
+		end
+		return { Position = v3(origin.X, groundY, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = if groundY < 465 then "CrackedLava" else "Basalt" }
+	end
+	check(IslandShape.lavaAt(-300, 459, -4650), "fixture: (-300, -4650) is the lava lake")
+	local pl = newPlayer("LAVA", 1)
+	for _, id in { "Helicopter", "AeroFormula" } do
+		groundY = 458
+		advance(1)
+		local fc = newCar(pl, id, v3(-300, 520, -4650), v3(0, 0, -1), 1, 1)
+		fc.model:SetAttribute("Flying", true)
+		T.flightRemote(pl, false)
+		check(fc.model:GetAttribute("Flying") == true and lastNote(pl) == "You can't land on the lava", "%s: landing over the lava lake: refused (%s)", id, tostring(lastNote(pl)))
+		-- over the causeway (its top 470): the landing stands
+		groundY = 470
+		fc.chassis.Position = v3(-400, 520, -4650)
+		advance(1)
+		T.flightRemote(pl, false)
+		check(fc.model:GetAttribute("Flying") == false, "%s: landing over the causeway across the lake: accepted", id)
+		drop(fc)
+	end
 	workspaceMock.Raycast = saved
 end
 
