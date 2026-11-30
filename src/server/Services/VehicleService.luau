@@ -2093,6 +2093,32 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 	keepOwner(car, occ)
 end
 
+-- On foot in the crater's lava lake (stepped off the Crater Road causeway, or dropped into it):
+-- straight back onto the causeway with the car rule's toast (Roam.rule "lava"), no damage. A
+-- seated driver is the car guard's.
+local WALKER_FEET = 3 -- the HumanoidRootPart's centre over the feet
+local function guardWalker(player: Player)
+	if IslandShape == nil or RoadPath == nil then
+		return
+	end
+	local char, hum, root = aliveHumanoid(player)
+	if not char or not hum or not root or hum.SeatPart ~= nil then
+		return
+	end
+	local p = root.Position
+	if not IslandShape.lavaAt(p.X, p.Y - WALKER_FEET, p.Z) then
+		return
+	end
+	local look = root.CFrame.LookVector
+	local cf = Roam.lavaTarget(p.X, p.Z, look.X, look.Z)
+	if not cf then
+		return
+	end
+	root.AssemblyLinearVelocity = Vector3.zero
+	char:PivotTo(cf + Vector3.new(0, WALKER_FEET, 0))
+	notify(player, "Lava! Back on the causeway", "Bad")
+end
+
 -- A fast car streams the world ahead of it in, so the driver never reaches the edge of the
 -- loaded area (2026-11-19, the owner: "rubber banding" at speed, the streaming pause).
 local STREAM_AHEAD_SPEED = 60 -- studs/s
@@ -2530,6 +2556,10 @@ function noParking(car: Car, hit: RaycastResult): string?
 	if hit.Material == Enum.Material.Water or sea then
 		return "Fly over land to get out"
 	end
+	if IslandShape ~= nil and IslandShape.lavaAt(p.X, p.Y + 1, p.Z) then
+		-- the crater's lava lake: never parked on, nobody steps out onto it
+		return "Fly over solid ground to get out"
+	end
 	if car.mode ~= "Race" and overCircuit(p) then
 		return "You can't land on the Grand Prix circuit"
 	end
@@ -2753,6 +2783,12 @@ function VehicleService.init()
 				local ok, err = pcall(guardCar, car, now)
 				if not ok then
 					warn("[VehicleService] guard: " .. tostring(err))
+				end
+			end
+			for _, player in Players:GetPlayers() do
+				local ok, err = pcall(guardWalker, player)
+				if not ok then
+					warn("[VehicleService] walker guard: " .. tostring(err))
 				end
 			end
 		end

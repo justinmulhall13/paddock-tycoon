@@ -34,7 +34,8 @@ local function vehicleServiceSource(): string
 	local hook = "VehicleService.__t = { guardCar = guardCar, active = active, "
 		.. "onVacant = onVacant, exitRemote = exitRemote, "
 		.. "flightRemote = flightRemote, resetCar = resetCar, "
-		.. "makeMassless = makeMassless, restoreCharacter = restoreCharacter }\n"
+		.. "makeMassless = makeMassless, restoreCharacter = restoreCharacter, "
+		.. "guardWalker = guardWalker }\n"
 	return string.sub(text, 1, #text - #TAIL) .. hook .. TAIL .. "\n"
 end
 local source: string = vehicleServiceSource()
@@ -824,6 +825,25 @@ check(pv ~= nil and near(pv.Position.X, -400, 0.5) and near(pv.Position.Y, 472, 
 check((lastNote(pe) or ""):find("Lava") ~= nil, "lava: message")
 advance(0.3)
 drop(car)
+-- e2. lava on foot (stepped off the causeway, or out of a flyer over the lake): back onto the
+-- causeway with the same toast, standing on it; on the causeway or seated, left alone
+do
+	local pw = newPlayer("EW", nil, v3(-300, 461, -4650))
+	local before = #notes
+	T.guardWalker(pw)
+	local wp = pw.root.Position
+	check(near(wp.X, -400, 0.5) and near(wp.Y, 475, 0.05) and not IslandShape.lavaAt(wp.X, wp.Y - 3, wp.Z), "lava on foot: back onto the causeway (%s)", tostring(wp))
+	check(#notes == before + 1 and lastNote(pw) == "Lava! Back on the causeway", "lava on foot: message (%s)", tostring(lastNote(pw)))
+	T.guardWalker(pw)
+	check(pw.root.Position == wp and #notes == before + 1, "on foot on the causeway: left alone")
+	local ps = newPlayer("ES", nil, v3(-300, 461, -4650))
+	ps.hum.SeatPart = {}
+	T.guardWalker(ps)
+	check(near(ps.root.Position.Y, 461, 1e-9) and lastNote(ps) == nil, "seated over the lava: the car guard's, not the walker's")
+	local pg = newPlayer("EG", nil, v3(-1450, 9, 700))
+	T.guardWalker(pg)
+	check(near(pg.root.Position.X, -1450, 1e-9) and lastNote(pg) == nil, "on foot on a plot: left alone")
+end
 
 -- f. out of the map (ground): nearest depot pad, streamed
 local pf = newPlayer("F", 6)
@@ -1024,8 +1044,7 @@ do
 	T.exitRemote(pf)
 	advance(1)
 	check(lastNote(pf) == "Fly over land to get out" and fc.model:GetAttribute("Flying") == true, "exit while flying over water: refused (%s)", tostring(lastNote(pf)))
-	-- over land at y 20: set down there (flight off, anchored, pivot on the ground), driver out
-	-- (the exit spot's room check runs now: nothing stands in the way)
+	-- (the exit spot's room check runs from here on: nothing stands in the way)
 	local savedFlyBox, savedOverlap = workspaceMock.GetPartBoundsInBox, env.OverlapParams
 	workspaceMock.GetPartBoundsInBox = function(): any
 		return {}
@@ -1033,6 +1052,14 @@ do
 	env.OverlapParams = { new = function(): any
 		return {}
 	end }
+	-- over the crater's lava lake: refused, nobody set down on it
+	workspaceMock.Raycast = function(_self: any, _origin: any, _dir: any): any
+		return { Position = v3(-300, 458, -4650), Instance = {}, Normal = v3(0, 1, 0), Material = "CrackedLava" }
+	end
+	T.exitRemote(pf)
+	advance(1)
+	check(lastNote(pf) == "Fly over solid ground to get out" and fc.model:GetAttribute("Flying") == true and fc.chassis.Anchored ~= true and pf.root.Position == fBefore, "exit while flying over lava: refused (%s)", tostring(lastNote(pf)))
+	-- over land at y 20: set down there (flight off, anchored, pivot on the ground), driver out
 	workspaceMock.Raycast = function(_self: any, origin: any, dir: any): any
 		if origin.Y + dir.Y > 20 then
 			return nil
