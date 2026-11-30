@@ -39,6 +39,13 @@ local LOST_MARGIN = 2.5 -- times the track width before tracking pauses
 local PACE_MIN_SPEED = 4
 local PACE_ALONG = 0.6
 local LAP_FLOOR = 0.75 -- fastest countable lap, as a fraction of the ideal (skill 1) lap
+-- The per-tick advance check: the most a runner or driver can move along the lap is SPEED_SLACK
+-- times their top speed. The allowance builds up over the real time since the last tick, up to
+-- BURST seconds of it, so a car whose position stalls on the server for a moment (a replication
+-- hiccup: the car is simulated by its driver's client) and then catches up is not a cut.
+local SPEED_SLACK = 1.6
+local BURST = 0.6
+local SNAP_SLACK = 4 -- frames, for frame snapping
 
 type State = {
 	path: TrackPath.Path?,
@@ -53,6 +60,8 @@ type State = {
 	offFor: number, -- ... seconds of the current step off the dirt (FootPace.buffer)
 	offTotal: number, -- ... seconds off the dirt this lap
 	streak: number,
+	budget: number, -- studs the per-tick advance check still allows (refills with time)
+	lastStep: number, -- server time of the last tracked tick
 	splits: { number },
 	sectorBest: { [string]: { number } },
 	pace: number?, -- the cornering cap's run speed while it holds a runner back, else nil
@@ -74,6 +83,8 @@ local function newState(): State
 		offFor = 0,
 		offTotal = 0,
 		streak = 0,
+		budget = 0,
+		lastStep = 0,
 		splits = {},
 		sectorBest = {},
 		pace = nil,
@@ -128,6 +139,16 @@ local function applyWalkSpeed(player: Player)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
 		hum.WalkSpeed = Laps.walkSpeed(player)
+	end
+end
+
+-- A timed lap given up before the line (reversed back over it, out of the car, off the plot, a new
+-- character): one that had already left the track or been voided costs the clean streak, as
+-- finishing it would have. A clean lap given up keeps the streak.
+local function abandonLap(player: Player, st: State)
+	if st.timing and (not st.valid or not st.clean) and st.streak > 0 then
+		st.streak = 0
+		Net.event("LapVoid"):FireClient(player) -- the HUD's clean streak goes back to 0 too
 	end
 end
 
@@ -217,10 +238,25 @@ local function completeLap(player: Player, st: State, path: TrackPath.Path, now:
 		return
 	end
 	local t = now - st.lapStart
-	-- the generated ideal lap where the table has one; Foot and the flying car keep the vmax floor
-	local row = if st.mode ~= "Foot" then LapTimes.Plot[path.tier] else nil
-	local ideal = row and row[st.mode]
-	local minTime = if ideal then ideal * LAP_FLOOR else Economy.minLapTime(path.length, math.max(vmax, 1))
+	-- the generated ideal lap where the table has one. On foot, the ideal at this run speed (on the
+	-- Dirt Track the generated lap at FootPace's cornering cap, which only the client's sprint obeys),
+	-- never under the straight-line floor.
+	-- The flying car on the ground has no row: it is no quicker round the bends than the quickest
+	-- ground car, so it gets that car's floor (not the straight-line one its top speed would give).
+	local minTime
+	if st.mode == "Foot" then
+		local speed = math.max(vmax, 1)
+		minTime = math.max(Progress.footLapTime(speed, path.tier) * LAP_FLOOR, Economy.minLapTime(path.length, speed))
+	else
+		local row = LapTimes.Plot[path.tier]
+		local ideal = row and row[st.mode]
+		if not ideal and row then
+			for _, rowTime in row do
+				ideal = math.min(ideal or math.huge, rowTime)
+			end
+		end
+		minTime = if ideal then ideal * LAP_FLOOR else Economy.minLapTime(path.length, math.max(vmax, 1))
+	end
 	if t < minTime then
 		return -- impossible lap (teleport or exploit): ignore silently
 	end
@@ -276,6 +312,7 @@ local function step(player: Player, st: State, now: number)
 	local part, mode, vmax = subject(player, s.derived)
 	if not part then
 		releasePace(player, st)
+		abandonLap(player, st)
 		st.idx = nil
 		resetLap(st)
 		return
@@ -283,12 +320,14 @@ local function step(player: Player, st: State, now: number)
 	local pos = part.Position
 	if not Plots.contains(plot, pos) then
 		releasePace(player, st)
+		abandonLap(player, st)
 		st.idx = nil
 		resetLap(st)
 		return
 	end
 	local path = TrackPath.get(plot.origin, s.derived.trackTier)
 	if st.path ~= path or st.mode ~= mode then
+		abandonLap(player, st)
 		st.path = path
 		st.mode = mode
 		st.idx = nil
@@ -344,7 +383,10 @@ local function step(player: Player, st: State, now: number)
 	end
 	local last = st.idx
 	st.idx = idx
+	local dt = math.max(0, now - st.lastStep)
+	st.lastStep = now
 	if not last then
+		st.budget = 0
 		return
 	end
 	local delta = idx - last
@@ -353,14 +395,19 @@ local function step(player: Player, st: State, now: number)
 	elseif delta < -n / 2 then
 		delta += n
 	end
-	-- the most a legit runner/driver can advance in one tick (with slack for frame snapping)
-	local maxAdvance = math.ceil((vmax * 1.6 * TICK) / path.spacing) + 4
+	-- the most a legit runner/driver can have advanced since the last tick (with slack for frame
+	-- snapping): SPEED_SLACK x top speed over the time since then, banked up to BURST seconds
+	local rate = vmax * SPEED_SLACK
+	st.budget = math.min(st.budget + rate * dt, rate * BURST)
+	local maxAdvance = math.ceil(st.budget / path.spacing) + SNAP_SLACK
 	if delta > maxAdvance then
 		st.valid = false -- jumped ahead along the lap: a cut or a teleport
 	end
+	st.budget = math.max(0, st.budget - math.max(delta, 0) * path.spacing)
 	local crossed = last > n - WRAP_WINDOW and idx <= WRAP_WINDOW and delta > 0
 	local crossedBack = idx > n - WRAP_WINDOW and last <= WRAP_WINDOW and delta < 0
 	if crossedBack then
+		abandonLap(player, st)
 		st.progress -= n -- reversing over the line undoes the lap
 	end
 	st.progress += delta
@@ -372,6 +419,9 @@ local function step(player: Player, st: State, now: number)
 			Net.event("Notify"):FireClient(player, "Lap not counted: stay on the track!", "Bad")
 			st.streak = 0
 			Net.event("LapVoid"):FireClient(player) -- the HUD's clean streak goes back to 0 too
+		else
+			-- a lap that did not go round (rejoined near the line after wandering off, say)
+			abandonLap(player, st)
 		end
 		st.timing = true
 		st.lapStart = now
@@ -431,6 +481,7 @@ local function setupCharacter(player: Player, char: Model)
 	if st then
 		-- the new humanoid starts at the full run speed (no cap on it)
 		st.pace = nil
+		abandonLap(player, st)
 		st.idx = nil
 		resetLap(st)
 	end

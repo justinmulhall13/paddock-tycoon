@@ -89,10 +89,27 @@ function TrackPath.nearest(path: Path, pos: Vector3, hint: number?): (number, nu
 	local n = #frames
 	if hint then
 		local best, bestD = hint, math.huge
+		local bestO = 0
 		for o = -12, 12 do
 			local i = ((hint - 1 + o) % n) + 1
 			local d = (frames[i].position - pos).Magnitude
 			if d < bestD then
+				best, bestD, bestO = i, d, o
+			end
+		end
+		-- best on the window's edge: the position jumped further than the window (a moment's network
+		-- stall caught up). Carry on that way while the frames get nearer, so it is not taken for the
+		-- edge frame, too far from the track.
+		if bestO == 12 or bestO == -12 then
+			local dir = if bestO > 0 then 1 else -1
+			local o = bestO
+			while math.abs(o) < n // 2 do
+				o += dir
+				local i = ((hint - 1 + o) % n) + 1
+				local d = (frames[i].position - pos).Magnitude
+				if d >= bestD then
+					break
+				end
 				best, bestD = i, d
 			end
 		end
