@@ -1120,7 +1120,8 @@ end
 -- whatever pose it had. A car is only moved when it was left in the air (its pivot more than
 -- EXIT_AIR over the ground) or tipped past PARK_UPRIGHT: one sitting on its wheels, on a slope
 -- or a bank too, stays exactly where it stopped. Returns false when there is no ground within
--- PARK_PROBE (onVacant then sets it down with the long probe).
+-- PARK_PROBE, or only ground too steep to stand on with the vehicle in the air over it (onVacant
+-- then sets it down with the long probe, or sends it back).
 -- A parked vehicle's frame with its pivot (the ground under its centre) at `p`, facing the flat
 -- unit `look`, on ground facing `normal`: its look tilted into the slope so neither the nose nor
 -- the tail sinks into a hill; a car also rolls with a side slope (up = the normal), a bike stays
@@ -1151,8 +1152,11 @@ local function standParked(car: Car): boolean
 	if not hit then
 		return false
 	end
-	if hit.Normal.Y <= 0.7 then
-		return true
+	if hit.Normal.Y <= AIR_EXIT_FLAT then
+		-- too steep to stand a vehicle on: one already resting on it stays as it is; one left in
+		-- the air over it (off a crest onto a cliff face) goes to setDownForExit like one with
+		-- nothing under it, never left anchored in mid-air
+		return cf.Position.Y - hit.Position.Y <= EXIT_AIR
 	end
 	if not bike and cf.UpVector.Y >= PARK_UPRIGHT and cf.Position.Y - hit.Position.Y <= EXIT_AIR then
 		return true -- on its wheels

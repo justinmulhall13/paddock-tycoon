@@ -1234,6 +1234,34 @@ do
 	check(sc.model:GetAttribute("Flying") == false and near(sp.Position.Y, 20, 1e-6) and near(up.X, slope.X, 1e-3) and near(up.Y, slope.Y, 1e-3) and near(up.Z, slope.Z, 1e-3), "set down on a slope: along the slope (up %.2f %.2f %.2f)", up.X, up.Y, up.Z)
 	drop(sc)
 
+	-- a cliff face (60 degrees) 8 under a kart and a bike off a crest: neither is left anchored in
+	-- mid-air (too steep to stand on, so they go back); one already resting on it stays put
+	local cliff = v3(0, math.cos(math.rad(60)), math.sin(math.rad(60)))
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any, params: any): any
+		if params and params.CollisionGroup == "Car" and dir.Y < 0 and origin.Y >= 20 and origin.Y + dir.Y <= 20 then
+			return { Position = v3(origin.X, 20, origin.Z), Instance = {}, Normal = cliff, Material = "Rock" }
+		end
+		return nil
+	end
+	local pcl = newPlayer("CL", 2, v3(4000, 9, 505))
+	local clc = newCar(pcl, "F1", v3(4000, 28, 500), v3(0, 0, 1), 1, 1)
+	clc.seat.Occupant = nil
+	T.onVacant(clc)
+	check(clc.destroyed or clc.model:GetPivot().Position.Y < 20 + 1.5, "left 8 over a cliff face: not anchored in mid-air (y %.1f, gone %s)", clc.model:GetPivot().Position.Y, tostring(clc.destroyed))
+	drop(clc)
+	local pcb = newPlayer("CB", 2, v3(4000, 9, 505))
+	local cbc = plotCar(pcb, "RustyBike", v3(4000, 28, 500), v3(0, 0, 1))
+	cbc.seat.Occupant = nil
+	T.onVacant(cbc)
+	check(cbc.destroyed or cbc.model:GetPivot().Position.Y < 20 + 1.5, "a bike left 8 over a cliff face: not anchored in mid-air (y %.1f, gone %s)", cbc.model:GetPivot().Position.Y, tostring(cbc.destroyed))
+	drop(cbc)
+	local pcr = newPlayer("CR", 2, v3(4000, 9, 505))
+	local crc = plotCar(pcr, "F1", v3(4000, 20.5, 500), v3(0, 0, 1))
+	crc.seat.Occupant = nil
+	T.onVacant(crc)
+	check(not crc.destroyed and crc.chassis.Anchored == true and #crc.model.pivots == 0, "resting on a cliff face: parked where it stopped")
+	drop(crc)
+
 	-- getting out over a guard rail: set down on the road, not on its invisible barrier (y 25)
 	local barrier: any = { CollisionGroup = "CarBarrier", Name = "RailBarrier" }
 	local groups: { any } = {}
