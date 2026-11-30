@@ -16,7 +16,8 @@
 --                          lights out in `seconds` (at least the entry lead, about a minute)
 --   wear <percent>         tyre wear of your race car (in a race)
 --   time <hour>            jump the server clock (0-24; day, night, dusk and dawn work too)
---   reset                  start over: a fresh save (driving settings and Robux receipts kept)
+--   reset                  start over: a fresh save (driving settings and Robux receipts kept); every
+--                          pass goes off until Roblox confirms the ones the player really owns
 --
 -- cash, setcash, next, grant, pass and passes mark the save as admin-tested
 -- (PlayerData.markAdminTested): it stays off the global MOST SEASONS and TOP EARNERS boards, which
@@ -212,6 +213,13 @@ commands.reset = function(p)
 	end
 	p:SetAttribute("LifetimeCash", 0)
 	p:SetAttribute("AdminTested", false) -- a clean save again (fresh.adminTested is false)
+	-- passes turned on with pass/passes must not outlive the mark (2x Cash and VIP earnings would
+	-- reach the global boards): every pass goes off, then Roblox's answer brings the real ones back
+	for _, pass in Shop.Passes do
+		PlayerData.setPass(p, pass.key, false)
+	end
+	local Monetization = require(script.Parent.Monetization) :: any
+	task.spawn(Monetization.refreshPasses, p)
 	PlayerData.refresh(p)
 	for k in fresh :: any do
 		PlayerData.patch(p, k)

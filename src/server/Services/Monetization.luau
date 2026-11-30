@@ -144,6 +144,10 @@ local function refreshPasses(player: Player)
 	retrying[player] = nil
 end
 
+-- Asks Roblox again which passes the player owns (AdminService's reset: passes the owner turned on
+-- for testing go off, real ones come back). Yields.
+Monetization.refreshPasses = refreshPasses
+
 -- The purchase-finished signal's wasPurchased flag is not proof of a purchase (exploit clients
 -- have faked it): only UserOwnsGamePassAsync is. Asked a few times, since the answer can lag a
 -- real purchase. Studio test purchases never show as owned, so Studio takes the signal's word.
