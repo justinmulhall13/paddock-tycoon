@@ -2741,8 +2741,8 @@ local function renderPicker(u: Ui, s: string, now: number)
 		local idle = if count == 0
 			then (if p.empty.Visible then "" else "No car yet? Buy one on a pad.")
 			elseif boosted then "Race Day ready: prize x3"
-			elseif chosen then "Tap another car to switch"
-			else "Tap a car to enter"
+			elseif chosen then "Pick another car to switch"
+			else "Pick a car to enter"
 		setText(p.note, idle)
 		p.note.TextColor3 = if boosted then C.Gold else C.SubText
 	end
@@ -3075,7 +3075,44 @@ local function onQuit()
 	end)
 end
 
+-- QUIT RACE rides the chip's UIScale, which stays at the bare view fit while seated on a touch
+-- screen (0.45 on a phone: a 63 x 14 px pill with 6 px text). On touch it is sized in screen px
+-- instead, and while your own race hides the chip it takes the chip's slot, so it ends above
+-- DriveInput's pedal cluster (GEAR + and GAS start about 100 px down a small phone).
+local QUIT_W, QUIT_H, QUIT_TEXT = 140, 32, 14 -- design size (desktop)
+local QUIT_TOUCH_W, QUIT_TOUCH_H, QUIT_TOUCH_TEXT = 140, 36, 16 -- screen px on touch
+local quitInSlot = false -- your race hides the chip: QUIT RACE sits in its slot (touch)
+
+local function placeQuit(u: Ui)
+	local q = u.quit
+	local size: UDim2, text: number, pos: UDim2
+	if UserInputService.TouchEnabled then
+		local k = 1 / math.max(u.chip.scale.Scale, 0.05)
+		size = UDim2.fromOffset(even(QUIT_TOUCH_W * k), even(QUIT_TOUCH_H * k))
+		text = math.ceil(QUIT_TOUCH_TEXT * k)
+		pos = if quitInSlot then UDim2.fromScale(1, 0) else UDim2.new(1, 0, 1, 10)
+	else
+		size = UDim2.fromOffset(QUIT_W, QUIT_H)
+		text = QUIT_TEXT
+		pos = UDim2.new(1, 0, 1, 10)
+	end
+	if q.Size ~= size then
+		q.Size = size
+	end
+	if q.TextSize ~= text then
+		q.TextSize = text
+	end
+	if q.Position ~= pos then
+		q.Position = pos
+	end
+end
+
 local function refreshQuit(u: Ui, s: string, mine: boolean)
+	-- in your own race (grid, lights, racing) the chip is hidden (refreshChip)
+	if quitInSlot ~= mine then
+		quitInSlot = mine
+		placeQuit(u)
+	end
 	local me = race.me
 	local running = mine and me ~= nil and me.finished ~= true and me.dnf ~= true
 	-- a safety net: sitting in a race car the server has not let go of (no RaceDone, so E is
@@ -3245,15 +3282,17 @@ local function fitScales()
 	local onFoot = not seated()
 	local chipScale = if touch and onFoot then panelScale else s
 	u.chip.scale.Scale = chipScale
+	placeQuit(u)
 	u.toast.scale.Scale = if touch and onFoot then topFit(TOAST_W) else s
 	floorButton(u.banner.button, panelScale, touch, BANNER_H - 8)
 	fitResults(u, s, area, touch)
 	fitPicker(u, s, area, touch)
-	-- the tower: on touch screens higher up and small enough to end above the drive controls
+	-- the tower: on touch screens higher up and as large as the room above the drive controls
+	-- allows (up to the touch floor of the top panels, not the bare view fit: 0.58 on a phone)
 	local top, towerScale = TOWER_TOP, s
 	if touch then
 		top = TOWER_TOP_TOUCH
-		towerScale = math.clamp((vp.Y * TOUCH_CONTROLS_TOP - top - 8) / TOWER_H, 0.3, s)
+		towerScale = math.clamp((vp.Y * TOUCH_CONTROLS_TOP - top - 8) / TOWER_H, 0.3, math.max(s, TOUCH_SCALE))
 	end
 	u.tower.root.Position = UDim2.fromOffset(12, top)
 	u.tower.scale.Scale = towerScale
