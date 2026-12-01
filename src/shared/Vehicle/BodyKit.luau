@@ -1434,7 +1434,7 @@ local MOTO = {
 	gold = { color = rgb(214, 160, 44), material = Enum.Material.Metal, reflectance = 0.2 },
 	dlc = { color = rgb(40, 42, 48), material = Enum.Material.Metal, reflectance = 0.18 },
 	titanium = { color = rgb(160, 154, 146), material = Enum.Material.Metal, reflectance = 0.18 },
-	burnt = { color = rgb(96, 84, 118), material = Enum.Material.Metal, reflectance = 0.18 },
+	burnt = { color = rgb(82, 72, 60), material = Enum.Material.Metal, reflectance = 0.14 },
 	discRing = { color = rgb(64, 64, 70), material = Enum.Material.Metal, reflectance = 0.06 },
 	alloy = { color = rgb(170, 174, 182), material = Enum.Material.Metal, reflectance = 0.15 },
 	led = { color = BodyKit.DEFAULT_ACCENT, material = Enum.Material.Neon, paint = "Light" },

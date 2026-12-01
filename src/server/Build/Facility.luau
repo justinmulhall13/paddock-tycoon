@@ -2949,6 +2949,10 @@ local function motoStand(ctx: Ctx, m: Model)
 	-- (the plate's foot clears the bike's screen, so the nose never hides the name)
 	local plate = box(ctx, m, Vector3.new(3.8, 0.8, 0.15), x, 3.6, nz + d * 0.55, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "StandPlate" })
 	label(plate, if d > 0 then Enum.NormalId.Front else Enum.NormalId.Back, VEHICLE_NAME[st.vehicle] or st.vehicle, Palette.Black, 40)
+	-- a margin either side, so the long name never runs into the plate's edges
+	local text = (plate:FindFirstChildOfClass("SurfaceGui") :: SurfaceGui):FindFirstChildOfClass("TextLabel") :: TextLabel
+	text.Size = UDim2.fromScale(0.9, 0.8)
+	text.Position = UDim2.fromScale(0.05, 0.1)
 end
 
 -- ─────────────────────────────── the shoe cart ───────────────────────────────
