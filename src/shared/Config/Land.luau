@@ -800,8 +800,9 @@ Land.DirtProps = {
 	tabletop = { x = -90, z = -36, r = 12 }, -- dirt tabletop jump in the back lawn, off the oval
 	puddle = { x = -6, z = -84, r = 3 }, -- in the infield
 	-- broken picket fence, in two halves, by the west fence: clear of the driveway (Land.driveway)
-	fenceW = { x = -113.5, z = -154.5, r = 5.5 },
-	fenceE = { x = -102.5, z = -154.5, r = 5.5 },
+	-- and over a stud off the West Lot pad's rim (tools/test_trackside_pads)
+	fenceW = { x = -113.5, z = -156.5, r = 5.5 },
+	fenceE = { x = -102.5, z = -156.5, r = 5.5 },
 	marshalNE = { x = 74, z = -136, r = 2.5 }, -- marshal posts outside the bends, past the hay: turn 1's entry and exit
 	marshalSE = { x = 74, z = -54, r = 2.5 },
 	marshalNW = { x = -74, z = -136, r = 2.5 }, -- and the last bend's exit
