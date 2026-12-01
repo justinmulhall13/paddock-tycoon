@@ -61,7 +61,7 @@ end
 Catalog.Items = {
 	-- ───────────── Season start: on foot on the dirt loop ─────────────
 	item("t_junk", "Clear the Junk", "Track", 50, {}, { prestige = 4 }, "Haul the scrap tyres and rubbish off the infield."),
-	item("shoes1", "Running Shoes", "Team", 60, {}, { walkSpeed = 19 }, "Proper trainers. Run laps faster and unlock sprinting (hold Shift)."),
+	item("shoes1", "Running Shoes", "Team", 60, {}, { walkSpeed = 19 }, "Proper trainers. Run laps faster and unlock sprinting."),
 	item("t_cones", "Cone Markers", "Track", 70, { "t_junk" }, { prestige = 4 }, "Orange cones mark the racing line."),
 	item("f_chair", "Plastic-Chair Pit Wall", "Facility", 75, {}, { prestige = 4 }, "Two chairs, one umbrella, zero budget."),
 	item("shoes2", "Trail Runners", "Team", 80, { "shoes1" }, { walkSpeed = 22 }, "Grippy, light, quick."),
