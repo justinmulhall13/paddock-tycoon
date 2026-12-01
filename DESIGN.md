@@ -317,7 +317,8 @@ the centre, is `docs/specs/island.md`.
   bonus; the race car is removed and the driver sent home, as QUIT RACE does. The lap boards apply the same floor when they submit, load and read, so a faked lap
   never shows. Plot laps use 0.75 of `LapTimes.Plot`.
 - **Classified** = took the flag, or still running with half the laps done when the race is
-  called. The results card shows P<n> for both (CLASSIFIED in the time column) and DNF for the rest.
+  called. The results card shows the place for both (CLASSIFIED in the time column) and RETIRED for
+  the rest; the timing tower shows OUT for a retired car.
 - **Prizes** are seconds of each driver's own income, with cash floors, so a race is worth the
   same effort at every stage: P1 2,400 s (40 min), P2 1,600, P3 1,200, P4 900, P5 720, P6 600,
   others 450, a started DNF 120. Fastest lap +360 s, a new all-time lap record +900 s. The Pit Wall pass adds
@@ -642,14 +643,15 @@ the centre, is `docs/specs/island.md`.
 - **Tachometer** in the bottom-right corner while driving, 286 × 188: a 164 px 270° dial with
   a red zone (numbers every 2000 rpm when 1000 would need more than 11), a large gear numeral
   with x1000 under it, km/h, a 15-LED rev-light strip (green → red → blue, flashing at the
-  limiter), throttle/brake bars and TC/ABS/assist and Auto/Manual indicators. Windows shorter
+  limiter), throttle/brake bars and THROTTLE, BRAKE, TRACTION, ANTI-LOCK and AUTOMATIC / MANUAL
+  indicators (whole words, one a row). Windows shorter
   than 600 px shrink it to fit. Bikes get their own 216 × 80 panel instead: a bike icon, a big
   km/h number, one PEDAL / COAST / BRAKE bar (held for 0.3 s through a gear change so it never
-  flickers) and cadence RPM, with an "E  GET OFF" key hint above its top-right corner (Y after
+  flickers) and CADENCE, with an "E  GET OFF" key hint above its top-right corner (Y after
   gamepad input, hidden on touch).
 - **Side menu** (top left, `UI/TopBar`, 8 px from the edge under the Roblox top bar): a 176 × 52
   cash panel with the team and season chips on its top edge, a +$x float and, once an AI driver
-  is hired, their passive "+$x/s" under the cash (none before: the cash sits centred), a 30 px 2X
+  is hired, their passive "+$x a second" under the cash (none before: the cash sits centred), a 30 px 2X
   BOOST pill (Robux), then up to 3 columns of 44 px square buttons with dark caption tags, count
   badges and green Robux price pills: PADDOCK, HQ and REWARDS first, then SHOP, the STARTER
   countdown while the offer runs, 2X CASH / VIP / FLY CAR (each hides once owned). No

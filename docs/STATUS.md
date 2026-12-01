@@ -1,6 +1,62 @@
 # Development status
 
-Updated 2026-11-25. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-11-30. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## QA pass 2, 2026-11-26 (branch qa/pass-1126, merged to master 2026-11-30, offline only)
+A second full QA pass (50 commits, 3b77673..c582384, each commit message says what changed and how
+it is tested). Offline only: not synced to Studio and not play-tested by the owner. What a player
+will notice:
+- Grand Prix: a short network stall no longer costs ground, the lap or the fastest lap; QUIT RACE
+  while your grid car is arriving no longer leaves you in a frozen race car; a winner who leaves in
+  the finish grace is paid their place and keeps the fastest-lap bonus unless a car still running
+  can really beat it, and nobody is paid a second win or bonus; racing before you have a paddock
+  puts you in a free team's colours, crew and pit box (never Red, never another driver's), with a
+  car painted to match; the countdown shows when entries close (CLOSES IN); lap timing on your
+  plot comes back straight after you retire or quit.
+- Plot laps: a lap hidden by a network hiccup at the line still pays; stopping just after the line
+  keeps the CLEAN STREAK, a botched lap given up resets it (on the HUD too); speed-hacked foot laps
+  and flyer laps earn nothing and set no record; the Aero-Formula earns no lap cash in flight;
+  running or driving the wrong way says so ("Wrong way! Laps count the other way round").
+- Flying: the Sky Shuttle and the Aero-Formula land on the harbour quays, the car bridges and the
+  footbridges; they are never left parked on the sea, the lava lake or the Grand Prix circuit;
+  STOP ROTORS over the sea or the lava is refused instead of stalling you there (also while you
+  are entered in a race); the Sky Shuttle's controls card and touch button follow the rotors
+  (START ROTORS / STOP ROTORS); calling the Aero-Formula away from the plot sets it on the road.
+- Vehicles and the world: island boulders no longer stop or flip a car by catching the driver; a
+  vehicle got out of above a steep slope no longer hangs in mid-air; walkers can no longer step
+  off the gate plaza quays into the channel, and walkers in the lava go back to the causeway;
+  Gold Livery bought while driving turns the car gold at once.
+- Buy pads and trackside: Dirt Track hay bales, the broken picket fence, the folding chairs, the
+  bleachers, the sponsor sign and the camp toolbox pad no longer stand on pads, in the pit lane or
+  in the corner barriers; the Yard Lights generator stays on the National Circuit; snapped yard
+  pole bulbs no longer hang glowing.
+- Money and saves: Heritage '76 now pays x88 a lap (was x80), so buying it no longer lowers AI
+  pay and income; a slow first load or an old server's late final save can no longer overwrite a
+  newer session; an admin reset turns test passes back off; street props break only for a car you
+  are really driving, close by and level with the prop (no more smashing them from afar or from
+  the sky).
+- Controls and UI: phones get a full-size QUIT RACE and a bigger timing tower; touch pedals hide
+  on touchscreen laptops and tablets while you use a keyboard or controller and stay put after
+  switching apps or typing; an open chat no longer covers GAS and GEAR +; get-out hints show your
+  controller's own buttons and say to hold the button; the car picker and the New Season confirm
+  dialog work on a controller; the Starter Pack popup that opens by itself no longer sits on BUY;
+  someone else's Grand Prix no longer hides your cash and menu; toasts no longer cover QUIT RACE;
+  the Running Shoes tip names the right control for your device; New Season warns that the Sky
+  Shuttle goes too; Robux car tags and cards no longer shine or bob hard.
+- Words: no abbreviations left in the HUD and celebrations: THROTTLE, BRAKE, TRACTION, ANTI-LOCK,
+  AUTOMATIC / MANUAL, CADENCE, SECTOR 1, RETIRED / OUT, 3RD, Grand Prix, Hypercar, Flying Car,
+  "+$12 a second", "5 seconds", an overtaking wing instead of DRS, airflow screens instead of CFD.
+- Tests: new offline service tests for race entry, the race cycle, AI drivers' pay (online and
+  offline), buy pads, collision groups, breakables (server and client), daily gifts, drive input,
+  the flight floor, the sprint hint and HUD words; check_circuit and check_tracks now exit with an
+  error when a layout is broken.
+- Skipped or left as known: the HQ bike pads' rims sit 0.4 studs under the factory glazing (recorded
+  as known in test_trackside_pads, nothing stands on the pads). The auditors' rejected and skipped
+  findings for this pass were not written into the repo (only build/qa_pass1.json exists for pass 1).
+- Offline suite at the merge: selene (0 errors, 0 warnings), every tools/test_* and check_*
+  (test_physics included), the four bundled / source-argument tests and test_trackside_pads,
+  tools/test_services.sh (23 services), tools/check_generated.sh (LapTimes and TyrePace current, no
+  regeneration needed) and the sim (plot maxed 4.19 h) pass.
 
 ## QA pass, 2026-11-24 (branch qa/pass-1124, merged to master 2026-11-25, offline only)
 A full QA pass over the game. Every fix below has its own section further down. Synced to Studio
