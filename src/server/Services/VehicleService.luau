@@ -2344,7 +2344,12 @@ local function takeOffSpot(root: BasePart): CFrame
 	local spot = root.Position + flat * 8
 	local ground = takeOffGround(spot + Vector3.new(0, 6, 0), 60)
 		or takeOffGround(root.Position + Vector3.new(0, 1, 0), 60)
-	local at = if ground then ground + Vector3.new(0, 0.2, 0) else root.Position - Vector3.new(0, 3, 0)
+	local p = root.Position
+	if not ground and Island ~= nil and IslandShape ~= nil and p.Y < Island.WATER_Y + 3 and IslandShape.isWater(p.X, p.Z) then
+		-- swimming in the sea: on the water where the player is, not sunk under them
+		ground = Vector3.new(p.X, Island.WATER_Y, p.Z)
+	end
+	local at = if ground then ground + Vector3.new(0, 0.2, 0) else p - Vector3.new(0, 3, 0)
 	return CFrame.lookAt(at, at + flat)
 end
 

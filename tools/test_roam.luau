@@ -1671,6 +1671,16 @@ do
 	standAt(1600)
 	cf = T.takeOffSpot(pt.root)
 	check(near(cf.Position.X, 1600, 1e-6) and near(cf.Position.Y, 9.2, 1e-6), "flying car called facing the sea: on the ground under the player (%s)", tostring(cf.Position))
+	-- swimming in the sea (only water ahead and under): on the water where the player is, not
+	-- sunk 3 studs under them
+	do
+		local at = v3(1610, Island.WATER_Y - 0.5, 1200)
+		pt.root.Position = at
+		pt.root.CFrame = CFrame.lookAt(at, at + v3(1, 0, 0))
+		cf = T.takeOffSpot(pt.root)
+		check(near(cf.Position.X, 1610, 1e-6) and near(cf.Position.Y, Island.WATER_Y + 0.2, 1e-6), "flying car called while swimming: on the water (%s)", tostring(cf.Position))
+		standAt(1600)
+	end
 	-- at a cliff edge with nothing ahead within reach: on the ground under the player
 	workspaceMock.Raycast = function(_self: any, origin: any, dir: any): any
 		if dir.Y >= 0 or origin.X > 1605 then
