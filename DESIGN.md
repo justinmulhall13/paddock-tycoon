@@ -44,6 +44,23 @@ the centre, is `docs/specs/island.md`.
    studs off the Dirt Track's edge by the start line, facing along the main straight with the camera behind
    you, so the first thing to do is run. Every respawn lands there (`Config/Land.spawn`; on the
    pit lane from the National Circuit on). 6 plots per server.
+   Then, the first time a save plays, **how-to-play cards** (`UI/Tutorial`, words and rules in
+   `UI/TutorialSteps`; 2026-12-01, the owner: "it should give a brief tutorial on how to play"):
+   five short cards, EARN CASH (run laps of your own track, every lap pays cash, clean laps in a
+   row pay more), BUILD YOUR PADDOCK (buy pads build the paddock and unlock vehicles), GET HOME
+   FAST (PADDOCK teleports you back from anywhere on the island), GRAND PRIX (a race every
+   `Races.INTERVAL`, read from the config, never written in; NEXT RACE counts down top right;
+   GO TO RACE, then pick a car) and HQ AND SHOP (one sentence each). NEXT / SKIP (the red X is
+   SKIP too), LET'S GO on the last card; Return or gamepad Y is NEXT, gamepad B is SKIP.
+   Finishing or skipping saves `tutorialSeen` (the `TutorialDone` remote), so it shows once.
+   Saves from before it get false from the reconcile and see it once too (the game is not
+   launched; the owner asked to be told these things; SKIP is one press; no version bump). A
+   player who leaves mid-way sees it again next join; an admin reset (or SHOW TUTORIAL,
+   `/tutorial`) plays it again. It never covers the claim screen or its TEAM ... IS YOURS
+   confirmation: it waits for a paddock, then 1.5 s of quiet (no OpenPanel, not driving, not in
+   a race under way, no results card or celebration), and makes way for any of those later,
+   coming back on the same card. In unpublished Studio Play nothing is saved, so it shows on
+   every Play there.
 2. Run laps of the Dirt Track on foot. Every lap pays cash; sectors flash green/purple; clean laps
    build a streak (+5% per lap, max +50%). The **Running Shoes** unlock sprinting: hold Shift
    (gamepad L3, or the RUN button above jump on touch) for ×1.35 (`Progress.SPRINT_MULT`) while on
@@ -658,6 +675,18 @@ the centre, is `docs/specs/island.md`.
   pulsing or shine on the Robux buttons, and the Starter Pack popup waits 10 minutes, not 90 s
   (2026-11-19, the owner: the buttons were too big and the Robux too in your face). It keeps
   the bottom 40% of the screen clear for the on-foot thumbstick and scrolls instead.
+  `TopBar.button(name)` hands out a side button (nil while it or the menu is hidden) for the
+  how-to-play rings.
+- **How-to-play card** (`UI/Tutorial`, DisplayOrder 7: over the side menu, under toasts and
+  every panel): a 400 px wide Kit.window in the team colour with 16 px body copy, a STEP n OF 5
+  counter and SKIP / NEXT buttons (the gamepad's own Y and B pictures beside them after
+  controller input). It sits beside what it talks about (right of the side menu, below the
+  next-race pill), clear of RaceHud's top panels and the toasts, above the bottom 40% of a touch
+  screen, and draws a 3 px yellow ring that softly fades in and out round the real element (the
+  cash panel, PADDOCK, NEXT RACE, HQ and SHOP); a target that is hidden gets no ring. No world
+  dim, no gamepad selection: you can walk, run and jump with a card up. While the cards are due
+  or showing the LocalPlayer attribute `TutorialOpen` is true; the Starter Pack popup and the
+  NOT ENOUGH CASH card wait for it.
 - **Race HUD:** a next-race pill top right (34 px tall, as wide as its text, at most 300 px),
   and from one minute out the 480 × 80 registration banner with GO TO RACE (CHANGE CAR once
   entered). The **car picker** lists your ground cars

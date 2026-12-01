@@ -2,6 +2,54 @@
 
 Updated 2026-12-01. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Play-test 2026-12-01: how-to-play cards on first join (branch playtest/1201-tutorial-pitlane, offline only)
+The owner, playing in Studio: "When I first log in as well It should give a brief tutorial on how
+to play. tell that the paddock button teleports back to shi and races occur every 15 min."
+Offline only: not synced to Studio and never seen in Play (Studio was in use).
+What a player sees:
+- After the CHOOSE YOUR TEAM panel and its TEAM ... IS YOURS confirmation have closed (never over
+  them) and 1.5 s of quiet: five small cards in the team colour, one at a time, each beside what
+  it talks about with a soft yellow ring round the real HUD element. EARN CASH (laps pay cash,
+  clean laps in a row more; rings the cash panel), BUILD YOUR PADDOCK (the glowing buy pads build
+  it and unlock vehicles), GET HOME FAST (PADDOCK teleports you home from anywhere; rings
+  PADDOCK), GRAND PRIX ("A Grand Prix starts every 15 minutes", from `Races.INTERVAL`; NEXT RACE
+  counts down top right; GO TO RACE, then pick a car; rings the pill), HQ AND SHOP (one sentence
+  each; rings both). NEXT / SKIP, the red X is SKIP, LET'S GO on the last. Return or gamepad Y is
+  NEXT, gamepad B is SKIP; the button pictures show after controller input. Nothing dims, nothing
+  takes the gamepad selection: you can walk and jump with a card up. On a phone the card stays
+  above the bottom 40% (thumbstick and jump) and draws at 0.88.
+- A panel (HQ, SHOP, REWARDS, the car picker), a drive, a race you are entered in, the results
+  card or a celebration hides the card; it comes back on the same card afterwards.
+- Saved once finished or skipped (`tutorialSeen`, `TutorialDone` remote). Existing saves see it
+  once too (decided: the game is not launched, the saves are the owner's and testers', the owner
+  asked to be told exactly this, SKIP is one press, and no VERSION bump so older servers never
+  kick). A player who leaves mid-way sees it again. An admin reset shows it again; the admin
+  panel's SHOW TUTORIAL and `/tutorial` (new chat only) replay it on your screen without touching
+  the save.
+- The Starter Pack popup and the NOT ENOUGH CASH card wait while the cards are due (LocalPlayer
+  attribute `TutorialOpen`). Rewards never opens by itself, so nothing else stacks with it.
+- **In unpublished Studio Play nothing is saved, so the cards show on every Play there.** SKIP
+  closes them in one press. That is not a bug.
+- Code: `UI/TutorialSteps` (pure: words, the show / wait / never gate, card placement),
+  `UI/Tutorial` (the card, rings, keys, flow), `TopBar.button(name)`, Offers' two checks, the
+  `Tutorial` entry in Main's LATER list, AdminPanel's SHOW TUTORIAL, PlayerData `tutorialSeen`.
+- Tests: `luau tools/test_tutorial.luau` (126 checks: 4 to 6 steps, whole words, the interval read
+  not written, the content asked for, the gate, placement), `tools/services/tutorial_flow.luau`
+  (52 checks on the real module with a fake card: claim first, step aside and come back, keys
+  bound only while shown, one TutorialDone, admin reset and replay, an older server never shows
+  it; mutation-checked), `migrate.luau` (the save field, the Sync, one Patch), `hud_words` (now
+  scans Tutorial and TutorialSteps).
+- Still to do in Play (only when the owner is not playing): (a) desktop: the card's look, the
+  ring round the cash panel, PADDOCK, NEXT RACE (the top-right chat window can push the pill
+  down), HQ and SHOP, and that the card sits clear of the side menu, the registration banner and
+  toasts; (b) a phone (Device Simulator): the card above the thumbstick, text at 14 px or more;
+  (c) a gamepad: Y and B pictures, walking with a card up, B closing panels as before; (d) the
+  hand-off from TEAM ... IS YOURS and the teleport home; (e) step aside under the HQ tablet and
+  in a drive; (f) RESET MY SAVE then the cards again. The text sizes come from TextService with
+  Gotham Bold (as Lobby), so a body that wraps one line short would show clipped: look for it.
+- Not done: the NEXT RACE pill is found by instance names (RaceHud.ChipHolder.NextRace); a
+  rename there drops its ring silently (the words still say where to look).
+
 ## Play-test 2026-12-01: wider pit lane entry and exit (branch playtest/1201-tutorial-pitlane, offline only)
 The owner, driving the Championship Circuit on their plot: "the pit lane back into the main race
 track is fucking tiny fix box sides entrance and exit larger please". Their spot (plot-local -144,

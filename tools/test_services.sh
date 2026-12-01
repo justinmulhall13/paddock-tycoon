@@ -29,7 +29,11 @@
 #   sprint_hint  Controllers/Sprint: buying Running Shoes says how to sprint on the input in use, once
 #   drive_input  Controllers/DriveInput: B tap toast, helicopter touch pad, tilt centre, touch controls by input
 #   flight_floor Controllers/DriveController: the flight floor holds over the open sea, never over a deck on the water
-#   hud_words    UI/RaceHud, DriveHud, Tablet, TopBar: no S1 sector labels, RPM, ABS or "/s" in shown text
+#   hud_words    UI/RaceHud, DriveHud, Tablet, TopBar, Tutorial, TutorialSteps: no S1 sector labels, RPM,
+#                ABS or "/s" in shown text
+#   tutorial_flow UI/Tutorial: the how-to-play cards wait for the team claim and any panel, drive or race,
+#                come back on the same step, bind Y / Return / B only while shown, finish once (TutorialDone),
+#                replay after an admin reset or the owner's SHOW TUTORIAL
 set -e
 cd "$(dirname "$0")/.."
 S=src/server/Services
@@ -56,5 +60,6 @@ luau tools/services/sprint_hint.luau -a "$(cat src/client/Controllers/Sprint.lua
 luau tools/services/drive_input.luau -a "$(cat src/client/Controllers/DriveInput.luau)" < /dev/null
 luau tools/services/flight_floor.luau -a "$(cat src/client/Controllers/DriveController.luau)" < /dev/null
 U=src/client/UI
-luau tools/services/hud_words.luau -a "$(cat $U/RaceHud.luau)" "$(cat $U/DriveHud.luau)" "$(cat $U/Tablet.luau)" "$(cat $U/TopBar.luau)" < /dev/null
+luau tools/services/hud_words.luau -a "$(cat $U/RaceHud.luau)" "$(cat $U/DriveHud.luau)" "$(cat $U/Tablet.luau)" "$(cat $U/TopBar.luau)" "$(cat $U/Tutorial.luau)" "$(cat $U/TutorialSteps.luau)" < /dev/null
+luau tools/services/tutorial_flow.luau -a "$(cat $U/Tutorial.luau)" < /dev/null
 echo "service tests passed"
