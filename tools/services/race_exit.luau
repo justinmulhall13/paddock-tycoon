@@ -17,6 +17,8 @@
 --   * retired with the race car still there, then the car removed: off the list on the next tick
 --   * QUIT RACE on the grid before the car was placed: the grid retry never spawns one
 --   * QUIT RACE while the grid car is still being placed: the car that lands is removed
+--   * a race car's tyre rule: only a pedal bicycle keeps fresh tyres; the Grand Prix Motorbike and
+--     the cars wear and pit (a motorbike on fresh tyres beat the GP-1 over a race)
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Vector3 = require("../lib/rbxshim").Vector3
@@ -33,6 +35,7 @@ local HOOK = [[RaceService.__t = {
 	trackPlayer = trackPlayer,
 	entered = entered,
 	setRace = function(r) race = r end,
+	newCar = newCar,
 }]]
 local source = SvcLoad.source((...), "RaceService", USAGE, HOOK)
 local C = SvcLoad.checker("race_exit")
@@ -173,7 +176,7 @@ local function newDriver(opts)
 		newRecord = false,
 		disqualified = false,
 		traction = 100,
-		bike = false,
+		bicycle = false,
 		pits = 0,
 		pitAt = 0,
 		sentWear = 0,
@@ -336,6 +339,17 @@ do
 	check(models[p] == nil, "quit mid-spawn: left in a held race car")
 	wentHome(p, HOME, "quit mid-spawn")
 	offList(p, "quit mid-spawn")
+end
+
+-- only a pedal bicycle races on tyres that never wear; the Grand Prix Motorbike wears and pits
+do
+	for _, v in Vehicles.List do
+		if not v.flying then
+			local car = T.newCar("tyres_" .. v.id, nil, "AI", "Red", v.id, 1)
+			check(car.bicycle == (v.class == "Bicycle"), "%s: race tyre rule bicycle=%s (class %s)", v.id, tostring(car.bicycle), v.class)
+		end
+	end
+	check(not T.newCar("moto", nil, "AI", "Red", "Moto", 1).bicycle, "the Grand Prix Motorbike should wear its tyres and pit like a car")
 end
 
 -- run out any delayed work (grid retries, re-entry windows), then: no task raised an error

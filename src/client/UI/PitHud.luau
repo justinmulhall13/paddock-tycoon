@@ -15,7 +15,8 @@
 --   * on the pit lane: PIT LANE, CREW BUSY, then PIT STOP with the crew's progress and GO GO GO
 --     on release with new tyres.
 -- Everything reads the race car's attributes (RaceService writes them: TyreWear, PitCall,
--- PitState, PitAt, PitServed, PitTeam; a bike gets none of them, so it has none of this). The
+-- PitState, PitAt, PitServed, PitTeam; a pedal bicycle gets none of them, so it has none of
+-- this; the Grand Prix Motorbike gets them all and pits like a car). The
 -- arrow is client-only geometry, seen by this player only.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -826,7 +827,7 @@ local function step(dt: number)
 	local t = os.clock()
 	local car = if racing() then myCar() else nil
 	if car and car:GetAttribute("TyreWear") == nil then
-		car = nil -- a car without tyre attributes (a bike) has no gauge and never pits
+		car = nil -- a car without tyre attributes (a bicycle) has no gauge and never pits
 	end
 	if not car then
 		u.gauge.Visible = false

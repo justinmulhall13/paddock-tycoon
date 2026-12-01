@@ -9,8 +9,10 @@
 -- traction went down too fast) that is 0.4 of the old rate: driven at 0.85 of the ideal profile on
 -- the Grand Prix circuit about 10 % a lap on the Rental Kart, 12 % on the Racing Kart and 12-13 % in
 -- a single-seater (scaled from the old 25 %, 29 % and 30-31 %), so a 3-lap Grand Prix ends at about
--- 60-70 % and only the 4-lap Feature takes the tyres under BOX_CALL. Bikes don't wear (BIKE_WEAR 0):
--- a bike has to stay planted, and a stop never paid on one.
+-- 60-70 % and only the 4-lap Feature takes the tyres under BOX_CALL. Pedal bicycles don't wear
+-- (BIKE_WEAR 0): a bicycle has to stay planted, and a stop never paid on one. The Grand Prix Motorbike
+-- (2026-12-01) is no bicycle: it wears, loses grip and pits like a single-seater (RaceService keys
+-- the rule on the Bicycle class, not the Bike seat), so a race on it is no faster than its lap says.
 --
 -- Grip follows traction on a curve (Tyres.grip): the tyres feel close to new down to KNEE, then
 -- fall away to the grip floor: GRIP_AT_KNEE (90 %) at the knee, GRIP_FLOOR (60 %) at the floor, 55 %
@@ -41,14 +43,14 @@ Tyres.FLOOR = 50 -- traction never falls below this
 Tyres.BASE_WEAR = 0.72 -- traction % per 1,000 studs
 Tyres.LOAD_WEAR = 5.5 -- traction % per 1,000 studs per g of lateral load
 Tyres.LOAD_CAP = 5 -- g: a sample above this (a bad speed sample) counts as this
-Tyres.BIKE_WEAR = 0 -- bikes don't wear: a bike has to stay planted, and a stop never paid on one
+Tyres.BIKE_WEAR = 0 -- pedal bicycles don't wear: a bicycle has to stay planted, and a stop never paid on one
 Tyres.KNEE = 75 -- traction where the tyres go off (Tyres.grip)
 Tyres.GRIP_AT_KNEE = 0.9 -- grip left at KNEE
 Tyres.GRIP_FLOOR = 0.6 -- grip left at FLOOR
 -- Karts lose less time a lap per unit of grip (low power, little speed to lose in the bends), so
 -- their tyres go further off for a stop to pay on them too.
 Tyres.GRIP_FLOOR_BY_VEHICLE = { RentalKart = 0.5, RacingKart = 0.55 } :: { [string]: number }
-Tyres.BIKE_GRIP_AT_KNEE = 0.95
+Tyres.BIKE_GRIP_AT_KNEE = 0.95 -- pedal bicycles
 Tyres.BIKE_GRIP_FLOOR = 0.85
 Tyres.BOX_CALL = 75 -- traction under which the team calls BOX BOX (never on the final lap)
 
@@ -65,7 +67,7 @@ Tyres.WHEEL_ON = 2.55 -- new wheels go on
 Tyres.JACK_DOWN = { 4.15, 4.45 } -- the car is let down
 Tyres.SIGNAL = 4.55 -- the lollipop goes up; the car goes at STOP_TIME
 Tyres.JACK_LIFT = 0.45 -- studs a car is lifted
-Tyres.BIKE_LIFT = 0.3 -- studs a bike is lifted on its stand
+Tyres.BIKE_LIFT = 0.3 -- studs a motorbike is lifted on its paddock stand
 
 -- AI rivals
 Tyres.AI_STOP_LAPS = 4 -- AI rivals stop once (and players are called in) in races this long or longer
@@ -74,7 +76,8 @@ Tyres.AI_BRAKE = 0.55 -- share of its braking limit an AI rival uses into the pi
 
 local G_STUDS = 9.81 / 0.448 -- 1 g in studs/s^2 (VehicleSpecs.METERS_PER_STUD)
 
--- Traction lost over `distance` studs at `speed` studs/s on a path of `curvature` (1/studs).
+-- Traction lost over `distance` studs at `speed` studs/s on a path of `curvature` (1/studs);
+-- `bike` is a pedal bicycle (none lost).
 function Tyres.wear(distance: number, speed: number, curvature: number, bike: boolean): number
 	if distance <= 0 then
 		return 0
@@ -85,7 +88,7 @@ function Tyres.wear(distance: number, speed: number, curvature: number, bike: bo
 end
 
 -- Tyre friction multiplier for a traction (%): FULL to KNEE loses a little, KNEE to FLOOR the rest
--- (down to the vehicle's own floor when `vehicleId` has one).
+-- (down to the vehicle's own floor when `vehicleId` has one; `bike` a pedal bicycle's curve).
 function Tyres.grip(traction: number, bike: boolean?, vehicleId: string?): number
 	local t = math.clamp(traction, Tyres.FLOOR, Tyres.FULL)
 	local knee = if bike then Tyres.BIKE_GRIP_AT_KNEE else Tyres.GRIP_AT_KNEE

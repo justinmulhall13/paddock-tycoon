@@ -138,7 +138,7 @@ type Car = {
 	paidFastest: boolean?, -- that settlement included the fastest-lap bonus
 	-- tyres and pit stops
 	traction: number, -- % of a fresh tyre's grip left (Config/Tyres)
-	bike: boolean,
+	bicycle: boolean, -- a pedal bicycle: its tyres never wear (Tyres.BIKE_WEAR), it never pits
 	pits: number, -- stops made
 	pitState: string?, -- players: the PitState attribute (nil | "Lane" | "Wait" | "Service" | "Out")
 	pitAt: number, -- players: server time the current stop started
@@ -475,7 +475,8 @@ local function newCar(id: string, player: Player?, name: string, team: string, v
 		newRecord = false,
 		disqualified = false,
 		traction = Tyres.FULL,
-		bike = Vehicles.ById[vehicle].seat == "Bike",
+		-- only a pedal bicycle keeps fresh tyres; the Grand Prix Motorbike wears and pits like a car
+		bicycle = Vehicles.ById[vehicle].class == "Bicycle",
 		pits = 0,
 		pitState = nil,
 		pitAt = 0,
@@ -502,7 +503,7 @@ end
 local function endPlayerStop(car: Car)
 	PitService.done(car.team, car.id)
 	local p = car.player
-	local model = if p and p.Parent and not car.bike then VehicleService.active(p) else nil
+	local model = if p and p.Parent and not car.bicycle then VehicleService.active(p) else nil
 	if p and model and model:GetAttribute("Mode") == "Race" then
 		PitService.cancelJack(model, p)
 		if car.pitState == "Service" then
@@ -689,7 +690,7 @@ local function wearTyres(car: Car, dd: number, speed: number, idx: number?)
 	end
 	local f = if idx then frames[idx] else nil
 	local k = if f then f.curvature or 0 else 0
-	car.traction = math.max(Tyres.FLOOR, car.traction - Tyres.wear(dd, speed, k, car.bike))
+	car.traction = math.max(Tyres.FLOOR, car.traction - Tyres.wear(dd, speed, k, car.bicycle))
 end
 
 local function setPit(car: Car, model: Model, state: string?)
@@ -705,14 +706,14 @@ end
 -- and BOX BOX while traction is under the call, this isn't the final lap and nobody has taken
 -- the flag yet (from then on every car finishes at the line).
 local function syncTyres(r: Race, car: Car, model: Model)
-	if car.bike then
-		return -- bikes don't wear (Tyres.BIKE_WEAR): no gauge, no call
+	if car.bicycle then
+		return -- bicycles don't wear (Tyres.BIKE_WEAR): no gauge, no call
 	end
 	local wear = math.floor((Tyres.FULL - car.traction) * 10 + 0.5) / 10
 	if wear ~= car.sentWear then
 		car.sentWear = wear
 		model:SetAttribute("TyreWear", wear)
-		model:SetAttribute("TyreGrip", Tyres.grip(Tyres.FULL - wear, car.bike, car.vehicle))
+		model:SetAttribute("TyreGrip", Tyres.grip(Tyres.FULL - wear, car.bicycle, car.vehicle))
 	end
 	local call = car.traction < Tyres.BOX_CALL
 		and r.laps >= Tyres.AI_STOP_LAPS -- a stop pays in the 4-lap Feature (Tyres.AI_STOP_LAPS)
@@ -728,11 +729,11 @@ end
 -- A player's pit stop. On the pit lane the crew come out to the box; stopping in the box (under
 -- Tyres.STOP_SPEED) starts the stop: the car is held and jacked up, the wheels are changed and
 -- STOP_TIME later it is released on full traction. Getting out or leaving the box cancels it
--- without new tyres. One stop per visit to the lane. A bike never stops (its tyres don't wear):
+-- without new tyres. One stop per visit to the lane. A bicycle never stops (its tyres don't wear):
 -- it rides the lane like any car, with no crew, no PitState and no stop.
 local function playerPit(car: Car, p: Player, model: Model, chassis: BasePart, at: number)
 	local bay = PitLane.bay(car.team)
-	if not bay or car.bike then
+	if not bay or car.bicycle then
 		return
 	end
 	local pos = chassis.Position
@@ -783,7 +784,9 @@ local function playerPit(car: Car, p: Player, model: Model, chassis: BasePart, a
 			model:SetAttribute("Hold", true)
 			model:SetAttribute("PitAt", at)
 			setPit(car, model, "Service")
-			PitService.jack(model, p, at, Tyres.JACK_LIFT)
+			-- the motorbike goes up on its paddock stand (PitCrew draws the same height), a car on the jacks
+			local onStand = Vehicles.ById[car.vehicle].seat == "Bike"
+			PitService.jack(model, p, at, if onStand then Tyres.BIKE_LIFT else Tyres.JACK_LIFT)
 		elseif state ~= "Wait" then
 			setPit(car, model, "Wait")
 		end
@@ -876,7 +879,7 @@ end
 
 -- Profile seconds an AI rival drives per real second on its current tyres.
 local function aiPace(car: Car): number
-	return 1 / Tyres.lapFactor(car.vehicle, Tyres.grip(car.traction, car.bike, car.vehicle))
+	return 1 / Tyres.lapFactor(car.vehicle, Tyres.grip(car.traction, car.bicycle, car.vehicle))
 end
 
 -- The planned stop is due (the lane leaves the track ahead of the line that ends lap pitLap).
@@ -1099,7 +1102,7 @@ local function prepareAI(car: Car)
 	-- traction it loses a lap at its profile (plans its stop)
 	local wear = 0
 	for i, f in frames do
-		wear += Tyres.wear(spacing, profile.speeds[i] or 0, f.curvature or 0, car.bike)
+		wear += Tyres.wear(spacing, profile.speeds[i] or 0, f.curvature or 0, car.bicycle)
 	end
 	car.wearPerLap = wear
 end
@@ -1107,14 +1110,14 @@ end
 -- AI rivals stop once in races of Tyres.AI_STOP_LAPS laps or more: at the end of the lap on which
 -- their traction falls through the BOX call or at half distance, whichever is first (sometimes a
 -- lap early), never on the last lap, and team-mates on different laps where the race allows it.
--- AI bikes run without a stop (one costs a bike 7-9 s, Config/Tyres).
+-- AI bicycles run without a stop (their tyres don't wear, Config/Tyres); an AI motorbike stops like a car.
 local function planStops(r: Race)
 	if r.laps < Tyres.AI_STOP_LAPS then
 		return
 	end
 	local taken: { [string]: { [number]: boolean } } = {}
 	for _, car in r.cars do
-		if not car.player and car.profile and not car.bike then
+		if not car.player and car.profile and not car.bicycle then
 			-- never later than half distance (a late stop on old tyres loses more than it saves)
 			local lap = math.ceil((Tyres.FULL - Tyres.BOX_CALL) / math.max(1, car.wearPerLap))
 			lap = math.min(lap, math.ceil(r.laps / 2))
@@ -1439,11 +1442,11 @@ local function spawnRacer(car: Car): boolean
 	end
 	if ok and model then
 		car.spawned = true
-		-- the pit-lane limit (bikes too), and for cars fresh tyres and the pit details the drive
-		-- controller and PitHud read. A bike gets no tyre attributes: PitHud shows it no gauge, no
+		-- the pit-lane limit (bicycles too), and for the rest fresh tyres and the pit details the drive
+		-- controller and PitHud read. A bicycle gets no tyre attributes: PitHud shows it no gauge, no
 		-- BOX BOX and no box (it never pits).
 		model:SetAttribute("PitLimit", Tyres.PIT_LIMIT)
-		if not car.bike then
+		if not car.bicycle then
 			model:SetAttribute("TyreGrip", 1)
 			model:SetAttribute("TyreWear", 0)
 			model:SetAttribute("PitCall", false)
@@ -2233,7 +2236,7 @@ function RaceService.devRace(eventKey: string?, seconds: number?, force: boolean
 end
 
 -- Studio, or an admin anywhere (DevHook / AdminService "wear"): sets the tyre wear (%) of `player`'s race car
--- (refused on a bike: bikes never wear).
+-- (refused on a bicycle: bicycles never wear).
 function RaceService.devWear(player: Player, pct: number, force: boolean?): (boolean, string)
 	if not RunService:IsStudio() and not force then
 		return false, "Studio only"
@@ -2243,8 +2246,8 @@ function RaceService.devWear(player: Player, pct: number, force: boolean?): (boo
 	if not r or not car or car.dnf or car.finished then
 		return false, "Not in a race"
 	end
-	if car.bike then
-		return false, "Bikes don't wear their tyres" -- Tyres.BIKE_WEAR: no traction to set
+	if car.bicycle then
+		return false, "Bicycles don't wear their tyres" -- Tyres.BIKE_WEAR: no traction to set
 	end
 	car.traction = math.clamp(Tyres.FULL - pct, Tyres.FLOOR, Tyres.FULL)
 	local model = VehicleService.active(player)

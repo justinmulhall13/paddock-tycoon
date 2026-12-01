@@ -325,7 +325,10 @@ the centre, is `docs/specs/island.md`.
   owner found it went down too fast). On the Grand Prix circuit at 0.85 of the ideal profile that
   is about 10% a lap on the Rental Kart, 12% on the Racing Kart and 12-13% in a single-seater, so a
   Grand Prix ends at about 60-70%. Traction never falls below 50%.
-  Bikes don't wear (no gauge, no call, no stop): a bike has to stay planted. Grip follows
+  Pedal bicycles don't wear (no gauge, no call, no stop): a bicycle has to stay planted. The
+  Grand Prix Motorbike is no bicycle: it wears, takes the car grip curve below and pits like a
+  single-seater (on its paddock stand), so over a race it stays between the Formula 2 and the
+  GP-1 as its lap does (RaceService keys the rule on the Bicycle class, not the Bike seat). Grip follows
   traction on a curve (`Tyres.grip`): close to new down to 75% traction, where the car keeps 90%
   of its grip, then falling to 60% at the floor (55% on the Racing Kart, 50% on the Rental Kart:
   karts lose less time per unit of grip, so theirs go further off for a stop to pay). The drive controller reads the car's `TyreGrip` attribute every frame and
@@ -1126,7 +1129,7 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
 | Leaderboards | OrderedDataStores with budget checks, debounced writes, in-server fallback | World boards (SurfaceGuis) |
 | Shop | ProcessReceipt, pass cache, boosts, Race Day | Live prices, shop UI |
 | Retention | Trophies (laps, cars, tracks, seasons, races, podiums, wins), daily streak, playtime gifts | Panels and toasts |
-| Admin | `AdminService`: the `Admin` RemoteFunction runs test commands (cash, unlocks, races, tyre wear (refused on a bike), passes, time of day, save reset) only for the user ids in `Config/Admins`, rate-limited, every call printed to the server output | `UI/AdminPanel`: an ADMIN button and panel plus chat commands, built only for an admin |
+| Admin | `AdminService`: the `Admin` RemoteFunction runs test commands (cash, unlocks, races, tyre wear (refused on a bicycle), passes, time of day, save reset) only for the user ids in `Config/Admins`, rate-limited, every call printed to the server output | `UI/AdminPanel`: an ADMIN button and panel plus chat commands, built only for an admin |
 
 ## Robux shop
 - Passes: Aero-Formula 999, 2x Cash 299, VIP 399, Apex Hypercar 499,
