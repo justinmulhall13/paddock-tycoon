@@ -517,26 +517,37 @@ the centre, is `docs/specs/island.md`.
   Champion, with some rasp), far from the Formula 4's mellow one, and it pops on upshifts like
   the GP cars. Body (`BodyKit` moto, an original design, no number or logo; redone 2026-12-01
   after the owner's play-test, "it needs to look like a moto gp bike like super techy", as a
-  sculpted-aero factory prototype, then polished from three concepts): one faceted loft of
-  WedgeParts from a tall raked nose (a big ram-air mouth with an LED lip and a dark radiator
-  with alloy fins, a carbon splitter, a pitot) under a smoked bubble screen, over a tank hump to a
-  high razor tail with a blank race panel, a GPS dome, a camera pod and air outlets. Livery: a
-  Primary body and lower fairing over a carbon belly pan, Secondary only as a chin chevron, a
-  knee flash, a shoulder band and a tail flash (no dark mid-section), Accent rim lines, and the
-  LEDs on their own "Light" paint channel (Neon in the accent, or the secondary when the accent
-  is too dark to glow; every team's accent is bright enough today). Stacked
-  three-element winglet boxes either side of the nose and a two-element side-fairing wing box,
-  both with carbon end plates and an LED leading edge; slatted hot-air exits behind the front
-  wheel, ground-effect side pods with swept fins; gold upside-down forks with gold radial
-  calipers, brake-cooling scoops and fender winglets, carbon twin front discs on gold carriers;
-  cylinder slicks (a fatter rear) on seven split-spoke rims; a carbon box swingarm with an aero
-  cover, an LED edge and a gold ride-height actuator; a short titanium can exiting high under the
-  tail, its header hidden behind the subframe cover. The AI rider figure lies in a racing tuck
-  (back nearly flat, chin behind the screen, a hump and helmet spoiler in the team colours).
-  **Part budget: about 700** (706 visible parts; concept B came in at 805). The GP-1 is about
-  500 and the hypercar 965, so a bike that sits between the Formula 2 and the GP-1 and is seen
-  close up on its stand may cost a little more than the GP-1, but not hypercar money: the wheels
-  are cylinders with seven spokes rather than faceted lofts, LED decals are strips, and the tail
+  sculpted-aero factory prototype, polished from three concepts, then reworked a second time
+  against the critic's list): a faceted loft of WedgeParts that rakes to a pointed beak with a
+  slim mouth (a dark grille of three alloy vanes and a divider behind an Accent lip, LED eye slits
+  above, a carbon splitter and a pitot below), under a see-through smoked bubble screen (the dash
+  shows through it), over a tank hump in its own loft to a high razor tail. The side fairing is
+  layered rather than one slab: the upper panel, a raised side pod with pinstripes, a recessed
+  hot-air outlet with carbon louvres, a ground-effect shelf with three swept stegosaurus fins and a
+  carbon belly pan split under it; the plan shape flares at the winglets and side pods and pinches
+  at the knees. Tail: a blank race panel (no number), three dark outlets, a sensor fin, a camera
+  pod, a GPS dome, a flush red light under the tip and one LED strip. Livery: a Primary body,
+  Secondary as a centre stripe over the tank and tail (straight bands, nothing that reads as a
+  digit), a chin chevron, a knee flash and the tail flash; carbon (Fabric, near-black) on the belly,
+  the tank sides, the swingarm and the end plates; Accent rim lines and pins; the LEDs on their own
+  "Light" paint channel (Neon in the accent, or the secondary when the accent is too dark to glow),
+  kept to the eye slits, the winglet edges, the outlet and swingarm edges and the tail. Stacked
+  three-element winglet boxes either side of the nose (carbon elements, a Primary end plate with an
+  LED leading edge) and a two-element side wing box; gold upside-down forks (chunky gold uppers,
+  black lowers, a visible top clamp with gold caps), gold radial calipers, brake-cooling scoops and
+  fender winglets, twin front discs on gold carriers with alloy bobbins; cylinder slicks (a fatter
+  rear) on seven split-spoke rims; a carbon swingarm under a Primary aero cover with a gold
+  ride-height actuator; a short titanium can high under the tail on a carbon hanger, its header
+  hidden. The AI rider figure lies in a racing tuck: hips on the seat pad, a slim back nearly flat
+  with a small hump and a stripe, the helmet low behind the screen, elbows bent out to the
+  clip-ons, knees out with sliders and the boots on the rearsets (`GripHalf` tells it where the
+  grips are). **Part budget: about 775** (773 visible parts; concept B came in at 805, the first
+  polish 706). The rework's layered fairing, see-through screen, tank loft, twin carriers and
+  fins cost about 70 parts over the old 700 aim; trimming back to 700 meant losing the side pod
+  fins or the disc carriers, which are what make it read as a factory prototype close up on its
+  stand, so the budget moved instead. The GP-1 is about 500 and the hypercar 965, so the bike stays
+  well under hypercar money: the wheels are cylinders with seven spokes rather than faceted lofts,
+  LED decals are strips, faces nobody sees (the nose and seat undersides) are culled, and the tail
   tip is one cap. Anything new on the body comes out of that budget. It is 6.67 long and 1.93 across the winglets (so the collision
   chassis is about 1.7 wide). The rider's feet stay on the pegs (CrankRadius 0, no crank) and
   RiderRig pitches the torso down to the low clip-ons, the tuck. A ghost or AI motorbike leans to

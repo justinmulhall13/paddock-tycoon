@@ -3,6 +3,32 @@
 Updated 2026-12-01. Newest first. A new chat should read this, then `CLAUDE.md`.
 
 ## Motorbike polish 2026-12-01 (branch playtest/1201-moto-polish, local only, not pushed)
+Round 2 of the redesign, against the critic's list (round 1 scored 6/10).
+- What changed: the nose rakes to a pointed beak with a slim mouth (a dark grille of three alloy
+  vanes behind an Accent lip, LED eye slits, splitter, pitot) instead of a box face and a giant
+  black octagon; the screen is a see-through smoked bubble with the dash behind it and a tank hump
+  of its own; the side fairing is layered (upper panel, a raised side pod, a recessed outlet with
+  louvres, a ground-effect shelf with three swept fins, a carbon belly pan split under it) and the
+  plan shape flares at the winglets and pods and pinches at the knees; LEDs cut back to sparse
+  accents; the stripes are straight bands now (round 1's read as a 7); twin front discs on gold
+  carriers with bobbins, chunky gold fork uppers over black lowers and a visible top clamp; the
+  swingarm under a Primary aero cover; the can sits high under the tail on a carbon hanger; the
+  tail has a camera pod, a sensor fin, three outlets, a GPS dome and a flush red light; the nose
+  winglet end plates are Primary with an LED edge, the side wing plates carbon. The display rider
+  is slimmer and sits on the seat pad in a real tuck (helmet low behind the screen, bent elbows,
+  knee sliders, boots on the rearsets), using a new `GripHalf` attribute. 773 visible parts; the
+  budget moved to about 775 in DESIGN (why is there). Physics, wheel positions, seat, grips, pegs
+  and footprint unchanged (bounds exactly as before: 1.931 x 3.427 x 6.665).
+- Checked in Studio Edit: both sides, front, rear, top, both three-quarters, nose and tail close
+  up, red and blue liveries, with and without the rider, and the bike parked on its MotoStand in
+  front of a factory-stage HQ (fits between the posts, axles on the uprights, nose clear of the
+  glazing). The stray white lines in round 1's shots came from two overlapping review baseplates,
+  not the bike; one baseplate shows none.
+- Not checked this round: the player's own avatar on it in Play (RiderRig reads the same saddle,
+  grip and peg points as before, so its 55-degree tuck should hold). Carbon is Fabric, which reads
+  a little like forged carbon up close.
+
+Round 1:
 Concept B of the Grand Prix Motorbike merged, with the judge's grafts from concepts A and C.
 - What changed: cylinder slicks on seven split-spoke rims with an Accent rim line; Neon LEDs
   on a new "Light" paint channel (the accent, or the secondary when the accent is too dark);
