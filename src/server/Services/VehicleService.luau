@@ -164,6 +164,9 @@ type Car = {
 	lastPos: Vector3?,
 	lastCheck: number,
 	destroyed: boolean,
+	-- Race only: the team RaceService entered it for (a driver with no paddock races for a free
+	-- team); its paint and TeamId come from it, the Gold Livery repaint too
+	team: string?,
 	-- Roam only
 	wetSince: number?, -- os.clock() when the chassis first sat in the water (cleared when dry)
 	resetting: boolean, -- a far reset is streaming its target in: the guard leaves the car alone
@@ -296,6 +299,7 @@ local function placeholderBody(v: Vehicles.Vehicle, spec: VehicleSpecs.Spec): Mo
 	body.BottomSurface = Enum.SurfaceType.Smooth
 	body.Parent = m
 	m.WorldPivot = CFrame.identity
+	m:SetAttribute("Placeholder", true) -- tint paints it all over (a repaint must know)
 	return m
 end
 
@@ -635,13 +639,27 @@ local function placeholderWheels(spec: VehicleSpecs.Spec, names: { string }, bik
 	return out
 end
 
+local function hasGold(player: Player): boolean
+	local s = PlayerData.get(player)
+	return s ~= nil and s.passes.GoldLivery == true
+end
+
+-- The team a car is painted for: the one RaceService gave a race car (a driver with no paddock
+-- races for a free team), else the owner's paddock team.
+local function teamFor(player: Player, teamId: string?): Teams.Team?
+	local given = if teamId then Teams.ById[teamId] else nil
+	if given then
+		return given
+	end
+	local plot = Plots.of(player)
+	return if plot then plot.team else nil
+end
+
 -- Team paint: Paint = Primary takes the livery (team primary, or gold with the Gold Livery pass),
 -- Secondary / Accent the team's other colours. The placeholder box is painted all over.
-local function tint(player: Player, body: Model, placeholder: boolean)
-	local plot = Plots.of(player)
-	local team = plot and plot.team
-	local s = PlayerData.get(player)
-	local primary = if s and s.passes.GoldLivery then GOLD_LIVERY elseif team then Color3.fromHex(team.primary) else nil
+local function tint(player: Player, body: Model, placeholder: boolean, teamId: string?)
+	local team = teamFor(player, teamId)
+	local primary = if hasGold(player) then GOLD_LIVERY elseif team then Color3.fromHex(team.primary) else nil
 	if placeholder then
 		if primary then
 			for _, d in body:GetDescendants() do
@@ -653,6 +671,20 @@ local function tint(player: Player, body: Model, placeholder: boolean)
 		return
 	end
 	BodyKit.paint(body, primary, if team then Color3.fromHex(team.secondary) else nil, if team then Color3.fromHex(team.accent) else nil)
+end
+
+-- Gold Livery bought (or gone) while a car is out: repaint its body now, as Garage repaints the
+-- parked displays, instead of only on the next spawn.
+local function refreshLivery(car: Car)
+	local gold = hasGold(car.player)
+	if car.model:GetAttribute("GoldLivery") == gold then
+		return
+	end
+	local body = car.model:FindFirstChild("Body")
+	if body and body:IsA("Model") then
+		tint(car.player, body, body:GetAttribute("Placeholder") == true, car.team)
+	end
+	car.model:SetAttribute("GoldLivery", gold)
 end
 
 -- The get-back-in prompt on the seat (disabled until the car is left): "Ride" on a bike, "Drive"
@@ -675,7 +707,7 @@ local function makePrompt(seat: BasePart, v: Vehicles.Vehicle, mode: Mode): Prox
 	return pp
 end
 
-local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, BasePart, Seat, ProximityPrompt?)
+local function build(player: Player, v: Vehicles.Vehicle, mode: Mode, raceTeam: string?): (Model, BasePart, Seat, ProximityPrompt?)
 	local spec = VehicleSpecs.get(v.id)
 	local bike = spec.kind == "Bike"
 	local names = if bike then BIKE_WHEELS else CAR_WHEELS
@@ -730,8 +762,8 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, B
 	model:SetAttribute("IsVehicle", true)
 	model:SetAttribute("VehicleId", v.id)
 	model:SetAttribute("OwnerUserId", player.UserId)
-	local plot = Plots.of(player)
-	local teamId = if plot then plot.team.id else player:GetAttribute("TeamId")
+	local team = teamFor(player, raceTeam)
+	local teamId = if team then team.id else player:GetAttribute("TeamId")
 	if type(teamId) == "string" and Teams.ById[teamId] then
 		model:SetAttribute("TeamId", teamId)
 	end
@@ -940,7 +972,8 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, B
 	end
 
 	-- body: every remaining part welded to BodyRoot
-	tint(player, body, not fromAsset)
+	tint(player, body, not fromAsset, raceTeam)
+	model:SetAttribute("GoldLivery", hasGold(player)) -- the livery it was painted with (refreshLivery)
 	for _, d in body:GetDescendants() do
 		if d:IsA("BasePart") and not moving[d] then
 			visual(d)
@@ -990,24 +1023,36 @@ local function restoreCharacter(car: Car)
 	for part, was in car.massless do
 		if part.Parent then
 			part.Massless = was
+			part.CollisionGroup = "Character" -- as Laps.setupCharacter gives every character part
 		end
 	end
 	table.clear(car.massless)
 end
 
--- The seated driver must not move the centre of mass.
+-- The seated driver must not move the centre of mass, nor catch on anything the car passes
+-- through: in the Driver group (Physics) a boulder or a tyre stack (FootBarrier) never meets the
+-- driver's head or torso and stops or flips the car around them.
 local function makeMassless(car: Car, char: Instance)
 	restoreCharacter(car)
 	local function add(d: Instance)
 		if d:IsA("BasePart") and car.massless[d] == nil then
 			car.massless[d] = d.Massless
 			d.Massless = true
+			d.CollisionGroup = "Driver"
 		end
 	end
 	for _, d in char:GetDescendants() do
 		add(d)
 	end
-	car.charConn = char.DescendantAdded:Connect(add)
+	car.charConn = char.DescendantAdded:Connect(function(d: Instance)
+		add(d)
+		-- Laps.setupCharacter's own DescendantAdded may run after this one and put it back
+		task.defer(function()
+			if d:IsA("BasePart") and car.massless[d] ~= nil then
+				d.CollisionGroup = "Driver"
+			end
+		end)
+	end)
 end
 
 local function destroyCar(car: Car)
@@ -1059,9 +1104,13 @@ local GROUND_BARRIERS = 8 -- CarBarrier walls a ground ray may pass through befo
 -- The ground a vehicle would stand on, straight down from `origin` for `reach` studs: what a car
 -- collides with (the Car group: never another vehicle or a character), and never one of the
 -- invisible CarBarrier walls along the rails and the circuit (DriveController.cast: they are not
--- road), which the ray goes on through. Water counts (the callers refuse it themselves).
-local function groundRay(car: Car, origin: Vector3, reach: number): RaycastResult?
-	local ignore: { Instance } = { car.model }
+-- road), which the ray goes on through. Water counts (the callers refuse it themselves). `own` is
+-- the vehicle's model when it already stands in the world (it is never its own ground).
+local function groundRayFrom(own: Instance?, origin: Vector3, reach: number): RaycastResult?
+	local ignore: { Instance } = {}
+	if own then
+		table.insert(ignore, own)
+	end
 	for _, name in { "Vehicles", "GhostCars" } do
 		local f = workspace:FindFirstChild(name)
 		if f then
@@ -1089,6 +1138,10 @@ local function groundRay(car: Car, origin: Vector3, reach: number): RaycastResul
 	return nil
 end
 
+local function groundRay(car: Car, origin: Vector3, reach: number): RaycastResult?
+	return groundRayFrom(car.model, origin, reach)
+end
+
 -- No ground within PARK_PROBE under the vehicle's pivot (the ground under its centre): it is high
 -- in the air (off a jump or a bridge, flying, or dropping after LAND).
 local function farAboveGround(car: Car): boolean
@@ -1100,7 +1153,9 @@ end
 -- whatever pose it had. A car is only moved when it was left in the air (its pivot more than
 -- EXIT_AIR over the ground) or tipped past PARK_UPRIGHT: one sitting on its wheels, on a slope
 -- or a bank too, stays exactly where it stopped. Returns false when there is no ground within
--- PARK_PROBE (onVacant then sets it down with the long probe).
+-- PARK_PROBE, only ground too steep to stand on with the vehicle in the air over it, or ground no
+-- vehicle is left on (noParking: the sea, the closed GP circuit, a locked paddock); onVacant then
+-- sets it down with the long probe, or sends it back.
 -- A parked vehicle's frame with its pivot (the ground under its centre) at `p`, facing the flat
 -- unit `look`, on ground facing `normal`: its look tilted into the slope so neither the nose nor
 -- the tail sinks into a hill; a car also rolls with a side slope (up = the normal), a bike stays
@@ -1115,6 +1170,9 @@ local function groundFrame(p: Vector3, look: Vector3, normal: Vector3, bike: boo
 	return CFrame.lookAt(p, p + along, if bike then Vector3.yAxis else n)
 end
 
+-- (below: why a vehicle may not stand on the ground `hit` found under it, nil when it may)
+local noParking: (car: Car, hit: RaycastResult) -> string?
+
 local function standParked(car: Car): boolean
 	local cf = car.model:GetPivot()
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
@@ -1128,11 +1186,16 @@ local function standParked(car: Car): boolean
 	end
 	local bike = car.vehicle.seat == "Bike"
 	local hit = groundRay(car, cf.Position + Vector3.new(0, 3, 0), PARK_PROBE + 3)
-	if not hit then
+	if not hit or noParking(car, hit) ~= nil then
+		-- (the sea, the closed GP circuit or a locked paddock under a flyer left hovering at its
+		-- flight floor there: never parked on it; setDownForExit refuses it too, so it goes back)
 		return false
 	end
-	if hit.Normal.Y <= 0.7 then
-		return true
+	if hit.Normal.Y <= AIR_EXIT_FLAT then
+		-- too steep to stand a vehicle on: one already resting on it stays as it is; one left in
+		-- the air over it (off a crest onto a cliff face) goes to setDownForExit like one with
+		-- nothing under it, never left anchored in mid-air
+		return cf.Position.Y - hit.Position.Y <= EXIT_AIR
 	end
 	if not bike and cf.UpVector.Y >= PARK_UPRIGHT and cf.Position.Y - hit.Position.Y <= EXIT_AIR then
 		return true -- on its wheels
@@ -1305,7 +1368,7 @@ local function bindPrompt(c: Car, prompt: ProximityPrompt)
 end
 
 -- Roam cars carry the gate (and spawn bay) they belong to.
-local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode): Model?
+local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode, team: string?): Model?
 	if busy[player] then
 		return nil
 	end
@@ -1341,7 +1404,7 @@ local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode
 	end
 	local car: Car? = nil
 	local ok, err = pcall(function()
-		local model, chassis, seat, prompt = build(player, v, mode)
+		local model, chassis, seat, prompt = build(player, v, mode, team)
 		model:PivotTo(cf)
 		model.Parent = folder
 		local c: Car = {
@@ -1361,6 +1424,7 @@ local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode
 			lastPos = nil,
 			lastCheck = os.clock(),
 			destroyed = false,
+			team = team,
 			wetSince = nil,
 			resetting = false,
 		}
@@ -1579,6 +1643,48 @@ local CLOSED_PADDOCK = "You can't land in that paddock"
 local function overClosedPaddock(player: Player, pos: Vector3): boolean
 	local plot = Plots.at(pos)
 	return plot ~= nil and not Plots.isAllowed(plot, player)
+end
+
+-- Over the open sea, where the client's flight floor (DriveController flightFloor) holds a flyer
+-- SEA_FLOOR over the water, so nothing can come down there: isWater ground with the water itself
+-- (or nothing) straight under the vehicle. A bridge or a deck over the water is ground.
+local SEA = "You can't land on the sea"
+local function overSea(car: Car): boolean
+	local p = car.chassis.Position
+	if Island == nil or IslandShape == nil or not IslandShape.isWater(p.X, p.Z) then
+		return false
+	end
+	local hit = groundRay(car, p, AIR_EXIT_PROBE)
+	return hit == nil or hit.Material == Enum.Material.Water or hit.Position.Y < Island.WATER_Y + 0.5
+end
+
+-- The Sky Shuttle drifting out over the open sea with its rotors off (STOP ROTORS near a coast or
+-- on a deck over the water): the flight floor holds it there, so its rotors come back on, as over
+-- the circuit. Free roam (guardRoam) and a Plot car off its plot while free roam is shut (guardCar).
+-- True when it did.
+local function seaDrift(car: Car, flying: boolean): boolean
+	if not car.vehicle.heli or flying or not overSea(car) then
+		return false
+	end
+	car.model:SetAttribute("Flying", true)
+	notify(car.player, SEA, "Info")
+	return true
+end
+
+-- Over the crater's lava lake (the ground straight under the vehicle is the lava, not the Crater
+-- Road causeway across it): no landing or rotors off there, as no vehicle is parked on it
+-- (noParking) and Roam.rule sends anything that touches it back to the causeway.
+local LAVA = "You can't land on the lava"
+local function overLava(car: Car): boolean
+	if IslandShape == nil then
+		return false
+	end
+	local hit = groundRay(car, car.chassis.Position, AIR_EXIT_PROBE)
+	if not hit then
+		return false
+	end
+	local p = hit.Position
+	return IslandShape.lavaAt(p.X, p.Y + 1, p.Z)
 end
 
 -- One speed sample: true once the over-limit samples (with decay) reach SPEED_STRIKES. `flat`
@@ -1958,8 +2064,12 @@ local function switchMode(car: Car, mode: Mode)
 	local last = car.model:GetAttribute("ModeNoteAt")
 	if mode == "Roam" and (type(last) ~= "number" or now - last > MODE_NOTE_GAP) then
 		car.model:SetAttribute("ModeNoteAt", now)
-		local verb = if car.vehicle.flying then "Fly" else "Drive"
-		notify(car.player, ("Free roam! %s anywhere on the island. Laps pay on your own track"):format(verb), "Good")
+		-- (the helicopter never laps: Laps.subject)
+		local text = if car.vehicle.heli
+			then "Free roam! Fly anywhere on the island"
+			elseif car.vehicle.flying then "Free roam! Fly anywhere on the island. Laps pay on your own track"
+			else "Free roam! Drive anywhere on the island. Laps pay on your own track"
+		notify(car.player, text, "Good")
 	end
 end
 
@@ -1973,6 +2083,10 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 	local plot = Plots.of(car.player)
 	if plot and Plots.contains(plot, pos, PLOT_ENTER) and pos.Y >= -20 then
 		switchMode(car, "Plot") -- the plot guard takes it from the next check
+		car.lastCheck = now
+		return
+	end
+	if seaDrift(car, flying) then
 		car.lastCheck = now
 		return
 	end
@@ -2024,6 +2138,32 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 		roamReset(car, cf, "Speed limit exceeded")
 	end
 	keepOwner(car, occ)
+end
+
+-- On foot in the crater's lava lake (stepped off the Crater Road causeway, or dropped into it):
+-- straight back onto the causeway with the car rule's toast (Roam.rule "lava"), no damage. A
+-- seated driver is the car guard's.
+local WALKER_FEET = 3 -- the HumanoidRootPart's centre over the feet
+local function guardWalker(player: Player)
+	if IslandShape == nil or RoadPath == nil then
+		return
+	end
+	local char, hum, root = aliveHumanoid(player)
+	if not char or not hum or not root or hum.SeatPart ~= nil then
+		return
+	end
+	local p = root.Position
+	if not IslandShape.lavaAt(p.X, p.Y - WALKER_FEET, p.Z) then
+		return
+	end
+	local look = root.CFrame.LookVector
+	local cf = Roam.lavaTarget(p.X, p.Z, look.X, look.Z)
+	if not cf then
+		return
+	end
+	root.AssemblyLinearVelocity = Vector3.zero
+	char:PivotTo(cf + Vector3.new(0, WALKER_FEET, 0))
+	notify(player, "Lava! Back on the causeway", "Bad")
 end
 
 -- A fast car streams the world ahead of it in, so the driver never reaches the edge of the
@@ -2095,6 +2235,11 @@ local function guardCar(car: Car, now: number)
 			return
 		end
 		closedWhy = closed
+	end
+	if car.mode == "Plot" and seaDrift(car, flying) then
+		-- (entered in the Grand Prix, its owner's harbour behind the plot is still in its world box)
+		car.lastCheck = now
+		return
 	end
 	if flying then
 		-- flying over the Grand Prix circuit is allowed at any height (owner, 2026-11-24): the
@@ -2168,19 +2313,39 @@ local function helipadSpot(plot: Plots.Plot): CFrame?
 	return CFrame.new(pos) * plot.origin.Rotation
 end
 
+-- Ground a flying car can take off from, straight down from `origin`: what a car stands on
+-- (groundRayFrom: through the invisible CarBarrier walls, never on a vehicle or a character), and
+-- never the sea (the water, or the seabed under it) or the crater's lava lake.
+local function takeOffGround(origin: Vector3, reach: number): Vector3?
+	local hit = groundRayFrom(nil, origin, reach)
+	if not hit then
+		return nil
+	end
+	local p = hit.Position
+	if hit.Material == Enum.Material.Water then
+		return nil
+	end
+	if Island ~= nil and IslandShape ~= nil and p.Y < Island.WATER_Y + 0.5 and IslandShape.isWater(p.X, p.Z) then
+		return nil
+	end
+	if IslandShape ~= nil and IslandShape.lavaAt(p.X, p.Y + 1, p.Z) then
+		return nil
+	end
+	return p
+end
+
 -- The flying car takes off where the player stands: on the ground 8 studs ahead, facing ahead.
-local function takeOffSpot(char: Model, root: BasePart): CFrame
+-- With no such ground there (the sea, a drop past a cliff edge or a bridge rail), on the ground
+-- under the player instead; standing on nothing at all, just under their feet.
+local function takeOffSpot(root: BasePart): CFrame
 	local look = root.CFrame.LookVector
 	local flat = Vector3.new(look.X, 0, look.Z)
 	flat = if flat.Magnitude < 0.1 then Vector3.new(0, 0, -1) else flat.Unit
 	local spot = root.Position + flat * 8
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { folder, char }
-	params.RespectCanCollide = true
-	local hit = workspace:Raycast(spot + Vector3.new(0, 6, 0), Vector3.new(0, -60, 0), params)
-	local ground = if hit then hit.Position + Vector3.new(0, 0.2, 0) else spot - Vector3.new(0, 3, 0)
-	return CFrame.lookAt(ground, ground + flat)
+	local ground = takeOffGround(spot + Vector3.new(0, 6, 0), 60)
+		or takeOffGround(root.Position + Vector3.new(0, 1, 0), 60)
+	local at = if ground then ground + Vector3.new(0, 0.2, 0) else root.Position - Vector3.new(0, 3, 0)
+	return CFrame.lookAt(at, at + flat)
 end
 
 -- Remote "SpawnVehicle": on the owner's own plot, its track (Plot mode). Anywhere else, once free
@@ -2248,7 +2413,7 @@ function VehicleService.spawn(player: Player, vehicleId: any): (boolean, string?
 	if closed then
 		if v.flying and plot and (not Island or Roam.inHubBox(root.Position.X, root.Position.Z)) then
 			-- free roam shut: the flying car keeps the old world box over the paddocks
-			if not place(player, v, takeOffSpot(char, root), "Plot") then
+			if not place(player, v, takeOffSpot(root), "Plot") then
 				return false, "Couldn't spawn the car"
 			end
 			return true, nil
@@ -2257,7 +2422,7 @@ function VehicleService.spawn(player: Player, vehicleId: any): (boolean, string?
 	end
 	local at: CFrame?
 	if v.flying then
-		at = takeOffSpot(char, root)
+		at = takeOffSpot(root)
 	else
 		local look = root.CFrame.LookVector
 		at = Roam.spawnTarget(root.Position.X, root.Position.Z, look.X, look.Z, SPAWN_ROAD_REACH)
@@ -2303,8 +2468,10 @@ function VehicleService.driveOut(player: Player, vehicleId: string, cf: CFrame):
 	return true, nil
 end
 
--- Race cars on the GP circuit (RaceService). They start with Hold = true.
-function VehicleService.spawnAt(player: Player, vehicleId: string, cf: CFrame, mode: Mode): Model?
+-- Race cars on the GP circuit (RaceService). They start with Hold = true. `team` is the team the
+-- driver races for (RaceService entrantTeams): the car is painted and tagged for it, so a driver
+-- with no paddock drives their free team's colours, not a bare white car.
+function VehicleService.spawnAt(player: Player, vehicleId: string, cf: CFrame, mode: Mode, team: string?): Model?
 	local v = Vehicles.ById[vehicleId]
 	if not v or mode ~= "Race" then
 		return nil
@@ -2312,7 +2479,7 @@ function VehicleService.spawnAt(player: Player, vehicleId: string, cf: CFrame, m
 	if not canUse(player, v, false) then
 		return nil
 	end
-	return place(player, v, cf, mode)
+	return place(player, v, cf, mode, team)
 end
 
 -- Free roam ends: the Roam car (driven or parked) is removed. PADDOCK (Lobby.teleport) calls it.
@@ -2454,6 +2621,28 @@ local function airborne(car: Car): boolean
 	return workspace:Raycast(c, Vector3.new(0, -math.max(reach, HELI_EXIT_DROP), 0), params) == nil
 end
 
+-- The sea (the water, or the seabed under it), the closed GP circuit (off a race) and a paddock
+-- whose door keeps the driver out: no vehicle is set down or left parked there (setDownForExit,
+-- standParked). Returns the reason, or nil.
+function noParking(car: Car, hit: RaycastResult): string?
+	local p = hit.Position
+	local sea = Island ~= nil and IslandShape ~= nil and p.Y < Island.WATER_Y + 0.5 and IslandShape.isWater(p.X, p.Z)
+	if hit.Material == Enum.Material.Water or sea then
+		return "Fly over land to get out"
+	end
+	if IslandShape ~= nil and IslandShape.lavaAt(p.X, p.Y + 1, p.Z) then
+		-- the crater's lava lake: never parked on, nobody steps out onto it
+		return "Fly over solid ground to get out"
+	end
+	if car.mode ~= "Race" and overCircuit(p) then
+		return "You can't land on the Grand Prix circuit"
+	end
+	if car.mode ~= "Race" and overClosedPaddock(car.player, p) then
+		return CLOSED_PADDOCK
+	end
+	return nil
+end
+
 -- Getting out in the air (Space or gamepad A in the Aero-Formula or the Sky Shuttle; owner,
 -- 2026-11-24): the vehicle is set down on the ground straight under it first (flight off, its
 -- pivot on the ground, facing the way it flew, anchored as every parked vehicle is), so the driver
@@ -2466,19 +2655,13 @@ function setDownForExit(car: Car): string?
 	if not hit then
 		return "Fly over land to get out"
 	end
-	local p = hit.Position
-	local sea = Island ~= nil and IslandShape ~= nil and p.Y < Island.WATER_Y + 0.5 and IslandShape.isWater(p.X, p.Z)
-	if hit.Material == Enum.Material.Water or sea then
-		return "Fly over land to get out"
+	local why = noParking(car, hit)
+	if why then
+		return why
 	end
+	local p = hit.Position
 	if hit.Normal.Y <= AIR_EXIT_FLAT then
 		return "Find flatter ground to get out"
-	end
-	if car.mode ~= "Race" and overCircuit(p) then
-		return "You can't land on the Grand Prix circuit"
-	end
-	if car.mode ~= "Race" and overClosedPaddock(car.player, p) then
-		return CLOSED_PADDOCK
 	end
 	local cf = car.chassis.CFrame
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
@@ -2496,6 +2679,53 @@ function setDownForExit(car: Car): string?
 	return nil
 end
 
+-- In flight, a helicopter still coming down with its rotors off, or any vehicle high in the air
+-- (a car off a jump or a bridge, the Aero-Formula dropping after LAND): set it down before the
+-- driver gets out, so it never stays anchored in the sky with the driver falling beside it.
+local function inTheAir(car: Car): boolean
+	return (car.vehicle.flying and car.model:GetAttribute("Flying") == true)
+		or (car.vehicle.heli and airborne(car))
+		or farAboveGround(car)
+end
+
+-- Moves the driver out of the seat: beside the car in world space (left of its heading, above its
+-- centre, upright), so a flipped or rolled car never puts the driver into the ground; or to `to`.
+local function stepOut(car: Car, to: CFrame?)
+	local char = car.player.Character
+	local dest = to
+	if dest == nil then
+		local cf = car.chassis.CFrame
+		local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+		if look.Magnitude < 0.1 then
+			-- nose straight up or down: the roof points back or forward
+			local up = if cf.LookVector.Y > 0 then -cf.UpVector else cf.UpVector
+			look = Vector3.new(up.X, 0, up.Z)
+		end
+		look = if look.Magnitude > 1e-3 then look.Unit else Vector3.new(0, 0, -1)
+		-- measured now, while the car is still there
+		local left = cf.Position - look:Cross(Vector3.yAxis) * (car.chassis.Size.X / 2 + 3) + Vector3.new(0, 2.5, 0)
+		local side = exitSpot(car, look, left)
+		dest = CFrame.lookAt(side, side + look)
+	end
+	-- the car or bike parks where it stopped (onVacant): Drive / Ride / Get in prompt
+	unseat(car.seat)
+	if char and char.Parent then
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		task.spawn(function()
+			-- the client owns its character: a pivot sent while it still sits is overwritten by
+			-- its next physics update (it lands back on a parked car or bike), so wait for the
+			-- seat to clear first
+			local t0 = os.clock()
+			while hum and hum.SeatPart ~= nil and os.clock() - t0 < EXIT_SEAT_WAIT do
+				task.wait()
+			end
+			if char.Parent and dest then
+				char:PivotTo(dest)
+			end
+		end)
+	end
+end
+
 local function exitRemote(player: Player)
 	if throttled(player, "exit", EXIT_COOLDOWN) then
 		return
@@ -2509,51 +2739,31 @@ local function exitRemote(player: Player)
 		notify(player, "Use QUIT RACE to leave the race", "Info")
 		return
 	end
-	-- in flight, a helicopter still coming down with its rotors off, or any vehicle high in the
-	-- air (a car off a jump or a bridge, the Aero-Formula dropping after LAND): set it down first,
-	-- so it never stays anchored in the sky with the driver falling beside it
-	local flyer = car.vehicle.flying == true or car.vehicle.heli == true
-	local inAir = (car.vehicle.flying and car.model:GetAttribute("Flying") == true)
-		or (car.vehicle.heli and airborne(car))
-		or farAboveGround(car)
-	if inAir then
+	if inTheAir(car) then
 		local why = setDownForExit(car)
 		if why then
+			local flyer = car.vehicle.flying == true or car.vehicle.heli == true
 			notify(player, if flyer then why else "Land first to get out", "Info")
 			return
 		end
 	end
-	local char = player.Character
-	-- beside the car in world space (left of its heading, above its centre, upright), so a
-	-- flipped or rolled car never puts the driver into the ground
-	local cf = car.chassis.CFrame
-	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
-	if look.Magnitude < 0.1 then
-		-- nose straight up or down: the roof points back or forward
-		local up = if cf.LookVector.Y > 0 then -cf.UpVector else cf.UpVector
-		look = Vector3.new(up.X, 0, up.Z)
+	stepOut(car)
+end
+
+-- The driver lost the vehicle they sit in (a New Season bought from the Robux Shop on the island
+-- or in the air, an admin reset): set down and stepped out of like E does, then it goes. Where it
+-- cannot be set down (over the sea, the lava, the closed circuit, a locked paddock) the driver is
+-- sent home instead, never dropped from the sky.
+local function takeAway(car: Car)
+	if car.seat.Occupant ~= nil then
+		local home: CFrame? = nil
+		if inTheAir(car) and setDownForExit(car) ~= nil then
+			local plot = Plots.of(car.player)
+			home = if plot then Plots.spawnCFrame(plot) else nil
+		end
+		stepOut(car, home)
 	end
-	look = if look.Magnitude > 1e-3 then look.Unit else Vector3.new(0, 0, -1)
-	-- measured now, while the car is still there
-	local left = cf.Position - look:Cross(Vector3.yAxis) * (car.chassis.Size.X / 2 + 3) + Vector3.new(0, 2.5, 0)
-	local side = exitSpot(car, look, left)
-	-- the car or bike parks where it stopped (onVacant): Drive / Ride / Get in prompt
-	unseat(car.seat)
-	if char and char.Parent then
-		local hum = char:FindFirstChildOfClass("Humanoid")
-		task.spawn(function()
-			-- the client owns its character: a pivot sent while it still sits is overwritten by
-			-- its next physics update (it lands back on a parked car or bike), so wait for the
-			-- seat to clear first
-			local t0 = os.clock()
-			while hum and hum.SeatPart ~= nil and os.clock() - t0 < EXIT_SEAT_WAIT do
-				task.wait()
-			end
-			if char.Parent then
-				char:PivotTo(CFrame.lookAt(side, side + look))
-			end
-		end)
-	end
+	destroyCar(car)
 end
 
 local function flightRemote(player: Player, on: any)
@@ -2581,6 +2791,17 @@ local function flightRemote(player: Player, on: any)
 	end
 	if not on and overClosedPaddock(player, car.chassis.Position) then
 		notify(player, CLOSED_PADDOCK, "Info")
+		return
+	end
+	-- nor over the open sea: the flight floor would hold it over the water for good (the Sky
+	-- Shuttle with its rotors still turning and its controls dead)
+	if not on and overSea(car) then
+		notify(player, SEA, "Info")
+		return
+	end
+	-- nor over the crater's lava lake: it would come down on the lava and be sent to the causeway
+	if not on and overLava(car) then
+		notify(player, LAVA, "Info")
 		return
 	end
 	car.model:SetAttribute("Flying", on)
@@ -2647,14 +2868,17 @@ function VehicleService.init()
 		busy[player] = nil
 		lastCall[player] = nil
 	end)
-	-- a new season can take away the car being driven on the plot or the island
+	-- a new season can take away the car being driven on the plot or the island; a Gold Livery
+	-- bought while driving repaints it
 	PlayerData.Changed:Connect(function(player: Player, key: string)
 		if key ~= "owned" and key ~= "derived" and key ~= "passes" then
 			return
 		end
 		local car = active[player]
 		if car and not car.destroyed and (car.mode == "Plot" or car.mode == "Roam") and not canUse(player, car.vehicle, true) then
-			destroyCar(car)
+			takeAway(car)
+		elseif car and not car.destroyed and key == "passes" then
+			refreshLivery(car)
 		end
 	end)
 	task.spawn(function()
@@ -2665,6 +2889,12 @@ function VehicleService.init()
 				local ok, err = pcall(guardCar, car, now)
 				if not ok then
 					warn("[VehicleService] guard: " .. tostring(err))
+				end
+			end
+			for _, player in Players:GetPlayers() do
+				local ok, err = pcall(guardWalker, player)
+				if not ok then
+					warn("[VehicleService] walker guard: " .. tostring(err))
 				end
 			end
 		end

@@ -96,7 +96,7 @@ local L = {
 	HEADER_H = 72,
 	TITLE_SIZE = 32,
 	TITLE_MIN = 20, -- a title shrinks to this before it falls back to its short form (MODE_SHORT)
-	CASH_W = 168, -- the cash pill, its green Robux "+" included
+	CASH_W = 188, -- the cash pill, its green Robux "+" included; wide enough for "+$1.25M a second"
 	PLUS_W = 40,
 	TAB_MIN = 104,
 	TAB_MAX = 156,
@@ -158,8 +158,8 @@ local MODE_SHORT: { [string]: string } = { Garage = "GARAGE", Office = "OFFICE" 
 local OFFICE_TAG = "TeamOffice" -- CollectionService tag on the kiosk's ProximityPrompt (Build/Facility)
 
 local ASSIST_TEXT: { [string]: string } = {
-	Full = "Traction control, ABS, stability and steering help. The gearbox is always automatic.",
-	Standard = "Traction control and ABS. Pick an automatic or manual gearbox.",
+	Full = "Traction control, anti-lock brakes, stability and steering help. The gearbox is always automatic.",
+	Standard = "Traction control and anti-lock brakes. Pick an automatic or manual gearbox.",
 	Pro = "No driver aids at all. Every bit of grip is up to you.",
 }
 local DOOR_TEXT: { [string]: string } = {
@@ -1216,7 +1216,7 @@ do
 		c.head.BackgroundColor3 = headColor
 		c.root.BackgroundColor3 = if dim then P.CARD_LOCKED else P.CARD
 		c.edge.Color = if tagged then C.Yellow else C.Outline
-		c.class.Text = string.upper(v.class)
+		c.class.Text = string.upper(Vehicles.className(v))
 		c.tagBox.Visible = tagged
 		c.tag.Text = e.tag
 		c.order.Visible = not tagged and not e.isNew -- the NEW ribbon sits over that corner
@@ -1227,8 +1227,8 @@ do
 		c.name.TextColor3 = if dim then C.SubText else C.Text
 		c.blurb.Text = v.blurb
 		c.speed.Text = kmh(v.vmax) .. " km/h"
-		c.classValue.Text = v.class
-		fitTitle(c.classValue, 20, 14, (w - 28) / 3 - 6) -- "Helicopter" is the longest class
+		c.classValue.Text = Vehicles.className(v)
+		fitTitle(c.classValue, 20, 14, (w - 28) / 3 - 6) -- "Grand Prix" and "Helicopter" are the longest
 		c.lap.Text = e.lap
 		c.speedFill.BackgroundColor3 = if dim then C.Disabled else color
 		setFill(c.speedFill, v.vmax / MAX_VMAX)
@@ -1523,10 +1523,16 @@ do
 		gearboxDirty = true -- saved with the next SetAssists call (sent when the tablet closes)
 		player:SetAttribute("Gearbox", mode)
 		refreshSettings(true)
-		local hint = if UserInputService.KeyboardEnabled
-			then "Left Shift / Left Control to shift"
-			elseif UserInputService.GamepadEnabled then "right and left bumpers to shift"
-			else "shift with the + and - buttons"
+		-- the input in use, as DriveHud's hints pick it (a PC always has a keyboard, a touchscreen
+		-- laptop drives with the GEAR + and GEAR - buttons)
+		local last = UserInputService:GetLastInputType()
+		local touchOnly = UserInputService.TouchEnabled
+			and not UserInputService.KeyboardEnabled
+			and not UserInputService.GamepadEnabled
+		local hint = if last == Enum.UserInputType.Touch or touchOnly
+			then "shift with the + and - buttons"
+			elseif string.find(last.Name, "Gamepad", 1, true) ~= nil then "right and left bumpers to shift"
+			else "Left Shift / Left Control to shift"
 		flash(if mode == "Manual" then ("Gearbox: Manual (%s)"):format(hint) else "Gearbox: Automatic", "Good")
 	end
 
@@ -2330,6 +2336,19 @@ do
 		end
 	end
 
+	-- Owned luxury items (the Sky Shuttle): a New Season takes them too, so the page and the
+	-- confirm dialog name them.
+	local function luxuryLost(): { Catalog.Item }
+		local out: { Catalog.Item } = {}
+		local owned = ownedSet()
+		for _, it in Catalog.Items do
+			if it.luxury and owned[it.id] then
+				table.insert(out, it)
+			end
+		end
+		return out
+	end
+
 	function refreshSeason()
 		local rb = rebirthCount()
 		local t = myTeam()
@@ -2363,7 +2382,10 @@ do
 		end
 		r2.box.BackgroundColor3 = if credit > 0 or money >= fee then C.Green else P.INNER
 
-		season.resets.Text = "Cash, upgrades, cars bought with cash and AI drivers."
+		local lost = luxuryLost()
+		season.resets.Text = if #lost > 0
+			then ("Cash, upgrades, cars bought with cash, AI drivers and your %s."):format(lost[1].name)
+			else "Cash, upgrades, cars bought with cash and AI drivers."
 		season.keeps.Text = "Trophies, lap records, race stats, passes and Robux cars."
 		local names = newContentNames(rb)
 		season.gainsCaption.Text = ("New in season %d"):format(rb + 2)
@@ -2398,6 +2420,9 @@ do
 				elseif credit > 0 then "Your prepaid season fee covers the cost."
 				else ("The %s fee comes out of your cash."):format(escapeRich(Format.cash(fee))),
 		}
+		for _, it in luxuryLost() do
+			table.insert(lines, ('<font color="#FF6868">Your %s goes too. It costs $%s to buy again.</font>'):format(escapeRich(it.name), Format.commas(it.price)))
+		end
 		if leftover >= 1 then
 			table.insert(lines, ('<font color="#FF6868">%s of leftover cash will not carry over.</font>'):format(escapeRich(Format.cash(leftover))))
 		end
@@ -2409,6 +2434,12 @@ do
 			return
 		end
 		dialogOpen = false
+		-- a gamepad's selection goes back to the button that opened the dialog
+		local selected = GuiService.SelectedObject
+		if selected and selected:IsDescendantOf(season.dialog) then
+			local back = if dialogRobux and season.feeRobux.Visible then season.feeRobux else season.start
+			GuiService.SelectedObject = if back.Visible then back else nil
+		end
 		local t = Kit.tween(season.dialogCard, TI.CLOSE_INFO, { Position = UDim2.new(0.5, 0, 0.5, 24) })
 		Kit.tween(season.dialog, TI.CLOSE_INFO, { BackgroundTransparency = 1 })
 		t.Completed:Once(function()
@@ -2447,6 +2478,10 @@ do
 		season.dialogCard.Position = UDim2.new(0.5, 0, 0.5, 24)
 		Kit.tween(season.dialog, TI.QUICK, { BackgroundTransparency = 0.3 })
 		Kit.tween(season.dialogCard, TI.OPEN_INFO, { Position = UDim2.fromScale(0.5, 0.5) })
+		-- a gamepad's selection moves into the dialog (the safe button), off NEW SEASON behind it
+		if UserInputService.GamepadEnabled then
+			GuiService.SelectedObject = season.cancel
+		end
 	end
 
 	local function confirmSeason()
@@ -2548,6 +2583,12 @@ do
 		dialogCard.Position = UDim2.fromScale(0.5, 0.5)
 		dialogCard.ZIndex = 21
 		dialogCard.Active = true
+		-- the D-pad stays on NOT YET and START while the dialog is open
+		dialogCard.SelectionGroup = true
+		dialogCard.SelectionBehaviorUp = Enum.SelectionBehavior.Stop
+		dialogCard.SelectionBehaviorDown = Enum.SelectionBehavior.Stop
+		dialogCard.SelectionBehaviorLeft = Enum.SelectionBehavior.Stop
+		dialogCard.SelectionBehaviorRight = Enum.SelectionBehavior.Stop
 		local dialogBody = para(dialogCard, "Body", 16, P.BODY_TEXT, UDim2.fromOffset(24, L.HEAD_H + 16), UDim2.new(1, -48, 1, -(L.HEAD_H + 16) - TOUCH - 32))
 		dialogBody.RichText = true
 		dialogBody.LineHeight = 1.15
@@ -2728,6 +2769,7 @@ do
 		cash.ZIndex = 4
 		local income = txt(cashBlock, "Income", "", Kit.Fonts.Body, 15, C.SubText, UDim2.fromOffset(12, 30), UDim2.new(1, textW, 0, 18), Enum.TextXAlignment.Right)
 		income.ZIndex = 4
+		Kit.fitText(income, 15) -- a long rate drops to 14 px before it would cut off
 		local plus = Kit.button({
 			Name = "Plus",
 			Text = "+",
@@ -2951,7 +2993,7 @@ do
 		lastCash = money
 		-- passive income only (the AI drivers), and nothing before one is hired
 		local passive = math.floor(num(State.data.passiveRate) + 0.5)
-		hd.income.Text = if passive > 0 then "+" .. Format.cash(passive) .. "/s" else ""
+		hd.income.Text = if passive > 0 then Format.perSecond(passive) else ""
 	end
 
 	-- The office's SEASON tab: "!" once a New Season can start.

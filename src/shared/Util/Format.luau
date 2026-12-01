@@ -46,6 +46,11 @@ function Format.cash(n: number): string
 	return "$" .. Format.short(n)
 end
 
+-- Passive income as the cash readouts show it, the unit spelled out: 12 -> "+$12 a second"
+function Format.perSecond(n: number): string
+	return "+" .. Format.cash(n) .. " a second"
+end
+
 -- 1234567 -> "1,234,567"
 function Format.commas(n: number): string
 	local s = tostring(math.floor(math.abs(n) + 0.5))
@@ -83,6 +88,26 @@ function Format.clock(seconds: number): string
 		return string.format("%d:%02d:%02d", h, m, s)
 	end
 	return string.format("%d:%02d", m, s)
+end
+
+-- A short wait spelled out in whole seconds, rounded up (visible text has no "s"): 1 -> "1 second",
+-- 4.2 -> "5 seconds"
+function Format.seconds(seconds: number): string
+	local t = math.max(0, math.ceil(seconds - 1e-9))
+	return if t == 1 then "1 second" else string.format("%d seconds", t)
+end
+
+-- A finishing place for the race HUD, spelled as a place rather than "P3": 1 -> "1ST", 3 -> "3RD",
+-- 11 -> "11TH", 22 -> "22ND"
+function Format.ordinal(n: number): string
+	local i = math.max(0, math.floor(n + 0.5))
+	local suffix = "TH"
+	local teen = i % 100
+	if teen < 11 or teen > 13 then
+		local last = i % 10
+		suffix = if last == 1 then "ST" elseif last == 2 then "ND" elseif last == 3 then "RD" else "TH"
+	end
+	return tostring(i) .. suffix
 end
 
 function Format.percent(fraction: number): string

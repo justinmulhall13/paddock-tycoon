@@ -1,8 +1,8 @@
 --!strict
 -- Toast notifications for Net.event("Notify") (text, kind "Info" | "Good" | "Bad" | "Gold").
 --
---   * Top right, stacked below the race chip area (RaceHud's ChipHolder / ResultToastHolder are
---     measured when present, so toasts never sit on top of them).
+--   * Top right, stacked below the race chip area (RaceHud's ChipHolder, its QUIT RACE button and
+--     ResultToastHolder are measured when present, so toasts never sit on top of them).
 --   * At most 3 visible, newest on top; the rest wait in a short queue. While messages are
 --     waiting, the oldest visible toast leaves early. A repeat of a visible message bumps its
 --     timer and shows a "x2" counter instead of stacking a copy.
@@ -314,7 +314,8 @@ local function shownBottom(obj: Instance?): number?
 	return obj.AbsolutePosition.Y + obj.AbsoluteSize.Y
 end
 
-local raceRefs: { chip: Instance?, toast: Instance?, stack: Instance? } = { chip = nil, toast = nil, stack = nil }
+local raceRefs: { chip: Instance?, quit: Instance?, toast: Instance?, stack: Instance? } =
+	{ chip = nil, quit = nil, toast = nil, stack = nil }
 local lastScan = -math.huge
 local SCAN_EVERY = 3 -- seconds between searches while RaceHud isn't there
 
@@ -330,6 +331,7 @@ local function findRaceRefs()
 		end
 		lastScan = now
 		raceRefs.chip = nil
+		raceRefs.quit = nil
 		raceRefs.toast = nil
 		raceRefs.stack = nil
 		for _, child in pg:GetChildren() do
@@ -337,6 +339,7 @@ local function findRaceRefs()
 				local chip = child:FindFirstChild("ChipHolder", true)
 				if chip then
 					raceRefs.chip = chip
+					raceRefs.quit = chip:FindFirstChild("QuitRace", true)
 					raceRefs.toast = child:FindFirstChild("ResultToast", true)
 					raceRefs.stack = child:FindFirstChild("TopStack", true)
 					break
@@ -433,6 +436,12 @@ local function place()
 	if chip and chip:IsA("GuiObject") then
 		-- reserve the chip area even while the chip is hidden, so toasts don't jump around
 		top = math.max(top, chip.AbsolutePosition.Y + chip.AbsoluteSize.Y + CLEAR)
+	end
+	-- QUIT RACE hangs under the chip holder while you race: toasts start below it, so a race-time
+	-- toast (a jump-start penalty, an abandoned pit stop) never covers the button
+	local quitBottom = shownBottom(raceRefs.quit)
+	if quitBottom then
+		top = math.max(top, quitBottom + CLEAR)
 	end
 	local toastBottom = shownBottom(raceRefs.toast)
 	if toastBottom then

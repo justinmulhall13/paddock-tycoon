@@ -54,6 +54,18 @@ Breakables.HEDGE_SECTION = 6 -- studs: promenade hedges are built in sections th
 -- Server checks on a reported hit
 Breakables.REACH = 14 -- studs past the prop's own radius the chassis may be (the car moves on)
 Breakables.LAG = 0.5 -- s of travel allowed for the report's latency
+-- studs/s the driver's claimed speed may add over the server's view when the reach is worked out
+-- (the server's copy lags a car that is speeding up): a claim alone never stretches the reach
+Breakables.LAG_GAIN = 20
+-- The car's speed for the reach is never taken from its replicated velocity alone (the driver's
+-- client owns the chassis and can write any velocity): the server samples every car's position
+-- each TRACK_PERIOD s and keeps TRACK_KEEP s of them; the reach uses the lower of the velocity
+-- and the ground the car really covered in the last LAG s (trackSpeed).
+Breakables.TRACK_PERIOD = 0.1
+Breakables.TRACK_KEEP = 1
+-- studs the chassis may be above the prop's top or below its foot (a tall car's chassis sits a
+-- few studs over a low hedge), plus the height it really climbed or dropped in the last LAG s
+Breakables.CLIMB = 8
 -- Not too often: hits cost RATE_COST (1 unless listed) and a player may spend RATE per
 -- RATE_WINDOW, with at most RATE_MAX_HITS hits of any kind. The densest line is a promenade
 -- hedge row: a lamp every 60 studs and eight 6-stud hedge sections between them (3 per 60
@@ -72,12 +84,48 @@ function Breakables.speedLoss(carKg: number, kind: string): number
 	return k.mass / (math.max(carKg, 1) + k.mass)
 end
 
+export type Track = { { t: number, p: Vector3 } }
+
+-- How fast the car really moved (flat studs/s, vertical studs/s), from the server's samples
+-- `track` (oldest first) to its position `pos` now: the straight line from the newest sample at
+-- least LAG old (or the oldest there is). No usable history reads as stopped.
+function Breakables.trackSpeed(track: Track?, pos: Vector3, now: number): (number, number)
+	if not track or #track == 0 then
+		return 0, 0
+	end
+	local from = track[1]
+	for i = #track, 1, -1 do
+		if now - track[i].t >= Breakables.LAG then
+			from = track[i]
+			break
+		end
+	end
+	local dt = now - from.t
+	if dt < Breakables.TRACK_PERIOD * 0.5 then
+		return 0, 0
+	end
+	local dx, dy, dz = pos.X - from.p.X, pos.Y - from.p.Y, pos.Z - from.p.Z
+	return math.sqrt(dx * dx + dz * dz) / dt, math.abs(dy) / dt
+end
+
+-- Whether the chassis is near enough in height: `gap` studs above the prop's top or below its
+-- foot (0 when level with it), `climb` the vertical speed the server saw (studs/s).
+function Breakables.plausibleHeight(gap: number, climb: number, cap: number): boolean
+	if gap ~= gap or climb ~= climb then
+		return false
+	end
+	return gap <= Breakables.CLIMB + math.min(climb, cap) * Breakables.LAG
+end
+
 -- Whether a reported hit is believable. `dist`: flat distance from the car's chassis (as the
 -- server sees it) to the prop's pivot; `radius`: the prop's own reach; `serverSpeed`: the
 -- chassis speed the server sees; `claimed`: the speed the driver reports; `cap`: the car's own
 -- speed cap (the speed guard's, top speed x 1.35 + 20). The claim is held to the cap, not to the
 -- server's view: that lags the driver by a few tenths of a second (in Studio Play a car launched
--- at 37 studs/s still read 0 on the server when it hit a lamp 0.3 s later).
+-- at 37 studs/s still read 0 on the server when it hit a lamp 0.3 s later). The reach, though,
+-- comes from the server's speed, plus at most LAG_GAIN of the claim: a car parked or creeping
+-- with a made-up 250 studs/s must not break props 150 studs away. The server's speed is held to
+-- the cap as well.
 function Breakables.plausible(dist: number, radius: number, serverSpeed: number, claimed: number, cap: number): (boolean, string?)
 	if claimed ~= claimed or serverSpeed ~= serverSpeed or dist ~= dist then
 		return false, "nan"
@@ -88,7 +136,9 @@ function Breakables.plausible(dist: number, radius: number, serverSpeed: number,
 	if claimed > cap then
 		return false, "speed"
 	end
-	local reach = radius + Breakables.REACH + math.max(serverSpeed, claimed) * Breakables.LAG
+	serverSpeed = math.min(serverSpeed, cap)
+	local speed = math.max(serverSpeed, math.min(claimed, serverSpeed + Breakables.LAG_GAIN))
+	local reach = radius + Breakables.REACH + speed * Breakables.LAG
 	if dist > reach then
 		return false, "far"
 	end

@@ -79,8 +79,8 @@ free-roam button: drive out of your paddock gate onto the promenade road, along 
 bridge to the gate plaza, and you are on the island roads (your car switches to free roam by
 itself, and back when you drive home). PADDOCK takes you home. The flying car (the Robux Aero-Formula, a GP-1 whose wheels swing flat
 into ducted-fan rotors when you press FLY) can fly out and back under one 1,200 ceiling, and so
-can the Sky Shuttle helicopter from its helipad (FLY starts the rotors, E and Q climb and descend,
-W and S fly forward and back, A and D turn, LAND sets it down). In either, a controls card left of
+can the Sky Shuttle helicopter from its helipad (START ROTORS, F, starts them, E and Q climb and
+descend, W and S fly forward and back, A and D turn, STOP ROTORS sets it down). In either, a controls card left of
 the tacho shows the keys for the mode you are in (F to fly or land, E and Q to climb and dive or
 descend, Up and Down to pitch the car; gamepad button pictures on a controller). Space (or
 gamepad A) gets out of either, even in the air: it is set down on the ground below first. Roam earns no lap or race cash. Crash into the street furniture and it breaks: benches splinter into planks, lamp posts snap at
@@ -188,7 +188,8 @@ luau tools/calibrate.luau | python3 tools/apply_prices.py   # regenerate catalog
 luau tools/test_progress.luau    # progression, land and buy-pad placement checks
 luau tools/test_lap_cash.luau    # passive rate (AI drivers only), each upgrade's "+$x PER LAP", lap records per track and vault save migrations
 luau tools/test_lap_record.luau  # plot lap records judged in the shown milliseconds: every TRACK RECORD moves the shown best, the save matches the HUD
-luau tools/test_format.luau      # time readouts are clocks ("1:05:00", "12:05"), never unit letters like "1h 5m"
+luau tools/test_format.luau      # time readouts are clocks ("1:05:00", "12:05"), never unit letters like "1h 5m"; race places read "3RD", never "P3"
+luau tools/test_vehicle_words.luau # vehicle classes and blurbs are whole words ("Grand Prix", not "GP"; no "DRS")
 luau tools/test_playlist.luau    # music rotation: shuffled passes, no back-to-back repeats, failed tracks skipped; the configured paddock and race playlists
 luau tools/test_grid.luau        # Grand Prix grid boxes: every entrant draws a random box, the AI fill the rest front to back
 luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability, bike skid and turning circles, hitch at speed, tier-0 lap drift)
@@ -200,9 +201,9 @@ luau tools/check_circuit.luau    # Grand Prix layout (length, radii, clearances,
 luau tools/test_touch_look.luau  # drive free-look: touch drag-look, mouse ease-back and touch button routing (mocked input)
 luau tools/test_breakables.luau  # breakable props: speed lost by prop and car weight, the server's hit checks, the agreed timings
 python3 tools/lib/islandbundle.py tools/test_facility.luau && luau build/test_facility.luau   # HQ at every stage: collision, stair width, pitch, headroom and camera sight lines, floor furnishing, the roof walk, helipad (the Sky Shuttle parked on it), buy pad spot, z-fighting
-python3 tools/lib/islandbundle.py tools/test_trackside_pads.luau && luau build/test_trackside_pads.luau   # buy pads against the real structure spots, and the track layers built for every pad that can show (nothing stands on a pad)
+python3 tools/lib/islandbundle.py tools/test_trackside_pads.luau && luau build/test_trackside_pads.luau   # buy pads against the real structure spots, and the track and HQ layers built for every pad that can show at every tier and HQ stage (nothing stands on a pad); the trackside structures against the barriers, the pit lane and the pit crew
 selene src                       # lint (selene.toml, roblox std)
-sh tools/test_services.sh        # the services that handle money and saves, on their real source with a mocked Roblox (tools/services/): Robux receipts, SaveStore locks and rejoins, the plot lap validator, purchases and the New Season, the Grand Prix payout, save migration, the daily streak, the owner door, admin test progress kept off the global boards
+sh tools/test_services.sh        # the services that handle money and saves, on their real source with a mocked Roblox (tools/services/): Robux receipts, SaveStore locks and rejoins, the plot lap validator, purchases and the New Season, the Grand Prix payout, save migration, the daily streak, the owner door, admin test progress kept off the global boards, the sprint hint when Running Shoes are bought, driver input on each device (gamepad B tap, the helicopter's touch pad, tilt centre, touch controls on touchscreen laptops)
 sh tools/check_generated.sh      # fails when Config/LapTimes or Config/TyrePace no longer match their generators
 ```
 

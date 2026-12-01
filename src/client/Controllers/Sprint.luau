@@ -18,6 +18,10 @@
 -- runner's speed, which flipped every tick in a bend, so a held Shift surged in and out.)
 -- There is no stamina: a held key sprints until it is let go.
 --
+-- When the shoes are bought (canSprint turns on during play, not on joining with them), a toast
+-- says how to sprint on the input in use: Shift on a keyboard, the left stick on a gamepad, and
+-- nothing on touch, where the RUN button shows instead. Once per session.
+--
 -- API: Sprint.init()
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -28,6 +32,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Progress = require(Shared.Config.Progress)
 local State = require(script.Parent.Parent.State)
 local Kit = require(script.Parent.Parent.UI.Kit)
+local Notify = require(script.Parent.Parent.UI.Notify)
 
 local Sprint = {}
 
@@ -48,9 +53,22 @@ local MIN_TEXT = 12
 -- instance that may be replaced.
 local FOLLOW_PERIOD = 0.25
 local IDLE_T, PRESS_T = 0.35, 0.05
+local HINT_DELAY = 1.5 -- s after the shoes are bought: after the purchase strip has landed
+local GAMEPAD_INPUT: { [EnumItem]: boolean } = {
+	[Enum.UserInputType.Gamepad1] = true,
+	[Enum.UserInputType.Gamepad2] = true,
+	[Enum.UserInputType.Gamepad3] = true,
+	[Enum.UserInputType.Gamepad4] = true,
+	[Enum.UserInputType.Gamepad5] = true,
+	[Enum.UserInputType.Gamepad6] = true,
+	[Enum.UserInputType.Gamepad7] = true,
+	[Enum.UserInputType.Gamepad8] = true,
+}
 
 local started = false
 local canSprint = false
+local derivedSeen = false -- the first derived snapshot (what the player joined with) has arrived
+local hinted = false
 local keyHeld, padHeld = false, false
 local touchInput: InputObject? = nil -- the touch holding the RUN button
 
@@ -202,6 +220,42 @@ local function buildTouch(): TouchUI
 end
 
 ------------------------------------------------------------------------------------------------
+-- How to sprint, said once on the input in use (nil on touch: the RUN button shows there)
+
+local function hintText(): string?
+	local last = UserInputService:GetLastInputType()
+	if GAMEPAD_INPUT[last] then
+		return "Press in and hold the left stick to sprint"
+	end
+	if last == Enum.UserInputType.Touch then
+		return nil
+	end
+	if UserInputService.KeyboardEnabled then
+		return "Hold Shift to sprint"
+	end
+	if UserInputService.GamepadEnabled and not UserInputService.TouchEnabled then
+		return "Press in and hold the left stick to sprint"
+	end
+	return nil
+end
+
+local function onDerived(d: any)
+	local was = canSprint
+	canSprint = type(d) == "table" and d.canSprint == true
+	if canSprint and not was and derivedSeen and not hinted then
+		hinted = true
+		task.delay(HINT_DELAY, function()
+			local text = hintText()
+			if text then
+				Notify.show(text, "Info")
+			end
+		end)
+	end
+	derivedSeen = true
+	refresh()
+end
+
+------------------------------------------------------------------------------------------------
 -- Input and character
 
 local function releaseAll()
@@ -272,10 +326,7 @@ function Sprint.init()
 		return
 	end
 	started = true
-	State.watch("derived", function(d: any)
-		canSprint = type(d) == "table" and d.canSprint == true
-		refresh()
-	end)
+	State.watch("derived", onDerived)
 	UserInputService.InputBegan:Connect(onInputBegan)
 	UserInputService.InputEnded:Connect(onInputEnded)
 	-- no InputEnded arrives for a key held while the window loses focus

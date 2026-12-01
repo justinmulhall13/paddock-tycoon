@@ -17,7 +17,7 @@
 --
 -- Public API:
 --   Offers.init()
---   Offers.openStarter()                 reopen the Starter Pack popup while the offer runs
+--   Offers.openStarter(unasked: boolean?)   reopen the Starter Pack popup while the offer runs
 --   Offers.notEnoughCash(shortfall: number?)   suggest a cash pack (rate-limited)
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -152,6 +152,7 @@ type Popup = {
 	boostCaption: TextLabel,
 	timer: TextLabel,
 	buy: TextButton,
+	close: TextButton?,
 }
 
 type Card = {
@@ -324,6 +325,7 @@ local function buildPopup(gui: ScreenGui): Popup
 		boostCaption = boostCaption,
 		timer = timer,
 		buy = buy,
+		close = win.close,
 	}
 end
 
@@ -503,7 +505,8 @@ local function showStarterButton()
 	end
 end
 
-function Offers.openStarter()
+-- unasked: the timed first showing (scheduleStarter), not the player's own press
+function Offers.openStarter(unasked: boolean?)
 	local u = ui
 	if not u or popupOpen then
 		return
@@ -538,7 +541,9 @@ function Offers.openStarter()
 	TweenService:Create(p.pop, POP_IN, { Scale = 1 }):Play()
 	bindGamepadClose(true)
 	if UserInputService.GamepadEnabled then
-		GuiService.SelectedObject = p.buy
+		-- opened on its own, the gamepad lands on the close X, never on BUY: the A press the player
+		-- meant as a jump must not open a Robux prompt (the D-pad still reaches BUY)
+		GuiService.SelectedObject = if unasked then p.close else p.buy
 	end
 end
 
@@ -556,7 +561,7 @@ local function scheduleStarter()
 	task.wait(STARTER_DELAY)
 	while not shownOnce do
 		if quietMoment() then
-			Offers.openStarter()
+			Offers.openStarter(true)
 			return
 		end
 		task.wait(WAIT_STEP)

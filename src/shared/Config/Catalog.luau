@@ -61,7 +61,7 @@ end
 Catalog.Items = {
 	-- ───────────── Season start: on foot on the dirt loop ─────────────
 	item("t_junk", "Clear the Junk", "Track", 50, {}, { prestige = 4 }, "Haul the scrap tyres and rubbish off the infield."),
-	item("shoes1", "Running Shoes", "Team", 60, {}, { walkSpeed = 19 }, "Proper trainers. Run laps faster and unlock sprinting (hold Shift)."),
+	item("shoes1", "Running Shoes", "Team", 60, {}, { walkSpeed = 19 }, "Proper trainers. Run laps faster and unlock sprinting."),
 	item("t_cones", "Cone Markers", "Track", 70, { "t_junk" }, { prestige = 4 }, "Orange cones mark the racing line."),
 	item("f_chair", "Plastic-Chair Pit Wall", "Facility", 75, {}, { prestige = 4 }, "Two chairs, one umbrella, zero budget."),
 	item("shoes2", "Trail Runners", "Team", 80, { "shoes1" }, { walkSpeed = 22 }, "Grippy, light, quick."),
@@ -106,7 +106,7 @@ Catalog.Items = {
 	item("t_banners", "Sponsor Banners", "Track", 170_000, { "t_boards1", "t_club" }, { sponsors = 14 }, "Big vinyl banners on the fences."),
 	item("v_F3", "Formula 3", "Team", 180_000, { "v_F4" }, { vehicle = "F3" }, "High nose, one big rear wing and a V6."),
 	item("l_hill", "Hillside", "Track", 200_000, { "l_farm" }, { land = 5, prestige = 6 }, "The far hillside. Room for a national circuit."),
-	item("f_floor2", "Design Office (Floor 2)", "Facility", 270_000, { "f_lobby" }, { facilityStage = 3, prestige = 12 }, "A second storey of engineers and CFD screens."),
+	item("f_floor2", "Design Office (Floor 2)", "Facility", 270_000, { "f_lobby" }, { facilityStage = 3, prestige = 12 }, "A second storey of engineers and airflow screens."),
 
 	-- ───────────── National circuit era ─────────────
 	item("t_national", "National Circuit", "Track", 300_000, { "t_gravel", "t_armco", "t_lights", "l_hill" }, { trackTier = 3 }, "A national-grade circuit with a fast back section."),
@@ -115,7 +115,7 @@ Catalog.Items = {
 	item("a_driver2", "Hire Second Driver", "Team", 380_000, { "a_driver1", "v_F3" }, { aiDrivers = 2 }, "A second driver lapping for your team. Doubles your passive income."),
 	item("t_stand2", "Covered Grandstand", "Track", 400_000, { "t_stand1", "t_national" }, { fans = 20 }, "A grandstand with a cantilever roof in team colours."),
 	item("f_glass", "Glass Facade", "Facility", 450_000, { "f_floor2" }, { prestige = 12 }, "Floor-to-ceiling glass and steel."),
-	item("v_F2", "Formula 2", "Team", 500_000, { "v_F3", "t_national" }, { vehicle = "F2" }, "Low nose, dark sidepods, turbo V6 and DRS."),
+	item("v_F2", "Formula 2", "Team", 500_000, { "v_F3", "t_national" }, { vehicle = "F2" }, "Low nose, dark sidepods, turbo V6 and an overtaking wing."),
 	item("t_led", "LED Sponsor Boards", "Track", 550_000, { "t_banners", "t_national" }, { sponsors = 18 }, "Animated LED boards around the lap."),
 	item("f_sim", "Simulator Room", "Facility", 600_000, { "f_floor2" }, { prestige = 12 }, "A cockpit on a motion rig with a wrap-around screen."),
 	item("l_estate", "The Whole Estate", "Track", 700_000, { "l_hill" }, { land = 6, prestige = 6 }, "Every last acre, fence to fence. A championship circuit needs it."),
@@ -149,7 +149,7 @@ Catalog.Items = {
 	item("t_arch", "LED Hotel Arch", "Track", 20_000_000, { "t_gp" }, { prestige = 18 }, "A colour-cycling LED arch over the track.", 1),
 	item("v_F1Champion", "GP-1 Champion", "Team", 27_000_000, { "v_F1Evo" }, { vehicle = "F1Champion" }, "Title-winning spec with gold pinstripes.", 2),
 	item("f_museum", "Heritage Museum", "Facility", 35_000_000, { "f_floor4", "l_hill" }, { prestige = 18 }, "Every car you've owned, on plinths.", 2),
-	item("f_lake", "Reflecting Lake", "Facility", 38_000_000, { "f_floor3" }, { prestige = 18 }, "A mirror-still lake in front of HQ.", 2),
+	item("f_lake", "Reflecting Lake", "Facility", 38_000_000, { "f_floor3" }, { prestige = 18 }, "A mirror-still lake in front of headquarters.", 2),
 	item("v_Heritage76", "Heritage '76", "Team", 50_000_000, { "v_F1Champion" }, { vehicle = "Heritage76" }, "A tall-airbox legend from the golden era.", 3),
 	item("f_skylounge", "Sky Lounge (Floor 5)", "Facility", 55_000_000, { "f_floor4" }, { facilityStage = 6, prestige = 20 }, "A glass penthouse with a view of the whole lap.", 3),
 	item("t_harbour", "Harbour & Fireworks", "Track", 60_000_000, { "t_arch" }, { fans = 20 }, "Yachts in the harbour and fireworks on new lap records.", 3),

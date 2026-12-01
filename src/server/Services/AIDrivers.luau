@@ -4,7 +4,7 @@
 -- lap clock (AILapTime = the car's SpeedProfile lap on this layout x Economy.AI_LAP_SLOWDOWN);
 -- clients animate ghost cars from the plot attributes AIDrivers / AIVehicle / AILapTime / AIEpoch /
 -- AITier, so every client sees the same positions. Offline drivers earn a share, capped, paid in
--- on join. The cash panel's "+$x/s" is their rate (Progress.aiRate, PlayerData.passiveRate).
+-- on join. The cash panel's "+$x a second" is their rate (Progress.aiRate, PlayerData.passiveRate).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 

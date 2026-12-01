@@ -176,9 +176,26 @@ local function raceState(): string
 	return if type(s) == "string" then s else Races.States.Idle
 end
 
+-- RaceHud's timing tower is up: a race is running and you are in it (entered, or still on its
+-- tower after retiring). A player who sat the race out has no tower, so the panel keeps its room.
 local function towerShown(): boolean
 	local s = raceState()
-	return s == Races.States.Racing or s == Races.States.Finishing
+	if s ~= Races.States.Racing and s ~= Races.States.Finishing then
+		return false
+	end
+	local id = workspace:GetAttribute("RaceId")
+	if id ~= nil and player:GetAttribute("RaceEntered") == id then
+		return true
+	end
+	local pg = player:FindFirstChildOfClass("PlayerGui")
+	local hud = pg and pg:FindFirstChild("RaceHud")
+	if hud and hud:IsA("ScreenGui") then
+		local tower = hud:FindFirstChild("TimingTower")
+		if tower and tower:IsA("GuiObject") then
+			return hud.Enabled and tower.Visible
+		end
+	end
+	return false
 end
 
 local function raceLocked(): boolean

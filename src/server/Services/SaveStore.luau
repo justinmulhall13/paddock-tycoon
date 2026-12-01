@@ -157,10 +157,20 @@ function SaveStore.load(player: Player): Profile?
 			local force = os.clock() >= deadline
 			ok, loaded = retry("load " .. userId, function()
 				local result
+				blocked, stolenFrom = false, nil
+				if not player.Parent then
+					return nil -- left while this load was retrying or waiting: never touch the save
+				end
 				(store :: DataStore):UpdateAsync(key(userId), function(old)
 					old = old or { data = deepCopy(template), lock = nil }
 					local lock = old.lock
 					blocked, stolenFrom, result = false, nil, nil
+					local live = profiles[userId]
+					if not player.Parent then
+						return nil -- left while the request was out: write nothing
+					elseif lock and lock.job == jobId and live and not live.released and live.player ~= player and live.session == lock.session then
+						return nil -- a rejoin on this server owns the save now: never take it from it
+					end
 					if lock and lock.job ~= jobId and os.time() - (lock.time or 0) < LOCK_EXPIRE_SECONDS then
 						if not force then
 							blocked = true
@@ -259,9 +269,12 @@ local function write(profile: Profile, releaseLock: boolean): boolean
 				return nil
 			end
 			local lock = old.lock
-			if (lock and (lock.job ~= jobId or lock.session ~= profile.session)) or (lock == nil and not releaseLock) then
+			if lock == nil or lock.job ~= jobId or lock.session ~= profile.session then
 				-- another server (or a later session) holds the save, or it was released: do not
-				-- overwrite newer data or lock a save no live session is behind
+				-- overwrite newer data or lock a save no live session is behind. Even a release
+				-- needs its own lock: this session's lock is only cleared by its own release (a
+				-- retry of that one is caught as stale above) or another session's, so an empty lock
+				-- means another server took the save, played on it and released it
 				lockLost = true
 				return nil
 			end

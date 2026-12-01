@@ -1102,8 +1102,14 @@ local function owned(id: string, name: string, build: (Ctx, Model) -> (), minTie
 				return nil
 			end
 			-- "o": rebuilt once on the tier-0 oval (2026-11-20), whose Builder spots moved; "r": once
-			-- for the paddock road's track link (2026-11-22), which boards, banners and lights keep off
-			return tierSig(ctx) .. (if ctx.tier == 0 then "o" else "") .. "r" .. (if extra then Builder.flags(ctx.owned, extra) else "") .. (ver or "")
+			-- for the paddock road's track link (2026-11-22), which boards, banners and lights keep off;
+			-- "p": once on the asphalt circuits (2026-11-30), whose spots moved off the pit lane and
+			-- back from the corner barriers (the bleachers, the sponsor sign, the chairs, the tower)
+			return tierSig(ctx)
+				.. (if ctx.tier == 0 then "o" else "p")
+				.. "r"
+				.. (if extra then Builder.flags(ctx.owned, extra) else "")
+				.. (ver or "")
 		end,
 		build = build,
 	}

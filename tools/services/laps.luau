@@ -11,12 +11,20 @@
 -- (and the streak grows), an untidy one pays without the clean count, a record moves the best;
 -- and every void path pays nothing: a jump ahead (teleport or cut), wandering off the track,
 -- driving back and forth over the line (no lap and no "not counted" spam), a lap 1 ms under the
--- floor (the ideal lap x LAP_FLOOR for a car; Economy.minLapTime for a flying-car or foot lap,
--- which have no LapTimes row) while 1 ms over it counts, leaving the plot mid-lap and getting out
--- of the car mid-lap (the lap resets). A lap that cut the bends pays but sets no lap or sector best;
--- a void lap resets the streak and tells the HUD (LapVoid). On foot round the Dirt Track: the
+-- floor (the ideal lap x LAP_FLOOR for a car; the quickest ground car's for the flying car, which
+-- has no LapTimes row; Progress.footLapTime x LAP_FLOOR on foot, at least Economy.minLapTime)
+-- while 1 ms over it counts, leaving the plot mid-lap and getting out
+-- of the car mid-lap (the lap resets), and the flying car in flight (never timed; a flight mid-lap
+-- resets the lap). A lap that cut the bends pays but sets no lap or sector best;
+-- a void lap resets the streak and tells the HUD (LapVoid), and so does an untidy lap given up
+-- (reversed back over the line, out of the car) while a clean one given up keeps it. A fast car
+-- whose position stalls on the server for up to 0.8 s and then catches up keeps a clean lap, while
+-- a teleport is still void. On foot round the Dirt Track: the
 -- step-off buffer (short steps off count but are not clean; long or added-up steps, a hard cut
--- or never reaching the dirt void the lap; crossing the line from the spawn mat is fine).
+-- or never reaching the dirt void the lap; crossing the line from the spawn mat is fine) and the
+-- cornering-cap floor (a sprint hacked past the cap is not paid). Running the Dirt Track the wrong
+-- way pays nothing but says so (a toast a quarter lap in, at most every 30 s); a short reverse over
+-- the line or a walk along the paddock off the dirt says nothing.
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Shim = require("../lib/rbxshim")
@@ -58,7 +66,6 @@ end
 local V3 = Shim.Vector3
 
 local LAP_FLOOR = 0.75 -- Services/Laps
-local WRAP = 18 -- Services/Laps WRAP_WINDOW
 local TIER = 1 -- the Kart Circuit: on foot there it is a plain lap (no Dirt Track cornering cap)
 local CLEAN_MARGIN = 3 -- Services/Laps
 -- the tier the rigs' plots have (case 14 switches to the Dirt Track, tier 0)
@@ -186,12 +193,12 @@ local function route(startIdx, moves)
 	end
 	return out
 end
--- ticks where the route crosses the line forward (as Laps sees it)
+-- ticks where the route crosses the line forward (as Laps sees it: a forward step that wraps)
 local function crossings(r)
 	local out = {}
 	for k = 2, #r do
 		local a, b = r[k - 1].idx, r[k].idx
-		if a > n - WRAP and b <= WRAP then
+		if b < a and a - b > n / 2 then
 			table.insert(out, k)
 		end
 	end
@@ -240,6 +247,16 @@ local function notCounted(rig)
 	local c = 0
 	for _, s in net.of("Notify", rig.player) do
 		if s.args[1] == "Lap not counted: stay on the track!" then
+			c += 1
+		end
+	end
+	return c
+end
+local WRONG_WAY = "Wrong way! Laps count the other way round" -- Services/Laps WRONG_WAY_TEXT
+local function wrongWay(rig)
+	local c = 0
+	for _, s in net.of("Notify", rig.player) do
+		if s.args[1] == WRONG_WAY then
 			c += 1
 		end
 	end
@@ -335,6 +352,7 @@ do
 	check(#laps(rig) == 0 and rig.s.data.cash == 0, "back and forth: paid")
 	check(notCounted(rig) == 0, "back and forth: %d not-counted notes", notCounted(rig))
 	check(#net.of("LapVoid", rig.player) == 0, "back and forth: told the HUD a lap was void")
+	check(wrongWay(rig) == 0, "back and forth: %d wrong-way notes for a short reverse", wrongWay(rig))
 	-- over the line, back over it, then a full lap: reversing undid the start, so the first
 	-- forward crossing after it only restarts the lap and the full lap after it counts once
 	local rig2 = newRig(CAR)
@@ -355,9 +373,20 @@ do
 	check(#laps(over) == 1 and over.s.data.cash > 0, "car floor: a lap 1 ms over the floor did not pay")
 end
 
--- 8. a flying-car lap (no LapTimes row) and a foot lap use Economy.minLapTime
+-- the floor of a foot lap at run speed `run` on the rigs' current track
+local function footFloor(run)
+	return math.max(Progress.footLapTime(run, tier) * LAP_FLOOR, Economy.minLapTime(path.length, run))
+end
+
+-- 8. a flying-car lap (no LapTimes row) uses the quickest ground car's floor; a foot lap the foot
+-- ideal's
 do
-	local flyFloor = Economy.minLapTime(path.length, flyer.vmax)
+	local quickest = math.huge
+	for _, t in LapTimes.Plot[TIER] do
+		quickest = math.min(quickest, t)
+	end
+	local flyFloor = quickest * LAP_FLOOR
+	check(flyFloor > Economy.minLapTime(path.length, flyer.vmax) * 2, "flying car: its floor %.2f s is the straight-line one", flyFloor)
 	local under = newRig(flyer.id)
 	drive(under, timeRoute(route(start, { { fpt, ticksPerLap + 6 } }), flyFloor - 0.001))
 	check(#laps(under) == 0 and under.s.data.cash == 0, "flying car: a lap under its floor paid")
@@ -367,14 +396,33 @@ do
 
 	local walker = newRig(nil)
 	local run = Progress.runSpeed(Progress.BASE_WALK, false, true)
-	local footFloor = Economy.minLapTime(path.length, run)
-	local slow = timeRoute(route(start, { { 1, n + 12 } }), footFloor - 0.001)
+	local slow = timeRoute(route(start, { { 1, n + 12 } }), footFloor(run) - 0.001)
 	drive(walker, slow)
 	check(#laps(walker) == 0 and walker.s.data.cash == 0, "on foot: a lap under the floor paid")
 	local runner = newRig(nil)
-	drive(runner, timeRoute(route(start, { { 1, n + 12 } }), footFloor + 0.001))
+	drive(runner, timeRoute(route(start, { { 1, n + 12 } }), footFloor(run) + 0.001))
 	check(#laps(runner) == 1 and laps(runner)[1].args[1].vehicle == "Foot", "on foot: a lap over the floor did not count")
 	check(runner.s.data.cash == expectedCash(runner, "Foot", 1), "on foot: cash %d", runner.s.data.cash)
+
+	-- the flying car in flight is not timed: a lap flown round the plot track pays nothing, and
+	-- taking off mid-lap resets the lap (no "not counted" note); landed, the next lap counts
+	local aloft = newRig(flyer.id)
+	aloft.car.attrs.Flying = true
+	drive(aloft, timeRoute(route(start, { { fpt, 2 * ticksPerLap + 6 } }), flyFloor + 0.001))
+	check(#laps(aloft) == 0 and aloft.s.data.cash == 0 and aloft.s.data.stats.laps == 0, "flying car: a lap flown in the air paid")
+	local hop = newRig(flyer.id)
+	local r = timeRoute(route(start, { { fpt, ticksPerLap + 6 } }), flyFloor + 0.001)
+	r[ticksPerLap // 2].before = function(g)
+		g.car.attrs.Flying = true
+	end
+	r[ticksPerLap // 2 + 3].before = function(g)
+		g.car.attrs.Flying = false
+	end
+	drive(hop, r)
+	check(#laps(hop) == 0 and hop.s.data.cash == 0, "flying car: a lap with a flight in it paid")
+	check(notCounted(hop) == 0, "flying car: a lap with a flight in it was reported as voided")
+	drive(hop, timeRoute(route(start, { { fpt, ticksPerLap + 6 } }), flyFloor + 0.001))
+	check(#laps(hop) == 1 and hop.s.data.cash == expectedCash(hop, flyer.id, 1), "flying car: a ground lap after landing did not pay")
 end
 
 -- 9. getting out of the car mid-lap resets the lap: crossing the line on foot is no lap
@@ -475,7 +523,144 @@ do
 	check(#got == 3 and got[3].args[1].streak == 1, "void after clean: the next clean lap is not streak 1")
 end
 
--- 14. on foot round the Dirt Track (tier 0): FootPace's step-off buffer in the real Laps.step.
+-- 14. a short network stall on a fast car: the server's copy of the chassis freezes for k ticks,
+-- then jumps to where the car really is. The lap stays clean and counts; a teleport still voids.
+do
+	local CHAMP = "F1Champion"
+	local champFloor = LapTimes.Plot[TIER][CHAMP] * LAP_FLOOR
+	-- 4 frames a tick at 0.1 s a tick is 160 studs/s; a long stop early on keeps the lap over the floor
+	local stopTicks = math.ceil(champFloor / 0.1) - math.ceil(n / 4) + 10
+	local stallAt = math.floor(n * 0.6 / 4)
+	local function stallLap(k, jump)
+		local rig = newRig(CHAMP)
+		local r = route(start, {
+			{ 4, 4 },
+			{ 0, stopTicks },
+			{ 4, stallAt },
+			{ 0, k },
+			{ jump or 4 * (k + 1), 1 },
+			{ 4, math.ceil(n / 4) - stallAt + 4 },
+		})
+		drive(rig, timeRoute(r, nil))
+		return rig
+	end
+	for _, k in { 2, 3, 4, 5, 8 } do
+		local rig = stallLap(k)
+		local got = laps(rig)
+		check(#got == 1 and got[1].args[1].clean == true and notCounted(rig) == 0, "%.1f s network stall at 160 studs/s: %d laps (clean %s), %d not-counted notes; wanted 1 clean lap", (k + 1) * 0.1, #got, tostring(got[1] and got[1].args[1].clean), notCounted(rig))
+	end
+	-- a jump of 60 frames (240 studs) in one tick is more than the banked allowance
+	local rig = stallLap(0, 60)
+	check(#laps(rig) == 0 and notCounted(rig) == 1, "F1 Champion teleported 240 studs ahead: the lap counted")
+	-- the stall over the start line, at several phases: the catch-up jump lands well past the 18
+	-- frames either side of the line the old check looked at. The lap still counts (with no
+	-- not-counted note), and the next lap is timed as one lap, with its sector splits.
+	for _, case in { { 7, 30 }, { 7, 24 }, { 7, 8 }, { 5, 21 }, { 5, 3 }, { 2, 6 } } do
+		local k, before = case[1], case[2] -- stall ticks, frames short of the line when it starts
+		local rig = newRig(CHAMP)
+		local toGo = (n - before) - 10 -- from frame 10 (start + 4 ticks of 4) to n - before
+		local legs = { { 4, 4 }, { 0, stopTicks }, { 4, toGo // 4 } }
+		if toGo % 4 > 0 then
+			table.insert(legs, { toGo % 4, 1 })
+		end
+		table.insert(legs, { 0, k })
+		table.insert(legs, { 4 * (k + 1), 1 })
+		table.insert(legs, { 0, stopTicks })
+		table.insert(legs, { 4, math.ceil(n / 4) + 2 })
+		local r = route(start, legs)
+		drive(rig, timeRoute(r, nil))
+		local got = laps(rig)
+		local a, b = got[1] and got[1].args[1], got[2] and got[2].args[1]
+		local label = string.format("%.1f s stall over the line from %d frames short", (k + 1) * 0.1, before)
+		check(#got == 2 and a.clean and b.clean and notCounted(rig) == 0, "%s: %d laps, %d not-counted notes; wanted 2 clean laps", label, #got, notCounted(rig))
+		if a and b then
+			check(b.time < a.time * 1.2, "%s: the next lap took %.2f s against %.2f s (timed as two laps?)", label, b.time, a.time)
+			check(#b.sectors == #path.sectorIndex, "%s: the next lap has %d sector splits, wanted %d", label, #b.sectors, #path.sectorIndex)
+		end
+	end
+	-- TrackPath.nearest follows a jump past its search window instead of stopping at its edge
+	for _, jump in { 13, 20, 30 } do
+		local from = 40
+		local i, d = TrackPath.nearest(path, frames[from + jump].position, from)
+		check(i == from + jump and d < 1e-6, "TrackPath.nearest after a %d-frame jump: frame %d at %.1f studs, wanted %d", jump, i, d, from + jump)
+	end
+end
+
+-- 15. a lap given up after leaving the track (reversed back over the line, out of the car, off the
+-- plot) costs the clean streak as finishing it would have; a clean lap given up keeps it, and so
+-- does one given up before its first sector line (a player who stops lapping: off to roam, to the
+-- paddock or a buy pad, just after the line)
+do
+	-- two clean laps, then from just past the line: `fwd` ticks forward (`wide`: off the track on
+	-- ticks 3 to 8), `fwd` + 6 back over the line and a full lap, with `edit(r)` applied; returns
+	-- the full lap's streak, the LapVoid notes, the laps and the not-counted notes
+	local function giveUp(wide, fwd, edit)
+		local rig = newRig(CAR)
+		drive(rig, timeRoute(route(start, { { fpt, 2 * ticksPerLap + 6 } }), ideal))
+		check(rig.st.streak == 2, "given-up lap: streak %d before, wanted 2", rig.st.streak)
+		local r = timeRoute(route(rig.st.idx, { { fpt, fwd }, { -fpt, fwd + 6 }, { fpt, ticksPerLap + 6 } }), ideal)
+		if wide then
+			for k = 3, 8 do
+				r[k].lat = width / 2 + 6
+			end
+		end
+		if edit then
+			edit(r)
+		end
+		drive(rig, r)
+		local got = laps(rig)
+		return got[3] and got[3].args[1].streak, #net.of("LapVoid", rig.player), #got, notCounted(rig)
+	end
+	-- out of the car at tick `at`, back in 2 ticks later; off the plot the same way
+	local function hopOut(at)
+		return function(r)
+			r[at].before = function(g)
+				g.sit(false)
+			end
+			r[at + 2].before = function(g)
+				g.sit(true)
+			end
+		end
+	end
+	local function offPlot(at)
+		return function(r)
+			r[at].before = function(g)
+				onPlot[g.player] = false
+			end
+			r[at + 2].before = function(g)
+				onPlot[g.player] = nil
+			end
+		end
+	end
+	local near = 8 -- ticks: 16 frames, well short of the first sector line
+	local far = math.ceil(path.sectorIndex[1] / fpt) + 4 -- past the first sector line
+	local streak, voids, count, notes = giveUp(true, far)
+	check(count == 3 and streak == 1 and voids == 1 and notes == 0, "untidy lap reversed over the line: next lap streak %s, %d LapVoid, %d laps, %d notes; wanted 1, 1, 3, 0", tostring(streak), voids, count, notes)
+	streak, voids, count = giveUp(false, far)
+	check(count == 3 and streak == 3 and voids == 0, "clean lap reversed over the line: next lap streak %s, %d LapVoid; wanted 3, 0", tostring(streak), voids)
+	streak, voids, count = giveUp(true, far, hopOut(far))
+	check(count == 3 and streak == 1 and voids == 1, "untidy lap, out of the car: next lap streak %s, %d LapVoid; wanted 1, 1", tostring(streak), voids)
+	streak, voids, count = giveUp(true, far, offPlot(far))
+	check(count == 3 and streak == 1 and voids == 1, "untidy lap, off the plot: next lap streak %s, %d LapVoid; wanted 1, 1", tostring(streak), voids)
+	-- stopped just after the line: off the track, then back over the line, out of the car or off
+	-- the plot. No botched lap was run: the streak stays
+	streak, voids, count = giveUp(true, near)
+	check(count == 3 and streak == 3 and voids == 0, "off the track just after the line, back over it: next lap streak %s, %d LapVoid; wanted 3, 0", tostring(streak), voids)
+	streak, voids, count = giveUp(true, near, hopOut(10))
+	check(count == 3 and streak == 3 and voids == 0, "off the track just after the line, out of the car: next lap streak %s, %d LapVoid; wanted 3, 0", tostring(streak), voids)
+	streak, voids, count = giveUp(true, near, offPlot(10))
+	check(count == 3 and streak == 3 and voids == 0, "off the track just after the line, off the plot: next lap streak %s, %d LapVoid; wanted 3, 0", tostring(streak), voids)
+	-- wandering off past the lost margin just after the line (void, not merely untidy) and away
+	streak, voids, count = giveUp(false, near, function(r)
+		for k = 3, 10 do
+			r[k].lat = width * 3
+		end
+		offPlot(11)(r)
+	end)
+	check(count == 3 and streak == 3 and voids == 0, "wandered off just after the line, off the plot: next lap streak %s, %d LapVoid; wanted 3, 0", tostring(streak), voids)
+end
+
+-- 16. on foot round the Dirt Track (tier 0): FootPace's step-off buffer in the real Laps.step.
 -- The rigs run 1 frame a tick at a lap time well over the foot floor; `over` is studs past the
 -- dirt edge, on the outside of the bends (or either side on the straights) or the inside of bend 1.
 tier = 0
@@ -526,6 +711,31 @@ do
 		check(got == wantLaps and notes == wantNotes and (wantClean == nil or clean == wantClean), "Dirt Track on foot, %s: %d laps (clean %s), %d not-counted notes; wanted %d (clean %s), %d", name, got, tostring(clean), notes, wantLaps, tostring(wantClean), wantNotes)
 	end
 	expect("centreline", 2, true, 0, footRun(2))
+
+	-- the wrong way round: no lap and no pay, but it says so (once a quarter lap in, then at most
+	-- every 30 s); a walk the same way along the paddock, off the dirt, says nothing
+	local back = newRig(nil)
+	drive(back, timeRoute(route(fstart, { { -1, n // 4 + 2 } }), nil))
+	check(#laps(back) == 0 and back.s.data.cash == 0, "Dirt Track the wrong way: paid")
+	check(wrongWay(back) == 1, "Dirt Track the wrong way: %d wrong-way notes a quarter lap in, wanted 1", wrongWay(back))
+	local wrongAt = net.of("Notify", back.player)[1]
+	check(wrongAt and wrongAt.args[2] == "Info", "Dirt Track the wrong way: the note is not an Info toast")
+	drive(back, timeRoute(route(back.st.idx, { { -1, 2 * n } }), nil)) -- 15 s more
+	check(wrongWay(back) == 1, "Dirt Track the wrong way: %d wrong-way notes inside 30 s, wanted 1", wrongWay(back))
+	drive(back, timeRoute(route(back.st.idx, { { -1, 3 * n } }), nil)) -- 22.5 s more
+	check(wrongWay(back) == 2, "Dirt Track the wrong way: %d wrong-way notes after 30 s, wanted 2", wrongWay(back))
+	check(#laps(back) == 0 and back.s.data.cash == 0, "Dirt Track the wrong way: paid")
+	local paddock = newRig(nil)
+	local pr = timeRoute(route(fstart, { { -1, n } }), nil)
+	for _, e in pr do
+		e.lat = outLat(e.idx, 15)
+	end
+	drive(paddock, pr)
+	check(wrongWay(paddock) == 0, "walking back past the dirt, off it: %d wrong-way notes", wrongWay(paddock))
+	-- turned round after the note: the next lap the right way counts
+	local turned = newRig(nil)
+	drive(turned, timeRoute(route(fstart, { { -1, n // 4 + 2 }, { 1, n // 4 + 2 + 12 + n } }), footLap))
+	check(wrongWay(turned) == 1 and #laps(turned) == 1, "turned round after the note: %d notes, %d laps; wanted 1, 1", wrongWay(turned), #laps(turned))
 	expect("0.5 s 4 studs off the outside", 1, false, 0, footRun(1, function(r)
 		off(r, mid, 5, function(i) return outLat(i, 4) end)
 	end))
@@ -558,6 +768,26 @@ do
 			r[k].lat = outLat(r[k].idx, 9)
 		end
 	end))
+
+	-- the floor is the lap at the cornering cap (LapTimes.Foot), not the straight-line one: a sprint
+	-- hacked past the cap (run 33.75 studs/s) round the centreline in 6.9 s is not paid and sets no
+	-- record; a lap just over the capped floor counts
+	local function sprinter()
+		local rig = newRig(nil)
+		rig.s.derived.walkSpeed = 25
+		rig.s.derived.canSprint = true
+		rig.hum.WalkSpeed = 25
+		return rig
+	end
+	local run = Progress.runSpeed(25, true, true)
+	local floor = footFloor(run)
+	check(floor > Economy.minLapTime(path.length, run) * 1.2, "Dirt Track on foot: floor %.2f s is the straight-line one", floor)
+	local hacked = sprinter()
+	drive(hacked, timeRoute(route(fstart, { { 1, n + 12 } }), 6.9))
+	check(#laps(hacked) == 0 and hacked.s.data.cash == 0 and hacked.s.data.bestLaps[path.track.id] == nil, "Dirt Track on foot: a 6.9 s lap past the cornering cap paid or set the record")
+	local fair = sprinter()
+	drive(fair, timeRoute(route(fstart, { { 1, n + 12 } }), floor + 0.001))
+	check(#laps(fair) == 1, "Dirt Track on foot: a lap 1 ms over the capped floor did not count")
 end
 
 check(#sched.errors == 0, "%d task errors", #sched.errors)

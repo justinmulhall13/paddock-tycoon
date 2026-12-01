@@ -48,7 +48,7 @@ local CAL = {
 	class = { ring = 1.092, basin = 1.133, mountain = 1.309, coast = 1.156, express = 1.055 } :: { [string]: number },
 	walls = 1.169, -- CribWall, Coping and Pilaster per rule count
 	pads = 1.810, -- pad parts outside the landmark rectangles per rule count (with the rails on falling edges)
-	plazas = 1.242, -- the two gate plazas per rule count
+	plazas = 1.270, -- the two gate plazas per rule count (with the walkers' walls along their rails)
 	flare = 7.577, -- Flare and Mouth parts per tee mouth corner flare
 	armour = 16.600, -- Armour rocks per 64 studs of causeway (6 to 10 a side)
 	signs = 284, -- direction, region and structure signs and plaques beside the roads (SignPost, SignBoard, Plaque)
@@ -62,11 +62,11 @@ local CAL = {
 	-- what tools/measure_island.luau counted (circle: the densest 1024-stud circle of island parts,
 	-- the Persistent ones left out; gates: the island parts in the West and East Gate circles)
 	measured = {
-		total = 65309,
+		total = 65323,
 		circle = 10404,
 		circleX = -3584,
 		circleZ = 3328,
-		gates = { 2041, 1502 },
+		gates = { 2048, 1509 },
 		by = {
 			armour = 332,
 			bridges = 5600,
@@ -76,8 +76,8 @@ local CAL = {
 			landmarks = 9747,
 			other = 220,
 			pads = 400,
-			plazas = 636,
-			roads = 49077,
+			plazas = 650,
+			roads = 49091,
 			segments = 46644,
 			silhouettes = 885,
 			walls = 256,

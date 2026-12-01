@@ -8,7 +8,8 @@
 --     over "x1000" in the centre. Bicycles show CADENCE on a 0..140 scale.
 --   * Speed in km/h under the gear, an F1-style 15-LED rev strip above (5 green, 5 red, 5 blue,
 --     filled by telemetry.shiftLight, flashing at the limiter).
---   * A side panel with throttle / brake bars, TC and ABS lamps, the assist level and A / M.
+--   * A side panel with throttle / brake bars, TRACTION and ANTI-LOCK lamps, the gearbox
+--     (AUTOMATIC / MANUAL) and the assist level.
 --   * Bicycles (telemetry.unit "CADENCE") get their own small panel instead: no tacho, no gears,
 --     no rev lights. A drawn bike icon, a big speed number, one PEDAL / COAST / BRAKE effort bar,
 --     the cadence in RPM (0 while coasting) and an "E  GET OFF" key hint over its corner (Y on a
@@ -28,12 +29,15 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
+local TextService = game:GetService("TextService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Teams = require(Shared.Config.Teams)
 local Kit = require(script.Parent.Kit)
 local DriveController = require(script.Parent.Parent.Controllers.DriveController)
+local DriveInput = require(script.Parent.Parent.Controllers.DriveInput)
+local InputDevice = require(script.Parent.Parent.Controllers.InputDevice)
 
 local DriveHud = {}
 
@@ -63,7 +67,10 @@ local ROOT_W, ROOT_H = 286, 188
 local DIAL = 164
 local BEZEL = 68 -- gear bezel diameter
 local DIAL_X, DIAL_Y = ROOT_W - DIAL, 24
-local SIDE_W, SIDE_H = 116, 100
+-- The side panel left of the dial: one item per row, every word spelled out (no "THR" / "TC" / "A").
+-- It fills the column beside the dial, which the rev strip (centred over the dial) leaves free.
+local SIDE_W, SIDE_H = 116, 176
+local SIDE_X, SIDE_TEXT_W = 14, SIDE_W - 26 -- row inset and width (the accent stripe is at 5..10)
 local MARGIN = 10
 local SMALL_H = 600 -- viewports shorter than this shrink the tacho to fit
 
@@ -79,11 +86,18 @@ local LED_SIZE = 8
 local LED_GAP, LED_GROUP_GAP, LED_PAD = 2, 3, 5
 
 -- bike panel (design pixels)
-local BIKE_W, BIKE_H = 216, 80
+local BIKE_W, BIKE_H = 240, 80
 local BIKE_MIN_TEXT = 14 -- smallest text on the bike panel: its UIScale never shrinks it
 local ICON_K = 0.6 -- the bike icon is drawn on a 92 x 60 grid at this scale
-local HINT_KEYS = { keyboard = "E", gamepad = "Y" } -- get on / off (DriveInput's binding)
-local CAR_HINT_KEYS = { keyboard = "E", gamepad = "B" } -- get out of a car (B is held)
+-- get on / off (DriveInput's binding) and get out of a car (B is held): a keyboard cap, or on a
+-- gamepad the platform's own button picture (Triangle and Circle on a PlayStation controller), the
+-- letter only when no picture comes back
+local HINT_KEYS = { keyboard = "E", gamepad = "Y" }
+local CAR_HINT_KEYS = { keyboard = "E", gamepad = "B" }
+local HINT_PAD = Enum.KeyCode.ButtonY
+local CAR_HINT_PAD = Enum.KeyCode.ButtonB
+local CAR_HINT_ACTION = { keyboard = "GET OUT", gamepad = "HOLD TO GET OUT" }
+local HINT_W, HINT_H, HINT_ACTION_W = 98, 26, 64 -- the key hint tag and its action label (design px)
 
 local NEEDLE_RATE = 22 -- 1/s, needle smoothing
 local SETTINGS_POLL = 0.25
@@ -280,23 +294,24 @@ local function bar(parent: Instance, name: string, size: UDim2, color: Color3, z
 	return f
 end
 
-local function pedalBar(parent: Instance, label: string, y: number, color: Color3): Frame
+-- A pedal: its name on one line (y is the label's top), the bar just under it.
+local function pedalBar(parent: Instance, name: string, label: string, y: number, color: Color3): Frame
 	Kit.text({
-		Name = label .. "Label",
+		Name = name .. "Label",
 		Text = label,
 		Font = Kit.Fonts.Bold,
 		TextSize = 14,
 		Color = C.SubText,
-		Size = UDim2.fromOffset(30, 16),
-		Position = UDim2.fromOffset(14, y - 8),
+		Size = UDim2.fromOffset(SIDE_TEXT_W, 16),
+		Position = UDim2.fromOffset(SIDE_X, y),
 		Parent = parent,
 	})
 	local track = Instance.new("Frame")
-	track.Name = label .. "Track"
+	track.Name = name .. "Track"
 	track.BackgroundColor3 = LAMP_IDLE_BG
 	track.BorderSizePixel = 0
-	track.Size = UDim2.fromOffset(SIDE_W - 58, 6)
-	track.Position = UDim2.fromOffset(46, y - 3)
+	track.Size = UDim2.fromOffset(SIDE_TEXT_W, 6)
+	track.Position = UDim2.fromOffset(SIDE_X, y + 19)
 	track.ZIndex = 2
 	Kit.corner(track, 3)
 	track.Parent = parent
@@ -311,13 +326,13 @@ local function pedalBar(parent: Instance, label: string, y: number, color: Color
 	return fill
 end
 
-local function lamp(parent: Instance, name: string, text: string, x: number, width: number): (Frame, TextLabel)
+local function lamp(parent: Instance, name: string, text: string, y: number): (Frame, TextLabel)
 	local f = Instance.new("Frame")
 	f.Name = name
 	f.BackgroundColor3 = LAMP_IDLE_BG
 	f.BorderSizePixel = 0
-	f.Size = UDim2.fromOffset(width, 18)
-	f.Position = UDim2.fromOffset(x, 40)
+	f.Size = UDim2.fromOffset(SIDE_TEXT_W, 18)
+	f.Position = UDim2.fromOffset(SIDE_X, y)
 	f.ZIndex = 2
 	Kit.corner(f, 4)
 	f.Parent = parent
@@ -373,7 +388,7 @@ local function buildHint(parent: Instance, action: string): (Frame, TextLabel)
 	local hint = Kit.frame({
 		Name = "KeyHint",
 		Color = C.Carbon,
-		Size = UDim2.fromOffset(98, 26),
+		Size = UDim2.fromOffset(HINT_W, HINT_H),
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.new(1, 0, 0, -8),
 		Radius = 8,
@@ -402,6 +417,14 @@ local function buildHint(parent: Instance, action: string): (Frame, TextLabel)
 		ZIndex = 6,
 		Parent = cap,
 	})
+	local pic = Instance.new("ImageLabel") -- the gamepad's button picture, in place of the cap
+	pic.Name = "Pad"
+	pic.BackgroundTransparency = 1
+	pic.Size = UDim2.fromOffset(22, 22)
+	pic.Position = UDim2.fromOffset(2, 2)
+	pic.ZIndex = 6
+	pic.Visible = false
+	pic.Parent = hint
 	Kit.text({
 		Name = "Action",
 		Text = action,
@@ -409,7 +432,7 @@ local function buildHint(parent: Instance, action: string): (Frame, TextLabel)
 		TextSize = 14,
 		Color = C.Text,
 		Position = UDim2.fromOffset(28, 0),
-		Size = UDim2.fromOffset(64, 26),
+		Size = UDim2.fromOffset(HINT_ACTION_W, HINT_H),
 		ZIndex = 5,
 		Parent = hint,
 	})
@@ -513,20 +536,20 @@ local function buildBike(gui: ScreenGui): BikeUi
 		Color = C.Text,
 		XAlign = Enum.TextXAlignment.Center,
 		Position = UDim2.fromOffset(172, 4),
-		Size = UDim2.fromOffset(38, 24),
+		Size = UDim2.fromOffset(60, 24),
 		Outline = true,
 		ZIndex = 3,
 		Parent = root,
 	})
 	Kit.text({
 		Name = "CadenceUnit",
-		Text = "RPM",
+		Text = "CADENCE",
 		Font = Kit.Fonts.Title,
 		TextSize = BIKE_MIN_TEXT,
 		Color = C.SubText,
 		XAlign = Enum.TextXAlignment.Center,
 		Position = UDim2.fromOffset(172, 27),
-		Size = UDim2.fromOffset(38, 14),
+		Size = UDim2.fromOffset(60, 14),
 		ZIndex = 3,
 		Parent = root,
 	})
@@ -545,7 +568,7 @@ local function buildBike(gui: ScreenGui): BikeUi
 	})
 	local track = Kit.frame({
 		Name = "EffortTrack",
-		Size = UDim2.fromOffset(138, 16),
+		Size = UDim2.fromOffset(162, 16),
 		Position = UDim2.fromOffset(66, 51),
 		Color = C.Carbon,
 		Radius = 8,
@@ -794,18 +817,18 @@ local function build(): Ui
 		Accent = teamPrimary(),
 		Parent = root,
 	})
-	local throttleFill = pedalBar(side, "THR", 14, THROTTLE)
-	local brakeFill = pedalBar(side, "BRK", 30, BRAKE)
-	local tcLamp, tcText = lamp(side, "TC", "TC", 14, 30)
-	local absLamp, absText = lamp(side, "ABS", "ABS", 48, 38)
+	local throttleFill = pedalBar(side, "Throttle", "THROTTLE", 8, THROTTLE)
+	local brakeFill = pedalBar(side, "Brake", "BRAKE", 38, BRAKE)
+	local tcLamp, tcText = lamp(side, "TC", "TRACTION", 70)
+	local absLamp, absText = lamp(side, "ABS", "ANTI-LOCK", 92)
 	Kit.text({
 		Name = "AssistCaption",
 		Text = "ASSISTS",
 		Font = Kit.Fonts.SemiBold,
 		TextSize = 14,
 		Color = C.SubText,
-		Size = UDim2.fromOffset(80, 16),
-		Position = UDim2.fromOffset(14, 62),
+		Size = UDim2.fromOffset(SIDE_TEXT_W, 16),
+		Position = UDim2.fromOffset(SIDE_X, 138),
 		Parent = side,
 	})
 	local assistValue = Kit.text({
@@ -814,22 +837,23 @@ local function build(): Ui
 		Font = Kit.Fonts.Black,
 		TextSize = 14,
 		Color = C.Text,
-		Size = UDim2.fromOffset(90, 16),
-		Position = UDim2.fromOffset(14, 78),
+		Size = UDim2.fromOffset(SIDE_TEXT_W, 16),
+		Position = UDim2.fromOffset(SIDE_X, 154),
 		Parent = side,
 	})
+	-- the gearbox chip: AUTOMATIC or MANUAL, white like the old letter box
 	local box = Instance.new("Frame")
 	box.Name = "Gearbox"
 	box.BackgroundColor3 = C.Text
 	box.BorderSizePixel = 0
-	box.Size = UDim2.fromOffset(18, 18)
-	box.Position = UDim2.fromOffset(SIDE_W - 24, 40)
+	box.Size = UDim2.fromOffset(SIDE_TEXT_W, 18)
+	box.Position = UDim2.fromOffset(SIDE_X, 114)
 	box.ZIndex = 2
 	Kit.corner(box, 4)
 	box.Parent = side
 	local boxLetter = Kit.text({
 		Name = "Letter",
-		Text = "A",
+		Text = "AUTOMATIC",
 		Font = Kit.Fonts.Black,
 		TextSize = 14,
 		Color = C.Carbon,
@@ -983,7 +1007,7 @@ local function pollSettings(u: Ui)
 	end
 	if gearbox ~= lastGearbox then
 		lastGearbox = gearbox
-		u.boxLetter.Text = if gearbox == "Manual" then "M" else "A"
+		u.boxLetter.Text = if gearbox == "Manual" then "MANUAL" else "AUTOMATIC"
 	end
 end
 
@@ -1132,7 +1156,9 @@ local function update(dt: number)
 		lastFlying = nil
 		u.gear.TextSize = if heli then HEIGHT_SIZE else GEAR_SIZE
 	end
-	refreshControls(heli, tel.flying == true)
+	-- (the helicopter's rows follow its rotors, as its keys do: still in the air with them off it
+	-- shows START ROTORS and GET OUT, not the in-flight rows)
+	refreshControls(heli, if heli then DriveController.flying() else tel.flying == true)
 	if flying ~= lastFlying then
 		lastFlying = flying
 		u.unitLabel.Text = if heli then "METRES"
@@ -1197,14 +1223,49 @@ local function fitScale()
 	if vp.Y < SMALL_H then
 		s = math.clamp(vp.Y / SMALL_H, 0.42, 1)
 	end
-	if UserInputService.TouchEnabled then
-		-- the touch pedals sit above the bottom 38 % of the screen: stay below them
+	if DriveInput.touchActive() then
+		-- the touch pedals sit above the bottom 38 % of the screen: stay below them (a touchscreen
+		-- laptop driven with the keyboard hides them, so the tacho keeps its size)
 		s = math.min(s, (vp.Y * 0.36 - MARGIN) / ROOT_H)
 		s = math.max(s, 0.3)
 	end
 	u.scale.Scale = s
 	-- the bike panel (80 px tall) fits under the touch pedals at scale 1, so it never shrinks
 	u.bike.scale.Scale = Kit.safeScale(Kit.hudScale(vp), BIKE_MIN_TEXT)
+end
+
+-- Whether the touch controls and whether a gamepad are the input in use (InputDevice: the window
+-- getting focus back or typing keeps the device it was).
+local function inputInUse(): (boolean, boolean)
+	local device = InputDevice.last()
+	local touchOnly = UserInputService.TouchEnabled
+		and not UserInputService.KeyboardEnabled
+		and not UserInputService.GamepadEnabled
+	return device == "touch" or touchOnly, device == "gamepad"
+end
+
+-- A hint tag's key: the letter cap, or the gamepad's button picture when the platform has one.
+local function setHintKey(letter: TextLabel, pad: boolean, code: Enum.KeyCode, keys: { keyboard: string, gamepad: string })
+	local cap = letter.Parent
+	local hint = cap and cap.Parent
+	local pic = hint and hint:FindFirstChild("Pad")
+	local image = if pad then UserInputService:GetImageForKeyCode(code) else ""
+	local showPic = image ~= ""
+	if pic and pic:IsA("ImageLabel") then
+		if pic.Image ~= image then
+			pic.Image = image
+		end
+		if pic.Visible ~= showPic then
+			pic.Visible = showPic
+		end
+	end
+	if cap and cap:IsA("GuiObject") and cap.Visible == showPic then
+		cap.Visible = not showPic
+	end
+	local key = if pad then keys.gamepad else keys.keyboard
+	if letter.Text ~= key then
+		letter.Text = key
+	end
 end
 
 -- The get-off and get-out hints: the key for the last input device; hidden on touch (DriveInput's
@@ -1214,21 +1275,13 @@ function refreshHint()
 	if not u then
 		return
 	end
-	local last = UserInputService:GetLastInputType()
-	local touchOnly = UserInputService.TouchEnabled
-		and not UserInputService.KeyboardEnabled
-		and not UserInputService.GamepadEnabled
-	local touch = last == Enum.UserInputType.Touch or touchOnly
-	local pad = string.find(last.Name, "Gamepad", 1, true) ~= nil
-	local key = if pad then HINT_KEYS.gamepad else HINT_KEYS.keyboard
+	local touch, pad = inputInUse()
 	local b = u.bike
 	local bikeShown = exitOk and not touch
 	if b.hint.Visible ~= bikeShown then
 		b.hint.Visible = bikeShown
 	end
-	if b.hintKey.Text ~= key then
-		b.hintKey.Text = key
-	end
+	setHintKey(b.hintKey, pad, HINT_PAD, HINT_KEYS)
 	-- the flying vehicles list Space / A in their controls card instead (E climbs in the air)
 	local spec = DriveController.spec()
 	local flyer = DriveController.canFly() or (spec ~= nil and spec.heli ~= nil)
@@ -1236,9 +1289,16 @@ function refreshHint()
 	if u.carHint.Visible ~= carShown then
 		u.carHint.Visible = carShown
 	end
-	local carKey = if pad then CAR_HINT_KEYS.gamepad else CAR_HINT_KEYS.keyboard
-	if u.carHintKey.Text ~= carKey then
-		u.carHintKey.Text = carKey
+	setHintKey(u.carHintKey, pad, CAR_HINT_PAD, CAR_HINT_KEYS)
+	-- B has to be held (DriveInput EXIT_HOLD): the gamepad tag says so, and widens to fit
+	local carAction = if pad then CAR_HINT_ACTION.gamepad else CAR_HINT_ACTION.keyboard
+	local action = u.carHint:FindFirstChild("Action")
+	if action and action:IsA("TextLabel") and action.Text ~= carAction then
+		action.Text = carAction
+		local w = math.ceil(TextService:GetTextSize(carAction, 14, Enum.Font.FredokaOne, Vector2.new(1000, 100)).X) + 2
+		w = math.max(HINT_ACTION_W, w)
+		action.Size = UDim2.fromOffset(w, HINT_H)
+		u.carHint.Size = UDim2.fromOffset(HINT_W - HINT_ACTION_W + w, HINT_H)
 	end
 end
 
@@ -1329,12 +1389,7 @@ function refreshControls(heli: boolean, flying: boolean)
 	if not u then
 		return
 	end
-	local last = UserInputService:GetLastInputType()
-	local touchOnly = UserInputService.TouchEnabled
-		and not UserInputService.KeyboardEnabled
-		and not UserInputService.GamepadEnabled
-	local touch = last == Enum.UserInputType.Touch or touchOnly
-	local pad = string.find(last.Name, "Gamepad", 1, true) ~= nil
+	local touch, pad = inputInUse()
 	local show = not touch and not bikeMode and (heli or DriveController.canFly())
 	local shape = if show
 		then table.concat({ if heli then "heli" else "car", if flying then "air" else "ground", if pad then "pad" else "keys" }, ",")
@@ -1465,7 +1520,10 @@ function DriveHud.init()
 	ui = build()
 	fitScale()
 	refreshHint()
-	UserInputService.LastInputTypeChanged:Connect(refreshHint)
+	UserInputService.LastInputTypeChanged:Connect(function()
+		refreshHint()
+		fitScale() -- the touch pedals come and go with the input in use (DriveInput.touchActive)
+	end)
 
 	local function bindCamera()
 		local camera = workspace.CurrentCamera

@@ -150,9 +150,11 @@ walls, measured to the corner at (1,328, 568)). No step in the bed is steeper th
 - **Beyond the end walls** a 6-stud shelf with its cap at deck - 0.7, then a cut cone; the ground
   never rises over the end-wall top (checked: at least 0.3 under the deck).
 - **Quay rail.** A steel guard rail on the wall top along the whole quay edge and both end walls,
-  posts every 16 with a beam and a CarBarrier behind it (1.6 × 5). It stops only at the two
-  footbridge mouths (z 470..486 and -490..-474), each closed to vehicles by 3 Concrete bollards with
-  3-wide gaps and a CarBarrier in each gap.
+  posts every 16 with a beam and a CarBarrier behind it (1.6 × 5), and on the rail's line an
+  invisible FootBarrier wall (1 thick, deck - 0.5 to deck + 10) that stops walkers, who pass the
+  CarBarrier (checked by tools/measure_island.luau). It stops only at the two footbridge mouths
+  (z 470..486 and -490..-474), each closed to vehicles by 3 Concrete bollards with 3-wide gaps and a
+  CarBarrier in each gap, and at the car bridge mouths.
 - **Bayshore seam.** The plaza meets the Bayshore's inner surfaced edge at |x| 1,522 in a butt
   joint; the Bayshore's kerb on that side is left out for |z| ≤ 560. The Bayshore is straight at
   |x| 1,540 and level at 8.0 for |z| ≤ 580 (checked within 0.01).
@@ -933,6 +935,10 @@ depots), 3 over its top; failing that, the gate bay.
 
 A reset that moves a car more than `Streaming.farReset` 512 runs in its own task: it streams the
 target in first, then pivots the car.
+
+The same guard checks every player on foot (not seated): feet (the HumanoidRootPart centre less 3)
+in the lava lake put them straight back on the causeway with the same message, no damage. Getting
+out of a flyer over the lake is refused ("Fly over solid ground to get out"), as over the sea.
 
 ### 6.5 Flight
 

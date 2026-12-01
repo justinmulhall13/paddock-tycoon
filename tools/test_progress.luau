@@ -517,6 +517,25 @@ do
 	end
 end
 
+-- Item descriptions show on every device (the shop, the purchase celebration), so none names a
+-- keyboard key: a phone has no Shift. Device-specific "how to" lines are the controllers' own
+-- toasts (Sprint's hint, DriveInput's).
+do
+	local KEYS = { "Shift", "Ctrl", "Control", "Space", "Spacebar", "Enter", "Tab", "Alt" }
+	for _, it in Catalog.Items do
+		for _, k in KEYS do
+			check(
+				string.find(it.desc, "%f[%a]" .. k .. "%f[%A]") == nil,
+				('%s: its description names the %s key: "%s"'):format(it.id, k, it.desc)
+			)
+		end
+		check(
+			string.find(it.desc, "%(hold ") == nil and string.find(it.desc, "%(press ") == nil,
+			('%s: its description names a key: "%s"'):format(it.id, it.desc)
+		)
+	end
+end
+
 if failures > 0 then
 	error(("%d progression check(s) failed"):format(failures))
 end

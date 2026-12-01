@@ -528,3 +528,6 @@ do
 end
 
 print(if ok then "circuit OK" else "fix the circuit")
+if not ok then
+	error("circuit check failed", 0)
+end

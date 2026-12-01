@@ -58,7 +58,11 @@ local BROADCAST_EVERY = 0.25
 local CHECKPOINT = 50 -- studs between gap checkpoints
 local LOST_MARGIN = 2.5 -- x track width from the centreline: tracking pauses (the lap is void)
 local TRACK_LIMIT = 5 -- studs past the track edge (car centre) that void a lap for timing
-local SPEED_SLACK = 1.35 -- most a car can advance per tick, as a multiple of its vmax
+local SPEED_SLACK = 1.35 -- most a car can advance along the lap, as a multiple of its vmax
+-- The allowance builds up over real time, banked up to BURST seconds of it (as Laps does for plot
+-- laps): while a car's position stalls on the server for a moment (a replication hiccup: the car is
+-- simulated by its driver's client) and then catches up, the jump is not a cut and loses nothing.
+local BURST = 0.6
 local JOIN_COOLDOWN = 0.5
 local GRID_RETRY = 1.5
 local AI_REACTION = { 0.18, 0.45 } -- seconds from lights out
@@ -97,6 +101,7 @@ type Tracker = {
 	lapStart: number?, -- server time of the last line crossing (nil before the first)
 	valid: boolean, -- the current lap still counts for timing
 	vmax: number,
+	budget: number, -- studs the advance check still allows (refills with time, up to BURST)
 	resetAt: any, -- last seen model ResetAt (guard resets void the lap)
 	started: boolean, -- has a first sample
 }
@@ -129,6 +134,8 @@ type Car = {
 	jumped: boolean,
 	newRecord: boolean,
 	disqualified: boolean,
+	paid: number?, -- players: settled before the results (took the flag, then left the game)
+	paidFastest: boolean?, -- that settlement included the fastest-lap bonus
 	-- tyres and pit stops
 	traction: number, -- % of a fresh tyre's grip left (Config/Tyres)
 	bike: boolean,
@@ -292,6 +299,7 @@ local function newTracker(vmax: number): Tracker
 		lapStart = nil,
 		valid = true,
 		vmax = vmax,
+		budget = 0,
 		resetAt = nil,
 		started = false,
 	}
@@ -318,6 +326,7 @@ local function startTracker(t: Tracker, pos: Vector3, at: number)
 	t.nextLine = math.floor(d / lapLength) + 1
 	t.lapStart = nil
 	t.valid = true
+	t.budget = 0
 	t.started = true
 end
 
@@ -343,11 +352,15 @@ local function advance(t: Tracker, pos: Vector3, at: number): (boolean, number, 
 		elseif delta < -frameCount / 2 then
 			delta += frameCount
 		end
-		local maxAdvance = math.ceil(t.vmax * SPEED_SLACK * dt / spacing) + 4
+		local rate = t.vmax * SPEED_SLACK
+		-- (a gap in the samples longer than BURST, off in the scenery, allows that whole gap as before)
+		t.budget = math.min(t.budget + rate * dt, rate * math.max(BURST, dt))
+		local maxAdvance = math.ceil(t.budget / spacing) + 4
 		if delta > maxAdvance then
 			t.valid = false -- a cut or a teleport: no fastest lap, and no free distance
 			delta = maxAdvance
 		end
+		t.budget = math.max(0, t.budget - math.max(delta, 0) * spacing)
 		t.frame += delta
 	end
 	local d0, t0 = t.distance, t.lastT
@@ -1414,7 +1427,16 @@ local function spawnRacer(car: Car): boolean
 	if not p or not p.Parent or car.spawned or car.dnf then
 		return car.spawned -- a driver who quit on the grid is never put back in a race car
 	end
-	local ok, model = pcall(VehicleService.spawnAt, p, car.vehicle, CircuitPath.gridSlot(car.slot), "Race")
+	local ok, model = pcall(VehicleService.spawnAt, p, car.vehicle, CircuitPath.gridSlot(car.slot), "Race", car.team)
+	if ok and model and (car.dnf or not p.Parent or entered[p] == nil) then
+		-- placing the car yields (streaming the grid in): a driver who quit, or left, meanwhile is
+		-- not left in a held race car that nothing would ever release
+		VehicleService.despawn(p)
+		if p.Parent then
+			sendHome(p)
+		end
+		return false
+	end
 	if ok and model then
 		car.spawned = true
 		-- the pit-lane limit (bikes too), and for cars fresh tyres and the pit details the drive
@@ -1439,6 +1461,51 @@ local function spawnRacer(car: Car): boolean
 		return true
 	end
 	return false
+end
+
+-- The team each entrant races for (car colours, pit crew and box): their paddock's. One with no
+-- paddock yet (fresh in the race lobby) takes a team that no paddock owner holds and no other
+-- entrant races for, so two drivers never share a colour, a crew and a box. There is always one:
+-- one team per plot, and Plots turns players away past the last plot.
+local function entrantTeams(entrants: { Player }): { [Player]: string }
+	local teams: { [Player]: string } = {}
+	local taken: { [string]: boolean } = {}
+	for _, p in entrants do
+		local plot = Plots.of(p)
+		if plot then
+			teams[p] = plot.team.id
+			taken[plot.team.id] = true
+		end
+	end
+	local held: { [string]: boolean } = {}
+	for _, plot in Plots.list do
+		if plot.owner ~= nil then
+			held[plot.team.id] = true
+		end
+	end
+	for _, p in entrants do
+		if teams[p] == nil then
+			local pick: string? = nil
+			for _, t in Teams.List do
+				if not taken[t.id] and not held[t.id] then
+					pick = t.id
+					break
+				end
+			end
+			if pick == nil then
+				for _, t in Teams.List do
+					if not taken[t.id] then
+						pick = t.id
+						break
+					end
+				end
+			end
+			local team = pick or Teams.List[1].id
+			teams[p] = team
+			taken[team] = true
+		end
+	end
+	return teams
 end
 
 local function buildGrid(id: number, event: Races.Event): Race?
@@ -1505,9 +1572,13 @@ local function buildGrid(id: number, event: Races.Event): Race?
 		return rng:NextInteger(1, n)
 	end)
 	local usedTeams: { [string]: boolean } = {}
+	local drivers: { Player } = {}
+	for _, e in list do
+		table.insert(drivers, e.player)
+	end
+	local teamOf = entrantTeams(drivers)
 	for i, e in list do
-		local plot = Plots.of(e.player)
-		local team = if plot then plot.team.id else Teams.List[1].id
+		local team = teamOf[e.player]
 		usedTeams[team] = true
 		local car = newCar("p" .. e.player.UserId, e.player, e.player.DisplayName, team, e.vehicle, mySlots[i])
 		table.insert(r.cars, car)
@@ -1713,11 +1784,15 @@ local function results(r: Race)
 			markDone(car)
 		end
 		local cash = 0
-		local ok, res = pcall(payout, r, car, pos, fastestLap)
-		if ok then
-			cash = res
+		if car.paid ~= nil then
+			cash = car.paid -- took the flag and left before the results: paid as they left
 		else
-			warn("[RaceService] payout: " .. tostring(res))
+			local ok, res = pcall(payout, r, car, pos, fastestLap)
+			if ok then
+				cash = res
+			else
+				warn("[RaceService] payout: " .. tostring(res))
+			end
 		end
 		table.insert(awards, {
 			id = car.id,
@@ -1730,7 +1805,7 @@ local function results(r: Race)
 			classified = isClassified(r, car),
 			time = car.time,
 			best = car.best,
-			fastestLap = fastestLap,
+			fastestLap = if car.paid ~= nil then car.paidFastest == true else fastestLap,
 			newRecord = car.newRecord,
 		})
 	end
@@ -1742,6 +1817,85 @@ local function results(r: Race)
 		workspace:SetAttribute("RaceWinnerCar", winner.vehicle)
 	end
 	Net.event("RaceResult"):FireAllClients(result)
+end
+
+-- A driver who took the flag and leaves the game before the results (the finish grace while others
+-- are still running) is paid as they leave, while their save is still loaded (PlayerData.onLeaving).
+-- results() then lists what they got. What the cars still running can yet do counts against them:
+-- every car still running takes the flag at its next crossing, so one a lap down whose race time
+-- (penalty included) could still come in under theirs may yet finish ahead (they took the flag
+-- first with a jump-start penalty), and they are settled at that worst place; and the fastest lap
+-- is paid only if no car still running can beat it on the lap it is on (else the results pay the
+-- final holder, and the leaver forfeits it).
+
+-- Can this car still running beat a `best` lap on the lap it is on (its last, as someone has the
+-- flag)? Not if it is already `best` into it. An AI car's pace is known: its next crossing is at
+-- aiTimeAt, and it must come before the results (finishBy). A player's lap can't beat it if it was
+-- voided, if their car's lap floor (Races.minLap: anything quicker is disqualified) is not under it,
+-- or if the rest of the lap at the tracker's speed allowance (SPEED_SLACK x vmax, plus the BURST
+-- bank) still takes them past it. (Until 2026-11-30 any car less than `best` into its lap counted,
+-- which is nearly every car still running: a leaver almost never got the bonus, and when nobody
+-- went on to beat the lap, nobody was paid it.)
+local function couldBeatLap(r: Race, other: Car, best: number): boolean
+	local t = other.t
+	local start = t.lapStart
+	if start == nil then
+		return true
+	end
+	if t.lastT - start >= best then
+		return false
+	end
+	local line = t.nextLine * lapLength
+	if other.player then
+		if not t.valid or minLap(other.vehicle, other.vmax) >= best then
+			return false
+		end
+		local rate = math.max(other.vmax, 1) * SPEED_SLACK
+		local earliest = t.lastT + math.max(0, line - t.distance - rate * BURST) / rate
+		return earliest - start < best
+	end
+	local tc = aiTimeAt(r, other, line)
+	if tc == nil then
+		return true -- on its pit run (or not driving to a profile): no closed form, assume it can
+	end
+	local by = r.finishBy
+	if by and tc > by then
+		return false -- the results go out before it gets round
+	end
+	return tc - start < best + TICK -- (its crossing is interpolated between 10 Hz samples)
+end
+
+local function settleLeaver(player: Player)
+	local r = race
+	local car = r and r.byPlayer[player]
+	if not r or not car or not car.finished or car.paid ~= nil then
+		return
+	end
+	if r.state ~= States.Racing and r.state ~= States.Finishing then
+		return -- the results already paid them (or the race never started)
+	end
+	refreshStandings(r)
+	local sorted = table.find(r.cars, car) or #r.cars
+	local pos = sorted
+	local fastest = r.fastest
+	local hasFastest = fastest ~= nil and fastest.id == car.id
+	local lo = r.lightsOut or 0
+	local mine = car.time or math.huge
+	for i, other in r.cars do
+		if other.finished or other.dnf then
+			continue
+		end
+		local t = other.t
+		local since = t.lastT -- its next crossing comes after its last sample
+		if i > sorted and (other.lap >= car.lap or (other.lap + 1 == car.lap and since - lo + other.penalty < mine)) then
+			pos += 1
+		end
+		if hasFastest and fastest and couldBeatLap(r, other, fastest.time) then
+			hasFastest = false
+		end
+	end
+	car.paidFastest = hasFastest
+	car.paid = payout(r, car, pos, hasFastest)
 end
 
 -- The pit building and the paddock apron behind it (Build/Circuit lays the apron PADDOCK_DEPTH
@@ -1837,7 +1991,7 @@ local function runCycle()
 	end
 	local raceAt = slotAt
 	slotAt += Races.INTERVAL
-	local gridAt = raceAt - lightsSeq - Races.GRID_SECONDS
+	local gridAt = raceAt - Races.ENTRIES_CLOSE_LEAD -- the grid, then the five lights
 	local openAt = gridAt - Races.OPEN_SECONDS
 
 	workspace:SetAttribute("RaceId", id)
@@ -1900,6 +2054,11 @@ local function runCycle()
 		if p and (car.dnf or not car.spawned or not p.Parent or VehicleService.active(p) == nil) then
 			table.remove(r.cars, i)
 			r.byPlayer[p] = nil
+			-- a held race car left behind is never released once its driver is off the grid
+			local held = VehicleService.active(p)
+			if held and held:GetAttribute("Mode") == "Race" then
+				VehicleService.despawn(p)
+			end
 			if p.Parent then
 				clearEntry(p)
 				if not car.dnf then -- a driver who quit was already told
@@ -2070,7 +2229,7 @@ function RaceService.devRace(eventKey: string?, seconds: number?, force: boolean
 	local wait = math.max(lead, if type(seconds) == "number" then seconds else lead)
 	devNext = { event = event, at = now() + wait }
 	devToken += 1
-	return true, ("%s: lights in %d s"):format(if event then event.name else "Next race", math.floor(wait + 0.5))
+	return true, ("%s: lights in %s"):format(if event then event.name else "Next race", Format.seconds(math.floor(wait + 0.5)))
 end
 
 -- Studio, or an admin anywhere (DevHook / AdminService "wear"): sets the tyre wear (%) of `player`'s race car
@@ -2141,6 +2300,7 @@ function RaceService.init()
 	for _, p in Players:GetPlayers() do
 		onPlayer(p)
 	end
+	PlayerData.onLeaving(settleLeaver)
 	Players.PlayerRemoving:Connect(function(player)
 		if entered[player] then
 			entered[player] = nil

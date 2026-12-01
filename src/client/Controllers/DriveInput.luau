@@ -22,13 +22,19 @@
 --           out; never in flight) is the exit handler's call (DriveController).
 -- Gamepad:  RT/LT throttle/brake, left stick steer, X handbrake, RB/LB shift (climb/dive while
 --           flying), right stick look around (its up/down pitches the car while flying), Y camera
---           (on a bike: get off), right stick click camera, hold B exit, D-pad up flight, D-pad
---           down reset.
+--           (on a bike: get off), right stick click camera, hold B exit (a short tap says to
+--           hold it), D-pad up flight, D-pad down reset.
 -- Mouse:    hold the right button and drag to look around (round and up or down); it eases back
 --           when let go.
 -- Touch:    steer buttons (or tilt), analog pedals, handbrake, gear +/-, camera, reset, fly, and
 --           GET OUT (GET OFF on a bike), hidden while getting out is not allowed (setExit).
---           Bikes: PEDAL / BRAKE only (no handbrake, no gear buttons).
+--           Bikes: PEDAL / BRAKE only (no handbrake, no gear buttons); the helicopter: START
+--           ROTORS / STOP ROTORS, no gear buttons on the ground.
+--           On a device that also has a keyboard or gamepad they show only while touch is the
+--           input in use (touchActive).
+--           An open chat window (top right, Main.client) would lie over the pedal cluster and take
+--           its touches (CoreGui draws above this gui): while the controls show it is closed
+--           whenever it reaches the cluster, and comes back on getting out (followChat).
 --           A drag on the right half of the screen that does not start on or just beside a button
 --           looks around like the mouse once it has moved a few pixels, and eases back when the
 --           finger lifts (FreeLook). A button only takes a touch that starts on it (or, for a
@@ -38,6 +44,7 @@
 local ContextActionService = game:GetService("ContextActionService")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
+local TextChatService = game:GetService("TextChatService")
 local TweenService = game:GetService("TweenService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -46,6 +53,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local VehiclePhysics = require(Shared.Vehicle.VehiclePhysics)
 local Kit = require(script.Parent.Parent.UI.Kit)
 local FreeLook = require(script.Parent.FreeLook)
+local InputDevice = require(script.Parent.InputDevice)
 
 local DriveInput = {}
 
@@ -143,6 +151,7 @@ type TouchUI = {
 	brake: TextButton,
 	brakeFill: Frame,
 	handbrake: TextButton,
+	right: Frame, -- the pedal cluster
 	gearUp: TextButton,
 	gearDown: TextButton,
 	tilt: TextButton,
@@ -466,6 +475,7 @@ local function buildTouchUI(): TouchUI
 	tool("Reset", "RESET", 2)
 	local tilt = tool("Tilt", "TILT", 3)
 	local fly = tool("Fly", "FLY", 4)
+	fly.TextWrapped = true -- the helicopter's START ROTORS / STOP ROTORS take two lines
 	tool("Exit", "GET OUT", 5)
 	tilt.Visible = UserInputService.AccelerometerEnabled
 
@@ -482,6 +492,7 @@ local function buildTouchUI(): TouchUI
 		brake = brake,
 		brakeFill = brakeFill,
 		handbrake = handbrake,
+		right = right,
 		gearUp = gearUp,
 		gearDown = gearDown,
 		tilt = tilt,
@@ -739,7 +750,18 @@ local function onPad(_: string, state: Enum.UserInputState, io: InputObject): En
 			fire("camera")
 		end
 	elseif code == Enum.KeyCode.ButtonB then
+		local heldSince = padExitAt
 		padExitAt = if began then os.clock() else nil
+		-- let go before EXIT_HOLD: say how it works instead of doing nothing (only where getting
+		-- out is allowed; a hold in a race gets DriveController's own reason). No button letters:
+		-- B, Y and A are Circle, Triangle and Cross on a PlayStation controller (the HUD's hint
+		-- tag and controls card show the platform's own button pictures).
+		if released and heldSince and os.clock() - heldSince < EXIT_HOLD and exitShown then
+			DriveInput.toast(if options.bike
+				then "Press the button shown next to GET OFF"
+				elseif options.canFly or options.heli then "Press the jump button to get out"
+				else "Hold the button down to get out")
+		end
 	elseif code == Enum.KeyCode.ButtonA then
 		-- A (Jump) gets out of the flying vehicles; in every other vehicle it stays sunk
 		if began and (options.canFly or options.heli) then
@@ -791,6 +813,98 @@ local function clearDevices()
 	input.handbrake, input.hold, input.shiftUp, input.shiftDown = false, false, false, false
 	input.pitch, input.lift = 0, 0
 	releaseAllTouches()
+	-- TILT stays on from drive to drive, but each drive takes its centre from how the phone is
+	-- held when it starts (the next DeviceGravityChanged), not from an earlier car
+	tiltNeutral = nil
+	tiltSteer = 0
+end
+
+-- The touch drive controls show on a touch-only device, and on one that also has a keyboard or
+-- a gamepad (a touchscreen laptop, a tablet with a controller) only while touch is the input in
+-- use, like Roblox's own touch controls (InputDevice: the window getting focus back, typing or the
+-- tilt sensors never count as leaving touch).
+local function touchActive(): boolean
+	if not UserInputService.TouchEnabled then
+		return false
+	end
+	if not (UserInputService.KeyboardEnabled or UserInputService.GamepadEnabled) then
+		return true
+	end
+	return InputDevice.last() == "touch"
+end
+
+-- The chat window and its input bar (TextChatService) this module turned off, to turn back on.
+local hiddenChatWindow: ChatWindowConfiguration? = nil
+local hiddenChatBar: ChatInputBarConfiguration? = nil
+local CHAT_POLL = 0.25
+
+-- Whether a screen rect (the chat's, measured below the top-bar inset) overlaps the pedal cluster
+-- (this gui ignores the inset).
+local function overPedals(ui: TouchUI, pos: Vector2, size: Vector2): boolean
+	if size.X <= 0 or size.Y <= 0 then
+		return false
+	end
+	local r = ui.right
+	local a, b = r.AbsolutePosition, r.AbsoluteSize
+	local y = pos.Y + GuiService:GetGuiInset().Y
+	return pos.X < a.X + b.X and pos.X + size.X > a.X and y < a.Y + b.Y and y + size.Y > a.Y
+end
+
+local function restoreChat()
+	local win, bar = hiddenChatWindow, hiddenChatBar
+	hiddenChatWindow, hiddenChatBar = nil, nil
+	if win then
+		win.Enabled = true
+	end
+	if bar then
+		bar.Enabled = true
+	end
+end
+
+-- While the touch controls show, an open chat window or input bar over the pedals is turned off
+-- (the gas, brake and GEAR + would not take a touch under it; its input bar would bring up the
+-- keyboard mid-corner). Bubble chat over heads stays. Back on when the controls go.
+local function followChat()
+	task.spawn(function()
+		while true do
+			task.wait(CHAT_POLL)
+			local ui = touchUI
+			if enabled and ui and ui.gui.Enabled then
+				local win = TextChatService:FindFirstChildOfClass("ChatWindowConfiguration")
+				local bar = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
+				local covered = (win ~= nil and win.Enabled and overPedals(ui, win.AbsolutePosition, win.AbsoluteSize))
+					or (bar ~= nil and bar.Enabled and overPedals(ui, bar.AbsolutePosition, bar.AbsoluteSize))
+				if covered then
+					if win and win.Enabled then
+						win.Enabled = false
+						hiddenChatWindow = win
+					end
+					if bar and bar.Enabled then
+						bar.Enabled = false
+						hiddenChatBar = bar
+					end
+				end
+			elseif hiddenChatWindow or hiddenChatBar then
+				restoreChat()
+			end
+		end
+	end)
+end
+
+-- Shows or hides the built touch controls while driving; hiding lets go of every held button.
+local function showTouch(on: boolean)
+	local ui = touchUI
+	if not ui or ui.gui.Enabled == on then
+		return
+	end
+	if not on then
+		releaseAllTouches()
+		restoreChat()
+	end
+	ui.gui.Enabled = on
+	if on then
+		layoutTouch()
+	end
 end
 
 ------------------------------------------------------------------------------------------------
@@ -803,6 +917,16 @@ function DriveInput.init()
 		return
 	end
 	initialised = true
+	InputDevice.last() -- starts following the device in use
+	if UserInputService.TouchEnabled then
+		followChat()
+	end
+	-- a touchscreen laptop or a tablet with a controller: the touch controls follow the input in use
+	UserInputService.LastInputTypeChanged:Connect(function()
+		if enabled then
+			showTouch(touchActive())
+		end
+	end)
 	UserInputService.WindowFocusReleased:Connect(function()
 		if enabled then
 			releaseHeld()
@@ -923,7 +1047,7 @@ function DriveInput.enable(h: Handlers, opts: Options)
 		end
 		local ui = touchUI :: TouchUI
 		layoutTouch()
-		ui.gui.Enabled = true
+		ui.gui.Enabled = touchActive()
 		ui.fly.Visible = opts.canFly
 		local bike = opts.bike == true
 		ui.gas.Text = if bike then "PEDAL" else "GAS"
@@ -958,6 +1082,7 @@ function DriveInput.disable()
 	if ui then
 		ui.gui.Enabled = false
 	end
+	restoreChat()
 	if defaultTouchControls ~= nil then
 		GuiService.TouchControlsEnabled = defaultTouchControls
 		defaultTouchControls = nil
@@ -977,6 +1102,10 @@ function DriveInput.enabled(): boolean
 	return enabled
 end
 
+-- Whether the touch drive controls are the ones in use (touch-only device, or touch last used):
+-- DriveHud keeps the tachometer under the pedals only then.
+DriveInput.touchActive = touchActive
+
 -- Touch layout follows the gearbox and flight state (shift buttons become climb/dive).
 function DriveInput.setMode(manual: boolean, flying: boolean, canFly: boolean)
 	options.canFly = canFly
@@ -986,8 +1115,14 @@ function DriveInput.setMode(manual: boolean, flying: boolean, canFly: boolean)
 		return
 	end
 	ui.fly.Visible = canFly
-	ui.fly.Text = if flying then "LAND" else "FLY"
-	local shifts = flying or (manual and not options.bike)
+	-- the helicopter's button says what the keyboard and gamepad card says (it is on its skids
+	-- while the rotors spool up, so LAND would be wrong); two lines in the toolbar slot
+	ui.fly.Text = if options.heli
+		then (if flying then "STOP ROTORS" else "START ROTORS")
+		elseif flying then "LAND"
+		else "FLY"
+	-- the helicopter has a single gear: no GEAR + / GEAR - even with Manual saved
+	local shifts = flying or (manual and not options.bike and not options.heli)
 	ui.gearUp.Visible = shifts
 	ui.gearDown.Visible = shifts
 	ui.gearUp.Text = if flying then "CLIMB" else "GEAR +"
@@ -1081,7 +1216,8 @@ function DriveInput.read(dt: number, speed: number, assists: string, flying: boo
 	local steer = input.steer
 	if padSteer ~= 0 then
 		steer = approach(steer, padSteer, STEER_ANALOG, dt)
-	elseif tiltOn and touchUI ~= nil then
+	elseif tiltOn and touchUI ~= nil and touchUI.gui.Enabled then
+		-- (while the touch controls are hidden for the keyboard or a gamepad, they steer)
 		steer = approach(steer, tiltSteer, STEER_ANALOG, dt)
 	else
 		local left = keys[Enum.KeyCode.A] or keys[Enum.KeyCode.Left] or touchSteerLeft

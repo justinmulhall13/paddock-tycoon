@@ -145,6 +145,19 @@ local COLLIDER: Props = {
 	CollisionGroup = "CarBarrier",
 	Name = "Collider",
 }
+-- the gate plazas' quay and end rails: the beam, posts and CarBarrier let walkers through
+-- (Services/Physics), so an invisible wall on the rail's line, from under the deck to past any jump,
+-- keeps them out of the channel (as the paddock fences' FootWall, Build/Base). Cars never see it.
+local FOOT_WALL: Props = {
+	Transparency = 1,
+	CastShadow = false,
+	CanQuery = false,
+	CanTouch = false,
+	CanCollide = true,
+	CollisionGroup = "FootBarrier",
+	Name = "FootWall",
+}
+local FOOT_W, FOOT_Y0, FOOT_Y1 = 1, -0.5, 10 -- thickness; bottom and top over the deck
 local CHEVRON: Props = { Color = rgb(200, 40, 36), Material = MAT.SmoothPlastic, CanCollide = false, CanQuery = false, CanTouch = false, Name = "Chevron" }
 local CHEVRON_BAR: Props = { Color = rgb(246, 246, 240), Material = MAT.SmoothPlastic, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Name = "ChevronBar" }
 local PARAPET: Props = { Color = rgb(188, 186, 178), Material = MAT.Concrete, Name = "Parapet" }
@@ -2848,7 +2861,8 @@ local function plaza(root: Instance, g: any)
 	local endX = IslandShape.END_WALL_X
 	wallBox(wallX, endX, hz, zEnd, END_WALL)
 	wallBox(wallX, endX, -zEnd, -hz, END_WALL)
-	-- quay rail: posts every 16, a beam, a CarBarrier; open only at the footbridge mouths
+	-- quay rail: posts every 16, a beam, a CarBarrier and a walkers' wall; open only at the
+	-- footbridge and car bridge mouths
 	local railX = qx + 1.3
 	local railZ = hz + 1.8
 	local mouths: { { number } } = {}
@@ -2885,6 +2899,7 @@ local function plaza(root: Instance, g: any)
 		local a, b = r[1], r[2]
 		beam(m, P(railX, a, BEAM_Y), P(railX, b, BEAM_Y), BEAM_W, BEAM_H, 0, 0, RAIL)
 		beam(m, P(railX, a, BAR_Y), P(railX, b, BAR_Y), BAR_W, BAR_H, 0, 0, COLLIDER)
+		beam(m, P(railX, a, (FOOT_Y0 + FOOT_Y1) / 2), P(railX, b, (FOOT_Y0 + FOOT_Y1) / 2), FOOT_W, FOOT_Y1 - FOOT_Y0, 0, 0, FOOT_WALL)
 		local n = math.max(1, math.floor((b - a) / RB.railPost + 0.5))
 		for k = 0, n do
 			local z = a + (b - a) * k / n
@@ -2897,6 +2912,8 @@ local function plaza(root: Instance, g: any)
 		local a0, a1 = railX + BEAM_W / 2, endX - 0.5
 		beam(m, P(a0, z, BEAM_Y), P(a1, z, BEAM_Y), BEAM_W, BEAM_H, 0, 0, RAIL)
 		beam(m, P(a0, z, BAR_Y), P(a1, z, BAR_Y), BAR_W, BAR_H, 0, 0, COLLIDER)
+		-- (from the quay rail's line, so the corner is closed)
+		beam(m, P(railX, z, (FOOT_Y0 + FOOT_Y1) / 2), P(a1, z, (FOOT_Y0 + FOOT_Y1) / 2), FOOT_W, FOOT_Y1 - FOOT_Y0, 0, 0, FOOT_WALL)
 		local n = math.max(1, math.floor((a1 - a0) / RB.railPost + 0.5))
 		for k = 1, n do
 			local ax = a0 + (a1 - a0) * k / n

@@ -345,10 +345,11 @@ local STAGE_HOMES: { [string]: { Home } } = {
 	driver = { { -29, -214, FT }, { -11, -206, FW }, { -42, -206, FF } },
 	crew = { { 106, -189, 0 }, { 19, -206, FW }, { -28, -206, FF } }, -- camp: east of the garage row
 	-- facility kit, where it is built: the chairs and the lamp east of the garage row (the garage
-	-- lane runs along the bays' mouths), the tools under the camp gazebo, then east of the row
+	-- lane runs along the bays' mouths), the tools under the camp gazebo (toward its open front, the
+	-- rim clear of the folding table's legs at Z -213.4, Build/Facility), then east of the row
 	f_chair = { { 79.5, -179, 0 }, { 79.5, -179, 0 }, { 79.5, -179, 0 } },
 	f_lamp = { { 96, -178, 0 }, { 96, -178, 0 }, { 96, -178, 0 } },
-	f_tools = { { 27, -211, 0 }, { 78, -166, 0 }, { 78, -166, 0 } },
+	f_tools = { { 27, -208.5, 0 }, { 78, -166, 0 }, { 78, -166, 0 } },
 	f_workshop = { { -6, -212, 0 }, { -6, -212, 0 }, { -6, -212, 0 } },
 	f_bay2 = { { -35, -205, 0 }, { -35, -205, 0 }, { -84, -184, 0 } }, -- behind the bay it builds
 	f_emblem = { { 8, -206, FW }, { 8, -206, FW }, { -14, -206, FF } },
@@ -799,8 +800,9 @@ Land.DirtProps = {
 	tabletop = { x = -90, z = -36, r = 12 }, -- dirt tabletop jump in the back lawn, off the oval
 	puddle = { x = -6, z = -84, r = 3 }, -- in the infield
 	-- broken picket fence, in two halves, by the west fence: clear of the driveway (Land.driveway)
-	fenceW = { x = -113.5, z = -154.5, r = 5.5 },
-	fenceE = { x = -102.5, z = -154.5, r = 5.5 },
+	-- and over a stud off the West Lot pad's rim (tools/test_trackside_pads)
+	fenceW = { x = -113.5, z = -156.5, r = 5.5 },
+	fenceE = { x = -102.5, z = -156.5, r = 5.5 },
 	marshalNE = { x = 74, z = -136, r = 2.5 }, -- marshal posts outside the bends, past the hay: turn 1's entry and exit
 	marshalSE = { x = 74, z = -54, r = 2.5 },
 	marshalNW = { x = -74, z = -136, r = 2.5 }, -- and the last bend's exit
@@ -846,7 +848,9 @@ local DIRT_POLES: { { number } } = {
 -- garage row and the west pole stands only where the strip is deep enough)
 local PADDOCK_LOW: { { number } } = { { -52, -158, -52, -140 }, { 26, -158, 26, -140 }, { -90, -155, -90, -140 }, { 84, -160, 84, -140 } }
 local PADDOCK_HIGH: { { number } } = { { -66, -159.2, -66, -140 }, { 88, -165.5, 88, -150 }, { 114, -184, 100, -170 } }
-local GEN_LOW, GEN_HIGH = { 20, -157.5 }, { 92.5, -166 } -- the generator: by the east paddock pole
+-- the generator: by the east paddock pole (from the National Circuit on, south-east of it, its
+-- pallet clear of the Pit Lane pad's home at (100, -164): tools/test_trackside_pads)
+local GEN_LOW, GEN_HIGH = { 20, -157.5 }, { 92, -169 }
 local CAMP_POLE = { 6, -214, -20, -214 } -- behind the kart bays, between the trailer and the gazebo, while the camp stands
 local POLE_R, GEN_R = 1.2, 2.2 -- footprint radius: the post and its sandbags; the generator on its pallet
 

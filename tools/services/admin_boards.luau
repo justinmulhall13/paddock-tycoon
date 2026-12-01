@@ -10,7 +10,8 @@
 -- admin cash, setcash, next, grant, pass on and passes on commands mark the save admin-tested,
 -- while race, wear, time and pass off do not; an admin-tested player's values never reach the
 -- stores or this server's live boards (also on leaving), while the GP lap board still takes
--- their laps; an admin reset clears the mark and the next real values are queued again; DevHook
+-- their laps; an admin reset clears the mark, turns admin-enabled passes back off (only owned passes
+-- return) and the next real values are queued again; DevHook
 -- grant, upto, cash, setcash and pass mark the save too, and grant and upto patch "owned" before
 -- refreshing (the client's lists and the Owner Door follow "owned"). Errors (exit status 1) on
 -- any failure.
@@ -136,6 +137,17 @@ local stubs = {
 		end,
 	},
 	["Services.DayNight"] = { setClock = function() end },
+	-- Monetization's join check, asked again by reset: the player really owns only the first pass
+	["Services.Monetization"] = {
+		refreshPasses = function(p)
+			local s = PD.sessions[p]
+			if s then
+				for i, pass in Shop.Passes do
+					s.passes[pass.key] = i == 1
+				end
+			end
+		end,
+	},
 }
 local collection = {
 	GetInstanceAddedSignal = function()
@@ -251,11 +263,19 @@ for _, cmd in { { "setcash", 1000 }, { "next" }, { "grant" }, { "pass", Shop.Pas
 	check(p.attrs.AdminTested == true and s.data.adminTested == true, "admin %s did not mark the save", cmd[1])
 end
 
--- 4. an admin reset starts a clean save: real progress is queued again
+-- 4. an admin reset starts a clean save: real progress is queued again, and passes turned on for
+-- testing go off (only the passes Roblox says the player owns come back)
 do
+	ok, msg = admin(owner, "passes", "on")
+	check(ok == true, "admin passes on failed: %s", tostring(msg))
 	ok, msg = admin(owner, "reset")
 	check(ok == true, "admin reset failed: %s", tostring(msg))
 	check(owner.attrs.AdminTested == false and ownerS.data.adminTested == false, "reset kept the admin-tested mark")
+	sched.advance(0.1)
+	for i, pass in Shop.Passes do
+		local want = i == 1
+		check(ownerS.passes[pass.key] == want, "after passes on and reset, pass %s is %s (owned: %s)", pass.key, tostring(ownerS.passes[pass.key]), tostring(want))
+	end
 	PD.addCash(owner, 2500)
 	T.collect(owner, ownerS.data.rebirths, ownerS.data.lifetimeCash)
 	check(T.pending.Money[OWNER] == 2500, "after a reset, real cash was not queued (%s)", tostring(T.pending.Money[OWNER]))

@@ -29,7 +29,7 @@ export type Product = {
 local Shop = {}
 
 Shop.Passes = {
-	{ key = "FlyingCar", id = 0, name = "Aero-Formula", price = 999, icon = "Wing", desc = "A GP car that flies. Lift off anywhere on the map, fly over the Grand Prix circuit and land on your own track. Earns like your best car." },
+	{ key = "FlyingCar", id = 0, name = "Aero-Formula", price = 999, icon = "Wing", desc = "A Grand Prix car that flies. Lift off anywhere on the map, fly over the Grand Prix circuit and land on your own track. Earns like your best car." },
 	{ key = "CashX2", id = 0, name = "2x Cash", price = 299, icon = "X2", desc = "Double cash from every lap, race and AI driver. Forever." },
 	{ key = "VIP", id = 0, name = "VIP Paddock Pass", price = 399, icon = "Crown", desc = "+20% cash from every lap, race and AI driver. Forever." },
 	{ key = "Hypercar", id = 0, name = "Apex Hypercar", price = 499, icon = "Car", desc = "An exclusive closed-cockpit hypercar. Earns like your best car." },

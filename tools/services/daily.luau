@@ -9,6 +9,9 @@
 -- the streak on and keeps an unused save; a missed day without a save resets to day 1; a missed
 -- day with a save carries the streak and uses the save; two or more missed days reset and keep
 -- the save; the 7-day rewards wrap; the claim throttle; dailyState agrees with each claim.
+-- Playtime gifts (ClaimPlaytime): refused before their minute of the session, paid once after
+-- it with their boost and a playtimeClaimed patch, then "Already claimed"; bad indexes (0, out
+-- of range, fractions, NaN, strings) give "Bad request"; a call at once gives "Slow down".
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Rewards = require("../../src/shared/Config/Rewards")
@@ -156,6 +159,79 @@ do
 	local ghost = { UserId = 999, Parent = true }
 	setDay(T)
 	check(select(2, claim(ghost)) == "Still loading", "no session: claim not refused")
+end
+
+-- playtime gifts (ClaimPlaytime): measured from the session's join, once each, guarded
+do
+	local claimGift = net.func("ClaimPlaytime").OnServerInvoke
+	check(type(claimGift) == "function", "RewardService.init did not set ClaimPlaytime")
+	sched.advance(1)
+	local p = newPlayer()
+	local s = PD.get(p)
+	local function gift(index)
+		sched.advance(1) -- past the claim throttle
+		return claimGift(p, index)
+	end
+	local function patches()
+		local k = 0
+		for _, pt in PD.patches do
+			if pt.player == p and pt.key == "playtimeClaimed" then
+				k += 1
+			end
+		end
+		return k
+	end
+
+	-- every gift is refused before its minute and pays once after it
+	for i, g in Rewards.Playtime do
+		local cash0, boost0, patch0 = s.data.cash, s.data.boostSeconds, patches()
+		local wait = s.joinedAt + g.minute * 60 - 3 - sched.now
+		if wait > 0 then
+			sched.advance(wait)
+		end
+		local ok, msg = gift(i) -- two seconds short of the minute
+		check(not ok and msg == "Not yet", "gift %d: claimed before minute %d (%s)", i, g.minute, tostring(msg))
+		check(s.data.cash == cash0 and not s.playtimeClaimed[i], "gift %d: paid before its minute", i)
+		sched.advance(2)
+		ok, msg = gift(i)
+		local want = math.max(50, PD.rate * g.seconds)
+		check(ok == true, "gift %d: refused at minute %d (%s)", i, g.minute, tostring(msg))
+		check(s.data.cash - cash0 == want, "gift %d: paid %d, wanted %d", i, s.data.cash - cash0, want)
+		check(msg == ("Gift: %s"):format(Format.cash(want)), "gift %d: message %s", i, tostring(msg))
+		check(s.data.boostSeconds - boost0 == (g.boostMinutes or 0) * 60, "gift %d: boost %d s", i, s.data.boostSeconds - boost0)
+		check(s.playtimeClaimed[i] == true and patches() == patch0 + 1, "gift %d: playtimeClaimed not set and sent", i)
+		local cash1 = s.data.cash
+		ok, msg = gift(i)
+		check(not ok and msg == "Already claimed" and s.data.cash == cash1, "gift %d: second claim gave %s", i, tostring(msg))
+	end
+	check(#Rewards.Playtime >= 2 and Rewards.Playtime[#Rewards.Playtime].boostMinutes ~= nil, "the last gift no longer adds boost")
+
+	-- bad indexes, from a fresh player an hour in (every gift due)
+	local q = newPlayer()
+	sched.advance(3600)
+	local cash0 = PD.get(q).data.cash
+	for _, bad in { 0, -1, #Rewards.Playtime + 1, 1.5, 0 / 0, math.huge, "1", true, {} } do
+		sched.advance(1)
+		local ok, msg = claimGift(q, bad)
+		check(not ok and msg == "Bad request", "index %s: gave %s", tostring(bad), tostring(msg))
+	end
+	check(PD.get(q).data.cash == cash0 and next(PD.get(q).playtimeClaimed) == nil, "a bad index paid or marked a gift")
+
+	-- the throttle: a second call at once is refused, then works after the cooldown
+	sched.advance(1)
+	check(claimGift(q, 1) == true, "playtime throttle: first claim refused")
+	local ok, msg = claimGift(q, 2)
+	check(not ok and msg == "Slow down" and not PD.get(q).playtimeClaimed[2], "playtime throttle: claim at once gave %s", tostring(msg))
+	sched.advance(1)
+	check(claimGift(q, 2) == true, "playtime throttle: claim after the cooldown refused")
+	-- the daily limiter is separate: a daily claim right after a gift goes through
+	local d = newPlayer()
+	sched.advance(3600)
+	check(claimGift(d, 1) == true and claim(d) == true, "a gift then a daily claim at once: one was throttled")
+
+	-- not loaded yet
+	sched.advance(1)
+	check(select(2, claimGift({ UserId = 998, Parent = true }, 1)) == "Bad request", "playtime without a session: not refused")
 end
 
 check(#sched.errors == 0, "%d task errors", #sched.errors)

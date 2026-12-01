@@ -8,7 +8,10 @@
 -- exposes the locals driven here; requires the REAL island modules (Config/Island,
 -- Island/IslandShape, Island/RoadPath) and Vehicles/VehicleSpecs. Part 1 checks the pure rules in
 -- VehicleService.Roam against real island points; part 2 drives the real guardCar (the Plot / Roam
--- handover at the plot box, no ROAM button), spawn, endRoam, exit and flight code paths on fake cars. Errors (exit status 1) when any check fails.
+-- handover at the plot box, no ROAM button), spawn, endRoam, exit and flight code paths on fake cars;
+-- part 3 the Gold Livery repaint of the car being driven (a no-paddock race car in its race team's
+-- colours); part 4 a vehicle lost while driving it
+-- (a New Season from the Robux Shop): set down, the driver out on the ground or home. Errors (exit status 1) when any check fails.
 local Shim = require("./lib/rbxshim")
 local Island = require("../src/shared/Config/Island")
 local IslandShape = require("../src/shared/Island/IslandShape")
@@ -32,7 +35,9 @@ local function vehicleServiceSource(): string
 	end
 	local hook = "VehicleService.__t = { guardCar = guardCar, active = active, "
 		.. "onVacant = onVacant, exitRemote = exitRemote, "
-		.. "flightRemote = flightRemote, resetCar = resetCar }\n"
+		.. "flightRemote = flightRemote, resetCar = resetCar, "
+		.. "makeMassless = makeMassless, restoreCharacter = restoreCharacter, "
+		.. "guardWalker = guardWalker, takeOffSpot = takeOffSpot }\n"
 	return string.sub(text, 1, #text - #TAIL) .. hook .. TAIL .. "\n"
 end
 local source: string = vehicleServiceSource()
@@ -218,6 +223,8 @@ local function plotContains(plot: any, pos: any, margin: number?): boolean
 	return math.abs(l.X) <= World.PLOT_SIZE_X / 2 - m and l.Z >= -World.PLOT_SIZE_Z / 2 + m and l.Z <= World.PLOT_SIZE_Z / 2 - m
 end
 local closedDoors: { [number]: boolean } = {} -- plot index -> its Owner Door is Locked
+local paints: { any } = {} -- BodyKit.paint calls
+local dataChanged: { any } = {} -- handlers connected to PlayerData.Changed (VehicleService.init)
 local stubs: { [string]: any } = {
 	["Shared.Config.Vehicles"] = Vehicles,
 	["Shared.Config.World"] = World,
@@ -232,7 +239,12 @@ local stubs: { [string]: any } = {
 	},
 	["Shared.Config.Teams"] = { ById = {} },
 	["Shared.Config.Races"] = { REENTER_SECONDS = 20 },
-	["Shared.Vehicle.BodyKit"] = {},
+	["Shared.Vehicle.BodyKit"] = {
+		-- records each repaint (part 3: the Gold Livery on the car being driven)
+		paint = function(model: any, primary: any, secondary: any, accent: any)
+			table.insert(paints, { model = model, primary = primary, secondary = secondary, accent = accent })
+		end,
+	},
 	["Shared.Track.TrackPath"] = {
 		-- a stand-in track: ten frames at the plot origin (plotGrid only needs a frame to stand on)
 		get = function(origin: any): any
@@ -270,7 +282,12 @@ local stubs: { [string]: any } = {
 		get = function(p: any): any
 			return session(p)
 		end,
-		Changed = signal(),
+		Changed = {
+			Connect = function(_self: any, fn: any): any
+				table.insert(dataChanged, fn)
+				return { Disconnect = function() end }
+			end,
+		},
 		patch = function() end,
 	},
 	["Services.Plots"] = {
@@ -289,6 +306,10 @@ local stubs: { [string]: any } = {
 		-- the door rule (Services/Plots isAllowed): a plot in closedDoors keeps everyone but its owner out
 		isAllowed = function(plot: any, player: any): boolean
 			return closedDoors[plot.index] ~= true or player.plotIndex == plot.index
+		end,
+		-- a stand-in home spot: 5 over the plot origin (part 4 checks a driver sent there)
+		spawnCFrame = function(plot: any): any
+			return plot.origin * CFrame.new(0, 5, 0)
 		end,
 	},
 }
@@ -334,7 +355,9 @@ local env: any = setmetatable({
 	end,
 	Vector3 = Vector3,
 	CFrame = CFrame,
-	Color3 = { fromHex = function() end, fromRGB = function() end, new = function() end },
+	Color3 = { fromHex = function(hex: string): string
+		return hex -- the hex stands in for the colour (part 3 compares liveries)
+	end, fromRGB = function() end, new = function() end },
 	Enum = setmetatable({}, { __index = function(): any
 		return setmetatable({}, { __index = function(_: any, k: string): string
 			return k
@@ -645,6 +668,15 @@ car.chassis.Position = v3(-95, 1, 420)
 T.guardCar(car, clock + 110)
 check(car.mode == "Roam" and #notes == before and car.prompt.ActionText == "Drive", "out again within 20 s: Roam, no second toast, prompt kept")
 drop(car)
+-- the Sky Shuttle off its plot: its toast never promises laps (the helicopter never laps)
+do
+	local pah = newPlayer("AH", 2)
+	local hcar = plotCar(pah, "Helicopter", v3(-95, 1, 440), v3(0, 0, -1))
+	hcar.chassis.Position = v3(-95, 1, 425)
+	T.guardCar(hcar, clock + 200)
+	check(hcar.mode == "Roam" and lastNote(pah) == "Free roam! Fly anywhere on the island", "out in the Sky Shuttle: no laps in the toast (%s)", tostring(lastNote(pah)))
+	drop(hcar)
+end
 
 -- b. a Roam ground car on the Grand Prix circuit: back on the promenade road
 local pb = newPlayer("B", 1)
@@ -799,6 +831,25 @@ check(pv ~= nil and near(pv.Position.X, -400, 0.5) and near(pv.Position.Y, 472, 
 check((lastNote(pe) or ""):find("Lava") ~= nil, "lava: message")
 advance(0.3)
 drop(car)
+-- e2. lava on foot (stepped off the causeway, or out of a flyer over the lake): back onto the
+-- causeway with the same toast, standing on it; on the causeway or seated, left alone
+do
+	local pw = newPlayer("EW", nil, v3(-300, 461, -4650))
+	local before = #notes
+	T.guardWalker(pw)
+	local wp = pw.root.Position
+	check(near(wp.X, -400, 0.5) and near(wp.Y, 475, 0.05) and not IslandShape.lavaAt(wp.X, wp.Y - 3, wp.Z), "lava on foot: back onto the causeway (%s)", tostring(wp))
+	check(#notes == before + 1 and lastNote(pw) == "Lava! Back on the causeway", "lava on foot: message (%s)", tostring(lastNote(pw)))
+	T.guardWalker(pw)
+	check(pw.root.Position == wp and #notes == before + 1, "on foot on the causeway: left alone")
+	local ps = newPlayer("ES", nil, v3(-300, 461, -4650))
+	ps.hum.SeatPart = {}
+	T.guardWalker(ps)
+	check(near(ps.root.Position.Y, 461, 1e-9) and lastNote(ps) == nil, "seated over the lava: the car guard's, not the walker's")
+	local pg = newPlayer("EG", nil, v3(-1450, 9, 700))
+	T.guardWalker(pg)
+	check(near(pg.root.Position.X, -1450, 1e-9) and lastNote(pg) == nil, "on foot on a plot: left alone")
+end
 
 -- f. out of the map (ground): nearest depot pad, streamed
 local pf = newPlayer("F", 6)
@@ -999,8 +1050,7 @@ do
 	T.exitRemote(pf)
 	advance(1)
 	check(lastNote(pf) == "Fly over land to get out" and fc.model:GetAttribute("Flying") == true, "exit while flying over water: refused (%s)", tostring(lastNote(pf)))
-	-- over land at y 20: set down there (flight off, anchored, pivot on the ground), driver out
-	-- (the exit spot's room check runs now: nothing stands in the way)
+	-- (the exit spot's room check runs from here on: nothing stands in the way)
 	local savedFlyBox, savedOverlap = workspaceMock.GetPartBoundsInBox, env.OverlapParams
 	workspaceMock.GetPartBoundsInBox = function(): any
 		return {}
@@ -1008,6 +1058,14 @@ do
 	env.OverlapParams = { new = function(): any
 		return {}
 	end }
+	-- over the crater's lava lake: refused, nobody set down on it
+	workspaceMock.Raycast = function(_self: any, _origin: any, _dir: any): any
+		return { Position = v3(-300, 458, -4650), Instance = {}, Normal = v3(0, 1, 0), Material = "CrackedLava" }
+	end
+	T.exitRemote(pf)
+	advance(1)
+	check(lastNote(pf) == "Fly over solid ground to get out" and fc.model:GetAttribute("Flying") == true and fc.chassis.Anchored ~= true and pf.root.Position == fBefore, "exit while flying over lava: refused (%s)", tostring(lastNote(pf)))
+	-- over land at y 20: set down there (flight off, anchored, pivot on the ground), driver out
 	workspaceMock.Raycast = function(_self: any, origin: any, dir: any): any
 		if origin.Y + dir.Y > 20 then
 			return nil
@@ -1199,6 +1257,30 @@ do
 	check(not hc4.destroyed and hc4.model:GetAttribute("Flying") == false, "left hovering low: parked, flight off (flying %s)", tostring(hc4.model:GetAttribute("Flying")))
 	drop(hc4)
 
+	-- the Sky Shuttle left hovering at the sea floor (its skids 3 over the water) and the
+	-- Aero-Formula 6 over the closed GP circuit (its flight floor): neither is parked on the water
+	-- or the racing surface, both go back
+	workspaceMock.Raycast = water
+	local ph5 = newPlayer("H5", 2, v3(4000, 9, 505))
+	local hc5 = plotCar(ph5, "Helicopter", v3(4000, 5, 500), v3(0, 0, 1))
+	hc5.model:SetAttribute("Flying", true)
+	hc5.seat.Occupant = nil
+	T.onVacant(hc5)
+	check(hc5.destroyed and #hc5.model.pivots == 0, "left hovering low over the sea: sent back, not parked on the water (%d pivots)", #hc5.model.pivots)
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.Y + dir.Y > 0 then
+			return nil
+		end
+		return { Position = v3(origin.X, 0, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Asphalt" }
+	end
+	local ph6 = newPlayer("H6", 1)
+	local hc6 = newCar(ph6, "AeroFormula", v3(500, 6, 100), v3(1, 0, 0), 1, 1)
+	hc6.model:SetAttribute("Flying", true)
+	hc6.seat.Occupant = nil
+	T.onVacant(hc6)
+	check(hc6.destroyed and #hc6.model.pivots == 0, "left hovering low over the GP circuit: sent back, not parked on it (%d pivots)", #hc6.model.pivots)
+	drop(hc6)
+
 	-- set down on a 30 degree hillside: parked along the slope (up = the ground's normal), so
 	-- neither end is buried in the hill
 	local slope = v3(0, math.cos(math.rad(30)), math.sin(math.rad(30)))
@@ -1218,6 +1300,34 @@ do
 	local up = sp.UpVector
 	check(sc.model:GetAttribute("Flying") == false and near(sp.Position.Y, 20, 1e-6) and near(up.X, slope.X, 1e-3) and near(up.Y, slope.Y, 1e-3) and near(up.Z, slope.Z, 1e-3), "set down on a slope: along the slope (up %.2f %.2f %.2f)", up.X, up.Y, up.Z)
 	drop(sc)
+
+	-- a cliff face (60 degrees) 8 under a kart and a bike off a crest: neither is left anchored in
+	-- mid-air (too steep to stand on, so they go back); one already resting on it stays put
+	local cliff = v3(0, math.cos(math.rad(60)), math.sin(math.rad(60)))
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any, params: any): any
+		if params and params.CollisionGroup == "Car" and dir.Y < 0 and origin.Y >= 20 and origin.Y + dir.Y <= 20 then
+			return { Position = v3(origin.X, 20, origin.Z), Instance = {}, Normal = cliff, Material = "Rock" }
+		end
+		return nil
+	end
+	local pcl = newPlayer("CL", 2, v3(4000, 9, 505))
+	local clc = newCar(pcl, "F1", v3(4000, 28, 500), v3(0, 0, 1), 1, 1)
+	clc.seat.Occupant = nil
+	T.onVacant(clc)
+	check(clc.destroyed or clc.model:GetPivot().Position.Y < 20 + 1.5, "left 8 over a cliff face: not anchored in mid-air (y %.1f, gone %s)", clc.model:GetPivot().Position.Y, tostring(clc.destroyed))
+	drop(clc)
+	local pcb = newPlayer("CB", 2, v3(4000, 9, 505))
+	local cbc = plotCar(pcb, "RustyBike", v3(4000, 28, 500), v3(0, 0, 1))
+	cbc.seat.Occupant = nil
+	T.onVacant(cbc)
+	check(cbc.destroyed or cbc.model:GetPivot().Position.Y < 20 + 1.5, "a bike left 8 over a cliff face: not anchored in mid-air (y %.1f, gone %s)", cbc.model:GetPivot().Position.Y, tostring(cbc.destroyed))
+	drop(cbc)
+	local pcr = newPlayer("CR", 2, v3(4000, 9, 505))
+	local crc = plotCar(pcr, "F1", v3(4000, 20.5, 500), v3(0, 0, 1))
+	crc.seat.Occupant = nil
+	T.onVacant(crc)
+	check(not crc.destroyed and crc.chassis.Anchored == true and #crc.model.pivots == 0, "resting on a cliff face: parked where it stopped")
+	drop(crc)
 
 	-- getting out over a guard rail: set down on the road, not on its invisible barrier (y 25)
 	local barrier: any = { CollisionGroup = "CarBarrier", Name = "RailBarrier" }
@@ -1265,6 +1375,55 @@ do
 
 	workspaceMock.Raycast = savedRay
 	workspaceMock.GetPartBoundsInBox, env.OverlapParams = savedBox, savedOverlap
+end
+
+-- m4. a seated driver is in the Driver group (Physics: hits only the world), so a boulder or a tyre
+-- stack the car passes through (FootBarrier) never catches their head and stops or flips the car;
+-- a part added while seated joins it; getting out puts every part back in Character, mass restored
+do
+	local function part(name: string): any
+		local p: any = { Name = name, Parent = true, Massless = false, CollisionGroup = "Character" }
+		function p.IsA(_self: any, cls: string): boolean
+			return cls == "BasePart"
+		end
+		return p
+	end
+	local listeners: { any } = {}
+	local head, torso = part("Head"), part("UpperTorso")
+	local char: any = {}
+	function char.GetDescendants(): any
+		return { head, torso }
+	end
+	char.DescendantAdded = {
+		Connect = function(_self: any, fn: any): any
+			table.insert(listeners, fn)
+			return { Disconnect = function()
+				table.remove(listeners, table.find(listeners, fn))
+			end }
+		end,
+	}
+	local pd = newPlayer("DG", 2, v3(-1450, 9, 705))
+	local dc = newCar(pd, "F1", v3(-1450, 9, 700), v3(0, 0, 1), 1, 1)
+	T.makeMassless(dc, char)
+	check(head.CollisionGroup == "Driver" and torso.CollisionGroup == "Driver" and head.Massless and torso.Massless, "seated: the driver's parts are massless, in the Driver group (%s)", head.CollisionGroup)
+	local hat = part("Handle")
+	local deferred: { any } = {}
+	local savedDefer = taskMock.defer
+	taskMock.defer = function(fn: any)
+		table.insert(deferred, fn)
+	end
+	for _, fn in table.clone(listeners) do
+		fn(hat)
+	end
+	hat.CollisionGroup = "Character" -- Laps.setupCharacter's own handler running after
+	taskMock.defer = savedDefer
+	for _, fn in deferred do
+		fn()
+	end
+	check(hat.CollisionGroup == "Driver" and hat.Massless, "seated: a part added later joins the Driver group (%s)", hat.CollisionGroup)
+	T.restoreCharacter(dc)
+	check(head.CollisionGroup == "Character" and hat.CollisionGroup == "Character" and not head.Massless and not hat.Massless and #listeners == 0, "out of the seat: back in Character, mass restored (%s)", head.CollisionGroup)
+	drop(dc)
 end
 
 -- n. flight toggle is allowed in Roam, refused in a race
@@ -1358,6 +1517,331 @@ do
 		drop(fc)
 	end
 	closedDoors[2] = nil
+end
+
+-- q. the open sea (isWater ground, the flight floor holds a flyer 10 over it): never landed on.
+-- STOP ROTORS / LAND over it is refused; a Sky Shuttle that drifts out over it with its rotors off
+-- gets them back; over a bridge across the water the landing stands.
+do
+	check(IslandShape.isWater(1600, 1200), "fixture: (1600, 1200) is the sea")
+	local saved = workspaceMock.Raycast
+	local function sea(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.Y + dir.Y > Island.WATER_Y then
+			return nil
+		end
+		return { Position = v3(origin.X, Island.WATER_Y, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Water" }
+	end
+	workspaceMock.Raycast = sea
+	local ps = newPlayer("SEA", 1)
+	for _, id in { "Helicopter", "AeroFormula" } do
+		advance(1)
+		local fc = newCar(ps, id, v3(1600, Island.WATER_Y + 10, 1200), v3(1, 0, 0), 1, 1)
+		fc.model:SetAttribute("Flying", true)
+		T.flightRemote(ps, false)
+		check(fc.model:GetAttribute("Flying") == true and lastNote(ps) == "You can't land on the sea", "%s: landing over the sea: refused (%s)", id, tostring(lastNote(ps)))
+		drop(fc)
+	end
+	-- rotors off over land, then drifted out over the sea: the guard starts them again
+	advance(1)
+	local hd = newCar(ps, "Helicopter", v3(1600, Island.WATER_Y + 10, 1200), v3(1, 0, 0), 1, 1)
+	hd.model:SetAttribute("Flying", false)
+	T.guardCar(hd, clock)
+	check(hd.model:GetAttribute("Flying") == true and #hd.model.pivots == 0 and lastNote(ps) == "You can't land on the sea", "the Sky Shuttle drifting over the sea with its rotors off: rotors on (%s)", tostring(lastNote(ps)))
+	drop(hd)
+	-- the same entered in the Grand Prix (free roam shut: a Plot car off its plot), drifted out
+	-- over the harbour behind its plot, inside the plot's world box: rotors on too
+	do
+		check(IslandShape.isWater(0, 1000) and math.abs(1000) < World.WORLD_HALF_Z, "fixture: (0, 1000) is the harbour inside the world box")
+		local pg = newPlayer("SEAGP", 2)
+		pg:SetAttribute("RaceEntered", "GrandPrix")
+		advance(1)
+		local hg = plotCar(pg, "Helicopter", v3(0, Island.WATER_Y + 10, 1000), v3(0, 0, 1))
+		hg.model:SetAttribute("Flying", false)
+		T.guardCar(hg, clock)
+		check(hg.mode == "Plot" and hg.model:GetAttribute("Flying") == true and #hg.model.pivots == 0 and lastNote(pg) == "You can't land on the sea", "entered in the Grand Prix, the Sky Shuttle drifting over the harbour with its rotors off: rotors on (%s)", tostring(lastNote(pg)))
+		drop(hg)
+		pg:SetAttribute("RaceEntered", nil)
+	end
+	-- a bridge deck 60 over the water: the landing stands
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.Y + dir.Y > 60 then
+			return nil
+		end
+		return { Position = v3(origin.X, 60, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Concrete" }
+	end
+	advance(1)
+	local hb = newCar(ps, "Helicopter", v3(1600, 80, 1200), v3(1, 0, 0), 1, 1)
+	hb.model:SetAttribute("Flying", true)
+	T.flightRemote(ps, false)
+	check(hb.model:GetAttribute("Flying") == false, "rotors off over a bridge across the water: accepted")
+	T.guardCar(hb, clock)
+	check(hb.model:GetAttribute("Flying") == false, "over a bridge across the water: the guard leaves the rotors off")
+	drop(hb)
+	workspaceMock.Raycast = saved
+end
+
+-- q1. the crater's lava lake: STOP ROTORS / LAND over it is refused (the flyer would come down on
+-- the lava and be sent to the causeway); over the Crater Road causeway across it they stand
+do
+	local saved = workspaceMock.Raycast
+	local groundY = 458 -- the lava surface (lake 458)
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.Y + dir.Y > groundY then
+			return nil
+		end
+		return { Position = v3(origin.X, groundY, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = if groundY < 465 then "CrackedLava" else "Basalt" }
+	end
+	check(IslandShape.lavaAt(-300, 459, -4650), "fixture: (-300, -4650) is the lava lake")
+	local pl = newPlayer("LAVA", 1)
+	for _, id in { "Helicopter", "AeroFormula" } do
+		groundY = 458
+		advance(1)
+		local fc = newCar(pl, id, v3(-300, 520, -4650), v3(0, 0, -1), 1, 1)
+		fc.model:SetAttribute("Flying", true)
+		T.flightRemote(pl, false)
+		check(fc.model:GetAttribute("Flying") == true and lastNote(pl) == "You can't land on the lava", "%s: landing over the lava lake: refused (%s)", id, tostring(lastNote(pl)))
+		-- over the causeway (its top 470): the landing stands
+		groundY = 470
+		fc.chassis.Position = v3(-400, 520, -4650)
+		advance(1)
+		T.flightRemote(pl, false)
+		check(fc.model:GetAttribute("Flying") == false, "%s: landing over the causeway across the lake: accepted", id)
+		drop(fc)
+	end
+	workspaceMock.Raycast = saved
+end
+
+-- q2. where a called flying car takes off (off the plot): on the ground 8 studs ahead the way a car
+-- stands on it (Car group, through the invisible CarBarrier rails, never another player), never on
+-- the sea or with nothing under it: then on the ground under the player instead
+do
+	local saved = workspaceMock.Raycast
+	local savedPlayers = services.Players.GetPlayers
+	local barrier = { CollisionGroup = "CarBarrier", Name = "Collider" }
+	local other = newPlayer("TO2", 2)
+	services.Players.GetPlayers = function(): any
+		return { other }
+	end
+	local function filtered(params: any, inst: any): boolean
+		for _, f in (params and params.FilterDescendantsInstances) or {} do
+			if f == inst then
+				return true
+			end
+		end
+		return false
+	end
+	-- a road deck at y 9; a rail's collider (top y 14) and another player's character (top y 12)
+	-- over the spot 8 studs ahead (x > 1600), the open sea past x 1605
+	local function world(water: boolean): any
+		return function(_self: any, origin: any, dir: any, params: any): any
+			if dir.Y >= 0 then
+				return nil
+			end
+			if water and origin.X > 1605 then
+				return { Position = v3(origin.X, Island.WATER_Y, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Water" }
+			end
+			if origin.X > 1600 then
+				if not (params and params.CollisionGroup == "Car") then
+					return { Position = v3(origin.X, 14, origin.Z), Instance = barrier, Normal = v3(0, 1, 0), Material = "Plastic" }
+				end
+				if not filtered(params, barrier) then
+					return { Position = v3(origin.X, 14, origin.Z), Instance = barrier, Normal = v3(0, 1, 0), Material = "Plastic" }
+				end
+				if not filtered(params, other.Character) then
+					return { Position = v3(origin.X, 12, origin.Z), Instance = other.Character, Normal = v3(0, 1, 0), Material = "Plastic" }
+				end
+			end
+			return { Position = v3(origin.X, 9, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Concrete" }
+		end
+	end
+	local pt = newPlayer("TO", 1)
+	local function standAt(x: number)
+		local at = v3(x, 12, 1200)
+		pt.root.Position = at
+		pt.root.CFrame = CFrame.lookAt(at, at + v3(1, 0, 0))
+	end
+	-- facing a rail 8 studs ahead: on the road under it, not on top of the collider
+	workspaceMock.Raycast = world(false)
+	standAt(1596)
+	local cf = T.takeOffSpot(pt.root)
+	check(near(cf.Position.X, 1604, 1e-6) and near(cf.Position.Y, 9.2, 1e-6), "flying car called facing a rail: on the road (%s)", tostring(cf.Position))
+	check(cf.LookVector.X > 0.99, "flying car called: faces the way the player faces")
+	-- at the end of a pier facing the sea: on the pier under the player, not on the water
+	workspaceMock.Raycast = world(true)
+	standAt(1600)
+	cf = T.takeOffSpot(pt.root)
+	check(near(cf.Position.X, 1600, 1e-6) and near(cf.Position.Y, 9.2, 1e-6), "flying car called facing the sea: on the ground under the player (%s)", tostring(cf.Position))
+	-- at a cliff edge with nothing ahead within reach: on the ground under the player
+	workspaceMock.Raycast = function(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.X > 1605 then
+			return nil
+		end
+		return { Position = v3(origin.X, 9, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Rock" }
+	end
+	cf = T.takeOffSpot(pt.root)
+	check(near(cf.Position.X, 1600, 1e-6) and near(cf.Position.Y, 9.2, 1e-6), "flying car called at a cliff edge: on the ground under the player (%s)", tostring(cf.Position))
+	-- nothing under anyone (in the air): just under the player's feet, as before
+	workspaceMock.Raycast = function(): any
+		return nil
+	end
+	cf = T.takeOffSpot(pt.root)
+	check(near(cf.Position.X, 1600, 1e-6) and near(cf.Position.Y, 9, 1e-6), "flying car called in the air: under the player's feet (%s)", tostring(cf.Position))
+	workspaceMock.Raycast = saved
+	services.Players.GetPlayers = savedPlayers
+end
+
+------------------------------------------------------------------------------------------------
+print("-- part 3: a Gold Livery bought while driving repaints the car in use")
+do
+	VS.init() -- connects the real PlayerData.Changed handler (its guard loop sleeps: nothing advances here)
+	check(#dataChanged == 1, "init connects one PlayerData.Changed handler (%d)", #dataChanged)
+	local function fire(player: any, key: string)
+		for _, fn in dataChanged do
+			fn(player, key)
+		end
+	end
+	-- a body as build leaves it: a Model named Body (the placeholder box carries Placeholder = true)
+	local function giveBody(car: any, placeholder: boolean): any
+		local shell: any = { Color = "white" }
+		function shell.IsA(_self: any, cls: string): boolean
+			return cls == "BasePart"
+		end
+		local body: any = { Name = "Body", shell = shell }
+		attributes(body)
+		if placeholder then
+			body:SetAttribute("Placeholder", true)
+		end
+		function body.IsA(_self: any, cls: string): boolean
+			return cls == "Model"
+		end
+		function body.GetDescendants(): any
+			return { shell }
+		end
+		function car.model.FindFirstChild(_self: any, n: string): any
+			return if n == "Body" then body else nil
+		end
+		car.model:SetAttribute("GoldLivery", false) -- built in team colours
+		return body
+	end
+	local pg = newPlayer("G", 3)
+	session(pg).passes.GoldLivery = nil
+	for _, mode in { "Plot", "Roam", "Race" } do
+		local c = plotCar(pg, "F1", v3(0, 1, 0), v3(1, 0, 0))
+		c.mode = mode
+		local body = giveBody(c, false)
+		table.clear(paints)
+		session(pg).passes.GoldLivery = true
+		fire(pg, "passes")
+		local p = paints[1]
+		check(#paints == 1 and p.model == body and p.primary == "#D4AF37", "%s car: Gold Livery bought while driving repaints its body gold (%d paints, %s)", mode, #paints, tostring(p and p.primary))
+		check(p ~= nil and p.secondary == "#00ff00" and p.accent == "#0000ff", "%s car: secondary and accent stay the team's", mode)
+		check(c.model:GetAttribute("GoldLivery") == true and not c.destroyed, "%s car: kept, marked gold", mode)
+		fire(pg, "passes")
+		fire(pg, "owned")
+		check(#paints == 1, "%s car: no repaint while the livery is unchanged (%d)", mode, #paints)
+		session(pg).passes.GoldLivery = nil
+		fire(pg, "passes")
+		check(#paints == 2 and paints[2].primary == "#ff0000", "%s car: back to the team primary when the pass is gone (%s)", mode, tostring(paints[2] and paints[2].primary))
+		drop(c)
+	end
+	-- the placeholder box (no asset) is painted all over
+	local c = plotCar(pg, "F1", v3(0, 1, 0), v3(1, 0, 0))
+	local body = giveBody(c, true)
+	table.clear(paints)
+	session(pg).passes.GoldLivery = true
+	fire(pg, "passes")
+	check(#paints == 0 and body.shell.Color == "#D4AF37", "placeholder car: its box turns gold (%s)", tostring(body.shell.Color))
+	drop(c)
+	session(pg).passes.GoldLivery = nil
+
+	-- a race car for a driver with no paddock carries the free team RaceService gave them (spawnAt's
+	-- team): the Gold Livery goes on over that team's colours and comes off back to them
+	stubs["Shared.Config.Teams"].ById.Free = { id = "Free", primary = "#ff3e9a", secondary = "#0b0b0f", accent = "#ffffff" }
+	local pn = newPlayer("N", nil)
+	session(pn).passes.GoldLivery = nil
+	local rc = plotCar(pn, "F1", v3(0, 1, 0), v3(1, 0, 0))
+	rc.mode = "Race"
+	rc.team = "Free"
+	giveBody(rc, false)
+	table.clear(paints)
+	session(pn).passes.GoldLivery = true
+	fire(pn, "passes")
+	local gp = paints[1]
+	check(gp ~= nil and gp.primary == "#D4AF37" and gp.secondary == "#0b0b0f" and gp.accent == "#ffffff", "no-paddock race car: gold over its race team's trim (%s %s)", tostring(gp and gp.primary), tostring(gp and gp.secondary))
+	session(pn).passes.GoldLivery = nil
+	fire(pn, "passes")
+	local back = paints[2]
+	check(back ~= nil and back.primary == "#ff3e9a", "no-paddock race car: back to its race team's primary when the pass is gone (%s)", tostring(back and back.primary))
+	drop(rc)
+	stubs["Shared.Config.Teams"].ById.Free = nil
+end
+
+------------------------------------------------------------------------------------------------
+print("-- part 4: a vehicle lost while driving it (a New Season from the Robux Shop) never drops the driver")
+do
+	local function fire(player: any, key: string)
+		for _, fn in dataChanged do
+			fn(player, key)
+		end
+	end
+	local savedRay, savedBox, savedOverlap = workspaceMock.Raycast, workspaceMock.GetPartBoundsInBox, env.OverlapParams
+	workspaceMock.GetPartBoundsInBox = function(): any
+		return {}
+	end
+	env.OverlapParams = { new = function(): any
+		return {}
+	end }
+	-- land at y 20 everywhere
+	local function land(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.Y + dir.Y > 20 then
+			return nil
+		end
+		return { Position = v3(origin.X, 20, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Grass" }
+	end
+	local function sea(_self: any, origin: any, dir: any): any
+		if dir.Y >= 0 or origin.Y + dir.Y > Island.WATER_Y then
+			return nil
+		end
+		return { Position = v3(origin.X, Island.WATER_Y, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "Water" }
+	end
+	local function lose(player: any, id: string)
+		session(player).data.owned["vehicle_" .. id] = nil
+		fire(player, "owned")
+		session(player).data.owned["vehicle_" .. id] = true
+	end
+	-- the Sky Shuttle 1000 studs over land: set down, the driver steps out on the ground, then it goes
+	workspaceMock.Raycast = land
+	local ph = newPlayer("NS1", 3, v3(400, 1000, -2000))
+	local hc = newCar(ph, "Helicopter", v3(400, 1000, -2000), v3(1, 0, 0), 1, 1)
+	hc.model:SetAttribute("Flying", true)
+	lose(ph, "Helicopter")
+	advance(1)
+	check(hc.destroyed and hc.model.Parent == nil and T.active[ph] == nil, "Sky Shuttle lost in flight: removed")
+	check(#hc.model.pivots == 1 and math.abs(hc.model.pivots[1].Position.Y - 20) < 1e-6, "Sky Shuttle lost in flight: set down on the ground first (%d pivots)", #hc.model.pivots)
+	check(ph.root.Position.Y < 30 and ph.hum.Sit == false, "Sky Shuttle lost in flight: the driver is out on the ground, not left at 1000 (y %.1f)", ph.root.Position.Y)
+	-- a ground car out on the island: the driver steps out beside it
+	local pg = newPlayer("NS2", 3, v3(400, 20, -2000))
+	local gc = newCar(pg, "F1", v3(400, 20, -2000), v3(1, 0, 0), 1, 1)
+	lose(pg, "F1")
+	advance(1)
+	check(gc.destroyed and pg.hum.Sit == false and pg.root.Position ~= v3(400, 20, -2000) and pg.root.Position.Y < 30, "ground car lost on the island: the driver steps out beside it (y %.1f)", pg.root.Position.Y)
+	-- the Sky Shuttle over the sea (no set-down there): the driver is sent home, not dropped in it
+	workspaceMock.Raycast = sea
+	local pw = newPlayer("NS3", 3, v3(1600, 300, 1200))
+	local wc = newCar(pw, "Helicopter", v3(1600, 300, 1200), v3(1, 0, 0), 1, 1)
+	wc.model:SetAttribute("Flying", true)
+	lose(pw, "Helicopter")
+	advance(1)
+	local home = plotsList[3].origin.Position + v3(0, 5, 0)
+	check(wc.destroyed and (pw.root.Position - home).Magnitude < 1e-6, "Sky Shuttle lost over the sea: the driver is sent home (%s)", tostring(pw.root.Position))
+	-- a parked one (nobody in it) just goes, nobody moved
+	workspaceMock.Raycast = land
+	local pp = newPlayer("NS4", 3, v3(0, 20, 0))
+	local pc = newCar(pp, "F1", v3(10, 20, 0), v3(1, 0, 0), 1, 1)
+	pc.seat.Occupant = nil
+	lose(pp, "F1")
+	check(pc.destroyed and pp.root.Position == v3(0, 20, 0), "a parked car lost: removed, nobody moved")
+	workspaceMock.Raycast, workspaceMock.GetPartBoundsInBox, env.OverlapParams = savedRay, savedBox, savedOverlap
 end
 
 for _, line in gaps do

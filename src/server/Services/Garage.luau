@@ -709,8 +709,9 @@ local function showcaseLabel(anchor: Attachment, key: string): BillboardGui
 	textW = 2 * math.ceil(textW / 2)
 	-- card: 3 top, 22 title, 16 line, 4 gap, 20 pill, 4 bottom; 6 px each side
 	local gui, card = billboard(anchor, textW + 18, 75, "RobuxPadLabel")
-	gui:SetAttribute("BobAmplitude", 0.35)
-	gui:SetAttribute("BobPeriod", 1.6)
+	-- the Robux pads' calm bob (BuyPads makeRobuxPad), not PadFX's default
+	gui:SetAttribute("BobAmplitude", 0.15)
+	gui:SetAttribute("BobPeriod", 2.6)
 	card.BackgroundColor3 = ROBUX
 	corner(card, 10)
 	outline(card, 2, Enum.ApplyStrokeMode.Border)

@@ -463,6 +463,17 @@ function SvcLoad.fakePlayerData(sched, default)
 			s.passes[key] = owned
 		end
 	end
+	-- leaving hooks, as PlayerData: PD.leave(player) runs them, then ends the session
+	PD.leavingHooks = {}
+	function PD.onLeaving(fn)
+		table.insert(PD.leavingHooks, fn)
+	end
+	function PD.leave(player)
+		for _, fn in PD.leavingHooks do
+			fn(player)
+		end
+		PD.sessions[player] = nil
+	end
 	return PD
 end
 

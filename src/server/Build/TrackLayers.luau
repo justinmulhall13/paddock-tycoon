@@ -732,6 +732,12 @@ local function barrierOffset(a: Analysis, hw: number, i: number, side: number): 
 	return if berm then math.max(off, berm) else off
 end
 
+-- Barrier line -> its back, the most any kind reaches out past it (hay bales 1.1, skewed up to
+-- 0.3 further), and the least room between that back and a Dirt Track buy pad's centre: its rim
+-- (4) and a stud, so no bale stands on a pad's disc or its price.
+local BARRIER_BACK = 1.4
+local PAD_CLEAR = 5
+
 local RAMP_LEN = 8 -- studs of armco the wedge into a deeper corner barrier covers (about 13 degrees into a tyre wall)
 
 -- Invisible car stop whose track-side face runs q1 -> q2 (`out` points away from the track).
@@ -773,10 +779,36 @@ local function barriers(ctx: Builder.Ctx, m: Model)
 	colliders.Name = "Colliders"
 	local STEP = 2 -- frames per barrier segment (8 studs)
 
+	-- Dirt Track buy pads by the lap (the bike rack, the start line's and the yard's homes): a
+	-- barrier never comes within PAD_CLEAR of one's centre (padNear)
+	local padHomes: { Vector3 } = {}
+	if ctx.tier == 0 then
+		for _, p in Land.frontPads(0) do
+			table.insert(padHomes, ctx.origin:PointToWorldSpace(Vector3.new(p[1], 0, p[2])))
+		end
+		for _, p in Land.DirtHomes do
+			table.insert(padHomes, ctx.origin:PointToWorldSpace(Vector3.new(p[1], 0, p[2])))
+		end
+	end
+	-- How far along q1 -> q2 (0..1) it passes nearest a pad it comes within PAD_CLEAR of, or nil.
+	local function padNear(q1: Vector3, q2: Vector3): number?
+		local dx, dz = q2.X - q1.X, q2.Z - q1.Z
+		local dd = dx * dx + dz * dz
+		for _, c in padHomes do
+			local vx, vz = c.X - q1.X, c.Z - q1.Z
+			local t = if dd < 1e-9 then 0 else math.clamp((vx * dx + vz * dz) / dd, 0, 1)
+			local ex, ez = vx - dx * t, vz - dz * t
+			if ex * ex + ez * ez < PAD_CLEAR * PAD_CLEAR then
+				return t
+			end
+		end
+		return nil
+	end
+
 	type Seg = { kind: string, p1: Vector3, p2: Vector3, right: Vector3, i: number }
 	for side = -1, 1, 2 do
-		-- 1) segments
-		local segs: { Seg } = {}
+		-- 1) segments: what stands where, then how far out (stepped in off the pads), then the parts
+		local kinds: { [number]: string } = {}
 		for i = 1, n, STEP do
 			local jj = ((math.min(i + STEP, n + 1) - 1) % n) + 1
 			local isCorner = side == a.outside[i] and a.weight[i] > 0.45
@@ -796,8 +828,46 @@ local function barriers(ctx: Builder.Ctx, m: Model)
 				end
 			end
 			if kind then
-				local off1 = barrierOffset(a, hw, i, side)
-				local off2 = barrierOffset(a, hw, jj, side)
+				kinds[i] = kind
+			end
+		end
+		local offs: { [number]: number } = {}
+		local function offAt(i: number): number
+			local o = offs[i]
+			if not o then
+				o = barrierOffset(a, hw, i, side)
+				offs[i] = o
+			end
+			return o
+		end
+		if #padHomes > 0 then
+			-- step a segment's end nearer the pad in towards the track (never nearer than the
+			-- straights' line; then the other end) until its back clears the pads. Ends are shared,
+			-- so the line stays joined.
+			local least = hw + STRAIGHT_BARRIER
+			for i = 1, n, STEP do
+				local jj = ((math.min(i + STEP, n + 1) - 1) % n) + 1
+				if kinds[i] then
+					local fa, fb = frames[i], frames[jj]
+					while true do
+						local o1, o2 = offAt(i), offAt(jj)
+						local t = padNear(fa.position + fa.right * side * (o1 + BARRIER_BACK), fb.position + fb.right * side * (o2 + BARRIER_BACK))
+						if not t or (o1 <= least and o2 <= least) then
+							break
+						end
+						local k = if (t < 0.5 and o1 > least) or o2 <= least then i else jj
+						offs[k] = math.max(least, offs[k] - 0.25)
+					end
+				end
+			end
+		end
+		local segs: { Seg } = {}
+		for i = 1, n, STEP do
+			local jj = ((math.min(i + STEP, n + 1) - 1) % n) + 1
+			local kind = kinds[i]
+			if kind then
+				local off1 = offAt(i)
+				local off2 = offAt(jj)
 				if clear(ctx, a, i, side * off1) and clear(ctx, a, jj, side * off2) then
 					local fa, fb = frames[i], frames[jj]
 					local p1 = fa.position + fa.right * side * off1
@@ -1959,7 +2029,7 @@ Builder.register({
 			if f == "0000" then
 				return nil
 			end
-			return tierSig(ctx) .. f .. Builder.flags(ctx.owned, { "t_pitlane", "t_fence", "t_nightrig" }) .. (if ctx.tier == 0 then "v4" else "w3")
+			return tierSig(ctx) .. f .. Builder.flags(ctx.owned, { "t_pitlane", "t_fence", "t_nightrig" }) .. (if ctx.tier == 0 then "v5" else "w3")
 		end,
 		build = barriers,
 	},
