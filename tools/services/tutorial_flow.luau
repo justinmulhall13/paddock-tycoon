@@ -13,7 +13,8 @@
 -- and never the selection; the last NEXT (or SKIP, or B) finishes: TutorialOpen cleared, one
 -- TutorialDone, never again this session; an admin reset (tutorialSeen true then false) plays
 -- it again from the first step; the owner's replay; an older server (no tutorialSeen) never
--- shows it; the ring round the cash panel and the card beside it.
+-- shows it; the ring round the cash panel and the card beside it; a ProximityPrompt on gamepad Y
+-- (the bike's Ride, Take to track) keeps Y and the card's Y picture goes while it is up.
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local TutorialSteps = require("../../src/client/UI/TutorialSteps")
@@ -27,6 +28,7 @@ local HOOK = [[Tutorial._test = {
 	get = function() return step, shown, due end,
 	next = function() onNext() end,
 	skip = function() onSkip() end,
+	prompt = onPrompt,
 }]]
 local source = SvcLoad.source((...), "Tutorial", USAGE, HOOK)
 local C = SvcLoad.checker("tutorial_flow")
@@ -211,6 +213,10 @@ local function client(opts)
 				UnbindAction = function(_, name)
 					w.bound[name] = nil
 				end,
+			},
+			ProximityPromptService = {
+				PromptShown = SvcLoad.signal(sched),
+				PromptHidden = SvcLoad.signal(sched),
 			},
 			-- no GuiService: setting the gamepad selection would fail the load or the call
 		},
@@ -458,6 +464,56 @@ do
 	check(shown, "gamepad: no card")
 	check(u.nextGlyph.Visible == true and u.skipGlyph.Visible == true, "gamepad: no Y / B pictures")
 	check(u.nextGlyph.Image == "rbxasset://pad/ButtonY" and u.skipGlyph.Image == "rbxasset://pad/ButtonB", "gamepad: pictures %s / %s", tostring(u.nextGlyph.Image), tostring(u.skipGlyph.Image))
+end
+
+-- 6. a prompt on gamepad Y (the bike's Ride, the garage's Take to track) keeps Y: the card's Y does
+-- nothing and its picture goes while the prompt is up; Return, B and the buttons still work
+do
+	local t, w, u = client({ device = "gamepad" })
+	w.attrs.PlotIndex = 1
+	w.run(SETTLE_TICKS)
+	local step, shown = t.get()
+	check(shown and step == 1, "prompt: no card (shown %s, step %s)", tostring(shown), tostring(step))
+	local ride = { Parent = {}, Enabled = true, GamepadKeyCode = "ButtonY", KeyboardKeyCode = "E", ActionText = "Ride" }
+	local drive = { Parent = {}, Enabled = true, GamepadKeyCode = "ButtonX", KeyboardKeyCode = "E", ActionText = "Drive" }
+	t.prompt(drive, true)
+	check(u.nextGlyph.Visible == true, "prompt: a ButtonX prompt hid the Y picture")
+	local r = w.press("TutorialNext", "ButtonY")
+	step = t.get()
+	check(r == "Sink" and step == 2, "prompt: Y with only a ButtonX prompt up: %s, step %s, want step 2", tostring(r), tostring(step))
+	t.prompt(ride, true)
+	check(u.nextGlyph.Visible == false, "prompt: the Y picture stayed beside NEXT while Ride shows Y")
+	check(u.skipGlyph.Visible == true, "prompt: the B picture went with a Y prompt up")
+	r = w.press("TutorialNext", "ButtonY")
+	local r2 = w.press("TutorialNext", "ButtonY", "End")
+	step = t.get()
+	check(r == "Pass" and r2 == "Pass" and step == 2, "prompt: Y under a Ride prompt: %s / %s, step %s, want Pass and step 2", tostring(r), tostring(r2), tostring(step))
+	-- Return still turns the card; on the last card a Y under the prompt never finishes the guide
+	for _ = step, STEPS - 1 do
+		w.press("TutorialNext", "Return")
+	end
+	step = t.get()
+	check(step == STEPS, "prompt: Return did not reach the last card (step %s)", tostring(step))
+	r = w.press("TutorialNext", "ButtonY")
+	w.run(1)
+	_, shown = t.get()
+	check(r == "Pass" and shown and w.fired == 0, "prompt: Y on LET'S GO under a Ride prompt finished the guide (%s, shown %s, %d TutorialDone)", tostring(r), tostring(shown), w.fired)
+	-- a prompt destroyed while shown no longer holds the key
+	ride.Parent = nil
+	r = w.press("TutorialNext", "ButtonY")
+	check(r == "Sink" and w.fired == 1, "prompt: a destroyed prompt still held Y (%s, %d TutorialDone)", tostring(r), w.fired)
+	-- hidden again: the picture comes back on the next card
+	local t2, w2, u2 = client({ device = "gamepad" })
+	w2.attrs.PlotIndex = 1
+	w2.run(SETTLE_TICKS)
+	local take = { Parent = {}, Enabled = true, GamepadKeyCode = "ButtonY", KeyboardKeyCode = "F", ActionText = "Take to track" }
+	t2.prompt(take, true)
+	check(u2.nextGlyph.Visible == false, "prompt: Take to track left the Y picture beside NEXT")
+	t2.prompt(take, false)
+	check(u2.nextGlyph.Visible == true, "prompt: the Y picture did not come back when Take to track hid")
+	r = w2.press("TutorialNext", "ButtonY")
+	step = t2.get()
+	check(r == "Sink" and step == 2, "prompt: Y after the prompt hid: %s, step %s", tostring(r), tostring(step))
 end
 
 C.finish()

@@ -51,7 +51,9 @@ the centre, is `docs/specs/island.md`.
    FAST (PADDOCK teleports you back from anywhere on the island), GRAND PRIX (a race every
    `Races.INTERVAL`, read from the config, never written in; NEXT RACE counts down top right;
    GO TO RACE, then pick a car) and HQ AND SHOP (one sentence each). NEXT / SKIP (the red X is
-   SKIP too), LET'S GO on the last card; Return or gamepad Y is NEXT, gamepad B is SKIP.
+   SKIP too), LET'S GO on the last card; Return or gamepad Y is NEXT, gamepad B is SKIP. While
+   a ProximityPrompt on the same key is on screen (the bike's Ride and the garage's Take to
+   track are gamepad Y) the card leaves that key to the prompt and its picture leaves the button.
    Finishing or skipping saves `tutorialSeen` (the `TutorialDone` remote), so it shows once.
    Saves from before it get false from the reconcile and see it once too (the game is not
    launched; the owner asked to be told these things; SKIP is one press; no version bump). A

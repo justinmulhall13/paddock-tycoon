@@ -17,7 +17,9 @@
 --   * Never in the way of play: no world dim, no GuiService selection (the stick keeps walking),
 --     clear of the touch thumbstick and jump, DisplayOrder 7 under Notify and every panel.
 --     NEXT and SKIP by mouse and touch; Return or gamepad Y is NEXT, gamepad B is SKIP, bound only
---     while a card is up.
+--     while a card is up. While a ProximityPrompt on the same key is on screen (the bike's Ride and
+--     the garage's Take to track are gamepad Y) the key is left to the prompt and its picture leaves
+--     the card's button.
 --   * The LocalPlayer attribute TutorialOpen is true while the cards are due or showing (it does
 --     not take OpenPanel). Offers holds the Starter Pack popup and the cash card back while it
 --     is set; any future popup that opens by itself should too.
@@ -31,6 +33,7 @@ local TweenService = game:GetService("TweenService")
 local TextService = game:GetService("TextService")
 local UserInputService = game:GetService("UserInputService")
 local ContextActionService = game:GetService("ContextActionService")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -142,6 +145,9 @@ local lastPlace = 0
 local placeKey = ""
 local renderConn: RBXScriptConnection? = nil
 local deviceConn: RBXScriptConnection? = nil
+-- ProximityPrompts on screen now (PromptShown / PromptHidden). The bike's Ride and the garage's
+-- Take to track use gamepad Y: while one is up, Y is theirs, not NEXT's.
+local promptsUp: { [ProximityPrompt]: boolean } = {}
 
 ------------------------------------------------------------------------------------------------
 -- Game state the gate reads (copies of Lobby's step-aside checks)
@@ -520,10 +526,23 @@ local function setGlyph(button: TextButton, pic: ImageLabel, code: Enum.KeyCode,
 	end
 end
 
+-- A ProximityPrompt on screen answers to this key (gamepad or keyboard): the card leaves the key
+-- to it, so one press never gets on the bike and turns the card too.
+local function promptUses(code: Enum.KeyCode): boolean
+	for prompt in promptsUp do
+		if prompt.Parent == nil then
+			promptsUp[prompt] = nil -- destroyed while shown
+		elseif prompt.Enabled and (prompt.GamepadKeyCode == code or prompt.KeyboardKeyCode == code) then
+			return true
+		end
+	end
+	return false
+end
+
 local function refreshGlyphs(u: Ui)
 	local pad = InputDevice.last() == "gamepad"
-	setGlyph(u.nextButton, u.nextGlyph, Enum.KeyCode.ButtonY, pad)
-	setGlyph(u.skipButton, u.skipGlyph, Enum.KeyCode.ButtonB, pad)
+	setGlyph(u.nextButton, u.nextGlyph, Enum.KeyCode.ButtonY, pad and not promptUses(Enum.KeyCode.ButtonY))
+	setGlyph(u.skipButton, u.skipGlyph, Enum.KeyCode.ButtonB, pad and not promptUses(Enum.KeyCode.ButtonB))
 end
 
 local function touchLayout(): boolean
@@ -630,13 +649,19 @@ local function bindKeys(on: boolean)
 			if input.KeyCode == Enum.KeyCode.Return and UserInputService:GetFocusedTextBox() ~= nil then
 				return Enum.ContextActionResult.Pass -- typing in the chat
 			end
+			if promptUses(input.KeyCode) then
+				return Enum.ContextActionResult.Pass -- the bike's Ride or Take to track: their press
+			end
 			if inputState == Enum.UserInputState.Begin then
 				Kit.playClick()
 				onNext()
 			end
 			return Enum.ContextActionResult.Sink
 		end, false, priority, Enum.KeyCode.ButtonY, Enum.KeyCode.Return)
-		ContextActionService:BindActionAtPriority(SKIP_ACTION, function(_, inputState: Enum.UserInputState)
+		ContextActionService:BindActionAtPriority(SKIP_ACTION, function(_, inputState: Enum.UserInputState, input: InputObject)
+			if promptUses(input.KeyCode) then
+				return Enum.ContextActionResult.Pass
+			end
 			if inputState == Enum.UserInputState.Begin then
 				Kit.playClick()
 				onSkip()
@@ -784,6 +809,14 @@ local function onSeen(value: any)
 	lastSeen = value
 end
 
+local function onPrompt(prompt: ProximityPrompt, up: boolean)
+	promptsUp[prompt] = if up then true else nil
+	local u = ui
+	if u and shown then
+		refreshGlyphs(u) -- the Y picture leaves NEXT while a Y prompt is up
+	end
+end
+
 ------------------------------------------------------------------------------------------------
 -- API
 
@@ -808,6 +841,12 @@ function Tutorial.init()
 	started = true
 	ui = build()
 	State.watch("tutorialSeen", onSeen)
+	ProximityPromptService.PromptShown:Connect(function(prompt: ProximityPrompt)
+		onPrompt(prompt, true)
+	end)
+	ProximityPromptService.PromptHidden:Connect(function(prompt: ProximityPrompt)
+		onPrompt(prompt, false)
+	end)
 	task.spawn(function()
 		State.ready(60)
 		while true do

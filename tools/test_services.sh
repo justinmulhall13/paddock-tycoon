@@ -32,8 +32,9 @@
 #   hud_words    UI/RaceHud, DriveHud, Tablet, TopBar, Tutorial, TutorialSteps: no S1 sector labels, RPM,
 #                ABS or "/s" in shown text
 #   tutorial_flow UI/Tutorial: the how-to-play cards wait for the team claim and any panel, drive or race,
-#                come back on the same step, bind Y / Return / B only while shown, finish once (TutorialDone),
-#                replay after an admin reset or the owner's SHOW TUTORIAL
+#                come back on the same step, bind Y / Return / B only while shown, leave Y to a prompt on
+#                it (the bike's Ride, Take to track), finish once (TutorialDone), replay after an admin
+#                reset or the owner's SHOW TUTORIAL
 set -e
 cd "$(dirname "$0")/.."
 S=src/server/Services
