@@ -2,6 +2,27 @@
 
 Updated 2026-12-01. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Motorbike polish 2026-12-01 (branch playtest/1201-moto-polish, local only, not pushed)
+Concept B of the Grand Prix Motorbike merged, with the judge's grafts from concepts A and C.
+- What changed: cylinder slicks on seven split-spoke rims with an Accent rim line; Neon LEDs
+  on a new "Light" paint channel (the accent, or the secondary when the accent is too dark);
+  gold radial calipers, disc carriers and a ride-height actuator; fender winglets; a dark
+  radiator with alloy fins in the mouth; a side-fairing wing box and nose winglets with carbon
+  end plates and LED edges; a pitot, a GPS dome, a tail camera pod and air outlets; a short
+  titanium can with the header hidden. The livery is now a Primary body with a Secondary chin
+  chevron, knee flash, shoulder band and tail flash, no dark mid-section; carbon is near-black
+  (it read blue in Studio). The display rider gets a hump and helmet spoiler. 706 visible parts
+  (805 before); the budget is in DESIGN. Physics, wheel positions, seat and footprint unchanged
+  (bounds 1.931 x 3.428 x 6.665 against 1.931 x 3.429 x 6.668).
+- Checked in Studio Edit: both sides, front, rear, top, both three-quarters, nose and tail close
+  up, red and blue liveries, with and without the rider. The owner's own R15 avatar on it
+  through RiderRig was measured in Play (torso pitched 55 degrees, hands on the grips, feet on
+  the pegs, head about 2 studs above the saddle): a tuck, no fix needed. The parked bike on its
+  MotoStand in front of the HQ was built in Play (Plot_1) but could not be screenshotted: Studio's
+  viewport rendered white in Play and, after that, in Edit too.
+- Still to look at in Studio: the bike parked on its stand in front of the HQ, the rider on it in
+  Play from behind and the side, and the six team liveries side by side in daylight.
+
 ## Owner play-test 2026-12-01 (branch playtest/1201-garage-drivers-cigar, offline only)
 Your asks from Studio: the GP-1 parked off to the side, more AI drivers earlier, the Cigar Classic
 on the Kart Circuit, and race motorbikes before the GP-1. Nothing is synced to Studio or pushed;

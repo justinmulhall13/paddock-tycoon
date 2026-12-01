@@ -517,17 +517,27 @@ the centre, is `docs/specs/island.md`.
   Champion, with some rasp), far from the Formula 4's mellow one, and it pops on upshifts like
   the GP cars. Body (`BodyKit` moto, an original design, no number or logo; redone 2026-12-01
   after the owner's play-test, "it needs to look like a moto gp bike like super techy", as a
-  sculpted-aero factory prototype): one faceted loft of WedgeParts from a tall raked nose (a big
-  ram-air mouth with an accent lip, a carbon splitter, LED slits) under a smoked bubble screen,
-  over a carbon tank cover to a high razor tail with a blank race panel, an antenna and LED
-  strips; the livery is the loft's own facets (sawtooth splits: a secondary chin, a secondary
-  flash at the knee, carbon lower fairing and belly pan) plus a secondary stripe and an accent
-  pinstripe along the crease; stacked three-element winglet boxes either side of the nose, slatted
-  hot-air exits behind the front wheel, ground-effect side pods with swept fins, gold
-  upside-down forks with brake-cooling scoops, big carbon twin front discs, seven-spoke forged
-  wheels with a fatter rear slick, a carbon box swingarm with an aero cover and a spoon, carbon
-  subframe covers, and a short titanium silencer exiting high under the tail. The AI rider
-  figure lies in a racing tuck (back nearly flat, chin behind the screen, knee sliders). It is 6.67 long and 1.93 across the winglets (so the collision
+  sculpted-aero factory prototype, then polished from three concepts): one faceted loft of
+  WedgeParts from a tall raked nose (a big ram-air mouth with an LED lip and a dark radiator
+  with alloy fins, a carbon splitter, a pitot) under a smoked bubble screen, over a tank hump to a
+  high razor tail with a blank race panel, a GPS dome, a camera pod and air outlets. Livery: a
+  Primary body and lower fairing over a carbon belly pan, Secondary only as a chin chevron, a
+  knee flash, a shoulder band and a tail flash (no dark mid-section), Accent rim lines, and the
+  LEDs on their own "Light" paint channel (Neon in the accent, or the secondary when the accent
+  is too dark to glow; every team's accent is bright enough today). Stacked
+  three-element winglet boxes either side of the nose and a two-element side-fairing wing box,
+  both with carbon end plates and an LED leading edge; slatted hot-air exits behind the front
+  wheel, ground-effect side pods with swept fins; gold upside-down forks with gold radial
+  calipers, brake-cooling scoops and fender winglets, carbon twin front discs on gold carriers;
+  cylinder slicks (a fatter rear) on seven split-spoke rims; a carbon box swingarm with an aero
+  cover, an LED edge and a gold ride-height actuator; a short titanium can exiting high under the
+  tail, its header hidden behind the subframe cover. The AI rider figure lies in a racing tuck
+  (back nearly flat, chin behind the screen, a hump and helmet spoiler in the team colours).
+  **Part budget: about 700** (706 visible parts; concept B came in at 805). The GP-1 is about
+  500 and the hypercar 965, so a bike that sits between the Formula 2 and the GP-1 and is seen
+  close up on its stand may cost a little more than the GP-1, but not hypercar money: the wheels
+  are cylinders with seven spokes rather than faceted lofts, LED decals are strips, and the tail
+  tip is one cap. Anything new on the body comes out of that budget. It is 6.67 long and 1.93 across the winglets (so the collision
   chassis is about 1.7 wide). The rider's feet stay on the pegs (CrankRadius 0, no crank) and
   RiderRig pitches the torso down to the low clip-ons, the tuck. A ghost or AI motorbike leans to
   its spec's 62 degrees (a bicycle's ghost 34). Parked: its own paddock stand in front of the HQ,
