@@ -58,7 +58,11 @@ local BROADCAST_EVERY = 0.25
 local CHECKPOINT = 50 -- studs between gap checkpoints
 local LOST_MARGIN = 2.5 -- x track width from the centreline: tracking pauses (the lap is void)
 local TRACK_LIMIT = 5 -- studs past the track edge (car centre) that void a lap for timing
-local SPEED_SLACK = 1.35 -- most a car can advance per tick, as a multiple of its vmax
+local SPEED_SLACK = 1.35 -- most a car can advance along the lap, as a multiple of its vmax
+-- The allowance builds up over real time, banked up to BURST seconds of it (as Laps does for plot
+-- laps): while a car's position stalls on the server for a moment (a replication hiccup: the car is
+-- simulated by its driver's client) and then catches up, the jump is not a cut and loses nothing.
+local BURST = 0.6
 local JOIN_COOLDOWN = 0.5
 local GRID_RETRY = 1.5
 local AI_REACTION = { 0.18, 0.45 } -- seconds from lights out
@@ -97,6 +101,7 @@ type Tracker = {
 	lapStart: number?, -- server time of the last line crossing (nil before the first)
 	valid: boolean, -- the current lap still counts for timing
 	vmax: number,
+	budget: number, -- studs the advance check still allows (refills with time, up to BURST)
 	resetAt: any, -- last seen model ResetAt (guard resets void the lap)
 	started: boolean, -- has a first sample
 }
@@ -294,6 +299,7 @@ local function newTracker(vmax: number): Tracker
 		lapStart = nil,
 		valid = true,
 		vmax = vmax,
+		budget = 0,
 		resetAt = nil,
 		started = false,
 	}
@@ -320,6 +326,7 @@ local function startTracker(t: Tracker, pos: Vector3, at: number)
 	t.nextLine = math.floor(d / lapLength) + 1
 	t.lapStart = nil
 	t.valid = true
+	t.budget = 0
 	t.started = true
 end
 
@@ -345,11 +352,15 @@ local function advance(t: Tracker, pos: Vector3, at: number): (boolean, number, 
 		elseif delta < -frameCount / 2 then
 			delta += frameCount
 		end
-		local maxAdvance = math.ceil(t.vmax * SPEED_SLACK * dt / spacing) + 4
+		local rate = t.vmax * SPEED_SLACK
+		-- (a gap in the samples longer than BURST, off in the scenery, allows that whole gap as before)
+		t.budget = math.min(t.budget + rate * dt, rate * math.max(BURST, dt))
+		local maxAdvance = math.ceil(t.budget / spacing) + 4
 		if delta > maxAdvance then
 			t.valid = false -- a cut or a teleport: no fastest lap, and no free distance
 			delta = maxAdvance
 		end
+		t.budget = math.max(0, t.budget - math.max(delta, 0) * spacing)
 		t.frame += delta
 	end
 	local d0, t0 = t.distance, t.lastT

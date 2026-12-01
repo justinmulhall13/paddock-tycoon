@@ -9,6 +9,7 @@
 #   laps         the plot lap validator (Laps.step): valid laps, cuts, the floor, resets
 #   purchases    Purchases.buy and newSeason: spend, season fee, credit, prepaid, final season
 #   race_payout  the Grand Prix payout: classification, prizes, Race Day boost, stats
+#   race_track   the Grand Prix progress tracker: steady driving, a network stall, a cut, off the track
 #   race_exit    leaving a Grand Prix early: QUIT RACE, disqualified, car removed, quit on the grid
 #   race_entry   entering a Grand Prix: enter, switch car, withdraw, refused cars, full grid, leaving
 #   race_cycle   whole race slots: no entries, quit on the grid, never placed, AI run-out, cleanup
@@ -37,6 +38,7 @@ luau tools/services/savestore.luau -a "$(cat $S/SaveStore.luau)" < /dev/null
 luau tools/services/laps.luau -a "$(cat $S/Laps.luau)" < /dev/null
 luau tools/services/purchases.luau -a "$(cat $S/Purchases.luau)" < /dev/null
 luau tools/services/race_payout.luau -a "$(cat $S/RaceService.luau)" < /dev/null
+luau tools/services/race_track.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/race_exit.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/race_entry.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/race_cycle.luau -a "$(cat $S/RaceService.luau)" < /dev/null
