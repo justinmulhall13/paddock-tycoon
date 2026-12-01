@@ -1827,6 +1827,44 @@ end
 -- first with a jump-start penalty), and they are settled at that worst place; and the fastest lap
 -- is paid only if no car still running can beat it on the lap it is on (else the results pay the
 -- final holder, and the leaver forfeits it).
+
+-- Can this car still running beat a `best` lap on the lap it is on (its last, as someone has the
+-- flag)? Not if it is already `best` into it. An AI car's pace is known: its next crossing is at
+-- aiTimeAt, and it must come before the results (finishBy). A player's lap can't beat it if it was
+-- voided, if their car's lap floor (Races.minLap: anything quicker is disqualified) is not under it,
+-- or if the rest of the lap at the tracker's speed allowance (SPEED_SLACK x vmax, plus the BURST
+-- bank) still takes them past it. (Until 2026-11-30 any car less than `best` into its lap counted,
+-- which is nearly every car still running: a leaver almost never got the bonus, and when nobody
+-- went on to beat the lap, nobody was paid it.)
+local function couldBeatLap(r: Race, other: Car, best: number): boolean
+	local t = other.t
+	local start = t.lapStart
+	if start == nil then
+		return true
+	end
+	if t.lastT - start >= best then
+		return false
+	end
+	local line = t.nextLine * lapLength
+	if other.player then
+		if not t.valid or minLap(other.vehicle, other.vmax) >= best then
+			return false
+		end
+		local rate = math.max(other.vmax, 1) * SPEED_SLACK
+		local earliest = t.lastT + math.max(0, line - t.distance - rate * BURST) / rate
+		return earliest - start < best
+	end
+	local tc = aiTimeAt(r, other, line)
+	if tc == nil then
+		return true -- on its pit run (or not driving to a profile): no closed form, assume it can
+	end
+	local by = r.finishBy
+	if by and tc > by then
+		return false -- the results go out before it gets round
+	end
+	return tc - start < best + TICK -- (its crossing is interpolated between 10 Hz samples)
+end
+
 local function settleLeaver(player: Player)
 	local r = race
 	local car = r and r.byPlayer[player]
@@ -1852,7 +1890,7 @@ local function settleLeaver(player: Player)
 		if i > sorted and (other.lap >= car.lap or (other.lap + 1 == car.lap and since - lo + other.penalty < mine)) then
 			pos += 1
 		end
-		if hasFastest and fastest and (t.lapStart == nil or since - t.lapStart < fastest.time) then
+		if hasFastest and fastest and couldBeatLap(r, other, fastest.time) then
 			hasFastest = false
 		end
 	end

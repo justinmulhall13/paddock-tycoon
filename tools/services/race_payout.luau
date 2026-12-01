@@ -16,7 +16,9 @@
 -- A leaver who took the flag first with a jump-start penalty, while a car a lap down can still come
 -- in under their time: settled at the place behind it, so only one winner is paid and counted. A
 -- leaver holding the fastest lap while a running car can still beat it: no bonus as they leave,
--- the final holder alone is paid it in the results; with nobody left able to beat it, it is paid.
+-- the final holder alone is paid it in the results; with nobody left able to beat it, it is paid:
+-- an AI car whose known pace brings it round slower (or after the results), a player on a voided
+-- lap, or in a car whose lap floor is slower than it.
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Races = require("../../src/shared/Config/Races")
@@ -31,6 +33,7 @@ local HOOK = [[RaceService.__t = {
 	results = results,
 	setRace = function(r) race = r end,
 	setLapLength = function(l) lapLength = l end,
+	useAITimeAt = function(f) aiTimeAt = f end,
 }]]
 local source = SvcLoad.source((...), "RaceService", USAGE, HOOK)
 local C = SvcLoad.checker("race_payout")
@@ -246,7 +249,9 @@ do
 	PD.onLeaving(T.settleLeaver) -- as RaceService.init does
 	local function standing(car)
 		car.standing = { id = car.id, pos = 0, lap = car.lap, distance = 0, finished = car.finished, penalty = 0, dnf = car.dnf }
-		car.t = { distance = car.lap * 1000, speed = 50, lastT = 301, lapStart = 250 }
+		car.t = { distance = car.lap * 1000, speed = 50, lastT = 301, lapStart = 250, valid = true, nextLine = car.lap + 1 }
+		car.vehicle = car.vehicle or "F1"
+		car.vmax = 185
 		car.checkpoints = {}
 		car.slot = 1
 		car.penalty = 0
@@ -314,18 +319,35 @@ do
 		runner2.finishOrder = 0
 		runner2.t.lastT, runner2.t.lapStart = LO + o.since, LO + (o.lapAt or o.since)
 		runner2.best = o.otherBest
+		if o.vehicle then
+			runner2.vehicle = o.vehicle
+		end
+		if o.void then
+			runner2.t.valid = false
+		end
+		if o.aiLap then -- an AI car: its next crossing `aiLap` seconds after it began this lap
+			runner2.player = nil
+			T.useAITimeAt(function(_, car, d)
+				assert(car == runner2 and d == runner2.t.nextLine * 1000, "aiTimeAt asked about the wrong car or distance")
+				return runner2.t.lapStart + o.aiLap
+			end)
+		end
 		local r = {
 			id = 200 + n,
 			event = GP,
 			laps = GP.laps,
 			state = Races.States.Finishing,
 			cars = { runner2, leaver },
-			byPlayer = { [leaver.player] = leaver, [runner2.player] = runner2 },
+			byPlayer = { [leaver.player] = leaver },
 			lightsOut = LO,
 			finishers = 1,
+			finishBy = if o.by then LO + o.by else nil,
 			fastest = if o.best then { id = leaver.id, time = o.best } else nil,
 			standings = { raceId = 200 + n, state = Races.States.Finishing, cars = {} },
 		}
+		if runner2.player then
+			r.byPlayer[runner2.player] = runner2
+		end
 		T.setRace(r)
 		PD.leave(leaver.player)
 		leaver.player.Parent = nil
@@ -393,6 +415,32 @@ do
 		check(os2.data.cash == math.floor(placePrize(2, GP.prizeMult) + 0.5), "fastest-lap leaver, unbeatable: the other paid %d", os2.data.cash)
 		local a = awardOf(r, leaver)
 		check(a ~= nil and a.fastestLap == true, "fastest-lap leaver, unbeatable: not listed with the fastest lap")
+	end
+	-- the leaver holds 60 s and an AI car began its last lap 11 s ago at 64 s pace: it cannot beat
+	-- it, so the bonus is paid as they leave and they are listed with it
+	do
+		local r, leaver, ls, ai = grace({ time = 300, best = 60, since = 301, lapAt = 290, aiLap = 64, by = 400 })
+		check(ls.data.cash == math.floor(placePrize(1, GP.prizeMult) + FL + 0.5), "fastest-lap leaver, slower AI: paid %d without the bonus", ls.data.cash)
+		ai.finished, ai.time, ai.finishOrder, ai.lap = true, 354, 2, GP.laps
+		T.results(r)
+		local a = awardOf(r, leaver)
+		check(a ~= nil and a.fastestLap == true, "fastest-lap leaver, slower AI: not listed with the fastest lap")
+	end
+	-- an AI car at 58 s pace can beat it: no bonus as they leave; one at 58 s pace that only gets
+	-- round after the results (finishBy) cannot
+	do
+		local _, _, ls = grace({ time = 300, best = 60, since = 301, lapAt = 290, aiLap = 58, by = 350 })
+		check(ls.data.cash == math.floor(placePrize(1, GP.prizeMult) + 0.5), "fastest-lap leaver, quicker AI: paid %d", ls.data.cash)
+		local _, _, ls2 = grace({ time = 300, best = 60, since = 301, lapAt = 290, aiLap = 58, by = 340 })
+		check(ls2.data.cash == math.floor(placePrize(1, GP.prizeMult) + FL + 0.5), "fastest-lap leaver, AI after the results: paid %d", ls2.data.cash)
+	end
+	-- a player still running on a voided lap, or in a car whose lap floor is slower than 60 s (the
+	-- Rusty Bike): neither can beat it, so it is paid
+	do
+		local _, _, ls = grace({ time = 300, best = 60, since = 301, lapAt = 290, void = true })
+		check(ls.data.cash == math.floor(placePrize(1, GP.prizeMult) + FL + 0.5), "fastest-lap leaver, other lap void: paid %d", ls.data.cash)
+		local _, _, ls2 = grace({ time = 300, best = 60, since = 301, lapAt = 290, vehicle = "RustyBike" })
+		check(ls2.data.cash == math.floor(placePrize(1, GP.prizeMult) + FL + 0.5), "fastest-lap leaver, slow car: paid %d", ls2.data.cash)
 	end
 end
 
