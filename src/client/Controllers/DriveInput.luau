@@ -755,8 +755,11 @@ local function onPad(_: string, state: Enum.UserInputState, io: InputObject): En
 		-- let go before EXIT_HOLD: say how it works instead of doing nothing (only where getting
 		-- out is allowed; a hold in a race gets DriveController's own reason). No button letters:
 		-- B, Y and A are Circle, Triangle and Cross on a PlayStation controller (the HUD's hint
-		-- tag and controls card show the platform's own button pictures).
-		if released and heldSince and os.clock() - heldSince < EXIT_HOLD and exitShown then
+		-- tag and controls card show the platform's own button pictures). Only a real let-go: a
+		-- Cancel (a panel binding B over this mid-press, or the controls unbound as the car is left)
+		-- is not a tap.
+		local letGo = state == Enum.UserInputState.End and enabled
+		if letGo and heldSince and os.clock() - heldSince < EXIT_HOLD and exitShown then
 			DriveInput.toast(if options.bike
 				then "Press the button shown next to GET OFF"
 				elseif options.canFly or options.heli then "Press the jump button to get out"

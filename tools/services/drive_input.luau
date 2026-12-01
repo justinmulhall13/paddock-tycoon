@@ -397,6 +397,12 @@ do
 	t.DI.setExit(true)
 	pad(t, "ButtonB", "End")
 	check(#t.toasts == 0, "B released without a press: no toast, got %q", table.concat(t.toasts, " | "))
+
+	-- a press cancelled (a popup binding B over the drive keys mid-press): not a tap, nothing
+	pad(t, "ButtonB", "Begin")
+	t.sched.advance(0.1)
+	pad(t, "ButtonB", "Cancel")
+	check(#t.toasts == 0, "B press cancelled: no toast, got %q", table.concat(t.toasts, " | "))
 	t.DI.disable()
 
 	-- a bike gets off with Y (shown on the GET OFF tag), the flyers with A (jump)
