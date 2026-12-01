@@ -1397,24 +1397,28 @@ end
 
 ------------------------------------------------------------------------------------------------
 -- the Grand Prix Motorbike (owner, play-test 2026-12-01: "it needs to look like a moto gp bike
--- like super techy"): an original factory prototype racer. Long, low and forward-leaning: a tall
--- narrow nose raking down to a pointed beak with a slim ram-air slot under it (a dark radiator
--- grille in the mouth, LED eye slits either side) and a smoked bubble screen sweeping up from the
--- beak (the dash and top clamp showing through it); stacked box winglets on the nose and a second
--- wing box on the side fairing, each between carbon end plates with an LED leading edge; a hot-air
--- outlet with carbon louvres behind the front wheel; a raised side pod in the secondary colour on
--- the lower fairing with a carbon ground-effect shelf and swept "stegosaurus" fins; a carbon
--- belly pan under an accent split line; a narrow tank hump the rider tucks onto; a high, sharp
--- tail with a slim seat pad, a sensor fin, an onboard camera pod, a GPS dome and air outlets;
--- gold upside-down forks on black axle clamps, gold radial calipers inside carbon brake-cooling
--- ducts, twin carbon front discs on gold carriers; split-spoke rims on cylinder slicks with an
--- accent rim line; a carbon swingarm with an aero cover and a "spoon" spoiler; a short titanium
--- can high under the tail on a carbon hanger, under a heat shield.
--- Livery: a Primary body with a few deliberate secondary graphics (the chin chevron, the side
--- pods and their fins, the tail flash, one band along the top from the beak over the tank to the
--- tail), accent pinstripes, and a handful of Neon LEDs on the "Light" paint channel (the accent,
--- else the secondary, else the primary: whichever is bright enough to glow). Carbon is a dark
--- woven Fabric. About 680 parts (DESIGN, Grand Prix Motorbike). No number, logo, sponsor or
+-- like super techy"): an original factory prototype racer. Long, low and forward-leaning: a
+-- narrow nose raking down to a pointed beak with a slim dark ram-air slot (a carbon divider in it,
+-- a carbon splitter and a pitot under the chin, no outline and no "eyes") and a smoked bubble
+-- screen rising out of the nose's top line (the dash and top clamp showing through it); a wing box
+-- either side of the nose (two carbon aerofoil elements out to a carbon end plate with a Primary
+-- panel and an LED strip along its foot); one continuous side fairing from the beak to a raked
+-- trailing edge behind the knees, with a dark shut line along its crease, a secondary side flash,
+-- a recessed hot-air outlet with carbon louvres, a raised secondary side pod with an LED strip on
+-- a carbon ground-effect shelf with swept "stegosaurus" fins, and a carbon belly pan under an
+-- accent split line (no bare engine block: the frame's dark side plates and pivot bolts show
+-- behind it); a narrow tank hump with carbon knee pads; a long, sharp tail wedge with a slim seat
+-- pad, a sensor fin, an onboard camera pod, a GPS dome, air outlets and an LED strip along its
+-- crease; gold upside-down forks on black axle clamps, gold radial calipers inside brake-cooling
+-- ducts, a carbon mudguard hugging the tyre, twin front discs (a dark ring round an open centre on
+-- a gold carrier); split-spoke rims on rounded slicks (crown, shoulder, sidewall) with an accent
+-- rim line; a carbon swingarm with an aero cover; a short, fat titanium can under the tail with a
+-- burnt tip and a carbon heat shield.
+-- Livery: a Primary body with a few deliberate secondary graphics (the side flash, the side pods,
+-- the tail flash, one band along the top from the beak over the tank to the tail), accent pins,
+-- and LED strips along panel lines on the "Light" paint channel (the accent, else the secondary,
+-- else the primary: whichever is bright enough to glow). Carbon is a dark SmoothPlastic (Fabric
+-- read as granite). About 810 parts (DESIGN, Grand Prix Motorbike). No number, logo, sponsor or
 -- brand mark; the race panel on the tail stays blank.
 --
 -- Laid out in metres from a real racing motorbike (VehicleSpecs: 2.05 long, 1.45 wheelbase) and
@@ -1426,20 +1430,19 @@ end
 -- PedalR. The seated avatar's torso pitches down to the clip-ons (RiderRig solves the reach), the
 -- tuck.
 local MOTO = {
-	carbon = { color = rgb(22, 23, 26), material = Enum.Material.Fabric },
+	carbon = { color = rgb(19, 20, 23), material = Enum.Material.SmoothPlastic, reflectance = 0.03 },
 	gold = { color = rgb(214, 160, 44), material = Enum.Material.Metal, reflectance = 0.2 },
 	dlc = { color = rgb(40, 42, 48), material = Enum.Material.Metal, reflectance = 0.18 },
 	titanium = { color = rgb(160, 154, 146), material = Enum.Material.Metal, reflectance = 0.18 },
 	burnt = { color = rgb(96, 84, 118), material = Enum.Material.Metal, reflectance = 0.18 },
-	discFace = { color = rgb(22, 22, 25), material = Enum.Material.SmoothPlastic },
-	discRing = { color = rgb(96, 96, 102), material = Enum.Material.Metal, reflectance = 0.1 },
+	discRing = { color = rgb(64, 64, 70), material = Enum.Material.Metal, reflectance = 0.06 },
 	alloy = { color = rgb(170, 174, 182), material = Enum.Material.Metal, reflectance = 0.15 },
 	led = { color = BodyKit.DEFAULT_ACCENT, material = Enum.Material.Neon, paint = "Light" },
 	pin = { color = BodyKit.DEFAULT_ACCENT, material = Enum.Material.SmoothPlastic, paint = "Accent", reflectance = 0.06 },
 	rimLine = { color = BodyKit.DEFAULT_ACCENT, material = Enum.Material.SmoothPlastic, paint = "Accent", reflectance = 0.06 },
 	void = { color = rgb(9, 9, 11), material = Enum.Material.SmoothPlastic },
 	spoke = { color = rgb(66, 68, 76), material = Enum.Material.Metal, reflectance = 0.1 },
-	smoke = { color = rgb(22, 28, 36), material = Enum.Material.SmoothPlastic, transparency = 0.5, reflectance = 0.3 },
+	smoke = { color = rgb(18, 22, 28), material = Enum.Material.SmoothPlastic, transparency = 0.32, reflectance = 0.3 },
 	lens = { color = rgb(60, 92, 120), material = Enum.Material.Glass, reflectance = 0.4 },
 	dash = { color = rgb(120, 200, 230), material = Enum.Material.Neon },
 }
@@ -1452,6 +1455,9 @@ local MOTO = {
 -- twin brake discs (a grey friction band round a carbon face, a gold five-arm carrier on alloy
 -- bobbins) and the rear's steel disc and sprocket.
 local WHEEL_STEP = 0.06
+-- metres out from the centreline: the rear disc (left) and sprocket (right), between the spokes'
+-- faces and the hub's and inboard of the swingarm, so no two faces share a plane (tools/dev/zscan2)
+local MOTO_REAR_DISC = 0.1163
 local function motoWheel(parent: Instance, name: string, pos: Vector3, r: number, w: number, K: number, front: boolean)
 	local m = Instance.new("Model")
 	m.Name = name
@@ -1459,7 +1465,10 @@ local function motoWheel(parent: Instance, name: string, pos: Vector3, r: number
 	tyre.Transparency = 1
 	m.PrimaryPart = tyre
 	local vw = if front then w * 0.92 else w * 1.15
-	cyl(m, vw, 2 * r, pos, Vector3.xAxis, ST.tyre, "Slick")
+	-- the slick's rounded profile: a full-diameter crown, a shoulder step and the sidewall
+	cyl(m, vw * 0.6, 2 * r, pos, Vector3.xAxis, ST.tyre, "Slick")
+	cyl(m, vw * 0.86, 2 * r - 0.022 * K, pos, Vector3.xAxis, ST.tyre, "SlickShoulder")
+	cyl(m, vw, 2 * r - 0.06 * K, pos, Vector3.xAxis, ST.tyre, "SlickWall")
 	local rimR = r - 0.085 * K -- 8.5 cm of rubber over the rim
 	cyl(m, vw + WHEEL_STEP, 2 * rimR, pos, Vector3.xAxis, MOTO.rimLine, "Rim")
 	cyl(m, vw + 2 * WHEEL_STEP, 2 * (rimR - 0.018 * K), pos, Vector3.xAxis, MOTO.void, "RimWell")
@@ -1486,19 +1495,21 @@ local function motoWheel(parent: Instance, name: string, pos: Vector3, r: number
 		for _, s in { -1, 1 } do
 			local c = pos + Vector3.new(s * discX, 0, 0)
 			cyl(m, dt, 0.34 * K, c, Vector3.xAxis, MOTO.discRing, "Disc")
-			cyl(m, dt + WHEEL_STEP, 0.27 * K, c, Vector3.xAxis, MOTO.discFace, "DiscFace")
-			cyl(m, dt + 3 * WHEEL_STEP, 0.075 * K, c, Vector3.xAxis, MOTO.gold, "DiscCarrier")
-			for i = 1, 5 do
-				local a = (i + 0.25) / 5 * math.pi * 2
-				bar(m, at(c, 0.03 * K, a), at(c, 0.122 * K, a), 0.022 * K, dt + 2 * WHEEL_STEP, Vector3.xAxis, MOTO.gold)
-				cyl(m, dt + 3 * WHEEL_STEP, 0.02 * K, at(c, 0.128 * K, a), Vector3.xAxis, MOTO.alloy, "Bobbin")
+			cyl(m, dt + WHEEL_STEP, 0.23 * K, c, Vector3.xAxis, MOTO.void, "DiscFace")
+			cyl(m, dt + 3 * WHEEL_STEP, 0.06 * K, c, Vector3.xAxis, MOTO.gold, "DiscCarrier")
+			for i = 1, 6 do
+				local a = (i + 0.25) / 6 * math.pi * 2
+				bar(m, at(c, 0.025 * K, a), at(c, 0.118 * K, a), 0.014 * K, dt + 2 * WHEEL_STEP, Vector3.xAxis, MOTO.alloy)
+				cyl(m, dt + 3 * WHEEL_STEP, 0.018 * K, at(c, 0.121 * K, a), Vector3.xAxis, MOTO.alloy, "Bobbin")
 			end
 		end
 	else
-		local c = pos + Vector3.new(-discX, 0, 0)
-		cyl(m, dt, 0.22 * K, c, Vector3.xAxis, ST.chrome, "Disc")
-		cyl(m, dt + WHEEL_STEP, 0.11 * K, c, Vector3.xAxis, MOTO.gold, "DiscCarrier")
-		cyl(m, 0.01 * K, 0.2 * K, pos + Vector3.new(discX, 0, 0), Vector3.xAxis, ST.steel, "Sprocket")
+		-- (outboard of the wider rear's spokes and hub, so no two faces share a plane)
+		local c = pos + Vector3.new(-MOTO_REAR_DISC * K, 0, 0)
+		cyl(m, dt, 0.22 * K, c, Vector3.xAxis, ST.steel, "Disc")
+		cyl(m, dt + 2 * WHEEL_STEP, 0.13 * K, c, Vector3.xAxis, MOTO.void, "DiscFace")
+		cyl(m, dt + 4 * WHEEL_STEP, 0.06 * K, c, Vector3.xAxis, MOTO.gold, "DiscCarrier")
+		cyl(m, 0.0155 * K, 0.2 * K, pos + Vector3.new(MOTO_REAR_DISC * K, 0, 0), Vector3.xAxis, ST.steel, "Sprocket")
 	end
 	m.Parent = parent
 	return m
@@ -1647,77 +1658,74 @@ local function moto(model: Model, d: Dims)
 		bar(model, mir(a), mir(b), w * K, t, Vector3.new(-n.X, n.Y, n.Z), style)
 	end
 
-	-- THE FRONT FAIRING, the beak to the trailing edge ahead of the rider's knees. The mouth's ring
-	-- is raked (its chin set back under the beak); the top falls from the cockpit under the screen
-	-- to the beak, and behind the screen it sinks under the tank hump.
+	-- THE FRONT FAIRING, the beak to a raked trailing edge behind the rider's knees, its belly pan
+	-- running back under the engine. The stations keep each side face nearly flat (a fold of a few
+	-- degrees at most between its two triangles), so the panels light as crisp flat facets.
 	local FF = makeShell({
-		{ -1.0, 0.7, 0.045, 0.703, 0.07, 0.738, 0.05, 0.772, 0.782, { 0.035, 0.03, 0.012, 0, -0.005 } }, -- the mouth
-		{ -0.94, 0.672, 0.09, 0.676, 0.125, 0.745, 0.085, 0.83, 0.848 },
-		{ -0.72, 0.638, 0.17, 0.642, 0.21, 0.755, 0.13, 0.893, 0.9 }, -- the winglets' root
-		{ -0.58, 0.62, 0.185, 0.6, 0.222, 0.74, 0.135, 0.885, 0.89 }, -- the cockpit
-		{ -0.49, 0.52, 0.19, 0.48, 0.224, 0.69, 0.13, 0.85, 0.855 }, -- the lower fairing's raked edge
-		{ -0.38, 0.31, 0.19, 0.36, 0.222, 0.62, 0.127, 0.825, 0.83 }, -- the belly pan, sloping up to the side pods
-		{ -0.24, 0.15, 0.18, 0.27, 0.205, 0.5, 0.122, 0.81, 0.815 },
-		{ -0.08, 0.14, 0.15, 0.25, 0.16, 0.45, 0.117, 0.79, 0.795 }, -- pinched at the knees
-		{ 0.04, 0.3, 0.12, 0.34, 0.13, 0.5, 0.11, 0.77, 0.775, { 0.08, 0.07, 0.02, 0, 0 } }, -- the trailing edge
+		{ -1.0, 0.745, 0.058, 0.74, 0.066, 0.795, 0.059, 0.802, 0.802, { 0.022, 0.018, 0.006, 0, -0.002 } }, -- the beak's ram-air slot
+		{ -0.95, 0.7, 0.089, 0.689, 0.115, 0.778, 0.086, 0.847, 0.85 },
+		{ -0.82, 0.66, 0.159, 0.642, 0.188, 0.761, 0.133, 0.891, 0.895 },
+		{ -0.68, 0.635, 0.184, 0.609, 0.209, 0.743, 0.147, 0.896, 0.9 }, -- the winglets' root
+		{ -0.56, 0.58, 0.188, 0.539, 0.214, 0.714, 0.148, 0.886, 0.89 }, -- the lower fairing's raked edge
+		{ -0.42, 0.44, 0.193, 0.37, 0.22, 0.643, 0.147, 0.865, 0.87 }, -- (the keel clears the front tyre)
+		{ -0.26, 0.17, 0.173, 0.198, 0.208, 0.543, 0.119, 0.845, 0.85 }, -- the belly pan
+		{ -0.08, 0.14, 0.155, 0.182, 0.184, 0.475, 0.1, 0.801, 0.805 }, -- pinched at the knees
+		{ 0.08, 0.24, 0.128, 0.272, 0.155, 0.481, 0.099, 0.732, 0.745, { 0.1, 0.08, 0.03, -0.02, -0.04 } }, -- the raked trailing edge
 	})
 	drawShell(FF, {
-		{ "CC", "SS", "PP", "PP" }, -- the beak: a secondary chin chevron under the mouth
-		{ "--", "SP", "PP", "MM" }, -- (the top under the smoked screen is matte black; the underside
-		{ "--", "PP", "PP", "MM" }, -- over the front tyre is left out)
+		{ "CC", "PP", "PP", "PP" }, -- the beak over a carbon chin
+		{ "CC", "PP", "PP", "MM" }, -- (the top under the smoked screen is matte black)
+		{ "CC", "PP", "PP", "MM" },
 		{ "VV", "PP", "PP", "MM" }, -- the radiator behind the front tyre
 		{ "VV", "PP", "PP", "--" }, -- (the top from here back is under the tank hump)
 		{ "CC", "PP", "PP", "--" }, -- the carbon belly pan
 		{ "CC", "PP", "PP", "--" },
 		{ "CC", "PP", "PP", "--" },
 	})
-	cap(model, fullRing(FF.rings[1]), fullRing(FF.rings[2]), false, MOTO.void) -- the ram-air mouth
-	-- the mouth: an accent lip, a carbon divider and alloy radiator vanes across it
+	cap(model, fullRing(FF.rings[1]), fullRing(FF.rings[2]), false, MOTO.void) -- the ram-air slot
+	cap(model, fullRing(FF.rings[#FF.rings]), fullRing(FF.rings[#FF.rings - 1]), true, C)
+	-- a carbon divider standing in the slot; the carbon splitter under the chin and the pitot probe
+	-- on its nose
 	do
-		local mouth = fullRing(FF.rings[1])
-		local c = centroid(mouth)
-		for i = 1, #mouth do
-			local p0, p1 = mouth[i], mouth[(i % #mouth) + 1]
-			local o0, o1 = (p0 - c).Unit * (0.004 * K), (p1 - c).Unit * (0.004 * K)
-			bar(model, p0 + o0 - Vector3.new(0, 0, 0.006 * K), p1 + o1 - Vector3.new(0, 0, 0.006 * K), 0.012 * K, 0.01 * K, Vector3.zAxis, MOTO.pin)
-		end
-		-- the mouth's plane leans back 0.04 over its 8 cm: z at height y
-		local function mz(y: number): number
-			return -0.965 - (y - 0.7) * (0.04 / 0.082) - 0.014
-		end
-		for _, v in { { 0.722, 0.105 }, { 0.742, 0.13 }, { 0.762, 0.11 } } do
-			box(model, M(v[2], 0.006, 0.006), CFrame.new(M(0, v[1], mz(v[1]))) * CFrame.Angles(math.rad(-26), 0, 0), MOTO.alloy, "Vane")
-		end
-		box(model, M(0.008, 0.06, 0.012), CFrame.new(M(0, 0.741, mz(0.741))) * CFrame.Angles(math.rad(-26), 0, 0), C, "MouthDivider")
+		local r1 = FF.rings[1]
+		local y = 0.772
+		local z = r1[5].Z + (r1[1].Z - r1[5].Z) * (r1[5].Y - y) / (r1[5].Y - r1[1].Y)
+		box(model, M(0.008, 0.05, 0.024), CFrame.new(M(0, y, z + 0.004)), C, "SlotDivider")
 	end
-	-- the LED eye slits either side of the beak
-	strip(FF, -0.985, 2.35, -0.915, 2.6, 0.014, 0.008, MOTO.led)
-	-- the carbon splitter under the chin, its accent leading edge, and the pitot ahead of it
-	box(model, M(0.13, 0.01, 0.075), CFrame.new(M(0, 0.664, -0.935)), C, "Splitter")
-	box(model, M(0.13, 0.012, 0.01), CFrame.new(M(0, 0.664, -0.975)), MOTO.pin, "SplitterEdge")
-	cyl(model, 0.05 * K, 0.014 * K, M(0, 0.652, -0.99), Vector3.zAxis, ST.steel, "Pitot")
-	cyl(model, 0.012 * K, 0.024 * K, M(0, 0.652, -0.962), Vector3.zAxis, MOTO.gold, "PitotBase")
+	box(model, M(0.12, 0.01, 0.07), CFrame.new(M(0, 0.69, -0.935)) * CFrame.Angles(math.rad(-6), 0, 0), C, "Splitter")
+	cyl(model, 0.05 * K, 0.012 * K, M(0, 0.678, -0.99), Vector3.zAxis, ST.steel, "Pitot")
+	cyl(model, 0.012 * K, 0.022 * K, M(0, 0.678, -0.962), Vector3.zAxis, MOTO.gold, "PitotBase")
 
-	-- the belly pan's split from the side fairing: an accent pinstripe
-	strip(FF, -0.38, 1.0, -0.24, 1.0, 0.006, 0.006, MOTO.pin)
-	strip(FF, -0.24, 1.0, -0.08, 1.0, 0.006, 0.006, MOTO.pin)
+	-- panel lines: a dark shut line along the crease from the beak to the trailing edge, an LED light
+	-- strip along the nose's crease (the only light on the face), the belly pan's accent split line
+	for _, seg in { { -0.95, -0.82 }, { -0.82, -0.68 }, { -0.68, -0.56 }, { -0.56, -0.42 }, { -0.42, -0.26 }, { -0.26, -0.08 }, { -0.08, 0.075 } } do
+		strip(FF, seg[1], 2.0, seg[2], 2.0, 0.006, 0.004, MOTO.void)
+	end
+	strip(FF, -0.8, 2.04, -0.68, 2.04, 0.009, 0.009, MOTO.led)
+	strip(FF, -0.68, 2.04, -0.56, 2.04, 0.009, 0.009, MOTO.led)
+	strip(FF, -0.42, 1.0, -0.26, 1.0, 0.006, 0.006, MOTO.pin)
+	strip(FF, -0.26, 1.0, -0.08, 1.0, 0.006, 0.006, MOTO.pin)
+
+	-- the side flash: one secondary arrow on the upper flank, from behind the winglets back to a
+	-- point ahead of the rider's knee
+	band(FF, -0.56, -0.3, 2.12, 2.8, 2.3, 2.6, 0.006, Sx)
+	band(FF, -0.3, -0.14, 2.3, 2.6, 2.44, 2.47, 0.006, Sx)
 
 	-- the hot-air outlet behind the front wheel: a dark recess raked like the fairing's leading
-	-- edge, three carbon louvres standing out of it, an LED along its trailing edge
-	band(FF, -0.33, -0.2, 1.62, 1.97, 1.62, 1.97, 0.005, MOTO.void)
+	-- edge, three carbon louvres standing out of it
+	band(FF, -0.4, -0.27, 1.62, 1.95, 1.62, 1.95, 0.005, MOTO.void)
 	for i = 0, 2 do
-		local z = -0.305 + i * 0.04
-		strip(FF, z, 1.64, z - 0.025, 1.95, 0.018, 0.016, C, 0.026)
+		local z = -0.38 + i * 0.04
+		strip(FF, z, 1.64, z - 0.025, 1.93, 0.018, 0.016, C, 0.026)
 	end
-	strip(FF, -0.192, 1.62, -0.192, 1.97, 0.008, 0.01, MOTO.led)
 
-	-- the side pods: a raised secondary panel on the lower fairing, its top edge pinstriped, on a
-	-- carbon ground-effect shelf with a fence, four swept "stegosaurus" fins standing on it
-	band(FF, -0.36, -0.085, 1.15, 1.58, 1.15, 1.51, 0.018, Sx)
-	strip(FF, -0.36, 1.6, -0.24, 1.565, 0.008, 0.026, MOTO.pin)
-	strip(FF, -0.24, 1.565, -0.085, 1.53, 0.008, 0.026, MOTO.pin)
+	-- the side pods: a raised secondary panel on the lower fairing with an LED strip along its top
+	-- edge, on a carbon ground-effect shelf with a fence, three swept "stegosaurus" fins on it
+	band(FF, -0.24, 0.02, 1.15, 1.6, 1.15, 1.5, 0.018, Sx)
+	strip(FF, -0.24, 1.62, -0.08, 1.58, 0.008, 0.026, MOTO.led)
+	strip(FF, -0.08, 1.58, 0.02, 1.52, 0.008, 0.026, MOTO.led)
 	do
-		local y = 0.285
+		local y = 0.265
 		local function edge(z: number): number -- the fairing's surface at height y
 			local p = prof(FF, z)
 			for i = 1, 2 do
@@ -1729,27 +1737,25 @@ local function moto(model: Model, d: Dims)
 			end
 			return p[2].X
 		end
-		local z0, z1 = -0.3, -0.05
+		local z0, z1 = -0.22, 0.02
 		pair(function(s: number)
 			-- (two flat bars, not a loft of wedges: a tilted wedge's box would widen the footprint)
-			bar(model, M(s * (edge(z0) + 0.255) / 2, y, z0 + 0.04), M(s * (edge(z1) + 0.2) / 2, y, z1), (0.255 - edge(z0)) * K, 0.012 * K, Vector3.yAxis, C)
-			bar(model, M(s * 0.252, y - 0.012, z0 + 0.04), M(s * 0.202, y - 0.012, z1), 0.035 * K, 0.008 * K, Vector3.new(s, 0, 0), C)
-			bar(model, M(s * 0.257, y + 0.002, z0 + 0.04), M(s * 0.207, y + 0.002, z1), 0.006 * K, 0.008 * K, Vector3.new(s, 0, 0), MOTO.pin)
+			bar(model, M(s * (edge(z0) + 0.25) / 2, y, z0 + 0.04), M(s * (edge(z1) + 0.2) / 2, y, z1), (0.25 - edge(z0)) * K, 0.012 * K, Vector3.yAxis, C)
+			bar(model, M(s * 0.247, y - 0.012, z0 + 0.04), M(s * 0.197, y - 0.012, z1), 0.035 * K, 0.008 * K, Vector3.new(s, 0, 0), C)
 		end)
 		for i = 0, 2 do
-			local z = -0.2 + i * 0.065
-			local x = 0.255 - (z - z0 - 0.05) * (0.055 / (z1 - z0 - 0.05)) - 0.016
+			local z = -0.13 + i * 0.06
+			local x = 0.25 - (z - z0 - 0.04) * (0.05 / (z1 - z0 - 0.04)) - 0.018
 			pair(function(s: number)
 				local cf = CFrame.new(M(s * x, y + 0.05, z)) * CFrame.Angles(math.rad(28), 0, 0)
 				box(model, M(0.008, 0.1, 0.045), cf, C, "PodFin")
-				box(model, M(0.012, 0.01, 0.05), cf * CFrame.new(M(0, 0.05, 0)), MOTO.pin, "PodFinTip")
 			end)
 		end
 	end
 
-	-- THE SCREEN: a smoked bubble from the beak sweeping up to 1.06 m over the cockpit, open at the
-	-- back; the dash glows under it
-	local GS = { { -0.935, 0.05, 0.862, 0.868 }, { -0.8, 0.09, 0.96, 0.982 }, { -0.62, 0.1, 1.01, 1.0345 }, { -0.485, 0.088, 0.99, 1.01 } }
+	-- THE SCREEN: a smoked bubble rising out of the nose's top line at the beak and sweeping up to
+	-- 1 m over the cockpit, open at the back; the dash glows under it
+	local GS = { { -0.95, 0.075, 0.85, 0.855 }, { -0.68, 0.104, 0.982, 0.997 }, { -0.5, 0.092, 0.972, 0.985 } }
 	local function glassRing(g: { number }): { Vector3 }
 		local base = sp(FF, g[1], 3)
 		return {
@@ -1766,20 +1772,21 @@ local function moto(model: Model, d: Dims)
 		end
 	end
 	box(model, M(0.13, 0.03, 0.075), CFrame.new(M(0, 0.905, -0.64)) * CFrame.Angles(math.rad(28), 0, 0), ST.matte, "Dash")
-	box(model, M(0.09, 0.004, 0.045), CFrame.new(M(0, 0.922, -0.645)) * CFrame.Angles(math.rad(28), 0, 0), MOTO.dash, "DashScreen")
+	box(model, M(0.09, 0.012, 0.045), CFrame.new(M(0, 0.905, -0.64)) * CFrame.Angles(math.rad(28), 0, 0) * CFrame.new(M(0, 0.02, 0)), MOTO.dash, "DashScreen")
 
-	-- THE TANK HUMP: narrow, carbon sides under a primary top, sitting on the fairing's shoulders
-	-- from under the screen back to the seat; the rider's chest rests on it
+	-- THE TANK HUMP: narrow, in the body colour, sitting on the fairing's shoulders from under the
+	-- screen back to the seat; carbon knee pads on its flanks; the rider's chest rests on it
 	do
-		local TK = { { -0.5, 0.1, 0.845, 0.06, 0.88, 0.885 }, { -0.25, 0.13, 0.885, 0.08, 0.93, 0.937 }, { 0.075, 0.1, 0.8, 0.06, 0.82, 0.825 } }
+		local TK = { { -0.56, 0.1, 0.88, 0.06, 0.9, 0.905 }, { -0.25, 0.13, 0.885, 0.08, 0.93, 0.937 }, { 0.075, 0.1, 0.8, 0.06, 0.82, 0.825 } }
 		local stn = {}
 		for _, t in TK do
 			local sh = sp(FF, math.min(t[1], 0.035), 3)
 			table.insert(stn, { t[1], sh.Y - 0.05, sh.X + 0.008, sh.Y - 0.012, t[2], t[3], t[4], t[5], t[6] })
 		end
 		local TANK = makeShell(stn)
-		drawShell(TANK, { { "--", "CC", "PP", "PP" }, { "--", "CC", "PP", "PP" } })
-		box(model, M(0.13, 0.05, 0.01), CFrame.new(M(0, 0.85, -0.497)), C, "TankFront")
+		drawShell(TANK, { { "--", "PP", "PP", "PP" }, { "--", "PP", "PP", "PP" } })
+		box(model, M(0.13, 0.05, 0.01), CFrame.new(M(0, 0.87, -0.557)), C, "TankFront")
+		strip(TANK, -0.12, 1.6, 0.02, 1.5, 0.05, 0.004, C)
 		-- the band along the top, the tank's stretch of it
 		for k = 1, #TK - 1 do
 			local a, b = sp(TANK, TK[k][1], 4) + Vector3.new(0, 0.006, 0), sp(TANK, TK[k + 1][1], 4) + Vector3.new(0, 0.006, 0)
@@ -1787,14 +1794,14 @@ local function moto(model: Model, d: Dims)
 		end
 	end
 
-	-- THE TAIL: from the seat up to a high razor tip
+	-- THE TAIL: a long wedge from the seat to a high, sharp tip
 	local TL = makeShell({
-		{ 0.02, 0.55, 0.09, 0.56, 0.115, 0.66, 0.1, 0.78, 0.79 },
-		{ 0.16, 0.62, 0.1, 0.63, 0.12, 0.7, 0.1, 0.795, 0.8 }, -- the seat
-		{ 0.3, 0.68, 0.1, 0.69, 0.12, 0.79, 0.09, 0.91, 0.925 }, -- the hump behind the rider
-		{ 0.55, 0.78, 0.085, 0.79, 0.1, 0.86, 0.075, 0.95, 0.965 },
-		{ 0.8, 0.87, 0.055, 0.875, 0.065, 0.92, 0.045, 0.975, 0.99 },
-		{ 1.0, 0.965, 0.012, 0.966, 0.014, 0.98, 0.01, 0.995, 1.0 }, -- the razor tip
+		{ 0.02, 0.56, 0.095, 0.569, 0.118, 0.662, 0.093, 0.779, 0.79 },
+		{ 0.16, 0.6, 0.101, 0.611, 0.12, 0.69, 0.099, 0.789, 0.8 }, -- the seat
+		{ 0.3, 0.66, 0.1, 0.672, 0.12, 0.756, 0.098, 0.859, 0.87 }, -- the hump behind the rider
+		{ 0.55, 0.74, 0.081, 0.751, 0.097, 0.815, 0.079, 0.9, 0.91 },
+		{ 0.8, 0.82, 0.051, 0.827, 0.061, 0.868, 0.048, 0.933, 0.94 },
+		{ 1.0, 0.9, 0.01, 0.902, 0.018, 0.933, 0.014, 0.953, 0.955 }, -- the razor tip
 	})
 	drawShell(TL, {
 		{ "--", "CC", "PP", "--" }, -- (under the seat pad)
@@ -1803,7 +1810,7 @@ local function moto(model: Model, d: Dims)
 		{ "CC", "SS", "PS", "PP" }, -- the tail flash: secondary under the crease, kicking up to the tip
 		{ "CC", "SS", "SS", "PP" },
 	})
-	box(model, M(0.03, 0.04, 0.008), CFrame.new(M(0, 0.982, 1.0)), C, "TipCap")
+	box(model, M(0.03, 0.04, 0.008), CFrame.new(M(0, 0.93, 1.0)), C, "TipCap")
 	-- the blank race panel each side of the tail
 	band(TL, 0.34, 0.5, 2.15, 2.75, 2.15, 2.75, 0.01, Sx)
 	-- the band along the top, nose to tail
@@ -1812,17 +1819,14 @@ local function moto(model: Model, d: Dims)
 		local w = 0.07 * (1 - (seg[1] - 0.17) / 1.1)
 		bar(model, a * K, b * K, w * K, 0.008 * K, (b - a):Cross(Vector3.xAxis).Unit * -1, Sx)
 	end
-	do
-		local a, b = sp(FF, -0.995, 4) + Vector3.new(0, 0.006, 0), sp(FF, -0.94, 4) + Vector3.new(0, 0.006, 0)
-		bar(model, a * K, b * K, 0.05 * K, 0.008 * K, (b - a):Cross(Vector3.xAxis).Unit * -1, Sx)
-	end
-	-- air outlets on the tail's flanks behind the race panel, an LED under each, the tail light
-	-- along the underside of the tip
+	-- air outlets on the tail's flanks behind the race panel, the LED strip along the tail's crease,
+	-- the tail light along the underside of the tip
 	for i = 0, 2 do
 		local z = 0.58 + i * 0.05
 		strip(TL, z, 2.3, z + 0.03, 2.8, 0.016, 0.006, MOTO.void)
 	end
-	strip(TL, 0.72, 1.06, 0.93, 1.06, 0.01, 0.006, MOTO.led)
+	strip(TL, 0.55, 2.0, 0.8, 2.0, 0.009, 0.008, MOTO.led)
+	strip(TL, 0.8, 2.0, 0.97, 2.0, 0.009, 0.008, MOTO.led)
 	strip(TL, 0.86, 0.55, 0.98, 0.55, 0.012, 0.006, ST.redLight)
 	-- the sensor fin on the tail's spine, the onboard camera pod and the GPS dome on the hump
 	wedgePart(model, M(0.007, 0.05, 0.14), CFrame.new(sp(TL, 0.86, 4) * K + M(0, 0.03, 0)), C)
@@ -1838,42 +1842,28 @@ local function moto(model: Model, d: Dims)
 	local saddleTop = M(0, 0.83, 0.13)
 	box(model, M(0.17, 0.03, 0.24), CFrame.new(saddleTop - M(0, 0.015, 0)), ST.matte, "Saddle")
 
-	-- stacked box winglets either side of the nose: three carbon elements (accent leading edges)
-	-- out to a carbon end plate with a swept front and an LED leading edge
-	for _, w in { { y = 0.865, z = -0.76, root = 0.13, chord = 0.12 }, { y = 0.815, z = -0.745, root = 0.152, chord = 0.13 }, { y = 0.765, z = -0.73, root = 0.182, chord = 0.14 } } do
+	-- the wing box either side of the nose: two thick carbon elements, one over the other, out to a
+	-- carbon end plate with a swept leading edge, a body-colour panel on its face and an LED strip
+	-- along its foot
+	for _, w in { { y = 0.86, z = -0.74, root = 0.135, chord = 0.13 }, { y = 0.795, z = -0.725, root = 0.165, chord = 0.15 } } do
 		local span = 0.285 - w.root
 		pair(function(s: number)
-			local cf = CFrame.new(M(s * (w.root + span / 2), w.y, w.z)) * CFrame.Angles(math.rad(-7), 0, 0)
-			box(model, M(span, 0.012, w.chord), cf, C, "Winglet")
-			box(model, M(span, 0.016, 0.014), cf * CFrame.new(M(0, 0.001, -w.chord / 2 + 0.006)), MOTO.pin, "WingletEdge")
+			local cf = CFrame.new(M(s * (w.root + span / 2), w.y, w.z)) * CFrame.Angles(math.rad(-8), 0, 0)
+			box(model, M(span, 0.02, w.chord), cf, C, "Winglet")
+			wedgePart(model, M(span, 0.02, 0.03), cf * CFrame.new(M(0, 0, -w.chord / 2 - 0.015)), C)
 		end)
 	end
 	pair(function(s: number)
-		box(model, M(0.008, 0.13, 0.1), CFrame.new(M(s * 0.289, 0.815, -0.71)), P, "WingletPlate")
-		wedgePart(model, M(0.008, 0.13, 0.06), CFrame.new(M(s * 0.289, 0.815, -0.79)), P)
-		bar(model, M(s * 0.294, 0.751, -0.82), M(s * 0.294, 0.879, -0.76), 0.01 * K, 0.004 * K, Vector3.new(s, 0, 0), MOTO.led)
-		box(model, M(0.012, 0.13, 0.008), CFrame.new(M(s * 0.289, 0.815, -0.658)), MOTO.pin, "WingletTrail")
-	end)
-	-- the second wing box on the side fairing behind the front tyre: a primary element over a
-	-- carbon one, out to a carbon end plate with an LED leading edge
-	for e, el in { { 0.6, -0.43, 0.085, 0.215 }, { 0.54, -0.415, 0.1, 0.205 } } do
-		local span = 0.278 - el[4]
-		pair(function(s: number)
-			local cf = CFrame.new(M(s * (el[4] + span / 2), el[1], el[2])) * CFrame.Angles(math.rad(-10), 0, 0)
-			box(model, M(span, 0.012, el[3]), cf, if e == 1 then P else C, "SideWing")
-			box(model, M(span, 0.016, 0.012), cf * CFrame.new(M(0, 0.001, -el[3] / 2 + 0.005)), MOTO.pin, "SideWingEdge")
-		end)
-	end
-	pair(function(s: number)
-		box(model, M(0.008, 0.14, 0.07), CFrame.new(M(s * 0.282, 0.57, -0.4)), C, "SideWingPlate")
-		wedgePart(model, M(0.008, 0.14, 0.05), CFrame.new(M(s * 0.282, 0.57, -0.46)), C)
-		bar(model, M(s * 0.287, 0.502, -0.484), M(s * 0.287, 0.638, -0.438), 0.009 * K, 0.004 * K, Vector3.new(s, 0, 0), MOTO.led)
+		box(model, M(0.008, 0.13, 0.11), CFrame.new(M(s * 0.285, 0.83, -0.69)), C, "WingletPlate")
+		wedgePart(model, M(0.008, 0.13, 0.07), CFrame.new(M(s * 0.285, 0.83, -0.78)), C)
+		box(model, M(0.012, 0.05, 0.08), CFrame.new(M(s * 0.293, 0.85, -0.69)), P, "WingletBadge")
+		bar(model, M(s * 0.285, 0.761, -0.81), M(s * 0.285, 0.761, -0.64), 0.008 * K, 0.008 * K, Vector3.new(s, 0, 0), MOTO.led)
 	end)
 
 	-- upside-down forks either side of the front tyre (24 degrees of rake): chunky gold outer tubes
 	-- up to the top clamp, black DLC sliders with alloy seals down to black axle clamps; a gold
-	-- radial caliper behind each leg inside a carbon brake-cooling duct; a carbon mudguard with a
-	-- winglet each side
+	-- radial caliper behind each leg inside a carbon brake-cooling duct; a carbon mudguard hugging
+	-- the tyre on stays to the sliders, a winglet each side
 	local rake = math.rad(24)
 	local up = Vector3.new(0, math.cos(rake), math.sin(rake))
 	local legX = 0.14
@@ -1882,34 +1872,36 @@ local function moto(model: Model, d: Dims)
 		local mid = axle + up * (0.22 * K)
 		local top = axle + up * (0.6 * K) -- inside the fairing's top
 		rod(model, mid, top, 0.066 * K, MOTO.gold)
-		cyl(model, 0.018 * K, 0.07 * K, mid + up * (0.004 * K), up, MOTO.alloy, "ForkSeal")
+		cyl(model, 0.03 * K, 0.07 * K, mid, up, MOTO.alloy, "ForkSeal")
 		rod(model, axle + up * (0.03 * K), mid, 0.048 * K, MOTO.dlc)
-		box(model, M(0.06, 0.1, 0.085), CFrame.new(axle + up * (0.025 * K)) * CFrame.Angles(-rake, 0, 0), ST.matte, "AxleClamp")
-		cyl(model, 0.064 * K, 0.026 * K, axle + M(s * 0.012, 0, 0), Vector3.xAxis, MOTO.alloy, "AxleNut")
+		box(model, M(0.05, 0.1, 0.085), CFrame.new(axle + up * (0.025 * K) + M(s * 0.005, 0, 0)) * CFrame.Angles(-rake, 0, 0), ST.matte, "AxleClamp")
+		cyl(model, 0.064 * K, 0.026 * K, axle + M(s * 0.02, 0, 0), Vector3.xAxis, MOTO.alloy, "AxleNut")
 		-- the radial caliper: a gold block straddling the disc's rim behind the leg, bolted to the
 		-- clamp; the duct round it with its dark mouth forwards
 		local ca = math.rad(150) -- round from the front, up and back
 		local cpos = M(s * 0.112, rF + math.sin(ca) * 0.15, zF - math.cos(ca) * 0.15)
 		local cf = CFrame.lookAt(cpos, cpos + Vector3.new(0, math.cos(ca), math.sin(ca)))
 		box(model, M(0.05, 0.045, 0.1), cf, MOTO.gold, "Caliper")
-		box(model, M(0.056, 0.012, 0.03), cf * CFrame.new(M(0, 0.02, 0.04)), MOTO.alloy, "CaliperBolt")
+		box(model, M(0.07, 0.012, 0.03), cf * CFrame.new(M(0, 0.028, 0.03)), MOTO.alloy, "CaliperBolt")
 		local duct = CFrame.new(M(s * 0.148, rF + 0.09, zF + 0.1)) * CFrame.Angles(-rake * 0.6, 0, 0)
 		box(model, M(0.024, 0.09, 0.12), duct, C, "BrakeDuct")
-		box(model, M(0.028, 0.07, 0.012), duct * CFrame.new(M(0, 0, -0.064)), ST.matte, "DuctMouth")
-		box(model, M(0.028, 0.008, 0.11), duct * CFrame.new(M(0, 0.049, 0)), MOTO.pin, "DuctStripe")
-		box(model, M(0.05, 0.008, 0.06), CFrame.new(M(s * 0.08, rF + 0.3, zF - 0.11)) * CFrame.Angles(math.rad(12), 0, s * math.rad(-10)), C, "FenderWing")
+		box(model, M(0.028, 0.07, 0.012), duct * CFrame.new(M(0, 0, -0.064)), MOTO.void, "DuctMouth")
+		-- the mudguard's stay down to the slider and its winglet
+		local g = M(s * 0.068, rF + math.sin(math.rad(80)) * (rF + 0.012), zF - math.cos(math.rad(80)) * (rF + 0.012))
+		bar(model, g, axle + up * (0.16 * K) + M(-s * 0.03, 0, 0), 0.04 * K, 0.008 * K, Vector3.xAxis, C)
+		box(model, M(0.05, 0.008, 0.06), CFrame.new(M(s * 0.085, rF + 0.29, zF - 0.1)) * CFrame.Angles(math.rad(14), 0, s * math.rad(-12)), C, "FenderWing")
 	end
 	local crown = M(0, rF, zF) + up * (0.6 * K)
 	box(model, M(0.32, 0.03, 0.08), CFrame.new(crown) * CFrame.Angles(-rake, 0, 0), MOTO.alloy, "TopClamp")
 	pair(function(s: number)
 		cyl(model, 0.03 * K, 0.04 * K, crown + M(s * legX, 0, 0) + up * (0.02 * K), up, MOTO.gold, "ForkCap")
 	end)
-	for k = 0, 3 do
-		local a0, a1 = math.rad(55 + k * 17), math.rad(55 + (k + 1) * 17)
-		local R = rF + 0.025
+	for k = 0, 4 do
+		local a0, a1 = math.rad(38 + k * 19), math.rad(38 + (k + 1) * 19)
+		local R = rF + 0.014
 		local p0 = M(0, rF + math.sin(a0) * R, zF - math.cos(a0) * R)
 		local p1 = M(0, rF + math.sin(a1) * R, zF - math.cos(a1) * R)
-		bar(model, p0, p1, 0.13 * K, 0.008 * K, (p0 + p1) / 2 - hubF, C)
+		bar(model, p0, p1, 0.115 * K, 0.008 * K, (p0 + p1) / 2 - hubF, C)
 	end
 
 	-- clip-on bars just below the top clamp, grips out past the fairing's flanks, a lever guard
@@ -1923,17 +1915,16 @@ local function moto(model: Model, d: Dims)
 	end
 	bar(model, gripR + M(-0.03, 0.02, -0.1), gripR + M(0.04, 0.02, -0.1), 0.02 * K, 0.006 * K, Vector3.zAxis, C)
 
-	-- the engine in the gap under the seat: dark cases with alloy covers each side
-	box(model, M(0.2, 0.22, 0.18), CFrame.new(M(0, 0.36, 0.1)), MOTO.dlc, "Engine")
+	-- behind the fairing, under the tail: the frame's machined side plates from the tank down to
+	-- the swingarm pivot (the engine is inside the fairing), the rear shock's gold spring between
+	-- them, and a carbon cover over the subframe under the seat
 	pair(function(s: number)
-		cyl(model, 0.02 * K, 0.13 * K, M(s * 0.105, 0.36, 0.1), Vector3.xAxis, MOTO.alloy, "EngineCover")
+		quad(model, M(s * 0.118, 0.7, 0.02), M(s * 0.118, 0.62, 0.17), M(s * 0.118, 0.44, 0.22), M(s * 0.118, 0.36, 0.12), M(0, 0.55, 0.12), 0.02 * K, MOTO.dlc)
+		cyl(model, 0.03 * K, 0.07 * K, M(s * 0.125, 0.42, 0.16), Vector3.xAxis, MOTO.alloy, "PivotBolt")
+		bar(model, M(s * 0.125, 0.66, 0.06), M(s * 0.125, 0.5, 0.18), 0.012 * K, 0.004 * K, Vector3.new(s, 0, 0), MOTO.pin)
+		quad(model, M(s * 0.1, 0.6, 0.17), M(s * 0.096, 0.65, 0.4), M(s * 0.09, 0.71, 0.4), M(s * 0.1, 0.62, 0.05), M(0, 0.62, 0.25), 0.01 * K, C)
 	end)
-	-- the subframe covers: a primary panel each side under the seat, from the fairing's trailing
-	-- edge back under the tail, a dark vent slot in it
-	tri2(M(0.105, 0.6, 0.05), M(0.098, 0.7, 0.42), M(0.118, 0.44, 0.24), M(0, 0.62, 0.3), 0.01 * K, P)
-	pair(function(s: number)
-		bar(model, M(s * 0.116, 0.62, 0.15), M(s * 0.108, 0.66, 0.32), 0.016 * K, 0.006 * K, Vector3.new(s, 0, 0), MOTO.void)
-	end)
+	rod(model, M(0, 0.46, 0.22), M(0, 0.6, 0.3), 0.05 * K, MOTO.gold)
 
 	-- swingarm: deep carbon box sides from the pivot to the rear axle either side of the tyre, a
 	-- primary aero cover on the front half with an accent edge, the "spoon" spoiler between the arms
@@ -1942,32 +1933,24 @@ local function moto(model: Model, d: Dims)
 	tri2(M(0.158, 0.495, 0.16), M(0.158, 0.35, 0.16), M(0.158, 0.3, 0.5), M(0, 0.4, 0.3), 0.008 * K, P)
 	pair(function(s: number)
 		bar(model, M(s * 0.161, 0.5, 0.14), M(s * 0.161, 0.36, 0.7), 0.01 * K, 0.006 * K, Vector3.new(s, 0, 0), MOTO.pin)
-		box(model, M(0.03, 0.04, 0.05), CFrame.new(M(s * 0.15, rR, zR + 0.02)), MOTO.gold, "Adjuster")
+		box(model, M(0.04, 0.04, 0.05), CFrame.new(M(s * 0.15, rR, zR + 0.02)), MOTO.alloy, "Adjuster")
 	end)
 	wedgePart(model, M(0.24, 0.03, 0.14), CFrame.new(M(0, 0.27, 0.36)) * CFrame.Angles(math.rad(-6), 0, 0), C)
 	cyl(model, 0.34 * K, 0.05 * K, M(0, 0.42, 0.16), Vector3.xAxis, MOTO.alloy, "Pivot")
-	rod(model, M(-0.15, 0.46, 0.22), M(-0.15, 0.58, 0.3), 0.035 * K, MOTO.gold)
-	rod(model, M(-0.15, 0.58, 0.3), M(-0.09, 0.63, 0.3), 0.01 * K, ST.matte)
-	-- the rear caliper on the disc's top (left), the chain from the gearbox sprocket to the rear one
-	-- (right) over a carbon chain guard
-	box(model, M(0.04, 0.05, 0.08), CFrame.new(M(-0.112, rR + 0.1, zR - 0.02)), MOTO.gold, "RearCaliper")
-	local front = M(0.112, 0.42, 0.06)
-	cyl(model, 0.008 * K, 0.08 * K, front, Vector3.xAxis, MOTO.alloy, "Sprocket")
-	bar(model, front + M(0, 0.04, 0), hubR + M(0.112, 0.1, 0), 0.012 * K, 0.008 * K, Vector3.xAxis, ST.steel)
-	bar(model, front + M(0, -0.04, 0), hubR + M(0.112, -0.1, 0), 0.012 * K, 0.008 * K, Vector3.xAxis, ST.steel)
-	wedgePart(model, M(0.006, 0.04, 0.2), CFrame.new(M(0.112, 0.31, 0.38)) * CFrame.Angles(math.rad(-10), math.pi, 0), C)
+	rod(model, M(-0.155, 0.46, 0.22), M(-0.155, 0.56, 0.29), 0.03 * K, MOTO.gold)
+	-- the rear caliper on the disc's top (left)
+	box(model, M(0.04, 0.05, 0.08), CFrame.new(M(-MOTO_REAR_DISC, rR + 0.1, zR - 0.02)), MOTO.gold, "RearCaliper")
 
-	-- exhaust: a short, fat titanium can high under the tail on the right (the header hidden in the
-	-- subframe), a burnt-titanium end, a carbon heat shield over it and a carbon hanger up to the tail
-	local ex0, ex1 = M(0.14, 0.665, 0.48), M(0.14, 0.775, 0.8)
+	-- exhaust: a short, fat titanium can tucked under the tail (the headers stay inside the
+	-- fairing and the subframe cover), rising to a burnt-titanium tip with a dark bore just under
+	-- the tail light, a carbon heat shield along its outer side
+	local ex0, ex1 = M(0.05, 0.69, 0.5), M(0.04, 0.775, 0.88)
 	local dir = (ex1 - ex0).Unit
-	rod(model, ex0, ex1, 0.105 * K, MOTO.titanium)
-	cyl(model, 0.035 * K, 0.075 * K, ex0 - dir * (0.015 * K), dir, MOTO.burnt, "ExhaustInlet")
-	cyl(model, 0.014 * K, 0.112 * K, ex1 - dir * (0.012 * K), dir, MOTO.alloy, "ExhaustRing")
-	cyl(model, 0.03 * K, 0.088 * K, ex1 + dir * (0.012 * K), dir, MOTO.burnt, "ExhaustTip")
-	cyl(model, 0.03 * K, 0.064 * K, ex1 + dir * (0.02 * K), dir, ST.matte, "ExhaustBore")
-	bar(model, ex0:Lerp(ex1, 0.15) + M(0.04, 0.035, 0), ex0:Lerp(ex1, 0.85) + M(0.04, 0.035, 0), 0.06 * K, 0.008 * K, Vector3.new(1, 1, 0).Unit, C)
-	bar(model, ex0:Lerp(ex1, 0.7) + M(-0.02, 0.04, 0), M(0.07, 0.86, 0.76), 0.03 * K, 0.008 * K, Vector3.zAxis, C)
+	rod(model, ex0, ex1, 0.1 * K, MOTO.titanium)
+	cyl(model, 0.012 * K, 0.106 * K, ex1 - dir * (0.03 * K), dir, MOTO.alloy, "ExhaustRing")
+	cyl(model, 0.035 * K, 0.09 * K, ex1 + dir * (0.016 * K), dir, MOTO.burnt, "ExhaustTip")
+	cyl(model, 0.04 * K, 0.066 * K, ex1 + dir * (0.024 * K), dir, ST.matte, "ExhaustBore")
+	bar(model, ex0:Lerp(ex1, 0.1) + M(0.05, 0.01, 0), ex0:Lerp(ex1, 0.8) + M(0.05, 0.01, 0), 0.07 * K, 0.008 * K, Vector3.xAxis, C)
 
 	-- footpegs on rearsets, high and set back, each with a heel plate
 	local peg = M(0, 0.47, 0.24)
@@ -2201,64 +2184,68 @@ function BodyKit.addDriver(model: Model)
 	local bar = model:GetAttribute("BarPoint")
 	local pedal = model:GetAttribute("PedalPoint")
 	if typeof(bar) == "Vector3" and typeof(pedal) == "Vector3" and model:GetAttribute("Footpegs") == true then
-		-- a motorbike racer in a full tuck: hips back on the seat pad, chest down on the tank, the
-		-- helmet low behind the screen's trailing edge, elbows out and bent to the clip-ons, knees
-		-- out past the fairing (a slider on each) and the boots up on the rearsets
+		-- a motorbike racer in a full tuck, in leathers of the secondary colour with a body-colour
+		-- aero hump (so the rider stands out from the bodywork): hips back on the seat pad, the torso
+		-- lying low along the tank, the helmet down behind the screen's trailing edge, elbows tucked
+		-- below the shoulders and bent to the clip-ons, knees pressed to the tank's flanks outside
+		-- the fairing and the boots up on the rearsets
 		local half = model:GetAttribute("PedalHalf")
 		local gh = model:GetAttribute("GripHalf")
 		local gripX = if type(gh) == "number" then gh else 0.8
-		local hip = seatPos + Vector3.new(0, 0.34, 0.1)
-		local shoulder = hip + Vector3.new(0, 0.36, (bar.Z - hip.Z) * 0.8)
-		local torso = Instance.new("Part")
-		torso.Size = Vector3.new(0.64, 0.34, (shoulder - hip).Magnitude + 0.3)
-		torso.CFrame = CFrame.lookAt((hip + shoulder) / 2, shoulder)
-		apply(torso, suit)
-		torso.Name = "Torso"
-		torso.Parent = fig
-		local L = torso.Size.Z
-		-- the leathers' aero hump behind the helmet, a stripe down the spine, rounded shoulders
-		local hump = Instance.new("WedgePart")
-		hump.Size = Vector3.new(0.34, 0.12, L * 0.36)
-		hump.CFrame = torso.CFrame * CFrame.new(0, 0.17 + 0.06, -L * 0.26) * CFrame.Angles(0, math.pi, 0)
-		apply(hump, suit)
-		hump.Name = "Hump"
-		hump.Parent = fig
-		box(fig, Vector3.new(0.12, 0.02, L * 0.55), torso.CFrame * CFrame.new(0, 0.175, L * 0.2), ST.secondary, "BackStripe")
-		for _, s in { -1, 1 } do
-			ball(fig, 0.36, shoulder + Vector3.new(s * 0.26, -0.04, 0.02), suit)
+		local pegX = if type(half) == "number" then half else 0.5
+		local leathers = ST.secondary
+		local hip = seatPos + Vector3.new(0, 0.45, 0.15)
+		local shoulder = Vector3.new(0, hip.Y + 0.36, bar.Z + 0.48)
+		-- the torso a rounded tube along the spine (hips to shoulders) in the leathers, the aero hump
+		-- behind the helmet in the body colour, an accent stripe down the back
+		rod(fig, hip + (hip - shoulder).Unit * 0.12, shoulder, 0.5, leathers)
+		ball(fig, 0.5, hip + (hip - shoulder).Unit * 0.12, leathers)
+		local spine = (shoulder - hip).Unit
+		local back = spine:Cross(Vector3.xAxis).Unit
+		if back.Y < 0 then
+			back = -back
 		end
-		-- the helmet: a shell in the accent colour, a wraparound dark visor, a secondary spoiler
-		local helmetAt = shoulder + Vector3.new(0, 0.1, -0.36)
-		ball(fig, 0.82, helmetAt, helmet)
+		rod(fig, shoulder - spine * 0.12 + back * 0.17, shoulder - spine * 0.62 + back * 0.12, 0.3, suit)
+		local s0, s1 = hip + back * 0.25, shoulder - spine * 0.25 + back * 0.25
+		box(fig, Vector3.new(0.1, 0.02, (s1 - s0).Magnitude), CFrame.lookAt((s0 + s1) / 2, s1, back), ST.accent, "BackStripe")
+		for _, s in { -1, 1 } do
+			ball(fig, 0.34, shoulder + Vector3.new(s * 0.24, -0.03, 0.04), leathers)
+		end
+		-- the helmet: a rounded shell in the body colour, a secondary chin bar and spoiler, a dark
+		-- visor wrapping round the front
+		local helmetAt = Vector3.new(0, shoulder.Y + 0.12, bar.Z + 0.14)
+		ball(fig, 0.8, helmetAt, suit)
 		local visor = { color = rgb(16, 18, 22), material = Enum.Material.SmoothPlastic, reflectance = 0.35 }
-		box(fig, Vector3.new(0.34, 0.2, 0.1), CFrame.new(helmetAt + Vector3.new(0, 0.04, -0.4)), visor, "Visor")
+		box(fig, Vector3.new(0.4, 0.16, 0.1), CFrame.new(helmetAt + Vector3.new(0, 0.05, -0.36)), visor, "Visor")
 		for _, s in { -1, 1 } do
-			box(fig, Vector3.new(0.26, 0.2, 0.1), CFrame.new(helmetAt + Vector3.new(s * 0.25, 0.04, -0.3)) * CFrame.Angles(0, s * math.rad(-42), 0), visor, "Visor")
+			box(fig, Vector3.new(0.24, 0.16, 0.1), CFrame.new(helmetAt + Vector3.new(s * 0.25, 0.05, -0.27)) * CFrame.Angles(0, s * math.rad(-45), 0), visor, "Visor")
 		end
+		box(fig, Vector3.new(0.4, 0.12, 0.18), CFrame.new(helmetAt + Vector3.new(0, -0.13, -0.28)) * CFrame.Angles(math.rad(-20), 0, 0), leathers, "ChinBar")
 		local spoiler = Instance.new("WedgePart")
-		spoiler.Size = Vector3.new(0.3, 0.12, 0.32)
-		spoiler.CFrame = CFrame.new(helmetAt + Vector3.new(0, 0.32, 0.26))
-		apply(spoiler, ST.secondary)
+		spoiler.Size = Vector3.new(0.28, 0.1, 0.3)
+		spoiler.CFrame = CFrame.new(helmetAt + Vector3.new(0, 0.3, 0.26))
+		apply(spoiler, leathers)
 		spoiler.Name = "HelmetSpoiler"
 		spoiler.Parent = fig
 		for _, s in { -1, 1 } do
-			-- arms: elbows out and bent, gloves on the grips
-			local sh = shoulder + Vector3.new(s * 0.28, -0.06, 0.02)
+			-- arms: the elbows tucked in under the shoulders, the forearms forward to gloves on the grips
+			local sh = shoulder + Vector3.new(s * 0.28, -0.05, 0.04)
 			local grip = bar + Vector3.new(s * gripX, 0, 0)
-			local elbow = (sh + grip) / 2 + Vector3.new(s * 0.14, -0.06, 0.3)
-			rod(fig, sh, elbow, 0.21, suit)
-			ball(fig, 0.22, elbow, suit)
-			rod(fig, elbow, grip + Vector3.new(-s * 0.08, 0.04, 0.02), 0.19, suit)
-			box(fig, Vector3.new(0.2, 0.2, 0.24), CFrame.new(grip + Vector3.new(-s * 0.06, 0.04, 0)), ST.matte, "Glove")
-			-- legs: knees out past the fairing, boots on the pegs
-			local foot = pedal + Vector3.new(s * (if type(half) == "number" then half else 0.5), 0.1, 0.02)
-			local hipJ = hip + Vector3.new(s * 0.25, -0.08, 0.02)
-			local knee = Vector3.new(s * 0.68, hip.Y - 0.75, hip.Z - 0.62)
-			rod(fig, hipJ, knee, 0.28, suit)
-			ball(fig, 0.27, knee, suit)
-			rod(fig, knee, foot, 0.23, suit)
-			box(fig, Vector3.new(0.07, 0.18, 0.24), CFrame.lookAt(knee + Vector3.new(s * 0.15, -0.02, -0.02), knee + Vector3.new(s * 0.15, -0.02, -0.02) + (foot - hipJ).Unit), ST.secondary, "KneeSlider")
-			box(fig, Vector3.new(0.26, 0.22, 0.4), CFrame.lookAt(foot + Vector3.new(0, 0.02, 0.06), foot + Vector3.new(0, 0.02, 0.06) + Vector3.new(0, -0.35, 1).Unit), ST.matte, "Boot")
+			local elbow = Vector3.new(s * (gripX - 0.12), grip.Y + 0.14, grip.Z + 0.36)
+			rod(fig, sh, elbow, 0.2, leathers)
+			ball(fig, 0.21, elbow, leathers)
+			rod(fig, elbow, grip + Vector3.new(-s * 0.06, 0.05, 0.06), 0.18, leathers)
+			box(fig, Vector3.new(0.2, 0.18, 0.22), CFrame.new(grip + Vector3.new(-s * 0.05, 0.05, 0)), ST.matte, "Glove")
+			-- legs: thighs over the tank's flanks, knees pressed to it outside the fairing (a black
+			-- slider each), shins down to the boots on the pegs
+			local hipJ = hip + Vector3.new(s * 0.32, -0.08, -0.02)
+			local knee = Vector3.new(s * 0.68, pedal.Y + (bar.Y - pedal.Y) * 0.68, bar.Z + (pedal.Z - bar.Z) * 0.55)
+			local foot = pedal + Vector3.new(s * (pegX + 0.08), 0.1, 0.05)
+			rod(fig, hipJ, knee, 0.27, leathers)
+			ball(fig, 0.26, knee, leathers)
+			rod(fig, knee, foot, 0.22, leathers)
+			box(fig, Vector3.new(0.06, 0.16, 0.22), CFrame.lookAt(knee + Vector3.new(s * 0.13, -0.02, -0.02), knee + Vector3.new(s * 0.13, -0.02, -0.02) + (foot - knee).Unit), ST.matte, "KneeSlider")
+			box(fig, Vector3.new(0.22, 0.2, 0.38), CFrame.lookAt(foot + Vector3.new(0, 0.02, -0.04), foot + Vector3.new(0, 0.02, -0.04) + Vector3.new(0, -0.3, -1).Unit), ST.matte, "Boot")
 		end
 	elseif typeof(bar) == "Vector3" then
 		-- rider: hips on the saddle, back leaning to the bars, feet on the pedals

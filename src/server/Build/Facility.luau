@@ -2944,9 +2944,10 @@ local function motoStand(ctx: Ctx, m: Model)
 	box(ctx, m, Vector3.new(3, 0.25, 0.25), x, 0.125, nz + d * 0.35, steel)
 	box(ctx, m, Vector3.new(3, 0.25, 0.25), x, 0.125, nz - d * back, steel)
 	for _, sx in { -1, 1 } do
-		box(ctx, m, Vector3.new(0.15, 2.5, 0.15), x + sx * 1.6, 1.25, nz + d * 0.55, steel)
+		box(ctx, m, Vector3.new(0.15, 3.2, 0.15), x + sx * 1.6, 1.6, nz + d * 0.55, steel)
 	end
-	local plate = box(ctx, m, Vector3.new(3.8, 0.8, 0.15), x, 2.9, nz + d * 0.55, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "StandPlate" })
+	-- (the plate's foot clears the bike's screen, so the nose never hides the name)
+	local plate = box(ctx, m, Vector3.new(3.8, 0.8, 0.15), x, 3.6, nz + d * 0.55, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "StandPlate" })
 	label(plate, if d > 0 then Enum.NormalId.Front else Enum.NormalId.Back, VEHICLE_NAME[st.vehicle] or st.vehicle, Palette.Black, 40)
 end
 

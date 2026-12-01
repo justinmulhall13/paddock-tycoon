@@ -3,7 +3,35 @@
 Updated 2026-12-01. Newest first. A new chat should read this, then `CLAUDE.md`.
 
 ## Motorbike polish 2026-12-01 (branch playtest/1201-moto-polish, local only, not pushed)
-Round 2 of the redesign, against the critic's list (round 1 scored 6/10).
+Round 3 of the redesign, against the critic's list (round 2 scored 6.2/10).
+- What changed: the nose is a longer, finer beak with a slim dark slot and a carbon divider,
+  splitter and pitot (no octagon, no LED "eyes": the nose LEDs are strips set back along the
+  crease); the shell stations were re-tuned so every face folds by only a few degrees and reads as
+  a crisp facet; one continuous side fairing runs from the beak to a raked trailing edge behind
+  the knees with a carbon belly pan, so the engine cube, its covers and the red subframe triangle
+  are gone (dark frame plates with pivot bolts and a carbon subframe cover show instead); the tail
+  is a longer, lower wedge to a sharp tip, so the bike reads long and low (visible height 3.34
+  against 3.43); the winglets are two thick carbon aerofoils per side out to a carbon end plate
+  (no prongs); both wheels share the rounded slick (crown, shoulder, sidewall) and the front discs
+  read as dark rings round an open centre on a small gold carrier (no hubcap); carbon is a dark
+  SmoothPlastic (Fabric read as granite); the yellow LED dashes are gone, LEDs only run as strips
+  along panel lines; the can is short and fat under the tail with a burnt tip and a dark bore (no
+  purple caps); the screen has fewer, flatter facets; the mudguard hugs the tyre on stays; the rider
+  wears Secondary leathers against the Primary body, a rounded torso, a Primary hump, a helmet with
+  a chin bar, elbows tucked in, knees outside the fairing (no limbs through it). The rear disc and
+  sprocket moved between the spokes' and hub's faces; no chain run (it could not clear the planes);
+  `tools/dev/zscan2.luau` finds no coplanar faces on the bike. The MotoStand name plate is raised
+  to Y 3.6 on taller posts, so the nose no longer hides it. 807 visible parts; DESIGN now budgets
+  about 810 (why is there). Physics, wheel positions, wheelbase, seat, grips, pegs and footprint
+  unchanged (length 6.665, width 1.931).
+- Checked in Studio Edit: both sides, front, rear, top, front three-quarter low, rear three-quarter
+  high, nose and tail close up, red and blue liveries, with and without the rider, all six team
+  liveries side by side, and the bike on its MotoStand in front of an HQ (sign readable over the
+  screen).
+- Not checked this round: the player's own avatar on it in Play (RiderRig reads the same saddle,
+  grip and peg points as before, so its 55-degree tuck should hold).
+
+Round 2 (round 1 scored 6/10):
 - What changed: the nose rakes to a pointed beak with a slim mouth (a dark grille of three alloy
   vanes behind an Accent lip, LED eye slits, splitter, pitot) instead of a box face and a giant
   black octagon; the screen is a see-through smoked bubble with the dash behind it and a tank hump

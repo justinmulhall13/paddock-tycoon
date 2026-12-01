@@ -61,8 +61,8 @@ the Team Office kiosk inside your HQ.
 
 On a bike, E gets off and E (the bike's Ride prompt) gets back on; the rider leans with the bike
 and pedals. Between the Formula 2 and the GP-1 sits the Grand Prix Motorbike: a full-fairing factory
-prototype with a pointed beak, a smoked bubble screen, layered side pods with swept fins, winglet boxes, gold forks,
-calipers and twin disc carriers, a few LED accents in your team's colour and a screaming four-cylinder that you ride tucked in, leaning hard through the
+prototype with a pointed beak, a smoked bubble screen, one continuous carbon-bellied fairing with layered side pods
+and swept fins, carbon wing boxes, gold forks, calipers and twin discs, rounded slicks, LED strips in your team's colour and a screaming four-cylinder that you ride tucked in, leaning hard through the
 bends, with the tacho and gears on the HUD. In races your car's tyres slowly lose traction (about 10-13 % a lap); in the 4-lap
 Feature Race the team calls BOX BOX, and stopping in your team's bay on the pit lane brings out the crew, who change
 the wheels in 5 seconds.
