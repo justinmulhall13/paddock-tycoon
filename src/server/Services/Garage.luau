@@ -4,7 +4,8 @@
 -- container or a carport at the camp, a lift in the workshop or a lean-to, a lift in its factory
 -- pit garage), each bike at its stand (the rack by the start line up to the Club Circuit, then by
 -- the HQ's promenade face), the Aero-Formula on its plinth;
--- a spot the built plot can't take sends its vehicle to a tidy row by the HQ. Walking up to one shows
+-- a spot the built plot can't take sends its vehicle to a tidy row by the HQ (past the Robux
+-- corner) until that spot passes again, then it goes home. Walking up to one shows
 -- "Take to track" (E) and clicking it does the same: both call VehicleService.spawn, the path of
 -- the SpawnVehicle remote, which puts the owner on the start line in that vehicle. A car in its bay
 -- of the garage row shows "Drive out" (E, and the click) instead, with "Take to track" on F: Drive
@@ -19,7 +20,8 @@
 -- invisible box that players bump into and click (the model's PrimaryPart). Before a vehicle goes
 -- in a slot the slot is checked against the built plot: the floor under every tyre is flat and at
 -- the expected height, no part of the plot is inside the vehicle's box, and the footprint keeps
--- clear of the buy pads that can still appear, the spawn, the Land keep-outs, the other displays,
+-- clear of the buy pads that can still appear on the ground (not the ones upstairs over the bays),
+-- the spawn, the Land keep-outs, the other displays,
 -- any vehicle standing there (a parked bike, a car in its exit grace) and (in the overflow rows)
 -- the track. A slot that fails is skipped, so a changed HQ moves a vehicle on to its next slot
 -- rather than into a wall.
@@ -40,8 +42,10 @@
 -- claim, purchase, HQ stage, land and rebirth), when passes change (Gold Livery, Robux cars), and
 -- shortly after any other ownership change that no rebuild followed. Vehicles keep their slots
 -- across relayouts while those still pass and the built plot is the same one (every layer's
--- Signature), so a layout taken against a half-built or older plot is never kept; the box and the
--- label are only rebuilt when a vehicle moves. A layout that a vehicle pushed off a slot is done
+-- Signature; the garage row's carries which cars are owned, so a purchase lays out afresh), so a
+-- layout taken against a half-built or older plot is never kept, and a vehicle in an overflow row
+-- goes back to its own spot on the first layout that spot passes; the box and the label are only
+-- rebuilt when a vehicle moves. A layout that a vehicle pushed off a slot is done
 -- again from scratch once that vehicle is removed. A Robux car the owner doesn't have (the
 -- Aero-Formula, the Apex Hypercar) stands locked in its own spot in the Robux corner with a Robux
 -- card (GarageSlots.forVehicle with `locked`), and using it opens its pass purchase instead. A
@@ -74,7 +78,6 @@ local VehicleService = require(script.Parent.VehicleService)
 
 local Garage = {}
 
-local HELI_ITEM = Catalog.vehicleItemId("Helicopter") -- its buy pad stands up on the helipad
 local FOLDER_NAME = "Garage" -- under each plot model, beside Layers and BuyPads
 local PROMPT_TAG = "GarageDisplayPrompt" -- client GarageGate shows these to the owner only
 local CLICK_TAG = "GarageDisplayClick"
@@ -108,6 +111,9 @@ local BOX_MARGIN = 0.1 -- and is this much bigger than the vehicle all round
 local SEAT_LIFT = 0.02 -- tyres stand this far above the floor (no shared faces)
 local CORNER_INSET = 0.35 -- floor rays at the box corners when a template has no tyres
 local INVISIBLE = 0.99 -- parts at least this transparent are not obstacles (zones, markers)
+-- a buy pad this high stands on an upper storey or the roof (Land NEXT_PAD / ROOF_PAD, the Sky
+-- Shuttle's on the helipad): nothing parked on the ground floor can stand on it
+local UPSTAIRS_Y = GarageSlots.HQ_GROUND_H
 local VEHICLE_ROOM = Vector3.new(1, 1, 1) -- a box goes solid once no vehicle is within half a stud of it
 
 -- Kit palette (client UI/Kit), repeated here because server code cannot require client modules
@@ -168,6 +174,7 @@ type PlotState = {
 	builtAt: number,
 	blockers: { [Instance]: boolean }, -- vehicles that pushed the last layout off a slot
 	ghosts: { [string]: Ghost }, -- by vehicle id
+	warned: { [string]: string }, -- vehicle id -> the layout key it was last reported in an overflow row for
 }
 
 type Ctx = {
@@ -184,6 +191,7 @@ type Ctx = {
 	blockers: { [Instance]: boolean },
 	placed: { Rect },
 	taken: { [string]: boolean },
+	why: { [string]: string }, -- slot key -> the last check it failed ("land", "pads", "keep", "placed", "robux", "track", "floor", "box")
 }
 
 type Want = { key: string, vehicle: Vehicles.Vehicle, locked: boolean, prep: Prepared }
@@ -395,12 +403,13 @@ end
 local function makeCtx(plot: Plots.Plot, owner: Player, s: PlayerData.Session, layers: Instance): Ctx
 	local tier, stage = s.derived.trackTier, s.derived.facilityStage
 	local l = layoutFor(plot, tier, stage)
-	-- every pad that can still appear: items not owned yet (a pad keeps its spot until bought)
-	-- and the Robux pads; the spawn mat counts as one
+	-- every pad that can still appear on the ground or the hall floor: items not owned yet (a pad
+	-- keeps its spot until bought) and the Robux pads; the spawn mat counts as one. The next
+	-- storey's and the rooftop's pads (y 16.9 and up) stand upstairs over the bays and keep nothing
+	-- off them (2026-12-01: the next storey's pad at X 42 kept the GP-1 out of its bay below it)
 	local pads: { { number } } = {}
 	for id, spot in l.items do
-		-- (the Sky Shuttle's pad, up on the helipad, keeps nothing off the ground)
-		if s.data.owned[id] ~= true and id ~= HELI_ITEM then
+		if s.data.owned[id] ~= true and spot.y < UPSTAIRS_Y then
 			table.insert(pads, { spot.x, spot.z })
 		end
 	end
@@ -440,6 +449,7 @@ local function makeCtx(plot: Plots.Plot, owner: Player, s: PlayerData.Session, l
 		blockers = {},
 		placed = {},
 		taken = {},
+		why = {},
 	}
 end
 
@@ -531,21 +541,33 @@ local function tryAt(c: Ctx, slot: Slot, slide: number, p: Prepared): Placement?
 		x, z = x + off.X, z + off.Z
 	end
 	local r = GarageSlots.rect(x, z, slot.yaw, p.w, p.l)
-	if slot.roof then
-		if not GarageSlots.insideLand(r, c.land) then
-			return nil
-		end
-	elseif
-		not GarageSlots.insideLand(r, c.land)
-		or not GarageSlots.clearOfPads(r, c.pads)
-		or not GarageSlots.clearOfKeepOuts(r, c.keep, slot.home)
-		or not GarageSlots.clearOfPlaced(r, c.placed)
-		or (slot.kind == "Any" and not clearOfTrack(c, x, z, p))
-	then
+	local fail: string? = nil
+	if not GarageSlots.insideLand(r, c.land) then
+		fail = "land"
+	elseif slot.roof then
+		fail = nil -- (the roof: nothing on the ground below counts against it)
+	elseif not GarageSlots.clearOfPads(r, c.pads) then
+		fail = "pads"
+	elseif not GarageSlots.clearOfKeepOuts(r, c.keep, slot.home) then
+		fail = "keep"
+	elseif not GarageSlots.clearOfPlaced(r, c.placed) then
+		fail = "placed"
+	elseif slot.kind == "Any" and GarageSlots.overlapsRect(r, GarageSlots.ROBUX_CORNER) then
+		fail = "robux" -- (no overflow row reaches it; this keeps any later one out)
+	elseif slot.kind == "Any" and not clearOfTrack(c, x, z, p) then
+		fail = "track"
+	end
+	if fail then
+		c.why[slot.key] = fail
 		return nil
 	end
 	local floorY = floorUnder(c, slot, x, z, p)
-	if not floorY or blocked(c, slot, x, z, floorY, p) then
+	if not floorY then
+		c.why[slot.key] = "floor"
+		return nil
+	end
+	if blocked(c, slot, x, z, floorY, p) then
+		c.why[slot.key] = "box"
 		return nil
 	end
 	return {
@@ -1108,6 +1130,7 @@ local function clearAll(ps: PlotState)
 	ps.displays = {}
 	ps.layoutKey = ""
 	ps.blockers = {}
+	ps.warned = {}
 	clearGhosts(ps)
 	local f = ps.plot.model:FindFirstChild(FOLDER_NAME)
 	if f then
@@ -1138,7 +1161,9 @@ end
 -- The built plot a layout is taken against: track tier, HQ stage and every layer's Signature
 -- (Builder stamps one on each layer model). A layout taken mid-rebuild, or against the plot as it
 -- was before a claim or a purchase, has a different key from the finished build, so it is never
--- kept. No layer depends on which vehicles are owned, so buying one keeps everyone's slot.
+-- kept. The garage row's Signature carries every bay car's owned flag (Build/Facility
+-- garageRowSig), so buying a car lays everything out afresh; vehicles keep their slots only across
+-- relayouts of the same built plot (a pass, a vehicle leaving).
 local function builtKey(tier: number, stage: number, layers: Instance): string
 	local sigs: { string } = {}
 	for _, layer in layers:GetChildren() do
@@ -1195,13 +1220,18 @@ local function relayout(ps: PlotState)
 	end
 
 	local result: { [string]: Placement } = {}
-	-- 1. vehicles keep the slot they are in while it still passes (the same built plot)
+	-- 1. vehicles keep the slot they are in while it still passes (the same built plot); one in an
+	-- overflow row goes back to its own spot as soon as that passes (the row is only a fallback)
 	if ps.layoutKey == layoutKey then
 		for _, w in wants do
 			local d = ps.displays[w.key]
 			local slot = d and byKey[d.placement.slot.key]
 			if d and slot and not c.taken[slot.key] then
-				local pl = tryAt(c, slot, d.placement.slide, w.prep)
+				local pl: Placement? = nil
+				if slot.kind == "Any" then
+					pl = firstFit(c, { own[w.key] }, w.prep)
+				end
+				pl = pl or tryAt(c, slot, d.placement.slide, w.prep)
 				if pl then
 					take(c, pl)
 					result[w.key] = pl
@@ -1225,6 +1255,18 @@ local function relayout(ps: PlotState)
 	end
 	if #homeless > 0 then
 		warn(("[Garage] plot %d: no clean slot for %s"):format(plot.index, table.concat(homeless, ", ")))
+	end
+	-- a vehicle in an overflow row while it has a spot of its own: say so once per built plot
+	for _, w in wants do
+		local pl = result[w.key]
+		if pl and pl.slot.kind == "Any" and #own[w.key] > 0 and ps.warned[w.key] ~= layoutKey then
+			ps.warned[w.key] = layoutKey
+			local why: { string } = {}
+			for _, slot in own[w.key] do
+				table.insert(why, slot.key .. " " .. (c.why[slot.key] or "taken"))
+			end
+			warn(("[Garage] plot %d: %s is in the overflow row: its own spot did not pass (%s)"):format(plot.index, w.vehicle.id, table.concat(why, ", ")))
+		end
 	end
 	-- 3. the locked Robux cars, only in their own spots (never the overflow row)
 	for _, w in showcases do
@@ -1287,6 +1329,7 @@ local function stateOf(plot: Plots.Plot): PlotState
 		builtAt = 0,
 		blockers = {},
 		ghosts = {},
+		warned = {},
 	}
 	states[plot.index] = ps
 	return ps

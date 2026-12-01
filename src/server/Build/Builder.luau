@@ -260,6 +260,9 @@ function Builder.apply(plot: any, owned: { [string]: boolean }, rebirths: number
 			local ok, err = pcall(layer.build, ctx, m)
 			if not ok then
 				warn(("[Builder] layer %s failed on plot %d: %s"):format(layer.name, plot.index, tostring(err)))
+				-- not the finished layer: the next apply builds it again (and Garage, which keys its
+				-- layout on the Signatures, lays out afresh once it stands)
+				m:SetAttribute("Signature", sig .. "|failed")
 			end
 			if animate then
 				m:SetAttribute("BuildIn", workspace:GetServerTimeNow())

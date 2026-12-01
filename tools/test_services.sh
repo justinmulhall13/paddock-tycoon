@@ -21,6 +21,9 @@
 #   ai_online    AI drivers' lap clock: staggered laps, five a fifth of a lap apart, the five-driver cap, clearing
 #   buypads      when a buy pad fires: walked on (not driven or flown), Slow down retry, Sky Shuttle
 #                toast, no chain buying when the next pad comes up underfoot
+#   garage       Garage.relayout: every owned car in its own bay after a grant and after buying one by
+#                one; an overflow car goes home as soon as its spot passes; nothing but the Robux
+#                cars in the Robux corner
 #   collision    Physics collision groups: cars, walkers, a seated driver (Driver), ghosts, debris
 #   breakables   HitProp: only a seated driver in a car free to move; reach from the ground the server
 #                saw the car cover (not a written velocity) and in height; a hedge row at full speed;
@@ -49,6 +52,7 @@ luau tools/services/admin_boards.luau -a "$(cat $S/Leaderboards.luau)" "$(cat $S
 luau tools/services/ai_offline.luau -a "$(cat $S/AIDrivers.luau)" < /dev/null
 luau tools/services/ai_online.luau -a "$(cat $S/AIDrivers.luau)" < /dev/null
 luau tools/services/buypads.luau -a "$(cat $S/BuyPads.luau)" < /dev/null
+luau tools/services/garage.luau -a "$(cat $S/Garage.luau)" < /dev/null
 luau tools/services/collision.luau -a "$(cat $S/Physics.luau)" < /dev/null
 luau tools/services/breakables.luau -a "$(cat $S/Breakables.luau)" < /dev/null
 luau tools/services/breakables_client.luau -a "$(cat src/client/Controllers/Breakables.luau)" < /dev/null

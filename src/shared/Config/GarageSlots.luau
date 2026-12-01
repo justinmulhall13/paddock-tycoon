@@ -20,7 +20,9 @@
 -- bay, the Aero-Formula its plinth. Only the floor under it changes with the HQ stage (the camp's
 -- pallets, the workshop's low lift, the factory's raised lift). The bikes stand on a rack by the
 -- start line while the track has no pit lane (the Dirt Track to the Club Circuit), then on stands
--- in front of the HQ (`standsFor`). The overflow rows are only for a vehicle whose spot is blocked.
+-- in front of the HQ (`standsFor`). The overflow rows are only a temporary fallback for a vehicle
+-- whose spot is blocked: Garage sends it back as soon as its own spot passes again, and the east
+-- row starts past the Robux corner, where nothing but the Robux cars ever stands.
 --
 -- A vehicle not owned yet shows a see-through ghost of itself in its spot (Services/Garage) with
 -- its buy pad in front of it: in the bay's mouth (PAD_Z) or on the track side of its stand.
@@ -316,6 +318,10 @@ GarageSlots.AERO = { x = 95, z = -238, y = 1, d = 22 }
 -- the locked car with its Robux card at every stage, and the bought car until the factory builds
 -- its bay. `w`, `l`: the ground it keeps (Config/Land keep-outs) round the longest footprint.
 GarageSlots.HYPER_CORNER = { x = 77, z = -237.5, yaw = 0, w = 12, l = 22 }
+-- The Robux corner: the Hypercar's showcase, the Aero-Formula's plinth and the Robux pads with
+-- their rims (Config/Land ROBUX_CORNER, X 113, radius 4). Only the Robux cars' own spots stand in
+-- it; no overflow slot reaches it (owner, play-test 2026-12-01: a GP-1 parked by the Robux pads).
+GarageSlots.ROBUX_CORNER = { x0 = 70, x1 = 118, z0 = -250, z1 = -203 } :: Rect
 
 -- The rooftop helipad (Build/Facility helipad, built with the Rooftop Helipad, which needs Floor 3:
 -- HQ stage 4 and up): the deck's centre, its top PAD_RISE over the main roof, the H's top 0.3 over
@@ -417,7 +423,9 @@ end
 
 -- ─────────────────────────────── overflow ───────────────────────────────
 -- Tails on a line along the promenade fence (Z -250), noses toward the HQ: only for a vehicle
--- whose own spot is blocked (something left standing in it).
+-- whose own spot is blocked (something left standing in it), and only until it passes again
+-- (Services/Garage tries the own spot first on every layout). The east row starts at X 134, so
+-- even the widest car (the Hypercar, 10.1 across) stays 10 studs clear of the Robux corner.
 local FENCE_ROW_Z = -244
 local function fenceRow(prefix: string, xs: { number }): { Slot }
 	local out: { Slot } = {}
@@ -427,7 +435,7 @@ local function fenceRow(prefix: string, xs: { number }): { Slot }
 	return out
 end
 
-local EAST_ROW = fenceRow("eastRow", range(114, 210, 8))
+local EAST_ROW = fenceRow("eastRow", range(134, 206, 8))
 
 local function concat(...: { Slot }): { Slot }
 	local out: { Slot } = {}
@@ -498,6 +506,11 @@ end
 
 local function overlaps(a: Rect, b: Rect, gap: number): boolean
 	return a.x0 < b.x1 + gap and b.x0 < a.x1 + gap and a.z0 < b.z1 + gap and b.z0 < a.z1 + gap
+end
+
+-- Do two plot-local rects overlap (touching edges don't)?
+function GarageSlots.overlapsRect(a: Rect, b: Rect): boolean
+	return overlaps(a, b, 0)
 end
 
 -- Every pad centre ({x, z}) at least PAD_CLEAR from the footprint.

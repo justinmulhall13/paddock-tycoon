@@ -3,7 +3,8 @@
 Updated 2026-12-01. Newest first. A new chat should read this, then `CLAUDE.md`.
 
 ## Play-test 2026-12-01 (branch playtest/1201-garage-drivers-cigar, offline only)
-The owner asked, playing in Studio: "the ai drivers should be available earlier and more of them
+The owner asked, playing in Studio: "why tf is the GP-1 over here off to the side. It needs to be in
+a garage", "the ai drivers should be available earlier and more of them
 make 5 max. Make them available after the shifter cart is available on the cart track." Not yet
 synced to Studio or play-tested; needs a Studio screenshot review of the Team Office card.
 - AI drivers: up to five (`Economy.MAX_AI_DRIVERS`, read by every cap: AIDrivers pay and offline
@@ -23,6 +24,26 @@ synced to Studio or play-tested; needs a Studio screenshot review of the Team Of
   (14.9% sooner than the greedy baseline). Season-1 end income $95.3K a second (was $54.6K); its
   split plot laps 18% / AI 41% / races 42% (was 31 / 28 / 41). Re-run the sim after the Cigar
   Classic and motorbike changes land: they change the best car and so the drivers' pay.
+- GP-1 back in its garage bay (owner: "why tf is the GP-1 over here off to the side. It needs to be
+  in a garage"). Root cause: Garage kept every parked car clear (PAD_CLEAR 4.75, x and z only) of
+  every buy pad not owned yet, including the next storey's pad (Land NEXT_PAD, X 42 Z -190, up on
+  the top floor at y 16.9+). The GP-1's bay (X 35, footprint X 31.7..38.3) comes 3.7 studs from it,
+  so from the moment the GP-1 was bought at HQ stage 4 (and with the admin grant, where Floor 4 is
+  a Season 2 item and its pad stays up) the bay failed and the car went to the overflow east row
+  at X 122, beside the Robux pads, with "Take to track" and no warning (the overflow placement
+  succeeded). Same for the GP-1 Champion against the Sky Lounge's pad in Season 3. Not a race:
+  the garage row's layer Signature already carries which cars are owned. Fixes: pads at y 16 and
+  up (upper storeys, roof, helipad) no longer count against ground slots; a car in an overflow row
+  goes home on the first layout its own spot passes (it was kept in the row while the built plot
+  stayed the same); the east row starts at X 134 (`GarageSlots.ROBUX_CORNER` X 70..118: nothing but
+  the Robux cars stands there, and Garage refuses any overflow rect in it); Garage warns once per
+  built plot when a car with a spot of its own is in an overflow row, saying which check its spot
+  failed; Builder marks a layer whose build raised (`Signature .. "|failed"`) so the next apply
+  retries it. Test: tools/services/garage.luau (in test_services.sh) runs the real Garage
+  relayout: the grant from mid-game with a half-built plot, four seasons bought one item at a time
+  (every owned car in its bay after every layout), a stray part in the GP-1's bay and then gone,
+  and no overflow slot in the Robux corner; it failed on all four before the fix. In Studio, not
+  done while the owner plays: sync and check Plot_2's GP-1 sits on its lift after the grant.
 - Cigar Classic on the Kart Circuit (owner: "let the cigar car be available on the cart track").
   Its pad in the garage bay lights up once you have the Kart Circuit and the Shifter Kart (was:
   the Club Circuit), it laps the Kart Circuit (Vehicles F4 `minTrackTier = 1`; 6-DOF bot 27.60 s,

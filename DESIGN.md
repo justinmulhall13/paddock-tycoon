@@ -153,7 +153,14 @@ the centre, is `docs/specs/island.md`.
    plinth at (95, -238), the Apex Hypercar west of it at (77, -237.5) (`GarageSlots.HYPER_CORNER`).
    One you don't own stands locked there with a Robux card that opens its pass; the bought
    Hypercar parks in its factory bay (on the floor), or stays in the corner before the factory.
-   A spot the built plot can't take sends its vehicle to the overflow row at Z -244. A car in its
+   A spot the built plot can't take sends its vehicle to the overflow row at Z -244 (camp and
+   workshop rows by the HQ, the east row from X 134, past the Robux corner), only until that spot
+   passes again: every layout tries the vehicle's own spot first, so it goes home as soon as it
+   can, and nothing but the Robux cars ever stands in the Robux corner
+   (`GarageSlots.ROBUX_CORNER`, X 70..118). A parked car keeps clear of the buy pads that can still
+   appear on the ground; the next storey's and the rooftop's pads stand upstairs over the bays and
+   don't count (play-test 2026-12-01: the next storey's pad above X 42 kept the GP-1 out of its
+   bay). A car in its
    bay shows "Drive out" (E, or a click): you get in on the garage lane in front of the bay, nose
    along the lane toward the track link (`Land.driveOutSpot`; the Formula 3's bay faces the link,
    so straight down it), and drive it up the link onto the track or along the paddock road and
