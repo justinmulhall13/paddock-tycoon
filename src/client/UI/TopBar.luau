@@ -4,7 +4,7 @@
 --
 --   * Cash panel in the corner: cash in FredokaOne cash green (counts up, a "+$x" floats out
 --     beside it on gains, a red flash on spends), the team chip (once claimed) and the season chip
---     (Season 2 on) straddling its top edge. "+$x/s" under the cash is the passive income only
+--     (Season 2 on) straddling its top edge. "+$x a second" under the cash is the passive income only
 --     (the hired AI drivers, PlayerData.passiveRate); until a driver is hired there is no rate
 --     line and the cash sits in the middle of the panel.
 --   * 2X BOOST pill under it: sells the 15-minute 2x boost (Robux pill); while a boost runs it
@@ -508,12 +508,14 @@ local function setChipText(f: Frame, t: TextLabel, text: string)
 end
 
 -- The cash panel's width: COL_W, or wider when the team chip (left) and the season chip (right)
--- would meet across its top edge. Everything inside follows it.
+-- would meet across its top edge, or the rate line ("+$1.25M a second") needs it. Everything
+-- inside follows it.
 local function fitHead(u: Ui)
 	local teamW = if u.teamChip.Visible then u.teamChip.Size.X.Offset else 0
 	local seasonW = if u.seasonChip.Visible then u.seasonChip.Size.X.Offset else 0
 	local gap = if teamW > 0 and seasonW > 0 then 6 else 0
-	local w = math.max(L.COL_W, even(2 * L.CHIP_INSET + teamW + gap + seasonW))
+	local rateW = if u.rate.Visible then fredokaWidth(u.rate.Text, u.rate.TextSize) + 56 + 2 else 0
+	local w = math.max(L.COL_W, even(2 * L.CHIP_INSET + teamW + gap + seasonW), even(rateW))
 	cashW = w
 	u.cash.Size = UDim2.fromOffset(w, L.CASH_H)
 	u.amount.Size = UDim2.fromOffset(w - 54, 26)
@@ -1040,7 +1042,12 @@ local function onRate()
 	local rate = if type(r) == "number" and r == r and r < math.huge then math.max(0, math.floor(r + 0.5)) else 0
 	local on = rate > 0
 	u.rate.Visible = on
-	u.rate.Text = if on then "+" .. Format.cash(rate) .. "/s" else ""
+	u.rate.Text = if on then Format.perSecond(rate) else ""
+	local was = cashW
+	fitHead(u) -- "+$1.25M a second" can need more room than COL_W leaves it
+	if cashW ~= was then
+		layout(false)
+	end
 	u.amount.Position = UDim2.fromOffset(46, if on then AMOUNT_Y_RATE else AMOUNT_Y_ALONE)
 end
 

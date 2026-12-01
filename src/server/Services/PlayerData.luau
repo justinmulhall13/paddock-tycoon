@@ -315,7 +315,7 @@ function PlayerData.incomeRate(player: Player): number
 end
 
 -- Passive income per second: the hired AI drivers' pay (Progress.aiRate), 0 before one is hired.
--- The cash panel's "+$x/s" shows this and only this.
+-- The cash panel's "+$x a second" shows this and only this.
 function PlayerData.passiveRate(player: Player): number
 	local s = sessions[player]
 	if not s then

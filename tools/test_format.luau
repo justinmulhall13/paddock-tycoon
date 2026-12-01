@@ -73,6 +73,18 @@ for _, c in waits do
 	check(got == c[2], "Format.seconds(%s) = %q, want %q", tostring(c[1]), got, c[2] :: string)
 end
 
+-- passive income spells its unit out ("+$12 a second", never "+$12/s"), on the TopBar and the HQ tablet
+local rates: { { number | string } } = {
+	{ 12, "+$12 a second" },
+	{ 1250, "+$1.25K a second" },
+	{ 3400000, "+$3.4M a second" },
+}
+local perSecond = (Format :: any).perSecond :: ((number) -> string)?
+for _, c in rates do
+	local got: string = if perSecond then perSecond(c[1] :: number) else "(missing)"
+	check(got == c[2], "Format.perSecond(%s) = %q, want %q", tostring(c[1]), got, c[2] :: string)
+end
+
 -- the abbreviated form is gone, so nothing can show "1h 5m" again
 check((Format :: any).duration == nil, "Format.duration still exists (abbreviated units)")
 

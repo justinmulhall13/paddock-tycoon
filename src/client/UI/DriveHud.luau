@@ -85,7 +85,7 @@ local LED_SIZE = 8
 local LED_GAP, LED_GROUP_GAP, LED_PAD = 2, 3, 5
 
 -- bike panel (design pixels)
-local BIKE_W, BIKE_H = 216, 80
+local BIKE_W, BIKE_H = 240, 80
 local BIKE_MIN_TEXT = 14 -- smallest text on the bike panel: its UIScale never shrinks it
 local ICON_K = 0.6 -- the bike icon is drawn on a 92 x 60 grid at this scale
 local HINT_KEYS = { keyboard = "E", gamepad = "Y" } -- get on / off (DriveInput's binding)
@@ -522,20 +522,20 @@ local function buildBike(gui: ScreenGui): BikeUi
 		Color = C.Text,
 		XAlign = Enum.TextXAlignment.Center,
 		Position = UDim2.fromOffset(172, 4),
-		Size = UDim2.fromOffset(38, 24),
+		Size = UDim2.fromOffset(60, 24),
 		Outline = true,
 		ZIndex = 3,
 		Parent = root,
 	})
 	Kit.text({
 		Name = "CadenceUnit",
-		Text = "RPM",
+		Text = "CADENCE",
 		Font = Kit.Fonts.Title,
 		TextSize = BIKE_MIN_TEXT,
 		Color = C.SubText,
 		XAlign = Enum.TextXAlignment.Center,
 		Position = UDim2.fromOffset(172, 27),
-		Size = UDim2.fromOffset(38, 14),
+		Size = UDim2.fromOffset(60, 14),
 		ZIndex = 3,
 		Parent = root,
 	})
@@ -554,7 +554,7 @@ local function buildBike(gui: ScreenGui): BikeUi
 	})
 	local track = Kit.frame({
 		Name = "EffortTrack",
-		Size = UDim2.fromOffset(138, 16),
+		Size = UDim2.fromOffset(162, 16),
 		Position = UDim2.fromOffset(66, 51),
 		Color = C.Carbon,
 		Radius = 8,

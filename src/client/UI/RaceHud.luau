@@ -783,11 +783,11 @@ do
 		local sectors: { Frame } = {}
 		local sectorText: { TextLabel } = {}
 		for k = 1, 3 do
-			local b = box(strip, "S" .. k, (k - 1) * 122, 0, 116, SECTOR_H, Paint.BOX_IDLE, 6)
+			local b = box(strip, "Sector" .. k, (k - 1) * 122, 0, 116, SECTOR_H, Paint.BOX_IDLE, 6)
 			edge(b, 2)
 			local t = Kit.text({
 				Name = "Text",
-				Text = "S" .. k,
+				Text = "SECTOR " .. k,
 				Font = Kit.Fonts.Number,
 				TextSize = 14,
 				Color = C.SubText,
@@ -1372,11 +1372,11 @@ local function setSector(k: number, seconds: number?, color: Color3?)
 	end
 	if seconds then
 		b.BackgroundColor3 = color or Paint.BOX_IDLE
-		setText(t, "S" .. k .. "   " .. sectorTime(seconds))
+		setText(t, sectorTime(seconds)) -- the box's place in the strip says which sector it is
 		t.TextColor3 = if color then Kit.inkOn(color, t.TextSize) else C.Text
 	else
 		b.BackgroundColor3 = Paint.BOX_IDLE
-		setText(t, "S" .. k)
+		setText(t, "SECTOR " .. k)
 		t.TextColor3 = C.SubText
 	end
 end

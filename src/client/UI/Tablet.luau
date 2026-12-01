@@ -96,7 +96,7 @@ local L = {
 	HEADER_H = 72,
 	TITLE_SIZE = 32,
 	TITLE_MIN = 20, -- a title shrinks to this before it falls back to its short form (MODE_SHORT)
-	CASH_W = 168, -- the cash pill, its green Robux "+" included
+	CASH_W = 188, -- the cash pill, its green Robux "+" included; wide enough for "+$1.25M a second"
 	PLUS_W = 40,
 	TAB_MIN = 104,
 	TAB_MAX = 156,
@@ -158,8 +158,8 @@ local MODE_SHORT: { [string]: string } = { Garage = "GARAGE", Office = "OFFICE" 
 local OFFICE_TAG = "TeamOffice" -- CollectionService tag on the kiosk's ProximityPrompt (Build/Facility)
 
 local ASSIST_TEXT: { [string]: string } = {
-	Full = "Traction control, ABS, stability and steering help. The gearbox is always automatic.",
-	Standard = "Traction control and ABS. Pick an automatic or manual gearbox.",
+	Full = "Traction control, anti-lock brakes, stability and steering help. The gearbox is always automatic.",
+	Standard = "Traction control and anti-lock brakes. Pick an automatic or manual gearbox.",
 	Pro = "No driver aids at all. Every bit of grip is up to you.",
 }
 local DOOR_TEXT: { [string]: string } = {
@@ -2753,6 +2753,7 @@ do
 		cash.ZIndex = 4
 		local income = txt(cashBlock, "Income", "", Kit.Fonts.Body, 15, C.SubText, UDim2.fromOffset(12, 30), UDim2.new(1, textW, 0, 18), Enum.TextXAlignment.Right)
 		income.ZIndex = 4
+		Kit.fitText(income, 15) -- a long rate drops to 14 px before it would cut off
 		local plus = Kit.button({
 			Name = "Plus",
 			Text = "+",
@@ -2976,7 +2977,7 @@ do
 		lastCash = money
 		-- passive income only (the AI drivers), and nothing before one is hired
 		local passive = math.floor(num(State.data.passiveRate) + 0.5)
-		hd.income.Text = if passive > 0 then "+" .. Format.cash(passive) .. "/s" else ""
+		hd.income.Text = if passive > 0 then Format.perSecond(passive) else ""
 	end
 
 	-- The office's SEASON tab: "!" once a New Season can start.

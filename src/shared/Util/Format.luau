@@ -46,6 +46,11 @@ function Format.cash(n: number): string
 	return "$" .. Format.short(n)
 end
 
+-- Passive income as the cash readouts show it, the unit spelled out: 12 -> "+$12 a second"
+function Format.perSecond(n: number): string
+	return "+" .. Format.cash(n) .. " a second"
+end
+
 -- 1234567 -> "1,234,567"
 function Format.commas(n: number): string
 	local s = tostring(math.floor(math.abs(n) + 0.5))

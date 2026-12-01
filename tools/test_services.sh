@@ -27,6 +27,7 @@
 #   sprint_hint  Controllers/Sprint: buying Running Shoes says how to sprint on the input in use, once
 #   drive_input  Controllers/DriveInput: B tap toast, helicopter touch pad, tilt centre, touch controls by input
 #   flight_floor Controllers/DriveController: the flight floor holds over the open sea, never over a deck on the water
+#   hud_words    UI/RaceHud, DriveHud, Tablet, TopBar: no S1 sector labels, RPM, ABS or "/s" in shown text
 set -e
 cd "$(dirname "$0")/.."
 S=src/server/Services
@@ -51,4 +52,6 @@ luau tools/services/breakables_client.luau -a "$(cat src/client/Controllers/Brea
 luau tools/services/sprint_hint.luau -a "$(cat src/client/Controllers/Sprint.luau)" < /dev/null
 luau tools/services/drive_input.luau -a "$(cat src/client/Controllers/DriveInput.luau)" < /dev/null
 luau tools/services/flight_floor.luau -a "$(cat src/client/Controllers/DriveController.luau)" < /dev/null
+U=src/client/UI
+luau tools/services/hud_words.luau -a "$(cat $U/RaceHud.luau)" "$(cat $U/DriveHud.luau)" "$(cat $U/Tablet.luau)" "$(cat $U/TopBar.luau)" < /dev/null
 echo "service tests passed"
