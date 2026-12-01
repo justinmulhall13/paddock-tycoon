@@ -15,7 +15,8 @@
 --   1. nobody seated (the one entrant's save is not loaded at the grid): one "No entries for the
 --      ... Next race in 15 minutes" toast, the entrant off the list (RaceEntered cleared by the
 --      end-of-slot sweep), RaceEntrants 0, no race, back to Idle
---   2. three entrants: one quits on the grid (QUIT RACE) and takes out a plot car, one is never
+--   2. three entrants, each race car placed for its driver's race team: one quits on the grid
+--      (QUIT RACE) and takes out a plot car, one is never
 --      placed (no car can be spawned). At the lights both are off the grid; the quitter gets no
 --      "You couldn't make the grid" toast and keeps their plot car, the other gets one. The last
 --      driver quits mid-race: the AI field runs the rest of the race out at once (runOutAI) and
@@ -83,12 +84,13 @@ function VS.fastestGround()
 	return nil
 end
 function VS.enter() end
-function VS.spawnAt(p, vehicle, _cf, mode)
+function VS.spawnAt(p, vehicle, _cf, mode, team)
 	if p.noSpawn then
 		return nil
 	end
 	local m = attrs({ Name = vehicle, PrimaryPart = { Position = Vector3.new(0, 0, 0) } })
 	m:SetAttribute("Mode", mode)
+	m.team = team -- the team the car is painted for (spawnRacer passes the driver's race team)
 	models[p] = m
 	return m
 end
@@ -360,6 +362,10 @@ do
 	local r = T.getRace()
 	check(r ~= nil and state() == Races.States.Grid, "slot 2: no grid (%s)", tostring(state()))
 	check(models[A] ~= nil and models[Q] ~= nil and models[F] == nil, "slot 2: the grid cars were not placed as expected")
+	for _, p in { A, Q } do
+		local car, m = r and r.byPlayer[p], models[p]
+		check(car ~= nil and m ~= nil and car.team ~= nil and m.team == car.team, "slot 2: %s's race car painted for %s, wanted their race team %s", p.Name, tostring(m and m.team), tostring(car and car.team))
+	end
 	-- QUIT RACE on the grid, then out in a plot car before the lights
 	check(leave(Q) == true, "slot 2: QUIT RACE on the grid refused")
 	check(models[Q] == nil and Q.pivots[#Q.pivots] == HOME, "slot 2: the quitter is still in the race car, or not sent home")

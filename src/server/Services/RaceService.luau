@@ -1416,7 +1416,7 @@ local function spawnRacer(car: Car): boolean
 	if not p or not p.Parent or car.spawned or car.dnf then
 		return car.spawned -- a driver who quit on the grid is never put back in a race car
 	end
-	local ok, model = pcall(VehicleService.spawnAt, p, car.vehicle, CircuitPath.gridSlot(car.slot), "Race")
+	local ok, model = pcall(VehicleService.spawnAt, p, car.vehicle, CircuitPath.gridSlot(car.slot), "Race", car.team)
 	if ok and model and (car.dnf or not p.Parent or entered[p] == nil) then
 		-- placing the car yields (streaming the grid in): a driver who quit, or left, meanwhile is
 		-- not left in a held race car that nothing would ever release

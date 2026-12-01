@@ -164,6 +164,9 @@ type Car = {
 	lastPos: Vector3?,
 	lastCheck: number,
 	destroyed: boolean,
+	-- Race only: the team RaceService entered it for (a driver with no paddock races for a free
+	-- team); its paint and TeamId come from it, the Gold Livery repaint too
+	team: string?,
 	-- Roam only
 	wetSince: number?, -- os.clock() when the chassis first sat in the water (cleared when dry)
 	resetting: boolean, -- a far reset is streaming its target in: the guard leaves the car alone
@@ -641,11 +644,21 @@ local function hasGold(player: Player): boolean
 	return s ~= nil and s.passes.GoldLivery == true
 end
 
+-- The team a car is painted for: the one RaceService gave a race car (a driver with no paddock
+-- races for a free team), else the owner's paddock team.
+local function teamFor(player: Player, teamId: string?): Teams.Team?
+	local given = if teamId then Teams.ById[teamId] else nil
+	if given then
+		return given
+	end
+	local plot = Plots.of(player)
+	return if plot then plot.team else nil
+end
+
 -- Team paint: Paint = Primary takes the livery (team primary, or gold with the Gold Livery pass),
 -- Secondary / Accent the team's other colours. The placeholder box is painted all over.
-local function tint(player: Player, body: Model, placeholder: boolean)
-	local plot = Plots.of(player)
-	local team = plot and plot.team
+local function tint(player: Player, body: Model, placeholder: boolean, teamId: string?)
+	local team = teamFor(player, teamId)
 	local primary = if hasGold(player) then GOLD_LIVERY elseif team then Color3.fromHex(team.primary) else nil
 	if placeholder then
 		if primary then
@@ -669,7 +682,7 @@ local function refreshLivery(car: Car)
 	end
 	local body = car.model:FindFirstChild("Body")
 	if body and body:IsA("Model") then
-		tint(car.player, body, body:GetAttribute("Placeholder") == true)
+		tint(car.player, body, body:GetAttribute("Placeholder") == true, car.team)
 	end
 	car.model:SetAttribute("GoldLivery", gold)
 end
@@ -694,7 +707,7 @@ local function makePrompt(seat: BasePart, v: Vehicles.Vehicle, mode: Mode): Prox
 	return pp
 end
 
-local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, BasePart, Seat, ProximityPrompt?)
+local function build(player: Player, v: Vehicles.Vehicle, mode: Mode, raceTeam: string?): (Model, BasePart, Seat, ProximityPrompt?)
 	local spec = VehicleSpecs.get(v.id)
 	local bike = spec.kind == "Bike"
 	local names = if bike then BIKE_WHEELS else CAR_WHEELS
@@ -749,8 +762,8 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, B
 	model:SetAttribute("IsVehicle", true)
 	model:SetAttribute("VehicleId", v.id)
 	model:SetAttribute("OwnerUserId", player.UserId)
-	local plot = Plots.of(player)
-	local teamId = if plot then plot.team.id else player:GetAttribute("TeamId")
+	local team = teamFor(player, raceTeam)
+	local teamId = if team then team.id else player:GetAttribute("TeamId")
 	if type(teamId) == "string" and Teams.ById[teamId] then
 		model:SetAttribute("TeamId", teamId)
 	end
@@ -959,7 +972,7 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode): (Model, B
 	end
 
 	-- body: every remaining part welded to BodyRoot
-	tint(player, body, not fromAsset)
+	tint(player, body, not fromAsset, raceTeam)
 	model:SetAttribute("GoldLivery", hasGold(player)) -- the livery it was painted with (refreshLivery)
 	for _, d in body:GetDescendants() do
 		if d:IsA("BasePart") and not moving[d] then
@@ -1355,7 +1368,7 @@ local function bindPrompt(c: Car, prompt: ProximityPrompt)
 end
 
 -- Roam cars carry the gate (and spawn bay) they belong to.
-local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode): Model?
+local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode, team: string?): Model?
 	if busy[player] then
 		return nil
 	end
@@ -1391,7 +1404,7 @@ local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode
 	end
 	local car: Car? = nil
 	local ok, err = pcall(function()
-		local model, chassis, seat, prompt = build(player, v, mode)
+		local model, chassis, seat, prompt = build(player, v, mode, team)
 		model:PivotTo(cf)
 		model.Parent = folder
 		local c: Car = {
@@ -1411,6 +1424,7 @@ local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode
 			lastPos = nil,
 			lastCheck = os.clock(),
 			destroyed = false,
+			team = team,
 			wetSince = nil,
 			resetting = false,
 		}
@@ -2454,8 +2468,10 @@ function VehicleService.driveOut(player: Player, vehicleId: string, cf: CFrame):
 	return true, nil
 end
 
--- Race cars on the GP circuit (RaceService). They start with Hold = true.
-function VehicleService.spawnAt(player: Player, vehicleId: string, cf: CFrame, mode: Mode): Model?
+-- Race cars on the GP circuit (RaceService). They start with Hold = true. `team` is the team the
+-- driver races for (RaceService entrantTeams): the car is painted and tagged for it, so a driver
+-- with no paddock drives their free team's colours, not a bare white car.
+function VehicleService.spawnAt(player: Player, vehicleId: string, cf: CFrame, mode: Mode, team: string?): Model?
 	local v = Vehicles.ById[vehicleId]
 	if not v or mode ~= "Race" then
 		return nil
@@ -2463,7 +2479,7 @@ function VehicleService.spawnAt(player: Player, vehicleId: string, cf: CFrame, m
 	if not canUse(player, v, false) then
 		return nil
 	end
-	return place(player, v, cf, mode)
+	return place(player, v, cf, mode, team)
 end
 
 -- Free roam ends: the Roam car (driven or parked) is removed. PADDOCK (Lobby.teleport) calls it.

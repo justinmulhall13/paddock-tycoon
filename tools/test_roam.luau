@@ -9,7 +9,8 @@
 -- Island/IslandShape, Island/RoadPath) and Vehicles/VehicleSpecs. Part 1 checks the pure rules in
 -- VehicleService.Roam against real island points; part 2 drives the real guardCar (the Plot / Roam
 -- handover at the plot box, no ROAM button), spawn, endRoam, exit and flight code paths on fake cars;
--- part 3 the Gold Livery repaint of the car being driven; part 4 a vehicle lost while driving it
+-- part 3 the Gold Livery repaint of the car being driven (a no-paddock race car in its race team's
+-- colours); part 4 a vehicle lost while driving it
 -- (a New Season from the Robux Shop): set down, the driver out on the ground or home. Errors (exit status 1) when any check fails.
 local Shim = require("./lib/rbxshim")
 local Island = require("../src/shared/Config/Island")
@@ -1752,6 +1753,27 @@ do
 	check(#paints == 0 and body.shell.Color == "#D4AF37", "placeholder car: its box turns gold (%s)", tostring(body.shell.Color))
 	drop(c)
 	session(pg).passes.GoldLivery = nil
+
+	-- a race car for a driver with no paddock carries the free team RaceService gave them (spawnAt's
+	-- team): the Gold Livery goes on over that team's colours and comes off back to them
+	stubs["Shared.Config.Teams"].ById.Free = { id = "Free", primary = "#ff3e9a", secondary = "#0b0b0f", accent = "#ffffff" }
+	local pn = newPlayer("N", nil)
+	session(pn).passes.GoldLivery = nil
+	local rc = plotCar(pn, "F1", v3(0, 1, 0), v3(1, 0, 0))
+	rc.mode = "Race"
+	rc.team = "Free"
+	giveBody(rc, false)
+	table.clear(paints)
+	session(pn).passes.GoldLivery = true
+	fire(pn, "passes")
+	local gp = paints[1]
+	check(gp ~= nil and gp.primary == "#D4AF37" and gp.secondary == "#0b0b0f" and gp.accent == "#ffffff", "no-paddock race car: gold over its race team's trim (%s %s)", tostring(gp and gp.primary), tostring(gp and gp.secondary))
+	session(pn).passes.GoldLivery = nil
+	fire(pn, "passes")
+	local back = paints[2]
+	check(back ~= nil and back.primary == "#ff3e9a", "no-paddock race car: back to its race team's primary when the pass is gone (%s)", tostring(back and back.primary))
+	drop(rc)
+	stubs["Shared.Config.Teams"].ById.Free = nil
 end
 
 ------------------------------------------------------------------------------------------------
