@@ -37,6 +37,7 @@ local Teams = require(Shared.Config.Teams)
 local Kit = require(script.Parent.Kit)
 local DriveController = require(script.Parent.Parent.Controllers.DriveController)
 local DriveInput = require(script.Parent.Parent.Controllers.DriveInput)
+local InputDevice = require(script.Parent.Parent.Controllers.InputDevice)
 
 local DriveHud = {}
 
@@ -88,8 +89,13 @@ local LED_GAP, LED_GROUP_GAP, LED_PAD = 2, 3, 5
 local BIKE_W, BIKE_H = 240, 80
 local BIKE_MIN_TEXT = 14 -- smallest text on the bike panel: its UIScale never shrinks it
 local ICON_K = 0.6 -- the bike icon is drawn on a 92 x 60 grid at this scale
-local HINT_KEYS = { keyboard = "E", gamepad = "Y" } -- get on / off (DriveInput's binding)
-local CAR_HINT_KEYS = { keyboard = "E", gamepad = "B" } -- get out of a car (B is held)
+-- get on / off (DriveInput's binding) and get out of a car (B is held): a keyboard cap, or on a
+-- gamepad the platform's own button picture (Triangle and Circle on a PlayStation controller), the
+-- letter only when no picture comes back
+local HINT_KEYS = { keyboard = "E", gamepad = "Y" }
+local CAR_HINT_KEYS = { keyboard = "E", gamepad = "B" }
+local HINT_PAD = Enum.KeyCode.ButtonY
+local CAR_HINT_PAD = Enum.KeyCode.ButtonB
 local CAR_HINT_ACTION = { keyboard = "GET OUT", gamepad = "HOLD TO GET OUT" }
 local HINT_W, HINT_H, HINT_ACTION_W = 98, 26, 64 -- the key hint tag and its action label (design px)
 
@@ -411,6 +417,14 @@ local function buildHint(parent: Instance, action: string): (Frame, TextLabel)
 		ZIndex = 6,
 		Parent = cap,
 	})
+	local pic = Instance.new("ImageLabel") -- the gamepad's button picture, in place of the cap
+	pic.Name = "Pad"
+	pic.BackgroundTransparency = 1
+	pic.Size = UDim2.fromOffset(22, 22)
+	pic.Position = UDim2.fromOffset(2, 2)
+	pic.ZIndex = 6
+	pic.Visible = false
+	pic.Parent = hint
 	Kit.text({
 		Name = "Action",
 		Text = action,
@@ -1220,6 +1234,40 @@ local function fitScale()
 	u.bike.scale.Scale = Kit.safeScale(Kit.hudScale(vp), BIKE_MIN_TEXT)
 end
 
+-- Whether the touch controls and whether a gamepad are the input in use (InputDevice: the window
+-- getting focus back or typing keeps the device it was).
+local function inputInUse(): (boolean, boolean)
+	local device = InputDevice.last()
+	local touchOnly = UserInputService.TouchEnabled
+		and not UserInputService.KeyboardEnabled
+		and not UserInputService.GamepadEnabled
+	return device == "touch" or touchOnly, device == "gamepad"
+end
+
+-- A hint tag's key: the letter cap, or the gamepad's button picture when the platform has one.
+local function setHintKey(letter: TextLabel, pad: boolean, code: Enum.KeyCode, keys: { keyboard: string, gamepad: string })
+	local cap = letter.Parent
+	local hint = cap and cap.Parent
+	local pic = hint and hint:FindFirstChild("Pad")
+	local image = if pad then UserInputService:GetImageForKeyCode(code) else ""
+	local showPic = image ~= ""
+	if pic and pic:IsA("ImageLabel") then
+		if pic.Image ~= image then
+			pic.Image = image
+		end
+		if pic.Visible ~= showPic then
+			pic.Visible = showPic
+		end
+	end
+	if cap and cap:IsA("GuiObject") and cap.Visible == showPic then
+		cap.Visible = not showPic
+	end
+	local key = if pad then keys.gamepad else keys.keyboard
+	if letter.Text ~= key then
+		letter.Text = key
+	end
+end
+
 -- The get-off and get-out hints: the key for the last input device; hidden on touch (DriveInput's
 -- button), and the car's while getting out is not allowed.
 function refreshHint()
@@ -1227,21 +1275,13 @@ function refreshHint()
 	if not u then
 		return
 	end
-	local last = UserInputService:GetLastInputType()
-	local touchOnly = UserInputService.TouchEnabled
-		and not UserInputService.KeyboardEnabled
-		and not UserInputService.GamepadEnabled
-	local touch = last == Enum.UserInputType.Touch or touchOnly
-	local pad = string.find(last.Name, "Gamepad", 1, true) ~= nil
-	local key = if pad then HINT_KEYS.gamepad else HINT_KEYS.keyboard
+	local touch, pad = inputInUse()
 	local b = u.bike
 	local bikeShown = exitOk and not touch
 	if b.hint.Visible ~= bikeShown then
 		b.hint.Visible = bikeShown
 	end
-	if b.hintKey.Text ~= key then
-		b.hintKey.Text = key
-	end
+	setHintKey(b.hintKey, pad, HINT_PAD, HINT_KEYS)
 	-- the flying vehicles list Space / A in their controls card instead (E climbs in the air)
 	local spec = DriveController.spec()
 	local flyer = DriveController.canFly() or (spec ~= nil and spec.heli ~= nil)
@@ -1249,10 +1289,7 @@ function refreshHint()
 	if u.carHint.Visible ~= carShown then
 		u.carHint.Visible = carShown
 	end
-	local carKey = if pad then CAR_HINT_KEYS.gamepad else CAR_HINT_KEYS.keyboard
-	if u.carHintKey.Text ~= carKey then
-		u.carHintKey.Text = carKey
-	end
+	setHintKey(u.carHintKey, pad, CAR_HINT_PAD, CAR_HINT_KEYS)
 	-- B has to be held (DriveInput EXIT_HOLD): the gamepad tag says so, and widens to fit
 	local carAction = if pad then CAR_HINT_ACTION.gamepad else CAR_HINT_ACTION.keyboard
 	local action = u.carHint:FindFirstChild("Action")
@@ -1352,12 +1389,7 @@ function refreshControls(heli: boolean, flying: boolean)
 	if not u then
 		return
 	end
-	local last = UserInputService:GetLastInputType()
-	local touchOnly = UserInputService.TouchEnabled
-		and not UserInputService.KeyboardEnabled
-		and not UserInputService.GamepadEnabled
-	local touch = last == Enum.UserInputType.Touch or touchOnly
-	local pad = string.find(last.Name, "Gamepad", 1, true) ~= nil
+	local touch, pad = inputInUse()
 	local show = not touch and not bikeMode and (heli or DriveController.canFly())
 	local shape = if show
 		then table.concat({ if heli then "heli" else "car", if flying then "air" else "ground", if pad then "pad" else "keys" }, ",")

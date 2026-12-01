@@ -32,6 +32,9 @@
 --           ROTORS / STOP ROTORS, no gear buttons on the ground.
 --           On a device that also has a keyboard or gamepad they show only while touch is the
 --           input in use (touchActive).
+--           An open chat window (top right, Main.client) would lie over the pedal cluster and take
+--           its touches (CoreGui draws above this gui): while the controls show it is closed
+--           whenever it reaches the cluster, and comes back on getting out (followChat).
 --           A drag on the right half of the screen that does not start on or just beside a button
 --           looks around like the mouse once it has moved a few pixels, and eases back when the
 --           finger lifts (FreeLook). A button only takes a touch that starts on it (or, for a
@@ -41,6 +44,7 @@
 local ContextActionService = game:GetService("ContextActionService")
 local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
+local TextChatService = game:GetService("TextChatService")
 local TweenService = game:GetService("TweenService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -49,6 +53,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local VehiclePhysics = require(Shared.Vehicle.VehiclePhysics)
 local Kit = require(script.Parent.Parent.UI.Kit)
 local FreeLook = require(script.Parent.FreeLook)
+local InputDevice = require(script.Parent.InputDevice)
 
 local DriveInput = {}
 
@@ -146,6 +151,7 @@ type TouchUI = {
 	brake: TextButton,
 	brakeFill: Frame,
 	handbrake: TextButton,
+	right: Frame, -- the pedal cluster
 	gearUp: TextButton,
 	gearDown: TextButton,
 	tilt: TextButton,
@@ -486,6 +492,7 @@ local function buildTouchUI(): TouchUI
 		brake = brake,
 		brakeFill = brakeFill,
 		handbrake = handbrake,
+		right = right,
 		gearUp = gearUp,
 		gearDown = gearDown,
 		tilt = tilt,
@@ -746,12 +753,14 @@ local function onPad(_: string, state: Enum.UserInputState, io: InputObject): En
 		local heldSince = padExitAt
 		padExitAt = if began then os.clock() else nil
 		-- let go before EXIT_HOLD: say how it works instead of doing nothing (only where getting
-		-- out is allowed; a hold in a race gets DriveController's own reason)
+		-- out is allowed; a hold in a race gets DriveController's own reason). No button letters:
+		-- B, Y and A are Circle, Triangle and Cross on a PlayStation controller (the HUD's hint
+		-- tag and controls card show the platform's own button pictures).
 		if released and heldSince and os.clock() - heldSince < EXIT_HOLD and exitShown then
 			DriveInput.toast(if options.bike
-				then "Press Y to get off"
-				elseif options.canFly or options.heli then "Press A to get out"
-				else "Hold B to get out")
+				then "Press the button shown next to GET OFF"
+				elseif options.canFly or options.heli then "Press the jump button to get out"
+				else "Hold the button down to get out")
 		end
 	elseif code == Enum.KeyCode.ButtonA then
 		-- A (Jump) gets out of the flying vehicles; in every other vehicle it stays sunk
@@ -812,7 +821,8 @@ end
 
 -- The touch drive controls show on a touch-only device, and on one that also has a keyboard or
 -- a gamepad (a touchscreen laptop, a tablet with a controller) only while touch is the input in
--- use, like Roblox's own touch controls.
+-- use, like Roblox's own touch controls (InputDevice: the window getting focus back, typing or the
+-- tilt sensors never count as leaving touch).
 local function touchActive(): boolean
 	if not UserInputService.TouchEnabled then
 		return false
@@ -820,7 +830,65 @@ local function touchActive(): boolean
 	if not (UserInputService.KeyboardEnabled or UserInputService.GamepadEnabled) then
 		return true
 	end
-	return UserInputService:GetLastInputType() == Enum.UserInputType.Touch
+	return InputDevice.last() == "touch"
+end
+
+-- The chat window and its input bar (TextChatService) this module turned off, to turn back on.
+local hiddenChatWindow: ChatWindowConfiguration? = nil
+local hiddenChatBar: ChatInputBarConfiguration? = nil
+local CHAT_POLL = 0.25
+
+-- Whether a screen rect (the chat's, measured below the top-bar inset) overlaps the pedal cluster
+-- (this gui ignores the inset).
+local function overPedals(ui: TouchUI, pos: Vector2, size: Vector2): boolean
+	if size.X <= 0 or size.Y <= 0 then
+		return false
+	end
+	local r = ui.right
+	local a, b = r.AbsolutePosition, r.AbsoluteSize
+	local y = pos.Y + GuiService:GetGuiInset().Y
+	return pos.X < a.X + b.X and pos.X + size.X > a.X and y < a.Y + b.Y and y + size.Y > a.Y
+end
+
+local function restoreChat()
+	local win, bar = hiddenChatWindow, hiddenChatBar
+	hiddenChatWindow, hiddenChatBar = nil, nil
+	if win then
+		win.Enabled = true
+	end
+	if bar then
+		bar.Enabled = true
+	end
+end
+
+-- While the touch controls show, an open chat window or input bar over the pedals is turned off
+-- (the gas, brake and GEAR + would not take a touch under it; its input bar would bring up the
+-- keyboard mid-corner). Bubble chat over heads stays. Back on when the controls go.
+local function followChat()
+	task.spawn(function()
+		while true do
+			task.wait(CHAT_POLL)
+			local ui = touchUI
+			if enabled and ui and ui.gui.Enabled then
+				local win = TextChatService:FindFirstChildOfClass("ChatWindowConfiguration")
+				local bar = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
+				local covered = (win ~= nil and win.Enabled and overPedals(ui, win.AbsolutePosition, win.AbsoluteSize))
+					or (bar ~= nil and bar.Enabled and overPedals(ui, bar.AbsolutePosition, bar.AbsoluteSize))
+				if covered then
+					if win and win.Enabled then
+						win.Enabled = false
+						hiddenChatWindow = win
+					end
+					if bar and bar.Enabled then
+						bar.Enabled = false
+						hiddenChatBar = bar
+					end
+				end
+			elseif hiddenChatWindow or hiddenChatBar then
+				restoreChat()
+			end
+		end
+	end)
 end
 
 -- Shows or hides the built touch controls while driving; hiding lets go of every held button.
@@ -831,6 +899,7 @@ local function showTouch(on: boolean)
 	end
 	if not on then
 		releaseAllTouches()
+		restoreChat()
 	end
 	ui.gui.Enabled = on
 	if on then
@@ -848,6 +917,10 @@ function DriveInput.init()
 		return
 	end
 	initialised = true
+	InputDevice.last() -- starts following the device in use
+	if UserInputService.TouchEnabled then
+		followChat()
+	end
 	-- a touchscreen laptop or a tablet with a controller: the touch controls follow the input in use
 	UserInputService.LastInputTypeChanged:Connect(function()
 		if enabled then
@@ -1009,6 +1082,7 @@ function DriveInput.disable()
 	if ui then
 		ui.gui.Enabled = false
 	end
+	restoreChat()
 	if defaultTouchControls ~= nil then
 		GuiService.TouchControlsEnabled = defaultTouchControls
 		defaultTouchControls = nil

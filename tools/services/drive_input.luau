@@ -15,10 +15,16 @@
 --   4. The touch drive controls show on a touch-only phone, and on a touchscreen laptop or a tablet
 --      with a controller only while touch is the input in use; hidden controls let go of every
 --      held button and TILT does not steer then.
+--   5. Only touch, keyboard and mouse, and gamepad inputs count: the window getting focus back
+--      (Focus), typing (TextInput) and the tilt sensors keep the touch controls up and a held
+--      pedal down (Controllers/InputDevice).
+--   6. An open chat window or input bar over the pedal cluster is turned off while the touch
+--      controls show, and back on when they go; one clear of the pedals stays.
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Shim = require("../lib/rbxshim")
 local FreeLook = require("../../src/client/Controllers/FreeLook")
+local InputDevice = require("../../src/client/Controllers/InputDevice")
 
 local USAGE = 'luau tools/services/drive_input.luau -a "$(cat src/client/Controllers/DriveInput.luau)"'
 local HOOK = "DriveInput._test = { setTouch = setTouch, touchUI = function() return touchUI end }"
@@ -179,7 +185,7 @@ local function device(dev)
 		AccelerometerEnabled = dev.accel == true,
 		MouseBehavior = "Default",
 		GetLastInputType = function()
-			return dev.last
+			return { Name = dev.last }
 		end,
 		GetFocusedTextBox = function()
 			return nil
@@ -236,17 +242,48 @@ local function device(dev)
 		end,
 	}
 	local camera = { ViewportSize = Vector2.new(844, 390), GetPropertyChangedSignal = sig }
+	-- the real InputDevice's rule over this device's last input type (its last() reads Roblox)
+	local current = nil
+	local inputDevice = {
+		kind = InputDevice.kind,
+		step = InputDevice.step,
+		last = function()
+			current = InputDevice.step(current, dev.last)
+			return current
+		end,
+	}
+	-- TextChatService's window and input bar: closed (no size) until a test opens them
+	local chatWindow = { Enabled = true, AbsolutePosition = Vector2.new(0, 0), AbsoluteSize = Vector2.new(0, 0) }
+	local chatBar = { Enabled = true, AbsolutePosition = Vector2.new(0, 0), AbsoluteSize = Vector2.new(0, 0) }
+	local textChat = {
+		FindFirstChildOfClass = function(_, cls)
+			if cls == "ChatWindowConfiguration" then
+				return chatWindow
+			elseif cls == "ChatInputBarConfiguration" then
+				return chatBar
+			end
+			return nil
+		end,
+	}
 	local DriveInput, env = SvcLoad.load(source, "DriveInput", {
 		sched = sched,
 		stubs = {
 			["Shared.Vehicle.VehiclePhysics"] = {},
 			[".UI.Kit"] = Kit,
 			["Services.FreeLook"] = FreeLook,
+			["Services.InputDevice"] = inputDevice,
 		},
 		services = {
 			ContextActionService = cas,
 			UserInputService = uis,
-			GuiService = { TouchControlsEnabled = true, MenuOpened = sig() },
+			GuiService = {
+				TouchControlsEnabled = true,
+				MenuOpened = sig(),
+				GetGuiInset = function()
+					return Vector2.new(0, 36), Vector2.new(0, 0)
+				end,
+			},
+			TextChatService = textChat,
 			TweenService = {
 				Create = function()
 					return { Play = function() end, Completed = sig() }
@@ -296,6 +333,8 @@ local function device(dev)
 		toasts = toasts,
 		exits = exits,
 		handlers = handlers,
+		chatWindow = chatWindow,
+		chatBar = chatBar,
 	}
 end
 
@@ -330,7 +369,11 @@ do
 	t.sched.advance(0.2)
 	t.DI.read(0.2, 0, "Standard", false)
 	pad(t, "ButtonB", "End")
-	check(#t.toasts == 1 and t.toasts[1] == "Hold B to get out", "car, B tapped: one 'Hold B to get out' toast, got %q", table.concat(t.toasts, " | "))
+	check(
+		#t.toasts == 1 and t.toasts[1] == "Hold the button down to get out",
+		"car, B tapped: one 'Hold the button down to get out' toast, got %q",
+		table.concat(t.toasts, " | ")
+	)
 	check(t.exits.n == 0, "car, B tapped: no exit, got %d", t.exits.n)
 
 	-- held past EXIT_HOLD: out, no toast
@@ -356,13 +399,17 @@ do
 	check(#t.toasts == 0, "B released without a press: no toast, got %q", table.concat(t.toasts, " | "))
 	t.DI.disable()
 
-	-- a bike gets off with Y, the flyers with A
+	-- a bike gets off with Y (shown on the GET OFF tag), the flyers with A (jump)
 	t.DI.enable(t.handlers(), table.clone(BIKE))
 	t.DI.setExit(true)
 	pad(t, "ButtonB", "Begin")
 	t.sched.advance(0.1)
 	pad(t, "ButtonB", "End")
-	check(t.toasts[#t.toasts] == "Press Y to get off", "bike, B tapped: 'Press Y to get off', got %q", tostring(t.toasts[#t.toasts]))
+	check(
+		t.toasts[#t.toasts] == "Press the button shown next to GET OFF",
+		"bike, B tapped: 'Press the button shown next to GET OFF', got %q",
+		tostring(t.toasts[#t.toasts])
+	)
 	t.DI.disable()
 	t.DI.enable(t.handlers(), table.clone(HELI))
 	t.DI.setMode(false, false, true)
@@ -370,10 +417,16 @@ do
 	pad(t, "ButtonB", "Begin")
 	t.sched.advance(0.1)
 	pad(t, "ButtonB", "End")
-	check(t.toasts[#t.toasts] == "Press A to get out", "helicopter, B tapped: 'Press A to get out', got %q", tostring(t.toasts[#t.toasts]))
+	check(
+		t.toasts[#t.toasts] == "Press the jump button to get out",
+		"helicopter, B tapped: 'Press the jump button to get out', got %q",
+		tostring(t.toasts[#t.toasts])
+	)
 	t.DI.disable()
 	for _, text in t.toasts do
 		check(not string.find(text, "[^%w%s]"), "plain words only: %q", text)
+		-- Xbox letters are Circle, Triangle and Cross on a PlayStation controller
+		check(not string.find(text, "%f[%w][ABXY]%f[%W]"), "no gamepad button letters: %q", text)
 	end
 end
 
@@ -517,6 +570,73 @@ do
 	t.DI.enable(t.handlers(), table.clone(CAR))
 	check(t.DI._test.touchUI() == nil, "PC: no touch pad")
 	check(touchActive(t) == false, "PC: touchActive is false")
+	t.DI.disable()
+end
+
+------------------------------------------------------------------------------------------------
+-- 5. focus, typing and the tilt sensors are not a device change
+
+do
+	local dev = { touch = true, keyboard = true, accel = true, last = "Touch" }
+	local t = device(dev)
+	t.DI.enable(t.handlers(), table.clone(CAR))
+	local ui = t.DI._test.touchUI()
+	check(ui.gui.Enabled == true, "touch laptop, touched: the touch controls show")
+	t.DI._test.setTouch("Gas", true)
+	for _, other in { "Focus", "TextInput", "Accelerometer", "Gyro" } do
+		dev.last = other
+		t.uis.LastInputTypeChanged._fire(other)
+		check(ui.gui.Enabled == true, "touch laptop, then %s: the touch controls stay", other)
+		check(touchActive(t) == true, "touch laptop, then %s: touchActive stays true", other)
+	end
+	local throttle = t.DI.read(1 / 60, 0, "Standard", false).throttle
+	check(throttle > 0.4, "touch laptop, alt-tab and back: GAS is still held, throttle %.2f", throttle)
+	-- the mouse is a real switch
+	dev.last = "MouseMovement"
+	t.uis.LastInputTypeChanged._fire("MouseMovement")
+	check(ui.gui.Enabled == false, "touch laptop, mouse moved: the touch controls hide")
+	t.DI.disable()
+end
+
+------------------------------------------------------------------------------------------------
+-- 6. the chat window over the pedals
+
+local function setRect(o, x, y, w, h)
+	o.AbsolutePosition = Vector2.new(x, y)
+	o.AbsoluteSize = Vector2.new(w, h)
+end
+
+do
+	local dev = { touch = true, keyboard = true, last = "Touch" }
+	local t = device(dev)
+	t.DI.enable(t.handlers(), table.clone(CAR))
+	local ui = t.DI._test.touchUI()
+	-- an 844 x 390 phone: the pedal cluster at its 0.62 scale, 99 to 242 px down the right side
+	setRect(ui.right, 602, 99, 218, 143)
+	t.sched.advance(0.6)
+	check(t.chatWindow.Enabled and t.chatBar.Enabled, "chat closed: left alone")
+	-- open top right below the 36 px top bar: the window to 164 px, its input bar to 208 px
+	setRect(t.chatWindow, 480, 8, 356, 120)
+	setRect(t.chatBar, 480, 132, 356, 40)
+	t.sched.advance(0.6)
+	check(not t.chatWindow.Enabled and not t.chatBar.Enabled, "chat open over GAS and GEAR +: turned off while driving")
+	-- back to the keyboard: the pedals hide, the chat comes back
+	dev.last = "Keyboard"
+	t.uis.LastInputTypeChanged._fire("Keyboard")
+	check(t.chatWindow.Enabled and t.chatBar.Enabled, "touch controls hidden: the chat is back")
+	dev.last = "Touch"
+	t.uis.LastInputTypeChanged._fire("Touch")
+	t.sched.advance(0.6)
+	check(not t.chatWindow.Enabled, "touched again: off again")
+	t.DI.disable()
+	check(t.chatWindow.Enabled and t.chatBar.Enabled, "out of the car: the chat is back")
+	-- a short chat window clear of the pedals stays open
+	t.DI.enable(t.handlers(), table.clone(CAR))
+	setRect(ui.right, 602, 99, 218, 143)
+	setRect(t.chatWindow, 480, 0, 356, 50) -- 36 to 86 px
+	setRect(t.chatBar, 0, 0, 0, 0)
+	t.sched.advance(0.6)
+	check(t.chatWindow.Enabled, "chat clear of the pedals: stays open")
 	t.DI.disable()
 end
 
