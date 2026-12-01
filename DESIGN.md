@@ -914,8 +914,19 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   past each band's end, so no band ends in a face), then a grass verge falling 0.64 over 4.5
   studs (7.6 degrees) to 0.04 under the lawn. The pit lane is built on the track's own chords
   (`Trackside` takes its quads from `TrackEdge`) and is part of that level band, with the verge
-  widened beside its entry and exit tapers. The same 4.5-stud verge runs along the lane's outer
-  edge onto the paddock, so a car out of the garages or back from the paddock gate drives straight
+  widened beside its entry and exit tapers. Its shape (owner, play-test 2026-12-01: the way in and
+  out was far too tight): full depth (13) and the pit wall over plot-local X -110..110
+  (`TrackEdge.PIT_HALF`), then a 66-stud taper at each end (`PIT_TAPER`) to the track edge at X
+  176 (`PIT_REACH`), its outer edge at 11.1 degrees to the lap (it was 18 studs, 35.8 degrees,
+  past a wall to X 150). The pit wall ends in a 6-stud pointed nose in team colour at each end,
+  with a slightly wider frictionless collider, so a car cutting in or rejoining glances off it. The
+  lane's outer line follows each taper's edge. A car leaving the fast lane at the nose tip turns
+  about 8 degrees to reach the track at the tip, with 3 studs or more of asphalt outboard of it
+  the whole way (it was about 25 degrees). One shape on both the National and the Championship
+  Circuit, so the tips stay 8 studs short of the west end of the National Circuit's straight;
+  `check_tracks` checks the tips against both straights, the edge angle and that line. The armco
+  and corner barriers leave a gap over the whole lane and both tapers. The same 4.5-stud verge
+  runs along the lane's outer edge onto the paddock, so a car out of the garages or back from the paddock gate drives straight
   up onto the lane; the pads on that strip (`Land` pitStripZ, and the chairs, lamp and podium
   homes beside them) stand back from its foot, midway between it and the bay openings, and on the
   Championship Circuit, where the strip is only 11 studs, their track side sits a little into the

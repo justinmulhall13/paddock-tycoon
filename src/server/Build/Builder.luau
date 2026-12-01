@@ -68,11 +68,11 @@ local spotCache: { [string]: { [string]: Placement.Spot } } = {}
 local TIER0_GAP = 16 -- Dirt Track: the chairs and the sponsor sign stand this far off the dirt edge
 
 Builder.PADDOCK_Z = -162 -- plot-local: everything below this Z is HQ/yard/pit, not trackside
--- The pit lane (National Circuit on, Build/Trackside): plot-local X within PIT_HALF_SPAN of the
--- middle (Build/TrackLayers) and its entry and exit tapers PIT_TAPER further, from the paddock-side
--- track edge out PIT_DEPTH, with the verge off its outer edge VERGE_W more (Build/TrackEdge).
-local PIT_HALF_SPAN = 150
-local PIT_TAPER, PIT_DEPTH, PIT_VERGE = TrackEdge.PIT_TAPER, TrackEdge.PIT_DEPTH, TrackEdge.VERGE_W
+-- The pit lane (National Circuit on, Build/Trackside): plot-local X within TrackEdge.PIT_HALF of
+-- the middle and its entry and exit tapers out to PIT_REACH, from the paddock-side track edge out
+-- PIT_DEPTH, with the verge off its outer edge VERGE_W more (Build/TrackEdge). The keep-out reaches
+-- 4 past the tips (180; 172 before the tapers grew on 2026-12-01: no spot moved).
+local PIT_REACH, PIT_DEPTH, PIT_VERGE = TrackEdge.PIT_REACH, TrackEdge.PIT_DEPTH, TrackEdge.VERGE_W
 
 -- Dirt Track (tier 0) bend bands: every frame within a few frames of a bend, with the distance
 -- from the centreline that its dressing can reach there (Build/TrackLayers: hay bales out to
@@ -144,7 +144,7 @@ local function spotsFor(plotIndex: number, origin: CFrame, path: TrackPath.Path)
 		end
 		if
 			path.tier >= 3
-			and math.abs(l.X) < PIT_HALF_SPAN + PIT_TAPER + 4
+			and math.abs(l.X) < PIT_REACH + 4
 			and l.Z < laneEdge + 0.5
 			and l.Z > laneEdge - PIT_DEPTH - PIT_VERGE - 1
 		then

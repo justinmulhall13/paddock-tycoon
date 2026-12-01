@@ -15,6 +15,7 @@ local Palette = require(script.Parent.Palette)
 local Placement = require(script.Parent.Placement)
 local Builder = require(script.Parent.Builder)
 local TL = require(script.Parent.TrackLayers)
+local TrackEdge = require(script.Parent.TrackEdge)
 local Decor = require(script.Parent.Decor)
 local Breakable = require(script.Parent.Breakable)
 
@@ -102,7 +103,9 @@ local function archFrame(ctx: Ctx): number?
 		if l.Z < -160 then
 			return false
 		end
-		if math.abs(l.X) < TL.PIT_HALF_SPAN + 24 and l.Z < STRAIGHT_Z - hw + 0.5 then
+		-- 174: kept where it was before the lane's tapers grew (2026-12-01), so the arch does not move;
+		-- it still covers the lane, its tapers and the pit wall
+		if math.abs(l.X) < TrackEdge.PIT_REACH - 2 and l.Z < STRAIGHT_Z - hw + 0.5 then
 			return false -- pit lane / pit wall
 		end
 		return math.abs(l.X - BRIDGE_X) > 20
@@ -145,7 +148,9 @@ local function blocked(ctx: Ctx, p: Vector3, pad: number): boolean
 		return true
 	end
 	local hw = ctx.path.track.width / 2
-	if ctx.tier >= 3 and math.abs(l.X) < TL.PIT_HALF_SPAN + 40 and l.Z < STRAIGHT_Z - hw + 0.5 and l.Z > STRAIGHT_Z - hw - 19 then
+	-- 190: kept where it was before the lane's tapers grew (2026-12-01), so no board, banner or
+	-- floodlight moves; it still covers the lane, its tapers and the verge beside them
+	if ctx.tier >= 3 and math.abs(l.X) < TrackEdge.PIT_REACH + 14 and l.Z < STRAIGHT_Z - hw + 0.5 and l.Z > STRAIGHT_Z - hw - 19 then
 		return true -- pit lane + pit wall, and the verge off the lane's outer edge
 	end
 	if ctx.tier >= 4 and math.abs(l.X - BRIDGE_X) < 12 and l.Z > STRAIGHT_Z - hw - 24 and l.Z < STRAIGHT_Z + hw + 20 then
@@ -676,7 +681,7 @@ local function pitLane(ctx: Ctx, m: Model)
 	end
 	-- pit wall with a team-colour cap, branding toward the track, and a car collider
 	local wall = Geometry.part(m, Vector3.new(2 * S - 0.4, 3.2, 1), ctx.CF(0, 1.6, ze - 1.5), { Color = WHITE, Material = Enum.Material.Concrete, Name = "PitWall" })
-	Decor.label(wall, Enum.NormalId.Back, string.upper(ctx.team.name), ctx.colors.primary, { pps = capPps(8, 2 * S - 0.4), repeats = 8 })
+	Decor.label(wall, Enum.NormalId.Back, string.upper(ctx.team.name), ctx.colors.primary, { pps = capPps(8, 2 * S - 0.4), repeats = 6 })
 	Geometry.part(m, Vector3.new(2 * S - 0.2, 0.4, 1.2), ctx.CF(0, 3.3, ze - 1.5), { Color = ctx.colors.primary, Material = SMOOTH, Name = "PitWallCap" })
 	Geometry.part(m, Vector3.new(2 * S, 4, 1.6), ctx.CF(0, 2, ze - 1.5), {
 		Transparency = 1,
@@ -685,6 +690,51 @@ local function pitLane(ctx: Ctx, m: Model)
 		CollisionGroup = "CarBarrier",
 		Name = "Collider",
 	})
+	-- Owner, play-test 2026-12-01: the way in and out was far too tight. The lane's entry and exit
+	-- taper over TrackEdge.PIT_TAPER (66) now, and the pit wall ends in a pointed nose in team colour
+	-- at each end, 6 studs long, so a car cutting in late or rejoining glances off it instead of
+	-- meeting a square end. Its collider (frictionless like every car stop) is a little wider.
+	local function at(x: number, y: number, z: number): Vector3
+		return ctx.origin:PointToWorldSpace(Vector3.new(x, y, z))
+	end
+	local nose = { Color = ctx.colors.primary, Material = SMOOTH, Name = "PitWallNose" }
+	local noseHit = {
+		Transparency = 1,
+		CastShadow = false,
+		CanQuery = false,
+		CollisionGroup = "CarBarrier",
+		Name = "Collider",
+	}
+	for _, s in { -1, 1 } do
+		for _, dz in { -0.5, 0.5 } do
+			Geometry.rightWedge(m, at(s * (S - 0.2), 3.2, ze - 1.5), at(s * (S + 6), 3.2, ze - 1.5), at(s * (S - 0.2), 3.2, ze - 1.5 + dz), 3.2, nose)
+		end
+		for _, dz in { -0.8, 0.8 } do
+			Geometry.rightWedge(m, at(s * S, 4, ze - 1.5), at(s * (S + 6.4), 4, ze - 1.5), at(s * S, 4, ze - 1.5 + dz), 4, noseHit)
+		end
+	end
+	-- the lane's outer line follows each taper's slanted edge (from the lane's corner at X S, zo to
+	-- the tip on the track edge at X PIT_REACH), 0.3 in from it like the straight line, starting
+	-- clear of the straight line's end and stopping short of the track's edge line
+	local reach = TrackEdge.PIT_REACH
+	for _, s in { -1, 1 } do
+		local e0 = Vector3.new(s * S, 0, zo)
+		local run = Vector3.new(s * (reach - S), 0, ze - zo)
+		local dir = run.Unit
+		local inward = Vector3.new(-dir.Z * s, 0, dir.X * s) -- square to the edge, into the lane
+		local inset = inward * 0.3
+		-- along the edge: from where the line's centre is past X S + 0.25 to where its inner corner
+		-- is 0.2 short of the track edge (ze)
+		local t0 = (0.25 - s * inset.X) / math.abs(dir.X)
+		local t1 = (ze - 0.2 - zo - (inset + inward * 0.2).Z) / dir.Z
+		if t1 > t0 then
+			local a = e0 + inset + dir * t0
+			local b = e0 + inset + dir * t1
+			local mid = (a + b) / 2
+			local cf = CFrame.lookAt(at(mid.X, SY, mid.Z), at(b.X, SY, b.Z))
+			Geometry.part(m, Vector3.new(0.4, 0.2, t1 - t0), cf, line)
+		end
+	end
 	-- pit-wall stand (engineers' gantry) straddling the wall
 	local sx, sz = 28, ze - 1.5
 	if ctx.owned.t_fence then
@@ -1128,7 +1178,9 @@ Builder.register({
 	owned("t_banners", "Banners", banners, nil, nil, "b2"),
 	owned("t_lights", "StartLights", startLights),
 	-- "e1": the lane is built on the track's chords (Build/TrackEdge, 2026-11-22)
-	owned("t_pitlane", "PitLane", pitLane, 3, { "t_fence", "t_lights" }, "e1"),
+	-- "e2": the entry and exit taper over 66 studs and the pit wall (X -110..110) ends in noses
+	-- (2026-12-01)
+	owned("t_pitlane", "PitLane", pitLane, 3, { "t_fence", "t_lights" }, "e2"),
 	owned("t_crew", "PitCrew", pitCrew, 3),
 	owned("t_tower", "Tower", tower),
 	owned("t_screen", "BigScreen", bigScreen),
