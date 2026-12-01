@@ -155,6 +155,11 @@ for _, plotIndex in { 1, 4 } do
 			end
 			seenStage[stage] = true
 			local layout = Land.padLayout({ tier = tier, stage = stage, spots = rects })
+			-- 0. the Yard Lights generator finds its spot (Land.yardLights drops it, silently, when a
+			-- pad, spot or pole is too close: the string would then run off nothing)
+			if not Land.yardLights({ tier = tier, stage = stage, spots = rects }).generator then
+				fail("plot %d t%d s%d: the Yard Lights generator has no room by the east paddock pole", plotIndex, tier, stage)
+			end
 			local pads = {}
 			for id, p in layout.items do
 				if (p.y or 0) < 1 then -- pads on upper floors are Build/Facility's (tools/test_facility)

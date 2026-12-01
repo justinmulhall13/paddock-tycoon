@@ -847,7 +847,9 @@ local DIRT_POLES: { { number } } = {
 -- garage row and the west pole stands only where the strip is deep enough)
 local PADDOCK_LOW: { { number } } = { { -52, -158, -52, -140 }, { 26, -158, 26, -140 }, { -90, -155, -90, -140 }, { 84, -160, 84, -140 } }
 local PADDOCK_HIGH: { { number } } = { { -66, -159.2, -66, -140 }, { 88, -165.5, 88, -150 }, { 114, -184, 100, -170 } }
-local GEN_LOW, GEN_HIGH = { 20, -157.5 }, { 92.5, -166 } -- the generator: by the east paddock pole
+-- the generator: by the east paddock pole (from the National Circuit on, south-east of it, its
+-- pallet clear of the Pit Lane pad's home at (100, -164): tools/test_trackside_pads)
+local GEN_LOW, GEN_HIGH = { 20, -157.5 }, { 92, -169 }
 local CAMP_POLE = { 6, -214, -20, -214 } -- behind the kart bays, between the trailer and the gazebo, while the camp stands
 local POLE_R, GEN_R = 1.2, 2.2 -- footprint radius: the post and its sandbags; the generator on its pallet
 
