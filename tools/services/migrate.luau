@@ -12,8 +12,10 @@
 -- items gets the Owner Door (f_door), one with nothing owned does not, a v3 save does not; a GP
 -- best under the lap floor (faked) is dropped and a real one kept; receipts older than 90 days
 -- (or not a time) are pruned; owned ids missing from the Catalog are dropped; a save from a
--- newer build is left alone (version, unknown items and settings kept). Errors (exit status 1)
--- on any failure.
+-- newer build is left alone (version, unknown items and settings kept). The how-to-play flag
+-- (tutorialSeen): a bad value and an old save without it read false (seen once), a good true is
+-- kept, the join Sync carries it, and TutorialDone sets it once with one Patch. Errors (exit
+-- status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Catalog = require("../../src/shared/Config/Catalog")
 local Economy = require("../../src/shared/Config/Economy")
@@ -33,6 +35,7 @@ local migrate, template = nil, nil
 local nextProfile, released = nil, {}
 local net = SvcLoad.fakeNet()
 net.event("Ready").OnServerEvent = SvcLoad.signal(sched)
+net.event("TutorialDone").OnServerEvent = SvcLoad.signal(sched)
 local players = {
 	GetPlayers = function()
 		return {}
@@ -126,6 +129,7 @@ do
 		raceBoosts = "two",
 		seasonCredit = nan,
 		adminTested = "yes",
+		tutorialSeen = "yes",
 	})
 	check(d.cash == 0 and d.lifetimeCash == 0 and d.boostSeconds == 0 and d.lastOnline == 0, "types: a bad top-level number was kept")
 	check(d.rebirths == 2, "types: a good rebirths value was lost")
@@ -138,6 +142,8 @@ do
 	check(d.raceBoosts == 0 and d.seasonCredit == 0, "types: raceBoosts or seasonCredit kept bad")
 	check(d.adminTested == false, "types: a bad adminTested was kept")
 	check(load({}).adminTested == false, "types: an old save without adminTested did not get false")
+	check(d.tutorialSeen == false, "types: a bad tutorialSeen was kept")
+	check(load({}).tutorialSeen == false, "types: an old save without tutorialSeen did not get false (it would never see the how-to-play cards)")
 	check(d.version == PlayerData.VERSION, "types: version not brought up to date")
 	-- the repairs copied the defaults: changing the save leaves PlayerData.DEFAULT alone
 	d.settings.music = 0.1
@@ -209,7 +215,9 @@ do
 	good.owned = { [someItem] = true, f_door = true }
 	good.daily = { streak = 4, lastDay = 20500, saved = true }
 	good.adminTested = true
+	good.tutorialSeen = true
 	local d = load(deepCopy(good))
+	check(d.tutorialSeen == true, "good save: tutorialSeen was lost (the how-to-play cards would show again)")
 	check(d.adminTested == true, "good save: the admin-tested mark was lost (it would reach the global boards)")
 	check(d.cash == 12345 and d.rebirths == 1 and d.raceBoosts == 2 and d.seasonCredit == 1, "good save: numbers changed")
 	check(d.owned[someItem] and d.owned.f_door and d.daily.streak == 4 and d.daily.saved == true, "good save: owned or daily changed")
@@ -271,6 +279,32 @@ do
 	check(t.attrs.AdminTested == true, "join: an admin-tested save joined without its AdminTested attribute")
 	PlayerData.markAdminTested(q)
 	check(s.data.adminTested == true and q.attrs.AdminTested == true, "markAdminTested: the save or the attribute was not marked")
+	-- the how-to-play cards: the join Sync says they are unseen; TutorialDone saves them as seen,
+	-- once, with one Patch
+	local syncs = net.of("Sync", q)
+	local last = syncs[#syncs]
+	check(last ~= nil and last.args[1].tutorialSeen == false, "tutorial: the join Sync did not carry tutorialSeen = false")
+	local function tutorialPatches()
+		local n = 0
+		for _, e in net.of("Patch", q) do
+			if e.args[1] == "tutorialSeen" then
+				check(e.args[2] == true, "tutorial: patched tutorialSeen to %s", tostring(e.args[2]))
+				n += 1
+			end
+		end
+		return n
+	end
+	check(tutorialPatches() == 0, "tutorial: patched before TutorialDone")
+	net.events.TutorialDone.OnServerEvent._fire(q)
+	sched.advance(0.1)
+	check(s.data.tutorialSeen == true, "tutorial: TutorialDone did not save tutorialSeen")
+	check(tutorialPatches() == 1, "tutorial: %d tutorialSeen patches after TutorialDone, want 1", tutorialPatches())
+	net.events.TutorialDone.OnServerEvent._fire(q)
+	sched.advance(0.1)
+	check(tutorialPatches() == 1, "tutorial: a second TutorialDone patched again")
+	net.events.TutorialDone.OnServerEvent._fire({ UserId = 99, Name = "Stranger" })
+	sched.advance(0.1)
+	check(#sched.errors == 0, "tutorial: TutorialDone from a player with no session errored")
 end
 
 check(#sched.errors == 0, "%d task errors", #sched.errors)
