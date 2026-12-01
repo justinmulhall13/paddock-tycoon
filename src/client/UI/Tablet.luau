@@ -122,6 +122,8 @@ local L = {
 	REPLY_TIMEOUT = 10,
 	STATUS_HOLD = 2.8,
 	FINAL_REBIRTH = Catalog.MAX_GATED_REBIRTH + 6, -- Purchases.newSeason stops here
+	AI_ROW_STEP = 44, -- TEAM's AI DRIVERS card: one row per seat (Economy.MAX_AI_DRIVERS)
+	AI_HINT_Y = 48 + Economy.MAX_AI_DRIVERS * 44 + 6, -- the hint under the last row
 }
 
 local P = { -- palette on top of Kit.Colors
@@ -1946,12 +1948,12 @@ do
 		-- AI drivers
 		local ai, aiHead = card(sc, "Drivers", C.Purple, "AI DRIVERS")
 		local aiCount = headLabel(aiHead, "Count", Kit.Fonts.Number, 20, 100)
-		aiCount.Text = "0 / 2"
+		aiCount.Text = ("0 / %d"):format(Economy.MAX_AI_DRIVERS)
 		local aiRows: { AiRow } = {}
-		for i = 1, 2 do
+		for i = 1, Economy.MAX_AI_DRIVERS do
 			local row = well(ai, "Driver" .. i, 10)
-			row.Position = UDim2.fromOffset(18, 48 + (i - 1) * 52)
-			row.Size = UDim2.new(1, -36, 0, 44)
+			row.Position = UDim2.fromOffset(18, 48 + (i - 1) * L.AI_ROW_STEP)
+			row.Size = UDim2.new(1, -36, 0, L.AI_ROW_STEP - 6)
 			aiRows[i] = {
 				root = row,
 				label = caption(row, "Label", "Driver " .. i, UDim2.fromOffset(12, 0), UDim2.new(0, 76, 1, 0)),
@@ -1960,7 +1962,7 @@ do
 			}
 			aiRows[i].time.AnchorPoint = Vector2.new(1, 0)
 		end
-		local aiHint = para(ai, "Hint", 16, C.SubText, UDim2.fromOffset(18, 158), UDim2.new(1, -36, 0, 48))
+		local aiHint = para(ai, "Hint", 16, C.SubText, UDim2.fromOffset(18, L.AI_HINT_Y), UDim2.new(1, -36, 0, 48))
 
 		-- Grand Prix stats
 		local race = card(sc, "Race", C.Red, "GRAND PRIX")
@@ -2059,7 +2061,7 @@ do
 		team.raceRobux.Position = UDim2.new(1, -18, 0, tilesBottom + 44)
 		local doorH, earnH = 180, 180
 		local raceH = tilesBottom + 44 + 60 + 16
-		local aiH = 222
+		local aiH = L.AI_HINT_Y + 48 + 16
 		if two then
 			-- side by side cards share a height so the next row lines up
 			aiH = math.max(aiH, raceH)
@@ -2111,7 +2113,7 @@ do
 		refreshPromo()
 
 		-- lap cash (server numbers: PlayerData lapPayout / passiveRate)
-		local aiCount = math.floor(num(derivedNow().aiDrivers))
+		local aiCount = math.min(math.floor(num(derivedNow().aiDrivers)), Economy.MAX_AI_DRIVERS)
 		local payout = math.floor(num(State.data.lapPayout) + 0.5)
 		local passive = math.floor(num(State.data.passiveRate) + 0.5)
 		team.earnAmount.Text = Format.cash(payout) .. " PER LAP"
@@ -2124,7 +2126,7 @@ do
 		local drivers = if m then math.floor(num(m:GetAttribute("AIDrivers"), aiCount)) else aiCount
 		local car = if m then str(m:GetAttribute("AIVehicle")) else nil
 		local lapTime = if m then num(m:GetAttribute("AILapTime")) else 0
-		team.aiCount.Text = ("%d / 2"):format(math.clamp(drivers, 0, 2))
+		team.aiCount.Text = ("%d / %d"):format(math.clamp(drivers, 0, Economy.MAX_AI_DRIVERS), Economy.MAX_AI_DRIVERS)
 		for i, row in team.aiRows do
 			local hired = i <= drivers
 			row.root.BackgroundColor3 = if hired then P.INNER else C.Carbon
@@ -2140,9 +2142,9 @@ do
 			end
 		end
 		-- drivers are hired on their pad in the HQ, never from here
-		team.aiHint.Text = if aiCount >= 2
-			then "Both seats filled. They race your best car."
-			elseif aiCount == 1 then "A second driver doubles your passive income. Their pad is in your HQ."
+		team.aiHint.Text = if aiCount >= Economy.MAX_AI_DRIVERS
+			then "All five seats filled. They race your best car."
+			elseif aiCount >= 1 then "Each new driver earns as much as the first. The next pad is in your HQ."
 			else "Hire a driver on their pad in your HQ and they earn while you race."
 
 		-- Grand Prix stats

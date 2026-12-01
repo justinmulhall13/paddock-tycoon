@@ -253,11 +253,11 @@ function Progress.aiLapCash(derived: Derived, globalMult: number): number?
 	return Economy.lapCash(track.lapBase, Progress.lapMult(best, derived), derived.bonusPct, globalMult, 1) * Economy.AI_SHARE
 end
 
--- Passive income per second: what the hired AI drivers (at most 2) pay straight into cash
+-- Passive income per second: what the hired AI drivers (at most Economy.MAX_AI_DRIVERS) pay straight into cash
 -- (Services/AIDrivers: each laps the best car's clean lap x AI_LAP_SLOWDOWN). 0 until a driver is
 -- hired. This is the only per-second figure the HUD shows.
 function Progress.aiRate(derived: Derived, globalMult: number): number
-	local drivers = math.min(2, derived.aiDrivers)
+	local drivers = math.min(Economy.MAX_AI_DRIVERS, derived.aiDrivers)
 	local perLap = Progress.aiLapCash(derived, globalMult)
 	local best = derived.bestVehicle
 	if drivers <= 0 or not perLap or not best then
@@ -275,7 +275,7 @@ function Progress.incomeRate(derived: Derived, globalMult: number): number
 	local best = Economy.lapCash(track.lapBase, mult, derived.bonusPct, globalMult, 1) / lapT
 	local ai = 0
 	if derived.aiDrivers > 0 then
-		ai = derived.aiDrivers * Economy.lapCash(track.lapBase, mult, derived.bonusPct, globalMult, 1) * Economy.AI_SHARE
+		ai = math.min(Economy.MAX_AI_DRIVERS, derived.aiDrivers) * Economy.lapCash(track.lapBase, mult, derived.bonusPct, globalMult, 1) * Economy.AI_SHARE
 			/ (lapT * Economy.AI_LAP_SLOWDOWN)
 	end
 	return best + ai

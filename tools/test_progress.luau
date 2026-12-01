@@ -517,6 +517,75 @@ do
 	end
 end
 
+-- AI drivers (owner, 2026-12-01): five seats, all from the kart days on. The first unlocks with the
+-- Shifter Kart (the same requirements, so another lane moving the Shifter Kart moves it too); each
+-- next one needs only the one before, so their pads share one HQ home and only one is ever up.
+do
+	local Economy = require("../src/shared/Config/Economy")
+	local MAX = Economy.MAX_AI_DRIVERS
+	check(MAX == 5, ("Economy.MAX_AI_DRIVERS is %d, wanted 5"):format(MAX))
+	local levels: { [number]: string } = {}
+	local count = 0
+	for _, it in Catalog.Items do
+		local n = it.effects.aiDrivers
+		if n then
+			count += 1
+			check(levels[n] == nil, ("two driver items give aiDrivers = %d"):format(n))
+			levels[n] = it.id
+			check(it.id == "a_driver" .. n, ("%s gives aiDrivers = %d (wanted id a_driver%d: saves keep the ids)"):format(it.id, n, n))
+			check(it.rebirth == 0, it.id .. " must be a season-one item")
+		end
+	end
+	check(count == MAX, ("%d driver items, wanted %d"):format(count, MAX))
+	local function sameSet(a: { string }, b: { string }): boolean
+		local set: { [string]: boolean } = {}
+		for _, r in a do
+			set[r] = true
+		end
+		for _, r in b do
+			if not set[r] then
+				return false
+			end
+			set[r] = nil
+		end
+		return next(set) == nil
+	end
+	local d1, kart = Catalog.ById.a_driver1, Catalog.ById.v_RacingKart
+	check(d1 ~= nil and kart ~= nil and sameSet(d1.requires, kart.requires), "a_driver1 must need exactly what the Shifter Kart needs")
+	for k = 2, MAX do
+		local it = Catalog.ById["a_driver" .. k]
+		check(it ~= nil and #it.requires == 1 and it.requires[1] == "a_driver" .. (k - 1), ("a_driver%d must need only a_driver%d"):format(k, k - 1))
+		check(it == nil or it.price > Catalog.ById["a_driver" .. (k - 1)].price, ("a_driver%d must cost more than the one before"):format(k))
+	end
+	for k = 1, MAX do
+		local id = "a_driver" .. k
+		check(Land.canShow(id, 1, 0), id .. " must be able to show on the Kart Circuit with the container camp")
+		-- every driver pad that shows sits on the one driver home of that tier and stage
+		for tier = 1, 4 do
+			for stage = 0, 6 do
+				local L = Land.padLayout({ tier = tier, stage = stage, spots = {} })
+				local p1 = L.items.a_driver1
+				local p = L.items[id]
+				if p and p1 then
+					check(math.abs(p.x - p1.x) < 0.01 and math.abs(p.z - p1.z) < 0.01, ("t%d s%d: %s pad is not on the driver home"):format(tier, stage, id))
+				end
+			end
+		end
+	end
+	-- walking the chain, the shop never offers two drivers at once
+	local owned: { [string]: boolean } = closure("a_driver1")
+	for k = 1, MAX do
+		local offered = {}
+		for _, it in P.nextItems(owned, 0) do
+			if it.effects.aiDrivers then
+				table.insert(offered, it.id)
+			end
+		end
+		check(#offered == 1 and offered[1] == "a_driver" .. k, ("with %d drivers the shop offers %s"):format(k - 1, table.concat(offered, ", ")))
+		owned["a_driver" .. k] = true
+	end
+end
+
 -- Item descriptions show on every device (the shop, the purchase celebration), so none names a
 -- keyboard key: a phone has no Shift. Device-specific "how to" lines are the controllers' own
 -- toasts (Sprint's hint, DriveInput's).

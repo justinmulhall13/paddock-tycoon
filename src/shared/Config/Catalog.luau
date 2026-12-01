@@ -87,6 +87,11 @@ Catalog.Items = {
 	item("t_tyrewall", "Tyre Walls", "Track", 9_000, { "t_kart" }, { prestige = 8 }, "Stacked, belted tyre barriers."),
 	item("t_kerbs", "Red & White Kerbs", "Track", 9_500, { "t_kart" }, { prestige = 9 }, "Proper kerbs at every apex and exit."),
 	item("t_bleach1", "Wooden Bleachers", "Track", 10_000, { "t_chairs", "t_kart" }, { fans = 12 }, "Rough plank bleachers along the straight."),
+	-- AI drivers (owner, 2026-12-01: up to five, all from the kart days on). The first needs what the
+	-- Shifter Kart needs; each next one needs only the one before, so their pads share one HQ spot
+	-- (Land ROLE "driver"). Prices are hand-tuned with tools/sim.luau like land (ladder 11K / 60K /
+	-- 400K / 3M / 20M keeps the plot-maxed time within 15% of two drivers'), so check the diff after
+	-- tools/apply_prices.py. a_driver5 must stay before t_crew (calibrate's last anchor).
 	item("a_driver1", "Hire Reserve Driver", "Team", 11_000, { "v_RentalKart", "t_kart" }, { aiDrivers = 1 }, "A driver who laps your track on their own. Their winnings go straight into your cash."),
 	item("f_emblem", "Team Emblem Sign", "Facility", 18_000, { "f_workshop" }, { prestige = 8 }, "Your team crest, lit up on the workshop."),
 	item("v_RacingKart", "Shifter Kart", "Team", 20_000, { "v_RentalKart", "t_kart" }, { vehicle = "RacingKart" }, "Six gears and serious pace."),
@@ -99,6 +104,7 @@ Catalog.Items = {
 	item("t_gravel", "Gravel Traps", "Track", 50_000, { "t_club" }, { prestige = 10 }, "Gravel run-off on the fast corners."),
 	item("t_armco", "Armco Guardrail", "Track", 55_000, { "t_club" }, { prestige = 10 }, "Double steel guardrail on posts."),
 	item("v_F4", "Cigar Classic", "Team", 60_000, { "v_RacingKart", "t_club" }, { vehicle = "F4" }, "Your first single-seater: a sixties racer on wire wheels."),
+	item("a_driver2", "Hire Second Driver", "Team", 60_000, { "a_driver1" }, { aiDrivers = 2 }, "A second driver lapping for your team. Doubles your passive income."),
 	item("f_factory", "Factory Floor", "Facility", 65_000, { "f_bay2", "l_west" }, { facilityStage = 2, prestige = 12 }, "A clean white build hall with car lifts."),
 	item("t_stand1", "Steel Grandstand", "Track", 140_000, { "t_bleach1", "t_club" }, { fans = 16 }, "Tiered steel seating for a real crowd."),
 	item("t_lights", "Start-Light Gantry", "Track", 150_000, { "t_club" }, { prestige = 10 }, "Five red lights over the grid."),
@@ -112,7 +118,7 @@ Catalog.Items = {
 	item("t_national", "National Circuit", "Track", 300_000, { "t_gravel", "t_armco", "t_lights", "l_hill" }, { trackTier = 3 }, "A national-grade circuit with a fast back section."),
 	item("t_pitlane", "Pit Lane & Pit Wall", "Track", 330_000, { "t_national" }, { prestige = 12 }, "Pit lane, boxes and a pit-wall stand."),
 	item("t_runoff", "Run-off Stripes", "Track", 350_000, { "t_national" }, { prestige = 10 }, "Blue and red painted run-off."),
-	item("a_driver2", "Hire Second Driver", "Team", 380_000, { "a_driver1", "v_F3" }, { aiDrivers = 2 }, "A second driver lapping for your team. Doubles your passive income."),
+	item("a_driver3", "Hire Third Driver", "Team", 400_000, { "a_driver2" }, { aiDrivers = 3 }, "A third driver lapping for your team. Every driver earns as much as the first."),
 	item("t_stand2", "Covered Grandstand", "Track", 400_000, { "t_stand1", "t_national" }, { fans = 20 }, "A grandstand with a cantilever roof in team colours."),
 	item("f_glass", "Glass Facade", "Facility", 450_000, { "f_floor2" }, { prestige = 12 }, "Floor-to-ceiling glass and steel."),
 	item("v_F2", "Formula 2", "Team", 500_000, { "v_F3", "t_national" }, { vehicle = "F2" }, "Low nose, dark sidepods, turbo V6 and an overtaking wing."),
@@ -127,6 +133,7 @@ Catalog.Items = {
 
 	-- ───────────── Grand Prix era ─────────────
 	item("t_gp", "Championship Circuit", "Track", 1_000_000, { "t_pitlane", "t_foam", "t_tower", "l_estate" }, { trackTier = 4 }, "A full championship circuit on your own plot. The big leagues."),
+	item("a_driver4", "Hire Fourth Driver", "Team", 3_000_000, { "a_driver3" }, { aiDrivers = 4 }, "A fourth driver in your best car. One more share of passive income on every lap."),
 	item("v_F1", "GP-1", "Team", 3_500_000, { "v_F2", "t_gp" }, { vehicle = "F1" }, "The pinnacle of motorsport."),
 	item("t_stand3", "Main Straight Grandstand", "Track", 4_500_000, { "t_stand2", "t_gp" }, { fans = 24 }, "A huge covered stand over the start straight."),
 	item("t_screen", "Giant LED Screen", "Track", 5_000_000, { "t_gp" }, { fans = 14 }, "A big screen replaying your laps."),
@@ -141,6 +148,7 @@ Catalog.Items = {
 	-- Format.cash shows it as $100B.
 	item("v_Helicopter", "Sky Shuttle", "Team", 100_000_000_000, { "f_helipad" }, { vehicle = "Helicopter" }, "A real helicopter that lives on your helipad."),
 	item("t_nightrig", "Night Race LED Rig", "Track", 8_500_000, { "t_flood", "t_gp" }, { prestige = 18 }, "LED ribbons outline the whole circuit at night."),
+	item("a_driver5", "Hire Fifth Driver", "Team", 20_000_000, { "a_driver4" }, { aiDrivers = 5 }, "Your fifth and last seat: five drivers lapping your track while you race."),
 	item("t_crew", "Pit Crew", "Team", 9_000_000, { "t_pitlane", "t_gp" }, { prestige = 14 }, "A full pit crew in team overalls."),
 
 	-- ───────────── Rebirth-gated (New Season) content ─────────────

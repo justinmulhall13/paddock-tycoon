@@ -10,7 +10,8 @@
 --     (ReplicatedStorage.PitStops, drawn by PitCrew); its model carries GhostId = the race car id.
 --     A rival more than 1200 studs from the camera is taken out of the scene (model unparented,
 --     not posed; its race state still runs) and put back within 1100 studs.
---   * The plot AI drivers (plot attributes AIDrivers / AIVehicle / AILapTime / AIEpoch / AITier).
+--   * The plot AI drivers, up to Economy.MAX_AI_DRIVERS (five) per plot (plot attributes AIDrivers /
+--     AIVehicle / AILapTime / AIEpoch / AITier), spread evenly round the lap (Economy.aiStagger).
 --     Their position is a pure function of server time, so every client agrees: the
 --     SpeedProfile of the plot track, scaled so the lap takes exactly AILapTime. Built only
 --     within 900 studs of the camera.
@@ -26,6 +27,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Vehicles = require(Shared.Config.Vehicles)
+local Economy = require(Shared.Config.Economy)
 local Teams = require(Shared.Config.Teams)
 local Races = require(Shared.Config.Races)
 local Geometry = require(Shared.Util.Geometry)
@@ -1171,7 +1173,7 @@ local function scanPlots(camPos: Vector3)
 	if plots then
 		for _, model in plots:GetChildren() do
 			local existing = plotGhosts[model]
-			local drivers = math.clamp(math.floor(num(model:GetAttribute("AIDrivers")) or 0), 0, 2)
+			local drivers = math.clamp(math.floor(num(model:GetAttribute("AIDrivers")) or 0), 0, Economy.MAX_AI_DRIVERS)
 			local vehicle = str(model:GetAttribute("AIVehicle"))
 			local lapTime = num(model:GetAttribute("AILapTime"))
 			local epoch = num(model:GetAttribute("AIEpoch"))
@@ -1225,8 +1227,8 @@ local function stepPlots(serverNow: number, now: number, camPos: Vector3)
 		local laps = (serverNow - pg.epoch) / pg.lapTime
 		for k, r in rigs do
 			if due(r, camPos) then
-				-- driver k runs (k - 1) / n of a lap ahead (AIDrivers pays on the same clock)
-				local frac = laps + (k - 1) / n
+				-- driver k runs Economy.aiStagger(k, n) of a lap ahead (AIDrivers pays on the same clock)
+				local frac = laps + Economy.aiStagger(k, n)
 				frac -= math.floor(frac)
 				local d = SpeedProfile.distanceAt(profile, frac * profile.lapTime)
 				local speed = SpeedProfile.speedAt(profile, d) * scale

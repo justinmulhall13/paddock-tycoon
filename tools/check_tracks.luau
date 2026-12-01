@@ -495,6 +495,54 @@ for _, e in EDGE_SETS do
 	print(("%s %s edges%s: %s"):format(if good then "OK " else "BAD", name, if #items > 0 then " with " .. table.concat(items, ", ") else "", text))
 end
 
+-- Plot AI drivers (Services/AIDrivers pays, Controllers/GhostCars draws): up to
+-- Economy.MAX_AI_DRIVERS ghost cars on one lap clock, driver k Economy.aiStagger(k, n) of a lap
+-- ahead. For every tier, every car that may be a plot's best there (the AI drivers race it) and
+-- every driver count, the cars must stay spread round the lap: sampled across a whole lap (from
+-- the start, where they set off together), no two closer than AI_GAP studs along the track.
+do
+	local Economy = require("../src/shared/Config/Economy")
+	local AI_GAP, SAMPLES = 40, 400
+	local t0 = os.clock()
+	for tier = 0, 4 do
+		local tpath = TrackPath.get(Shim.CFrame.new(), tier)
+		local L = tpath.length
+		local worst, worstAt = math.huge, ""
+		for _, v in Vehicles.List do
+			-- the cars Progress.derive may pick as the best one (no flying cars)
+			if v.minTrackTier <= tier and not v.flying then
+				local okBuild, profile = pcall(SpeedProfile.build, tpath, v.id)
+				if okBuild and type(profile) == "table" then
+					for drivers = 2, Economy.MAX_AI_DRIVERS do
+						for i = 0, SAMPLES - 1 do
+							local laps = i / SAMPLES
+							local ds = table.create(drivers, 0)
+							for k = 1, drivers do
+								local frac = laps + Economy.aiStagger(k, drivers)
+								frac -= math.floor(frac)
+								ds[k] = SpeedProfile.distanceAt(profile, frac * profile.lapTime) % L
+							end
+							table.sort(ds)
+							for k = 1, drivers do
+								local gap = if k < drivers then ds[k + 1] - ds[k] else ds[1] + L - ds[drivers]
+								if gap < worst then
+									worst = gap
+									worstAt = ("%s, %d drivers, %.2f of a lap in"):format(v.id, drivers, laps)
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+		local good = worst >= AI_GAP
+		ok = ok and good
+		print(("%s %s AI drivers: closest two of up to %d ghost cars %.1f studs apart along the lap (need %d) at %s"):format(
+			if good then "OK " else "BAD", Tracks.Tiers[tier + 1].name, Economy.MAX_AI_DRIVERS, worst, AI_GAP, worstAt))
+	end
+	print(("AI driver spacing checked in %.1f s"):format(os.clock() - t0))
+end
+
 print(if ok then "all layouts OK" else "fix layouts")
 if not ok then
 	error("layout check failed", 0)

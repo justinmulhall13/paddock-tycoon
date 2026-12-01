@@ -17,8 +17,8 @@
 #   daily        RewardService's daily streak, the Streak Save and the playtime gifts
 #   door         Plots' owner door: on foot, flying over a locked paddock, flying low, an open door
 #   admin_boards admin and DevHook test progress stays off MOST SEASONS / TOP EARNERS; DevHook patches owned
-#   ai_offline   AI drivers' offline pay: waits for the pass check, quick leave, boost, cap
-#   ai_online    AI drivers' lap clock: staggered laps, restarts, the two-driver cap, clearing
+#   ai_offline   AI drivers' offline pay: waits for the pass check, quick leave, boost, five drivers, cap
+#   ai_online    AI drivers' lap clock: staggered laps, five a fifth of a lap apart, the five-driver cap, clearing
 #   buypads      when a buy pad fires: walked on (not driven or flown), Slow down retry, Sky Shuttle
 #                toast, no chain buying when the next pad comes up underfoot
 #   collision    Physics collision groups: cars, walkers, a seated driver (Driver), ghosts, debris

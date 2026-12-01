@@ -5,6 +5,10 @@ local Economy = {}
 
 Economy.AI_SHARE = 0.5 -- AI drivers earn this fraction of a player lap
 Economy.AI_LAP_SLOWDOWN = 1.15 -- AI lap time vs a clean player lap in the same car
+-- Seats in the team (owner, 2026-12-01: five, all hireable from the kart days on). Every cap reads
+-- this: Services/AIDrivers (pay, offline pay), Progress.aiRate / incomeRate, Controllers/GhostCars
+-- and the Team Office card (UI/Tablet).
+Economy.MAX_AI_DRIVERS = 5
 Economy.OFFLINE_SHARE = 0.25 -- of AI driver income while offline (paid into cash on join)
 Economy.OFFLINE_CAP_SECONDS = 8 * 3600
 Economy.TROPHY_BONUS = 2 -- prestige points per trophy
@@ -14,6 +18,12 @@ Economy.VIP_MULT = 1.2
 Economy.CASH_PASS_MULT = 2
 Economy.GROUP_MULT = 1.1
 Economy.MIN_LAP_FRACTION = 0.8 -- server rejects laps faster than length / (vmax * 1.25)
+
+-- Driver k of n runs this fraction of a lap ahead of driver 1 on the shared lap clock, so the cars
+-- are spread evenly round the lap. Services/AIDrivers pays and Controllers/GhostCars draws on it.
+function Economy.aiStagger(k: number, n: number): number
+	return (k - 1) / n
+end
 
 export type Bonus = { fans: number, sponsors: number, prestige: number, trophies: number }
 

@@ -22,7 +22,7 @@ the centre, is `docs/specs/island.md`.
 | Buying | Upgrades are found by walking round the paddock and bought only on their pads. The HQ button only picks the vehicle to drive |
 | Pit stops | In the Grand Prix, tyre traction wears down as you race; stopping in your team's bay (an arrow points to it) brings out a crew who change the wheels in about 5 s |
 | HUD | Kept small and pushed to the screen edges: always visible, never in the way |
-| Passive income | Only after hiring **AI drivers (max 2)** who lap the track by themselves. Income per AI lap scales with the car, the track tier, **fans** and **sponsors**. It pays **straight into cash** as each AI lap is done (no vault to collect, 2026-11-22), and neither the HUD nor the shop shows a per-second income until a driver is hired |
+| Passive income | Only after hiring **AI drivers (up to 5, from the Kart Circuit on)** who lap the track by themselves. Income per AI lap scales with the car, the track tier, **fans** and **sponsors**. It pays **straight into cash** as each AI lap is done (no vault to collect, 2026-11-22), and neither the HUD nor the shop shows a per-second income until a driver is hired |
 | Time of day | Day–night cycle (18 min: ~13 day, ~5 night). Nights are dark and moonlit; headlights, floodlights, the paddock's Yard Lights, neon and LED screens carry them |
 
 ## Tooling
@@ -186,7 +186,24 @@ the centre, is `docs/specs/island.md`.
    `tools/test_physics.luau` laps every allowed car on the Dirt Track and the Kart Circuit.
 5. Track ladder: Dirt Track → Kart Circuit → Club Circuit → National Circuit → Championship Circuit (the shared Grand Prix circuit is separate).
    Each new layout pays more per second than the last, even before you upgrade the car.
-6. Hire up to 2 AI drivers; they lap your track in your best car and pay each lap straight into
+6. Hire up to 5 AI drivers (owner, 2026-12-01; `Economy.MAX_AI_DRIVERS`). The Reserve Driver
+   unlocks with the Shifter Kart (Rental Kart + Kart Circuit); the second, third, fourth and fifth
+   each need only the one before, so all five are for sale from the kart days on and their pad
+   is one spot in the HQ (Land ROLE `driver`, a strict chain). They are spread evenly round the
+   lap, driver k `Economy.aiStagger(k, n)` = (k-1)/n of a lap ahead (`Services/AIDrivers` pays
+   and `Controllers/GhostCars` draws on that one clock; `tools/check_tracks.luau` keeps five
+   ghost cars at least 40 studs apart on every tier). Prices are hand-tuned with `tools/sim.luau`
+   so early drivers help without collapsing the season (the plot maxes 14% sooner than with two):
+
+   | Driver | Price | Greedy sim hires at | One driver's pay then | Pays back in |
+   |---|---|---|---|---|
+   | Reserve | $11,000 | 19:28, Kart Circuit | $37 a second | 5 min |
+   | Second | $60,000 | 34:49, Club Circuit, with the Cigar Classic | $280 a second | 3.6 min |
+   | Third | $400,000 | 47:46, National Circuit | $989 a second | 6.8 min |
+   | Fourth | $3,000,000 | 59:19, Championship Circuit, just before GP-1 | $3.6K a second | 14 min |
+   | Fifth | $20,000,000 | 81:27, the season's last buy | $7.7K a second | 43 min |
+
+   They lap your track in your best car and pay each lap straight into
    your cash (`Services/AIDrivers`; there is no Team Vault any more: a balance an old save held
    is paid into cash once on load). Their rate, `Progress.aiRate` (drivers x AI lap cash / the
    car's lap x 1.15), is the cash panel's "+$x/s" and the only per-second figure on the HUD; it
@@ -745,25 +762,29 @@ fails if a tier-0 lap drifts outside 0.97-1.08 of it. `Progress.incomeRate`,
 
 | Milestone | Time |
 |---|---|
-| First purchase | 0:18 |
-| First bike | 2:14 |
-| Back Field / West Lot / East Lot | 2:29 / 5:00 / 6:29 |
-| First kart | 10:36 |
-| Kart Circuit | 12:08 |
-| First AI driver | 19:40 |
-| Club Circuit | 30:36 |
-| First single-seater | 34:44 |
-| The Whole Estate | 59:41 |
-| GP-1 | 69:21 |
-| Season 1 complete | 96:16 |
-| Seasons 2 / 3 / 4 | 64 / 54 / 52 min |
-| Plot maxed | ~4.51 h (4.21 h in `tools/sim` after the assisted grip, 2026-11-19: faster laps) |
+| First purchase | 0:20 |
+| First bike | 2:20 |
+| Back Field / West Lot / East Lot | 2:47 / 5:37 / 7:00 |
+| First kart | 10:46 |
+| Kart Circuit | 12:12 |
+| First AI driver | 19:28 |
+| Club Circuit | 30:04 |
+| First single-seater | 34:05 |
+| Second AI driver | 34:49 |
+| Third AI driver | 47:46 |
+| The Whole Estate | 52:31 |
+| Fourth AI driver | 59:19 |
+| GP-1 | 60:55 |
+| Fifth AI driver, season 1 complete | 81:27 |
+| Seasons 2 / 3 / 4 | 52 / 42 / 38 min |
+| Plot maxed | 3.59 h in `tools/sim` with five AI drivers (2026-12-01; 4.19 h with two) |
 
 Cash comes mainly from racing. A win pays 40 minutes of the driver's own income (2nd 27 min,
 3rd 20 min, down to 7.5 min for any finisher), plus the fastest-lap and lap-record bonuses. The
 sim's player enters half of the races once it owns a vehicle, finishing positions spread evenly
-over an 8-car grid; even so, races are ~40% of its income from the first AI driver on (plot laps
-~30%, AI drivers ~30% late in the season). A player who races every 15 minutes and finishes on
+over an 8-car grid; even so, races are ~40% of its income from the first AI driver on. With five
+AI drivers the passive share grows through the season: at the end of season 1 plot laps are ~18%,
+AI drivers ~41% and races ~42% (with two drivers it was 31 / 28 / 41). A player who races every 15 minutes and finishes on
 the podium earns well over half their cash from races (`luau tools/race_share.luau`).
 Prices are generated by `tools/calibrate.luau` (anchor milestones → per-item prices, rounded to
 friendly numbers) and written back with `luau tools/calibrate.luau | python3 tools/apply_prices.py`.

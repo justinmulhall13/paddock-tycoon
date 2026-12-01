@@ -13,7 +13,8 @@
 --   * a server hitch of several laps pays every lap it missed, once
 --   * a new car or a new track tier restarts the clock (new epoch and lap time) without paying
 --     the old run's laps twice or the new run's first tick
---   * three hired drivers pay as two; one driver pays alone
+--   * five drivers (Economy.MAX_AI_DRIVERS) a fifth of a lap apart (Economy.aiStagger) pay 5N laps
+--     over N laps; six hired drivers pay as five; one driver pays alone
 --   * no drivers, no owner, Plots.Released and PlayerRemoving clear the plot's AI attributes, and
 --     a plot taken again starts a fresh clock (no back pay for the time away)
 --   * no '[AIDrivers]' warnings and no task errors
@@ -120,7 +121,7 @@ local function attrsCleared()
 end
 -- laps driver k (of `drivers`) has done at server time `t` on a clock started at `epoch`
 local function laps(t, epoch, lap, k, drivers)
-	return math.floor((t - epoch) / lap + (k - 1) / drivers)
+	return math.floor((t - epoch) / lap + Economy.aiStagger(k, drivers))
 end
 -- the cash a run owes at server time `t`
 local function owed(t, epoch, lap, drivers)
@@ -216,17 +217,44 @@ do
 	check(s.data.cash - before == owed(lastTick(), epoch3, LAP, 2), "new tier: paid %d, wanted %d", s.data.cash - before, owed(lastTick(), epoch3, LAP, 2))
 end
 
--- three hired drivers race as two
+-- five drivers (Economy.MAX_AI_DRIVERS), a fifth of a lap apart: a new count restarts the clock
 do
-	-- the cap keeps the run's key (two drivers), so the clock runs on
-	local e = A.AIEpoch
-	local before, owed0 = s.data.cash, owed(lastTick(), e, LAP, 2)
-	s.derived.aiDrivers = 3
+	local MAX = Economy.MAX_AI_DRIVERS
+	check(MAX == 5, "Economy.MAX_AI_DRIVERS is %d, wanted 5 (the owner's five seats)", MAX)
+	local old = A.AIEpoch
+	local before = s.data.cash
+	s.derived.aiDrivers = MAX
 	sched.advance(1)
-	check(A.AIDrivers == 2 and A.AIEpoch == e, "three hired: AIDrivers %s (wanted 2), clock restarted %s", tostring(A.AIDrivers), tostring(A.AIEpoch ~= e))
+	local e = A.AIEpoch
+	check(A.AIDrivers == MAX and e == lastTick() and e ~= old, "five hired: AIDrivers %s, clock restarted %s", tostring(A.AIDrivers), tostring(e ~= old))
+	check(s.data.cash == before, "five hired: the restart tick paid %d", s.data.cash - before)
+	toLaps(e, 0.15 * LAP)
+	check(s.data.cash == before, "five hired: paid %d at 0.15 of a lap (the fifth car starts 0.8 ahead)", s.data.cash - before)
+	toLaps(e, 0.2 * LAP + 1.5)
+	check(s.data.cash - before == PER_LAP * MULT, "five hired: paid %d a fifth of a lap in, wanted one lap", s.data.cash - before)
+	toLaps(e, 0.8 * LAP + 1.5)
+	check(s.data.cash - before == 4 * PER_LAP * MULT, "five hired: paid %d at 0.8 of a lap, wanted four laps", s.data.cash - before)
+	local N = 6
+	toLaps(e, N * LAP + 1.5)
+	check(s.data.cash - before == 5 * N * PER_LAP * MULT, "five hired: paid %d over %d laps, wanted %d", s.data.cash - before, N, 5 * N * PER_LAP * MULT)
+	check(s.data.cash - before == owed(lastTick(), e, LAP, MAX), "five hired: the clock's pay does not match the laps run")
+	-- the stagger is the one in Economy (the ghost cars draw on it too)
+	for k = 1, MAX do
+		check(Economy.aiStagger(k, MAX) == (k - 1) / MAX, "Economy.aiStagger(%d, %d) is %s", k, MAX, tostring(Economy.aiStagger(k, MAX)))
+	end
+end
+
+-- six hired drivers race as five: the cap keeps the run's key, so the clock runs on
+do
+	local MAX = Economy.MAX_AI_DRIVERS
+	local e = A.AIEpoch
+	local before, owed0 = s.data.cash, owed(lastTick(), e, LAP, MAX)
+	s.derived.aiDrivers = MAX + 1
+	sched.advance(1)
+	check(A.AIDrivers == MAX and A.AIEpoch == e, "six hired: AIDrivers %s (wanted %d), clock restarted %s", tostring(A.AIDrivers), MAX, tostring(A.AIEpoch ~= e))
 	sched.advance(6 * LAP)
-	local want = owed(lastTick(), e, LAP, 2) - owed0
-	check(s.data.cash - before == want, "three hired: paid %d, wanted %d (two drivers)", s.data.cash - before, want)
+	local want = owed(lastTick(), e, LAP, MAX) - owed0
+	check(s.data.cash - before == want, "six hired: paid %d, wanted %d (five drivers)", s.data.cash - before, want)
 end
 
 -- one driver pays alone

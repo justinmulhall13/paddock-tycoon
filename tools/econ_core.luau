@@ -204,7 +204,7 @@ function Core.incomeRate(state)
 	local aiRate = 0
 	if ai > 0 then
 		local aiCash = Economy.lapCash(track.lapBase, bestV and bestV.lapMult or 1, bonus, gm, 1) * Economy.AI_SHARE
-		aiRate = ai * aiCash / (lapT * Economy.AI_LAP_SLOWDOWN)
+		aiRate = math.min(Economy.MAX_AI_DRIVERS, ai) * aiCash / (lapT * Economy.AI_LAP_SLOWDOWN)
 	end
 	local playerRate = best * Core.PLAYER_EFFICIENCY
 	local raceRate = 0

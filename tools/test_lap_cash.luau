@@ -53,7 +53,7 @@ end
 
 -- Walk a greedy season (cheapest buyable item first, like tools/sim) over every season, checking
 -- each purchase.
-local gainItems, sawDriver = 0, false
+local gainItems, sawDriver, sawFive = 0, false, false
 for rebirths = 0, Catalog.MAX_GATED_REBIRTH do
 	local owned: { [string]: boolean } = {}
 	local gm = Economy.rebirthMult(rebirths, Catalog.REBIRTH_MULT_STEP) * Economy.VIP_MULT
@@ -71,8 +71,9 @@ for rebirths = 0, Catalog.MAX_GATED_REBIRTH do
 			check(ai == 0, ("aiRate %.2f with no AI driver (before %s)"):format(ai, it.id))
 		else
 			sawDriver = true
+			sawFive = sawFive or before.aiDrivers >= Economy.MAX_AI_DRIVERS
 			local best = before.bestVehicle :: string
-			local want = math.min(2, before.aiDrivers) * (P.aiLapCash(before, gm) :: number)
+			local want = math.min(Economy.MAX_AI_DRIVERS, before.aiDrivers) * (P.aiLapCash(before, gm) :: number)
 				/ (P.lapTime(best, before.trackTier) * Economy.AI_LAP_SLOWDOWN)
 			check(ai > 0 and near(ai, want), ("aiRate %.3f, drivers pay %.3f (before %s)"):format(ai, want, it.id))
 		end
@@ -99,6 +100,7 @@ for rebirths = 0, Catalog.MAX_GATED_REBIRTH do
 	end
 end
 check(sawDriver, "the greedy season never hired an AI driver")
+check(sawFive, "the greedy season never filled all five AI driver seats (Economy.MAX_AI_DRIVERS)")
 -- every small trackside upgrade raises lap cash
 for _, id in { "t_junk", "t_cones", "t_hay", "t_yardlights", "t_startline", "t_chairs", "t_sign1", "t_tyrewall", "t_kerbs", "t_bleach1", "t_boards1" } do
 	local it = Catalog.ById[id]

@@ -14,6 +14,7 @@
 --   * leaving and rejoining: only the new session is paid, once
 --   * away under a minute, no drivers, no car, a first join: nothing paid, offlinePaid still set
 --   * a running boost does not double offline pay
+--   * one driver earns half of two; five (Economy.MAX_AI_DRIVERS) earn five times one; six pay as five
 --   * the time away is capped at Economy.OFFLINE_CAP_SECONDS
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
@@ -77,7 +78,7 @@ AIDrivers.init()
 
 local function expected(away, mult, drivers)
 	away = math.min(away, Economy.OFFLINE_CAP_SECONDS)
-	return math.floor(PER_LAP * mult * math.min(2, drivers) * (away / LAP) * Economy.OFFLINE_SHARE)
+	return math.floor(PER_LAP * mult * math.min(Economy.MAX_AI_DRIVERS, drivers) * (away / LAP) * Economy.OFFLINE_SHARE)
 end
 
 local n = 0
@@ -205,6 +206,24 @@ do
 	local s = join(p, 3600, { checked = true, drivers = 1 })
 	sched.advance(5)
 	check(s.data.cash == expected(3600, 1, 1), "one driver: paid %d, wanted %d", s.data.cash, expected(3600, 1, 1))
+	PD.sessions[p] = nil
+end
+
+-- five drivers (Economy.MAX_AI_DRIVERS) earn five times one; six hired pay as five
+do
+	check(Economy.MAX_AI_DRIVERS == 5, "Economy.MAX_AI_DRIVERS is %d, wanted 5", Economy.MAX_AI_DRIVERS)
+	local one = expected(3600, 1, 1)
+	local p = newPlayer()
+	local s = join(p, 3600, { checked = true, drivers = 5 })
+	sched.advance(5)
+	check(s.data.cash == expected(3600, 1, 5), "five drivers: paid %d, wanted %d", s.data.cash, expected(3600, 1, 5))
+	check(math.abs(s.data.cash - 5 * one) <= 5, "five drivers: paid %d, not five times one driver's %d", s.data.cash, one)
+	PD.sessions[p] = nil
+
+	p = newPlayer()
+	s = join(p, 3600, { checked = true, drivers = 6 })
+	sched.advance(5)
+	check(s.data.cash == expected(3600, 1, 5), "six hired: paid %d, wanted %d (five drivers)", s.data.cash, expected(3600, 1, 5))
 	PD.sessions[p] = nil
 end
 

@@ -35,8 +35,9 @@ first. Pad cards hide behind walls and pillars. Bays the HQ doesn't cover yet ar
 the gate along the garage fronts and branches off to the track (or the pit lane): "Drive out" (E)
 on a car in its bay puts you in it on that lane, to drive onto the track or out through the gate
 onto the island. Yard Lights ($120, right after clearing the junk) light the paddock and
-the track at night. Hired AI drivers pay straight into your cash (there is no vault to
-collect); the "+$x/s" under the cash is their rate and shows only once one is hired. Lap
+the track at night. Hire up to five AI drivers, from the Kart Circuit on: they pay straight
+into your cash (there is no vault to collect); the "+$x/s" under the cash is their rate and
+shows only once one is hired. Lap
 records on your plot are per track, whatever you drive. Buying land moves the fence out and makes
 room for bigger circuits. Green Robux pads in a corner by the Aero-Formula's plinth sell the
 passes, and the Robux cars stand on show there too (the Aero-Formula on its plinth, the Apex
@@ -185,7 +186,7 @@ Vehicles are built in code by `src/shared/Vehicle/BodyKit.luau` and published to
 ```bash
 luau tools/sim.luau              # economy pacing: milestone times for a typical player
 luau tools/calibrate.luau | python3 tools/apply_prices.py   # regenerate catalog prices (land prices are hand-tuned: check the diff)
-luau tools/test_progress.luau    # progression, land and buy-pad placement checks
+luau tools/test_progress.luau    # progression, land and buy-pad placement checks, the five AI drivers' chain (Shifter Kart point, one pad home)
 luau tools/test_lap_cash.luau    # passive rate (AI drivers only), each upgrade's "+$x PER LAP", lap records per track and vault save migrations
 luau tools/test_lap_record.luau  # plot lap records judged in the shown milliseconds: every TRACK RECORD moves the shown best, the save matches the HUD
 luau tools/test_format.luau      # time readouts are clocks ("1:05:00", "12:05"), never unit letters like "1h 5m"; race places read "3RD", never "P3"
@@ -196,7 +197,7 @@ luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, g
 luau tools/test_engine_sound.luau # engine voices: every profile in range, each car distinct from its ladder neighbours
 luau tools/test_heli.luau        # the helicopter: spool-up, climb, hover, descent, touchdown, autoland, top speed, turning, never flipping (four frame rates), its price rules
 luau tools/test_sprint.luau      # holding Shift round the Dirt Track oval sprints steadily under the cornering cap
-luau tools/check_tracks.luau     # plot layouts (self-overlap, radii), the Dirt Track pace (bikes beat every sprint) and every track edge (no step over 0.06, no slope over 9.5 degrees, the pit lane's paddock edge included) and the pads beside the pit lane (clear of its verge)
+luau tools/check_tracks.luau     # plot layouts (self-overlap, radii), the Dirt Track pace (bikes beat every sprint) and every track edge (no step over 0.06, no slope over 9.5 degrees, the pit lane's paddock edge included) and the pads beside the pit lane (clear of its verge), and five AI driver ghost cars spread round every tier
 luau tools/check_circuit.luau    # Grand Prix layout (length, radii, clearances, pit lane, sectors) and its track and pit lane edges (same limits)
 luau tools/test_touch_look.luau  # drive free-look: touch drag-look, mouse ease-back and touch button routing (mocked input)
 luau tools/test_breakables.luau  # breakable props: speed lost by prop and car weight, the server's hit checks, the agreed timings

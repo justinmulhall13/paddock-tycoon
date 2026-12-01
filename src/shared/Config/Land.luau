@@ -321,7 +321,7 @@ Land.FLOOR_FACTORY = 0.4
 -- ─────────────────────────────── buy pad homes ───────────────────────────────
 -- Fixed homes per HQ stage group (0 = container camp, 1 = workshop, 2 = factory and up). Items
 -- that share a home are a strict requirement chain, so only one of them is ever up at a time
--- (t_junk -> t_startline -> t_kart, t_cones -> t_hay, bikes -> karts -> cars, ...).
+-- (t_junk -> t_startline -> t_kart, t_cones -> t_hay, a_driver1 -> ... -> a_driver5, ...).
 type Home = { number } -- {x, z, y}
 local FT, FW, FF = Land.FLOOR_TRAILER, Land.FLOOR_WORKSHOP, Land.FLOOR_FACTORY
 
@@ -331,6 +331,9 @@ local ROLE: { [string]: string } = {
 	shoes3 = "shoes",
 	a_driver1 = "driver",
 	a_driver2 = "driver",
+	a_driver3 = "driver",
+	a_driver4 = "driver",
+	a_driver5 = "driver",
 	t_crew = "crew",
 }
 

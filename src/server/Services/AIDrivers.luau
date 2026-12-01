@@ -1,6 +1,7 @@
 --!strict
--- Hired AI drivers (max 2) lap the owner's track in the owner's best car and pay each lap straight
--- into the owner's cash (there is no vault to collect; owner, 2026-11-22). The server only runs a
+-- Hired AI drivers (up to Economy.MAX_AI_DRIVERS, five; the first from the Shifter Kart point, each
+-- next one needs only the one before) lap the owner's track in the owner's best car, spread evenly
+-- round the lap (Economy.aiStagger), and pay each lap straight into the owner's cash (there is no vault to collect; owner, 2026-11-22). The server only runs a
 -- lap clock (AILapTime = the car's SpeedProfile lap on this layout x Economy.AI_LAP_SLOWDOWN);
 -- clients animate ghost cars from the plot attributes AIDrivers / AIVehicle / AILapTime / AIEpoch /
 -- AITier, so every client sees the same positions. Offline drivers earn a share, capped, paid in
@@ -77,7 +78,7 @@ local function tickPlot(plot: Plots.Plot, now: number)
 	end
 	local vehicle = s.derived.bestVehicle :: string
 	local tier = s.derived.trackTier
-	local drivers = math.min(2, s.derived.aiDrivers)
+	local drivers = math.min(Economy.MAX_AI_DRIVERS, s.derived.aiDrivers)
 	local key = ("%d/%s/%d"):format(drivers, vehicle, tier)
 	local run = runs[plot.index]
 	if not run or run.key ~= key then
@@ -91,10 +92,11 @@ local function tickPlot(plot: Plots.Plot, now: number)
 		plot.model:SetAttribute("AIEpoch", now)
 		return
 	end
-	-- driver k starts (k-1)/drivers of a lap behind the line so the two cars are spread out
+	-- driver k starts Economy.aiStagger(k, n) of a lap ahead so the cars are spread out (the ghost
+	-- cars in Controllers/GhostCars run on the same clock)
 	local due = 0
 	for k = 1, run.drivers do
-		local laps = math.floor((now - run.epoch) / run.lapTime + (k - 1) / run.drivers)
+		local laps = math.floor((now - run.epoch) / run.lapTime + Economy.aiStagger(k, run.drivers))
 		if laps > run.paid[k] then
 			due += laps - run.paid[k]
 			run.paid[k] = laps
@@ -126,7 +128,7 @@ local function offline(player: Player, s: PlayerData.Session, joinedAt: number)
 	if s.data.boostSeconds > 0 then
 		perLap /= 2 -- boosts only count while online
 	end
-	local earned = math.floor(perLap * math.min(2, s.derived.aiDrivers) * (away / lapTime) * Economy.OFFLINE_SHARE)
+	local earned = math.floor(perLap * math.min(Economy.MAX_AI_DRIVERS, s.derived.aiDrivers) * (away / lapTime) * Economy.OFFLINE_SHARE)
 	if earned <= 0 then
 		return
 	end

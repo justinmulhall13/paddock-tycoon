@@ -1,6 +1,28 @@
 # Development status
 
-Updated 2026-11-30. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-12-01. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## Play-test 2026-12-01 (branch playtest/1201-garage-drivers-cigar, offline only)
+The owner asked, playing in Studio: "the ai drivers should be available earlier and more of them
+make 5 max. Make them available after the shifter cart is available on the cart track." Not yet
+synced to Studio or play-tested; needs a Studio screenshot review of the Team Office card.
+- AI drivers: up to five (`Economy.MAX_AI_DRIVERS`, read by every cap: AIDrivers pay and offline
+  pay, Progress.aiRate / incomeRate, GhostCars, the Team Office). The Reserve Driver's pad comes
+  up with the Shifter Kart's (Rental Kart + Kart Circuit); Second, Third, Fourth and Fifth each
+  need only the one before, so the next driver's pad stands on the same HQ spot as soon as the
+  last is hired. Ids a_driver1 / a_driver2 kept (no save migration; a_driver2 now $60,000, was
+  $380,000 and needed the Formula 3), a_driver3..5 new. Prices 11K / 60K / 400K / 3M / 20M.
+- Five ghost cars per plot, a fifth of a lap apart on the same lap clock as the pay
+  (`Economy.aiStagger`); closest pair over a lap 54 / 139 / 216 / 253 / 303 studs on tiers 0..4.
+- Team Office AI DRIVERS card: five rows ("0 / 5"), the card 338 px tall (was 222; the Grand Prix
+  card beside it matches in the two-column layout); hints "All five seats filled. They race your
+  best car." / "Each new driver earns as much as the first. The next pad is in your HQ."
+- Sim (greedy): GP-1 60:55 (was 65:31), season 1 done 81:27 (was 89:41, the Fifth Driver is now
+  its last buy), plot maxed 215:19 = 3.59 h (was 251:14 = 4.19 h, 14.3% sooner). A player who
+  buys each driver as soon as it costs no more than 4x the cheapest other item: plot maxed 213:49
+  (14.9% sooner than the greedy baseline). Season-1 end income $95.3K a second (was $54.6K); its
+  split plot laps 18% / AI 41% / races 42% (was 31 / 28 / 41). Re-run the sim after the Cigar
+  Classic and motorbike changes land: they change the best car and so the drivers' pay.
 
 ## QA pass 2, 2026-11-26 (branch qa/pass-1126, merged to master 2026-11-30, offline only)
 A second full QA pass (50 commits, 3b77673..c582384, each commit message says what changed and how
