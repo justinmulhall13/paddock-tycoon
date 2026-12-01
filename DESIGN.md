@@ -515,13 +515,21 @@ the centre, is `docs/specs/island.md`.
   gears and the rev lights (the bicycles' panel is for a pedalling rider only); the touch gas
   button reads GAS. Its voice is a screaming four (redline pitch 2.5, past every car but the GP-1
   Champion, with some rasp), far from the Formula 4's mellow one, and it pops on upshifts like
-  the GP cars. Body (`BodyKit` moto, an original design, no number or logo): one faceted loft
-  from the blunt nose (a dark intake) over the front tyre, dropping to the belly behind it, the
-  tank, the seat and a hump rising to the tail; primary with a secondary band along each flank
-  and a secondary keel, a tinted screen, two pairs of winglets with accent end plates,
-  upside-down forks with gold inner tubes, twin front discs, square-section slicks on five-spoke
-  cast wheels, a swingarm, chain, a carbon silencer under the tail, white roundels on the tail
-  and high rear-set footpegs. It is 6.67 long and 1.93 across the winglets (so the collision
+  the GP cars. Body (`BodyKit` moto, an original factory-prototype design, no number or logo;
+  owner 2026-12-01: "it needs to look like a moto gp bike like super techy"): a tall narrow nose
+  with an LED-ringed ram-air mouth under a smoked bubble screen, three-element wing boxes either
+  side of it, a full fairing whose top runs along the nose's crease, raked behind the front tyre
+  (a radiator with alloy fins behind it, gills, a carbon strake) and swept up to the rider's knee
+  at the back, a V-shaped carbon belly pan, ground-effect side pods with a row of fins, a narrow
+  tank with carbon knee pads, a short high pointed tail (sensor fin, antenna, camera pod, air
+  outlets, rain light), a carbon swingarm with its aero cover, shark-fin guard and spoon, a
+  titanium silencer exiting high under the tail, gold upside-down forks with carbon brake
+  scoops, big carbon front discs and seven split-spoke forged rims (an Accent rim line) on
+  plain cylinder slicks. Livery: Primary with a Secondary chin and flank swoosh, Neon Accent
+  LED lines along the creases and Accent pinstripes, carbon everywhere else (so it reads in
+  every team colour). The AI rider figure tucks: helmet low behind the screen, hands on the
+  clip-ons (`GripHalf`), knees in at the tank, feet
+  on the high rear-set footpegs. It is 6.67 long and 1.93 across the winglets (so the collision
   chassis is about 1.7 wide). The rider's feet stay on the pegs (CrankRadius 0, no crank) and
   RiderRig pitches the torso down to the low clip-ons, the tuck. A ghost or AI motorbike leans to
   its spec's 62 degrees (a bicycle's ghost 34). Parked: its own paddock stand in front of the HQ,
