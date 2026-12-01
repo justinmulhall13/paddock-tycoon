@@ -1697,8 +1697,9 @@ if kartLap and kartLap > 0 then
 	end
 end
 -- every car allowed on the Dirt Track and the Kart Circuit (Vehicles.allowedOn: the Robux pass
--- cars are kept off the Kart Circuit, whose hairpins they can't turn tightly enough for) laps it
--- at 0.95 of the grip without losing the track
+-- cars and the Formula 3 and up are kept off the Kart Circuit, whose hairpins they can't turn
+-- tightly enough for; the Cigar Classic laps it since the 2026-12-01 play-test) laps it at 0.95 of
+-- the grip without losing the track, its centre never past the track edge
 if mode ~= "quick" then
 	for _, tc in { { tier = 0, cast = DIRT }, { tier = 1, cast = Shim.flatGround() } } do
 		local rows: { string } = {}
@@ -1706,6 +1707,7 @@ if mode ~= "quick" then
 			if (next(only) == nil or only[v.id]) and Vehicles.allowedOn(v, tc.tier) and not v.heli then
 				local t, off, _, _, bad = trackLap(v.id, tc.tier, tc.cast, 0.95)
 				check(v.id, bad == nil and t > 0, string.format("tier-%d lap (allowed there): %s", tc.tier, tostring(bad)))
+				check(v.id, off <= Tracks.byTier(tc.tier).width / 2, string.format("tier-%d lap runs %.1f off the centreline, past the track edge", tc.tier, off))
 				table.insert(rows, string.format("%s %.2f (off %.1f)", v.id, t, off))
 			end
 		end

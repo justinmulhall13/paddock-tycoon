@@ -23,6 +23,19 @@ synced to Studio or play-tested; needs a Studio screenshot review of the Team Of
   (14.9% sooner than the greedy baseline). Season-1 end income $95.3K a second (was $54.6K); its
   split plot laps 18% / AI 41% / races 42% (was 31 / 28 / 41). Re-run the sim after the Cigar
   Classic and motorbike changes land: they change the best car and so the drivers' pay.
+- Cigar Classic on the Kart Circuit (owner: "let the cigar car be available on the cart track").
+  Its pad in the garage bay lights up once you have the Kart Circuit and the Shifter Kart (was:
+  the Club Circuit), it laps the Kart Circuit (Vehicles F4 `minTrackTier = 1`; 6-DOF bot 27.60 s,
+  6.6 studs off the centreline at most against a half width of 9) and, owned there, it is the best
+  car the AI drivers race. The Formula 3 now also requires the Club Circuit, so it is never for
+  sale before it can drive. Greedy sim, calibrate and race_share unchanged; a car-first player has
+  the Cigar Classic 8.4 min sooner and maxes the plot 0.06 h sooner (DESIGN economy notes). Checks:
+  selene, test_progress (new: buyable means drivable, the Cigar Classic's unlock, its income on the
+  Kart Circuit), test_physics (new: no allowed car's centre past the track edge), test_services,
+  check_generated (no regeneration), test_lap_cash, check_tracks, check_circuit, bundled
+  test_facility / test_trackside_pads / test_wrap, test_roam. In Studio, not done while the owner
+  plays: drive the Cigar Classic round the Kart Circuit hairpins by hand, and screenshot-review an
+  owned Cigar Classic under the camp carport on a tier-1 plot.
 
 ## QA pass 2, 2026-11-26 (branch qa/pass-1126, merged to master 2026-11-30, offline only)
 A second full QA pass (50 commits, 3b77673..c582384, each commit message says what changed and how

@@ -103,14 +103,17 @@ Catalog.Items = {
 	item("t_club", "Club Circuit", "Track", 45_000, { "t_kerbs", "t_tyrewall", "l_farm" }, { trackTier = 2 }, "A proper club circuit with sweeping esses."),
 	item("t_gravel", "Gravel Traps", "Track", 50_000, { "t_club" }, { prestige = 10 }, "Gravel run-off on the fast corners."),
 	item("t_armco", "Armco Guardrail", "Track", 55_000, { "t_club" }, { prestige = 10 }, "Double steel guardrail on posts."),
-	item("v_F4", "Cigar Classic", "Team", 60_000, { "v_RacingKart", "t_club" }, { vehicle = "F4" }, "Your first single-seater: a sixties racer on wire wheels."),
+	-- on sale from the Kart Circuit with the Shifter Kart (owner, 2026-12-01); listed here, after the
+	-- Club Circuit, so tools/calibrate's anchors (t_club, then v_F4) stay in order
+	item("v_F4", "Cigar Classic", "Team", 60_000, { "v_RacingKart", "t_kart" }, { vehicle = "F4" }, "Your first single-seater: a sixties racer on wire wheels."),
 	item("a_driver2", "Hire Second Driver", "Team", 60_000, { "a_driver1" }, { aiDrivers = 2 }, "A second driver lapping for your team. Doubles your passive income."),
 	item("f_factory", "Factory Floor", "Facility", 65_000, { "f_bay2", "l_west" }, { facilityStage = 2, prestige = 12 }, "A clean white build hall with car lifts."),
 	item("t_stand1", "Steel Grandstand", "Track", 140_000, { "t_bleach1", "t_club" }, { fans = 16 }, "Tiered steel seating for a real crowd."),
 	item("t_lights", "Start-Light Gantry", "Track", 150_000, { "t_club" }, { prestige = 10 }, "Five red lights over the grid."),
 	item("f_lobby", "Reception & Trophy Cabinet", "Facility", 160_000, { "f_factory" }, { prestige = 10 }, "A lobby with a glass cabinet for your trophies."),
 	item("t_banners", "Sponsor Banners", "Track", 170_000, { "t_boards1", "t_club" }, { sponsors = 14 }, "Big vinyl banners on the fences."),
-	item("v_F3", "Formula 3", "Team", 180_000, { "v_F4" }, { vehicle = "F3" }, "High nose, one big rear wing and a V6."),
+	-- needs the Club Circuit too: it can't lap the Kart Circuit (minTrackTier 2), so it is never for sale before it can drive
+	item("v_F3", "Formula 3", "Team", 180_000, { "v_F4", "t_club" }, { vehicle = "F3" }, "High nose, one big rear wing and a V6."),
 	item("l_hill", "Hillside", "Track", 200_000, { "l_farm" }, { land = 5, prestige = 6 }, "The far hillside. Room for a national circuit."),
 	item("f_floor2", "Design Office (Floor 2)", "Facility", 270_000, { "f_lobby" }, { facilityStage = 3, prestige = 12 }, "A second storey of engineers and airflow screens."),
 

@@ -66,7 +66,14 @@ do
 		local v = Vehicles.ById[id]
 		check(Vehicles.allowedOn(v, 0) and not Vehicles.allowedOn(v, 1) and Vehicles.allowedOn(v, 2) and Vehicles.allowedOn(v, 4), id .. ": allowed on every plot track but the Kart Circuit")
 	end
-	check(Vehicles.allowedOn(Vehicles.ById.RentalKart, 1) and not Vehicles.allowedOn(Vehicles.ById.F4, 1), "Kart Circuit: karts yes, Cigar Classic not yet")
+	-- the Cigar Classic laps the Kart Circuit (owner, play-test 2026-12-01); the Formula 3 and up don't
+	check(
+		Vehicles.allowedOn(Vehicles.ById.RentalKart, 1)
+			and Vehicles.allowedOn(Vehicles.ById.RacingKart, 1)
+			and Vehicles.allowedOn(Vehicles.ById.F4, 1)
+			and not Vehicles.allowedOn(Vehicles.ById.F3, 1),
+		"Kart Circuit: karts and the Cigar Classic yes, Formula 3 not yet"
+	)
 end
 
 local d = P.derive({ v_RustyBike = true, t_junk = true })
@@ -83,6 +90,55 @@ local function closure(id: string, out: { [string]: boolean }?): { [string]: boo
 		end
 	end
 	return acc
+end
+
+-- Buyable means drivable: every car for sale in the shop (the Robux pass cars aside) needs, somewhere
+-- in its requirements, a track it is allowed on. The Formula 3 needs the Club Circuit as well as the
+-- Cigar Classic now that the Cigar Classic is on sale with the Kart Circuit (owner, 2026-12-01).
+do
+	local Vehicles = require("../src/shared/Config/Vehicles")
+	local LapTimes = require("../src/shared/Config/LapTimes")
+	for _, it in Catalog.Items do
+		local vid = it.effects.vehicle
+		local v = vid and Vehicles.ById[vid]
+		if v and not v.pass then
+			local top = 0
+			for r in closure(it.id) do
+				local t = Catalog.ById[r].effects.trackTier
+				if t and t > top then
+					top = t
+				end
+			end
+			check(top >= v.minTrackTier, ("%s is for sale before the track it needs (tier %d < %d)"):format(it.id, top, v.minTrackTier))
+		end
+	end
+
+	-- the Cigar Classic: on sale with the Kart Circuit and the Shifter Kart, no Club Circuit needed
+	local function own(ids: { string }): { [string]: boolean }
+		local o: { [string]: boolean } = {}
+		for _, id in ids do
+			o[id] = true
+			closure(id, o)
+		end
+		return o
+	end
+	local kartDays = own({ "v_RentalKart", "t_kart" })
+	check(not kartDays.t_club and not kartDays.v_RacingKart, "the Rental Kart and Kart Circuit must not need the Club Circuit or the Shifter Kart")
+	local ok, why = P.available(kartDays, 0, "v_F4")
+	check(not ok and why == "Requires Shifter Kart", ("Cigar Classic without the Shifter Kart: %s, %s"):format(tostring(ok), tostring(why)))
+	local withShifter = own({ "v_RentalKart", "t_kart", "v_RacingKart" })
+	check(not withShifter.t_club, "the Shifter Kart must not need the Club Circuit")
+	ok, why = P.available(withShifter, 0, "v_F4")
+	check(ok, "Cigar Classic must be for sale with the Kart Circuit and the Shifter Kart: " .. tostring(why))
+	local withCigar = own({ "v_RentalKart", "t_kart", "v_RacingKart", "v_F4" })
+	ok, why = P.available(withCigar, 0, "v_F3")
+	check(not ok and why == "Requires Club Circuit", ("Formula 3 on the Kart Circuit: %s, %s"):format(tostring(ok), tostring(why)))
+	local dShifter, dCigar = P.derive(withShifter), P.derive(withCigar)
+	check(dCigar.trackTier == 1 and dCigar.bestVehicle == "F4", ("best car on the Kart Circuit with the Cigar Classic is %s"):format(tostring(dCigar.bestVehicle)))
+	check(P.incomeRate(dCigar, 1) > P.incomeRate(dShifter, 1), ("the Cigar Classic must raise income on the Kart Circuit (%.1f vs %.1f per second)"):format(P.incomeRate(dCigar, 1), P.incomeRate(dShifter, 1)))
+	-- and by the lap table the economy pays by, it out-earns the Shifter Kart there per second
+	local f4, kart = Vehicles.ById.F4, Vehicles.ById.RacingKart
+	check(f4.lapMult / LapTimes.Plot[1].F4 > kart.lapMult / LapTimes.Plot[1].RacingKart, "Cigar Classic must out-earn the Shifter Kart per second on the Kart Circuit")
 end
 
 local function landId(level: number): string

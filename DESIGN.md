@@ -183,7 +183,16 @@ the centre, is `docs/specs/island.md`.
    `Vehicles.allowedOn`; owner, 2026-11-20): its r12-r18 hairpins are too tight for their GP-size
    bodies even at a crawl, so they sit that tier out ("Too big for the Kart Circuit" on the
    Tablet) and come back with the Club Circuit. They still race the Grand Prix and roam the island.
-   `tools/test_physics.luau` laps every allowed car on the Dirt Track and the Kart Circuit.
+   The Cigar Classic is on sale with the Kart Circuit and the Shifter Kart and laps the Kart
+   Circuit (owner, play-test 2026-12-01: "let the cigar car be available on the cart track";
+   `minTrackTier = 1`). Its 14-stud body turns a 16.5-stud full-lock circle, inside the r21 outer
+   edge of the r12 hairpins on the 18-wide track, and the 6-DOF bot laps it in 27.60 s at most 6.6
+   studs off the centreline (the karts 29.50 / 30.45 s). Bought there, it is the best car, so the
+   AI drivers race it too. The Formula 3 and up need the Club Circuit: the Formula 3 requires it
+   as well as the Cigar Classic, so no car is ever for sale before a track it may drive
+   (`tools/test_progress.luau` checks every car's requirements against its `minTrackTier`).
+   `tools/test_physics.luau` laps every allowed car on the Dirt Track and the Kart Circuit (the
+   Cigar Classic included) and fails if one runs its centre past the track edge.
 5. Track ladder: Dirt Track → Kart Circuit → Club Circuit → National Circuit → Championship Circuit (the shared Grand Prix circuit is separate).
    Each new layout pays more per second than the last, even before you upgrade the car.
 6. Hire up to 5 AI drivers (owner, 2026-12-01; `Economy.MAX_AI_DRIVERS`). The Reserve Driver
@@ -778,6 +787,13 @@ fails if a tier-0 lap drifts outside 0.97-1.08 of it. `Progress.incomeRate`,
 | Fifth AI driver, season 1 complete | 81:27 |
 | Seasons 2 / 3 / 4 | 52 / 42 / 38 min |
 | Plot maxed | 3.59 h in `tools/sim` with five AI drivers (2026-12-01; 4.19 h with two) |
+
+The Cigar Classic on the Kart Circuit (2026-12-01) leaves this table as it was: the sim's
+cheapest-first player still buys the Club Circuit ($45,000) before the Cigar Classic ($60,000). A
+player who buys every car as soon as it is for sale has the Cigar Classic at 17:18 (was 25:42),
+GP-1 at 47:41 (was 49:21), season 1 done at 69:15 (was 70:56) and the plot maxed at 3.10 h (was
+3.16 h). On the Kart Circuit it earns about 1.9 times the Shifter Kart's lap cash a second, and the
+Club Circuit with it still pays about 1.8 times more again.
 
 Cash comes mainly from racing. A win pays 40 minutes of the driver's own income (2nd 27 min,
 3rd 20 min, down to 7.5 min for any finisher), plus the fastest-lap and lap-record bonuses. The

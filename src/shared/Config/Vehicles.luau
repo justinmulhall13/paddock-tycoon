@@ -128,7 +128,10 @@ Vehicles.List = {
 		vmax = 90,
 		cornerFactor = 0.78,
 		lapMult = 11,
-		minTrackTier = 2,
+		-- laps the Kart Circuit (owner, play-test 2026-12-01: "let the cigar car be available on the
+		-- cart track"): its 16.5-stud full-lock circle fits the r12 hairpins on the 18-wide track
+		-- (tools/test_physics: 6.6 off the centreline at most). The Formula 3 and up stay off it.
+		minTrackTier = 1,
 		asset = "F4",
 		length = 14,
 		seat = "Cockpit",
