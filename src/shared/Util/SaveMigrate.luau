@@ -2,6 +2,7 @@
 -- Pure save migrations that Services/PlayerData runs on every load (pure Luau, so
 -- tools/test_lap_cash.luau checks them offline). Each one is safe to run on any save, any number
 -- of times.
+local Progress = require("../Config/Progress")
 
 local SaveMigrate = {}
 
@@ -68,6 +69,34 @@ function SaveMigrate.grantMotorbike(data: { [string]: any }): boolean
 		end
 	end
 	return false
+end
+
+-- The Third, Fourth and Fifth Drivers came in on 2026-12-01 as season items, so a plot that was
+-- complete before them would stop being complete and lose the New Season (and the final season's
+-- maxed plot) until it bought $23.4M of drivers. A save from before them (PlayerData runs this
+-- below save version 5, after grantMotorbike) whose plot is complete once they are counted is given
+-- them. A save still short of other items buys them like anyone else. No cash moves. Returns true
+-- when it granted them.
+SaveMigrate.NEW_DRIVERS = { "a_driver3", "a_driver4", "a_driver5" }
+function SaveMigrate.grantDrivers(data: { [string]: any }): boolean
+	local owned = data.owned
+	if type(owned) ~= "table" then
+		return false
+	end
+	local with = table.clone(owned)
+	local missing = false
+	for _, id in SaveMigrate.NEW_DRIVERS do
+		missing = missing or with[id] ~= true
+		with[id] = true
+	end
+	local rebirths = if type(data.rebirths) == "number" then data.rebirths else 0
+	if not missing or not Progress.isComplete(with, rebirths) then
+		return false
+	end
+	for _, id in SaveMigrate.NEW_DRIVERS do
+		owned[id] = true
+	end
+	return true
 end
 
 return SaveMigrate

@@ -11,6 +11,8 @@
 --   * the Grand Prix Motorbike (2026-12-01): a save past it gets it (no cash moves, once), a save
 --     before it doesn't, and such a save's plot stays complete; the GP-1 trophy still asks for the
 --     GP-1; the Grand Prix leaderboard's lap codes are the ones saved before the motorbike
+--   * the Third, Fourth and Fifth Drivers (2026-12-01): a plot complete before them, in any season,
+--     is given them and stays complete; a plot short of another item, or one that hired them, is not
 local P = require("../src/shared/Config/Progress")
 local Catalog = require("../src/shared/Config/Catalog")
 local Economy = require("../src/shared/Config/Economy")
@@ -161,19 +163,48 @@ do
 	local Rewards = require("../src/shared/Config/Rewards")
 	check(table.find(Catalog.ById.v_F1.requires, "v_Moto") ~= nil, "the GP-1 should need the Grand Prix Motorbike")
 	check(table.find(Catalog.ById.v_Moto.requires, "v_F2") ~= nil, "the Grand Prix Motorbike should need the Formula 2")
-	-- a season-1 save that already owns the GP-1 (and everything else) is given the motorbike
-	local owned: { [string]: boolean } = {}
-	for _, it in Catalog.Items do
-		if it.rebirth == 0 and not it.luxury and it.id ~= "v_Moto" then
-			owned[it.id] = true
+	-- a season-1 save complete before 2026-12-01 (every item then: no motorbike, no Third, Fourth or
+	-- Fifth Driver) is given the motorbike and the three drivers, and its plot is complete again
+	local NEW = { v_Moto = true, a_driver3 = true, a_driver4 = true, a_driver5 = true }
+	local function oldComplete(rebirths: number): { [string]: boolean }
+		local set: { [string]: boolean } = {}
+		for _, it in Catalog.Items do
+			if it.rebirth <= rebirths and not it.luxury and not NEW[it.id] then
+				set[it.id] = true
+			end
 		end
+		return set
 	end
-	local data: { [string]: any } = { cash = 77, lifetimeCash = 88, owned = owned }
-	check(not P.isComplete(owned, 0), "a plot without the motorbike should not be complete")
+	local owned = oldComplete(0)
+	local data: { [string]: any } = { cash = 77, lifetimeCash = 88, owned = owned, rebirths = 0 }
+	check(not P.isComplete(owned, 0), "a plot without the motorbike and the new drivers should not be complete")
 	check(SaveMigrate.grantMotorbike(data) == true and owned.v_Moto == true, "a save that owns the GP-1 was not given the motorbike")
-	check(data.cash == 77 and data.lifetimeCash == 88, "granting the motorbike moved cash")
-	check(P.isComplete(owned, 0), "a complete season-1 save is complete again once the motorbike is granted")
+	check(not P.isComplete(owned, 0), "the motorbike alone should not complete a plot without the new drivers")
+	check(SaveMigrate.grantDrivers(data) == true, "a complete plot was not given the new drivers")
+	for _, id in SaveMigrate.NEW_DRIVERS do
+		check(owned[id] == true, id .. " was not granted to a complete plot")
+	end
+	check(data.cash == 77 and data.lifetimeCash == 88, "granting the motorbike or the drivers moved cash")
+	check(P.isComplete(owned, 0), "a complete season-1 save is complete again once the motorbike and drivers are granted")
 	check(SaveMigrate.grantMotorbike(data) == false and owned.v_Moto == true, "the motorbike grant ran twice")
+	check(SaveMigrate.grantDrivers(data) == false, "the driver grant ran twice")
+	-- every season: a plot complete before them (the final season's maxed plot too) stays complete
+	for rebirths = 1, Catalog.MAX_GATED_REBIRTH do
+		local set = oldComplete(rebirths)
+		local d: { [string]: any } = { owned = set, rebirths = rebirths }
+		SaveMigrate.grantMotorbike(d)
+		SaveMigrate.grantDrivers(d)
+		check(P.isComplete(set, rebirths), ("a plot complete in season %d before the new drivers is not complete after the migration"):format(rebirths + 1))
+	end
+	-- a save still short of another item buys the drivers like anyone else
+	local short = oldComplete(0)
+	short.v_Moto, short.t_crew = true, nil
+	check(SaveMigrate.grantDrivers({ owned = short, rebirths = 0 }) == false and short.a_driver3 == nil, "a plot short of the Pit Crew was given the new drivers")
+	-- a save that already hired them keeps them and nothing changes
+	local hired = oldComplete(0)
+	hired.v_Moto, hired.a_driver3, hired.a_driver4, hired.a_driver5 = true, true, true, true
+	check(SaveMigrate.grantDrivers({ owned = hired, rebirths = 0 }) == false, "a save that owns every driver was granted them again")
+	check(SaveMigrate.grantDrivers({}) == false and SaveMigrate.grantDrivers({ owned = 5 }) == false, "a damaged save broke the driver grant")
 	-- a save only up to the Formula 2 buys the motorbike like anyone else
 	local early: { [string]: any } = { owned = { v_F2 = true, v_F3 = true } }
 	check(SaveMigrate.grantMotorbike(early) == false and early.owned.v_Moto == nil, "a save with only the Formula 2 was given the motorbike")

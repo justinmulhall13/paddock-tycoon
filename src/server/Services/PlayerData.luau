@@ -17,8 +17,9 @@ local SaveStore = require(script.Parent.SaveStore)
 
 local PlayerData = {}
 
-PlayerData.VERSION = 4 -- 2: Grand Prix update (race stats, race boosts, driving settings; drops removed); 3: the Owner Door became an item;
--- 4: plot lap bests per track (any vehicle), the Team Vault removed (its balance paid into cash)
+PlayerData.VERSION = 5 -- 2: Grand Prix update (race stats, race boosts, driving settings; drops removed); 3: the Owner Door became an item;
+-- 4: plot lap bests per track (any vehicle), the Team Vault removed (its balance paid into cash);
+-- 5: the Third, Fourth and Fifth Drivers (a complete plot from before them is given them)
 
 PlayerData.DEFAULT = {
 	version = PlayerData.VERSION,
@@ -149,6 +150,10 @@ local function migrate(data: { [string]: any })
 	SaveMigrate.vaultToCash(data)
 	-- the Grand Prix Motorbike before the GP-1 (2026-12-01): a team past it is given it
 	SaveMigrate.grantMotorbike(data)
+	-- v5: the Third, Fourth and Fifth Drivers (2026-12-01): a plot complete without them is given them
+	if data.version < 5 then
+		SaveMigrate.grantDrivers(data)
+	end
 	data.version = PlayerData.VERSION
 	-- prune receipts older than 90 days
 	local cutoff = os.time() - 90 * 86400

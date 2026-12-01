@@ -229,6 +229,11 @@ the centre, is `docs/specs/island.md`.
    | Fourth | $3,000,000 | 59:19, Championship Circuit, just before GP-1 | $3.6K a second | 14 min |
    | Fifth | $20,000,000 | 81:27, the season's last buy | $7.7K a second | 43 min |
 
+   A save from before 2026-12-01 (save version under 5) whose plot is complete once the Third,
+   Fourth and Fifth Drivers are counted is given them on load (`SaveMigrate.grantDrivers`, no
+   cash), so a finished plot keeps its New Season; a save still short of other items hires them
+   like anyone else.
+
    They lap your track in your best car and pay each lap straight into
    your cash (`Services/AIDrivers`; there is no Team Vault any more: a balance an old save held
    is paid into cash once on load). Their rate, `Progress.aiRate` (drivers x AI lap cash / the

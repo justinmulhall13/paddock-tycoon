@@ -12,7 +12,8 @@
 -- items gets the Owner Door (f_door), one with nothing owned does not, a v3 save does not; a GP
 -- best under the lap floor (faked) is dropped and a real one kept; receipts older than 90 days
 -- (or not a time) are pruned; owned ids missing from the Catalog are dropped; a save from a
--- newer build is left alone (version, unknown items and settings kept). Errors (exit status 1)
+-- newer build is left alone (version, unknown items and settings kept); a v4 plot complete before the
+-- Third, Fourth and Fifth Drivers is given them, a v5 one is not. Errors (exit status 1)
 -- on any failure.
 local SvcLoad = require("../lib/svcload")
 local Catalog = require("../../src/shared/Config/Catalog")
@@ -213,6 +214,28 @@ do
 	check(d.adminTested == true, "good save: the admin-tested mark was lost (it would reach the global boards)")
 	check(d.cash == 12345 and d.rebirths == 1 and d.raceBoosts == 2 and d.seasonCredit == 1, "good save: numbers changed")
 	check(d.owned[someItem] and d.owned.f_door and d.daily.streak == 4 and d.daily.saved == true, "good save: owned or daily changed")
+end
+
+-- 8b. v5: a v4 save whose plot was complete before the Third, Fourth and Fifth Drivers is given
+-- them (and the motorbike) so it stays complete; a v5 save missing only them buys them as normal
+do
+	local NEW = { v_Moto = true, a_driver3 = true, a_driver4 = true, a_driver5 = true }
+	local function oldComplete()
+		local set = { f_door = true }
+		for _, it in Catalog.Items do
+			if it.rebirth == 0 and not it.luxury and not NEW[it.id] then
+				set[it.id] = true
+			end
+		end
+		return set
+	end
+	local d = load({ version = 4, rebirths = 0, owned = oldComplete() })
+	check(d.owned.a_driver3 and d.owned.a_driver4 and d.owned.a_driver5 and d.owned.v_Moto, "v5: a complete v4 plot was not given the new drivers and the motorbike")
+	check(Progress.isComplete(d.owned, 0), "v5: a complete v4 plot is not complete after the migration")
+	local fresh = oldComplete()
+	fresh.v_Moto = true
+	local e = load({ version = PlayerData.VERSION, rebirths = 0, owned = fresh })
+	check(e.owned.a_driver3 == nil and not Progress.isComplete(e.owned, 0), "v5: a current save was given drivers it never hired")
 end
 
 -- 9. a save from a newer build (an older server loaded it) is left exactly as it was
