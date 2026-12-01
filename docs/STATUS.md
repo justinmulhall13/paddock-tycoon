@@ -2,6 +2,36 @@
 
 Updated 2026-12-01. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Owner play-test 2026-12-01 (branch playtest/1201-garage-drivers-cigar, offline only)
+Your asks from Studio: the GP-1 parked off to the side, more AI drivers earlier, the Cigar Classic
+on the Kart Circuit, and race motorbikes before the GP-1. Nothing is synced to Studio or pushed;
+the details are in the next section.
+- What changed: the GP-1 (and every owned car) parks in its own garage bay again, and nothing but
+  the Robux cars stands in the Robux corner. Up to five AI drivers, the first with the Shifter
+  Kart on the Kart Circuit, each next one's pad on the same HQ spot. The Cigar Classic is on sale
+  with the Kart Circuit and the Shifter Kart and laps the Kart Circuit. The Grand Prix Motorbike
+  ($1,800,000) sits between the Formula 2 and the GP-1, which now needs it; it wears its tyres and
+  pits in a Grand Prix like the cars, so the GP-1 is still the faster race car. Old saves: a save
+  past the GP-1 gets the motorbike free, and a plot that was complete gets the Third, Fourth and
+  Fifth Drivers free, so its New Season stays open.
+- Try in Play: `/grant` and check the GP-1 sits on its lift in its bay; hire drivers from the Kart
+  Circuit on and watch five ghost cars spread round the lap; drive the Cigar Classic round the
+  Kart Circuit hairpins by hand (the bot runs up to 6.6 studs off the centreline, clean up to 12);
+  ride the motorbike on the plot track and in a 4-lap Feature (`/race Feature 0`, then `/wear 35` for BOX BOX
+  and a stop on its stand); load an old complete save and check NEW SEASON is open.
+- Screenshot-review (not done, you were playing):
+  1. the motorbike body from every angle with team colours; a rider's tuck at rest, at full lean
+     both ways and under hard braking, no limb through the fairing
+  2. its paddock stand and plate in front of the HQ at the camp, workshop and factory, with the
+     ghost and buy pad, then the owned bike parked between the stands
+  3. an AI or race ghost motorbike leaning through bends, and a motorbike pit stop: up on its stand
+     in the box, the crew at two wheels
+  4. the motorbike's purchase celebration and tablet card; its engine and upshift pops
+  5. the GP-1 on its lift in its garage bay after the grant (Plot_2), and the east overflow row
+     clear of the Robux corner
+  6. the taller AI DRIVERS card on phone and desktop, and five ghost cars on a plot
+  7. an owned Cigar Classic under the camp carport on a tier-1 plot
+
 ## Play-test 2026-12-01 (branch playtest/1201-garage-drivers-cigar, offline only)
 The owner asked, playing in Studio: "why tf is the GP-1 over here off to the side. It needs to be in
 a garage", "the ai drivers should be available earlier and more of them
@@ -16,7 +46,10 @@ synced to Studio or play-tested; needs a Studio screenshot review of the Team Of
   GP-1's new order (9). Physics: an inline four with a quickshifter, slicks, winglet downforce and
   62 degrees of lean; 151 studs/s, 0-100 2.48 s, laps between the Formula 2 and the GP-1 on the
   National and Championship Circuits (6-DOF 36.12 / 38.97 s) and the GP table (58.35 s).
-  Bicycles unchanged to the bit (test_physics). LapTimes and TyrePace regenerated. HUD: tacho,
+  Bicycles unchanged to the bit (test_physics). LapTimes and TyrePace regenerated. In a Grand
+  Prix it wears its tyres and pits like a single-seater (it used to share the bicycles' no-wear
+  rule through its Bike seat and beat the GP-1 over 3 and 4 laps; the rule now keys on the
+  Bicycle class), on its paddock stand in the box. HUD: tacho,
   gears and rev lights (the bicycle panel is for pedal bikes only), GAS on the touch button;
   voice a screaming four; ghost and AI motorbikes lean to 62 degrees; celebration "NEW MOTORBIKE IN
   THE GARAGE", an orange class tag on the tablet. Parked on its own paddock stand in front of the
@@ -45,8 +78,12 @@ synced to Studio or play-tested; needs a Studio screenshot review of the Team Of
   pay, Progress.aiRate / incomeRate, GhostCars, the Team Office). The Reserve Driver's pad comes
   up with the Shifter Kart's (Rental Kart + Kart Circuit); Second, Third, Fourth and Fifth each
   need only the one before, so the next driver's pad stands on the same HQ spot as soon as the
-  last is hired. Ids a_driver1 / a_driver2 kept (no save migration; a_driver2 now $60,000, was
-  $380,000 and needed the Formula 3), a_driver3..5 new. Prices 11K / 60K / 400K / 3M / 20M.
+  last is hired. Ids a_driver1 / a_driver2 kept (a_driver2 now $60,000, was $380,000 and needed
+  the Formula 3; a save that paid $380,000 is not refunded), a_driver3..5 new. Save version 5: a
+  save from before them whose plot is complete once they are counted (any season, the final
+  season's maxed plot too) is given them free on load (`SaveMigrate.grantDrivers`, after the
+  motorbike grant, no cash), so its New Season stays open; a save still short of other items
+  hires them like anyone else. Prices 11K / 60K / 400K / 3M / 20M.
 - Five ghost cars per plot, a fifth of a lap apart on the same lap clock as the pay
   (`Economy.aiStagger`); closest pair over a lap 54 / 139 / 216 / 253 / 303 studs on tiers 0..4.
 - Team Office AI DRIVERS card: five rows ("0 / 5"), the card 338 px tall (was 222; the Grand Prix
