@@ -2,7 +2,9 @@
 -- Breakable props, server side (DESIGN "Breakable props", Config/Breakables). The driver's client
 -- sees its car about to hit a tagged prop, breaks it on its own screen at once and reports
 -- HitProp(prop, velocity). Here the hit is checked (the player's own car with them in the driver's
--- seat, near enough, fast enough, no faster than the car can go, not too often) and the prop is marked broken for everyone: attributes BrokenAt
+-- seat, near enough (in height too), fast enough, no faster than the car can go, not too often;
+-- "near enough" stretches only with the ground the server saw the car cover, never with a
+-- velocity the driver's client writes) and the prop is marked broken for everyone: attributes BrokenAt
 -- (workspace:GetServerTimeNow()) and HitVel. Every client draws its own debris from those, so no
 -- loose part ever replicates. RESPAWN s later, once no car or walker is on the spot, both
 -- attributes clear and the prop stands again. The server's own copy never changes: nothing the
@@ -21,6 +23,9 @@ local Service = {}
 
 local broken: { [Instance]: number } = {} -- prop -> server time of the hit
 local hits: { [Player]: Breakables.RateLog } = {}
+-- Every car's chassis positions as the server saw them, oldest first (Breakables.trackSpeed): the
+-- reach comes from where the car really went, not from a velocity its driver's client can write.
+local tracks: { [BasePart]: Breakables.Track } = {}
 
 local function pivotOf(prop: Instance): CFrame?
 	if prop:IsA("Model") then
@@ -39,6 +44,18 @@ local function radiusOf(prop: Instance): number
 		return math.max(prop.Size.X, prop.Size.Z) / 2
 	end
 	return 4
+end
+
+-- How far `y` is above the prop's top or below its foot (0 within its height).
+local function heightGap(prop: Instance, pivot: CFrame, y: number): number
+	local mid, h = pivot.Position.Y, 0
+	if prop:IsA("Model") then
+		local box, size = prop:GetBoundingBox()
+		mid, h = box.Position.Y, size.Y
+	elseif prop:IsA("BasePart") then
+		h = prop.Size.Y
+	end
+	return math.max(0, math.abs(y - mid) - h / 2)
 end
 
 -- The player's own car, only while they sit in its driver's seat and it is free to move: a parked
@@ -106,12 +123,17 @@ local function onHit(player: Player, prop: any, vel: any)
 	if not chassis or not pivot then
 		return
 	end
-	local d = chassis.Position - pivot.Position
+	local pos = chassis.Position
+	local d = pos - pivot.Position
 	local dist = Vector3.new(d.X, 0, d.Z).Magnitude
-	local serverSpeed = chassis.AssemblyLinearVelocity.Magnitude
+	-- the lower of the replicated velocity and the ground the car really covered: a car held in
+	-- place with a written velocity reads as stopped
+	local flat, climb = Breakables.trackSpeed(tracks[chassis], pos, os.clock())
+	local serverSpeed = math.min(chassis.AssemblyLinearVelocity.Magnitude, flat)
 	local v = vel :: Vector3
 	local cap = speedCap(chassis)
 	local ok = Breakables.plausible(dist, radiusOf(inst), serverSpeed, v.Magnitude, cap)
+		and Breakables.plausibleHeight(heightGap(inst, pivot, pos.Y), climb, cap)
 	local kind = inst:GetAttribute("Breakable")
 	if not ok or not rateOk(player, if type(kind) == "string" then kind else "") then
 		return
@@ -147,6 +169,38 @@ local function occupied(p: Vector3, r: number): boolean
 	return false
 end
 
+-- Samples every car's chassis position each TRACK_PERIOD s, keeping TRACK_KEEP s of them.
+local function trackLoop()
+	while true do
+		task.wait(Breakables.TRACK_PERIOD)
+		local now = os.clock()
+		local seen: { [BasePart]: boolean } = {}
+		local folder = workspace:FindFirstChild("Vehicles")
+		if folder then
+			for _, m in folder:GetChildren() do
+				local c = m:FindFirstChild("Chassis")
+				if c and c:IsA("BasePart") then
+					local track = tracks[c]
+					if not track then
+						track = {}
+						tracks[c] = track
+					end
+					table.insert(track, { t = now, p = c.Position })
+					while #track > 0 and now - track[1].t > Breakables.TRACK_KEEP do
+						table.remove(track, 1)
+					end
+					seen[c] = true
+				end
+			end
+		end
+		for c in tracks do
+			if not seen[c] then
+				tracks[c] = nil
+			end
+		end
+	end
+end
+
 local function respawnLoop()
 	while true do
 		task.wait(Breakables.RESPAWN_RETRY)
@@ -172,6 +226,7 @@ function Service.init()
 		hits[p] = nil
 	end)
 	task.spawn(respawnLoop)
+	task.spawn(trackLoop)
 end
 
 -- Admin and dev tools: every broken prop stands again now.

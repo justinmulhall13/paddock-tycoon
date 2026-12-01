@@ -11,6 +11,9 @@
 --   * a car just left (unanchored, empty seat), or someone else in the seat: nothing
 --   * a seated car the server sees stopped, claiming 250 studs/s at a prop 100 studs away: nothing
 --   * a seated car the server still sees stopped (replication lag) claiming 37 at 12.5 studs: broken
+--   * a car held in place by its client with a written velocity (269 studs/s, or a one-frame
+--     pulse to 100000): the reach comes from where the server saw it go, so nothing far off breaks
+--   * a car or flyer high above the prop: nothing; a car really diving at the prop: broken
 --   * the fastest car along a promenade hedge row (a lamp every 60 studs, eight hedge sections
 --     between): every hit lands, because a hedge costs a quarter of a lamp against the rate
 --     budget (the service passes the prop's Breakable kind); a lamp every 0.05 s is cut off
@@ -190,6 +193,54 @@ check(not hit(prop(60), 250), "a car creeping at 5 claiming 250 breaks nothing 6
 -- replication lag: the server still sees the car stopped while it hits a lamp at 37 (Studio)
 setCar(false, hum, 0)
 check(hit(prop(12.5), 37), "a car the server still sees stopped breaks a lamp at 12.5 studs")
+
+-- a client writing its own car's velocity: the reach comes from the ground the server saw it
+-- cover, so a car held in one spot with 269 studs/s (or a one-frame pulse) reaches no further
+local function cruise(from, step, seconds)
+	local t = 0
+	while t < seconds - 1e-9 do
+		sched.advance(1 / 30)
+		t += 1 / 30
+		chassis.Position = from + step * t
+	end
+	chassis.AssemblyLinearVelocity = step
+	return chassis.Position
+end
+local function fire(p, claimed)
+	hitEvent.OnServerEvent._fire(player, p, Vector3.new(claimed, 0, 0))
+	return p:GetAttribute("BrokenAt") ~= nil
+end
+do
+	sched.advance(10)
+	setCar(false, hum, 0)
+	local at = cruise(Vector3.new(3000, 2, 0), Vector3.new(0, 0, 0), 1)
+	chassis.AssemblyLinearVelocity = Vector3.new(0, 0, 269) -- under the speed guard's 269.75
+	check(not fire(prop(at.X + 100), 269), "a car held still with a written 269 studs/s broke a lamp 100 studs away")
+	check(not fire(prop(at.X + 60), 269), "a car held still with a written 269 studs/s broke a lamp 60 studs away")
+	chassis.AssemblyLinearVelocity = Vector3.new(0, 0, 1e5) -- a one-frame pulse
+	check(not fire(prop(at.X + 500), 9), "a one-frame velocity pulse broke a lamp 500 studs away")
+	chassis.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+	check(fire(prop(at.X + 12), 30), "a car the server sees stopped still breaks a lamp 12 studs off (lag)")
+
+	-- a car really driving at 150 keeps its reach: a lamp 60 studs ahead of where the server sees it
+	at = cruise(at, Vector3.new(150, 0, 0), 1)
+	check(fire(prop(at.X + 60), 150), "a car driving at 150 did not break a lamp 60 studs ahead")
+
+	-- high above: a flyer at 1000 studs over a lamp breaks nothing; the same flyer really diving
+	-- at it (60 studs/s down) reaches what the drop covers
+	at = cruise(Vector3.new(at.X, 1000, 0), Vector3.new(150, 0, 0), 1)
+	check(not fire(prop(at.X), 150), "a flyer 1000 studs up broke the lamp under it")
+	at = cruise(Vector3.new(at.X, 160, 0), Vector3.new(150, 0, 0), 1)
+	check(not fire(prop(at.X + 20), 150), "a flyer 160 studs up broke a lamp 20 studs ahead")
+	at = cruise(Vector3.new(at.X, 36, 0), Vector3.new(150, 0, 0), 1)
+	check(not fire(prop(at.X + 4), 150), "a level flyer 30 studs over a lamp's top broke it")
+	at = cruise(Vector3.new(at.X, 96, 0), Vector3.new(100, -60, 0), 1)
+	check(fire(prop(at.X + 4), 100), "a car diving at a lamp (30 studs over its top, 60 studs/s down) did not break it")
+
+	chassis.Position = Vector3.new(0, 2, 0)
+	setCar(false, hum, 30)
+	sched.advance(2)
+end
 
 -- the fastest car along a promenade hedge row: a lamp every 60 studs and eight 6-stud hedge
 -- sections between them, 900 studs at full speed. Every hit must land: a hedge costs a quarter

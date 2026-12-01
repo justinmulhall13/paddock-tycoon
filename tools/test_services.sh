@@ -21,8 +21,9 @@
 #   buypads      when a buy pad fires: walked on (not driven or flown), Slow down retry, Sky Shuttle
 #                toast, no chain buying when the next pad comes up underfoot
 #   collision    Physics collision groups: cars, walkers, a seated driver (Driver), ghosts, debris
-#   breakables   HitProp: only a seated driver in a car free to move; reach from the server's speed;
-#                a hedge row at full speed; the remote's guards; respawn waits for a clear spot
+#   breakables   HitProp: only a seated driver in a car free to move; reach from the ground the server
+#                saw the car cover (not a written velocity) and in height; a hedge row at full speed;
+#                the remote's guards; respawn waits for a clear spot
 #   breakables_client  the client's broken props (Controllers/Breakables): a bulb string streaming in late hides
 #   sprint_hint  Controllers/Sprint: buying Running Shoes says how to sprint on the input in use, once
 #   drive_input  Controllers/DriveInput: B tap toast, helicopter touch pad, tilt centre, touch controls by input

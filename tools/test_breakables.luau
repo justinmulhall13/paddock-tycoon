@@ -47,6 +47,45 @@ check(not (B.plausible(60, 2, 5, 250, FAST_CAP)), "a car creeping at 5 claiming 
 check(not (B.plausible(2 + B.REACH + (5 + B.LAG_GAIN) * B.LAG + 0.1, 2, 5, 250, FAST_CAP)), "the claim adds at most LAG_GAIN to the reach")
 check((B.plausible(2 + B.REACH + (5 + B.LAG_GAIN) * B.LAG - 0.1, 2, 5, 250, FAST_CAP)), "a car speeding up still gets LAG_GAIN of its claim")
 check((B.plausible(2 + B.REACH + 180 * B.LAG - 0.1, 2, 180, 185, FAST_CAP)), "a car the server sees at speed keeps its full reach")
+-- the server's speed is held to the cap too: a client owns its chassis and can write any velocity
+check(not (B.plausible(500, 2, 1e5, 9, FAST_CAP)), "a server speed of 100000 (a written velocity) cannot reach 500 studs")
+check(not (B.plausible(2 + B.REACH + FAST_CAP * B.LAG + 1, 2, 5000, 9, FAST_CAP)), "the reach stops at the car's speed cap")
+check((B.plausible(2 + B.REACH + FAST_CAP * B.LAG - 1, 2, 5000, 9, FAST_CAP)), "a car at its cap keeps the cap's reach")
+
+-- the speed the server saw the car cover (trackSpeed): samples every TRACK_PERIOD, oldest first
+local function track(from: { number }, vel: { number }, now: number): B.Track
+	local out: B.Track = {}
+	local t = now - B.TRACK_KEEP
+	while t < now - 1e-9 do
+		local dt = t - (now - B.TRACK_KEEP)
+		table.insert(out, { t = t, p = { X = from[1] + vel[1] * dt, Y = from[2] + vel[2] * dt, Z = from[3] + vel[3] * dt } :: any })
+		t += B.TRACK_PERIOD
+	end
+	return out
+end
+do
+	local still = track({ 0, 2, 0 }, { 0, 0, 0 }, 10)
+	local flat, climb = B.trackSpeed(still, { X = 0, Y = 2, Z = 0 } :: any, 10)
+	check(flat == 0 and climb == 0, ("a car held in one spot reads as stopped (%.1f, %.1f)"):format(flat, climb))
+	local moving = track({ 0, 2, 0 }, { 120, 0, 50 }, 10)
+	flat, climb = B.trackSpeed(moving, { X = 120 * B.TRACK_KEEP, Y = 2, Z = 50 * B.TRACK_KEEP } :: any, 10)
+	check(near(flat, 130, 0.5) and climb == 0, ("a car at 130 reads 130 (%.1f)"):format(flat))
+	local diving = track({ 0, 100, 0 }, { 100, -60, 0 }, 10)
+	flat, climb = B.trackSpeed(diving, { X = 100 * B.TRACK_KEEP, Y = 100 - 60 * B.TRACK_KEEP, Z = 0 } :: any, 10)
+	check(near(flat, 100, 0.5) and near(climb, 60, 0.5), ("a diving car reads 100 flat, 60 down (%.1f, %.1f)"):format(flat, climb))
+	flat, climb = B.trackSpeed(nil, { X = 0, Y = 0, Z = 0 } :: any, 10)
+	check(flat == 0 and climb == 0, "no samples reads as stopped")
+	flat = B.trackSpeed({ { t = 10, p = { X = 0, Y = 0, Z = 0 } :: any } }, { X = 500, Y = 0, Z = 0 } :: any, 10)
+	check(flat == 0, "a sample from this very instant gives no speed")
+end
+
+-- height: the chassis must be about level with the prop, unless it really dropped onto it
+check(B.plausibleHeight(0, 0, FAST_CAP), "a car level with the prop")
+check(B.plausibleHeight(B.CLIMB - 0.1, 0, FAST_CAP), "a tall car's chassis a few studs over a hedge")
+check(not B.plausibleHeight(100, 0, FAST_CAP), "a flyer 100 studs over the prop")
+check(not B.plausibleHeight(985, 150, FAST_CAP), "a flyer 1000 studs up")
+check(B.plausibleHeight(30, 60, FAST_CAP), "a car diving at 60 studs/s from 30 studs over the top")
+check(not B.plausibleHeight(30, 0 / 0, FAST_CAP), "NaN climb is refused")
 
 -- the rate limit: a car along a promenade hedge row (a lamp every 60 studs, a 48-stud hedge run
 -- in 6-stud sections between them) breaks every prop it clips at speed
