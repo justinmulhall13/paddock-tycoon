@@ -2,6 +2,39 @@
 
 Updated 2026-12-01. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Owner play-test 2026-12-01 (tutorial, pit lane)
+The owner, playing in Studio: "When I first log in as well It should give a brief tutorial on how
+to play. tell that the paddock button teleports back to shi and races occur every 15 min. ALso
+the pit lane back into the main race track is fucking tiny fix box sides entrance and exit larger
+please". Branch playtest/1201-tutorial-pitlane, offline only: not synced to Studio, not seen in
+Play, not pushed. The two sections below have the detail.
+What changed:
+- How-to-play cards after the team claim, once per save: EARN CASH, BUILD YOUR PADDOCK, GET HOME
+  FAST (PADDOCK teleports you home), GRAND PRIX (one every 15 minutes, read from
+  `Races.INTERVAL`), HQ AND SHOP. NEXT / SKIP, Return or gamepad Y, gamepad B. Final pass: while
+  a prompt on gamepad Y is on screen (the bike's Ride, the garage's Take to track), Y is left to
+  the prompt and the Y picture leaves NEXT, so one press never mounts the bike and turns or
+  finishes the guide.
+- Pit lane (National and Championship Circuit, Pit Lane & Pit Wall owned): entry and exit taper
+  over 66 studs instead of 18, out to X 176; the full-depth lane and pit wall run X -110..110 and
+  the wall ends in a pointed team-colour nose. Final pass: the outer white line is mitred where
+  the slanted taper line meets the straight one (it had a half-stud notch at both corners).
+What to try in Play (only when the owner is not playing):
+- **In unpublished Studio Play nothing is saved, so the cards show on every Play. That is by
+  design; SKIP closes them in one press.** Then: the card's look and rings on desktop, a phone in
+  Device Simulator (card above the thumbstick, text 14 px or more), a controller (Y and B
+  pictures, walking with a card up, B still closing panels, and with a card up walk to a parked
+  bike and a garage bay: Y must ride / take to track and leave the card where it was), the
+  hand-off from TEAM ... IS YOURS, the card stepping aside under the HQ tablet and in a drive,
+  RESET MY SAVE bringing it back, any body text cut off.
+- Drive a Grand Prix car in and out of the pit lane at speed at both ends, on both tiers.
+What to screenshot-review: the pit-lane list (a) to (i) in the section below, including the
+outer line's mitre at both lane corners (no notch, no z-fighting with `tools/dev/zscan2.luau`).
+Suite at the final pass: selene src (0/0), tools/test_services.sh (tutorial_flow 64 checks),
+tools/check_generated.sh, test_roam, test_physics, test_progress, test_tutorial, check_tracks,
+check_circuit, and the island-bundled test_facility, test_wrap, test_trackside_pads (only the 4
+known entries).
+
 ## Play-test 2026-12-01: how-to-play cards on first join (branch playtest/1201-tutorial-pitlane, offline only)
 The owner, playing in Studio: "When I first log in as well It should give a brief tutorial on how
 to play. tell that the paddock button teleports back to shi and races occur every 15 min."
@@ -15,7 +48,9 @@ What a player sees:
   PADDOCK), GRAND PRIX ("A Grand Prix starts every 15 minutes", from `Races.INTERVAL`; NEXT RACE
   counts down top right; GO TO RACE, then pick a car; rings the pill), HQ AND SHOP (one sentence
   each; rings both). NEXT / SKIP, the red X is SKIP, LET'S GO on the last. Return or gamepad Y is
-  NEXT, gamepad B is SKIP; the button pictures show after controller input. Nothing dims, nothing
+  NEXT, gamepad B is SKIP; the button pictures show after controller input. While a prompt on
+  the same key is on screen (the bike's Ride and the garage's Take to track are gamepad Y), the
+  key is left to the prompt and its picture leaves the button. Nothing dims, nothing
   takes the gamepad selection: you can walk and jump with a card up. On a phone the card stays
   above the bottom 40% (thumbstick and jump) and draws at 0.88.
 - A panel (HQ, SHOP, REWARDS, the car picker), a drive, a race you are entered in, the results
@@ -35,7 +70,7 @@ What a player sees:
   `Tutorial` entry in Main's LATER list, AdminPanel's SHOW TUTORIAL, PlayerData `tutorialSeen`.
 - Tests: `luau tools/test_tutorial.luau` (126 checks: 4 to 6 steps, whole words, the interval read
   not written, the content asked for, the gate, placement), `tools/services/tutorial_flow.luau`
-  (52 checks on the real module with a fake card: claim first, step aside and come back, keys
+  (64 checks on the real module with a fake card: claim first, step aside and come back, keys
   bound only while shown, one TutorialDone, admin reset and replay, an older server never shows
   it; mutation-checked), `migrate.luau` (the save field, the Sync, one Patch), `hud_words` (now
   scans Tutorial and TutorialSteps).
@@ -83,7 +118,8 @@ bought (the Grand Prix circuit's pit lane is separate code and already gentle; u
 - Studio screenshot review still to do (only when the owner is not playing): (a) both wall noses
   from track height and from above: no gap to the wall's end, the cap's overhang, no z-fighting
   (`tools/dev/zscan2.luau`); (b) the taper edges and verge from all sides on both tiers, and the
-  slanted lines with no overlap at the lane's corner; (c) the armco and corner barrier ends near X
+  slanted lines' mitre onto the straight outer line at the lane's corner (no notch, no
+  z-fighting; the slanted piece is 0.01 higher); (c) the armco and corner barrier ends near X
   176 with Armco Guardrail or Foam Barrier Blocks owned; (d) the catch fence runs and posts on the
   wall ending at X 110 with Debris Fencing owned; (e) the Championship Circuit footbridge tower on the lawn beside the exit
   taper; (f) the National Circuit's west taper tip against the last bend's kerbs, run-off and
