@@ -1461,9 +1461,11 @@ local function resetReadouts()
 	pushAt = -math.huge
 end
 
+-- A bicycle (the rider pedals): the bike panel. The motorbike has an engine, so it keeps the
+-- tacho, the gears and the rev lights.
 local function specIsBike(): boolean
 	local spec = DriveController.spec()
-	return spec ~= nil and spec.kind == "Bike"
+	return spec ~= nil and spec.kind == "Bike" and spec.engine.rider == true
 end
 
 local function setShown(on: boolean)

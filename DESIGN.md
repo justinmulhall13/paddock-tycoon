@@ -178,14 +178,24 @@ the centre, is `docs/specs/island.md`.
    Hillside, Championship the Whole Estate). Land resets with the season; old saves get the land
    their tracks imply written in on load.
 4. Vehicle ladder: **on foot → Rusty Roadster → Carbon Sprint (bikes) → Rental Kart → Shifter Kart
-   → Cigar Classic → Formula 3 → Formula 2 → GP-1**, then GP-1 Evo (S2), GP-1 Champion (S3),
+   → Cigar Classic → Formula 3 → Formula 2 → Grand Prix Motorbike → GP-1**, then GP-1 Evo (S2),
+   GP-1 Champion (S3),
    Heritage '76 (S4). Robux: Apex Hypercar, Aero-Formula (flying). Off the ladder: the Sky Shuttle
    helicopter on the rooftop helipad (see **Sky Shuttle helicopter** under Driving physics), $100B,
    a late-game goal (owner, 2026-11-23); its pad names the price and the cash so far ("You have
    $60B so far"), never "Need $x more", so no cash pack is offered against it. A New Season takes
    it away with the rest of the plot, so the "Plot complete!" toast fires only on the buy that
    completes the plot (and in the final season says so instead of pointing at a New Season).
-   14 vehicles in total.
+   15 vehicles in total.
+   The Grand Prix Motorbike (owner, 2026-12-01: "I want at the end as well moto bikes, add it
+   before GP-1"; `Moto`, class Motorbike, $1,800,000) is on sale with the Formula 2 and the
+   National Circuit, and the GP-1 needs it (`v_F1` requires `v_Moto` and `t_gp`). Saves that
+   already own a GP-1 or later get it free on load (`SaveMigrate.grantMotorbike`, no cash), so
+   their plot stays complete. Its lap pay (x37) and laps sit between the Formula 2's and the
+   GP-1's; once owned it is the best car until the GP-1, so the AI drivers race it. It parks on
+   its own paddock stand in front of the HQ at every tier (see **Grand Prix Motorbike** under
+   Driving physics). The leaderboards' lap codes are a fixed table (`Vehicles.LAP_CODE`), so the
+   new ladder order never re-labels a stored lap.
    The two Robux cars drive on every plot track but the Kart Circuit (`Vehicles.offTracks`,
    `Vehicles.allowedOn`; owner, 2026-11-20): its r12-r18 hairpins are too tight for their GP-size
    bodies even at a crawl, so they sit that tier out ("Too big for the Kart Circuit" on the
@@ -461,6 +471,37 @@ the centre, is `docs/specs/island.md`.
   caps the bikes' speed-based dust term below the skid thresholds); a real slide still does.
   `tools/test_physics.luau` checks bends for skid, and full lock and brake stops at Standard,
   Pro and Full.
+- **Grand Prix Motorbike** (2026-12-01). A modern prototype racer, kind "Bike" like the bicycles
+  but with an engine (no `engine.rider`): an inline four, 190 kW, 17,500 rpm redline, six gears
+  shifted by a quickshifter (always the automatic box, like the bicycles), slicks (mu 2.05),
+  winglet downforce (clA 0.5) and 62 degrees of lean. Top speed 151 studs/s, 0-100 2.5 s, 100-0
+  in 22.5 m, 2.1 g on the 60-stud skidpad and 2.5 g in fast bends; between the Formula 2
+  and the GP-1 round every plot track it may use (6-DOF bot: National Circuit 36.1 s against
+  36.6 / 36.1, Championship 39.0 against 39.3 / 38.4). What changed for it, with the bicycles
+  bit-for-bit the same (their `clA` is 0 and the rider keeps its own rules): the rider's grip
+  limits count the downforce, the braking envelope uses the bike brakes' 0.85 share and a stoppie
+  limit, the bend reach counts the downforce, and the 1-degree lock floor is made speed-aware
+  (`BIKE_LOCK_FLOOR_USE`, at most half the grip; a bicycle never reaches the speeds where it
+  binds) so a full-lean stop at 135 studs/s no longer skids. `tools/test_physics.luau` rides it
+  at every assist level: full lock at 20-100, brake stops from 45 / 90 / 135 straight, at full
+  lean and turning in, and laps every allowed plot track. On the HUD it keeps the tacho, the
+  gears and the rev lights (the bicycles' panel is for a pedalling rider only); the touch gas
+  button reads GAS. Its voice is a screaming four (redline pitch 2.5, past every car but the GP-1
+  Champion, with some rasp), far from the Formula 4's mellow one, and it pops on upshifts like
+  the GP cars. Body (`BodyKit` moto, an original design, no number or logo): one faceted loft
+  from the blunt nose (a dark intake) over the front tyre, dropping to the belly behind it, the
+  tank, the seat and a hump rising to the tail; primary with a secondary band along each flank
+  and a secondary keel, a tinted screen, two pairs of winglets with accent end plates,
+  upside-down forks with gold inner tubes, twin front discs, square-section slicks on five-spoke
+  cast wheels, a swingarm, chain, a carbon silencer under the tail, white roundels on the tail
+  and high rear-set footpegs. It is 6.67 long and 1.93 across the winglets (so the collision
+  chassis is about 1.7 wide). The rider's feet stay on the pegs (CrankRadius 0, no crank) and
+  RiderRig pitches the torso down to the low clip-ons, the tuck. A ghost or AI motorbike leans to
+  its spec's 62 degrees (a bicycle's ghost 34). Parked: its own paddock stand in front of the HQ,
+  12 studs east of the Carbon Sprint's, nose to the building (`GarageSlots.STANDS_MOTO`, X 48,
+  nose Z -229.3, pad Z -232.6 under the bike, its rim clear of the glazing) at every track tier
+  and HQ stage, never an overflow row; the MotoStand layer builds front and rear paddock stands
+  either side of it (outside its clearance box), ground rails and its name plate.
 - **Riding a bike.** No handbrake, no gears, no engine sound; W pedals, S brakes, A/D steer
   (touch: PEDAL and BRAKE only). **E gets off** (gamepad Y, the touch GET OFF button; X still
   works): the bike parks where it stopped, anchored and stood upright on the ground under it
@@ -789,11 +830,17 @@ fails if a tier-0 lap drifts outside 0.97-1.08 of it. `Progress.incomeRate`,
 | Second AI driver | 34:49 |
 | Third AI driver | 47:46 |
 | The Whole Estate | 52:31 |
-| Fourth AI driver | 59:19 |
-| GP-1 | 60:55 |
-| Fifth AI driver, season 1 complete | 81:27 |
+| Grand Prix Motorbike | 58:41 |
+| Fourth AI driver | 59:59 |
+| GP-1 | 61:15 |
+| Fifth AI driver, season 1 complete | 81:46 |
 | Seasons 2 / 3 / 4 | 52 / 42 / 38 min |
-| Plot maxed | 3.59 h in `tools/sim` with five AI drivers (2026-12-01; 4.19 h with two) |
+| Plot maxed | 3.60 h in `tools/sim` with five AI drivers and the motorbike (2026-12-01; 3.59 h before it, 4.19 h with two drivers) |
+
+The Grand Prix Motorbike (2026-12-01) was priced with the sim: $1.2M / $1.5M / $1.8M / $2.2M put
+the GP-1 at 60:56 / 61:05 / 61:15 / 61:28 and the plot maxed at 3.59 / 3.60 / 3.60 / 3.61 h;
+$1.8M keeps it a real purchase (a minute of income at that point) without moving the GP-1 by more
+than 20 s. `tools/calibrate.luau` would put it at $1.7M.
 
 The Cigar Classic on the Kart Circuit (2026-12-01) leaves this table as it was: the sim's
 cheapest-first player still buys the Club Circuit ($45,000) before the Cigar Classic ($60,000). A

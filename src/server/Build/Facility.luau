@@ -5,8 +5,9 @@
 -- per car along the track side that never moves, whatever the stage; the GarageRow layer builds
 -- each bay's kit (container, carport, lean-to, lift, name boards, tools) and stakes out the bays
 -- the building doesn't cover yet, so every car's ghost and buy pad has a marked home from the
--- start; the BikeStands and AeroPlinth layers the bikes' stands (a rack by the start line, then in
--- front of the HQ) and the Aero-Formula's plinth; the ShoeCart layer the cart by the start line
+-- start; the BikeStands, MotoStand and AeroPlinth layers the bikes' stands (a rack by the start
+-- line, then in front of the HQ; the motorbike's paddock stand beside them at every stage) and the
+-- Aero-Formula's plinth; the ShoeCart layer the cart by the start line
 -- that holds the Running Shoes pad. Add-ons are separate layers
 -- whose signatures include the stage so they re-seat when the building changes. Buy pads stand
 -- inside and round the buildings (Config/Land STAGE_HOMES); every interior keeps a clear walk
@@ -23,7 +24,8 @@
 --   Team Office      walk-up kiosk on the back wall of the trailer, the shed or the hall
 --   bike stands      tiers 0..1: a rack by the start line X -46..-31, Z -159..-152 (Config/
 --                    GarageSlots STANDS_FRONT), tier 2 the same 2 further back (STANDS_CLUB);
---                    then X 21..41, Z -237..-227 (STANDS_HQ)
+--                    then X 21..41, Z -237..-227 (STANDS_HQ); the motorbike's paddock
+--                    stand X 46..50, Z -237..-228 at every stage (STANDS_MOTO)
 --   shoe cart        tiers 0..2: X -6.2..0.2, Z -161.5..-159 (Config/Land SHOE_CART)
 --   Robux corner     Aero-Formula plinth X 84..106, Z -249..-227; the Apex Hypercar's showcase
 --                    west of it X 71..83 (GarageSlots HYPER_CORNER, Services/Garage)
@@ -2912,6 +2914,42 @@ local function bikeStands(ctx: Ctx, m: Model)
 	end
 end
 
+-- ─────────────────────────────── the motorbike's paddock stand ───────────────────────────────
+-- The Grand Prix Motorbike's spot in front of the HQ (Config/GarageSlots STANDS_MOTO), at every
+-- stage: a front and a rear paddock stand either side of the bike (uprights on feet at its axles
+-- with a cradle pin each, all outside its clearance box, so Services/Garage parks it between
+-- them), ground rails along both sides, a rail ahead of the nose and a bar behind the tail, and a
+-- name plate on posts ahead of the nose, read from the promenade like the bicycles' plates.
+local MOTO_FRONT_AXLE = 0.97 -- the motorbike's axles behind its nose (BodyKit: front tyre at the nose)
+local MOTO_REAR_AXLE = 5.64
+local function motoStand(ctx: Ctx, m: Model)
+	local row = GarageSlots.STANDS_MOTO
+	local st = row.stands[1]
+	local x, nz = st.x, row.nose
+	local d = if row.yaw == 180 then 1 else -1 -- the way the nose points along Z
+	local back = (row.length or 7.1) - 0.1 -- the rear bar's centre behind the nose
+	local steel = { Color = Palette.Steel, Material = Enum.Material.Metal, Name = "PaddockStand" }
+	local dark = { Color = Palette.SteelDark, Material = Enum.Material.Metal, Name = "PaddockStand" }
+	for _, axle in { MOTO_FRONT_AXLE, MOTO_REAR_AXLE } do
+		local az = nz - d * axle
+		for _, sx in { -1, 1 } do
+			box(ctx, m, Vector3.new(0.2, 1.1, 0.2), x + sx * 1.35, 0.55, az, steel)
+			box(ctx, m, Vector3.new(0.3, 0.12, 1.2), x + sx * 1.35, 0.06, az, dark)
+			box(ctx, m, Vector3.new(0.12, 0.12, 0.12), x + sx * 1.19, 1.0, az, dark)
+		end
+	end
+	for _, sx in { -1, 1 } do
+		box(ctx, m, Vector3.new(0.14, 0.14, back + 0.35), x + sx * 1.35, 0.07, nz - d * (back - 0.35) / 2, steel)
+	end
+	box(ctx, m, Vector3.new(3, 0.25, 0.25), x, 0.125, nz + d * 0.35, steel)
+	box(ctx, m, Vector3.new(3, 0.25, 0.25), x, 0.125, nz - d * back, steel)
+	for _, sx in { -1, 1 } do
+		box(ctx, m, Vector3.new(0.15, 2.5, 0.15), x + sx * 1.6, 1.25, nz + d * 0.55, steel)
+	end
+	local plate = box(ctx, m, Vector3.new(3.8, 0.8, 0.15), x, 2.9, nz + d * 0.55, { Color = Palette.White, Material = Enum.Material.SmoothPlastic, Name = "StandPlate" })
+	label(plate, if d > 0 then Enum.NormalId.Front else Enum.NormalId.Back, VEHICLE_NAME[st.vehicle] or st.vehicle, Palette.Black, 40)
+end
+
 -- ─────────────────────────────── the shoe cart ───────────────────────────────
 -- Tiers 0..2: a janky wooden handcart by the start line (Config/Land SHOE_CART), its long side to
 -- the track: a plank bed on two odd wheels and a prop leg on a brick, handles out to the west, shoe
@@ -3059,6 +3097,7 @@ Builder.register({
 		end,
 		build = shoeCart,
 	},
+	always("MotoStand", motoStand),
 	always("AeroPlinth", aeroPlinth),
 	addon("f_chair", "PitChairs", pitWallChairs, false, "v2"),
 	addon("f_lamp", "WorkLamp", workLamp, false, "v2"),

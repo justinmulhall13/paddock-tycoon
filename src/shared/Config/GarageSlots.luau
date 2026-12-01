@@ -20,7 +20,8 @@
 -- bay, the Aero-Formula its plinth. Only the floor under it changes with the HQ stage (the camp's
 -- pallets, the workshop's low lift, the factory's raised lift). The bikes stand on a rack by the
 -- start line while the track has no pit lane (the Dirt Track to the Club Circuit), then on stands
--- in front of the HQ (`standsFor`). The overflow rows are only a temporary fallback for a vehicle
+-- in front of the HQ (`standsFor`); the Grand Prix Motorbike on its own paddock stand beside them
+-- (STANDS_MOTO) at every tier. The overflow rows are only a temporary fallback for a vehicle
 -- whose spot is blocked: Garage sends it back as soon as its own spot passes again, and the east
 -- row starts past the Robux corner, where nothing but the Robux cars ever stands.
 --
@@ -247,7 +248,14 @@ end
 -- stands over its pad there). `nose` is the Z of each bike's nose, `yaw` its heading, `padZ` its
 -- buy pad's Z.
 export type Stand = { vehicle: string, x: number, z: number }
-export type StandRow = { stands: { Stand }, nose: number, yaw: number, padZ: number, front: boolean }
+export type StandRow = {
+	stands: { Stand },
+	nose: number,
+	yaw: number,
+	padZ: number,
+	front: boolean,
+	length: number?, -- nose to the stand's back end (default 5.8: a bicycle)
+}
 GarageSlots.STANDS_FRONT = {
 	stands = {
 		{ vehicle = "RustyBike", x = -33, z = -158 }, -- west of the track link (Config/Land, 2026-11-23)
@@ -279,6 +287,22 @@ GarageSlots.STANDS_HQ = {
 	front = false,
 } :: StandRow
 GarageSlots.FRONT_MAX_TIER = 2 -- the last track tier with the rack by the start line
+-- The Grand Prix Motorbike's paddock stand, east of the bicycles' stands in front of the HQ (the
+-- RoadBike's is 12 west), nose to the building like them, its pad under it: at every track tier
+-- and HQ stage (it is bought from the National Circuit on, but its spot is marked from the start
+-- like every bay), clear of the reflecting pool (Z -239 and on), the Robux corner (X 70 and on)
+-- and the camp's and the workshop's buildings. A motorbike is longer than a bicycle (6.7 nose to
+-- tail), and the stand's rear bar stands behind its tail.
+GarageSlots.STANDS_MOTO = {
+	stands = {
+		{ vehicle = "Moto", x = 48, z = -229.3 },
+	},
+	nose = -229.3,
+	yaw = 180,
+	padZ = -232.6, -- under the bike, its rim clear of the factory's glazing (Z -228.4)
+	front = false,
+	length = 7.1,
+} :: StandRow
 
 function GarageSlots.standsFor(tier: number): StandRow
 	if tier > GarageSlots.FRONT_MAX_TIER then
@@ -287,11 +311,27 @@ function GarageSlots.standsFor(tier: number): StandRow
 	return if tier >= 2 then GarageSlots.STANDS_CLUB else GarageSlots.STANDS_FRONT
 end
 
+-- The stand row a bike stands in at a track tier: the bicycles' row of that tier, or the
+-- motorbike's own stand (every tier).
+function GarageSlots.rowOf(vehicle: string, tier: number): StandRow?
+	for _, row in { GarageSlots.standsFor(tier), GarageSlots.STANDS_MOTO } do
+		for _, st in row.stands do
+			if st.vehicle == vehicle then
+				return row
+			end
+		end
+	end
+	return nil
+end
+
 -- The stand of a bike at a track tier.
 function GarageSlots.standOf(vehicle: string, tier: number): Stand?
-	for _, st in GarageSlots.standsFor(tier).stands do
-		if st.vehicle == vehicle then
-			return st
+	local row = GarageSlots.rowOf(vehicle, tier)
+	if row then
+		for _, st in row.stands do
+			if st.vehicle == vehicle then
+				return st
+			end
 		end
 	end
 	return nil
@@ -304,9 +344,10 @@ function GarageSlots.standRect(row: StandRow): Rect
 		x0 = math.min(x0, st.x - 2)
 		x1 = math.max(x1, st.x + 2)
 	end
-	-- the rail and plate stand up to 1 stud ahead of the nose, a bike reaches 5.8 behind it
+	-- the rail and plate stand up to 1 stud ahead of the nose, a bike reaches `length` (a bicycle
+	-- 5.8) behind it
 	local back = if row.yaw == 0 then 1 else -1 -- +Z behind the nose when it points to -Z
-	local za, zb = row.nose - back * 1.2, row.nose + back * 6
+	local za, zb = row.nose - back * 1.2, row.nose + back * ((row.length or 5.8) + 0.2)
 	return { x0 = x0, x1 = x1, z0 = math.min(za, zb), z1 = math.max(za, zb) }
 end
 
@@ -374,9 +415,9 @@ function GarageSlots.forVehicle(id: string, stage: number, tier: number?, locked
 			slot("bay_" .. id, "Car", bay.x, GarageSlots.CAR_Z, y, 180, "centre", { 0, 0.5, -0.5, 1, -1 }, { home = { bay.x, GarageSlots.CAR_Z }, maxWidth = GarageSlots.BAY_W - 3, maxLength = GarageSlots.DECK_L }),
 		}
 	end
-	local row = GarageSlots.standsFor(tier or 0)
+	local row = GarageSlots.rowOf(id, tier or 0)
 	local st = GarageSlots.standOf(id, tier or 0)
-	if st then
+	if row and st then
 		-- the slot's home: just behind the nose, inside the row's keep-out
 		local back = if row.yaw == 0 then 2 else -2
 		return { slot("stand_" .. id, "Bike", st.x, st.z, 0, row.yaw, "nose", { 0, -0.2 }, { home = { st.x, st.z + back }, maxWidth = 2.9 }) }

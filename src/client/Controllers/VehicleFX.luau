@@ -237,6 +237,9 @@ export type Car = {
 	leanPivot: Vector3,
 	leanAxis: Vector3,
 	bike: boolean,
+	-- a pedal bike (the rider is the engine): cranks, chain ticks and wind only, no engine voice.
+	-- The Grand Prix Motorbike is a bike (lean, rider) with an engine voice like the cars'.
+	pedal: boolean,
 	gp: boolean,
 	travel: number,
 	wheelbase: number,
@@ -833,6 +836,7 @@ local function setupCar(model: Model)
 	local okSpec, spec = pcall(VehicleSpecs.get, vid)
 	local sp: VehicleSpecs.Spec? = if okSpec then spec else nil
 	local bike = (sp ~= nil and sp.kind == "Bike") or (cfg ~= nil and cfg.class == "Bicycle")
+	local pedal = bike and (sp == nil or sp.engine.rider == true)
 	-- the rest of the car, for up to SETUP_WAIT (then whatever is there, as before)
 	local t0 = os.clock()
 	while not arrived(model, chassis, bike) and os.clock() - t0 < SETUP_WAIT do
@@ -959,7 +963,9 @@ local function setupCar(model: Model)
 		leanPivot = leanPivot,
 		leanAxis = leanAxis,
 		bike = bike,
-		gp = cfg ~= nil and (cfg.class == "GP" or cfg.class == "Aero"),
+		pedal = pedal,
+		-- (the Grand Prix Motorbike's quickshifter pops on its upshifts too)
+		gp = cfg ~= nil and (cfg.class == "GP" or cfg.class == "Aero" or cfg.class == "Motorbike"),
 		travel = if sp then math.max(sp.suspension.travel / S, 0.05) else 0.35,
 		wheelbase = math.max(wheelbase, 1),
 		lock = math.rad(if sp then sp.steering.lockDeg else 25),
@@ -1152,7 +1158,7 @@ end
 -- Remote rpm estimate from wheel speed and the spec gearbox (auto-box style shift points).
 local function estimateEngine(car: Car, speed: number, accel: number, dt: number)
 	local sp = car.spec
-	if not sp or car.bike then
+	if not sp or car.pedal then
 		return
 	end
 	if car.heli then
@@ -1725,7 +1731,8 @@ local function ghostCar(model: Model, root: BasePart, vid: string): Car
 		leanPivot = Vector3.zero,
 		leanAxis = Vector3.zAxis,
 		bike = (sp ~= nil and sp.kind == "Bike") or (cfg ~= nil and cfg.class == "Bicycle"),
-		gp = cfg ~= nil and (cfg.class == "GP" or cfg.class == "Aero"),
+		pedal = (cfg ~= nil and cfg.class == "Bicycle") or (sp ~= nil and sp.kind == "Bike" and sp.engine.rider == true),
+		gp = cfg ~= nil and (cfg.class == "GP" or cfg.class == "Aero" or cfg.class == "Motorbike"),
 		travel = 0.35,
 		wheelbase = 1,
 		lock = 0,
@@ -1799,8 +1806,8 @@ local function stepGhost(model: Model, root: BasePart, vid: string, speed: numbe
 		ghostByModel[model] = car
 	end
 	local c = car :: Car
-	if c.bike or c.heli or not c.spec then
-		c.dist = math.huge -- no engine (bikes), or nothing to drive it from
+	if c.pedal or c.heli or not c.spec then
+		c.dist = math.huge -- no engine (pedal bikes), or nothing to drive it from
 		return
 	end
 	c.dist = (root.Position - ghostCam).Magnitude
@@ -1867,7 +1874,7 @@ local function assignVoices()
 				if v.car == nil then
 					v.car = car
 					car.voice = v
-					if car.bike then
+					if car.pedal then
 						v.wind:Play()
 					else
 						local sp = car.spec
@@ -1896,7 +1903,7 @@ local function updateVoice(v: Voice, dt: number)
 	v.anchor.Position = chassis.Position
 	local speed = chassis.AssemblyLinearVelocity.Magnitude
 	local isLocal = car.model == localModel
-	if car.bike then
+	if car.pedal then
 		-- tyre roll / wind: a low rush that grows with speed (louder on loose ground)
 		local f = math.clamp(speed / 45, 0, 1)
 		local w1 = car.wheels[1]
@@ -2082,7 +2089,9 @@ local function poseBikes(dt: number)
 	for _, car in cars do
 		if car.bike and car.posed and car.chassis.Parent then
 			applyJoints(car)
-			stepCrank(car, dt, if car.model == localModel then tel else nil)
+			if car.pedal then
+				stepCrank(car, dt, if car.model == localModel then tel else nil)
+			end
 			poseRider(car, dt)
 		end
 	end

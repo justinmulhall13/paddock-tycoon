@@ -430,9 +430,10 @@ local function vehicleHome(vehicle: string, stage: number, tier: number): Spot?
 	if bay then
 		return { x = bay.x, z = GarageSlots.PAD_Z, y = GarageSlots.vehiclePadY(vehicle, stage, nil) }
 	end
+	local row = GarageSlots.rowOf(vehicle, tier)
 	local st = GarageSlots.standOf(vehicle, tier)
-	if st then
-		return { x = st.x, z = GarageSlots.standsFor(tier).padZ, y = 0 }
+	if row and st then
+		return { x = st.x, z = row.padZ, y = 0 }
 	end
 	return nil
 end
@@ -670,13 +671,16 @@ function Land.keepOuts(tier: number, stage: number): { Rect }
 		rect(121, 199, -213, -187), -- wind tunnel
 		rect(220, 296, -227, -183), -- museum
 	}
-	-- the fixed garage row (a bay can stand anywhere on it at any stage), the bike stands, the shoe
-	-- cart and the track link by the start line, and the Aero-Formula's plinth
+	-- the fixed garage row (a bay can stand anywhere on it at any stage), the bike stands (the
+	-- motorbike's at every tier), the shoe cart and the track link by the start line, and the
+	-- Aero-Formula's plinth
 	table.insert(out, rect(-71, 71, -201, -169))
 	if tier > GarageSlots.FRONT_MAX_TIER then
 		local sr = GarageSlots.standRect(GarageSlots.STANDS_HQ)
 		table.insert(out, rect(sr.x0 - 1, sr.x1 + 1, sr.z0 - 1, sr.z1 + 1))
 	end
+	local ms = GarageSlots.standRect(GarageSlots.STANDS_MOTO) -- the motorbike's, at every tier
+	table.insert(out, rect(ms.x0 - 1, ms.x1 + 1, ms.z0 - 1, ms.z1 + 1))
 	for _, r in Land.frontRects(tier) do
 		table.insert(out, r)
 	end

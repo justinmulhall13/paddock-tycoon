@@ -136,8 +136,11 @@ Catalog.Items = {
 
 	-- ───────────── Grand Prix era ─────────────
 	item("t_gp", "Championship Circuit", "Track", 1_000_000, { "t_pitlane", "t_foam", "t_tower", "l_estate" }, { trackTier = 4 }, "A full championship circuit on your own plot. The big leagues."),
+	-- the race motorbike before the GP-1 (owner, play-test 2026-12-01): laps the National Circuit
+	-- like the Formula 2; the GP-1 now needs it
+	item("v_Moto", "Grand Prix Motorbike", "Team", 1_800_000, { "v_F2", "t_national" }, { vehicle = "Moto" }, "Full fairing, winglets, slick tyres and a screaming four-cylinder. Tuck in and lean."),
 	item("a_driver4", "Hire Fourth Driver", "Team", 3_000_000, { "a_driver3" }, { aiDrivers = 4 }, "A fourth driver in your best car. One more share of passive income on every lap."),
-	item("v_F1", "GP-1", "Team", 3_500_000, { "v_F2", "t_gp" }, { vehicle = "F1" }, "The pinnacle of motorsport."),
+	item("v_F1", "GP-1", "Team", 3_500_000, { "v_Moto", "t_gp" }, { vehicle = "F1" }, "The pinnacle of motorsport."),
 	item("t_stand3", "Main Straight Grandstand", "Track", 4_500_000, { "t_stand2", "t_gp" }, { fans = 24 }, "A huge covered stand over the start straight."),
 	item("t_screen", "Giant LED Screen", "Track", 5_000_000, { "t_gp" }, { fans = 14 }, "A big screen replaying your laps."),
 	item("f_ribbon", "Facade LED Ribbon", "Facility", 5_500_000, { "f_floor3" }, { prestige = 14 }, "Team-colour light strips wrap the building."),

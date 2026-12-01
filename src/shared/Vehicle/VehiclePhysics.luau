@@ -275,6 +275,7 @@ local BIKE_LOCK_SLIP = VehicleSpecs.BIKE_LOCK_SLIP -- lock beyond the kinematic 
 local BIKE_LOCK_BRAKE = 0.7 -- full brake takes this share off the grip the lock may use
 local BIKE_REAR_SLIP = 0.5 -- rear slip angle (share of the peak) where the rider eases the lock
 local BIKE_REAR_SLIP_GAIN = 2 -- lock eased per radian of rear slip beyond that
+local BIKE_LOCK_FLOOR_USE = 0.5 -- the eased lock's floor at speed: the angle that corners on this share of the grip
 -- front slip angle (share of the peak) where the rider stops turning the bars in: a quick
 -- turn-in at low speed outruns the bike's yaw and would scrub the front tyre
 local BIKE_FRONT_SLIP = 0.8
@@ -293,7 +294,7 @@ local CAR_TC_RHO = 0.85
 -- start of a stop). Each tyre brakes on at most this share of what its cornering force leaves
 -- (friction ellipse), and the total braking never moves so much load off the rear (the braking
 -- pitch) that the rear tyre would need more than this share of its friction to hold the bend.
-local BIKE_BRAKE_RHO = 0.85
+local BIKE_BRAKE_RHO = VehicleSpecs.BIKE_BRAKE_RHO
 
 local sqrt, atan, abs, min, max, floor = math.sqrt, math.atan, math.abs, math.min, math.max, math.floor
 local sin, cos = math.sin, math.cos
@@ -1613,19 +1614,27 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 		-- chosen share of the tyre friction at this speed, less under braking, eased off while the
 		-- rear tyre runs past BIKE_REAR_SLIP of its peak slip, and held (eased back) while the front
 		-- tyre runs past BIKE_FRONT_SLIP of its peak during a quick turn-in
-		local k = self.wheelbaseM * (1 - BIKE_LOCK_BRAKE * brakeIn) * self.bikeMu * G / (vF * vF)
+		-- (a motorbike's winglets add their downforce to the grip; the bicycles have none, clA 0)
+		local gDf = G + 0.5 * RHO * self.clA * vF * vF / self.mass
+		local kGrip = self.wheelbaseM * self.bikeMu * gDf / (vF * vF)
+		local k = kGrip * (1 - BIKE_LOCK_BRAKE * brakeIn)
 		local capFast = atan(k * BIKE_LOCK_USE_FAST)
 		local capSlow = atan(k * BIKE_LOCK_USE_SLOW)
 		local wSlow = math.clamp((capFast - BIKE_LOCK_BLEND_FROM) / (BIKE_LOCK_BLEND_TO - BIKE_LOCK_BLEND_FROM), 0, 1)
 		local cap = capFast + (capSlow - capFast) * wSlow + BIKE_LOCK_SLIP * self.ap
+		-- the easing below never takes the bars under a degree, or under the angle that corners on
+		-- half the grip where that is less (only at a motorbike's speeds: a bicycle's 1 degree
+		-- stays under it to about 55 studs/s, past its top speed; at 130 studs/s 1 degree would
+		-- ask a motorbike for three times its grip)
+		local floor = min(math.rad(1), atan(BIKE_LOCK_FLOOR_USE * kGrip))
 		local excess = abs(self.rearSlip) - BIKE_REAR_SLIP * self.ap
 		if excess > 0 then
 			-- eased from whichever binds, the grip lock or (slow, pedalling hard) the mechanical one
-			cap = max(min(cap, lock) - excess * BIKE_REAR_SLIP_GAIN, math.rad(1))
+			cap = max(min(cap, lock) - excess * BIKE_REAR_SLIP_GAIN, floor)
 		end
 		local frontExcess = abs(self.frontSlip) - BIKE_FRONT_SLIP * self.ap
 		if frontExcess > 0 then
-			cap = min(cap, max(abs(self.steerAngle) - frontExcess * BIKE_FRONT_SLIP_GAIN, math.rad(1)))
+			cap = min(cap, max(abs(self.steerAngle) - frontExcess * BIKE_FRONT_SLIP_GAIN, floor))
 		end
 		target = math.clamp(target, -cap, cap)
 	end
@@ -1995,7 +2004,8 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 		-- the rider's brakes: no more braking force than leaves the rear tyre the load it needs to
 		-- hold the bend at this yaw rate (in a straight line that is the full brake torque, within
 		-- 1 % for both bikes)
-		local room = G - abs(yawRate * vF) / (BIKE_BRAKE_RHO * self.bikeMu)
+		-- (downforce adds to the rear tyre's load: none on the bicycles, clA 0)
+		local room = G + 0.5 * RHO * self.clA * vF * vF / self.mass - abs(yawRate * vF) / (BIKE_BRAKE_RHO * self.bikeMu)
 		local cap = if room > 0 then self.bikeBrakeK * room * self.driveRadius else 0
 		if tbTotal > cap then
 			tbTotal = cap
@@ -2591,7 +2601,7 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 	-- level as the rider's balance (firmer, up to the tyres' friction); cars only in Full.
 	if bike and grounded >= 2 and vF > 1 then
 		local rk = -vF * math.tan(steerAngle) / self.wheelbaseM
-		local rmax = BIKE_YAW_GRIP * self.bikeMu * G / vF
+		local rmax = BIKE_YAW_GRIP * self.bikeMu * (G + 0.5 * RHO * self.clA * vF * vF / self.mass) / vF
 		rk = math.clamp(rk, -rmax, rmax)
 		local alphaCmd = math.clamp((rk - yawRate) * BIKE_YAW_GAIN, -BIKE_YAW_ACCEL, BIKE_YAW_ACCEL)
 		local tq = alphaCmd * M * self.iYawPM

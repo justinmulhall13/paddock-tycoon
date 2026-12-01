@@ -8,6 +8,9 @@
 --   * Progress.incomeRate (race prizes, products) is unchanged by the refactor
 --   * no purchase lowers the AI drivers' pay or the income estimate
 --   * the v4 save migrations: lap bests per track (best across cars), vault paid into cash once
+--   * the Grand Prix Motorbike (2026-12-01): a save past it gets it (no cash moves, once), a save
+--     before it doesn't, and such a save's plot stays complete; the GP-1 trophy still asks for the
+--     GP-1; the Grand Prix leaderboard's lap codes are the ones saved before the motorbike
 local P = require("../src/shared/Config/Progress")
 local Catalog = require("../src/shared/Config/Catalog")
 local Economy = require("../src/shared/Config/Economy")
@@ -151,6 +154,42 @@ do
 	local fresh: { [string]: any } = { cash = 5, lifetimeCash = 5, bestLaps = {}, bestLapCars = {} }
 	SaveMigrate.bestLaps(fresh)
 	check(next(fresh.bestLaps) == nil and SaveMigrate.vaultToCash(fresh) == 0, "a fresh save changed")
+end
+
+-- the Grand Prix Motorbike came in before the GP-1, which now needs it
+do
+	local Rewards = require("../src/shared/Config/Rewards")
+	check(table.find(Catalog.ById.v_F1.requires, "v_Moto") ~= nil, "the GP-1 should need the Grand Prix Motorbike")
+	check(table.find(Catalog.ById.v_Moto.requires, "v_F2") ~= nil, "the Grand Prix Motorbike should need the Formula 2")
+	-- a season-1 save that already owns the GP-1 (and everything else) is given the motorbike
+	local owned: { [string]: boolean } = {}
+	for _, it in Catalog.Items do
+		if it.rebirth == 0 and not it.luxury and it.id ~= "v_Moto" then
+			owned[it.id] = true
+		end
+	end
+	local data: { [string]: any } = { cash = 77, lifetimeCash = 88, owned = owned }
+	check(not P.isComplete(owned, 0), "a plot without the motorbike should not be complete")
+	check(SaveMigrate.grantMotorbike(data) == true and owned.v_Moto == true, "a save that owns the GP-1 was not given the motorbike")
+	check(data.cash == 77 and data.lifetimeCash == 88, "granting the motorbike moved cash")
+	check(P.isComplete(owned, 0), "a complete season-1 save is complete again once the motorbike is granted")
+	check(SaveMigrate.grantMotorbike(data) == false and owned.v_Moto == true, "the motorbike grant ran twice")
+	-- a save only up to the Formula 2 buys the motorbike like anyone else
+	local early: { [string]: any } = { owned = { v_F2 = true, v_F3 = true } }
+	check(SaveMigrate.grantMotorbike(early) == false and early.owned.v_Moto == nil, "a save with only the Formula 2 was given the motorbike")
+	for _, id in SaveMigrate.PAST_MOTORBIKE do
+		local past: { [string]: any } = { owned = { [id] = true } }
+		check(SaveMigrate.grantMotorbike(past) and past.owned.v_Moto == true, id .. " owner was not given the motorbike")
+	end
+	check(SaveMigrate.grantMotorbike({}) == false and SaveMigrate.grantMotorbike({ owned = 5 }) == false, "a damaged save broke the grant")
+	-- the GP-1 trophy is the GP-1's order (the motorbike sits one under it)
+	local gp1 = Rewards.TrophyById.gp1
+	check(gp1.goal == Vehicles.ById.F1.order and Vehicles.ById.Moto.order < gp1.goal, "the GP-1 trophy should need the GP-1, not the motorbike")
+	-- the leaderboard's lap codes: the codes saved before the motorbike are unchanged
+	local was = { RustyBike = 1, RoadBike = 2, RentalKart = 3, RacingKart = 4, F4 = 5, F3 = 6, F2 = 7, F1 = 8, F1Evo = 9, F1Champion = 10, Heritage76 = 11, Hypercar = 20, AeroFormula = 21, Helicopter = 22 }
+	for id, code in was do
+		check(Vehicles.LAP_CODE[id] == code, ("%s's lap code moved from %d"):format(id, code))
+	end
 end
 
 print(("lap cash: %d upgrades with a per-lap gain checked"):format(gainItems))

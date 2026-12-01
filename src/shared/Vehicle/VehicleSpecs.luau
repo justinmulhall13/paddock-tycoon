@@ -175,6 +175,9 @@ VehicleSpecs.RIDER_DRIVE_PITCH = 0.35
 -- Bikes: while braking the rider braces back, so this share of the braking force's pitch moment
 -- reaches the tyres (keeps the rear loaded, and planted, under hard braking in a bend).
 VehicleSpecs.RIDER_BRAKE_PITCH = 0.8
+-- Bikes: the rider's brakes hold each tyre to this share of what its cornering force leaves
+-- (VehiclePhysics; the motorbike's envelope brakes on it too, so its laps match the physics).
+VehicleSpecs.BIKE_BRAKE_RHO = 0.85
 -- Bikes: the rider's grip-limited steering lock (VehiclePhysics), at every assist level. The lock
 -- lets the bike corner on BIKE_LOCK_USE_FAST of the tyre friction (kinematically) where that needs
 -- only a small angle (fast bends) and BIKE_LOCK_USE_SLOW where it needs a large one (slow hairpins,
@@ -991,6 +994,79 @@ do
 	}
 	table.insert(PARAMS, f2)
 
+	-- the Grand Prix Motorbike (owner, play-test 2026-12-01: "I want at the end as well moto
+	-- bikes, add it before GP-1"): a prototype race bike, the rider tucked behind the screen. A
+	-- single-track vehicle like the bicycles (kind "Bike": two mounts, the rider's lean, lock and
+	-- brakes), but with an engine: a 17,500 rpm four-cylinder through a six-speed box that shifts
+	-- itself (a quickshifter: no clutch, no gear lever, like a bicycle's). Real geometry: 2.05 m
+	-- long, 1.45 m wheelbase, 17-inch slicks, 157 kg plus the rider. The slicks' grip and the
+	-- winglets' downforce are game values (like the formula cars' raised clA): enough to sit between
+	-- the Formula 2 and the GP-1 on every lap it may drive (tools/test_physics). Braking is
+	-- stoppie-limited (VehicleSpecs.RIDER_BRAKE_PITCH), launches wheelie-limited (WHEELIE_USE).
+	local moto: Params = {
+		id = "Moto",
+		kind = "Bike",
+		real = {
+			length = 2.05,
+			wheelbase = 1.45,
+			trackFront = 0,
+			trackRear = 0,
+			rFront = 0.3,
+			rRear = 0.32,
+			width = 0.16,
+			cog = 0.42,
+			wheelInertia = 0.5,
+		},
+		massKg = 235,
+		weightFront = 0.52,
+		engine = {
+			family = "Inline4",
+			powerW = 190000,
+			idle = 4500,
+			redline = 17500,
+			limiter = 18000,
+			inertia = 0.012,
+			braking = 20,
+			launch = 0.45,
+		},
+		gears = { count = 6, first = 0.3, final = 2.6, shiftTime = 0.02, up = 0.955, down = 0.6, reverse = 0.12 },
+		drive = "RWD",
+		diff = "Open",
+		tyre = { mu = 2.05, loadSensitivity = 0.05, lat = BIKE_LAT, long = BIKE_LONG, rolling = 0.012, relax = 0.2, longGrip = 1.0 },
+		brakeG = 2.6,
+		bias = 0.75,
+		cdA = 0.3,
+		clA = 0.5,
+		balance = 0.5,
+		suspension = { freqFront = 3.0, freqRear = 3.2, damping = 0.5, travel = 0.04, antiRoll = 0 },
+		maxLeanDeg = 62,
+		-- a screaming four-cylinder that revs higher than anything below the GP cars: idles high,
+		-- holds low then howls near the top, a bright edge an octave up from mid revs, a little
+		-- rasp (smoother than the karts, rougher than the formula cars above the Cigar Classic)
+		sound = {
+			kind = "Inline4",
+			idlePitch = 0.8,
+			redlinePitch = 2.5,
+			curve = 1.2,
+			volume = 0.95,
+			throttleGain = 0.5,
+			crossFrom = 0.2,
+			crossTo = 0.6,
+			edge = 0.5,
+			edgeOctave = 2,
+			edgeFrom = 0.35,
+			eqLow = -4,
+			eqMid = 3,
+			eqHigh = 6,
+			distortion = 0.22,
+			pitchShift = 1.2,
+			chop = 0.08,
+			chopRate = 4,
+			chopFade = 0.25,
+		},
+	}
+	table.insert(PARAMS, moto)
+
 	table.insert(PARAMS, formula("F1", 680000, 1.7, 1.3, 3.7, 5.5))
 
 	local evo = formula("F1Evo", 710000, 1.76, 1.35, 4.0, 5.8)
@@ -1449,6 +1525,11 @@ local function decelMs(e: Env, vms: number, rc: number?): number
 	local capF = tb * spec.brakes.bias / e.rF
 	local capR = tb * (1 - spec.brakes.bias) / e.rR
 	local use = VehicleSpecs.BRAKE_USE * (spec.tyre.longGrip or 1)
+	local motorbike = e.nF == 1 and not spec.engine.rider
+	if motorbike then
+		-- the motorbike's rider brakes each tyre on BIKE_BRAKE_RHO of its grip (VehiclePhysics)
+		use = VehicleSpecs.BIKE_BRAKE_RHO * (spec.tyre.longGrip or 1)
+	end
 	local a = 0
 	for i = 1, 12 do
 		local transfer = m * a * e.h / e.L
@@ -1457,6 +1538,12 @@ local function decelMs(e: Env, vms: number, rc: number?): number
 		local limF = e.nF * wheelGrip(spec, fzF / e.nF, e.fz0F) * use
 		local limR = e.nR * wheelGrip(spec, fzR / e.nR, e.fz0R) * use
 		local f = math.min(capF, limF) + math.min(capR, limR)
+		if motorbike then
+			-- a motorbike's brakes can lift the rear (a stoppie): the rider holds the braking force
+			-- to what leaves the rear its load, as VehiclePhysics does (bikeBrakeK, the braking
+			-- pitch RIDER_BRAKE_PITCH), downforce included. The bicycles' brakes never get there.
+			f = math.min(f, (m * G + df) * (1 - e.wf) * e.L / (e.h * VehicleSpecs.RIDER_BRAKE_PITCH))
+		end
 		local aNew = (f + drag + roll) / m
 		a = if i == 1 then aNew else a + (aNew - a) * 0.5
 	end
@@ -1526,6 +1613,9 @@ export type Bend = {
 	bike: boolean,
 	wheelbase: number, -- studs
 	muG: number, -- studs/s², tyre mu × g: the bike lock's grip reference
+	-- 1/studs: the downforce's share of that reference per (studs/s)² (tyre mu × the winglets'
+	-- downforce per unit mass); 0 for everything without downforce (the bicycles)
+	dfMu: number,
 	lockSlip: number, -- rad: the bike lock's margin past the kinematic angle
 	lat: Pacejka, -- cornering curve
 	latPeak: number, -- rad
@@ -1545,6 +1635,7 @@ function VehicleSpecs.bend(id: string): Bend
 		bike = spec.kind == "Bike",
 		wheelbase = spec.wheelbase / S,
 		muG = spec.tyre.mu * G / S,
+		dfMu = spec.tyre.mu * 0.5 * RHO * spec.aero.clA / spec.massKg * S,
 		lockSlip = VehicleSpecs.BIKE_LOCK_SLIP * ap,
 		lat = spec.tyre.lat,
 		latPeak = ap,
@@ -1556,12 +1647,13 @@ end
 -- Whether a bike's rider lock (VehiclePhysics: the grip-limited lock every assist level keeps)
 -- reaches a bend of curvature k (1/studs) at `speed` studs/s: the bend's kinematic angle
 -- atan(wheelbase × k) against the lock at that speed. Always true for cars and karts, whose
--- tyres can turn them tighter than the kinematic angle.
+-- tyres can turn them tighter than the kinematic angle. A motorbike's winglets add their downforce
+-- to the grip the lock may use, as in VehiclePhysics.
 function VehicleSpecs.bendReach(b: Bend, speed: number, k: number): boolean
 	if not b.bike or speed <= 1 then
 		return true
 	end
-	local base = b.wheelbase * b.muG / (speed * speed)
+	local base = b.wheelbase * (b.muG + b.dfMu * speed * speed) / (speed * speed)
 	local capFast = math.atan(base * VehicleSpecs.BIKE_LOCK_USE_FAST)
 	local capSlow = math.atan(base * VehicleSpecs.BIKE_LOCK_USE_SLOW)
 	local from, to = VehicleSpecs.BIKE_LOCK_BLEND_FROM, VehicleSpecs.BIKE_LOCK_BLEND_TO

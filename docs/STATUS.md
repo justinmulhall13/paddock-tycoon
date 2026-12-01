@@ -7,6 +7,40 @@ The owner asked, playing in Studio: "why tf is the GP-1 over here off to the sid
 a garage", "the ai drivers should be available earlier and more of them
 make 5 max. Make them available after the shifter cart is available on the cart track." Not yet
 synced to Studio or play-tested; needs a Studio screenshot review of the Team Office card.
+- Grand Prix Motorbike before the GP-1 (owner: "I want at the end as well moto bikes, add it
+  before GP-1"). New vehicle `Moto` (class Motorbike, seat Bike, order 8; the GP-1 family and the
+  Heritage '76 moved up one): a modern prototype racer, $1,800,000, on sale with the Formula 2 and
+  the National Circuit; the GP-1 now needs it. Saves that own a GP-1 or later get it free on load
+  (`SaveMigrate.grantMotorbike`, no cash, no VERSION bump). Leaderboard lap codes are now a fixed
+  table (`Vehicles.LAP_CODE`) so stored laps keep their car; The Pinnacle trophy's goal is the
+  GP-1's new order (9). Physics: an inline four with a quickshifter, slicks, winglet downforce and
+  62 degrees of lean; 151 studs/s, 0-100 2.48 s, laps between the Formula 2 and the GP-1 on the
+  National and Championship Circuits (6-DOF 36.12 / 38.97 s) and the GP table (58.35 s).
+  Bicycles unchanged to the bit (test_physics). LapTimes and TyrePace regenerated. HUD: tacho,
+  gears and rev lights (the bicycle panel is for pedal bikes only), GAS on the touch button;
+  voice a screaming four; ghost and AI motorbikes lean to 62 degrees; celebration "NEW MOTORBIKE IN
+  THE GARAGE", an orange class tag on the tablet. Parked on its own paddock stand in front of the
+  HQ (X 48, east of the bicycles' stands, `GarageSlots.STANDS_MOTO`) at every tier and stage, pad
+  under it, Land keep-out at every tier, MotoStand layer in Build/Facility. Sim: motorbike 58:41,
+  GP-1 61:15 (was 60:55), season 1 81:46 (was 81:27), plot maxed 3.60 h (was 3.59). Checks: every
+  check in CLAUDE.md passes (test_progress, test_engine_sound, test_physics, garage service test
+  and test_trackside_pads have new motorbike checks). Offline renders of the body (my own
+  orthographic projection of the BodyKit parts, not Studio) looked right from the side, front,
+  three-quarter and rear three-quarter. **Screenshot-review in Studio (not done; the owner was
+  playing):**
+  1. the motorbike body from every angle (side, front, top, both three-quarters, underneath):
+     fairing loft with no gaps or z-fighting, screen, winglets and end plates, gold fork tubes,
+     twin discs and calipers, slicks and cast wheels, swingarm and chain, silencer, tail hump and
+     roundels, footpegs; team colours on the primary, secondary band and accents
+  2. a player riding it: the rider's tuck (torso down to the clip-ons, feet on the pegs, knees by
+     the tank) at rest, at full lean both ways and under hard braking; no limb through the fairing
+  3. the paddock stand and its plate in front of the HQ at the camp, the workshop and the factory
+     (stages 0, 1, 2+), with the ghost and the buy pad (tiers 3 and 4), then the owned bike parked
+     between the stands; the plate's text whole and readable from the promenade
+  4. an AI or race ghost motorbike (the BodyKit driver figure: tucked, feet on the pegs) leaning
+     through bends on the plot track and the Grand Prix
+  5. the purchase celebration card and the tablet card (orange Motorbike tag)
+  6. the engine voice on the throttle and the quickshifter pops, next to the Formula 2 and GP-1
 - AI drivers: up to five (`Economy.MAX_AI_DRIVERS`, read by every cap: AIDrivers pay and offline
   pay, Progress.aiRate / incomeRate, GhostCars, the Team Office). The Reserve Driver's pad comes
   up with the Shifter Kart's (Rental Kart + Kart Circuit); Second, Third, Fourth and Fifth each

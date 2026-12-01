@@ -5,8 +5,10 @@
 -- slightly different sound." Checks that every profile is in range, that every engine vehicle
 -- sounds noticeably different from its neighbours in the ladder (and from every other one), and the
 -- character each was given: karts small, buzzy, raspy and quiet; the junior formulas smoother up the
--- ladder; the GP cars screaming higher up it; the Hypercar deep and big; the bikes silent; the
--- Sky Shuttle a rotor beat (its chop held at full rotor speed) over a turbine whine.
+-- ladder; the GP cars screaming higher up it; the Hypercar deep and big; the bicycles silent; the
+-- Grand Prix Motorbike a high-revving four-cylinder (revs past every car but the GP-1 Champion,
+-- rasp over the smooth formula cars, unlike the Formula 4's mellow four); the Sky Shuttle a rotor
+-- beat (its chop held at full rotor speed) over a turbine whine.
 local VehicleSpecs = require("../src/shared/Vehicle/VehicleSpecs")
 local EngineVoice = require("../src/shared/Vehicle/EngineVoice")
 local Vehicles = require("../src/shared/Config/Vehicles")
@@ -30,8 +32,8 @@ for _, v in Vehicles.List do
 	for _, why in EngineVoice.problems(p) do
 		check(false, ("%s: %s"):format(v.id, why))
 	end
-	if spec.kind == "Bike" then
-		check(p.volume == 0, ("%s: a bike has no engine, its voice must be silent (volume %.2f)"):format(v.id, p.volume))
+	if spec.kind == "Bike" and spec.engine.rider then
+		check(p.volume == 0, ("%s: a bicycle has no engine, its voice must be silent (volume %.2f)"):format(v.id, p.volume))
 	else
 		table.insert(engines, v.id)
 	end
@@ -97,6 +99,17 @@ for _, c in cars do
 	end
 end
 check(hyper.edgeOctave < 1, "Hypercar: its edge layer is a sub octave")
+-- the motorbike's screaming four: revs higher than the GP-1 and the Formula 2 either side of it on
+-- the ladder, raspier than both, and well apart from the Formula 4's four-cylinder
+local moto = P.Moto
+if moto then
+	for _, c in { "F2", "F1", "F4" } do
+		check(moto.redlinePitch > P[c].redlinePitch, ("Moto should rev higher than %s (%.2f vs %.2f)"):format(c, moto.redlinePitch, P[c].redlinePitch))
+	end
+	check(moto.distortion > P.F2.distortion and moto.distortion > P.F1.distortion, "Moto should be raspier than the Formula 2 and the GP-1")
+	check(EngineVoice.distance(moto, P.F4) >= 2 * NEIGHBOUR_MIN, ("Moto and F4 (both four-cylinders) sound too alike: %.1f steps"):format(EngineVoice.distance(moto, P.F4)))
+	check(moto.volume > 0, "Moto: a motorbike has an engine, its voice must not be silent")
+end
 
 -- the mix every frame: levels in range, pitch on its curve, the chop gone at high rpm
 local mix = EngineVoice.newMix()

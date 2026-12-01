@@ -88,6 +88,7 @@ type Rig = {
 	spins: { number },
 	wheelbase: number,
 	bike: boolean,
+	leanMax: number, -- radians a bike leans at most (a bicycle 0.6; the motorbike its spec's lean)
 	phase: number,
 	lastPos: Vector3,
 	lastRender: number,
@@ -442,6 +443,16 @@ local function normalise(body: Model, v: Vehicles.Vehicle)
 	end
 end
 
+-- How far a ghost bike leans at most: a bicycle 0.6 rad; the motorbike (no rider spec: it has an
+-- engine) as far as its spec lets it, so a ghost motorbike leans like the real one.
+local function leanMaxOf(vehicleId: string): number
+	local ok, spec = pcall(VehicleSpecs.get, vehicleId)
+	if ok and spec and spec.bike and not spec.engine.rider then
+		return math.rad(spec.bike.maxLeanDeg)
+	end
+	return 0.6
+end
+
 local function rig(body: Model, v: Vehicles.Vehicle): Model
 	local bike = v.seat == "Bike"
 	local model = Instance.new("Model")
@@ -616,6 +627,7 @@ local function spawnRig(vehicleId: string, teamId: string?, label: string?, hidd
 		spins = spins,
 		wheelbase = if zMax > zMin then zMax - zMin else v.length * 0.6,
 		bike = v.seat == "Bike",
+		leanMax = leanMaxOf(vehicleId),
 		phase = math.random(0, 7),
 		lastPos = Vector3.new(0, -1e4, 0),
 		lastRender = os.clock(),
@@ -664,7 +676,7 @@ local function pose(r: Rig, path: TrackPath.Path, distance: number, lateral: num
 	local curvature = frames[i].curvature or 0
 	if r.bike then
 		local lateralG = speed * speed * curvature * METERS_PER_STUD / G
-		cf *= CFrame.Angles(0, 0, -math.clamp(math.atan(lateralG), -0.6, 0.6))
+		cf *= CFrame.Angles(0, 0, -math.clamp(math.atan(lateralG), -r.leanMax, r.leanMax))
 	end
 	r.root.CFrame = cf
 	r.lastPos = cf.Position

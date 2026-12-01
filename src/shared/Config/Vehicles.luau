@@ -20,8 +20,10 @@ export type Handling = {
 export type Vehicle = {
 	id: string,
 	name: string,
-	class: string, -- "Bicycle" | "Kart" | "Formula" | "GP" | "Hyper" | "Aero" | "Helicopter"
-	order: number, -- ladder order (also showroom order)
+	class: string, -- "Bicycle" | "Kart" | "Formula" | "Motorbike" | "GP" | "Hyper" | "Aero" | "Helicopter"
+	-- ladder order (also showroom order and the trophies' "highest car owned"); the Grand Prix
+	-- leaderboard stores its own fixed code per car (Services/Leaderboards LAP_CODE), not this
+	order: number,
 	vmax: number, -- studs/s
 	cornerFactor: number, -- average lap speed / vmax on a typical layout
 	lapMult: number, -- lap cash multiplier
@@ -169,10 +171,30 @@ Vehicles.List = {
 		blurb = "One step from the top. Low nose, turbo V6 and an opening rear wing.",
 	},
 	{
+		-- the race motorbike (owner, play-test 2026-12-01: "I want at the end as well moto bikes,
+		-- add it before GP-1"): a Grand Prix prototype bike with a full fairing and winglets, the
+		-- rider tucked in behind the screen. Powered, so it has an engine voice, a rev counter and
+		-- gears (its box shifts itself, a quickshifter); it leans into bends like the bicycles.
+		-- Sits between the Formula 2 and the GP-1 on every lap it is allowed (tools/test_physics).
+		id = "Moto",
+		name = "Grand Prix Motorbike",
+		class = "Motorbike",
+		order = 8,
+		vmax = 150,
+		cornerFactor = 0.74,
+		lapMult = 37,
+		minTrackTier = 3,
+		asset = "Moto",
+		length = 6.6,
+		seat = "Bike",
+		handling = h(80, 30, 7, 2.2, 0.3, 160, 0.3, 3.0, 0.5),
+		blurb = "Full fairing, winglets and a screaming four-cylinder. Tuck in and lean.",
+	},
+	{
 		id = "F1",
 		name = "GP-1",
 		class = "GP",
-		order = 8,
+		order = 9,
 		vmax = 160,
 		cornerFactor = 0.73,
 		lapMult = 46,
@@ -187,7 +209,7 @@ Vehicles.List = {
 		id = "F1Evo",
 		name = "GP-1 Evo",
 		class = "GP",
-		order = 9,
+		order = 10,
 		vmax = 172,
 		cornerFactor = 0.74,
 		lapMult = 58,
@@ -203,7 +225,7 @@ Vehicles.List = {
 		id = "F1Champion",
 		name = "GP-1 Champion",
 		class = "GP",
-		order = 10,
+		order = 11,
 		vmax = 185,
 		cornerFactor = 0.75,
 		lapMult = 72,
@@ -219,7 +241,7 @@ Vehicles.List = {
 		id = "Heritage76",
 		name = "Heritage '76",
 		class = "GP",
-		order = 11,
+		order = 12,
 		vmax = 165,
 		cornerFactor = 0.72,
 		lapMult = 88, -- out-earns the GP-1 Champion per second on its tier-4 lap (needs > 84.1; was 80)
@@ -297,12 +319,45 @@ for _, v in Vehicles.List do
 	Vehicles.ById[v.id] = v
 end
 
+-- The code each vehicle has in a saved Grand Prix lap (Services/Leaderboards: the stored value is
+-- milliseconds × 100 + this code, in the LB_GPLap_v1 board). Fixed for good: a code is never
+-- reused or changed, or old records would name the wrong car. They were the ladder `order` until
+-- the Grand Prix Motorbike came in before the GP-1 (2026-12-01) and moved the orders after it;
+-- a new vehicle takes the next free code (under 100).
+Vehicles.LAP_CODE = {
+	RustyBike = 1,
+	RoadBike = 2,
+	RentalKart = 3,
+	RacingKart = 4,
+	F4 = 5,
+	F3 = 6,
+	F2 = 7,
+	F1 = 8,
+	F1Evo = 9,
+	F1Champion = 10,
+	Heritage76 = 11,
+	Moto = 12,
+	Hypercar = 20,
+	AeroFormula = 21,
+	Helicopter = 22,
+} :: { [string]: number }
+do
+	local seen: { [number]: string } = {}
+	for _, v in Vehicles.List do
+		local code = Vehicles.LAP_CODE[v.id]
+		assert(code and code >= 1 and code <= 99 and code == math.floor(code), "Vehicles.LAP_CODE: no code for " .. v.id)
+		assert(seen[code] == nil, "Vehicles.LAP_CODE: " .. v.id .. " reuses " .. tostring(seen[code]) .. "'s code")
+		seen[code] = v.id
+	end
+end
+
 -- What the UI calls each class: whole words, never "GP" or "AERO" (the class keys stay as they are
 -- for the code that checks them).
 Vehicles.CLASS_NAMES = {
 	Bicycle = "Bicycle",
 	Kart = "Kart",
 	Formula = "Formula",
+	Motorbike = "Motorbike",
 	GP = "Grand Prix",
 	Hyper = "Hypercar",
 	Aero = "Flying Car",

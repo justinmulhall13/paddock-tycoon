@@ -16,8 +16,9 @@
 --           climb/descend and W/S fly forward/back; E gets out once it stands with them off.
 --           Space (gamepad A) gets out of the Aero-Formula and the helicopter, in the air too
 --           (the server sets them down first); they have no Space handbrake (gamepad X still is).
---           On a bike (Options.bike): W pedal, S brake, A/D steer, E (or X) get off; no handbrake,
---           no shifting and no gearbox toggle (the rider's box shifts itself).
+--           On a bike (Options.bike: the bicycles and the motorbike): W pedal (gas on the
+--           motorbike), S brake, A/D steer, E (or X) get off; no handbrake, no shifting and no
+--           gearbox toggle (the box shifts itself: the rider's, the motorbike's quickshifter).
 --           Whether getting out is allowed (never in a race before the flag: QUIT RACE is the way
 --           out; never in flight) is the exit handler's call (DriveController).
 -- Gamepad:  RT/LT throttle/brake, left stick steer, X handbrake, RB/LB shift (climb/dive while
@@ -69,7 +70,8 @@ export type Handlers = {
 export type Options = {
 	vmax: number, -- studs/s, for the speed-dependent steer rate
 	canFly: boolean,
-	bike: boolean?, -- a bicycle: pedal, brake, steer only
+	bike: boolean?, -- a bicycle or the motorbike: gas, brake, steer only (the box shifts itself)
+	pedal: boolean?, -- a bicycle: the touch gas button reads PEDAL
 	heli: boolean?, -- the helicopter: CLIMB / DESCEND (not DIVE) while its rotors turn
 }
 
@@ -1053,7 +1055,7 @@ function DriveInput.enable(h: Handlers, opts: Options)
 		ui.gui.Enabled = touchActive()
 		ui.fly.Visible = opts.canFly
 		local bike = opts.bike == true
-		ui.gas.Text = if bike then "PEDAL" else "GAS"
+		ui.gas.Text = if opts.pedal == true then "PEDAL" else "GAS"
 		ui.handbrake.Visible = not bike
 		if bike then
 			ui.gearUp.Visible = false

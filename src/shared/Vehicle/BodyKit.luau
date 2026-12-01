@@ -1381,6 +1381,230 @@ local function bike(model: Model, d: Dims, road: boolean)
 	model:SetAttribute("PedalPoint", bb)
 end
 
+-- A loft whose faces take a style each (ring point i to i+1 is face i), for glass in the canopy.
+local function loftFaces(parent: Instance, rings: { Ring }, styles: { Style })
+	local n = #rings[1]
+	for k = 1, #rings - 1 do
+		local A, B = rings[k], rings[k + 1]
+		local inside = (centroid(A) + centroid(B)) / 2
+		for i = 1, n do
+			local j = (i % n) + 1
+			quad(parent, A[i], A[j], B[j], B[i], inside, SHELL, styles[i])
+		end
+	end
+end
+
+------------------------------------------------------------------------------------------------
+-- the Grand Prix Motorbike (an original prototype racer: full fairing with two pairs of winglets,
+-- a tinted screen, slick tyres on cast wheels, upside-down forks, twin front discs, a single seat
+-- with a tail hump and a carbon silencer under it; no number, logo or brand mark)
+--
+-- Laid out in metres from a real racing motorbike (VehicleSpecs: 2.05 long, 1.45 wheelbase) and
+-- scaled by K studs per metre, the same scale VehicleSpecs builds its physics at, so the tyres sit
+-- exactly where the mounts are. Rider contract as the bikes' (see `bike`), with footpegs for
+-- pedals: CrankRadius 0, so the feet stay put on the pegs (RiderCrank, PedalHalf either side) and
+-- there is no "Crank" model or PedalL / PedalR. The seated avatar's torso pitches down to the
+-- clip-ons (RiderRig solves the reach), the tuck.
+
+-- Motorbike wheel: a square-section slick made of short segments (alternately 0.02 narrower, so
+-- no two side faces share a plane), a cast rim with five spokes, the hub and the axle out to the
+-- fork legs, and brake discs (and the rear sprocket) on the hub, all spinning with it.
+local function motoWheel(parent: Instance, name: string, pos: Vector3, r: number, w: number, K: number, front: boolean)
+	local m = Instance.new("Model")
+	m.Name = name
+	local tyre = cyl(m, w, 2 * r, pos, Vector3.xAxis, ST.tyre, "Tyre")
+	tyre.Transparency = 1
+	m.PrimaryPart = tyre
+	local SEG = 24
+	local section = 0.085 * K -- tyre height over the rim
+	local tyreR = r - section / 2
+	local rimT = 0.035 * K
+	local rimR = r - section - rimT / 2 + 0.02
+	local function at(R: number, a: number): Vector3
+		return pos + Vector3.new(0, math.sin(a) * R, math.cos(a) * R)
+	end
+	for i = 1, SEG do
+		local a0, a1 = (i - 1) / SEG * math.pi * 2, i / SEG * math.pi * 2
+		for _, layer in { { R = tyreR, t = section, w = w, style = ST.tyre, n = "TyreSeg" }, { R = rimR, t = rimT, w = w * 0.62, style = ST.rim, n = "RimSeg" } } do
+			local q0, q1 = at(layer.R, a0), at(layer.R, a1)
+			local mid = (q0 + q1) / 2
+			local seg = Instance.new("Part")
+			seg.Size = Vector3.new(layer.w - (if i % 2 == 0 then 0.02 else 0), layer.t, (q1 - q0).Magnitude + 0.04)
+			seg.CFrame = CFrame.fromMatrix(mid, Vector3.xAxis, (mid - pos).Unit, -(q1 - q0).Unit)
+			apply(seg, layer.style)
+			seg.Name = layer.n
+			seg.Parent = m
+		end
+	end
+	-- five cast spokes, hub to rim
+	local inner = rimR - rimT / 2 + 0.02
+	for i = 1, 5 do
+		local a = i / 5 * math.pi * 2
+		bar(m, pos + Vector3.new(0, math.sin(a), math.cos(a)) * 0.05 * K, at(inner, a), 0.035 * K, 0.025 * K, Vector3.xAxis, ST.rim)
+	end
+	cyl(m, w * 0.7, 0.09 * K, pos, Vector3.xAxis, ST.rim, "Hub")
+	local legX = 0.12 * K
+	cyl(m, 2 * legX + 0.02 * K, 0.025 * K, pos, Vector3.xAxis, ST.steel, "Axle")
+	local discX = 0.09 * K
+	local discD = (if front then 0.32 else 0.22) * K
+	for _, s in (if front then { -1, 1 } else { -1 }) :: { number } do
+		cyl(m, 0.006 * K, discD, pos + Vector3.new(s * discX, 0, 0), Vector3.xAxis, ST.chrome, "Disc")
+		cyl(m, 0.01 * K, discD * 0.45, pos + Vector3.new(s * discX, 0, 0), Vector3.xAxis, ST.matte, "DiscCarrier")
+	end
+	if not front then
+		cyl(m, 0.008 * K, 0.2 * K, pos + Vector3.new(discX, 0, 0), Vector3.xAxis, ST.steel, "Sprocket")
+	end
+	m.Parent = parent
+	return m
+end
+
+local function moto(model: Model, d: Dims)
+	local K = d.wb / 1.45 -- studs per metre
+	local function M(x: number, y: number, z: number): Vector3
+		return Vector3.new(x, y, z) * K
+	end
+	-- twelve-point section (as `oval`: point 1 the keel, 4 the right flank, 7 the top) with its own
+	-- half-width and height below and above the flank line, in metres
+	local function sec(z: number, cy: number, rxL: number, rxU: number, ryL: number, ryU: number): Ring
+		local r = table.create(12)
+		for k = 0, 11 do
+			local a = math.rad(k * 30)
+			local c, sn = math.cos(a), math.sin(a)
+			local rx = if c > 0.01 then rxL elseif c < -0.01 then rxU else math.max(rxL, rxU)
+			local ry = if c > 0 then ryL else ryU
+			table.insert(r, Vector3.new(rx * sn, cy - ry * c, z) * K)
+		end
+		return r
+	end
+	local zF, zR = -0.725, 0.725
+	local rF, rR = d.rf / K, d.rr / K -- metres
+	local hubF, hubR = M(0, rF, zF), M(0, rR, zR)
+	local P, Sx, A = ST.primary, ST.secondary, ST.accent
+
+	-- the fairing, tank and tail in one loft: the blunt nose (a dark intake in its tip), the
+	-- fairing's widest section over the front tyre (its bottom 0.69 up, clear of the tyre's top at
+	-- 0.6), then just behind the tyre the flanks drop to the belly round the engine (0.24 up), the
+	-- tank on top, the seat's base, and the hump rising behind it out to the tail's tip over the
+	-- rear tyre. Livery: primary, a secondary band along each flank just above the widest line
+	-- (faces 4 and 9) and a secondary belly (the two keel faces).
+	local body = {
+		sec(-0.98, 0.78, 0.08, 0.08, 0.06, 0.06),
+		sec(-0.93, 0.79, 0.13, 0.13, 0.09, 0.09),
+		sec(-0.8, 0.82, 0.18, 0.19, 0.13, 0.12),
+		sec(-0.6, 0.83, 0.2, 0.21, 0.14, 0.12),
+		sec(-0.4, 0.83, 0.17, 0.2, 0.41, 0.12),
+		sec(-0.28, 0.82, 0.16, 0.19, 0.58, 0.13),
+		sec(-0.05, 0.8, 0.16, 0.17, 0.56, 0.14),
+		sec(0.14, 0.76, 0.12, 0.13, 0.4, 0.07),
+		sec(0.36, 0.86, 0.09, 0.115, 0.14, 0.11),
+		sec(0.58, 0.92, 0.08, 0.095, 0.1, 0.1),
+		sec(0.8, 0.97, 0.05, 0.05, 0.05, 0.05),
+	}
+	local livery: { Style } = table.create(12, P)
+	livery[4], livery[9] = Sx, Sx
+	livery[1], livery[12] = Sx, Sx
+	loftFaces(model, body, livery)
+	cap(model, body[1], body[2], false, ST.matte)
+	cap(model, body[#body], body[#body - 1], true, Sx)
+
+	-- tinted screen rising off the nose to the tank
+	quad(model, M(-0.14, 0.88, -0.79), M(0.14, 0.88, -0.79), M(0.1, 1.02, -0.52), M(-0.1, 1.02, -0.52), M(0, 0.8, -0.6), 0.012 * K, ST.glass)
+
+	-- two pairs of winglets on the fairing's flanks, each with an end plate
+	for _, s in { -1, 1 } do
+		for _, wz in { -0.7, -0.56 } do
+			box(model, M(0.12, 0.015, 0.1), CFrame.new(M(s * 0.235, 0.8, wz)) * CFrame.Angles(0, 0, s * math.rad(6)), Sx, "Winglet")
+			box(model, M(0.012, 0.08, 0.12), CFrame.new(M(s * 0.29, 0.81, wz)), A, "WingletPlate")
+		end
+	end
+
+	-- upside-down forks either side of the front tyre (24 degrees of rake), the thick outer tubes
+	-- up into the fairing, gold inner tubes down to the axle; a short mudguard over the tyre
+	local rake = math.rad(24)
+	local up = Vector3.new(0, math.cos(rake), math.sin(rake))
+	local legX = 0.12
+	for _, s in { -1, 1 } do
+		local axle = M(s * legX, rF, zF)
+		local mid = axle + up * (0.27 * K)
+		local top = axle + up * (0.62 * K) -- inside the fairing's top
+		rod(model, mid, top, 0.055 * K, Sx)
+		rod(model, axle, mid + up * (0.03 * K), 0.04 * K, A)
+		box(model, M(0.04, 0.1, 0.06), CFrame.new(M(s * 0.105, rF - 0.05, zF + 0.12)), A, "Caliper")
+	end
+	local crown = M(0, rF, zF) + up * (0.6 * K)
+	box(model, M(0.3, 0.025, 0.07), CFrame.new(crown), ST.matte, "TopClamp")
+	for k = 0, 3 do
+		local a0, a1 = math.rad(55 + k * 17), math.rad(55 + (k + 1) * 17)
+		local R = rF + 0.025
+		local p0 = M(0, rF + math.sin(a0) * R, zF - math.cos(a0) * R)
+		local p1 = M(0, rF + math.sin(a1) * R, zF - math.cos(a1) * R)
+		bar(model, p0, p1, 0.12 * K, 0.008 * K, (p0 + p1) / 2 - hubF, Sx)
+	end
+
+	-- clip-on bars just below the top clamp, grips out past the fairing's flanks
+	local gripL, gripR = M(-0.25, 0.85, -0.4), M(0.25, 0.85, -0.4)
+	for _, s in { -1, 1 } do
+		local g = if s < 0 then gripL else gripR
+		rod(model, M(s * legX, 0.85, -0.48), g - Vector3.new(s * 0.05 * K, 0, 0), 0.022 * K, ST.steel)
+		cyl(model, 0.1 * K, 0.032 * K, g, Vector3.xAxis, ST.matte, "Grip")
+		box(model, M(0.012, 0.012, 0.08), CFrame.new(g + M(0, 0.015, -0.05)), ST.steel, "Lever")
+	end
+
+	-- the seat (its top face is the rider's seat) and a white roundel either side of the tail
+	local saddleTop = M(0, 0.83, 0.13)
+	box(model, M(0.2, 0.03, 0.22), CFrame.new(saddleTop - M(0, 0.015, 0)), ST.matte, "Saddle")
+	for _, s in { -1, 1 } do
+		cyl(model, 0.01 * K, 0.1 * K, M(s * 0.108, 0.9, 0.47), Vector3.xAxis, ST.stripeWhite, "Roundel")
+	end
+	box(model, M(0.05, 0.022, 0.012), CFrame.new(M(0, 0.95, 0.82)), ST.redLight, "TailLight")
+
+	-- swingarm from the pivot behind the engine to the rear axle, either side of the tyre
+	for _, s in { -1, 1 } do
+		bar(model, M(s * 0.11, 0.42, 0.16), M(s * 0.11, rR, zR + 0.03), 0.07 * K, 0.025 * K, Vector3.xAxis, ST.rim)
+	end
+	cyl(model, 0.26 * K, 0.05 * K, M(0, 0.42, 0.16), Vector3.xAxis, ST.steel, "Pivot")
+	-- chain from the gearbox sprocket to the rear one, outside the tyre
+	local front = M(0.088, 0.42, 0.06)
+	cyl(model, 0.008 * K, 0.08 * K, front, Vector3.xAxis, ST.steel, "Sprocket")
+	bar(model, front + M(0, 0.04, 0), hubR + M(0.088, 0.1, 0), 0.012 * K, 0.008 * K, Vector3.xAxis, ST.steel)
+	bar(model, front + M(0, -0.04, 0), hubR + M(0.088, -0.1, 0), 0.012 * K, 0.008 * K, Vector3.xAxis, ST.steel)
+	-- exhaust: a header under the engine up the right side to a carbon silencer under the tail
+	rod(model, M(0.07, 0.3, -0.12), M(0.125, 0.5, 0.4), 0.045 * K, ST.steel)
+	rod(model, M(0.125, 0.5, 0.4), M(0.125, 0.62, 0.78), 0.08 * K, ST.carbon)
+	cyl(model, 0.03 * K, 0.06 * K, M(0.125, 0.625, 0.795), Vector3.new(0, 0.12, 0.38), ST.chrome, "ExhaustTip")
+
+	-- footpegs on hangers, high and set back
+	local peg = M(0, 0.47, 0.24)
+	local pedalHalf = 0.16 * K
+	for _, s in { -1, 1 } do
+		cyl(model, 0.09 * K, 0.022 * K, peg + Vector3.new(s * pedalHalf, 0, 0), Vector3.xAxis, ST.steel, "Footpeg")
+		bar(model, M(s * 0.1, 0.55, 0.16), peg + Vector3.new(s * (pedalHalf - 0.05 * K), 0, 0), 0.03 * K, 0.012 * K, Vector3.xAxis, ST.rim)
+	end
+
+	motoWheel(model, "Wheel_F", hubF, d.rf, d.ww, K, true)
+	motoWheel(model, "Wheel_R", hubR, d.rr, d.ww, K, false)
+	local anchor = box(model, Vector3.new(0.2, 0.2, 0.2), CFrame.new(peg), ST.matte, "Anchor")
+	anchor.Transparency = 1
+	seat(anchor, CFrame.new(saddleTop - Vector3.new(0, 0.2, 0)))
+	local function point(name: string, p: Vector3)
+		local a = Instance.new("Attachment")
+		a.Name = name
+		a.CFrame = anchor.CFrame:ToObjectSpace(CFrame.new(p))
+		a.Parent = anchor
+	end
+	point("RiderSaddle", saddleTop)
+	point("RiderBarL", gripL)
+	point("RiderBarR", gripR)
+	point("RiderCrank", peg)
+	model:SetAttribute("CrankRadius", 0)
+	model:SetAttribute("CrankRest", math.pi / 2)
+	model:SetAttribute("PedalHalf", pedalHalf)
+	model:SetAttribute("PedalTop", 0.011 * K)
+	model:SetAttribute("BarPoint", (gripL + gripR) / 2)
+	model:SetAttribute("PedalPoint", peg)
+	model:SetAttribute("Footpegs", true)
+end
+
 ------------------------------------------------------------------------------------------------
 -- helicopter (the Sky Shuttle, an original light utility design: rounded cabin with a big glass
 -- canopy, slim tail boom, vertical fin over a side tail rotor, tubular skids, four-blade rotor)
@@ -1396,19 +1620,6 @@ end
 local HELI_MAST_Z = -0.8 -- over the centre of mass
 local HELI_ROTOR_R = 10
 local HELI_HUB_Y = 8.05
-
--- A loft whose faces take a style each (ring point i to i+1 is face i), for glass in the canopy.
-local function loftFaces(parent: Instance, rings: { Ring }, styles: { Style })
-	local n = #rings[1]
-	for k = 1, #rings - 1 do
-		local A, B = rings[k], rings[k + 1]
-		local inside = (centroid(A) + centroid(B)) / 2
-		for i = 1, n do
-			local j = (i % n) + 1
-			quad(parent, A[i], A[j], B[j], B[i], inside, SHELL, styles[i])
-		end
-	end
-end
 
 local function helicopter(model: Model)
 	local P, Sx, G, M = ST.primary, ST.secondary, ST.glass, ST.matte
@@ -1580,10 +1791,12 @@ function BodyKit.addDriver(model: Model)
 	end
 	local bar = model:GetAttribute("BarPoint")
 	if typeof(bar) == "Vector3" then
-		-- rider: hips on the saddle, back leaning to the bars, feet on the pedals
+		-- rider: hips on the saddle, back leaning to the bars, feet on the pedals (on a motorbike's
+		-- footpegs: both feet level, knees tucked in against the tank, back low over it)
+		local pegs = model:GetAttribute("Footpegs") == true
 		local hip = seatPos + Vector3.new(0, 0.2, 0.05)
 		local reach = bar - hip
-		local shoulder = hip + Vector3.new(0, math.max(1.0, reach.Y + 0.55), reach.Z * 0.55)
+		local shoulder = hip + Vector3.new(0, math.max(if pegs then 0.75 else 1.0, reach.Y + 0.55), reach.Z * (if pegs then 0.7 else 0.55))
 		local tb = shoulder - hip
 		local torso = Instance.new("Part")
 		torso.Size = Vector3.new(0.85, 0.45, tb.Magnitude + 0.3)
@@ -1597,8 +1810,11 @@ function BodyKit.addDriver(model: Model)
 			rod(fig, sh, bar + Vector3.new(s * 0.55, 0.02, 0), 0.24, suit)
 			local pedal = model:GetAttribute("PedalPoint")
 			if typeof(pedal) == "Vector3" then
-				local foot = pedal + Vector3.new(s * 0.45, s * 0.3, -s * 0.1)
-				local knee = (hip + foot) / 2 + Vector3.new(s * 0.1, 0.35, -0.45)
+				local half = model:GetAttribute("PedalHalf")
+				local foot = if pegs and type(half) == "number"
+					then pedal + Vector3.new(s * half, 0.1, 0)
+					else pedal + Vector3.new(s * 0.45, s * 0.3, -s * 0.1)
+				local knee = (hip + foot) / 2 + (if pegs then Vector3.new(s * 0.25, 0.3, -0.7) else Vector3.new(s * 0.1, 0.35, -0.45))
 				rod(fig, hip + Vector3.new(s * 0.22, 0, 0), knee, 0.3, ST.secondary)
 				rod(fig, knee, foot, 0.26, ST.secondary)
 			end
@@ -1650,6 +1866,8 @@ function BodyKit.build(vehicleId: string): Model
 		bike(model, d, false)
 	elseif vehicleId == "RoadBike" then
 		bike(model, d, true)
+	elseif vehicleId == "Moto" then
+		moto(model, d)
 	elseif vehicleId == "Helicopter" then
 		helicopter(model)
 	else

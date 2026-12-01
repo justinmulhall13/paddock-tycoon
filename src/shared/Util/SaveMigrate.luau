@@ -51,4 +51,23 @@ function SaveMigrate.vaultToCash(data: { [string]: any }): number
 	return amount
 end
 
+-- The Grand Prix Motorbike came in before the GP-1 (2026-12-01), and the GP-1 now needs it. A save
+-- that already got past it (owns the GP-1 or a car after it) is given the motorbike, so its plot
+-- stays complete (Progress.isComplete) and the New Season stays open without buying a bike it has
+-- outgrown. No cash moves. Returns true when it granted it.
+SaveMigrate.PAST_MOTORBIKE = { "v_F1", "v_F1Evo", "v_F1Champion", "v_Heritage76" }
+function SaveMigrate.grantMotorbike(data: { [string]: any }): boolean
+	local owned = data.owned
+	if type(owned) ~= "table" or owned.v_Moto == true then
+		return false
+	end
+	for _, id in SaveMigrate.PAST_MOTORBIKE do
+		if owned[id] == true then
+			owned.v_Moto = true
+			return true
+		end
+	end
+	return false
+end
+
 return SaveMigrate

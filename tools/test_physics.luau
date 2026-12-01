@@ -76,7 +76,9 @@ local function serviceBox(spec: VehicleSpecs.Spec): any
 	local L = spec.wheelbase / S
 	local rF, rR = spec.wheelRadiusFront / S, spec.wheelRadiusRear / S
 	local track = math.max(spec.trackFront, spec.trackRear) / S
-	local bodyW = if bike then 0.5 else track * 0.55
+	-- a bicycle's frame is about 0.5 across; the motorbike's chassis takes its fairing's width
+	-- (BodyKit motoBody: 1.9 across the fairing and winglets, so 1.6 is on the narrow side)
+	local bodyW = if bike then (if spec.engine.rider then 0.5 else 1.6) else track * 0.55
 	local width = math.max(bodyW, (if bike then 0 else track) + spec.wheelWidth / S)
 	local length = math.max(v.length * 0.8, L + rF + rR)
 	local cog = math.max(0.3, spec.cogHeight / S)
@@ -251,8 +253,14 @@ local function check(id: string, ok: boolean, what: string)
 	return ok
 end
 
+-- A pedal bike (the rider is the engine); the Grand Prix Motorbike is a Bike with an engine, so it
+-- takes the cars' tests where a bicycle's are about a rider's legs
+local function isPedal(spec: VehicleSpecs.Spec): boolean
+	return spec.kind == "Bike" and spec.engine.rider == true
+end
+
 local function testTarget(spec: VehicleSpecs.Spec): (number, string)
-	if spec.kind == "Bike" then
+	if isPedal(spec) then
 		return 30 / KMH, "0-30"
 	elseif spec.kind == "Kart" then
 		return 60 / KMH, "0-60"
@@ -271,6 +279,7 @@ local ACCEL_TARGET: { [string]: number } = {
 	AeroFormula = 2.7,
 	Hypercar = 2.6,
 	Heritage76 = 3.6,
+	Moto = 2.6, -- wheelie-limited off the line, then the quickest up to 100 below the GP cars
 }
 
 type Result = {
@@ -782,6 +791,28 @@ local function steerRate(rig: Rig, assists: VehiclePhysics.Assist, stick: boolea
 	return STEER_BUILD_LOW + (STEER_BUILD_HIGH - STEER_BUILD_LOW) * frac
 end
 
+-- Bikes: a rolling start at v0. A bicycle is placed at v0 and pedals to hold it for 0.6 s. The
+-- motorbike rides up to v0 from rest first: placed at speed, its wheels start still and the rear
+-- one, geared to the engine, takes over a second to spin up (a drivetrain the rider never meets on
+-- the road), so its own launch is the honest rolling start.
+local function rollTo(rig: Rig, v0: number)
+	local dt = 1 / 60
+	if rig.spec.engine.rider then
+		place(rig, 0, rig.cog, 0, 0, v0)
+	else
+		place(rig, 0, rig.cog, 0, 0)
+		while forwardSpeed(rig) < v0 and rig.time < 30 and not rig.bad do
+			setInput(rig, 1, 0, 0)
+			frame(rig, dt)
+		end
+	end
+	local t0 = rig.time
+	while rig.time - t0 < 0.6 do
+		setInput(rig, if forwardSpeed(rig) < v0 then 1 else 0, 0, 0)
+		frame(rig, dt)
+	end
+end
+
 -- Bikes: the rider holds full steering from a rolling start at v0 (built at the keys' rate, or a
 -- stick flicked to full lock), pedalling, coasting or braking hard (the brake fully on at once,
 -- like a slammed trigger), for up to 3 s. Returns the largest rear-tyre slip angle (degrees), the
@@ -790,11 +821,7 @@ end
 local function bikeFullLock(id: string, cast: VehiclePhysics.Cast, v0: number, pedal: "pedal" | "coast" | "brake", assists: VehiclePhysics.Assist, stick: boolean): (number, number, boolean, string?)
 	local rig = makeRig(id, assists, nil, cast)
 	local dt = 1 / 60
-	place(rig, 0, rig.cog, 0, 0, v0)
-	while rig.time < 0.6 do
-		setInput(rig, if forwardSpeed(rig) < v0 then 1 else 0, 0, 0)
-		frame(rig, dt)
-	end
+	rollTo(rig, v0)
 	local t, steer = 0, 0
 	local maxSlip, maxSkid, spun = 0, 0, false
 	while t < 3 do
@@ -868,11 +895,7 @@ end
 local function bikeBrakeStop(id: string, cast: VehiclePhysics.Cast, assists: VehiclePhysics.Assist, v0: number, steer: number, settle: number, brakeRate: number): (number, number, boolean, number, string?)
 	local rig = makeRig(id, assists, nil, cast)
 	local dt = 1 / 60
-	place(rig, 0, rig.cog, 0, 0, v0)
-	while rig.time < 0.6 do
-		setInput(rig, if forwardSpeed(rig) < v0 then 1 else 0, 0, 0)
-		frame(rig, dt)
-	end
+	rollTo(rig, v0)
 	local s, t = 0, 0
 	while t < settle do
 		s = approach(s, steer, steerRate(rig, assists, false), dt)
@@ -1436,7 +1459,7 @@ for _, v in Vehicles.List do
 	check(id, run.rig.bad == nil, "accel: " .. tostring(run.rig.bad))
 	check(id, math.abs(run.top / spec.vmax - 1) <= 0.05, string.format("top speed %.1f vs vmax %d", run.top, spec.vmax))
 	check(id, math.abs(run.top / res.topEnv - 1) <= 0.05, string.format("top speed %.1f vs VehicleSpecs.topSpeed %.1f", run.top, res.topEnv))
-	if spec.kind == "Bike" then
+	if isPedal(spec) then
 		check(id, run.tTarget >= 1.5 and run.tTarget <= 3.5, string.format("%s %.2f s (bikes 1.5-3.5 s)", label, run.tTarget))
 	elseif spec.kind == "Kart" then
 		check(id, run.tTarget >= 2.5 and run.tTarget <= 5.5, string.format("%s %.2f s (karts 3-5 s)", label, run.tTarget))
@@ -1457,8 +1480,10 @@ for _, v in Vehicles.List do
 	res.brake = dist * S
 	check(id, bad == nil, "brake: " .. tostring(bad))
 	local lo, hi
-	if spec.kind == "Bike" then
+	if isPedal(spec) then
 		lo, hi = 3.5, 12
+	elseif spec.kind == "Bike" then
+		lo, hi = 18, 28 -- the motorbike from 100 km/h: about 1.7 g, the front tyre doing it all
 	elseif spec.kind == "Kart" then
 		lo, hi = 6, 18
 	else
@@ -1475,8 +1500,10 @@ for _, v in Vehicles.List do
 	local _, _, envLat = VehicleSpecs.envelope(id, bestV)
 	res.lat60Env = envLat / G_STUDS
 	check(id, sbad == nil, "skidpad: " .. tostring(sbad))
-	if spec.kind == "Bike" then
+	if isPedal(spec) then
 		check(id, res.lat60 <= 1.6 and (limited or res.lat60 >= 0.9), string.format("skidpad %.2f g (bikes 0.9-1.6)", res.lat60))
+	elseif spec.kind == "Bike" then
+		check(id, res.lat60 >= 1.6 and res.lat60 <= 3.2, string.format("skidpad %.2f g (the motorbike 1.6-3.2)", res.lat60))
 	elseif spec.kind == "Kart" then
 		check(id, res.lat60 >= 1.4 and res.lat60 <= 2.2, string.format("skidpad %.2f g (karts 1.4-2.2)", res.lat60))
 	else
@@ -1488,7 +1515,7 @@ for _, v in Vehicles.List do
 
 	-- 4b. the tier-0 Dirt Track (the r 30 oval) and tight bends on its surface (radii 12-29):
 	-- bikes hold the line without a skid, and the Rental Kart sets the ladder above them
-	if mode ~= "quick" and (spec.kind == "Bike" or id == "RentalKart") then
+	if mode ~= "quick" and (isPedal(spec) or id == "RentalKart") then
 		local speeds: { [number]: number } = {}
 		local parts: { string } = {}
 		local lapT, lapOff, lapSkid, lapLen, lapBad = trackLap(id, 0, DIRT, 0.95)
@@ -1569,8 +1596,51 @@ for _, v in Vehicles.List do
 		table.insert(behaviourNotes, id .. ": on dirt (bend speeds in studs/s, * = out of power): " .. table.concat(parts, " | "))
 	end
 
-	-- 5. fast skidpad for cars: the radius where the limit sits near 70 % of vmax
-	if spec.kind == "Car" then
+	-- 4c. the Grand Prix Motorbike: on asphalt (it never laps the Dirt Track) the rider keeps both
+	-- tyres planted at every assist level, as on the bicycles but at its own speeds: full steering
+	-- from speed with the keys or a flicked stick (on the throttle, coasting or braking hard), and
+	-- keyboard or slammed-trigger stops in a straight line, at full lean in a settled bend and
+	-- turning in while braking
+	if mode ~= "quick" and spec.kind == "Bike" and not isPedal(spec) then
+		local ASPHALT = Shim.flatGround()
+		local parts: { string } = {}
+		for _, level in { "Standard", "Pro", "Full" } :: { VehiclePhysics.Assist } do
+			for _, stick in { false, true } do
+				local how = if stick then "stick" else "keys"
+				for _, v0 in { 20, 45, 70, 100 } do
+					for _, pedal in { "pedal", "coast" } :: { "pedal" | "coast" } do
+						local slip, skid, spun, lbad = bikeFullLock(id, ASPHALT, v0, pedal, level, stick)
+						check(id, lbad == nil and not spun and slip <= 8 and skid <= SKID_MARK, string.format("%s: full lock (%s) from %d studs/s (%s): rear slip %.1f deg, skid %.2f%s%s", level, how, v0, pedal, slip, skid, if spun then ", turned round" else "", if lbad then ", " .. lbad else ""))
+					end
+				end
+				for _, v0 in { 45, 100 } do
+					local slip, skid, spun, lbad = bikeFullLock(id, ASPHALT, v0, "brake", level, stick)
+					check(id, lbad == nil and not spun and slip <= 8 and skid <= SKID_MARK, string.format("%s: full lock (%s) braking from %d studs/s: rear slip %.1f deg, skid %.2f%s%s", level, how, v0, slip, skid, if spun then ", turned round" else "", if lbad then ", " .. lbad else ""))
+				end
+			end
+			local stops: { string } = {}
+			for _, v0 in { 45, 90, 135 } do
+				for _, rate in { KEY_BRAKE_UP, math.huge } do
+					for _, case in { "straight", "full lean", "turn-in" } do
+						local steer, leanFirst = if case == "straight" then 0 else 1, if case == "full lean" then 1 else 0
+						local skid, slip, spun, stopDist, stopBad = bikeBrakeStop(id, ASPHALT, level, v0, steer, leanFirst, rate)
+						local how = if rate == KEY_BRAKE_UP then "key" else "trigger"
+						check(id, stopBad == nil and not spun and slip <= 8 and skid <= SKID_MARK, string.format("%s: %s stop from %d studs/s (%s): skid %.2f, rear slip %.1f deg%s%s", level, case, v0, how, skid, slip, if spun then ", turned round" else "", if stopBad then ", " .. stopBad else ""))
+						if level == "Standard" and v0 == 135 and rate == KEY_BRAKE_UP then
+							table.insert(stops, string.format("%s %.0f", case, stopDist))
+						end
+					end
+				end
+			end
+			if #stops > 0 then
+				table.insert(parts, "key stops from 135 (studs): " .. table.concat(stops, ", "))
+			end
+		end
+		table.insert(behaviourNotes, id .. ": on asphalt: " .. table.concat(parts, " | "))
+	end
+
+	-- 5. fast skidpad for cars (and the motorbike): the radius where the limit sits near 70 % of vmax
+	if spec.kind == "Car" or (spec.kind == "Bike" and not isPedal(spec)) then
 		local vT = 0.7 * spec.vmax
 		local _, _, lt = VehicleSpecs.envelope(id, vT)
 		local R = vT * vT / lt
@@ -1712,6 +1782,39 @@ if mode ~= "quick" then
 			end
 		end
 		print(string.format("tier-%d laps by every allowed car: %s", tc.tier, table.concat(rows, ", ")))
+	end
+end
+-- the Grand Prix Motorbike (owner, 2026-12-01: "add it before GP-1") laps every plot track it is
+-- allowed on with the rider's lock (6-DOF, 0.95 of the grip): it never loses the track, its centre
+-- stays on the asphalt and the tyres never mark. Where its ladder rung is, it laps between the
+-- Formula 2 and the GP-1 driven the same way, and Config/LapTimes puts it between them on every
+-- one of those tracks and the Grand Prix circuit. (This simple driver laps the winged cars about
+-- 9 % over the table on these tracks and the motorbike the same, so the 6-DOF lap is checked
+-- against its neighbours, not against the table.)
+if mode ~= "quick" then
+	for _, v in Vehicles.List do
+		local spec = VehicleSpecs.get(v.id)
+		if (next(only) == nil or only[v.id]) and spec.kind == "Bike" and not isPedal(spec) then
+			local rows: { string } = {}
+			for tier = 0, #Tracks.Tiers - 1 do
+				if Vehicles.allowedOn(v, tier) then
+					local t, off, skid, _, bad = trackLap(v.id, tier, Shim.flatGround(), 0.95)
+					local ref = LapTimes.Plot[tier][v.id]
+					check(v.id, bad == nil and t > 0, string.format("tier-%d lap (allowed there): %s", tier, tostring(bad)))
+					check(v.id, off <= Tracks.byTier(tier).width / 2, string.format("tier-%d lap runs %.1f off the centreline, past the track edge", tier, off))
+					check(v.id, skid <= SKID_MARK, string.format("tier-%d lap: skid %.2f (a planted rider never marks the track)", tier, skid))
+					local f2, gp1 = LapTimes.Plot[tier].F2, LapTimes.Plot[tier].F1
+					check(v.id, ref < f2 and ref > gp1, string.format("tier-%d: Config/LapTimes %.2f s should sit between the Formula 2 %.2f and the GP-1 %.2f", tier, ref, f2, gp1))
+					local t2 = trackLap("F2", tier, Shim.flatGround(), 0.95)
+					local t1 = trackLap("F1", tier, Shim.flatGround(), 0.95)
+					check(v.id, t < t2 and t > t1, string.format("tier-%d lap %.2f s should sit between the Formula 2's %.2f and the GP-1's %.2f (6-DOF)", tier, t, t2, t1))
+					table.insert(rows, string.format("tier %d %.2f (Formula 2 %.2f, GP-1 %.2f; table %.2f, off %.1f, skid %.2f)", tier, t, t2, t1, ref, off, skid))
+				end
+			end
+			local g = LapTimes.GP
+			check(v.id, g[v.id] < g.F2 and g[v.id] > g.F1, string.format("Grand Prix circuit: Config/LapTimes %.2f s should sit between the Formula 2 %.2f and the GP-1 %.2f", g[v.id], g.F2, g.F1))
+			print(string.format("%s laps (6-DOF): %s; Grand Prix table %.2f (Formula 2 %.2f, GP-1 %.2f)", v.id, table.concat(rows, ", "), g[v.id], g.F2, g.F1))
+		end
 	end
 end
 -- the lap table the economy pays by (Config/LapTimes, tools/gen_laptimes.luau) stays near these

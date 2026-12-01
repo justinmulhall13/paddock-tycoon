@@ -303,6 +303,7 @@ local CLASS_COLOR: { [string]: Color3 } = {
 	Bicycle = C.Green,
 	Kart = C.Yellow,
 	Formula = C.Blue,
+	Motorbike = C.Orange,
 	GP = C.Red,
 	Hyper = P.EXCLUSIVE,
 	Aero = Color3.fromRGB(30, 196, 184),

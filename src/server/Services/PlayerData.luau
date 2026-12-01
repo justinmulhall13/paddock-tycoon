@@ -147,6 +147,8 @@ local function migrate(data: { [string]: any })
 	-- v4: plot lap bests per track (any vehicle); the Team Vault's balance paid into cash
 	SaveMigrate.bestLaps(data)
 	SaveMigrate.vaultToCash(data)
+	-- the Grand Prix Motorbike before the GP-1 (2026-12-01): a team past it is given it
+	SaveMigrate.grantMotorbike(data)
 	data.version = PlayerData.VERSION
 	-- prune receipts older than 90 days
 	local cutoff = os.time() - 90 * 86400

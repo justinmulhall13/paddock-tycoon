@@ -406,8 +406,8 @@ local function validLevel(v: any): string?
 	return nil
 end
 
--- Full assists and bicycles always use the automatic box (a bike has no gear lever; the saved
--- choice stays untouched for the next car).
+-- Full assists and bikes always use the automatic box (a bicycle has no gear lever and the
+-- motorbike's quickshifter shifts itself; the saved choice stays untouched for the next car).
 local function effectiveGearbox(): string
 	local s = current
 	if assistLevel == "Full" or (s ~= nil and s.spec.kind == "Bike") then
@@ -1337,7 +1337,8 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 	DriveInput.enable(handlers, {
 		vmax = vehicle.vmax,
 		canFly = s.canFly,
-		bike = spec.kind == "Bike", -- pedal / brake / steer only; VehiclePhysics shifts a bike itself
+		bike = spec.kind == "Bike", -- gas / brake / steer only; VehiclePhysics shifts a bike itself
+		pedal = spec.kind == "Bike" and spec.engine.rider == true, -- a bicycle: PEDAL on the gas button
 		heli = spec.heli ~= nil, -- CLIMB / DESCEND on the touch buttons
 	})
 	syncSettings()

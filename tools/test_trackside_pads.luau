@@ -45,7 +45,7 @@ local ON_SPOT = { t_junk = "chairs" }
 -- Layers a pad stands in by design: a bike's pad under its ghost in its own stand at the HQ
 -- (Config/GarageSlots STANDS_HQ), and the camp's toolbox pad under the gazebo's tarp roof (its
 -- underside about 6.8 up, tilted).
-local OWN_LAYER = { v_RustyBike = "BikeStands", v_RoadBike = "BikeStands" }
+local OWN_LAYER = { v_RustyBike = "BikeStands", v_RoadBike = "BikeStands", v_Moto = "MotoStand" }
 local OVERHEAD_NAMES = { Tarp = true }
 
 -- Known overlaps outside this check's fixes so far, "tier:layer:pad": reported, not failed.

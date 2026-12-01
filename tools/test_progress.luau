@@ -538,7 +538,8 @@ do
 						check(p.x == bay.x and gx == bay.x and p.z > (gz :: number) + 19 / 2 - 4 and p.z + 4 <= GarageSlots.BAY_Z1, ("t%d s%d: %s pad must stand in its bay's mouth"):format(tier, stage, v.id))
 					elseif p then
 						local st = GarageSlots.standOf(v.id, tier)
-						local row = GarageSlots.standsFor(tier)
+						-- (the motorbike's own stand row at every tier: GarageSlots.rowOf)
+						local row = GarageSlots.rowOf(v.id, tier) or GarageSlots.standsFor(tier)
 						check(st ~= nil and p.x == (st :: any).x, ("t%d s%d: %s pad must stand at its own stand"):format(tier, stage, v.id))
 						local gx, gz = GarageSlots.ghostSpot(v.id, stage, tier, v.length)
 						if row.front then
@@ -658,6 +659,86 @@ do
 			string.find(it.desc, "%(hold ") == nil and string.find(it.desc, "%(press ") == nil,
 			('%s: its description names a key: "%s"'):format(it.id, it.desc)
 		)
+	end
+end
+
+-- The Grand Prix Motorbike (owner, 2026-12-01: "I want at the end as well moto bikes, add it before
+-- GP-1"): bought after the Formula 2 on the National Circuit, needed for the GP-1, and parked on
+-- its own paddock stand in front of the HQ at every tier and stage (never an overflow row): the
+-- stand clear of every other keep-out (the bicycles' stands, the buildings, the reflecting pool,
+-- the Robux corner), on the starter land, its pad under the stand.
+do
+	local GarageSlots = require("../src/shared/Config/GarageSlots")
+	local Vehicles = require("../src/shared/Config/Vehicles")
+	local moto = Vehicles.ById.Moto
+	check(moto ~= nil and moto.class == "Motorbike" and moto.seat == "Bike", "the Grand Prix Motorbike must be a Motorbike-class bike")
+	if moto then
+		check(moto.minTrackTier >= 3, "the motorbike is ridden from the National Circuit on")
+		check(moto.order > Vehicles.ById.F2.order and moto.order < Vehicles.ById.F1.order, "the motorbike sits between the Formula 2 and the GP-1")
+		check(moto.vmax > Vehicles.ById.F2.vmax and moto.vmax < Vehicles.ById.F1.vmax, "the motorbike's top speed sits between the Formula 2's and the GP-1's")
+		check(moto.lapMult > Vehicles.ById.F2.lapMult and moto.lapMult < Vehicles.ById.F1.lapMult, "the motorbike's lap pay sits between the Formula 2's and the GP-1's")
+	end
+	local item = Catalog.ById.v_Moto
+	check(item ~= nil and item.effects.vehicle == "Moto", "v_Moto sells the motorbike")
+	if item then
+		check(item.price >= 500000 and item.price <= 3500000, ("the motorbike costs %d (wanted 500,000 .. 3,500,000)"):format(item.price))
+		check(item.price > Catalog.ById.v_F2.price and item.price < Catalog.ById.v_F1.price, "the motorbike's price sits between the Formula 2's and the GP-1's")
+		local req: { [string]: boolean } = {}
+		for _, r in item.requires do
+			req[r] = true
+		end
+		check(req.v_F2 == true and req.t_national == true, "the motorbike needs the Formula 2 and the National Circuit")
+		local gp = Catalog.ById.v_F1
+		local gpReq: { [string]: boolean } = {}
+		for _, r in gp.requires do
+			gpReq[r] = true
+		end
+		check(gpReq.v_Moto == true and gpReq.t_gp == true, "the GP-1 needs the motorbike and the Grand Prix circuit")
+		-- buyable once the Formula 2 and the National Circuit are owned, not before
+		local owned: { [string]: any } = {}
+		for id in closure("v_F2") do
+			owned[id] = true
+		end
+		owned.v_F2 = true
+		local without = table.clone(owned)
+		without.t_national = nil
+		check(not P.available(without, 0, "v_Moto"), "the motorbike is buyable before the National Circuit")
+		for id in closure("t_national") do
+			owned[id] = true
+		end
+		owned.t_national = true
+		check(P.available(owned, 0, "v_Moto"), "the motorbike is not buyable with the Formula 2 and the National Circuit")
+		check(not P.available(owned, 0, "v_F1"), "the GP-1 is buyable without the motorbike")
+	end
+	-- its stand: one spot at every tier, its own row
+	local row = GarageSlots.STANDS_MOTO
+	local mr = GarageSlots.standRect(row)
+	check(mr.x0 >= GarageSlots.standRect(GarageSlots.STANDS_HQ).x1 + 2, "the motorbike's stand runs into the bicycles' stands")
+	local rc = GarageSlots.ROBUX_CORNER
+	check(mr.x1 <= rc.x0 - 2, "the motorbike's stand runs into the Robux corner")
+	check(Land.inside(Land.rect(0), mr.x0, mr.z0, 4) and Land.inside(Land.rect(0), mr.x1, mr.z1, 4), "the motorbike's stand is off the starter land")
+	for tier = 0, 4 do
+		local st = GarageSlots.standOf("Moto", tier)
+		check(GarageSlots.rowOf("Moto", tier) == row and st ~= nil and st.x == row.stands[1].x and st.z == row.nose, ("t%d: the motorbike is not on its own stand"):format(tier))
+		for stage = 0, 6 do
+			local slots = GarageSlots.forVehicle("Moto", stage, tier)
+			check(#slots == 1 and slots[1].kind == "Bike" and slots[1].key == "stand_Moto", ("t%d s%d: the motorbike has no stand slot"):format(tier, stage))
+			local home = Land.vehicleHome("Moto", tier, stage)
+			check(home ~= nil and home.x == st.x and home.z == row.padZ and home.z < row.nose and home.z > mr.z0, ("t%d s%d: the motorbike's pad is not under its stand"):format(tier, stage))
+			-- its ghost: nose on the stand's nose line, the body behind it, inside the stand's rect
+			local gx, gz, yaw = GarageSlots.ghostSpot("Moto", stage, tier, 6.67)
+			check(gx == st.x and yaw == 180 and gz ~= nil and math.abs((gz :: number) + 6.67 / 2 - row.nose) < 0.01 and (gz :: number) - 6.67 / 2 > mr.z0, ("t%d s%d: the motorbike's ghost leaves its stand"):format(tier, stage))
+			-- every other keep-out stays off the stand behind its nose line (its own is the stand plus 1
+			-- all round; the name plate ahead of the nose stands against the factory's glazing like the
+			-- bicycles' plates)
+			for _, k in Land.keepOuts(tier, stage) do
+				local own = math.abs(k.x0 - (mr.x0 - 1)) < 1e-6 and math.abs(k.z0 - (mr.z0 - 1)) < 1e-6
+				if not own then
+					local hit = k.x0 < mr.x1 and mr.x0 < k.x1 and k.z0 < row.nose and mr.z0 < k.z1
+					check(not hit, ("t%d s%d: keep-out X %.0f..%.0f Z %.0f..%.0f runs into the motorbike's stand"):format(tier, stage, k.x0, k.x1, k.z0, k.z1))
+				end
+			end
+		end
 	end
 end
 

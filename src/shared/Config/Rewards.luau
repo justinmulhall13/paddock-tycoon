@@ -15,7 +15,8 @@ Rewards.Trophies = {
 	{ id = "bike", name = "On Two Wheels", desc = "Buy your first bicycle.", stat = "vehicleOrder", goal = 1, tier = "Bronze" },
 	{ id = "engine", name = "Engine On", desc = "Buy your first kart.", stat = "vehicleOrder", goal = 3, tier = "Bronze" },
 	{ id = "wings", name = "Wings & Slicks", desc = "Buy your first single-seater.", stat = "vehicleOrder", goal = 5, tier = "Silver" },
-	{ id = "gp1", name = "The Pinnacle", desc = "Buy the GP-1.", stat = "vehicleOrder", goal = 8, tier = "Gold" },
+	-- (goal 9: the GP-1's ladder order since the Grand Prix Motorbike, order 8, came in before it)
+	{ id = "gp1", name = "The Pinnacle", desc = "Buy the GP-1.", stat = "vehicleOrder", goal = 9, tier = "Gold" },
 	{ id = "club", name = "Club Racing", desc = "Build the Club Circuit.", stat = "trackTier", goal = 2, tier = "Bronze" },
 	{ id = "gp", name = "Championship Host", desc = "Build the Championship Circuit.", stat = "trackTier", goal = 4, tier = "Gold" },
 	{ id = "season2", name = "Second Season", desc = "Start a New Season.", stat = "rebirths", goal = 1, tier = "Silver" },

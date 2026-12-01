@@ -58,9 +58,10 @@ end
 -- Older board builds used these Stat names.
 local ALIAS: { [string]: string } = { Earned = "Money", Rebirths = "Seasons", FastestLap = "GPLap", LapRecord = "GPLap" }
 
-local ORDER_TO_ID: { [number]: string } = {}
-for _, v in Vehicles.List do
-	ORDER_TO_ID[v.order] = v.id
+-- a stored lap names its car by the car's fixed code (Vehicles.LAP_CODE), never by its ladder order
+local CODE_TO_ID: { [number]: string } = {}
+for id, code in Vehicles.LAP_CODE do
+	CODE_TO_ID[code] = id
 end
 
 local stores: { [string]: OrderedDataStore } = {}
@@ -115,11 +116,11 @@ end
 
 local function encodeLap(seconds: number, vehicleId: string): number
 	local v = Vehicles.ById[vehicleId]
-	return math.floor(seconds * 1000 + 0.5) * 100 + (if v then v.order else 0)
+	return math.floor(seconds * 1000 + 0.5) * 100 + (if v then Vehicles.LAP_CODE[v.id] or 0 else 0)
 end
 
 local function decodeLap(value: number): (number, string?)
-	return (value // 100) / 1000, ORDER_TO_ID[value % 100]
+	return (value // 100) / 1000, CODE_TO_ID[value % 100]
 end
 
 -- The race server's floor (Races.minLap): a faked lap, even one already saved or stored, stays off
