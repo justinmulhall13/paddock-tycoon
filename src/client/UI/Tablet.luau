@@ -2434,6 +2434,12 @@ do
 			return
 		end
 		dialogOpen = false
+		-- a gamepad's selection goes back to the button that opened the dialog
+		local selected = GuiService.SelectedObject
+		if selected and selected:IsDescendantOf(season.dialog) then
+			local back = if dialogRobux and season.feeRobux.Visible then season.feeRobux else season.start
+			GuiService.SelectedObject = if back.Visible then back else nil
+		end
 		local t = Kit.tween(season.dialogCard, TI.CLOSE_INFO, { Position = UDim2.new(0.5, 0, 0.5, 24) })
 		Kit.tween(season.dialog, TI.CLOSE_INFO, { BackgroundTransparency = 1 })
 		t.Completed:Once(function()
@@ -2472,6 +2478,10 @@ do
 		season.dialogCard.Position = UDim2.new(0.5, 0, 0.5, 24)
 		Kit.tween(season.dialog, TI.QUICK, { BackgroundTransparency = 0.3 })
 		Kit.tween(season.dialogCard, TI.OPEN_INFO, { Position = UDim2.fromScale(0.5, 0.5) })
+		-- a gamepad's selection moves into the dialog (the safe button), off NEW SEASON behind it
+		if UserInputService.GamepadEnabled then
+			GuiService.SelectedObject = season.cancel
+		end
 	end
 
 	local function confirmSeason()
@@ -2573,6 +2583,12 @@ do
 		dialogCard.Position = UDim2.fromScale(0.5, 0.5)
 		dialogCard.ZIndex = 21
 		dialogCard.Active = true
+		-- the D-pad stays on NOT YET and START while the dialog is open
+		dialogCard.SelectionGroup = true
+		dialogCard.SelectionBehaviorUp = Enum.SelectionBehavior.Stop
+		dialogCard.SelectionBehaviorDown = Enum.SelectionBehavior.Stop
+		dialogCard.SelectionBehaviorLeft = Enum.SelectionBehavior.Stop
+		dialogCard.SelectionBehaviorRight = Enum.SelectionBehavior.Stop
 		local dialogBody = para(dialogCard, "Body", 16, P.BODY_TEXT, UDim2.fromOffset(24, L.HEAD_H + 16), UDim2.new(1, -48, 1, -(L.HEAD_H + 16) - TOUCH - 32))
 		dialogBody.RichText = true
 		dialogBody.LineHeight = 1.15
