@@ -951,7 +951,8 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   176 (`PIT_REACH`), its outer edge at 11.1 degrees to the lap (it was 18 studs, 35.8 degrees,
   past a wall to X 150). The pit wall ends in a 6-stud pointed nose in team colour at each end,
   with a slightly wider frictionless collider, so a car cutting in or rejoining glances off it. The
-  lane's outer line follows each taper's edge. A car leaving the fast lane at the nose tip turns
+  lane's outer line follows each taper's edge, mitred onto the straight line at the lane's corner
+  (no notch; the slanted piece is 0.01 higher where they overlap). A car leaving the fast lane at the nose tip turns
   about 8 degrees to reach the track at the tip, with 3 studs or more of asphalt outboard of it
   the whole way (it was about 25 degrees). One shape on both the National and the Championship
   Circuit, so the tips stay 8 studs short of the west end of the National Circuit's straight;

@@ -673,8 +673,13 @@ local function pitLane(ctx: Ctx, m: Model)
 		Geometry.quad(m, p1, p2, p3, p4, 1, asphalt)
 	end)
 	local line = { Color = Palette.Line, Material = SMOOTH, Name = "PitLine" }
+	-- the outer line turns onto each taper's slanted edge at X S: half the turn's angle, as a
+	-- tangent, gives a clean mitre for 0.4-wide lines with square ends (each runs 0.2 * that past
+	-- the corner of the two centrelines, so their outer edges meet on the outer mitre point)
+	local reach = TrackEdge.PIT_REACH
+	local halfTurn = (math.sqrt((reach - S) ^ 2 + (ze - zo) ^ 2) - (reach - S)) / (ze - zo) -- tan(turn / 2)
 	Geometry.part(m, Vector3.new(2 * S - 0.4, 0.2, 0.4), ctx.CF(0, SY, zi - 0.3), line)
-	Geometry.part(m, Vector3.new(2 * S - 0.4, 0.2, 0.4), ctx.CF(0, SY, zo + 0.3), line)
+	Geometry.part(m, Vector3.new(2 * (S - 0.1 * halfTurn), 0.2, 0.4), ctx.CF(0, SY, zo + 0.3), line)
 	Geometry.part(m, Vector3.new(2 * S - 0.4, 0.2, 0.3), ctx.CF(0, SY, zi - 5), { Color = Color3.fromRGB(240, 200, 40), Material = SMOOTH, Name = "FastLaneLine" })
 	for _, gx in { -51, -17, 17, 51 } do
 		Geometry.part(m, Vector3.new(12, 0.2, 3.6), ctx.CF(gx, SY, zo + 2.3), { Color = ctx.colors.primary, Material = SMOOTH, Name = "PitBox" })
@@ -714,25 +719,26 @@ local function pitLane(ctx: Ctx, m: Model)
 		end
 	end
 	-- the lane's outer line follows each taper's slanted edge (from the lane's corner at X S, zo to
-	-- the tip on the track edge at X PIT_REACH), 0.3 in from it like the straight line, starting
-	-- clear of the straight line's end and stopping short of the track's edge line
-	local reach = TrackEdge.PIT_REACH
+	-- the tip on the track edge at X PIT_REACH), 0.3 in from it like the straight line, mitred onto
+	-- the straight line's end (no notch in the edge line at the corner) and stopping short of the
+	-- track's edge line. Where the two overlap inside the corner the slanted one is 0.02 taller (top
+	-- 0.01 higher, so no z-fighting; its bottom 0.01 lower, still sunk in the asphalt).
 	for _, s in { -1, 1 } do
 		local e0 = Vector3.new(s * S, 0, zo)
 		local run = Vector3.new(s * (reach - S), 0, ze - zo)
 		local dir = run.Unit
 		local inward = Vector3.new(-dir.Z * s, 0, dir.X * s) -- square to the edge, into the lane
 		local inset = inward * 0.3
-		-- along the edge: from where the line's centre is past X S + 0.25 to where its inner corner
-		-- is 0.2 short of the track edge (ze)
-		local t0 = (0.25 - s * inset.X) / math.abs(dir.X)
+		-- along the edge: from 0.2 * halfTurn before the centrelines' corner (0.3 * halfTurn along
+		-- from e0 + inset) to where its inner corner is 0.2 short of the track edge (ze)
+		local t0 = 0.1 * halfTurn
 		local t1 = (ze - 0.2 - zo - (inset + inward * 0.2).Z) / dir.Z
 		if t1 > t0 then
 			local a = e0 + inset + dir * t0
 			local b = e0 + inset + dir * t1
 			local mid = (a + b) / 2
 			local cf = CFrame.lookAt(at(mid.X, SY, mid.Z), at(b.X, SY, b.Z))
-			Geometry.part(m, Vector3.new(0.4, 0.2, t1 - t0), cf, line)
+			Geometry.part(m, Vector3.new(0.4, 0.22, t1 - t0), cf, line)
 		end
 	end
 	-- pit-wall stand (engineers' gantry) straddling the wall
