@@ -40,6 +40,8 @@ PlayerData.DEFAULT = {
 	settings = { door = "Locked", music = 0.5, sfx = 1, assists = "Standard", gearbox = "Auto", camera = "Chase" },
 	lastOnline = 0,
 	adminTested = false, -- the owner's admin tools gave this save cash or items: kept off the global boards
+	tutorialSeen = false, -- the how-to-play cards were finished or skipped: they show once (UI/Tutorial). Older
+	-- saves get false from SaveStore.reconcile, so everyone sees them once; an admin reset shows them again
 }
 
 export type Data = typeof(PlayerData.DEFAULT)
@@ -111,6 +113,7 @@ local function migrate(data: { [string]: any })
 		raceBoosts = 0,
 		seasonCredit = 0,
 		adminTested = false,
+		tutorialSeen = false,
 	})
 	fixType(data.stats, defaults.stats)
 	fixType(data.race, defaults.race)
@@ -214,6 +217,7 @@ local function replicatedSnapshot(s: Session): { [string]: any }
 		seasonFee = Progress.seasonFee(d.rebirths),
 		joinedAt = s.joinedAt,
 		playtimeClaimed = stringKeys(s.playtimeClaimed),
+		tutorialSeen = d.tutorialSeen,
 	}
 end
 
@@ -493,6 +497,15 @@ function PlayerData.init()
 	end)
 	Net.event("Ready").OnServerEvent:Connect(function(player)
 		PlayerData.sync(player)
+	end)
+	-- The how-to-play cards were finished or skipped. Only ever sets the sender's own flag, once,
+	-- so a flood of these costs nothing.
+	Net.event("TutorialDone").OnServerEvent:Connect(function(player)
+		local s = sessions[player]
+		if s and s.data.tutorialSeen ~= true then
+			s.data.tutorialSeen = true
+			PlayerData.patch(player, "tutorialSeen")
+		end
 	end)
 	-- Boost countdown + playtime (1 Hz)
 	task.spawn(function()

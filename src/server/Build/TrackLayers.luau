@@ -22,7 +22,9 @@ local RUNOFF_W = TrackEdge.RUNOFF_W -- kerb edge -> barrier line on the outside 
 local STRAIGHT_BARRIER = 5 -- track edge -> barrier on straights
 local LINE_W = 0.8
 local THICK = 1.0
-local PIT_HALF_SPAN = 150 -- pit lane runs local X -150..150 beside the main straight
+-- the pit lane's full depth and its pit wall: plot-local X -110..110 beside the main straight; its
+-- entry and exit taper to the track edge by TrackEdge.PIT_REACH (176)
+local PIT_HALF_SPAN = TrackEdge.PIT_HALF
 -- How far inboard of the barrier line each kind's track face sits; its collider's face goes there.
 local BARRIER_FACE: { [string]: number } = { armco = 0.23, hay = 1.1, foam = 1.3, tyre = 2.15 }
 
@@ -814,9 +816,12 @@ local function barriers(ctx: Builder.Ctx, m: Model)
 			local isCorner = side == a.outside[i] and a.weight[i] > 0.45
 			local kind = if isCorner and cornerType then cornerType elseif armco then "armco" else nil
 			if kind and pitGap and side == -1 then
-				local l = ctx.origin:PointToObjectSpace(frames[i].position)
-				if l.Z < -100 and math.abs(l.X) < PIT_HALF_SPAN + 18 then
-					kind = nil -- the pit wall replaces the barrier here
+				-- either end beside the lane or its entry and exit tapers (to TrackEdge.PIT_REACH), so
+				-- no armco or corner barrier stands on a taper or the verge widened beside it
+				local la = ctx.origin:PointToObjectSpace(frames[i].position)
+				local lb = ctx.origin:PointToObjectSpace(frames[jj].position)
+				if la.Z < -100 and math.min(math.abs(la.X), math.abs(lb.X)) < TrackEdge.PIT_REACH then
+					kind = nil -- the pit wall and the lane's entry and exit tapers replace the barrier here
 				end
 			end
 			if kind and side == -1 then
@@ -1966,7 +1971,8 @@ Builder.register({
 	{
 		name = "Kerbs",
 		signature = function(ctx)
-			return if ctx.owned.t_kerbs then tierSig(ctx) .. Builder.flags(ctx.owned, { "t_pitlane" }) .. "k2" else nil
+			-- "k3": the pit lane's entry and exit tapers are 66 studs long (2026-12-01)
+			return if ctx.owned.t_kerbs then tierSig(ctx) .. Builder.flags(ctx.owned, { "t_pitlane" }) .. "k3" else nil
 		end,
 		build = kerbs,
 	},
@@ -1979,7 +1985,8 @@ Builder.register({
 			end
 			local pit = ctx.tier >= 3 and ctx.owned.t_pitlane == true
 			-- "p2": the verge runs along the pit lane's outer edge onto the paddock too (2026-11-22)
-			return tierSig(ctx) .. Builder.flags(ctx.owned, { "t_kerbs", "t_runoff", "t_gravel" }) .. (if pit then "p2" else "") .. "v1"
+			-- "p3": beside the pit lane's longer entry and exit tapers (2026-12-01)
+			return tierSig(ctx) .. Builder.flags(ctx.owned, { "t_kerbs", "t_runoff", "t_gravel" }) .. (if pit then "p3" else "") .. "v1"
 		end,
 		build = vergeLayer,
 	},
@@ -2007,7 +2014,8 @@ Builder.register({
 	{
 		name = "Runoff",
 		signature = function(ctx)
-			return if ctx.owned.t_runoff then tierSig(ctx) .. Builder.flags(ctx.owned, { "t_gravel", "t_pitlane" }) .. "v2" else nil
+			-- "v3": the pit lane's entry and exit tapers are 66 studs long (2026-12-01)
+			return if ctx.owned.t_runoff then tierSig(ctx) .. Builder.flags(ctx.owned, { "t_gravel", "t_pitlane" }) .. "v3" else nil
 		end,
 		build = function(ctx, m)
 			runoffBands(ctx, m, false)
@@ -2016,7 +2024,7 @@ Builder.register({
 	{
 		name = "Gravel",
 		signature = function(ctx)
-			return if ctx.owned.t_gravel then tierSig(ctx) .. Builder.flags(ctx.owned, { "t_runoff", "t_pitlane" }) .. "v2" else nil
+			return if ctx.owned.t_gravel then tierSig(ctx) .. Builder.flags(ctx.owned, { "t_runoff", "t_pitlane" }) .. "v3" else nil
 		end,
 		build = function(ctx, m)
 			runoffBands(ctx, m, true)
@@ -2029,7 +2037,8 @@ Builder.register({
 			if f == "0000" then
 				return nil
 			end
-			return tierSig(ctx) .. f .. Builder.flags(ctx.owned, { "t_pitlane", "t_fence", "t_nightrig" }) .. (if ctx.tier == 0 then "v5" else "w3")
+			-- "w4": the barrier gap covers the pit lane's 66-stud entry and exit tapers (2026-12-01)
+			return tierSig(ctx) .. f .. Builder.flags(ctx.owned, { "t_pitlane", "t_fence", "t_nightrig" }) .. (if ctx.tier == 0 then "v5" else "w4")
 		end,
 		build = barriers,
 	},

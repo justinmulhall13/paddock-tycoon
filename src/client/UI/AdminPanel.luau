@@ -5,11 +5,12 @@
 --   * An ADMIN button in the side menu (TopBar) opens a panel of one-click test buttons: cash,
 --     unlocks, races, tyre wear, Robux passes, time of day and a save reset (press it twice).
 --   * Chat commands (local TextChatCommands, never sent to the chat):
---       /cash <amount>   /setcash <amount>   /next   /grant   /reset
+--       /cash <amount>   /setcash <amount>   /next   /grant   /reset   /tutorial
 --       /pass <key> [on|off]   /passes [on|off]   /race [event] [seconds]   /wear <percent>
 --       /time <hour | day | night | dusk | dawn>
 --       /admin           opens or closes the panel
---     Amounts take k, m and b suffixes (/cash 5m). Each reply shows as a toast.
+--     Amounts take k, m and b suffixes (/cash 5m). Each reply shows as a toast. /tutorial and SHOW
+--     TUTORIAL replay the how-to-play cards on this client only (UI/Tutorial; the save is untouched).
 --
 -- API: AdminPanel.init()
 local Players = game:GetService("Players")
@@ -24,6 +25,9 @@ local UI = script.Parent
 local Kit = require(UI.Kit)
 local Notify = require(UI.Notify)
 local TopBar = require(UI.TopBar)
+-- soft: a broken tutorial module never takes the admin tools down with it
+local tutorialOk, tutorialModule = pcall(require, UI.Tutorial)
+local Tutorial: any = if tutorialOk then tutorialModule else nil
 
 local AdminPanel = {}
 
@@ -87,6 +91,17 @@ end
 
 local function toggle()
 	setOpen(not root.Visible)
+end
+
+-- the how-to-play cards again from the first step, on this client (they wait for a quiet moment)
+local function replayTutorial()
+	setOpen(false)
+	if Tutorial then
+		Tutorial.replay()
+		show(true, "The how-to-play cards will show again")
+	else
+		show(false, "The tutorial did not load")
+	end
 end
 
 -- one row: a caption on the left, then buttons
@@ -227,10 +242,13 @@ local function build()
 			show(false, "Press RESET MY SAVE again to wipe your progress")
 		end
 	end)
+	btn(save, 2, "SHOW TUTORIAL", C.Blue, 170, function()
+		replayTutorial()
+	end)
 
 	status = Kit.text({
 		Name = "Status",
-		Text = "Chat: /cash 5m  /next  /race GrandPrix  /admin",
+		Text = "Chat: /cash 5m  /next  /race GrandPrix  /tutorial  /admin",
 		Font = Kit.Fonts.BodyHeavy,
 		TextSize = 16,
 		Color = C.SubText,
@@ -307,6 +325,9 @@ local function chatCommands()
 	end)
 	add("time", function(a)
 		call("time", a)
+	end)
+	add("tutorial", function()
+		replayTutorial()
 	end)
 	add("admin", function()
 		toggle()

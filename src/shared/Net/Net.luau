@@ -30,6 +30,7 @@ Net.ClientEvents = {
 	"Flight", -- (on: boolean) Aero-Formula pilot toggles flight mode (server validates the pass)
 	"SetCamera", -- (mode: "Chase" | "Far" | "Cockpit" | "Bumper") saved drive camera view
 	"HitProp", -- (prop: Instance, velocity: Vector3) your car broke a breakable prop (Services/Breakables checks it)
+	"TutorialDone", -- () the first-join how-to-play cards were finished or skipped (PlayerData saves tutorialSeen)
 }
 
 -- Server -> client, RemoteEvent

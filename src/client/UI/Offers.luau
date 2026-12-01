@@ -2,7 +2,8 @@
 -- Timed Robux offers and cash nudges.
 --
 --   * STARTER PACK popup: about 10 minutes after the first Sync (once a paddock is claimed, and only
---     while no other panel is open, the player is on foot and not in a race), a pink LIMITED
+--     while no other panel is open, the how-to-play cards are done (the LocalPlayer attribute
+--     TutorialOpen, UI/Tutorial), the player is on foot and not in a race), a pink LIMITED
 --     window offers the Starter Pack (Config/Shop "StarterPack": a cash bundle plus 2x cash) with
 --     a real countdown. It shows once per session and closes with the X, the backdrop or
 --     gamepad B. Opening it starts the offer's clock (Shop.startStarter): until it runs out, a
@@ -11,7 +12,8 @@
 --   * NOT ENOUGH CASH card: when a buy fails for cash (Notify's "Need $x more ..." toast fires
 --     Notify.Shortfall), a small white card (232 x 94) beside the cash display offers the smallest
 --     instant-cash pack that covers the gap, at most once every few minutes, and hides itself
---     after a few seconds. Other modules can call Offers.notEnoughCash(shortfall) directly.
+--     after a few seconds, never while the how-to-play cards are due (they ring the cash panel).
+--     Other modules can call Offers.notEnoughCash(shortfall) directly.
 --
 -- Every price and product comes from Config/Shop through Shop (live prices, the id-0 message).
 --
@@ -550,6 +552,7 @@ end
 local function quietMoment(): boolean
 	return player:GetAttribute("PlotIndex") ~= nil
 		and player:GetAttribute("OpenPanel") == nil
+		and player:GetAttribute("TutorialOpen") ~= true -- the how-to-play cards first
 		and not DriveController.active()
 		and not racing()
 		and not celebrating()
@@ -700,7 +703,7 @@ function Offers.notEnoughCash(shortfall: number?)
 	if now - lastSuggest < SUGGEST_GAP or now - joinedAt < SUGGEST_FIRST then
 		return
 	end
-	if popupOpen or DriveController.active() or racing() then
+	if popupOpen or DriveController.active() or racing() or player:GetAttribute("TutorialOpen") == true then
 		return
 	end
 	local open = player:GetAttribute("OpenPanel")

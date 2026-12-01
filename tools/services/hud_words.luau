@@ -1,10 +1,13 @@
 --!nocheck
--- Spelled-out words on the drive HUD, the lap panel, the HQ tablet and the cash panel: a scan of
--- the REAL client sources' string literals (comments skipped). From the repo root
--- (tools/test_services.sh runs every service test):
+-- Spelled-out words on the drive HUD, the lap panel, the HQ tablet, the cash panel and the
+-- how-to-play cards: a scan of the REAL client sources' string literals (comments skipped). From
+-- the repo root (tools/test_services.sh runs every service test):
 --
 --   luau tools/services/hud_words.luau -a "$(cat src/client/UI/RaceHud.luau)" \
---     "$(cat src/client/UI/DriveHud.luau)" "$(cat src/client/UI/Tablet.luau)" "$(cat src/client/UI/TopBar.luau)"
+--     "$(cat src/client/UI/DriveHud.luau)" "$(cat src/client/UI/Tablet.luau)" "$(cat src/client/UI/TopBar.luau)" \
+--     "$(cat src/client/UI/Tutorial.luau)" "$(cat src/client/UI/TutorialSteps.luau)"
+--
+-- (tools/test_tutorial.luau checks the cards' words more closely.)
 --
 -- Visible text has no abbreviations. The first pass spelled out THR / BRK / TC / ABS on the drive
 -- HUD, but the lap panel's sector boxes still read "S1 / S2 / S3", the bike panel's cadence unit
@@ -17,9 +20,12 @@ local SvcLoad = require("../lib/svcload")
 local C = SvcLoad.checker("hud_words")
 local check = C.check
 
-local USAGE = 'luau tools/services/hud_words.luau -a "$(cat src/client/UI/RaceHud.luau)" "$(cat src/client/UI/DriveHud.luau)" "$(cat src/client/UI/Tablet.luau)" "$(cat src/client/UI/TopBar.luau)"'
+local USAGE = 'luau tools/services/hud_words.luau -a "$(cat src/client/UI/RaceHud.luau)" "$(cat src/client/UI/DriveHud.luau)" "$(cat src/client/UI/Tablet.luau)" "$(cat src/client/UI/TopBar.luau)" "$(cat src/client/UI/Tutorial.luau)" "$(cat src/client/UI/TutorialSteps.luau)"'
 local args = { ... }
-local FILES = { "RaceHud", "DriveHud", "Tablet", "TopBar" }
+local FILES = { "RaceHud", "DriveHud", "Tablet", "TopBar", "Tutorial", "TutorialSteps" }
+-- fewer literals than this in a file means the lexer broke (the short tutorial files have fewer)
+local MIN_LITERALS: { [string]: number } = { Tutorial = 20, TutorialSteps = 10 }
+local DEFAULT_MIN = 50
 
 -- The string literals of a Luau source, comments skipped: { text, line }.
 local function literals(src: string): { { text: string, line: number, before: string, after: string } }
@@ -146,7 +152,8 @@ for idx, name in FILES do
 		error(("no %s source on the command line (argument %d)"):format(name, idx), 0)
 	end
 	local lits = literals(src)
-	check(#lits > 50, "%s: only %d string literals found (lexer broken?)", name, #lits)
+	local floor = MIN_LITERALS[name] or DEFAULT_MIN
+	check(#lits > floor, "%s: only %d string literals found (lexer broken?)", name, #lits)
 	for _, lit in lits do
 		local why = problem(lit)
 		check(why == nil, "%s.luau:%d %q shows %s", name, lit.line, lit.text, why or "")

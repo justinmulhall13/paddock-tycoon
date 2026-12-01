@@ -44,6 +44,7 @@ local LATER: { Entry } = {
 	{ name = "GarageGate", path = { "Controllers", "GarageGate" } }, -- the parked vehicles' prompts: owner only, off while seated
 	{ name = "Rewards", path = { "UI", "Rewards" } },
 	{ name = "Celebrate", path = { "UI", "Celebrate" } },
+	{ name = "Tutorial", path = { "UI", "Tutorial" } }, -- the how-to-play cards, once, after the team claim (reads Lobby and TopBar; Offers waits on it)
 	{ name = "DayNight", path = { "Controllers", "DayNight" } },
 	{ name = "WorldFX", path = { "Controllers", "WorldFX" } },
 	{ name = "IslandFX", path = { "Controllers", "IslandFX" } }, -- island shape (in a task), region banner, rotors, beam, lava glow, silhouettes

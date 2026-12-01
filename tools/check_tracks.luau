@@ -220,7 +220,7 @@ local Placement = require("../src/server/Build/Placement")
 local World = require("../src/shared/Config/World")
 Shim.install(TrackEdge.new)
 Shim.install(Placement.decimate)
-local PIT_HALF_SPAN = 150 -- Build/TrackLayers
+local PIT_HALF_SPAN = TrackEdge.PIT_HALF -- Build/TrackLayers
 local STEEP = math.tan(math.rad(30))
 local PAD_R = 4 -- Config/Land PAD_R
 local PAD_SUNK = 0.35 -- BuyPads BASE_H (0.4) less 0.05
@@ -466,6 +466,82 @@ local function checkEdges(tier: number, owned: { [string]: boolean }): (boolean,
 		text ..= ("; highest ground under a pad %.2f (limit %.2f) at %s"):format(worst, PAD_SUNK, worstAt)
 	end
 	return good, text
+end
+
+-- The pit lane's entry and exit (owner, play-test 2026-12-01: they were far too tight). One shared
+-- shape on the National and Championship Circuits (Build/TrackEdge PIT_HALF, PIT_TAPER), so:
+--   * Config/Land's mirrored PIT_REACH (its keep-out round the lane) matches TrackEdge's;
+--   * the taper tips stay 4 studs or more short of each end of both main straights (the run of
+--     frames through X 0 within 0.05 of the straight's line), so the whole taper lies on the
+--     straight, short of the next bend's kerbs and run-off;
+--   * the tapers' outer edge meets the lap at 12 degrees or less;
+--   * a car leaving the fast lane (its middle 5.5 from the track edge) at the pit wall's nose tip
+--     (PIT_HALF + 6) on a straight line to 3 studs onto the track at the taper's tip has 3 studs or
+--     more of asphalt outboard of it (square to the lap) the whole way.
+do
+	local H, T, R, D = TrackEdge.PIT_HALF, TrackEdge.PIT_TAPER, TrackEdge.PIT_REACH, TrackEdge.PIT_DEPTH
+	local good = true
+	local notes: { string } = {}
+	if Land.PIT_REACH ~= R then
+		good = false
+		table.insert(notes, ("Config/Land PIT_REACH %s is not TrackEdge's %s"):format(tostring(Land.PIT_REACH), tostring(R)))
+	end
+	for tier = 3, 4 do
+		local frames = TrackPath.get(Shim.CFrame.new(), tier).frames
+		local nf = #frames
+		local on = function(i: number): boolean
+			return math.abs(frames[((i - 1) % nf) + 1].position.Z - Tracks.MAIN_STRAIGHT_Z) < 0.05
+		end
+		local mid, best = 1, math.huge
+		for i = 1, nf do
+			local p = frames[i].position
+			local d = math.abs(p.X) + math.abs(p.Z - Tracks.MAIN_STRAIGHT_Z)
+			if d < best then
+				mid, best = i, d
+			end
+		end
+		local lo, hi = mid, mid
+		while on(lo - 1) and mid - lo < nf do
+			lo -= 1
+		end
+		while on(hi + 1) and hi - mid < nf do
+			hi += 1
+		end
+		local xa = frames[((lo - 1) % nf) + 1].position.X
+		local xb = frames[((hi - 1) % nf) + 1].position.X
+		local x0, x1 = math.min(xa, xb), math.max(xa, xb)
+		local room = math.min(-x0, x1) - R
+		if room < 4 then
+			good = false
+		end
+		table.insert(notes, ("%s straight X %.1f..%.1f, %.1f studs past a tip"):format(Tracks.Tiers[tier + 1].name, x0, x1, room))
+	end
+	local edgeDeg = math.deg(math.atan(D / T))
+	if edgeDeg > 12 then
+		good = false
+	end
+	-- the car's line, plot-local with the track edge at 0 and the lane below it
+	local ax, az, bx, bz = H + 6, -5.5, R, 3
+	local clear = math.huge
+	for k = 0, 200 do
+		local x = ax + (bx - ax) * k / 200
+		local z = az + (bz - az) * k / 200
+		local edge = if x >= R then 0 elseif x <= H then -D else -D * (R - x) / T
+		clear = math.min(clear, z - edge)
+	end
+	if clear < 3 - 1e-6 then
+		good = false
+	end
+	ok = ok and good
+	print(("%s pit lane entry and exit: tapers %d long to X %d, edge %.1f degrees (limit 12), a car's line out of the fast lane turns %.1f degrees with %.2f of asphalt outboard (at least 3); %s"):format(
+		if good then "OK " else "BAD",
+		T,
+		R,
+		edgeDeg,
+		math.deg(math.atan((bz - az) / (bx - ax))),
+		clear,
+		table.concat(notes, "; ")
+	))
 end
 
 -- every set of edge items a plot can own at each tier (each tier's purchase needs the last one's)

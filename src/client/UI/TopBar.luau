@@ -32,6 +32,8 @@
 --   TopBar.setLabel(name, text)    the caption under a side button (a countdown, say)
 --   TopBar.setPrice(name, price)   the Robux pill on an offer button
 --   TopBar.cashPanel(): GuiObject? the cash panel (anchor for cash nudges)
+--   TopBar.button(name): GuiObject? a side button by caption (PADDOCK, HQ, SHOP...), nil while
+--                                  it or the menu is hidden (the how-to-play cards ring it)
 --   TopBar.team(): string?         the claimed team id
 --   TopBar.ORDER                   side-menu order by button name (others follow in order added)
 --   TopBar.AccentChanged           RBXScriptSignal (color: Color3, teamId: string)
@@ -1335,6 +1337,15 @@ function TopBar.cashPanel(): GuiObject?
 		return nil
 	end
 	return u.cash
+end
+
+function TopBar.button(name: string): GuiObject?
+	local u = ui
+	local e = byKey[string.upper(name)]
+	if not u or not e or not shown or hidden or not u.root.Visible or not u.grid.Visible or not e.visible then
+		return nil
+	end
+	return e.ib.button
 end
 
 ------------------------------------------------------------------------------------------------

@@ -46,7 +46,7 @@ An original F1-style Roblox tycoon (Rojo project, strict Luau, selene). Read the
   to stop it.
 - Admin (owner only, `src/shared/Config/Admins.luau`, user id 11997307865): ADMIN side-menu panel and chat
   commands `/cash 5m`, `/setcash`, `/next`, `/grant`, `/race GrandPrix 0`, `/wear 40`, `/time night`,
-  `/pass`, `/passes`, `/reset`. `ServerStorage.DevHook` (Studio only) has grant/setcash/spawn/grid/state/race/wear.
+  `/pass`, `/passes`, `/reset`, `/tutorial` (replays the how-to-play cards on your screen). `ServerStorage.DevHook` (Studio only) has grant/setcash/spawn/grid/state/race/wear.
   `tools/dev/preview_world.luau` and `preview_owned.luau` build the world or a plot in Edit mode;
   `tools/dev/zscan2.luau` finds z-fighting faces.
 

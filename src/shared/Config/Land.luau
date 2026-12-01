@@ -535,6 +535,9 @@ local TRACK_UP_LEAD: { [number]: string } = { [1] = "t_kerbs", [2] = "t_lights",
 -- fixed home whose pad would stand on that verge steps back toward the paddock until its rim
 -- (PAD_R) clears the verge's foot (tools/check_tracks.luau checks every pad beside the lane).
 local PIT_VERGE = 4.5
+-- Plot-local |X| of the pit lane's entry and exit taper tips: Build/TrackEdge PIT_HALF + PIT_TAPER
+-- (shared config cannot require the server module; tools/check_tracks.luau asserts they match).
+Land.PIT_REACH = 176
 local PAD_R = 4.5
 local function laneOuterZ(tier: number): number
 	return Tracks.MAIN_STRAIGHT_Z - Tracks.byTier(tier).width / 2 - 13 -- pit lane outer edge (Build/Trackside)
@@ -713,7 +716,8 @@ function Land.keepOuts(tier: number, stage: number): { Rect }
 	if tier >= 3 then
 		local hw = Tracks.byTier(tier).width / 2
 		local ze = Tracks.MAIN_STRAIGHT_Z - hw
-		table.insert(out, rect(-170, 170, ze - 14, ze + 1)) -- pit lane and wall (the pit crews stand on their boxes)
+		-- pit lane and wall, and the entry and exit tapers (the pit crews stand on their boxes)
+		table.insert(out, rect(-(Land.PIT_REACH + 2), Land.PIT_REACH + 2, ze - 14, ze + 1))
 	end
 	if tier >= 4 then
 		table.insert(out, rect(-141, -119, -181, -171)) -- podium

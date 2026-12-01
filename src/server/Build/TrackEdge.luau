@@ -57,7 +57,20 @@ TrackEdge.TAPER = 0.4 -- the plateau narrows by at most this many studs per stud
 TrackEdge.OUTER = TrackEdge.KERB_W + TrackEdge.RUNOFF_W - 0.5 -- run-off / gravel outer edge past the track edge (11)
 TrackEdge.SPLIT = TrackEdge.KERB_W + 3 -- run-off paint inside this, gravel outside, when both are bought
 TrackEdge.PIT_DEPTH = 13 -- pit lane: track edge -> lane outer edge (Build/Trackside)
-TrackEdge.PIT_TAPER = 18 -- pit lane entry / exit triangles' length along the straight
+-- The pit lane's full depth and its pit wall run plot-local X -PIT_HALF..PIT_HALF beside the main
+-- straight; its entry and exit taper to the track edge over PIT_TAPER past each end. Owner,
+-- play-test 2026-12-01: the way in and out was "fucking tiny" (18-stud tapers, their outer edge at
+-- 35.8 degrees to the lap, and a square wall end beside them: a Grand Prix car in the fast lane had
+-- to swerve about 25 degrees to rejoin). Now the outer edge runs at 11.1 degrees and a car leaving
+-- the fast lane at the pit wall's nose reaches the track turning about 8 degrees, with 3 studs or
+-- more of asphalt outboard of it the whole way (tools/check_tracks.luau checks that line).
+TrackEdge.PIT_HALF = 110
+TrackEdge.PIT_TAPER = 66 -- pit lane entry / exit triangles' length along the straight (was 18)
+-- 176: the taper tips. A shared constant, so it must fit the shortest main straight: the National
+-- Circuit's runs plot-local X -184.3..187.5 (the Championship Circuit's -222.5..217.1), and the tips
+-- stay 4 studs or more short of either end (tools/check_tracks.luau checks both tiers; Config/Land
+-- PIT_REACH mirrors this value, which the check also asserts).
+TrackEdge.PIT_REACH = TrackEdge.PIT_HALF + TrackEdge.PIT_TAPER
 TrackEdge.MAX_STEP = 0.06
 TrackEdge.MAX_SLOPE_DEG = 9.5
 
@@ -121,7 +134,7 @@ export type Edge = {
 	runoff: boolean,
 	gravel: boolean,
 	pit: boolean, -- pit lane beside the main straight (side -1)
-	pitHalf: number, -- the lane runs plot-local X -pitHalf..pitHalf, its tapers PIT_TAPER further
+	pitHalf: number, -- the lane runs plot-local X -pitHalf..pitHalf (PIT_HALF), its tapers PIT_TAPER further
 	cache: { [string]: any },
 }
 

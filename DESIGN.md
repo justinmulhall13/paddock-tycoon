@@ -44,6 +44,25 @@ the centre, is `docs/specs/island.md`.
    studs off the Dirt Track's edge by the start line, facing along the main straight with the camera behind
    you, so the first thing to do is run. Every respawn lands there (`Config/Land.spawn`; on the
    pit lane from the National Circuit on). 6 plots per server.
+   Then, the first time a save plays, **how-to-play cards** (`UI/Tutorial`, words and rules in
+   `UI/TutorialSteps`; 2026-12-01, the owner: "it should give a brief tutorial on how to play"):
+   five short cards, EARN CASH (run laps of your own track, every lap pays cash, clean laps in a
+   row pay more), BUILD YOUR PADDOCK (buy pads build the paddock and unlock vehicles), GET HOME
+   FAST (PADDOCK teleports you back from anywhere on the island), GRAND PRIX (a race every
+   `Races.INTERVAL`, read from the config, never written in; NEXT RACE counts down top right;
+   GO TO RACE, then pick a car) and HQ AND SHOP (one sentence each). NEXT / SKIP (the red X is
+   SKIP too), LET'S GO on the last card; Return or gamepad Y is NEXT, gamepad B is SKIP. While
+   a ProximityPrompt on the same key is on screen (the bike's Ride and the garage's Take to
+   track are gamepad Y) the card leaves that key to the prompt and its picture leaves the button.
+   Finishing or skipping saves `tutorialSeen` (the `TutorialDone` remote), so it shows once.
+   Saves from before it get false from the reconcile and see it once too (the game is not
+   launched; the owner asked to be told these things; SKIP is one press; no version bump). A
+   player who leaves mid-way sees it again next join; an admin reset (or SHOW TUTORIAL,
+   `/tutorial`) plays it again. It never covers the claim screen or its TEAM ... IS YOURS
+   confirmation: it waits for a paddock, then 1.5 s of quiet (no OpenPanel, not driving, not in
+   a race under way, no results card or celebration), and makes way for any of those later,
+   coming back on the same card. In unpublished Studio Play nothing is saved, so it shows on
+   every Play there.
 2. Run laps of the Dirt Track on foot. Every lap pays cash; sectors flash green/purple; clean laps
    build a streak (+5% per lap, max +50%). The **Running Shoes** unlock sprinting: hold Shift
    (gamepad L3, or the RUN button above jump on touch) for ×1.35 (`Progress.SPRINT_MULT`) while on
@@ -740,6 +759,18 @@ the centre, is `docs/specs/island.md`.
   pulsing or shine on the Robux buttons, and the Starter Pack popup waits 10 minutes, not 90 s
   (2026-11-19, the owner: the buttons were too big and the Robux too in your face). It keeps
   the bottom 40% of the screen clear for the on-foot thumbstick and scrolls instead.
+  `TopBar.button(name)` hands out a side button (nil while it or the menu is hidden) for the
+  how-to-play rings.
+- **How-to-play card** (`UI/Tutorial`, DisplayOrder 7: over the side menu, under toasts and
+  every panel): a 400 px wide Kit.window in the team colour with 16 px body copy, a STEP n OF 5
+  counter and SKIP / NEXT buttons (the gamepad's own Y and B pictures beside them after
+  controller input). It sits beside what it talks about (right of the side menu, below the
+  next-race pill), clear of RaceHud's top panels and the toasts, above the bottom 40% of a touch
+  screen, and draws a 3 px yellow ring that softly fades in and out round the real element (the
+  cash panel, PADDOCK, NEXT RACE, HQ and SHOP); a target that is hidden gets no ring. No world
+  dim, no gamepad selection: you can walk, run and jump with a card up. While the cards are due
+  or showing the LocalPlayer attribute `TutorialOpen` is true; the Starter Pack popup and the
+  NOT ENOUGH CASH card wait for it.
 - **Race HUD:** a next-race pill top right (34 px tall, as wide as its text, at most 300 px),
   and from one minute out the 480 × 80 registration banner with GO TO RACE (CHANGE CAR once
   entered). The **car picker** lists your ground cars
@@ -1013,8 +1044,20 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   past each band's end, so no band ends in a face), then a grass verge falling 0.64 over 4.5
   studs (7.6 degrees) to 0.04 under the lawn. The pit lane is built on the track's own chords
   (`Trackside` takes its quads from `TrackEdge`) and is part of that level band, with the verge
-  widened beside its entry and exit tapers. The same 4.5-stud verge runs along the lane's outer
-  edge onto the paddock, so a car out of the garages or back from the paddock gate drives straight
+  widened beside its entry and exit tapers. Its shape (owner, play-test 2026-12-01: the way in and
+  out was far too tight): full depth (13) and the pit wall over plot-local X -110..110
+  (`TrackEdge.PIT_HALF`), then a 66-stud taper at each end (`PIT_TAPER`) to the track edge at X
+  176 (`PIT_REACH`), its outer edge at 11.1 degrees to the lap (it was 18 studs, 35.8 degrees,
+  past a wall to X 150). The pit wall ends in a 6-stud pointed nose in team colour at each end,
+  with a slightly wider frictionless collider, so a car cutting in or rejoining glances off it. The
+  lane's outer line follows each taper's edge, mitred onto the straight line at the lane's corner
+  (no notch; the slanted piece is 0.01 higher where they overlap). A car leaving the fast lane at the nose tip turns
+  about 8 degrees to reach the track at the tip, with 3 studs or more of asphalt outboard of it
+  the whole way (it was about 25 degrees). One shape on both the National and the Championship
+  Circuit, so the tips stay 8 studs short of the west end of the National Circuit's straight;
+  `check_tracks` checks the tips against both straights, the edge angle and that line. The armco
+  and corner barriers leave a gap over the whole lane and both tapers. The same 4.5-stud verge
+  runs along the lane's outer edge onto the paddock, so a car out of the garages or back from the paddock gate drives straight
   up onto the lane; the pads on that strip (`Land` pitStripZ, and the chairs, lamp and podium
   homes beside them) stand back from its foot, midway between it and the bay openings, and on the
   Championship Circuit, where the strip is only 11 studs, their track side sits a little into the

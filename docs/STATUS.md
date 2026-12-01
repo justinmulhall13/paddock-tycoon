@@ -129,6 +129,134 @@ synced to Studio or play-tested; needs a Studio screenshot review of the Team Of
   plays: drive the Cigar Classic round the Kart Circuit hairpins by hand, and screenshot-review an
   owned Cigar Classic under the camp carport on a tier-1 plot.
 
+## Owner play-test 2026-12-01 (tutorial, pit lane)
+The owner, playing in Studio: "When I first log in as well It should give a brief tutorial on how
+to play. tell that the paddock button teleports back to shi and races occur every 15 min. ALso
+the pit lane back into the main race track is fucking tiny fix box sides entrance and exit larger
+please". Branch playtest/1201-tutorial-pitlane, offline only: not synced to Studio, not seen in
+Play, not pushed. The two sections below have the detail.
+What changed:
+- How-to-play cards after the team claim, once per save: EARN CASH, BUILD YOUR PADDOCK, GET HOME
+  FAST (PADDOCK teleports you home), GRAND PRIX (one every 15 minutes, read from
+  `Races.INTERVAL`), HQ AND SHOP. NEXT / SKIP, Return or gamepad Y, gamepad B. Final pass: while
+  a prompt on gamepad Y is on screen (the bike's Ride, the garage's Take to track), Y is left to
+  the prompt and the Y picture leaves NEXT, so one press never mounts the bike and turns or
+  finishes the guide.
+- Pit lane (National and Championship Circuit, Pit Lane & Pit Wall owned): entry and exit taper
+  over 66 studs instead of 18, out to X 176; the full-depth lane and pit wall run X -110..110 and
+  the wall ends in a pointed team-colour nose. Final pass: the outer white line is mitred where
+  the slanted taper line meets the straight one (it had a half-stud notch at both corners).
+What to try in Play (only when the owner is not playing):
+- **In unpublished Studio Play nothing is saved, so the cards show on every Play. That is by
+  design; SKIP closes them in one press.** Then: the card's look and rings on desktop, a phone in
+  Device Simulator (card above the thumbstick, text 14 px or more), a controller (Y and B
+  pictures, walking with a card up, B still closing panels, and with a card up walk to a parked
+  bike and a garage bay: Y must ride / take to track and leave the card where it was), the
+  hand-off from TEAM ... IS YOURS, the card stepping aside under the HQ tablet and in a drive,
+  RESET MY SAVE bringing it back, any body text cut off.
+- Drive a Grand Prix car in and out of the pit lane at speed at both ends, on both tiers.
+What to screenshot-review: the pit-lane list (a) to (i) in the section below, including the
+outer line's mitre at both lane corners (no notch, no z-fighting with `tools/dev/zscan2.luau`).
+Suite at the final pass: selene src (0/0), tools/test_services.sh (tutorial_flow 64 checks),
+tools/check_generated.sh, test_roam, test_physics, test_progress, test_tutorial, check_tracks,
+check_circuit, and the island-bundled test_facility, test_wrap, test_trackside_pads (only the 4
+known entries).
+
+## Play-test 2026-12-01: how-to-play cards on first join (branch playtest/1201-tutorial-pitlane, offline only)
+The owner, playing in Studio: "When I first log in as well It should give a brief tutorial on how
+to play. tell that the paddock button teleports back to shi and races occur every 15 min."
+Offline only: not synced to Studio and never seen in Play (Studio was in use).
+What a player sees:
+- After the CHOOSE YOUR TEAM panel and its TEAM ... IS YOURS confirmation have closed (never over
+  them) and 1.5 s of quiet: five small cards in the team colour, one at a time, each beside what
+  it talks about with a soft yellow ring round the real HUD element. EARN CASH (laps pay cash,
+  clean laps in a row more; rings the cash panel), BUILD YOUR PADDOCK (the glowing buy pads build
+  it and unlock vehicles), GET HOME FAST (PADDOCK teleports you home from anywhere; rings
+  PADDOCK), GRAND PRIX ("A Grand Prix starts every 15 minutes", from `Races.INTERVAL`; NEXT RACE
+  counts down top right; GO TO RACE, then pick a car; rings the pill), HQ AND SHOP (one sentence
+  each; rings both). NEXT / SKIP, the red X is SKIP, LET'S GO on the last. Return or gamepad Y is
+  NEXT, gamepad B is SKIP; the button pictures show after controller input. While a prompt on
+  the same key is on screen (the bike's Ride and the garage's Take to track are gamepad Y), the
+  key is left to the prompt and its picture leaves the button. Nothing dims, nothing
+  takes the gamepad selection: you can walk and jump with a card up. On a phone the card stays
+  above the bottom 40% (thumbstick and jump) and draws at 0.88.
+- A panel (HQ, SHOP, REWARDS, the car picker), a drive, a race you are entered in, the results
+  card or a celebration hides the card; it comes back on the same card afterwards.
+- Saved once finished or skipped (`tutorialSeen`, `TutorialDone` remote). Existing saves see it
+  once too (decided: the game is not launched, the saves are the owner's and testers', the owner
+  asked to be told exactly this, SKIP is one press, and no VERSION bump so older servers never
+  kick). A player who leaves mid-way sees it again. An admin reset shows it again; the admin
+  panel's SHOW TUTORIAL and `/tutorial` (new chat only) replay it on your screen without touching
+  the save.
+- The Starter Pack popup and the NOT ENOUGH CASH card wait while the cards are due (LocalPlayer
+  attribute `TutorialOpen`). Rewards never opens by itself, so nothing else stacks with it.
+- **In unpublished Studio Play nothing is saved, so the cards show on every Play there.** SKIP
+  closes them in one press. That is not a bug.
+- Code: `UI/TutorialSteps` (pure: words, the show / wait / never gate, card placement),
+  `UI/Tutorial` (the card, rings, keys, flow), `TopBar.button(name)`, Offers' two checks, the
+  `Tutorial` entry in Main's LATER list, AdminPanel's SHOW TUTORIAL, PlayerData `tutorialSeen`.
+- Tests: `luau tools/test_tutorial.luau` (126 checks: 4 to 6 steps, whole words, the interval read
+  not written, the content asked for, the gate, placement), `tools/services/tutorial_flow.luau`
+  (64 checks on the real module with a fake card: claim first, step aside and come back, keys
+  bound only while shown, one TutorialDone, admin reset and replay, an older server never shows
+  it; mutation-checked), `migrate.luau` (the save field, the Sync, one Patch), `hud_words` (now
+  scans Tutorial and TutorialSteps).
+- Still to do in Play (only when the owner is not playing): (a) desktop: the card's look, the
+  ring round the cash panel, PADDOCK, NEXT RACE (the top-right chat window can push the pill
+  down), HQ and SHOP, and that the card sits clear of the side menu, the registration banner and
+  toasts; (b) a phone (Device Simulator): the card above the thumbstick, text at 14 px or more;
+  (c) a gamepad: Y and B pictures, walking with a card up, B closing panels as before; (d) the
+  hand-off from TEAM ... IS YOURS and the teleport home; (e) step aside under the HQ tablet and
+  in a drive; (f) RESET MY SAVE then the cards again. The text sizes come from TextService with
+  Gotham Bold (as Lobby), so a body that wraps one line short would show clipped: look for it.
+- Not done: the NEXT RACE pill is found by instance names (RaceHud.ChipHolder.NextRace); a
+  rename there drops its ring silently (the words still say where to look).
+
+## Play-test 2026-12-01: wider pit lane entry and exit (branch playtest/1201-tutorial-pitlane, offline only)
+The owner, driving the Championship Circuit on their plot: "the pit lane back into the main race
+track is fucking tiny fix box sides entrance and exit larger please". Their spot (plot-local -144,
+-155) was in the old lane's west end. Offline only: not synced to Studio, not play-tested.
+What a player sees, on the National and the Championship Circuit once the Pit Lane & Pit Wall is
+bought (the Grand Prix circuit's pit lane is separate code and already gentle; unchanged):
+- The entry and exit taper over 66 studs instead of 18 (their outer edge at 11.1 degrees to the
+  lap, was 35.8), out to plot-local X 176 (was 168). A car in the fast lane rejoins the track
+  turning about 8 degrees with 3 studs or more of asphalt outboard, instead of a 25-degree swerve.
+- The full-depth lane and the pit wall are shorter: X -110..110 (was -150..150). The pit boxes,
+  crews, engineers' stand, spawn and track link do not move. The wall ends in a 6-stud pointed
+  nose in team colour at each end (a frictionless collider a little wider), so a late car glances
+  off instead of hitting a square end. The lane's outer white line follows each slanted edge.
+- The armco and corner barriers leave a gap over the whole lane and both tapers. The verge beside
+  the tapers, the kerbs, run-off and gravel at the bends' ends follow the new shape (layer
+  signatures bumped: PitLane e2, Kerbs k3, Verge p3, Runoff and Gravel v3, Barriers w4, so built
+  plots rebuild). No buy pad, yard light pole or structure spot moves (checked offline); boards,
+  banners, floodlights and the arch keep their old keep-out zones (174 and 190), which still
+  cover the new lane. The Championship Circuit's footbridge tower now stands on the lawn beside
+  the exit taper instead of the lane's verge.
+- Pit-lane timing is unaffected: plot laps project onto the centreline, plot AI does not use the
+  lane, and the pit limiter, pit triggers and pit stops are Grand Prix only.
+- Plans from the real track geometry, before above after, with zooms of both ends:
+  [National Circuit](research/pitlane-1201/pitlane_tier3.png),
+  [Championship Circuit](research/pitlane-1201/pitlane_tier4.png).
+- Limits: one shape for both tiers, so the National Circuit's west taper tip is 8 studs from the
+  end of its straight (`tools/check_tracks.luau` asserts 4 or more). Longer tapers on the
+  Championship Circuit only (room to about X 213) would need per-tier values in TrackEdge,
+  Builder, Trackside, Land and check_tracks. A painted blend line from each nose to the track
+  edge was not added (owner's call).
+- Studio screenshot review still to do (only when the owner is not playing): (a) both wall noses
+  from track height and from above: no gap to the wall's end, the cap's overhang, no z-fighting
+  (`tools/dev/zscan2.luau`); (b) the taper edges and verge from all sides on both tiers, and the
+  slanted lines' mitre onto the straight outer line at the lane's corner (no notch, no
+  z-fighting; the slanted piece is 0.01 higher); (c) the armco and corner barrier ends near X
+  176 with Armco Guardrail or Foam Barrier Blocks owned; (d) the catch fence runs and posts on the
+  wall ending at X 110 with Debris Fencing owned; (e) the Championship Circuit footbridge tower on the lawn beside the exit
+  taper; (f) the National Circuit's west taper tip against the last bend's kerbs, run-off and
+  gravel; (g) the National Circuit view from the spawn and the track link; (h) a Grand Prix car
+  driven in and out at speed at both ends; (i) compare with the plans above.
+- Offline checks at the commit: selene src (0 errors, 0 warnings), tools/test_services.sh,
+  tools/check_generated.sh (LapTimes and TyrePace current), check_tracks (all layouts OK, with
+  the new pit lane entry and exit line), check_circuit, test_trackside_pads (only the 4 known
+  entries, same as before), test_progress, test_physics, test_roam, test_facility, test_wrap.
+
 ## QA pass 2, 2026-11-26 (branch qa/pass-1126, merged to master 2026-11-30, offline only)
 A second full QA pass (50 commits, 3b77673..c582384, each commit message says what changed and how
 it is tested). Offline only: not synced to Studio and not play-tested by the owner. What a player
