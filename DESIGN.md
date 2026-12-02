@@ -132,6 +132,25 @@ the centre, is `docs/specs/island.md`.
    the only way to buy a cash upgrade: the HQ tablet has no buy buttons, and the server refuses
    the client's `Buy` remote ("Walk onto its pad in your paddock to buy it"). Every purchase
    builds in with a staggered rise animation, sound and confetti.
+   **Pad guide** (2026-12-02, `docs/TIME_TO_MAX.md` fix 4: cut the time to find and walk to the
+   next pad in half, keeping walk-over pads). The moment the player can pay for a pad, a trail of
+   yellow lights on the ground leads from them to it, a chasing light running along it toward the
+   pad, and the pad gets a pulsing yellow ring and a bouncing yellow arrow over its card (drawn
+   through walls, fixed pixel size, so it reads across the plot and on a phone). No words. Which
+   pad (`Controllers/PadGuidePick`, tested by `tools/test_pad_guide.luau`): only one the player can
+   afford now (a red pad would not buy when they got there), never a locked vehicle or a Robux pad;
+   an affordable pad within 16 studs on their floor first, else the one already led to while it
+   stays affordable, else the cheapest (cheapest first grows income fastest). The route is
+   PathfindingService's, so it goes round the garages, in at the HQ's door and up the stairs to a
+   pad on an upper floor; with no path (from inside a car, or the far floor not streamed in yet) a
+   straight line along the ground. It is worked out again on a new pad, 10 studs off the route (at
+   most every second) and every 4 s. The trail shows the next 36 lights (3.5 studs apart); the
+   arrow marks the pad beyond. The server sends the owner's unlocked item pads (plot-local spot and
+   price) as `PadSpots` on every change and on Ready (`Services/BuyPads`), so a pad streamed out
+   on the client is still found. Hidden in a Grand Prix, while a panel is open, off the player's
+   own plot, when nothing is affordable and once they stand on the pad; shown on foot and in a
+   vehicle (a pad buys only on foot, so a driver hops out at the end). Client-only parts, no
+   collisions or ray hits, a 0.1 s update and one `BulkMoveTo`.
    **HQ and Team Office.** The HQ button (or B) opens the garage only, titled HQ GARAGE with no
    tab strip: a Robux strip on top (2X CASH, VIP PASS, FLYING CAR, only the passes not owned yet,
    as many as fit one row; nothing in the garage sells for cash), then the vehicles you own with
@@ -1047,6 +1066,12 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   Season 4 complete for a casual kid (+2.3 h to Season 10); halving the days played doubles the
   calendar days; never racing is slightly quicker in play time (races take session time and the
   cash is not needed). Only the grinder depends on races: never racing adds ~30 min to Season 4.
+- The pad guide's effect is an assumption until play-test data comes in: half the time to notice
+  and walk to a pad (`GUIDE_FACTOR`). The default run is without it (the ARCHES numbers were set
+  before it); `luau tools/sim_players.luau -a 120 1000 guide` runs with it: casual kid Season 4
+  complete 4:07 -> 3:42 (day 37 -> 33), Season 10 8:09 -> 7:03; regular 3:50 -> 3:32 and 7:36 ->
+  6:41; casual kids who ever get a vehicle 64.5% -> 68.0%, hire a driver 4.5% -> 6.5%; all new
+  players Season 4 complete 25.0% -> 26.6%. The greedy sim does not change (it buys in 4 s).
 
 ## World
 - The central complex (plots, circuit, hub, lobby and promenades) stands on its quays at Y = 0,

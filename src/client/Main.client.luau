@@ -41,6 +41,7 @@ local LATER: { Entry } = {
 	{ name = "Shop", path = { "UI", "Shop" } },
 	{ name = "Offers", path = { "UI", "Offers" } }, -- after Shop and TopBar: timed Robux offers and cash nudges
 	{ name = "PadFX", path = { "Controllers", "PadFX" } }, -- bobs the Robux pad labels the server tags
+	{ name = "PadGuide", path = { "Controllers", "PadGuide" } }, -- the trail of lights to the next pad you can afford
 	{ name = "GarageGate", path = { "Controllers", "GarageGate" } }, -- the parked vehicles' prompts: owner only, off while seated
 	{ name = "Rewards", path = { "UI", "Rewards" } },
 	{ name = "Celebrate", path = { "UI", "Celebrate" } },
