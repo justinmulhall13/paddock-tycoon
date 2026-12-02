@@ -562,16 +562,18 @@ the centre, is `docs/specs/island.md`.
   sight, nothing hanging in mid-air) with an alloy ring, a carbon end cap and a carbon heat shield.
   The rear disc and sprocket sit between the spokes' and the hub's faces inboard of the swingarm,
   and every small part is offset so `tools/dev/zscan2.luau` finds no coplanar pair. The AI rider
-  figure is sized like a player's avatar on this bike (round 3's read as a stick figure: limbs
-  0.3 studs thick on a bike 6.7 long): Secondary leathers (so it stands out from the Primary
-  bodywork), a broad torso tube (about 1 stud) lying low along the tank with a cross tube for the
-  shoulders, a Primary aero hump and shoulder panels, an Accent spine stripe, a race helmet (a
-  Primary shell with the chin bar fused into it, a dark visor band wrapping round the front, an
-  Accent stripe over the crown, a Secondary spoiler), elbows tucked in and bent to the clip-ons,
-  rounded leather gloves, thick thighs and shins with rounded knees and Accent slider pucks (which
-  just reach the ground at a ghost's full 62-degree lean), rounded boots on the rearsets
-  (`GripHalf` tells it where the grips are). **Part budget: about 880** (881 visible parts on the
-  bike, the rider figure 36 more; concept B came in at 805, the first polish 706, round 2 773,
+  figure (round 5, `motoRider` in BodyKit) is a real rider's proportions on this bike (about
+  1.75 m standing, laid out in the bike's metres; round 4's read as a snowsuit: white balloon
+  limbs, shoulder spheres, elbows wider than the fairing, the helmet a helmet-height over the
+  screen) in a full race tuck: hips back on the seat pad against the tail hump, one torso tube
+  lying along the tank and tapering from the shoulders, the chin down on the tank right behind the
+  screen with the visor at its top edge, shoulders and elbows inside the fairing's width in the top
+  view (the elbows down on the knees), slim limbs (arms about 10 cm, thighs 15 cm), knees tucked
+  into the side fairing on Accent slider pucks, boots on the pegs. Primary leathers with Secondary
+  stripes along the hump, forearms and thighs, a Secondary helmet with a Primary crown stripe and
+  spoiler, a wrap-round smoked visor (a disc set into the shell), dark gloves, cuffs and boots
+  (`GripHalf` gives its scale and the grips). **Part budget: about 880** (881 visible parts on the
+  bike, the rider figure 46 more; concept B came in at 805, the first polish 706, round 2 773,
   round 3 807). The judge's aim was 650-700, but the critic's round-3 verdict was that the bike
   lacked density (no layered side pods, no fins, no visible aero in profile), so round 4 spends
   about 75 parts on exactly that: the second wing box, the stacked third element, the louvres,
