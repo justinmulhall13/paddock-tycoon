@@ -2,21 +2,39 @@
 
 Updated 2026-12-02. Newest first. A new chat should read this, then `CLAUDE.md`.
 
-## Pacing prices 2026-12-02 (branch pacing-prices, off playtest/1202-pacing, local only, not pushed)
-The owner said yes to `docs/TIME_TO_MAX.md`'s fixes; this branch is fixes 1, 2, 3 and 5 (prices).
-Fix 4 (a shorter walk to the buy pads) is a separate lane.
-- What changed: Rusty Roadster $90 to $25 (now the first buy of every season), East Lot $1,200 to
-  $600, Hand-Painted Sponsor Sign $1,500 to $800, Carbon Spikes $2,000 to $1,000, Rental Kart
-  $2,200 to $1,200, Kart Circuit $5,500 to $3,000, Reserve Driver $11,000 to $4,000 (same
-  requirements), Shifter Kart $20,000 to $12,000, Cigar Classic $60,000 to $35,000. Hand-set:
-  `tools/calibrate.luau` would undo them. `tools/test_progress.luau` now checks the Rusty Roadster
-  is the first buy in every season and the Reserve Driver costs less than the Shifter Kart.
-- Greedy sim (`tools/sim.luau`): first kart 7:31 (was 10:48), Kart Circuit 8:20 (12:14), first
-  driver 9:03 (19:32), GP-1 49:58 (61:28), season 1 70:34 (82:04), plot maxed 3.19 h (3.62 h).
-- Real players (`tools/sim_players.luau -a 120 1000`): casual kid first driver 0:26 / day 4 (was
-  0:45 / day 7), Season 4 complete 3:25 / day 30 (4:07 / day 37); 31% of casual kids hire a
-  driver (4.5%), 39% reach the Kart Circuit (25%), 72% get a vehicle (65%).
-- Not checked in Studio (the owner is playing): the cheaper pads only change numbers on the pads.
+## Pacing pass 2026-12-02 (branch playtest/1202-pacing, local only, not pushed)
+The owner said "Yes, apply fixes" to `docs/TIME_TO_MAX.md`'s top five. Merged from two lanes,
+pacing-prices (fixes 1, 2, 3 and 5) and pacing-guide (fix 4); the lane branches are kept.
+- **Try in Play:**
+  - A fresh save: the first thing you can buy is the **Rusty Roadster for $25** at the bike rack
+    by the start line, before Clear the Junk ($50).
+  - The **pad guide**: when you can afford a pad, a trail of yellow lights on the ground leads to
+    it, with a chasing light, a pulsing yellow ring on the pad and a bouncing yellow arrow over its
+    card. It hides in a Grand Prix, with a panel open, off your plot, when nothing is affordable
+    and once you stand on the pad. Check it on foot, in a car, up the HQ stairs and on a phone
+    (the arrow draws through walls). Not yet screenshot-reviewed: the arrow shape, the ring under
+    the pad's rim, lights on stairs and floors, the arrow's height over the card.
+  - The **first driver at $4,000** (Hire Reserve Driver) comes right after the Kart Circuit
+    ($3,000, after the $600 East Lot) and the $1,200 Rental Kart, its two requirements, and
+    before the Shifter Kart. The greedy sim hires it at 9:03 (was 19:32).
+- Prices: Rusty Roadster $90 to $25, East Lot $1,200 to $600, Hand-Painted Sponsor Sign $1,500 to
+  $800, Carbon Spikes $2,000 to $1,000, Rental Kart $2,200 to $1,200, Kart Circuit $5,500 to
+  $3,000, Reserve Driver $11,000 to $4,000 (same requirements), Shifter Kart $20,000 to $12,000,
+  Cigar Classic $60,000 to $35,000. Hand-set: `tools/calibrate.luau` would undo them.
+  `tools/test_progress.luau` checks the Rusty Roadster is the first buy in every season and the
+  Reserve Driver costs less than the Shifter Kart.
+- Pad guide: `Controllers/PadGuide` (client-only neon parts, PathfindingService route, straight
+  ground line as a fallback) and `Controllers/PadGuidePick` (pure: target, show gate, route maths;
+  `tools/test_pad_guide.luau`, 46 checks). The server sends the owner's unlocked item pads as
+  `PadSpots` (`Services/BuyPads`, 7 new checks in `tools/services/buypads.luau`).
+- Numbers (`tools/sim_players.luau -a 120 1000 guide`, the guide modelled as half the time to
+  notice and walk to a pad) match the report's fix-6 prediction exactly: casual kid first driver
+  0:20 / day 3 (was 0:45 / day 7), Season 4 complete 2:58 / day 26 (4:07 / day 37), Season 10
+  5:56 / day 52 (8:09 / day 76); 34% of casual kids hire a driver (4.5%). Greedy sim 3.19 h to
+  Season 4 complete (3.62 h). Details in `docs/TIME_TO_MAX.md` "Applied 2026-12-02".
+- Open: the guide's real effect is an assumption until play-test or live data; the default
+  `sim_players` run still leaves it out. UI files of the theme branch (playtest/1202-f1-theme) were
+  not touched.
 
 ## Motorbike mesh body 2026-12-02 (branch playtest/1201-moto-polish, local only, not pushed)
 The owner: "Try a mesh body". Mesh round 1.

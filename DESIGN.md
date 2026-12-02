@@ -1067,11 +1067,14 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   calendar days; never racing is slightly quicker in play time (races take session time and the
   cash is not needed). Only the grinder depends on races: never racing adds ~30 min to Season 4.
 - The pad guide's effect is an assumption until play-test data comes in: half the time to notice
-  and walk to a pad (`GUIDE_FACTOR`). The default run is without it (the ARCHES numbers were set
-  before it); `luau tools/sim_players.luau -a 120 1000 guide` runs with it: casual kid Season 4
-  complete 4:07 -> 3:42 (day 37 -> 33), Season 10 8:09 -> 7:03; regular 3:50 -> 3:32 and 7:36 ->
-  6:41; casual kids who ever get a vehicle 64.5% -> 68.0%, hire a driver 4.5% -> 6.5%; all new
-  players Season 4 complete 25.0% -> 26.6%. The greedy sim does not change (it buys in 4 s).
+  and walk to a pad (`GUIDE_FACTOR`). The default run and the table above are without it (the
+  ARCHES numbers were set before it); `luau tools/sim_players.luau -a 120 1000 guide` runs with it.
+  With the pacing prices and the guide together: casual kid first driver 0:20 / day 3, Season 1
+  complete 0:58 / day 9, Season 4 complete 2:58 / day 26, Season 10 5:56 / day 52; regular Season 4
+  / Season 10 complete 3:06 / 6:02; grinder 2:42 / 5:19; AFK idler 2:46 / 5:24. Casual kids who ever
+  get a vehicle / reach the Kart Circuit / hire a driver 76.2% / 44.6% / 34.4%; all new players
+  86.9% vehicle, 63.9% driver, 29.5% Season 4 complete, 17.1% Season 10. These match
+  `docs/TIME_TO_MAX.md`'s fix-6 prediction. The greedy sim does not change (it buys in 4 s).
 
 ## World
 - The central complex (plots, circuit, hub, lobby and promenades) stands on its quays at Y = 0,

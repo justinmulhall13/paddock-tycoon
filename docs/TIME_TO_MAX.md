@@ -1,8 +1,9 @@
 # How long does it take to max Paddock Tycoon?
 
 2026-12-02, branch `analysis/1202-time-to-max`. Model numbers only: nobody played in Studio for this.
-No game code or prices were changed. The price changes in "What to change" were tested on a scratch
-copy of the config.
+No game code or prices were changed for this report. The price changes in "What to change" were
+tested on a scratch copy of the config. Fixes 1-5 were then applied: see "Applied 2026-12-02" at
+the end. The rest of the report keeps its before numbers.
 
 ## The short answer
 
@@ -352,3 +353,43 @@ cp -R tools $W/ && cp -R src/shared $W/src/
 
 Player types, their sources and every assumption are in the `ARCHES` table at the top of
 `tools/sim_players.luau`.
+
+## Applied 2026-12-02
+
+The owner said yes to fixes 1-5. Branch `playtest/1202-pacing` merges two lanes:
+
+- **Prices** (fixes 1, 2, 3 and 5, `Config/Catalog.luau`): Rusty Roadster $90 to $25 (the first
+  buy of every season), East Lot $1,200 to $600, Hand-Painted Sponsor Sign $1,500 to $800, Carbon
+  Spikes $2,000 to $1,000, Rental Kart $2,200 to $1,200, Kart Circuit $5,500 to $3,000, Reserve
+  Driver $11,000 to $4,000 (same requirements), Shifter Kart $20,000 to $12,000, Cigar Classic
+  $60,000 to $35,000. Hand-set, so `tools/calibrate.luau` would undo them.
+- **Pad guide** (fix 4, `Controllers/PadGuide`): when a pad is affordable, a trail of yellow lights
+  on the ground leads to it, with a ring and an arrow on the pad. Walk-over pads stay. Its effect
+  is still the report's assumption, half the time to notice and walk to a pad
+  (`tools/sim_players.luau ... guide`, `GUIDE_FACTOR = 0.5`); nobody has measured it yet.
+
+Rerun on the merged tree (`luau tools/sim_players.luau -a 120 1000 guide`, `luau tools/sim.luau`):
+
+| | Before | Fix-6 prediction | Applied |
+|---|---|---|---|
+| Casual kid: first driver | 0:45 / day 7 | 0:20 / day 3 | 0:20 / day 3 |
+| Casual kid: Season 1 complete | 1:23 / day 13 | 0:58 / day 9 | 0:58 / day 9 |
+| Casual kid: Season 4 complete | 4:07 / day 37 | 2:58 / day 26 | 2:58 / day 26 |
+| Casual kid: Season 10 complete | 8:09 / day 76 | 5:56 / day 52 | 5:56 / day 52 |
+| Casual kid: quiet stretches over 3 min in Season 1 (p50) | 6 | 3 | 3 |
+| Casual kid: longest quiet stretch in Season 1 (p50 / p90) | 7 / 12 min | | 5 / 7 min |
+| Regular: Season 4 / Season 10 complete | 3:50 / 7:36 | 3:06 / 6:02 | 3:06 / 6:02 |
+| Casual kids: vehicle / Kart Circuit / driver | 64.5 / 25.3 / 4.5% | 76.2 / 44.6 / 34.4% | 76.2 / 44.6 / 34.4% |
+| Casual kids: finish Season 1 | 0.3% | 1.8% | 1.8% |
+| All new players: vehicle / driver / Season 4 / Season 10 | 80.5 / 44.8 / 25.0 / 12.5% | 86.9 / 63.9 / 29.5 / 17.1% | 86.9 / 63.9 / 29.5 / 17.1% |
+| Greedy sim: Season 4 / Season 10 complete | 3.62 / 6.23 h | 3.19 / 5.60 h | 3.19 / 5.60 h |
+
+Every number matches the prediction, as it should: the merged tree runs the same prices and the
+same walk assumption the prediction used. Without the guide (`-a 120 1000`, the prices alone) the
+casual kid has the first driver at 0:26 / day 4 and Season 4 complete at 3:25 / day 30, and 72.4% /
+39.3% / 31.0% get a vehicle / the Kart Circuit / a driver. Grinder and AFK idler, with the guide:
+Season 4 complete 2:42 and 2:46, Season 10 5:19 and 5:24. The greedy sim's first driver is now at
+9:03 (was 19:32) and Season 1 done at 70:34 (82:04).
+
+Still to do from the list: fix 7's free rewards in the dead zones, fix 8 (Seasons 5-10), and real
+play-test data to replace the guide's assumed effect.
