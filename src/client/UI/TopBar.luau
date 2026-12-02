@@ -18,6 +18,9 @@
 --     third column, then the menu scrolls. It sits below the Roblox top bar (CoreUISafeInsets),
 --     above the touch steering while driving, and slides out while the race timing tower (also
 --     on the left) is up.
+--   * Racing trim (2026-12-02, the owner: "more of a racing vibe"): the cash panel wears the
+--     team's livery slashes on its right end (yellow and white before a team is claimed) and a
+--     small red and white kerb across its bottom edge. Nothing racing goes on the Robux pills.
 --   * Sets Kit.accent to the claimed team's primary colour and fires TopBar.AccentChanged.
 --
 --   TopBar.init()
@@ -67,13 +70,13 @@ local L = {
 	EDGE_X = 8, -- from the safe area's left edge
 	TOP_GAP = 8, -- below the Roblox top bar
 	BOTTOM_GAP = 12,
-	COL_W = 176, -- cash panel; it widens when the team and season chips both need the room
+	COL_W = 192, -- cash panel (176 before the livery); it widens when the chips or the rate need the room
 	CHIP_TOP = 10, -- the team and season chips straddle the cash panel's top edge
 	CHIP_H = 20,
 	CHIP_PAD = 8, -- chip text inset, each side
 	CHIP_INSET = 8, -- chips from the cash panel's left and right ends
 	CASH_H = 52,
-	GAP = 6,
+	GAP = 10, -- the kerb tape across the cash panel's bottom edge hangs 6 px into this
 	BOOST_H = 30,
 	BTN = 44, -- 2026-11-19, the owner: the menu buttons were too big (56)
 	BTN_X = 8, -- the first column sits this far in, so a wide caption tag stays on screen
@@ -89,7 +92,15 @@ local L = {
 	MAX_COLS = 3,
 	STEER_GAP = 10,
 	THUMB_RESERVE = 0.4, -- share of the screen height kept clear for the on-foot thumbstick
+	-- racing trim on the cash panel
+	LIVERY_W = 36, -- the livery slashes' clip, on the panel's right end
+	LIVERY_R = 14, -- clip from the panel's right edge: clear of its 12 px corners
+	TAPE_INSET = 10, -- the kerb tape's ends from the panel's left and right edges
+	TAPE_BUILT = 480, -- the tape's bars are laid once for this width; it is then resized, never rebuilt
+	AMOUNT_X = 46, -- the cash amount's left edge (right of the coin)
+	TEXT_GAP = 4, -- between the cash text and the livery
 }
+local LIVERY_SPACE = L.LIVERY_W + L.LIVERY_R
 local HEAD_H = L.CHIP_TOP + L.CASH_H + L.GAP + L.BOOST_H
 local PILL_HANG = L.PILL_H // 2 -- a price pill straddles its button's top edge
 local TAG_HANG = L.TAG_H // 2 -- a caption tag straddles its button's bottom edge
@@ -172,6 +183,8 @@ type Ui = {
 	boostText: TextLabel,
 	boostPill: Kit.RobuxPill,
 	grid: ScrollingFrame,
+	livery: Frame,
+	tape: Frame,
 }
 
 local ui: Ui? = nil
@@ -238,6 +251,42 @@ local function vivid(c: Color3): Color3
 		return Color3.fromHSV(h, s, 0.6)
 	end
 	return c
+end
+
+local function luma(c: Color3): number
+	return 0.299 * c.R + 0.587 * c.G + 0.114 * c.B
+end
+
+-- The cash panel's livery on its dark Carbon face: the team primary (lifted if too dark) as the
+-- wide slash and whichever of the secondary and accent reads better on Carbon as the thin one;
+-- yellow and white before a team is claimed.
+local function liveryColors(team: Teams.Team?): (Color3, Color3)
+	if not team then
+		return C.Yellow, C.White
+	end
+	local primary, secondary, accent = Kit.teamColors(team)
+	local base = luma(C.Carbon)
+	local thin = if math.abs(luma(secondary) - base) >= math.abs(luma(accent) - base) then secondary else accent
+	return vivid(primary), thin
+end
+
+-- Recolours the livery slashes in place (never rebuilt), with Kit.livery's outline rule: a 2 px
+-- outline only on a slash within 40 luminance of the Carbon face.
+local function paintLivery(clip: Frame, wide: Color3, thin: Color3)
+	local colors: { [string]: Color3 } = { Secondary = wide, Accent = thin }
+	for name, c in colors do
+		local bar = clip:FindFirstChild(name)
+		if bar and bar:IsA("Frame") then
+			bar.BackgroundColor3 = c
+			local near = math.abs(luma(c) - luma(C.Carbon)) * 255 < 40
+			local edge = bar:FindFirstChildOfClass("UIStroke")
+			if edge then
+				edge.Enabled = near
+			elseif near then
+				Kit.stroke(bar, C.Outline, 2, 0)
+			end
+		end
+	end
 end
 
 -- Shop, required on first use (it is required after us; nothing here needs it at load).
@@ -479,6 +528,11 @@ end
 -- Build
 
 local CHIP_TEXT = 14
+-- The cash amount's y with the rate line under it, and centred without it. The rate line sits
+-- 2 px higher than before the kerb tape, whose top outline is at CASH_H - 6.
+local AMOUNT_Y_RATE = 8
+local AMOUNT_Y_ALONE = (L.CASH_H - 26) // 2
+local RATE_Y = 31
 
 local function chip(parent: Instance, name: string, color: Color3): (Frame, TextLabel)
 	local f = Kit.frame({
@@ -509,19 +563,30 @@ local function setChipText(f: Frame, t: TextLabel, text: string)
 	f.Size = UDim2.fromOffset(even(fredokaWidth(text, CHIP_TEXT) + 2 * L.CHIP_PAD), L.CHIP_H)
 end
 
+-- px right of the cash text: the gap and the livery on the panel's right end
+local TEXT_RIGHT = L.TEXT_GAP + LIVERY_SPACE
+
+-- The widest cash amount (24 px): commas up to 999,999, then the short form ("99.9Qa").
+local function amountRoom(): number
+	return math.max(fredokaWidth("999,999", 24), fredokaWidth("99.9Qa", 24)) + 2
+end
+
 -- The cash panel's width: COL_W, or wider when the team chip (left) and the season chip (right)
--- would meet across its top edge, or the rate line ("+$1.25M a second") needs it. Everything
--- inside follows it.
+-- would meet across its top edge, or the amount or the rate line ("+$1.25M a second") would run
+-- into the livery. Everything inside follows it (the livery is anchored to the right edge, the
+-- kerb tape is resized).
 local function fitHead(u: Ui)
 	local teamW = if u.teamChip.Visible then u.teamChip.Size.X.Offset else 0
 	local seasonW = if u.seasonChip.Visible then u.seasonChip.Size.X.Offset else 0
 	local gap = if teamW > 0 and seasonW > 0 then 6 else 0
-	local rateW = if u.rate.Visible then fredokaWidth(u.rate.Text, u.rate.TextSize) + 56 + 2 else 0
-	local w = math.max(L.COL_W, even(2 * L.CHIP_INSET + teamW + gap + seasonW), even(rateW))
+	local rateW = if u.rate.Visible then L.AMOUNT_X + 1 + fredokaWidth(u.rate.Text, u.rate.TextSize) + 2 + TEXT_RIGHT else 0
+	local amountW = L.AMOUNT_X + amountRoom() + TEXT_RIGHT
+	local w = math.max(L.COL_W, even(2 * L.CHIP_INSET + teamW + gap + seasonW), even(rateW), even(amountW))
 	cashW = w
 	u.cash.Size = UDim2.fromOffset(w, L.CASH_H)
-	u.amount.Size = UDim2.fromOffset(w - 54, 26)
-	u.rate.Size = UDim2.fromOffset(w - 56, 16)
+	u.amount.Size = UDim2.fromOffset(w - L.AMOUNT_X - TEXT_RIGHT, 26)
+	u.rate.Size = UDim2.fromOffset(w - (L.AMOUNT_X + 1) - TEXT_RIGHT, 16)
+	u.tape.Size = UDim2.fromOffset(w - 2 * L.TAPE_INSET, u.tape.Size.Y.Offset)
 	u.seasonChip.Position = UDim2.fromOffset(w - L.CHIP_INSET, 0)
 end
 
@@ -568,6 +633,19 @@ local function build(): Ui
 		Parent = root,
 	})
 	Kit.bevel(cash, 4)
+	-- racing trim: livery slashes on the right end (above the lip, clear of the corners) and a
+	-- kerb tape across the bottom edge. The tape's bars are laid once for TAPE_BUILT px; fitHead
+	-- only resizes it (its clip hides the rest).
+	local livery = Kit.livery(cash, { primary = C.Yellow:ToHex(), secondary = C.Yellow:ToHex(), accent = C.White:ToHex() }, {
+		Width = L.LIVERY_W,
+		Height = L.CASH_H - 4,
+		Right = L.LIVERY_R,
+		Top = 0,
+		Fill = C.Carbon,
+	})
+	paintLivery(livery, liveryColors(nil))
+	local tape = Kit.kerbTape(cash, L.TAPE_INSET, L.CASH_H, L.TAPE_BUILT)
+	tape.Size = UDim2.fromOffset(L.COL_W - 2 * L.TAPE_INSET, tape.Size.Y.Offset)
 	local coin = Kit.frame({
 		Name = "Coin",
 		Size = UDim2.fromOffset(30, 30),
@@ -597,8 +675,8 @@ local function build(): Ui
 		Font = Kit.Fonts.Number,
 		TextSize = 24,
 		Color = C.Cash,
-		Position = UDim2.fromOffset(46, (L.CASH_H - 26) // 2), -- centred until a passive rate shows (onRate)
-		Size = UDim2.fromOffset(L.COL_W - 54, 26),
+		Position = UDim2.fromOffset(L.AMOUNT_X, (L.CASH_H - 26) // 2), -- centred until a passive rate shows (onRate)
+		Size = UDim2.fromOffset(L.COL_W - L.AMOUNT_X - TEXT_RIGHT, 26),
 		Outline = true,
 		ZIndex = 3,
 		Parent = cash,
@@ -610,8 +688,8 @@ local function build(): Ui
 		Font = Kit.Fonts.Number,
 		TextSize = 14,
 		Color = C.Text,
-		Position = UDim2.fromOffset(47, 33),
-		Size = UDim2.fromOffset(L.COL_W - 56, 16),
+		Position = UDim2.fromOffset(L.AMOUNT_X + 1, RATE_Y),
+		Size = UDim2.fromOffset(L.COL_W - (L.AMOUNT_X + 1) - TEXT_RIGHT, 16),
 		ZIndex = 3,
 		Parent = cash,
 	})
@@ -711,6 +789,8 @@ local function build(): Ui
 		boostText = boostText,
 		boostPill = boostPill,
 		grid = grid,
+		livery = livery,
+		tape = tape,
 	}
 end
 
@@ -1032,8 +1112,6 @@ local function onCash()
 	end
 end
 
-local AMOUNT_Y_RATE = 10 -- the cash amount's y with the rate line under it
-local AMOUNT_Y_ALONE = (L.CASH_H - 26) // 2 -- and centred without it
 
 local function onRate()
 	local u = ui
@@ -1050,7 +1128,7 @@ local function onRate()
 	if cashW ~= was then
 		layout(false)
 	end
-	u.amount.Position = UDim2.fromOffset(46, if on then AMOUNT_Y_RATE else AMOUNT_Y_ALONE)
+	u.amount.Position = UDim2.fromOffset(L.AMOUNT_X, if on then AMOUNT_Y_RATE else AMOUNT_Y_ALONE)
 end
 
 local function refreshBoost()
@@ -1122,6 +1200,7 @@ local function applyTeam(id: string?)
 		u.teamText.TextColor3 = Kit.inkOn(fill, CHIP_TEXT)
 		setChipText(u.teamChip, u.teamText, "TEAM " .. string.upper(team.name))
 		u.teamChip.Visible = true
+		paintLivery(u.livery, liveryColors(team))
 		fitHead(u)
 		layout(false)
 	end
