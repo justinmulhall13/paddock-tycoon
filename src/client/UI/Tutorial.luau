@@ -10,7 +10,9 @@
 --     confirmation closed, no panel holding OpenPanel, not driving, not in a race under way, no
 --     results card or celebration. A card that has to make way (the HQ tablet opened, a drive, a
 --     race) hides and comes back on the same step.
---   * One small Kit.window (team-colour header, the red X is SKIP) beside what it talks about,
+--   * One small Kit.window (the pit header: the title on a raked plate in the team colour, speed
+--     slashes, a carbon end-cap holding the red X, which is SKIP; the kerb under it; the plate is
+--     the same width on every step) beside what it talks about, NEXT with white ">>>",
 --     with a soft yellow ring round the real HUD element (the cash panel, PADDOCK, NEXT RACE, HQ
 --     and SHOP). A ring whose target is hidden (the side menu slides out in a race, NEXT RACE
 --     hides while a race runs) is left out; the words still say where to look.
@@ -71,8 +73,10 @@ local L = {
 	SETTLE = 1.5, -- seconds of quiet before a card shows (the teleport home and the camera settle)
 	PLACE_EVERY = 0.2, -- seconds between re-placing a shown card (targets slide, toasts come and go)
 	CARD_W = 400,
-	HEADER = 48, -- Kit.window header (24 px title) ...
-	HEADER_EDGE = 3, -- ... and the outline under it
+	HEADER = 48, -- Kit.window header (24 px title; pit header and kerb: Kit.windowBodyTop)
+	PLATE_W = 238, -- the title plate's rake: one width for every step, and room for the X's
+	-- carbon end-cap (Kit: plate + 76 + 74 + 8 <= CARD_W). Long titles fit their size to it.
+	TITLE_TEXT = 24,
 	PAD = 14, -- Kit.window's body padding
 	GAP = 12,
 	TEXT = 16, -- body copy and the step counter: never under 14 px at MIN_SCALE
@@ -83,6 +87,8 @@ local L = {
 	BUTTON_GAP = 8,
 	GLYPH = 26, -- gamepad button picture
 	GLYPH_ROOM = 32, -- the button text moves over this far when the picture shows
+	MARK_RIGHT = 10, -- NEXT's ">>>" (Kit.chevrons): px from its right edge ...
+	MARK_ROOM = 8, -- ... and kept clear of the centred text
 	MARGIN = 12,
 	MIN_SCALE = 0.88, -- 16 px text never renders under 14 px (Kit.safeScale)
 	TOUCH_SCALE = 0.88, -- phones: a smaller card
@@ -141,6 +147,7 @@ local due = false -- PANEL_ATTR is set
 local quietSince: number? = nil
 local popToken = 0
 local cardH = 0 -- design px of the card at the current step
+local bodyTop = L.HEADER + 16 -- the window's body offset (Kit.windowBodyTop), read from it in build()
 local lastPlace = 0
 local placeKey = ""
 local renderConn: RBXScriptConnection? = nil
@@ -392,6 +399,7 @@ local function build(): Ui
 		Accent = Kit.accent,
 		Title = STEPS[1].title,
 		HeaderHeight = L.HEADER,
+		PlateW = L.PLATE_W,
 		ZIndex = 2,
 		OnClose = function()
 			onSkip()
@@ -399,6 +407,8 @@ local function build(): Ui
 		Parent = cardBody,
 	})
 	win.root.Active = true -- a click on the card never reaches the world behind it
+	bodyTop = win.bodyTop
+	Kit.fitText(win.title, L.TITLE_TEXT) -- BUILD YOUR PADDOCK takes a smaller size on the fixed plate
 
 	local body = Kit.text({
 		Name = "Text",
@@ -464,6 +474,10 @@ local function build(): Ui
 	-- the stick and A stay on the character: the buttons never take the gamepad selection
 	nextButton.Selectable = false
 	skipButton.Selectable = false
+	-- ">>>" go marks at NEXT's right end (refreshMarks shows them while the text fits beside them)
+	local marks = Kit.chevrons(nextButton, 0, 0, 3, C.White, 10)
+	marks.Name = "GoMarks"
+	marks.Visible = false
 
 	gui.Parent = player:WaitForChild("PlayerGui")
 	return {
@@ -486,6 +500,30 @@ end
 ------------------------------------------------------------------------------------------------
 -- Layout
 
+-- NEXT's ">>>" while its text, centred, still clears them (the gamepad picture takes room on the
+-- left; LET'S GO is too long for them). The button's "Lip" padding moves the text over.
+local function refreshMarks(u: Ui)
+	local b = u.nextButton
+	local found = b:FindFirstChild("GoMarks")
+	local pad = b:FindFirstChild("Lip")
+	if not found or not found:IsA("Frame") or not pad or not pad:IsA("UIPadding") then
+		return
+	end
+	local marks = found :: Frame
+	local lip = pad :: UIPadding
+	local mw, mh = marks.Size.X.Offset, marks.Size.Y.Offset
+	local room = mw + L.MARK_RIGHT + L.MARK_ROOM
+	local ok, bounds = pcall(function()
+		return TextService:GetTextSize(b.Text, b.TextSize, Enum.Font.FredokaOne, Vector2.new(10000, 10000))
+	end)
+	local textW = if ok then math.ceil(bounds.X) else L.NEXT_W
+	local show = textW + L.MARK_ROOM <= L.NEXT_W - lip.PaddingLeft.Offset - room
+	marks.Visible = show
+	lip.PaddingRight = UDim.new(0, if show then room else 0)
+	-- the lip padding moves children too: offset it back so the marks sit at the button's edge
+	marks.Position = UDim2.new(1, (if show then room else 0) - mw - L.MARK_RIGHT, 0.5, -mh // 2)
+end
+
 -- The card's words and height for the current step (design px).
 local function render(u: Ui)
 	local s = STEPS[step]
@@ -497,11 +535,12 @@ local function render(u: Ui)
 	u.body.Text = s.body
 	u.counter.Text = TutorialSteps.counter(step, #STEPS)
 	u.nextButton.Text = if step >= #STEPS then TutorialSteps.DONE else TutorialSteps.NEXT
+	refreshMarks(u)
 	local inner = L.CARD_W - L.PAD * 2
 	local textH = textHeight(s.body, L.TEXT, inner)
 	u.body.Size = UDim2.new(1, 0, 0, textH)
 	u.footer.Position = UDim2.fromOffset(0, textH + L.GAP)
-	cardH = L.HEADER + L.HEADER_EDGE + L.PAD + textH + L.GAP + L.BUTTON_H + L.PAD
+	cardH = bodyTop + L.PAD + textH + L.GAP + L.BUTTON_H + L.PAD
 	cardH += cardH % 2 -- even, so the centred pop body sits on a whole pixel
 	u.holder.Size = UDim2.fromOffset(L.CARD_W, cardH)
 	Kit.crisp(u.holder, true)
@@ -543,6 +582,7 @@ local function refreshGlyphs(u: Ui)
 	local pad = InputDevice.last() == "gamepad"
 	setGlyph(u.nextButton, u.nextGlyph, Enum.KeyCode.ButtonY, pad and not promptUses(Enum.KeyCode.ButtonY))
 	setGlyph(u.skipButton, u.skipGlyph, Enum.KeyCode.ButtonB, pad and not promptUses(Enum.KeyCode.ButtonB))
+	refreshMarks(u)
 end
 
 local function touchLayout(): boolean

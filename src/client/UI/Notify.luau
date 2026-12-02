@@ -7,7 +7,9 @@
 --     waiting, the oldest visible toast leaves early. A repeat of a visible message bumps its
 --     timer and shows a "x2" counter instead of stacking a copy.
 --   * Toasts are compact white cards (236 x 50: dark outline, dark ink, never a blurry stroke)
---     that slide in from the right edge with a kind-coloured badge and timer bar, and auto-dismiss.
+--     that slide in from the right edge, and auto-dismiss. A kind-coloured pit-board plate down the
+--     left end, raked off at Kit.RAKE (Kit.rakedPlate, flat face and a 4 px lip), holds the kind's
+--     mark (i, +, ! or a diamond); the timer bar is the kind's colour too.
 --     Two lines of 14 px text; drawn at whole-number scale (Kit.hudScale). They never take input.
 --   * While driving, the stack is limited so it stays clear of the drive HUD (bottom right) and,
 --     on touch screens, of DriveInput's pedals: above them when a toast fits there, else in a
@@ -41,8 +43,10 @@ local POOL = MAX_VISIBLE + 2 -- room for toasts that are still sliding out
 local MAX_QUEUE = 8
 local MAX_CHARS = 160
 local TOAST_W, TOAST_H = 236, 50
-local LIP = 3 -- the card's 3D lip along the bottom
-local BADGE = 28
+local LIP = 4 -- the card's flat face and hard lip along the bottom (Kit.rakedPlate)
+local PLATE_W = 30 -- the kind plate's rake crosses the face's middle here; at the top of the text it
+-- is still 4 px clear of TEXT_X
+local MARK_W = 28 -- the box the kind's mark is centred in, from the card's left edge
 local TEXT_X = 44
 local TEXT_SIZE = 14 -- two lines fit the 36 px text box
 local COUNT_W = 30 -- the "x2" counter at the right end
@@ -81,7 +85,7 @@ type Msg = { text: string, kind: string, count: number }
 type Toast = {
 	slot: Frame,
 	card: Frame,
-	badge: Frame,
+	plate: Kit.RakedPlate,
 	glyph: TextLabel,
 	diamond: Frame,
 	label: TextLabel,
@@ -171,22 +175,18 @@ local function build()
 			ZIndex = 2,
 			Parent = slot,
 		})
-		Kit.bevel(card, LIP)
 		local pop = Instance.new("UIScale")
 		pop.Parent = card
 
 		local face = TOAST_H - LIP
-		local badge = Kit.frame({
-			Name = "Badge",
-			Size = UDim2.fromOffset(BADGE, BADGE),
-			Position = UDim2.fromOffset(8, math.floor((face - BADGE) / 2)),
-			Color = C.Gold,
-			Radius = 8,
-			ZIndex = 3,
-			Parent = card,
+		-- the kind plate (built once a toast; paint recolours it), under the words and the mark
+		local plate = Kit.rakedPlate(card, C.Gold, PLATE_W, {
+			Name = "KindPlate",
+			PanelWidth = TOAST_W,
+			PanelHeight = TOAST_H,
+			Lip = LIP,
+			ZIndex = 2,
 		})
-		Kit.stroke(badge, C.Outline, 2, 0)
-		Kit.bevel(badge, 2)
 		local glyph = Kit.text({
 			Name = "Glyph",
 			Text = "i",
@@ -194,19 +194,19 @@ local function build()
 			TextSize = 18,
 			Color = C.Text,
 			XAlign = Enum.TextXAlignment.Center,
-			Size = UDim2.new(1, 0, 1, -2),
+			Size = UDim2.fromOffset(MARK_W, face),
 			Outline = true,
 			ZIndex = 4,
-			Parent = badge,
+			Parent = card,
 		})
 		local diamond = Kit.frame({
 			Name = "Diamond",
 			Size = UDim2.fromOffset(10, 10),
-			Position = UDim2.fromOffset((BADGE - 10) // 2, (BADGE - 10) // 2 - 1),
+			Position = UDim2.fromOffset((MARK_W - 10) // 2, (face - 10) // 2),
 			Color = C.White,
 			Radius = 2,
 			ZIndex = 4,
-			Parent = badge,
+			Parent = card,
 		})
 		Kit.stroke(diamond, C.Outline, 2, 0)
 		diamond.Rotation = 45
@@ -259,7 +259,7 @@ local function build()
 		table.insert(toasts, {
 			slot = slot,
 			card = card,
-			badge = badge,
+			plate = plate,
 			glyph = glyph,
 			diamond = diamond,
 			label = label,
@@ -546,7 +546,7 @@ end
 local function paint(t: Toast, msg: Msg)
 	local color = KIND_COLOR[msg.kind] or KIND_COLOR.Info
 	t.label.Text = msg.text
-	t.badge.BackgroundColor3 = color
+	t.plate.setColor(color)
 	t.bar.BackgroundColor3 = color
 	local glyph = KIND_GLYPH[msg.kind] or ""
 	t.glyph.Text = glyph

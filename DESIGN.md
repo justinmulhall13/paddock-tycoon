@@ -819,6 +819,16 @@ the centre, is `docs/specs/island.md`.
   loaded before the HUD is built (`Kit.preloadFonts`), so labels sized from their text never
   clip. Sizes below are at scale 1. Modal windows (Shop, Tablet, Rewards, the claim screen, the
   Starter popup, the car picker, the results card) keep their sizes.
+- **Claim screen** (`UI/Lobby`): CHOOSE YOUR TEAM on a yellow pit-header plate in dark ink (no
+  close X before a claim, so its carbon end-cap holds only the chequered flag), then the team
+  cards in their colours, each with two raked livery slashes in the team's secondary and accent
+  colours top right (only while the card is wide enough to keep every name and motto whole) and
+  a white CLAIM pill with ">>>" in the team colour (grey on Silver; none on a TAKEN card).
+  Under them "4 OF 6 FREE" with six 18 px grid-slot plates in the team colours (grey once
+  taken), beside it or under it, and QUICK PICK in orange with white ">>>". The confirmation, TEAM
+  ... IS YOURS!, is a second window in the team colour whose red X is STAY HERE; TELEPORT TO MY
+  PADDOCK carries white ">>>". Both are 13 px taller for the kerb (`Kit.windowBodyTop`); the
+  claim page scrolls its cards down to 261 px tall, so the cards keep the same room.
 - **Tachometer** in the bottom-right corner while driving, 286 × 188: a 164 px 270° dial with
   a red zone (numbers every 2000 rpm when 1000 would need more than 11), a large gear numeral
   with x1000 under it, km/h, a 15-LED rev-light strip (green → red → blue, flashing at the
@@ -840,9 +850,11 @@ the centre, is `docs/specs/island.md`.
   `TopBar.button(name)` hands out a side button (nil while it or the menu is hidden) for the
   how-to-play rings.
 - **How-to-play card** (`UI/Tutorial`, DisplayOrder 7: over the side menu, under toasts and
-  every panel): a 400 px wide Kit.window in the team colour with 16 px body copy, a STEP n OF 5
-  counter and SKIP / NEXT buttons (the gamepad's own Y and B pictures beside them after
-  controller input). It sits beside what it talks about (right of the side menu, below the
+  every panel): a 400 px wide Kit.window with the pit header (the title on a team-colour plate
+  raked at one width, 238 px, on every step, so the longest title, BUILD YOUR PADDOCK, takes a
+  smaller whole size; a small carbon end-cap holding the red X) and the kerb under it, 16 px body
+  copy, a STEP n OF 5 counter and SKIP / NEXT buttons (white ">>>" on NEXT while its text clears
+  them; the gamepad's own Y and B pictures beside them after controller input). It sits beside what it talks about (right of the side menu, below the
   next-race pill), clear of RaceHud's top panels and the toasts, above the bottom 40% of a touch
   screen, and draws a 3 px yellow ring that softly fades in and out round the real element (the
   cash panel, PADDOCK, NEXT RACE, HQ and SHOP); a target that is hidden gets no ring. No world
@@ -887,8 +899,9 @@ the centre, is `docs/specs/island.md`.
   held until the pit state changes; CREW BUSY, PIT STOP and GO GO GO still show (on a phone the
   tip can bob under CREW BUSY while you wait in the box). On a desktop window 600 px tall or more
   PIT LANE always shows.
-- **Toasts and celebrations.** Toasts (`UI/Notify`) are 236 × 50 cards top right under the
-  next-race pill, two lines of 14 px text. Everyday moments (`UI/Celebrate`: Purchase, Trophy,
+- **Toasts and celebrations.** Toasts (`UI/Notify`) are 236 × 50 white cards top right under the
+  next-race pill, two lines of 14 px text, with a kind-coloured plate down the left end raked off
+  at 20 degrees (blue i, green +, red !, a gold diamond) and a timer bar in the same colour. Everyday moments (`UI/Celebrate`: Purchase, Trophy,
   Daily, Record) play as a 64 px outlined strip at the top centre under the lap panel, as wide as
   its text (220 px to 40% of the screen), for at most 2.4 s with a little confetti; a new lap
   record (plot track or Grand Prix circuit) is a purple strip with no confetti and a quiet chime

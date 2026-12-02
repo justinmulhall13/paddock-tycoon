@@ -10,9 +10,17 @@
 --   * When PlotIndex appears (a claim here, or walking into a free paddock) the panel turns into
 --     a confirmation, TEAM <COLOUR> IS YOURS, with TELEPORT TO MY PADDOCK (GoToPlot) and STAY
 --     HERE. Someone who walked in is already home, so for them it just closes.
---   * Look: a Kit.window (chunky outline, coloured header with the title, red X on the
---     confirmation), team cards in their colours with a white CLAIM pill, a bright green
---     TELEPORT button with bold white outlined text. Text never renders under 14 px.
+--   * Look: Kit.windows with the pit header (the title on a raked plate, speed slashes, a carbon
+--     end-cap with the chequered flag, the red X on the confirmation) and the red and white kerb
+--     under it: a yellow plate with dark ink on the claim page, the team colour on the
+--     confirmation. Team cards in their colours with two raked livery slashes in the team's
+--     secondary and accent colours (when the card is wide enough to keep the motto whole) and a
+--     white CLAIM pill with ">>>" in the team colour (grey for Silver); taken cards keep TAKEN and
+--     the owner's name, no marks. Under the cards "%d OF %d FREE" and six grid-slot plates in the
+--     team colours (grey once taken), and an orange QUICK PICK with white ">>>". A bright green
+--     TELEPORT button with bold white outlined text and white ">>>". The claim page and the
+--     confirmation are two windows, so the claim header has no empty close slot. Text never
+--     renders under 14 px.
 --   * There is no close button before a claim: the rest of the game hangs off a plot. The panel
 --     steps aside instead (hidden, not dismissed) while another panel holds the LocalPlayer
 --     attribute "OpenPanel", while the player drives and while they are entered in a race that
@@ -76,7 +84,8 @@ local L = {
 	CLAIM_MAX_W = 780,
 	DONE_MAX_W = 600,
 	MIN_W = 336, -- below this the scale shrinks instead of the window
-	CLAIM_MIN_H = 248, -- the claim page scrolls its cards down to this height, then the scale shrinks
+	CLAIM_MIN_H = 261, -- the claim page scrolls its cards down to this height, then the scale shrinks
+	-- (13 px over the old 248: the pit header's kerb, so the cards keep the same scrolling room)
 	REF_W = 1280, -- screen that shows the window at scale 1
 	REF_H = 760,
 	MIN_SCALE = 0.88, -- 16 px body text never renders under 14 px (Kit.safeScale)
@@ -90,8 +99,7 @@ local L = {
 	HUD_GAP = 10, -- screen px kept clear of RaceHud's panels and the side menu
 	TOP_FALLBACK = 64, -- Roblox topbar strip when GuiService.TopbarInset is unknown
 	PAD = 14, -- Kit.window's body padding
-	HEADER = 56, -- Kit.window header ...
-	HEADER_EDGE = 3, -- ... and the outline under it
+	HEADER = 56, -- Kit.window header (its pit header and kerb: Kit.windowBodyTop)
 	GAP = 12,
 	EXPLAIN_GAP = 8,
 	BUTTON_H = 56,
@@ -101,6 +109,20 @@ local L = {
 	MAX_COLS = 3,
 	SCROLL_BAR = 6,
 	CARD_INSET = 6, -- room inside the scroller for a card's hover scale and outline
+	CARD_PAD = 14, -- a card's name and motto start this far in
+	STATUS_H = 36, -- the CLAIM / TAKEN pill along a card's bottom
+	STATUS_BOTTOM = 14,
+	LIVERY_W = 56, -- the livery slashes' clip, top right of a card (Kit.livery)
+	LIVERY_RIGHT = 16, -- clip to the card's right edge: clear of its 14 px corner
+	LIVERY_GAP = 4, -- name and motto end this far left of the livery
+	MARK_N = 3, -- the ">>>" go marks (Kit.chevrons) on CLAIM and the go buttons
+	MARK_SIZE = 10,
+	MARK_RIGHT = 10, -- px from the right edge of the pill or button
+	MARK_ROOM = 8, -- px kept between the centred text and the marks
+	SLOT = 18, -- the grid-slot plates beside "%d OF %d FREE"
+	SLOT_GAP = 3,
+	SLOT_TEXT_GAP = 10,
+	FREE_TEXT = 20,
 	HOME_MIN_W = 320, -- TELEPORT TO MY PADDOCK
 	STAY_W = 170,
 	TEXT = 16, -- body copy size
@@ -142,9 +164,13 @@ type Card = {
 	button: TextButton,
 	pop: UIScale,
 	shade: Frame,
+	name: TextLabel,
+	motto: TextLabel,
+	livery: Frame, -- Kit.livery: shown while the card is wide enough to keep the motto whole
 	bar: Frame,
 	barText: TextLabel,
 	owner: TextLabel,
+	marks: Frame, -- ">>>" on a free card's CLAIM pill
 	free: boolean,
 }
 
@@ -155,9 +181,8 @@ type Ui = {
 	holder: Frame,
 	fitScale: UIScale,
 	popScale: UIScale,
-	header: Frame,
-	title: TextLabel,
-	close: TextButton?,
+	claimWin: Kit.Window, -- CHOOSE YOUR TEAM: yellow plate, no close button
+	doneWin: Kit.Window, -- TEAM ... IS YOURS!: the team colour, the red X is STAY HERE
 	claim: Frame,
 	scroller: ScrollingFrame,
 	explain: TextLabel,
@@ -166,10 +191,14 @@ type Ui = {
 	cards: { Card },
 	footer: Frame,
 	freeText: TextLabel,
+	slotRow: Frame, -- one grid-slot plate a team, beside or under the free count
+	slots: { Frame },
 	quick: TextButton,
+	quickMarks: Frame,
 	done: Frame,
 	doneBody: TextLabel,
 	home: TextButton,
+	homeMarks: Frame,
 	stay: TextButton,
 }
 
@@ -186,6 +215,8 @@ local homeBusy = false
 local homeReadyAt = 0
 local popToken = 0
 local lastFit = ""
+local cellWidth = 0 -- design px of a team card at the current layout
+local footerRoom = 0 -- design px left of QUICK PICK for the free count and the slot plates
 local plotsFolder: Instance? = nil
 local topBar: any = nil
 
@@ -234,6 +265,51 @@ local function textHeight(text: string, size: number, width: number): number
 end
 
 local TAKEN_W = titleWidth("TAKEN", 18)
+
+-- The widest team name (FredokaOne 28) or motto (BuilderSans Bold 16) on a card, so the livery
+-- only shows on cards wide enough to keep every name and motto whole (all cards alike).
+local liveryNeed: number? = nil
+local function cardTextNeed(): number
+	local need = liveryNeed
+	if need then
+		return need
+	end
+	local widest = 0
+	for _, team in Teams.List do
+		widest = math.max(widest, titleWidth(string.upper(team.name), 28))
+		widest = math.max(widest, math.ceil(textSize(team.motto, L.TEXT, 10000, Enum.Font.BuilderSansBold).X))
+	end
+	liveryNeed = widest + 2
+	return widest + 2
+end
+
+-- ">>>" go marks (Kit.chevrons) at a pill's or a button's right end. Built once, hidden until
+-- placeMarks shows them.
+local function addMarks(parent: GuiObject, color: Color3): Frame
+	local marks = Kit.chevrons(parent, 0, 0, L.MARK_N, color, L.MARK_SIZE)
+	marks.Name = "GoMarks"
+	marks.Visible = false
+	return marks
+end
+
+-- Shows a button's go marks when its text still fits, centred, between its left edge and the
+-- marks; the button's "Lip" padding moves the text over to make room. widthPx: the button's
+-- design width.
+local function placeMarks(b: TextButton, marks: Frame, widthPx: number, on: boolean)
+	local mw, mh = marks.Size.X.Offset, marks.Size.Y.Offset
+	local room = mw + L.MARK_RIGHT + L.MARK_ROOM
+	local found = b:FindFirstChild("Lip")
+	local lip: UIPadding? = if found and found:IsA("UIPadding") then found :: UIPadding else nil
+	local left = if lip then lip.PaddingLeft.Offset else 0
+	local fits = titleWidth(b.Text, b.TextSize) + L.MARK_ROOM <= widthPx - left - room
+	local show = on and fits and lip ~= nil
+	marks.Visible = show
+	if lip then
+		lip.PaddingRight = UDim.new(0, if show then room else 0)
+	end
+	-- the lip padding moves children too: offset it back so the marks sit at the button's edge
+	marks.Position = UDim2.new(1, (if show then room else 0) - mw - L.MARK_RIGHT, 0.5, -mh // 2)
+end
 
 ------------------------------------------------------------------------------------------------
 -- Ownership, race and panel state
@@ -428,8 +504,8 @@ local function buildCard(parent: Instance, team: Team, order: number): Card
 		Font = Kit.Fonts.Title,
 		TextSize = 28,
 		Color = Kit.inkOn(primary, 28),
-		Position = UDim2.fromOffset(14, 8),
-		Size = UDim2.new(1, -28, 0, 34),
+		Position = UDim2.fromOffset(L.CARD_PAD, 8),
+		Size = UDim2.new(1, -2 * L.CARD_PAD, 0, 34),
 		Outline = true,
 		ZIndex = 4,
 		Parent = b,
@@ -441,12 +517,23 @@ local function buildCard(parent: Instance, team: Team, order: number): Card
 		Font = Kit.Fonts.Body,
 		TextSize = L.TEXT,
 		Color = Kit.inkOn(primary, L.TEXT),
-		Position = UDim2.fromOffset(14, 42),
-		Size = UDim2.new(1, -28, 0, 20),
+		Position = UDim2.fromOffset(L.CARD_PAD, 42),
+		Size = UDim2.new(1, -2 * L.CARD_PAD, 0, 20),
 		ZIndex = 4,
 		Parent = b,
 	})
 	motto.TextTruncate = Enum.TextTruncate.AtEnd
+
+	-- livery: the team's secondary and accent as two raked slashes, top right, down to just above
+	-- the status pill (layoutClaim hides it, and gives the name and motto the full width, on a
+	-- card too narrow to keep them whole beside it)
+	local livery = Kit.livery(b, team, {
+		Width = L.LIVERY_W,
+		Height = L.CARD_H - L.STATUS_BOTTOM - L.STATUS_H - 4,
+		Right = L.LIVERY_RIGHT,
+		Fill = primary,
+		ZIndex = 4,
+	})
 
 	local shade = Kit.frame({ Name = "Shade", Color = C.Carbon, Transparency = 0.35, Radius = 14, ZIndex = 5, Parent = b })
 	shade.Visible = false
@@ -458,11 +545,13 @@ local function buildCard(parent: Instance, team: Team, order: number): Card
 		Radius = 10,
 		Stroke = true,
 		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 10, 1, -14),
-		Size = UDim2.new(1, -20, 0, 36),
+		Position = UDim2.new(0, 10, 1, -L.STATUS_BOTTOM),
+		Size = UDim2.new(1, -20, 0, L.STATUS_H),
 		ZIndex = 6,
 		Parent = b,
 	})
+	-- ">>>" in the team colour on a free card's white CLAIM pill (grey for light Silver)
+	local marks = addMarks(bar, if Kit.isLight(primary) then C.Disabled else Kit.teamMark(team))
 	local barText = Kit.text({
 		Name = "State",
 		Text = "CLAIM",
@@ -489,7 +578,20 @@ local function buildCard(parent: Instance, team: Team, order: number): Card
 	owner.Visible = false
 	b.Parent = parent
 
-	local card: Card = { team = team, button = b, pop = pop, shade = shade, bar = bar, barText = barText, owner = owner, free = true }
+	local card: Card = {
+		team = team,
+		button = b,
+		pop = pop,
+		shade = shade,
+		name = name,
+		motto = motto,
+		livery = livery,
+		bar = bar,
+		barText = barText,
+		owner = owner,
+		marks = marks,
+		free = true,
+	}
 
 	local function live(): boolean
 		return card.free and busy == nil
@@ -578,11 +680,25 @@ local function build(): Ui
 	popScale.Name = "PopScale"
 	popScale.Parent = body
 
-	local win = Kit.window({
+	-- Two windows, one a page: the claim page has no way out (the rest of the game hangs off a
+	-- plot), so its pit header has no close slot; the confirmation's red X is STAY HERE.
+	local claimWin = Kit.window({
 		Name = "Window",
 		Size = UDim2.fromScale(1, 1),
 		Accent = P.CLAIM_HEADER,
 		Title = CLAIM_TITLE,
+		HeaderHeight = L.HEADER,
+		ZIndex = 2,
+		Parent = body,
+	})
+	claimWin.root.Active = true -- clicks on the window never reach the world behind it
+	claimWin.title.TextColor3 = C.Ink -- dark ink on the yellow plate (the header is never recoloured)
+	Kit.fitText(claimWin.title, 30) -- the plate is clamped on a narrow window: the title shrinks with it
+	local doneWin = Kit.window({
+		Name = "DoneWindow",
+		Size = UDim2.fromScale(1, 1),
+		Accent = Kit.accent,
+		Title = "",
 		HeaderHeight = L.HEADER,
 		ZIndex = 2,
 		OnClose = function()
@@ -590,12 +706,11 @@ local function build(): Ui
 		end,
 		Parent = body,
 	})
-	win.root.Active = true -- clicks on the window never reach the world behind it
-	local close = win.close
-	if close then
-		close.Visible = false -- the claim page has no way out: the rest of the game hangs off a plot
-	end
-	local content = win.body
+	doneWin.root.Active = true
+	doneWin.root.Visible = false
+	-- TEAM ORANGE IS YOURS! is long: on a narrow window it takes two lines before it gets small
+	doneWin.title.TextWrapped = true
+	Kit.fitText(doneWin.title, 30)
 
 	-- Claim page ---------------------------------------------------------------------------------
 	local claim = Instance.new("Frame")
@@ -603,7 +718,7 @@ local function build(): Ui
 	claim.BackgroundTransparency = 1
 	claim.Size = UDim2.fromScale(1, 1)
 	claim.ZIndex = 3
-	claim.Parent = content
+	claim.Parent = claimWin.body
 
 	-- the explanation scrolls with the cards, so short phone screens keep room for a card row
 	local scroller = Instance.new("ScrollingFrame")
@@ -659,8 +774,29 @@ local function build(): Ui
 	footer.BackgroundTransparency = 1
 	footer.ZIndex = 3
 	footer.Parent = claim
-	local freeText = Kit.text({ Name = "Free", Font = Kit.Fonts.Title, TextSize = 20, Color = C.Text, Outline = true, ZIndex = 3, Parent = footer })
+	local freeText = Kit.text({ Name = "Free", Font = Kit.Fonts.Title, TextSize = L.FREE_TEXT, Color = C.Text, Outline = true, ZIndex = 3, Parent = footer })
 	freeText.TextTruncate = Enum.TextTruncate.AtEnd
+	-- the grid: one slot plate a team, in its colour while free (layoutFooter places the row)
+	local slotRow = Instance.new("Frame")
+	slotRow.Name = "Slots"
+	slotRow.BackgroundTransparency = 1
+	slotRow.Size = UDim2.fromOffset(#Teams.List * (L.SLOT + L.SLOT_GAP) - L.SLOT_GAP, L.SLOT)
+	slotRow.ZIndex = 3
+	slotRow.Parent = footer
+	local slots: { Frame } = {}
+	for i, team in Teams.List do
+		local slot = Kit.frame({
+			Name = "Slot_" .. team.name,
+			Color = Color3.fromHex(team.primary),
+			Radius = 4,
+			Size = UDim2.fromOffset(L.SLOT, L.SLOT),
+			Position = UDim2.fromOffset((i - 1) * (L.SLOT + L.SLOT_GAP), 0),
+			ZIndex = 3,
+			Parent = slotRow,
+		})
+		Kit.stroke(slot, C.Outline, 2, 0)
+		table.insert(slots, slot)
+	end
 	local quick = Kit.button({
 		Name = "QuickPick",
 		Text = "QUICK PICK",
@@ -677,6 +813,7 @@ local function build(): Ui
 		Parent = footer,
 	})
 	quick.Selectable = true
+	local quickMarks = addMarks(quick, C.White)
 
 	-- Confirmation page ---------------------------------------------------------------------------
 	local done = Instance.new("Frame")
@@ -684,8 +821,7 @@ local function build(): Ui
 	done.BackgroundTransparency = 1
 	done.Size = UDim2.fromScale(1, 1)
 	done.ZIndex = 3
-	done.Visible = false
-	done.Parent = content
+	done.Parent = doneWin.body
 
 	local doneBody = Kit.text({
 		Name = "Body",
@@ -713,6 +849,7 @@ local function build(): Ui
 		Parent = done,
 	})
 	home.Selectable = true
+	local homeMarks = addMarks(home, C.White)
 	local stay = Kit.button({
 		Name = "Stay",
 		Text = "STAY HERE",
@@ -737,9 +874,8 @@ local function build(): Ui
 		holder = holder,
 		fitScale = fitScale,
 		popScale = popScale,
-		header = win.header,
-		title = win.title,
-		close = close,
+		claimWin = claimWin,
+		doneWin = doneWin,
 		claim = claim,
 		scroller = scroller,
 		explain = explain,
@@ -748,16 +884,57 @@ local function build(): Ui
 		cards = cards,
 		footer = footer,
 		freeText = freeText,
+		slotRow = slotRow,
+		slots = slots,
 		quick = quick,
+		quickMarks = quickMarks,
 		done = done,
 		doneBody = doneBody,
 		home = home,
+		homeMarks = homeMarks,
 		stay = stay,
 	}
 end
 
 ------------------------------------------------------------------------------------------------
 -- Render
+
+-- A free card's ">>>" on its CLAIM pill: hidden while any claim is on its way, on a taken card,
+-- and on a card too narrow to keep CLAIM centred clear of them.
+local CLAIM_W = titleWidth("CLAIM", 20)
+local function cardMarks(card: Card)
+	local marks = card.marks
+	local mw, mh = marks.Size.X.Offset, marks.Size.Y.Offset
+	local barW = cellWidth - 20
+	local room = barW >= CLAIM_W + 2 * (mw + L.MARK_RIGHT + L.MARK_ROOM)
+	marks.Position = UDim2.new(1, -(mw + L.MARK_RIGHT), 0.5, -mh // 2)
+	marks.Visible = card.free and busy == nil and room
+end
+
+-- The free count and the grid-slot plates: side by side when they fit left of QUICK PICK, the
+-- plates under the count when only they fit, else the count alone.
+local function layoutFooter(u: Ui)
+	local textW = titleWidth(u.freeText.Text, L.FREE_TEXT)
+	local rowW = u.slotRow.Size.X.Offset
+	local room = footerRoom
+	if room >= textW + L.SLOT_TEXT_GAP + rowW then
+		u.freeText.Position = UDim2.fromOffset(0, 0)
+		u.freeText.Size = UDim2.new(0, room, 1, 0)
+		u.slotRow.Position = UDim2.fromOffset(textW + L.SLOT_TEXT_GAP, (L.BUTTON_H - L.SLOT) // 2)
+		u.slotRow.Visible = true
+	elseif room >= rowW then
+		local lineH = 28
+		local top = (L.BUTTON_H - lineH - 4 - L.SLOT) // 2
+		u.freeText.Position = UDim2.fromOffset(0, top)
+		u.freeText.Size = UDim2.fromOffset(room, lineH)
+		u.slotRow.Position = UDim2.fromOffset(0, top + lineH + 4)
+		u.slotRow.Visible = true
+	else
+		u.freeText.Position = UDim2.fromOffset(0, 0)
+		u.freeText.Size = UDim2.new(0, math.max(0, room), 1, 0)
+		u.slotRow.Visible = false
+	end
+end
 
 local function renderCards()
 	local u = ui
@@ -766,7 +943,7 @@ local function renderCards()
 	end
 	local owners = plotOwners()
 	local free = 0
-	for _, card in u.cards do
+	for i, card in u.cards do
 		local o = owners[card.team.id]
 		local isFree = o == nil
 		local claiming = busy == card.team.id
@@ -790,23 +967,18 @@ local function renderCards()
 		if not isFree then
 			card.pop.Scale = 1
 		end
+		cardMarks(card)
+		local slot = u.slots[i]
+		if slot then
+			slot.BackgroundColor3 = if isFree then Color3.fromHex(card.team.primary) else C.Disabled
+		end
 	end
 	u.freeText.Text = if free == 0 then "NO PADDOCK FREE" else ("%d OF %d FREE"):format(free, #u.cards)
 	local quickOn = free > 0 and busy == nil
 	Kit.setButtonEnabled(u.quick, quickOn)
 	u.quick.Text = if busy == "" then "PICKING..." else "QUICK PICK"
-end
-
--- The window title for this page, at the biggest size that fits the header.
-local function fitTitle(u: Ui, w: number)
-	local text = u.title.Text
-	local room = w - 18 - (if page == "Done" then L.HEADER - 14 + 16 else 18)
-	for _, size in { 30, 26, 22, 18 } do
-		if titleWidth(text, size) <= room or size == 18 then
-			u.title.TextSize = size
-			return
-		end
-	end
+	placeMarks(u.quick, u.quickMarks, u.quick.Size.X.Offset, quickOn)
+	layoutFooter(u)
 end
 
 local function renderDone()
@@ -816,12 +988,13 @@ local function renderDone()
 	end
 	local team = ownedTeam()
 	if page == "Done" then
-		u.header.BackgroundColor3 = if team then vividOf(team) else Kit.accent
-		u.title.Text = if team then ("TEAM %s IS YOURS!"):format(string.upper(team.name)) else "YOUR PADDOCK IS READY!"
+		u.doneWin.header.BackgroundColor3 = if team then vividOf(team) else Kit.accent
+		u.doneWin.title.Text = if team then ("TEAM %s IS YOURS!"):format(string.upper(team.name)) else "YOUR PADDOCK IS READY!"
 	end
 	u.home:SetAttribute("BaseColor", P.HOME)
 	Kit.setButtonEnabled(u.home, not homeBusy)
 	u.home.Text = if homeBusy then "TELEPORTING..." else "TELEPORT TO MY PADDOCK"
+	placeMarks(u.home, u.homeMarks, u.home.Size.X.Offset, not homeBusy)
 end
 
 ------------------------------------------------------------------------------------------------
@@ -838,7 +1011,8 @@ type ClaimMetrics = {
 	height: number,
 }
 
-local CHROME_H = L.HEADER + L.HEADER_EDGE + 2 * L.PAD -- header, its outline, the body padding
+-- the pit header, its kerb and outlines (Kit.windowBodyTop), and the body padding
+local CHROME_H = Kit.windowBodyTop(L.HEADER) + 2 * L.PAD
 
 local function claimMetrics(w: number): ClaimMetrics
 	local innerW = w - 2 * L.PAD
@@ -887,12 +1061,24 @@ local function layoutClaim(u: Ui, w: number, h: number)
 	u.gridFrame.Size = UDim2.fromOffset(m.explainW + 2 * L.CARD_INSET, m.gridH)
 	u.grid.CellSize = UDim2.fromOffset(m.cellW, L.CARD_H)
 	u.grid.FillDirectionMaxCells = m.cols
+	-- the livery shows only where every name and motto stays whole beside it
+	cellWidth = m.cellW
+	local beside = L.CARD_PAD + L.LIVERY_RIGHT + L.LIVERY_W + L.LIVERY_GAP
+	local liveryOn = m.cellW - beside >= cardTextNeed()
+	local textInset = if liveryOn then beside else 2 * L.CARD_PAD
+	for _, card in u.cards do
+		card.livery.Visible = liveryOn
+		card.name.Size = UDim2.new(1, -textInset, 0, 34)
+		card.motto.Size = UDim2.new(1, -textInset, 0, 20)
+		cardMarks(card)
+	end
 	local quickW = math.min(L.QUICK_W, math.floor(m.innerW * 0.55))
 	u.footer.Position = UDim2.fromOffset(0, innerH - L.BUTTON_H)
 	u.footer.Size = UDim2.fromOffset(m.innerW, L.BUTTON_H)
-	u.freeText.Size = UDim2.new(1, -(quickW + L.GAP), 1, 0)
 	u.quick.Size = UDim2.fromOffset(quickW, L.BUTTON_H)
-	fitTitle(u, w)
+	footerRoom = m.innerW - quickW - L.GAP
+	layoutFooter(u)
+	placeMarks(u.quick, u.quickMarks, quickW, u.quick.Active)
 end
 
 local function layoutDone(u: Ui, w: number)
@@ -912,7 +1098,7 @@ local function layoutDone(u: Ui, w: number)
 		u.stay.Position = UDim2.fromOffset(0, y + L.BUTTON_H + 10)
 		u.stay.Size = UDim2.fromOffset(m.innerW, L.BUTTON_H)
 	end
-	fitTitle(u, w)
+	placeMarks(u.home, u.homeMarks, u.home.Size.X.Offset, not homeBusy)
 end
 
 ------------------------------------------------------------------------------------------------
@@ -1193,16 +1379,10 @@ local function setPage(p: Page)
 	if not u then
 		return
 	end
-	u.claim.Visible = p == "Claim"
-	u.done.Visible = p == "Done"
-	local close = u.close
-	if close then
-		close.Visible = p == "Done" -- the red X is STAY HERE; the claim page has no way out
-	end
-	if p == "Claim" then
-		u.header.BackgroundColor3 = P.CLAIM_HEADER
-		u.title.Text = CLAIM_TITLE
-	else
+	-- one window a page; the claim window keeps its yellow plate and CHOOSE YOUR TEAM
+	u.claimWin.root.Visible = p == "Claim"
+	u.doneWin.root.Visible = p == "Done"
+	if p == "Done" then
 		renderDone()
 	end
 	lastFit = ""
