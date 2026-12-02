@@ -1,6 +1,161 @@
 # Development status
 
-Updated 2026-12-01. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-12-02. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## Motorbike mesh body 2026-12-02 (branch playtest/1201-moto-polish, local only, not pushed)
+The owner: "Try a mesh body". Mesh round 1.
+- What changed: `Shared/Vehicle/MeshKit` (lofts, lathes, extrusions, NACA wings, an EditableMesh
+  bake through `CreateDataModelContentAsync`, cached per server and cloned per bike) and
+  `Shared/Vehicle/MotoMesh` (the bike's fairing, tail, bubble, winglets, ducts, louvres, exhaust,
+  slicks, rims, discs and carriers). `BodyKit.moto` uses the mesh body when the bake works and the
+  round-7 part body otherwise, with one warning. Forks, clip-ons, swingarm, hub, sprocket and the
+  rider stay parts. Physics, wheel positions, wheelbase, seat, grips, pegs and footprint unchanged
+  (6.665 x 1.932 x 3.171 studs). 21 MeshParts plus 117 parts a bike (was 898 parts).
+- **Before publishing, the owner turns on Experience Settings > Security > Allow Mesh / Image APIs.**
+  Without it live servers build the part body (log: `[BodyKit] Moto mesh body unavailable`).
+- Checked in Studio Edit and Play: the camera set for red, black, white and the six teams plus
+  Gold, with and without the rider; in Play from the client data model: the parked bike on its
+  stand, a see-through ghost copy, the bike being ridden, a template clone in a ViewportFrame
+  (navy livery) and the five plot AI drivers on motorbikes with riders, all showing the meshes.
+  Screenshots in `scratchpad/motogp/mesh-round-1`.
+- Found and fixed in Studio: a baked MeshPart draws its mesh about the mesh's own origin, so the
+  vertices are now stored about their bounding-box centre (the first build drew every channel at
+  twice its offset).
+- Known: a fresh client clone in a ViewportFrame can draw its meshes a frame or so late (the
+  Shop's hero shows the Aero-Formula, not this bike). The shop has no motorbike preview.
+
+## Motorbike polish 2026-12-01 (branch playtest/1201-moto-polish, local only, not pushed)
+Round 7, against the round-6 critic (still "a sci-fi or anime cyber-bike"), made bold.
+- What changed: the fairing is lofted from planar panels (fixed face angles and a shared rake per
+  station), so it reads smooth instead of a faceted egg; the nose is a narrow, tall, pointed beak
+  raked forward over a crisp carbon chin with a slot inside a sharp surround (no V notch); the wing
+  boxes are three tapered, cambered carbon aerofoils with a thicker leading edge tied by an end
+  plate (no gold Gurney tabs, no lower box); slim two-part brake scoops tucked against the
+  calipers; no tape decals (trim underline, shut line, void diagonal, knee insert, tank knee pads
+  and airbox cover gone); no pinstripes or accent pins; rim pinlines in the team's "Light" colour;
+  the tail Primary with a Secondary flash over a carbon underside (the blue bike's tail is no
+  longer solid salmon); carbon lifted only to (42, 44, 50) under a dark body (no grey primer); front
+  discs three parts each; levers inside the fairing's outline; the rider rebuilt from smooth matte
+  ellipsoids in a Secondary suit with Primary shoulder blocks and helmet, apart from the bike's
+  colour. 898 parts (895 visible), 922 with the rider (was 926 visible plus 44). Physics, wheel
+  positions, wheelbase, seat, grips, pegs and footprint unchanged (6.665 x 1.932; height 3.24).
+- Checked in Studio Edit: the round-4 camera set (red and blue, with the rider, on its MotoStand)
+  in `scratchpad/motogp/studio-round-7`, side by side with round 4.
+
+Round 6, against the round-5 critic's ten points (7/10), made bold.
+- What changed: wings about a third narrower, swept, drooped and raked into a stacked cascade with
+  open gaps, no end plates and no LEDs (the glowing plates read as handles and eyes); a sharper,
+  forward-raked beak over a narrower carbon chin with a tall narrow mouth (the splitter and pitot,
+  the grey pin under the mouth, are gone; nothing sticks out ahead of the stand); the rider flatter
+  and lower (a box-section back, the helmet tucked behind the screen, satin not glossy); thin
+  bright steel disc rings and a big black brake duct on each fork foot; a body-colour swingarm
+  cover with carbon weave ribs, the spoon showing side-on and a brighter rear disc; the tail fins
+  lie along the lower flanks inside the outline from above; the gold wireframe lines (top-edge
+  piping, belly split lines, frame and seat-cover pins, fin pins, pod fins) are gone. 926 visible
+  parts (was 956; the rider 44 more). Physics, wheel positions, wheelbase, seat, grips, pegs and
+  footprint unchanged; the screen's crown raises the height to 3.42.
+- Checked in Studio Edit: the round-4 camera set (both sides, front, rear, top, three-quarters,
+  nose and tail close up, red and blue, with the rider, on its MotoStand), side by side with
+  round 4.
+
+Round 4, against the round-3 critic's list (6.2/10: "a sci-fi or Tron-style sport bike, not a
+MotoGP prototype").
+- What changed: a big dark ram-air mouth right under the screen (the head-on MotoGP cue); wing
+  boxes that hug the flanks (three stacked carbon elements by the nose, a second two-element box
+  on the side fairing, carbon end plates with an LED foot, no Primary badge that read as a camera);
+  side fairing layering (a carbon shut line under the crease, a bigger outlet with four louvres, a
+  row of gills); three swept "stegosaurus" fins on each tail shoulder; a thin 7 mm rim stripe
+  instead of the thick yellow ring; the same split-spoke rims front and rear; 355 mm front discs
+  floating on bobbins round a big gold carrier (the bone-shaped arms are gone), bigger gold
+  calipers, the gold fork tubes down to the axle clamps; the "spoon" mounted under the swingarm
+  (it was the floating light plate), a deep carbon swingarm cover with a winglet, the rear caliper
+  on a hanger; a 28 cm can out of a carbon shroud under the tail (nothing hanging in mid-air, a
+  carbon end cap instead of the bronze tip); the tank eases down to the seat (no V notch); carbon
+  is a dark neutral grey with almost no reflectance (it went sky-blue in Studio), apart from a
+  navy body; the AI rider is avatar-sized (thick limbs, a broad torso, a helmet with a fused chin
+  bar, a wraparound visor band and a stripe, rounded gloves and boots, slider pucks that just
+  touch the ground at a ghost's 62-degree lean). 881 visible parts (DESIGN budgets about 880).
+  Physics, wheel positions, wheelbase, seat, grips, pegs and the bike's footprint unchanged
+  (length 6.665, width 1.931, height 3.344).
+- Checked in Studio Edit: both sides, front, rear, top, front three-quarter low, rear three-quarter
+  high, nose and tail close up, red and blue liveries, with and without the rider, and the bike on
+  its MotoStand in front of an HQ.
+- Not checked this round: the player's own avatar on it in Play (the saddle, grip and peg points
+  are unchanged, so RiderRig's tuck is as before).
+
+Round 3 of the redesign, against the critic's list (round 2 scored 6.2/10).
+- What changed: the nose is a longer, finer beak with a slim dark slot and a carbon divider,
+  splitter and pitot (no octagon, no LED "eyes": the nose LEDs are strips set back along the
+  crease); the shell stations were re-tuned so every face folds by only a few degrees and reads as
+  a crisp facet; one continuous side fairing runs from the beak to a raked trailing edge behind
+  the knees with a carbon belly pan, so the engine cube, its covers and the red subframe triangle
+  are gone (dark frame plates with pivot bolts and a carbon subframe cover show instead); the tail
+  is a longer, lower wedge to a sharp tip, so the bike reads long and low (visible height 3.34
+  against 3.43); the winglets are two thick carbon aerofoils per side out to a carbon end plate
+  (no prongs); both wheels share the rounded slick (crown, shoulder, sidewall) and the front discs
+  read as dark rings round an open centre on a small gold carrier (no hubcap); carbon is a dark
+  SmoothPlastic (Fabric read as granite); the yellow LED dashes are gone, LEDs only run as strips
+  along panel lines; the can is short and fat under the tail with a burnt tip and a dark bore (no
+  purple caps); the screen has fewer, flatter facets; the mudguard hugs the tyre on stays; the rider
+  wears Secondary leathers against the Primary body, a rounded torso, a Primary hump, a helmet with
+  a chin bar, elbows tucked in, knees outside the fairing (no limbs through it). The rear disc and
+  sprocket moved between the spokes' and hub's faces; no chain run (it could not clear the planes);
+  `tools/dev/zscan2.luau` finds no coplanar faces on the bike. The MotoStand name plate is raised
+  to Y 3.6 on taller posts, so the nose no longer hides it. 807 visible parts; DESIGN now budgets
+  about 810 (why is there). Physics, wheel positions, wheelbase, seat, grips, pegs and footprint
+  unchanged (length 6.665, width 1.931).
+- Checked in Studio Edit: both sides, front, rear, top, front three-quarter low, rear three-quarter
+  high, nose and tail close up, red and blue liveries, with and without the rider, all six team
+  liveries side by side, and the bike on its MotoStand in front of an HQ (sign readable over the
+  screen).
+- Not checked this round: the player's own avatar on it in Play (RiderRig reads the same saddle,
+  grip and peg points as before, so its 55-degree tuck should hold).
+
+Round 2 (round 1 scored 6/10):
+- What changed: the nose rakes to a pointed beak with a slim mouth (a dark grille of three alloy
+  vanes behind an Accent lip, LED eye slits, splitter, pitot) instead of a box face and a giant
+  black octagon; the screen is a see-through smoked bubble with the dash behind it and a tank hump
+  of its own; the side fairing is layered (upper panel, a raised side pod, a recessed outlet with
+  louvres, a ground-effect shelf with three swept fins, a carbon belly pan split under it) and the
+  plan shape flares at the winglets and pods and pinches at the knees; LEDs cut back to sparse
+  accents; the stripes are straight bands now (round 1's read as a 7); twin front discs on gold
+  carriers with bobbins, chunky gold fork uppers over black lowers and a visible top clamp; the
+  swingarm under a Primary aero cover; the can sits high under the tail on a carbon hanger; the
+  tail has a camera pod, a sensor fin, three outlets, a GPS dome and a flush red light; the nose
+  winglet end plates are Primary with an LED edge, the side wing plates carbon. The display rider
+  is slimmer and sits on the seat pad in a real tuck (helmet low behind the screen, bent elbows,
+  knee sliders, boots on the rearsets), using a new `GripHalf` attribute. 773 visible parts; the
+  budget moved to about 775 in DESIGN (why is there). Physics, wheel positions, seat, grips, pegs
+  and footprint unchanged (bounds exactly as before: 1.931 x 3.427 x 6.665).
+- Checked in Studio Edit: both sides, front, rear, top, both three-quarters, nose and tail close
+  up, red and blue liveries, with and without the rider, and the bike parked on its MotoStand in
+  front of a factory-stage HQ (fits between the posts, axles on the uprights, nose clear of the
+  glazing). The stray white lines in round 1's shots came from two overlapping review baseplates,
+  not the bike; one baseplate shows none.
+- Not checked this round: the player's own avatar on it in Play (RiderRig reads the same saddle,
+  grip and peg points as before, so its 55-degree tuck should hold). Carbon is Fabric, which reads
+  a little like forged carbon up close.
+
+Round 1:
+Concept B of the Grand Prix Motorbike merged, with the judge's grafts from concepts A and C.
+- What changed: cylinder slicks on seven split-spoke rims with an Accent rim line; Neon LEDs
+  on a new "Light" paint channel (the accent, or the secondary when the accent is too dark);
+  gold radial calipers, disc carriers and a ride-height actuator; fender winglets; a dark
+  radiator with alloy fins in the mouth; a side-fairing wing box and nose winglets with carbon
+  end plates and LED edges; a pitot, a GPS dome, a tail camera pod and air outlets; a short
+  titanium can with the header hidden. The livery is now a Primary body with a Secondary chin
+  chevron, knee flash, shoulder band and tail flash, no dark mid-section; carbon is near-black
+  (it read blue in Studio). The display rider gets a hump and helmet spoiler. 706 visible parts
+  (805 before); the budget is in DESIGN. Physics, wheel positions, seat and footprint unchanged
+  (bounds 1.931 x 3.428 x 6.665 against 1.931 x 3.429 x 6.668).
+- Checked in Studio Edit: both sides, front, rear, top, both three-quarters, nose and tail close
+  up, red and blue liveries, with and without the rider. The owner's own R15 avatar on it
+  through RiderRig was measured in Play (torso pitched 55 degrees, hands on the grips, feet on
+  the pegs, head about 2 studs above the saddle): a tuck, no fix needed. The parked bike on its
+  MotoStand in front of the HQ was built in Play (Plot_1) but could not be screenshotted: Studio's
+  viewport rendered white in Play and, after that, in Edit too.
+- Still to look at in Studio: the bike parked on its stand in front of the HQ, the rider on it in
+  Play from behind and the side, and the six team liveries side by side in daylight.
 
 ## Owner play-test 2026-12-01 (branch playtest/1201-garage-drivers-cigar, offline only)
 Your asks from Studio: the GP-1 parked off to the side, more AI drivers earlier, the Cigar Classic

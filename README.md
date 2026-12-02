@@ -60,8 +60,11 @@ button opens the garage, where you pick which of your vehicles to drive; Team an
 the Team Office kiosk inside your HQ.
 
 On a bike, E gets off and E (the bike's Ride prompt) gets back on; the rider leans with the bike
-and pedals. Between the Formula 2 and the GP-1 sits the Grand Prix Motorbike: a full-fairing racer
-with winglets and a screaming four-cylinder that you ride tucked in, leaning hard through the
+and pedals. Between the Formula 2 and the GP-1 sits the Grand Prix Motorbike: a full-fairing factory
+prototype with a long, low silhouette, a pointed forward-raked beak with a ram-air slot under a smoked bubble screen,
+stacked carbon wing boxes tied by end plates, one smooth carbon-bellied fairing with louvred outlets, gills and layered
+side pods, "stegosaurus" fins on the tail, gold forks, calipers and twin floating discs, rounded slicks, LED strips and
+rim pinlines in your team's colour and a screaming four-cylinder that you ride tucked in, leaning hard through the
 bends, with the tacho and gears on the HUD. In races your car's tyres slowly lose traction (about 10-13 % a lap); in the 4-lap
 Feature Race the team calls BOX BOX, and stopping in your team's bay on the pit lane brings out the crew, who change
 the wheels in 5 seconds.
@@ -184,6 +187,17 @@ TOP EARNERS boards until `/reset` starts a clean save (laps still count). Rojo's
 
 Vehicles are built in code by `src/shared/Vehicle/BodyKit.luau` and published to
 `ReplicatedStorage.Assets.Vehicles` when the server starts; there are no mesh assets to import.
+The Grand Prix Motorbike's bodywork and wheels are meshes made in code at server start
+(`Shared/Vehicle/MotoMesh` through `Shared/Vehicle/MeshKit`: an EditableMesh baked with
+`AssetService:CreateDataModelContentAsync`, nothing uploaded). That needs the experience's mesh
+APIs: without them BodyKit warns `[BodyKit] Moto mesh body unavailable (...)` once and builds the
+older part body instead, so the game still runs.
+
+### Before publishing
+- **The owner turns on Experience Settings > Security > Allow Mesh / Image APIs** for the experience
+  (Studio, File > Experience Settings). Without it live servers build the motorbike's part body. After
+  publishing, check a live server's log has no `[BodyKit] Moto mesh body unavailable` line.
+- Bake the island (above), delete `workspace.World` and `workspace.Island`, then publish.
 
 ## Tools (plain `luau`, from the repo root)
 
@@ -195,6 +209,8 @@ luau tools/test_lap_cash.luau    # passive rate (AI drivers only), each upgrade'
 luau tools/test_lap_record.luau  # plot lap records judged in the shown milliseconds: every TRACK RECORD moves the shown best, the save matches the HUD
 luau tools/test_format.luau      # time readouts are clocks ("1:05:00", "12:05"), never unit letters like "1h 5m"; race places read "3RD", never "P3"
 luau tools/test_vehicle_words.luau # vehicle classes and blurbs are whole words ("Grand Prix", not "GP"; no "DRS")
+luau tools/test_moto_mesh.luau     # the motorbike's mesh body: scale from VehicleSpecs, rider and chassis points pinned, round 7's footprint, triangle budgets, clean winding, forks and clip-ons inside the fairing, open winglet gaps
+luau tools/mesh/moto_obj.luau > build/moto.obj   # the mesh body as OBJ (studs); tools/mesh/render.py renders it offline with team liveries (numpy)
 luau tools/test_tutorial.luau    # the how-to-play cards: 4 to 6 short steps in whole words, the race interval read from Config/Races, the content asked for, when a card may show, card placement
 luau tools/test_playlist.luau    # music rotation: shuffled passes, no back-to-back repeats, failed tracks skipped; the configured paddock and race playlists
 luau tools/test_grid.luau        # Grand Prix grid boxes: every entrant draws a random box, the AI fill the rest front to back

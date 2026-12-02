@@ -32,6 +32,15 @@ the centre, is `docs/specs/island.md`.
   triangle-wedge bodywork, separable wheels, driver figure) and published to
   `ReplicatedStorage.Assets.Vehicles` at server start. Parts carry a `Paint` attribute
   (Primary / Secondary / Accent) so the team livery paints the body exactly; no baked text or logos.
+  One exception (2026-12-02, the owner: "Try a mesh body"): the Grand Prix Motorbike's bodywork
+  and wheels are meshes, still made from code. `Shared/Vehicle/MeshKit` lofts, lathes and
+  extrudes triangle meshes (native `vector` maths, so the same code runs under plain `luau` for
+  the tests) and bakes each colour channel at server start into a MeshPart through an
+  EditableMesh and `AssetService:CreateDataModelContentAsync` (no asset upload, nothing stored in
+  the place); `Shared/Vehicle/MotoMesh` is the bike's shape. The baked parts carry the same
+  `Paint` tags, so liveries, garage ghosts and previews recolour them like parts. This needs the
+  experience's Allow Mesh / Image APIs setting (the owner turns it on before publishing); without
+  it, or offline, BodyKit builds the round-7 part body instead.
 - Testing: Studio MCP (`execute_luau`, `start_stop_play`, `screen_capture`, input simulation);
   plain `luau` for the economy sim, the physics test harness and the island checks (the island
   part count runs on a mocked Roblox runtime, `tools/lib/rbxmock.luau`).
@@ -515,13 +524,82 @@ the centre, is `docs/specs/island.md`.
   gears and the rev lights (the bicycles' panel is for a pedalling rider only); the touch gas
   button reads GAS. Its voice is a screaming four (redline pitch 2.5, past every car but the GP-1
   Champion, with some rasp), far from the Formula 4's mellow one, and it pops on upshifts like
-  the GP cars. Body (`BodyKit` moto, an original design, no number or logo): one faceted loft
-  from the blunt nose (a dark intake) over the front tyre, dropping to the belly behind it, the
-  tank, the seat and a hump rising to the tail; primary with a secondary band along each flank
-  and a secondary keel, a tinted screen, two pairs of winglets with accent end plates,
-  upside-down forks with gold inner tubes, twin front discs, square-section slicks on five-spoke
-  cast wheels, a swingarm, chain, a carbon silencer under the tail, white roundels on the tail
-  and high rear-set footpegs. It is 6.67 long and 1.93 across the winglets (so the collision
+  the GP cars. Body (`BodyKit` moto, an original design, no number or logo; redone 2026-12-01
+  after the owner's play-test, "it needs to look like a moto gp bike like super techy", as a
+  sculpted-aero factory prototype, polished from three concepts, then reworked six times against
+  the critic's lists; round 7 made bold against the round-6 critic, who still read "a sci-fi or
+  anime cyber-bike"): long, low and forward-leaning. The fairing is lofted from few, wide panels:
+  every station of the nose shares fixed face angles (35, 80 and 113 degrees) and a shared rake,
+  so neighbouring stations make planar quads and the shell lights as smooth broad panels, not a
+  coarse faceted egg. The nose is a narrow, tall, pointed beak raked forward over a crisp carbon
+  chin, with a ram-air slot at its tip inside a sharp body-colour surround (nothing hangs under
+  it: no splitter, no pin, no outline, no "eyes", no V notch at its top) and a Secondary stripe
+  on the beak's top; a smoked bubble screen rises from the beak's top to a crown at its open back
+  edge, with a matte dash under it (no glow); the clip-ons end in carbon bar-end sliders with
+  alloy levers tucked inside the fairing's outline (no lever guard). Aero: a stacked wing box
+  either side of the nose, three carbon aerofoils that each taper in chord from 15-17 cm at the
+  root to 9.5-11.5 cm at the tip behind a thicker rounded leading edge, pitched 8, 16 and 24 degrees, swept back 12
+  and drooping 9 degrees, their tips tied by one carbon end plate, so it reads as one cambered
+  wing box rather than a comb of planks (round 7: no Gurney tabs, which read as gold pins; no
+  lower box). One continuous side fairing runs from the beak to a raked trailing edge behind the
+  rider's knees with a Secondary side flash and arrow, a recessed hot-air outlet with four
+  carbon-weave louvres, a row of five gills, a raised Secondary side pod with an LED strip on a
+  carbon ground-effect shelf, a carbon side panel low on the fairing and a carbon belly pan with
+  four weave ribs (round 7: no tape, so no trim underline, carbon shut line, void diagonal or knee
+  insert); behind it the frame's dark side plates, the swingarm pivot bolts and the rear shock's
+  gold spring, and a closed seat unit (carbon side covers with a dark vent). The top line falls
+  from the screen over a narrow tank hump (fixed face angles and a ridge, no knee pads or airbox
+  cover) and rises again along a long tail wedge to a sharp tip: carbon underneath, Primary sides
+  with a Secondary flash, three plain carbon "stegosaurus" fins along each lower flank, a blank
+  race panel, three dark outlets, a camera pod, a dark GPS dome, an LED strip along its crease and
+  a flush red light under the tip.
+  Mesh body (2026-12-02, owner: "Try a mesh body"): the shapes above are now smooth meshes
+  (`MotoMesh`, baked at server start, 11 body channels and 5 per wheel, about 32k body and 10k
+  wheel triangles): a Catmull-Rom loft for the fairing with crease lines at the chin, the widest
+  line and the beak ridge, shoulders flared to 0.23 m so the fork tops, top clamp and clip-ons sit
+  inside it; a lofted tail; a double-faced smoked bubble; three NACA winglets a side, staggered,
+  drooped 12 degrees and swept 20, tied to a leaning carbon end plate with an LED strip, on a
+  lofted root pod; raised Secondary flashes, a Trim pinline, carbon louvres, gills and outlets as
+  thin patches on the shell; a lathed titanium can with a burnt tip. The wheels are mesh slicks,
+  split seven-spoke rims with a "Light" pinline, steel discs and gold carriers; forks, calipers,
+  clip-ons, swingarm, shock, frame plates, hub and sprocket stay parts, and the rider is
+  unchanged. Grips, pegs, seat, axles and the footprint are round 7's (pinned by
+  `tools/test_moto_mesh.luau`). If the mesh APIs are off the part body below is built.
+  Livery: a Primary body with a few deliberate Secondary graphics (the beak stripe, the side flash,
+  the side pods, the tail flash) and no pinstripes (round 7: the yellow pinstripes and the frame
+  and swingarm pins went). Every team reads on it through channels `BodyKit.paint` works out from
+  the three team colours: "Light" LEDs (Neon) in a team colour that stands out on the body (the
+  Secondary when it is bright and far from the Primary, else the Accent: white on Red, red on
+  Blue, sky blue on Orange, teal on Silver, gold on Green, white on Pink), on the light strips and
+  on the rims' thin pinline, so the wheels carry the team colour too; "Tone" on the lower flanks,
+  a lighter shade of a dark body (navy to royal blue, black to gunmetal), the body colour itself
+  on a bright body; and "Carbon" on the chin, belly, side panel, wing boxes, tail underside,
+  swingarm and covers: a dark neutral SmoothPlastic (33, 34, 38), lifted only a little (42, 44,
+  50) under a dark body so it never reads as grey primer. Gold upside-down forks down to black
+  axle clamps, gold radial calipers, a slim carbon brake scoop tucked against each caliper (two
+  parts, raked nose-down; round 6's big duct read as oversized), a carbon mudguard hugging the
+  front tyre, fender winglets; twin 355 mm floating front discs (a bright steel ring 24 mm deep
+  round a dark carrier and a gold boss, three parts a disc), rounded slicks on seven split-spoke
+  dark rims; a carbon swingarm under a body-colour aero cover with a Secondary flash, four carbon
+  weave ribs behind it and a small winglet, the carbon "spoon" ahead of the rear tyre between
+  carbon cheeks, the rear caliper on a hanger; a short, fat titanium can out of a carbon shroud
+  under the tail with an alloy ring, a carbon end cap and a heat shield. The rear disc and
+  sprocket sit between the spokes' and the hub's faces inboard of the swingarm. The AI rider
+  figure (`motoRider` in BodyKit) keeps the round-5 joints (a real rider's proportions, about
+  1.75 m standing) in a full race tuck: hips back on the seat pad, a flat back along the tank,
+  the helmet tucked behind the screen's crown, elbows inside the fairing's width, knees on slider
+  pucks, boots on the pegs. Round 7 builds it from smooth ellipsoids (a SpecialMesh sphere per
+  segment, matte, tapered at the ends) instead of round cylinders, so the limbs read as padded
+  leathers rather than pool noodles, and dresses it in a Secondary suit with Primary shoulder and
+  upper-arm blocks and a Primary helmet with a Secondary stripe, so the rider stands apart from
+  the bike (round 6's red suit blurred into the red bike). **Part budget: about 898** (895
+  visible on the bike, the rider 24 more, 922 together; concept B came in at 805, the first
+  polish 706, round 2 773, round 3 807, round 4 881, round 5 956, round 6 926; round 7 came in 28
+  under: the front discs went from twenty segments and five bobbins to three parts each, the tape
+  decals, pins and Gurney tabs went, the brake duct became a two-part scoop, and the wing boxes'
+  end plates and the beak stripe came in). It stays under the hypercar (965) and it is one vehicle
+  per player; faces nobody sees (under the tank hump, under the seat pad) are culled. Anything
+  new on the body comes out of that budget. It is 6.67 long, 3.24 tall (the screen's crown) and 1.93 across the bar ends (so the collision
   chassis is about 1.7 wide). The rider's feet stay on the pegs (CrankRadius 0, no crank) and
   RiderRig pitches the torso down to the low clip-ons, the tuck. A ghost or AI motorbike leans to
   its spec's 62 degrees (a bicycle's ghost 34). Parked: its own paddock stand in front of the HQ,
