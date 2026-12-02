@@ -102,8 +102,11 @@ function Core.money(n)
 	return string.format("%.0f", n)
 end
 
+-- `trophies` is the trophy count (each adds Economy.TROPHY_BONUS bonus points, as
+-- PlayerData.refresh does). tools/sim.luau and tools/calibrate.luau leave it at 0, the baseline
+-- the prices were tuned on; tools/sim_players.luau counts them.
 function Core.newState()
-	return { cash = 0, owned = {}, rebirths = 0, t = 0 }
+	return { cash = 0, owned = {}, rebirths = 0, t = 0, trophies = 0 }
 end
 
 function Core.effective(state)
@@ -125,7 +128,8 @@ function Core.effective(state)
 		local vid = Catalog.ById[id].effects.vehicle
 		if vid then
 			local veh = Vehicles.ById[vid]
-			if veh.minTrackTier <= tier and (bestV == nil or veh.lapMult > bestV.lapMult) then
+			-- (flyers never lap the plot track: Progress.derive skips them the same way)
+			if veh.minTrackTier <= tier and not veh.flying and (bestV == nil or veh.lapMult > bestV.lapMult) then
 				bestV = veh
 			end
 		end
@@ -149,8 +153,10 @@ function Core.racePrize(rate)
 				sum += prize(rate, Races.PRIZE_FINISHER.seconds, Races.PRIZE_FINISHER.floor, e.prizeMult)
 			end
 		end
+		-- the fastest-lap bonus is not scaled by the event (RaceService payout: incomeSeconds(p,
+		-- FASTEST_LAP_BONUS.seconds, .floor) after the position prize)
 		local fl = Races.FASTEST_LAP_BONUS
-		local perRace = sum / Core.RACE_GRID + Core.RACE_FASTEST_LAP_CHANCE * prize(rate, fl.seconds, fl.floor, e.prizeMult)
+		local perRace = sum / Core.RACE_GRID + Core.RACE_FASTEST_LAP_CHANCE * prize(rate, fl.seconds, fl.floor, 1)
 		cash += e.weight * perRace
 		totalWeight += e.weight
 	end
@@ -186,7 +192,7 @@ end
 function Core.incomeRate(state)
 	local walk, tier, ai, bestV = Core.effective(state)
 	local track = Tracks.byTier(tier)
-	local bonus = Economy.bonusPct(Economy.bonusFromOwned(Catalog, state.owned, 0))
+	local bonus = Economy.bonusPct(Economy.bonusFromOwned(Catalog, state.owned, state.trophies or 0))
 	local gm = Economy.rebirthMult(state.rebirths, Catalog.REBIRTH_MULT_STEP)
 	-- foot laps are sprinted once Running Shoes unlock it (holding a key costs nothing)
 	local footSpeed = Progress.runSpeed(walk, Progress.canSprint(state.owned), true)

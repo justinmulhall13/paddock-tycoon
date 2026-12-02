@@ -1,5 +1,5 @@
 --!strict
--- Economy simulator. Run: luau tools/sim.luau [-v]   (from the repo root)
+-- Economy simulator. Run: luau tools/sim.luau [-a -v]   (from the repo root; -a passes -v to the script)
 -- Greedy player: always buys the cheapest available item, laps continuously in the best vehicle
 -- allowed on the current track, and earns AI-driver income as it comes in. Prints milestone timings.
 local Core = require("./econ_core")

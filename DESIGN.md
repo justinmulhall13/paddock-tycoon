@@ -251,11 +251,11 @@ the centre, is `docs/specs/island.md`.
 
    | Driver | Price | Greedy sim hires at | One driver's pay then | Pays back in |
    |---|---|---|---|---|
-   | Reserve | $11,000 | 19:28, Kart Circuit | $37 a second | 5 min |
-   | Second | $60,000 | 34:49, Club Circuit, with the Cigar Classic | $280 a second | 3.6 min |
-   | Third | $400,000 | 47:46, National Circuit | $989 a second | 6.8 min |
-   | Fourth | $3,000,000 | 59:19, Championship Circuit, just before GP-1 | $3.6K a second | 14 min |
-   | Fifth | $20,000,000 | 81:27, the season's last buy | $7.7K a second | 43 min |
+   | Reserve | $11,000 | 19:32, Kart Circuit | $37 a second | 5 min |
+   | Second | $60,000 | 34:57, Club Circuit, with the Cigar Classic | $280 a second | 3.6 min |
+   | Third | $400,000 | 47:57, National Circuit | $989 a second | 6.8 min |
+   | Fourth | $3,000,000 | 60:11, Championship Circuit, just before GP-1 | $3.6K a second | 14 min |
+   | Fifth | $20,000,000 | 82:04, the season's last buy | $7.7K a second | 43 min |
 
    A save from before 2026-12-01 (save version under 5) whose plot is complete once the Third,
    Fourth and Fifth Drivers are counted is given them on load (`SaveMigrate.grantDrivers`, no
@@ -938,21 +938,21 @@ fails if a tier-0 lap drifts outside 0.97-1.08 of it. `Progress.incomeRate`,
 |---|---|
 | First purchase | 0:20 |
 | First bike | 2:20 |
-| Back Field / West Lot / East Lot | 2:47 / 5:37 / 7:00 |
-| First kart | 10:46 |
-| Kart Circuit | 12:12 |
-| First AI driver | 19:28 |
-| Club Circuit | 30:04 |
-| First single-seater | 34:05 |
-| Second AI driver | 34:49 |
-| Third AI driver | 47:46 |
-| The Whole Estate | 52:31 |
-| Grand Prix Motorbike | 58:41 |
-| Fourth AI driver | 59:59 |
-| GP-1 | 61:15 |
-| Fifth AI driver, season 1 complete | 81:46 |
+| Back Field / West Lot / East Lot | 2:47 / 5:38 / 7:01 |
+| First kart | 10:48 |
+| Kart Circuit | 12:14 |
+| First AI driver | 19:32 |
+| Club Circuit | 30:10 |
+| First single-seater | 34:12 |
+| Second AI driver | 34:57 |
+| Third AI driver | 47:57 |
+| The Whole Estate | 52:42 |
+| Grand Prix Motorbike | 58:53 |
+| Fourth AI driver | 60:11 |
+| GP-1 | 61:28 |
+| Fifth AI driver, season 1 complete | 82:04 |
 | Seasons 2 / 3 / 4 | 52 / 42 / 38 min |
-| Plot maxed | 3.60 h in `tools/sim` with five AI drivers and the motorbike (2026-12-01; 3.59 h before it, 4.19 h with two drivers) |
+| Plot maxed | 3.62 h in `tools/sim` with five AI drivers and the motorbike (2026-12-02: the fastest-lap bonus no longer takes the event's prize multiplier, as in RaceService; 3.60 h before that, 3.59 h before the motorbike, 4.19 h with two drivers) |
 
 The Grand Prix Motorbike (2026-12-01) was priced with the sim: $1.2M / $1.5M / $1.8M / $2.2M put
 the GP-1 at 60:56 / 61:05 / 61:15 / 61:28 and the plot maxed at 3.59 / 3.60 / 3.60 / 3.61 h;
@@ -985,6 +985,39 @@ both bikes against every sprint). The Rental Kart earns $27.2 a second there. La
 long as before, so the clean-lap streak and the lap-count trophies come about twice as fast in
 time at tier 0.
 Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Economy or Races.
+
+### Real players (tools/sim_players.luau, 2026-12-02)
+
+`luau tools/sim_players.luau [-a SEEDS [COHORT_SEEDS]]` plays the live rules second by second for
+four archetypes (casual kid, regular, grinder, AFK idler; parameters and sources at the top of the
+file) over 200 seeds each: real sessions and days, laps slower than ideal, time off the laps,
+walking to the buy pads, races joined or not on the 15-minute clock and paid when they finish,
+trophies, the group bonus, daily rewards, per-session playtime gifts and boosts, AI pay online and
+offline (25%, 8 h cap), idle kicks, and New Seasons up to Season 10 (`Purchases.FINAL_REBIRTH`).
+A second pass adds churn to show who ever gets there. Median active play / calendar day:
+
+| | Casual kid | Regular | Grinder | AFK idler |
+|---|---|---|---|---|
+| First vehicle | 0:04 / day 1 | 0:04 / 1 | 0:04 / 1 | 0:04 / 1 |
+| Kart Circuit | 0:26 / day 3 | 0:21 / 1 | 0:17 / 1 | 0:22 / 1 |
+| First AI driver | 0:45 / day 7 | 0:33 / 1 | 0:23 / 1 | 0:34 / 1 |
+| GP-1 | 1:16 / day 12 | 1:06 / 2 | 0:54 / 1 | 1:04 / 2 |
+| Season 1 complete | 1:24 / day 13 | 1:18 / 3 | 1:04 / 1 | 1:15 / 2 |
+| Season 4 complete (all content) | 4:09 / day 37 | 3:50 / 10 | 3:13 / 2 | 3:44 / 7 |
+| Season 10 complete (final) | 8:09 / day 74 | 7:33 / 22 | 6:21 / 3 | 7:23 / 13 |
+
+- The greedy sim smooths race prizes into a steady rate. Paid as lumps when each race ends (as
+  the game does), the same greedy player takes 4.7 h to Season 4 complete and 8.4 h to Season 10,
+  not 3.6 / 6.2 h: income compounds faster than one race every half hour can pay it back.
+- Short sessions earn far more per minute played: offline pay (2 h of AI pay per day at the cap),
+  daily rewards and the playtime gifts all come per session or per day. Offline pay is ~80% of a
+  casual kid's cash, so they need fewer active hours than the greedy player but ten times the days.
+- With churn, about 30% of casual kids ever buy a vehicle (half leave inside 5 minutes), ~2.5%
+  hire a driver and almost none finish Season 1. Regulars nearly all finish Season 1 (by day 3)
+  and about half reach Season 4 complete; grinders finish everything in 3-4 days.
+- Dead zones: the longest no-purchase stretch is ~10-13 active minutes in Season 1 (races
+  included). Without race time the longest quiet stretch is ~7 min for a casual kid, ~4 min for a
+  regular, ~3 min for a grinder, mostly before the Cigar Classic, Shifter Kart and Rental Kart.
 
 ## World
 - The central complex (plots, circuit, hub, lobby and promenades) stands on its quays at Y = 0,
