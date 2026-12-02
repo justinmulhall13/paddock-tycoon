@@ -143,13 +143,17 @@ the centre, is `docs/specs/island.md`.
    stays affordable, else the cheapest (cheapest first grows income fastest). The route is
    PathfindingService's, so it goes round the garages, in at the HQ's door and up the stairs to a
    pad on an upper floor; with no path (from inside a car, or the far floor not streamed in yet) a
-   straight line along the ground. It is worked out again on a new pad, 10 studs off the route (at
-   most every second) and every 4 s. The trail shows the next 36 lights (3.5 studs apart); the
+   straight line along the ground (laid on the ground and roofs under a flying car). It is worked
+   out again on a new pad, when the plot is laid out again and the pad moves, 10 studs off the
+   route (at most every second) and every 4 s. The trail shows the next 36 lights (3.5 studs apart); the
    arrow marks the pad beyond. The server sends the owner's unlocked item pads (plot-local spot and
    price) as `PadSpots` on every change and on Ready (`Services/BuyPads`), so a pad streamed out
    on the client is still found. Hidden in a Grand Prix, while a panel is open, off the player's
-   own plot, when nothing is affordable and once they stand on the pad; shown on foot and in a
-   vehicle (a pad buys only on foot, so a driver hops out at the end). Client-only parts, no
+   own plot, when nothing is affordable and once walking onto the pad has bought it; shown on foot
+   and in a vehicle. A pad buys only on the edge, walked onto on foot with the cash, so the guide
+   stays (its ring round the player's feet) after driving onto the pad and hopping out, when the
+   pad turns affordable underfoot, and when the next pad of a chain comes up underfoot: each
+   needs a step off and back on. "On it" is 3.2 studs, inside BuyPads' 3.4. Client-only parts, no
    collisions or ray hits, a 0.1 s update and one `BulkMoveTo`.
    **HQ and Team Office.** The HQ button (or B) opens the garage only, titled HQ GARAGE with no
    tab strip: a Robux strip on top (2X CASH, VIP PASS, FLYING CAR, only the passes not owned yet,

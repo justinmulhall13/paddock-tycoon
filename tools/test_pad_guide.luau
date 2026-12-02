@@ -90,6 +90,35 @@ do
 end
 
 ------------------------------------------------------------------------------------------------
+-- over, bought: the guide goes only once walking onto the pad bought it (Services/BuyPads' edge)
+
+do
+	local a = pad("a", 0, 0, 50)
+	local b = pad("b", 5, 0, 60)
+	local up = pad("up", 0, 0, 10, 12)
+	check(Pick.over({ a, b }, 0.5, 3, 0) == a and Pick.over({ a, b }, 4.6, 3, 0) == b, "over: wanted the nearest pad in reach")
+	check(Pick.over({ a, b }, 20, 3, 0) == nil, "over: a pad 15 studs off counted as underfoot")
+	check(Pick.over({ up }, 0, 3, 0) == nil, "over: the pad on the floor above counted as underfoot")
+	check(not Pick.onPad(a, 3.3, 3, 0), "3.3 studs off: on it, but Services/BuyPads (REACH 3.4) may not see it yet")
+
+	-- walked on, on foot, with the cash: bought, and it stays bought while they stand there
+	check(Pick.bought(nil, false, a, false, false, 100), "walked on with the cash: not bought")
+	check(Pick.bought("a", true, a, false, false, 0), "still on it after paying: no longer bought")
+	-- driven onto: not bought, and hopping out on it does not buy it either
+	check(not Pick.bought(nil, false, a, false, true, 100), "driven onto: bought")
+	check(not Pick.bought("a", false, a, false, false, 100), "hopped out on the pad: bought")
+	-- on it before it was affordable: not bought when the cash comes in
+	check(not Pick.bought(nil, false, a, false, false, 10), "walked on without the cash: bought")
+	check(not Pick.bought("a", false, a, false, false, 100), "the pad turned affordable underfoot: bought")
+	-- the next pad of a chain comes up underfoot (new id), or the pad moved under them: not bought
+	check(not Pick.bought("a", true, b, true, false, 100), "a new pad came up underfoot: bought")
+	check(not Pick.bought("a", true, a, true, false, 100), "the pad moved under the player: bought")
+	-- straight from one pad onto the next: that one buys
+	check(Pick.bought("a", false, b, false, false, 100), "stepped from one pad onto the next: not bought")
+	check(not Pick.bought("a", true, nil, false, false, 100), "off every pad: bought")
+end
+
+------------------------------------------------------------------------------------------------
 -- route: measure, project, at
 
 do

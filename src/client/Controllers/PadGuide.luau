@@ -15,15 +15,17 @@
 --
 -- The route: PathfindingService from the player to the pad (so it goes round the garages, in at
 -- the HQ's door and up its stairs to a pad on an upper floor), worked out again when the pad
--- changes, when the player is OFF_ROUTE studs off it (at most every REPATH_MIN s) and every
+-- changes or moves (a re-laid plot keeps ids), when the player is OFF_ROUTE studs off it (at most every REPATH_MIN s) and every
 -- REPATH_EVERY s (geometry streams in). With no path (the pad's floor not streamed in yet, or from
 -- inside a car), a straight line along the ground. The trail shows the next MAX_LIGHTS lights
 -- ahead (SPACING studs apart); the arrow over the pad shows through walls, so a pad far off or
 -- upstairs can be seen from anywhere on the plot.
 --
 -- Hidden in a Grand Prix (RaceEntered), while a panel is open (OpenPanel), off the player's own
--- plot, when nothing is affordable, and once they stand on the pad. On foot and in a vehicle alike
--- (a vehicle pad buys only on foot, so a driver hops out at the end).
+-- plot, when nothing is affordable, and once they have walked onto the pad (it buys). On foot and
+-- in a vehicle alike: a pad buys only when walked onto (Services/BuyPads), so a driver who parks on
+-- it, or a player on a pad that turns affordable or comes up under them, still sees the ring round
+-- their feet until they step off and back on (PadGuidePick.bought).
 --
 -- Cost: one 0.1 s loop (choose, project onto the route, one BulkMoveTo of at most MAX_LIGHTS
 -- parts), one path at most every REPATH_MIN s, two looping tweens. Every part is client-only,
@@ -75,11 +77,17 @@ local origin: CFrame? = nil -- the player's plot's frame
 local targetId: string? = nil
 local ringAt: Vector3? = nil -- where the ring stands now
 
+-- the pad under the player (PadGuidePick.over / bought)
+local overId: string? = nil
+local overBought = false
+local appeared: { [string]: boolean } = {} -- pads new or moved since the last tick
+
 -- the route (world space), from the player to the target
 local rx: { number }, ry: { number }, rz: { number }, rcum: { number } = {}, {}, {}, {}
 local rn = 0
 local rTotal = 0
 local routeFor: string? = nil -- the target id the route leads to
+local routeGoal: Vector3? = nil -- and where that pad stood (a re-laid plot moves a pad, same id)
 local routedAt = -math.huge
 local routing = false
 local routeToken = 0
@@ -215,6 +223,10 @@ end
 local function placePads()
 	local idx = player:GetAttribute("PlotIndex")
 	local o = if type(idx) == "number" and idx == spotsPlot then plotOrigin(idx) else nil
+	local before: { [string]: Vector3 } = {}
+	for _, p in pads do
+		before[p.id] = Vector3.new(p.x, p.y, p.z)
+	end
 	table.clear(pads)
 	origin = if type(idx) == "number" then plotOrigin(idx) else nil
 	padsPlot = if o then idx else nil
@@ -226,6 +238,10 @@ local function placePads()
 			and type(s.z) == "number" and type(s.price) == "number" then
 			local w = o:PointToWorldSpace(Vector3.new(s.x, s.y, s.z))
 			table.insert(pads, { id = s.id, x = w.X, y = w.Y, z = w.Z, price = s.price })
+			local was = before[s.id]
+			if not was or (was - w).Magnitude > 0.5 then
+				appeared[s.id] = true -- under the player now, it would not buy (Services/BuyPads)
+			end
 		end
 	end
 end
@@ -247,8 +263,11 @@ local function rootPart(): BasePart?
 	return if root and root:IsA("BasePart") then root else nil
 end
 
+-- The ground under a point of the straight line: down to below the plot's ground, so a line from a
+-- flying vehicle lies on the ground and roofs, not in the air.
 local function groundY(x: number, y: number, z: number): number
-	local hit = workspace:Raycast(Vector3.new(x, y + 3, z), Vector3.new(0, -12, 0), rayParams)
+	local depth = math.max(12, y + 3 - (World.GROUND_Y - 10))
+	local hit = workspace:Raycast(Vector3.new(x, y + 3, z), Vector3.new(0, -depth, 0), rayParams)
 	return if hit then hit.Position.Y else y
 end
 
@@ -272,6 +291,7 @@ local function reroute(from: Vector3, to: Pick.Pad)
 	routeToken += 1
 	local token = routeToken
 	local id = to.id
+	local spot = Vector3.new(to.x, to.y, to.z)
 	local goal = Vector3.new(to.x, to.y + 0.5, to.z)
 	task.spawn(function()
 		local xs: { number }, ys: { number }, zs: { number } = {}, {}, {}
@@ -312,6 +332,7 @@ local function reroute(from: Vector3, to: Pick.Pad)
 		rcum = table.create(rn, 0)
 		rTotal = Pick.measure(rx, ry, rz, rn, rcum)
 		routeFor = id
+		routeGoal = spot
 		routing = false
 	end)
 end
@@ -343,9 +364,10 @@ end
 
 -- Lights along the route from the player's spot on it toward the pad, the chase's head one step
 -- further along every tick.
-local function drawTrail(root: Vector3)
+local function drawTrail(root: Vector3, spot: Vector3)
 	local count = 0
-	if rn >= 2 and routeFor == targetId then
+	local goal = routeGoal
+	if rn >= 2 and routeFor == targetId and goal and (goal - spot).Magnitude <= 0.5 then
 		local s = Pick.project(rx, ry, rz, rcum, rn, root.X, root.Y - 3, root.Z)
 		local first, last = Pick.crumbs(s, rTotal, SPACING, END_GAP, MAX_LIGHTS)
 		for k = first, last do
@@ -380,6 +402,14 @@ local function step()
 	end
 	local pos = if root then root.Position else Vector3.zero
 	local cash = tonumber(State.get("cash")) or 0
+	-- the pad underfoot, and whether walking onto it bought it
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local seated = hum ~= nil and hum.SeatPart ~= nil
+	local over = if root and plot then Pick.over(pads, pos.X, pos.Y, pos.Z) else nil
+	overBought = Pick.bought(overId, overBought, over, over ~= nil and appeared[over.id] == true, seated, cash)
+	overId = if over then over.id else nil
+	table.clear(appeared)
 	local pick: Pick.Pad? = nil
 	if root and plot and onPlot then
 		pick = Pick.choose(pads, cash, pos.X, pos.Y, pos.Z, targetId)
@@ -392,13 +422,14 @@ local function step()
 		race = player:GetAttribute("RaceEntered") ~= nil,
 		panel = player:GetAttribute("OpenPanel") ~= nil,
 		target = pick ~= nil,
-		onTarget = pick ~= nil and Pick.onPad(pick, pos.X, pos.Y, pos.Z),
+		onTarget = pick ~= nil and over == pick and overBought,
 	})
 	setShown(visible)
 	if not visible or not pick then
 		return
 	end
-	local at = Vector3.new(pick.x, pick.y + 0.12, pick.z)
+	local spot = Vector3.new(pick.x, pick.y, pick.z)
+	local at = spot + Vector3.new(0, 0.12, 0)
 	if at ~= ringAt then
 		ringAt = at
 		ring.CFrame = CFrame.new(at) * UP
@@ -412,12 +443,14 @@ local function step()
 			local _, d = Pick.project(rx, ry, rz, rcum, rn, pos.X, pos.Y - 3, pos.Z)
 			off = d
 		end
-		if routeFor ~= targetId or since >= REPATH_EVERY or (off > OFF_ROUTE and since >= REPATH_MIN) then
+		local g = routeGoal
+		local moved = not g or (g - spot).Magnitude > 0.5 -- the plot was laid out again: same pad, new spot
+		if routeFor ~= targetId or moved or since >= REPATH_EVERY or (off > OFF_ROUTE and since >= REPATH_MIN) then
 			reroute(pos, pick)
 		end
 	end
 	phase += 1
-	drawTrail(pos)
+	drawTrail(pos, spot)
 end
 
 function PadGuide.init()

@@ -13,7 +13,12 @@
 --
 -- Whether it shows (show): the profile has synced, the player owns a plot and stands on it, they
 -- are not entered in a race, no panel is open (the "OpenPanel" attribute), a pad is chosen, and
--- they are not already on it.
+-- they have not already bought it by walking on (onTarget).
+--
+-- Walked on (over, bought): Services/BuyPads buys on the edge, when an unseated player moves onto
+-- an affordable pad. Driving onto one, standing on it when it turns affordable, or a pad coming up
+-- under your feet (the next one in a chain, a new floor) buys nothing until you step off and back
+-- on, so the guide keeps showing then: its ring round your feet says "this one".
 --
 -- The route is a polyline (parallel x / y / z arrays, from the player to the pad). The trail's
 -- lights stand every SPACING studs of route measured from its start, so they stay put while the
@@ -21,6 +26,8 @@
 --
 -- API: PadGuidePick.choose(pads, cash, px, py, pz, current) -> Pad?
 --      PadGuidePick.onPad(pad, px, py, pz) -> boolean
+--      PadGuidePick.over(pads, px, py, pz) -> Pad? (the pad the player stands on, the nearest)
+--      PadGuidePick.bought(prevId, prevBought, over, appeared, seated, cash) -> boolean
 --      PadGuidePick.show(gate) -> boolean
 --      PadGuidePick.measure(xs, ys, zs, n, cum) -> total length (fills cum: length up to each point)
 --      PadGuidePick.project(xs, ys, zs, cum, n, px, py, pz) -> (s, distance)
@@ -40,7 +47,8 @@ export type Gate = {
 	onTarget: boolean, -- already standing on it
 }
 
-PadGuidePick.REACH = 4 -- flat studs from a pad's centre that count as on it (Services/BuyPads REACH 3.4, and a little)
+PadGuidePick.REACH = 3.2 -- flat studs from a pad's centre that count as on it (inside Services/BuyPads REACH 3.4,
+-- so the guide never goes while the server does not yet see the player on the pad)
 PadGuidePick.FLOOR = 6 -- a pad within this height of the player is on their floor (HQ storeys are 12 apart)
 PadGuidePick.NEAR = 16 -- an affordable pad this close (flat, same floor) is led to first
 PadGuidePick.HALF_X = 320 -- the plot fence, plot-local (Config/World PLOT_SIZE_X / 2, PLOT_SIZE_Z / 2)
@@ -84,6 +92,33 @@ end
 -- Whether the player (feet or root, any height within FLOOR) stands on the pad.
 function PadGuidePick.onPad(p: Pad, px: number, py: number, pz: number): boolean
 	return flat(p, px, pz) <= PadGuidePick.REACH and math.abs(py - p.y) < PadGuidePick.FLOOR
+end
+
+-- The pad the player stands on (the nearest when two are in reach), or nil.
+function PadGuidePick.over(pads: { Pad }, px: number, py: number, pz: number): Pad?
+	local best: Pad? = nil
+	local bestD = math.huge
+	for _, p in pads do
+		local f = flat(p, px, pz)
+		if f < bestD and PadGuidePick.onPad(p, px, py, pz) then
+			best, bestD = p, f
+		end
+	end
+	return best
+end
+
+-- Whether standing on `over` means it was bought by walking on: the same pad as the last tick keeps
+-- its verdict (prevBought), unless it has just come up (appeared: new, or moved, since the last
+-- tick); a pad newly under the player counts only on foot (not seated), with the cash for it, and
+-- when the player moved onto it rather than it appearing under them.
+function PadGuidePick.bought(prevId: string?, prevBought: boolean, over: Pad?, appeared: boolean, seated: boolean, cash: number): boolean
+	if not over or appeared then
+		return false
+	end
+	if over.id == prevId then
+		return prevBought
+	end
+	return not seated and over.price <= cash
 end
 
 function PadGuidePick.show(g: Gate): boolean

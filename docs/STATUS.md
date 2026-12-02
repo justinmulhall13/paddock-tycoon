@@ -11,7 +11,9 @@ pacing-prices (fixes 1, 2, 3 and 5) and pacing-guide (fix 4); the lane branches 
   - The **pad guide**: when you can afford a pad, a trail of yellow lights on the ground leads to
     it, with a chasing light, a pulsing yellow ring on the pad and a bouncing yellow arrow over its
     card. It hides in a Grand Prix, with a panel open, off your plot, when nothing is affordable
-    and once you stand on the pad. Check it on foot, in a car, up the HQ stairs and on a phone
+    and once walking onto the pad buys it. Drive onto a pad and hop out: the ring stays round your
+    feet until you step off and back on (that is when it buys). Check it on foot, in a car, in a
+    flying car over the plot, up the HQ stairs and on a phone
     (the arrow draws through walls). Not yet screenshot-reviewed: the arrow shape, the ring under
     the pad's rim, lights on stairs and floors, the arrow's height over the card.
   - The **first driver at $4,000** (Hire Reserve Driver) comes right after the Kart Circuit
@@ -25,7 +27,7 @@ pacing-prices (fixes 1, 2, 3 and 5) and pacing-guide (fix 4); the lane branches 
   Reserve Driver costs less than the Shifter Kart.
 - Pad guide: `Controllers/PadGuide` (client-only neon parts, PathfindingService route, straight
   ground line as a fallback) and `Controllers/PadGuidePick` (pure: target, show gate, route maths;
-  `tools/test_pad_guide.luau`, 46 checks). The server sends the owner's unlocked item pads as
+  `tools/test_pad_guide.luau`, 60 checks). The server sends the owner's unlocked item pads as
   `PadSpots` (`Services/BuyPads`, 7 new checks in `tools/services/buypads.luau`).
 - Numbers (`tools/sim_players.luau -a 120 1000 guide`, the guide modelled as half the time to
   notice and walk to a pad) match the report's fix-6 prediction exactly: casual kid first driver
