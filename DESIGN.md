@@ -517,29 +517,40 @@ the centre, is `docs/specs/island.md`.
   Champion, with some rasp), far from the Formula 4's mellow one, and it pops on upshifts like
   the GP cars. Body (`BodyKit` moto, an original design, no number or logo; redone 2026-12-01
   after the owner's play-test, "it needs to look like a moto gp bike like super techy", as a
-  sculpted-aero factory prototype, polished from three concepts, then reworked three times against
-  the critic's lists): a faceted loft of WedgeParts whose stations are tuned so each face folds by
+  sculpted-aero factory prototype, polished from three concepts, then reworked four times against
+  the critic's lists; round 5 in five lanes: nose, aero, chassis, rider, livery): a faceted loft of WedgeParts whose stations are tuned so each face folds by
   only a few degrees between its two triangles, so the panels light as crisp flat facets instead
-  of crumpled paper. Long, low and forward-leaning: the nose rakes to a beak around a big dark
-  ram-air mouth right under the screen (the head-on MotoGP cue; a carbon divider in it, a carbon
-  splitter and a pitot under the chin, no outline and no "eyes"), the smoked bubble screen rises
-  out of the nose's top line, and the top line falls from the screen over a narrow tank hump
+  of crumpled paper. Long, low and forward-leaning: a tall, narrow beak rakes forward over a
+  receding carbon chin to a ram-air mouth at its tip about half the nose's width, framed by a
+  body-colour rim (the head-on MotoGP cue; a carbon splitter blade and a slim pitot under it, no
+  outline and no "eyes"); a tall smoked bubble screen (three rings, four points a side) rises
+  steeply from the beak's top about 14 cm behind the mouth to a 1.01 m crown at its open, swept
+  back edge, with a matte dash tilted under it (no glow); the clip-ons end in carbon bar-end
+  sliders, alloy levers ahead of the grips and a carbon L-shaped brake-lever guard; and the top line falls from the screen over a narrow tank hump
   (four stations, so it eases down to the seat instead of a V notch) and rises again along a long
   tail wedge to a sharp tip. One continuous side fairing runs from the beak to a raked trailing
   edge behind the rider's knees, its carbon belly pan running back under the engine (no bare
   engine block); behind it the frame's machined dark side plates with the swingarm pivot bolts and
-  the rear shock's gold spring, and a carbon cover over the subframe under the seat. Aero: wing
-  boxes that hug the flanks instead of standing out on stalks: three stacked carbon aerofoils
-  either side of the nose at the crease (each pitched steeper than the one above) and a second,
-  two-element box on the side fairing behind the front wheel, each closed by a carbon end plate
-  with a raked leading edge and an LED strip along its foot (no flat Secondary boards). Layers on
+  the rear shock's gold spring, and a closed seat unit: a carbon side cover each side under the
+  seat (a void vent with two carbon louvres, an Accent shut line along its top) tapering up into
+  the tail's underside, a carbon plate closing it from behind. Aero: wing boxes that hug the
+  flanks instead of standing out on stalks: three stacked carbon aerofoils either side of the nose
+  at the crease and a second, two-element box on the side fairing behind the front wheel. Each
+  element is a thin (2 cm) section, a slab and a tapered trailing edge with an Accent Gurney tab,
+  pitched trailing edge up, the stack cascading up and back with open gaps, each steeper than the
+  one under it; their roots are computed from the nose shell so they stay attached whatever shape
+  it takes. Their tips are tied by a narrow raked carbon end plate with a Light LED strip down its
+  trailing edge, narrower than the elements' chord, so side-on the sections and gaps show ahead of
+  and behind it (round 5: a Secondary plate read as a white handle on the red bike). Layers on
   the fairing: a 2 cm carbon shut line under the crease (the upper fairing reads as a layer over
   the lower), a Secondary side flash (an arrow ahead of the knee), a recessed hot-air outlet with
   four carbon louvres, a row of five gills, a raised Secondary side pod with an LED strip along
   its top edge on a carbon ground-effect shelf with swept fins, and an Accent split line over the
-  belly pan. Tail: three swept carbon "stegosaurus" fins on each shoulder (they break the tail's
-  silhouette in side view), a blank race panel (no number), three dark outlets, a sensor fin, a
-  camera pod, a GPS dome, an LED strip along its crease and a flush red light under the tip.
+  belly pan. Tail: three thin swept carbon "stegosaurus" fins standing out of each SIDE face under
+  the crease, raked up towards the tip and drooping 18 degrees so none shows over the top line,
+  each with an Accent pin along its swept leading edge (the tail's top stays clean: no spikes, no
+  sensor fin), a blank race panel (no number), three dark outlets, a camera pod, a GPS dome, an
+  LED strip along its crease and a flush red light under the tip.
   Livery: a Primary body with Secondary as a band along the top (beak, tank, tail), the side
   flash, the side pods and the tail flash; the tank in the body colour with carbon knee pads and
   a carbon airbox cover on its front flanks; Accent pins and a thin (7 mm) Accent rim stripe.
@@ -549,12 +560,12 @@ the centre, is `docs/specs/island.md`.
   (white on the Red team, yellow on the Blue, cream on the Green, white on the Pink, near-black on
   the Silver and Orange): an underline below the side flash carrying the nose's LED line back to
   the knee, piping along the fairing's top edge under the tank (the second livery stripe), the
-  belly pan's split line from the radiator to the trailing edge, a pair either side of the top
-  band from the tank over the tail hump, and a line along the tail's crease ahead of its LEDs;
+  belly pan's split line from the radiator to the trailing edge, and a pair either side of the top
+  band over the tank (the tail's pairs and its crease line went to the part budget in round 5);
   "Light" LEDs (Neon) in a team colour that stands out on the body (the Secondary when it is
   bright and far from the Primary, else the Accent: white on Red, red on Blue, sky blue on Orange,
   teal on Silver, gold on Green, white on Pink), kept to light strips along panel lines (the
-  nose's crease, the side pods, the wing boxes' feet, the tail); "Tone" on the lower flanks (the
+  nose's crease, the side pods, the wing boxes' end plates, the tail); "Tone" on the lower flanks (the
   lower fairing, the tail's lower flanks, the swingarm flash), a lighter shade of a dark body
   (navy to royal blue, black to gunmetal) so the upper and lower layers read apart, the body
   colour itself on a bright body; and "Carbon" on the chin, belly, wing boxes, swingarm and
@@ -564,10 +575,13 @@ the centre, is `docs/specs/island.md`.
   the upper fairing a dark shut line rakes across the flank ahead of the knee with a carbon grip
   insert behind it. Gold upside-down forks (the gold outer tubes run
   down to just above black axle clamps, so the gold reads to the axle; a visible top clamp with
-  gold caps), gold radial calipers with two bolts each straddling the discs, brake-cooling scoops,
-  a carbon mudguard hugging the front tyre on stays to the sliders, fender winglets; twin 355 mm
-  front discs (a dark friction ring floating on six alloy bobbins round a big gold carrier with a
-  dark boss: no arms, which read as bone-shaped spokes); slicks with a rounded profile (a crown, a
+  gold caps), gold radial calipers with two bolts each straddling the discs, a carbon
+  brake-cooling scoop on the outside of each fork foot (pitched nose-up, a dark mouth facing
+  forward, an Accent lip and a carbon hose to the caliper), slimmer axle clamps along the legs, a
+  carbon mudguard hugging the front tyre on stays to the sliders, fender winglets; twin 355 mm
+  floating front discs (a thin dark ring of twelve flat segments on five alloy bobbins at the tips
+  of a slim gold five-arm carrier round a small dark boss, the spokes and the rim well showing
+  through; the rear a dark ring on a dark carrier with a gold boss); slicks with a rounded profile (a crown, a
   shoulder step and the sidewall, a fatter rear) on the same seven split-spoke dark rims front and
   rear; a carbon swingarm under a deep carbon aero cover that reaches below it, a Primary flash
   and an Accent pin on it and a small winglet off it, the "spoon" (a carbon plate between the
@@ -587,9 +601,11 @@ the centre, is `docs/specs/island.md`.
   into the side fairing on Accent slider pucks, boots on the pegs. Primary leathers with Secondary
   stripes along the hump, forearms and thighs, a Secondary helmet with a Primary crown stripe and
   spoiler, a wrap-round smoked visor (a disc set into the shell), dark gloves, cuffs and boots
-  (`GripHalf` gives its scale and the grips). **Part budget: about 880** (881 visible parts on the
+  (`GripHalf` gives its scale and the grips). **Part budget: about 956** (956 visible parts on the
   bike, the rider figure 46 more; concept B came in at 805, the first polish 706, round 2 773,
-  round 3 807). The judge's aim was 650-700, but the critic's round-3 verdict was that the bike
+  round 3 807, round 4 881; round 5's five lanes added 103 and the merge took 28 back: the
+  wings' round leading-edge rods, the hidden cover fasteners, two segments per front disc and the
+  tail's trim lines). The judge's aim was 650-700, but the critic's round-3 verdict was that the bike
   lacked density (no layered side pods, no fins, no visible aero in profile), so round 4 spends
   about 75 parts on exactly that: the second wing box, the stacked third element, the louvres,
   gills and tail fins, the swingarm cover and spoon, and the exhaust shroud, while the wheels lost

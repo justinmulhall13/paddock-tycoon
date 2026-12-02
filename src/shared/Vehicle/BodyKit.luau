@@ -1403,17 +1403,19 @@ end
 -- half the nose's width in a body-colour rim (a carbon splitter blade and a pitot under it, no
 -- outline and no "eyes") and a tall smoked bubble screen rising steeply from the beak's top to a
 -- crown at its open back edge (a dark dash under it, no glow); wing boxes
--- hugging the flanks (three stacked carbon aerofoils either side of the nose, a smaller two-element
--- box on the side fairing behind the front wheel, each closed by a carbon end plate with a raked
--- leading edge and an LED strip along its foot); one continuous side fairing from the beak to a
+-- hugging the flanks (three stacked thin carbon aerofoils either side of the nose, a smaller
+-- two-element box on the side fairing behind the front wheel, each element with an accent Gurney
+-- tab, their tips tied by a narrow raked carbon end plate with an LED strip down its trailing
+-- edge); one continuous side fairing from the beak to a
 -- raked trailing edge behind the knees, with a carbon shut line under its crease (the upper fairing
 -- reads as a layer over the lower), a secondary side flash, a recessed hot-air outlet with four
 -- carbon louvres, a row of gills, a raised secondary side pod with an LED strip on a carbon
 -- ground-effect shelf with swept fins, and a carbon belly pan under an accent split line (no bare
 -- engine block: the frame's dark side plates and pivot bolts show behind it); a narrow tank hump
 -- falling smoothly to the seat, with carbon knee pads; a long, sharp tail wedge with a slim seat
--- pad, three swept "stegosaurus" fins on each shoulder, a sensor fin, an onboard camera pod, a GPS
--- dome, air outlets and an LED strip along its crease; gold upside-down forks (the gold outer
+-- pad and a clean top, three swept carbon "stegosaurus" fins on each side face under the crease
+-- (accent-pinned leading edges), an onboard camera pod, a GPS dome, air outlets and an LED strip
+-- along its crease, a closed carbon seat unit under it; gold upside-down forks (the gold outer
 -- tubes down to just above slim black axle clamps), gold radial calipers fed by carbon brake-cooling
 -- scoops on the fork feet, a carbon mudguard hugging the tyre, twin 355 mm floating front discs (thin
 -- dark rings on five bobbins round slim gold carriers, the spokes showing through); seven
@@ -1426,12 +1428,12 @@ end
 -- the tail flash, one band along the top from the beak over the tank to the tail), accent pins,
 -- and layers in channels BodyKit.paint works out from the team colours so every team reads:
 -- "Trim" pinstripes (the team colour furthest in lightness from the body: an underline below the
--- flash, piping under the tank's edge and along the belly, a pair either side of the top band, a
--- line along the tail's crease), "Light" LED strips along panel lines (a team colour that stands
+-- flash, piping under the tank's edge and along the belly, a pair either side of the top band over
+-- the tank), "Light" LED strips along panel lines (a team colour that stands
 -- out on the body, so the lights differ team to team), "Tone" lower flanks (a lighter shade of a
 -- dark body) and "Carbon" (a dark neutral SmoothPlastic, lifted to a mid grey under a dark body;
 -- Fabric read as granite; any reflectance turned it sky-blue in Studio), so it stays apart from a
--- navy body. About 880 parts (DESIGN, Grand Prix Motorbike). No number, logo, sponsor or
+-- navy body. About 956 parts (DESIGN, Grand Prix Motorbike). No number, logo, sponsor or
 -- brand mark; the race panel on the tail stays blank.
 --
 -- Laid out in metres from a real racing motorbike (VehicleSpecs: 2.05 long, 1.45 wheelbase) and
@@ -1448,7 +1450,6 @@ local MOTO = {
 	dlc = { color = rgb(40, 42, 48), material = Enum.Material.Metal, reflectance = 0.18 },
 	titanium = { color = rgb(160, 154, 146), material = Enum.Material.Metal, reflectance = 0.18 },
 	burnt = { color = rgb(82, 72, 60), material = Enum.Material.Metal, reflectance = 0.14 },
-	discRing = { color = rgb(72, 72, 78), material = Enum.Material.SmoothPlastic, reflectance = 0.05 },
 	alloy = { color = rgb(170, 174, 182), material = Enum.Material.Metal, reflectance = 0.15 },
 	led = { color = BodyKit.DEFAULT_ACCENT, material = Enum.Material.Neon, paint = "Light" },
 	pin = { color = BodyKit.DEFAULT_ACCENT, material = Enum.Material.SmoothPlastic, paint = "Accent", reflectance = 0.06 },
@@ -1519,13 +1520,13 @@ local function motoWheel(parent: Instance, name: string, pos: Vector3, r: number
 	local discX = 0.112 * K
 	local dt = 0.012 * K
 	-- Moto chassis: the brakes. Front: twin 355 mm floating discs, each a thin dark friction ring of
-	-- fourteen flat segments floating on five alloy bobbins at the tips of a slim gold five-arm
+	-- twelve flat segments floating on five alloy bobbins at the tips of a slim gold five-arm
 	-- carrier round a small dark boss: the spokes and the dark rim well show through between the
 	-- arms (no more solid plate hiding them). Rear: a smaller dark disc on a dark carrier with a
 	-- gold boss, the sprocket on the right.
 	if front then
 		local Ro, Ri = 0.1775 * K, 0.142 * K
-		local n = 14
+		local n = 12
 		local segLen = 2 * Ro * math.tan(math.pi / n) -- (meeting at the outer edge: a clean round rim)
 		for _, s in { -1, 1 } do
 			local c = pos + Vector3.new(s * discX, 0, 0)
@@ -1915,14 +1916,6 @@ local function moto(model: Model, d: Dims)
 	strip(TL, 0.55, 2.0, 0.8, 2.0, 0.009, 0.008, MOTO.led)
 	strip(TL, 0.8, 2.0, 0.97, 2.0, 0.009, 0.008, MOTO.led)
 	strip(TL, 0.86, 0.55, 0.98, 0.55, 0.012, 0.006, ST.redLight)
-	-- Moto livery: the trim line along the tail's crease ahead of its LED strip (one line from the
-	-- knee to the tip), and the tank's trim pinstripes carried on either side of the top band over
-	-- the hump to the tail's last third
-	strip(TL, 0.16, 2.0, 0.3, 2.0, 0.012, 0.007, MOTO_TRIM)
-	strip(TL, 0.3, 2.0, 0.55, 2.0, 0.012, 0.007, MOTO_TRIM)
-	for _, seg in { { 0.24, 0.3 }, { 0.3, 0.55 }, { 0.55, 0.8 } } do
-		strip(TL, seg[1], 3.5, seg[2], 3.5, 0.009, 0.004, MOTO_TRIM)
-	end
 	-- the onboard camera pod and the GPS dome on the hump (Moto aero: no fin on the spine)
 	do
 		local cp = sp(TL, 0.36, 4)
@@ -1948,9 +1941,15 @@ local function moto(model: Model, d: Dims)
 			local yy = (out - zz * out:Dot(zz)).Unit
 			local xx = yy:Cross(zz)
 			wedgePart(model, M(0.01, h, len), CFrame.fromMatrix((base + yy * (h / 2 - 0.006)) * K, xx, yy, zz), C)
-			-- an accent pin along the swept leading edge
+			-- an accent pin along the swept leading edge, 2 mm proud of each face of the fin and set
+			-- out 6 mm from the edge so its outer face stands clear of the fin's sloped face (no two
+			-- faces of the same facing within tools/dev/zscan2's 1/40-stud plane step)
 			local root, tip = base + zz * (-len / 2) - yy * 0.006, base + zz * (len / 2) + yy * (h - 0.006)
-			bar(model, root * K, tip * K, 0.008 * K, 0.01 * K, xx, MOTO.pin)
+			local edgeOut = (tip - root).Unit:Cross(xx).Unit
+			if edgeOut:Dot(yy) < 0 then
+				edgeOut = -edgeOut
+			end
+			bar(model, (root + edgeOut * 0.006) * K, (tip + edgeOut * 0.006) * K, 0.008 * K, 0.014 * K, xx, MOTO.pin)
 		end)
 	end
 
@@ -1960,10 +1959,10 @@ local function moto(model: Model, d: Dims)
 
 	-- Moto aero: the wing boxes, hugging the fairing's flanks: the main box either side of the nose
 	-- (three stacked carbon aerofoils) and a smaller box on the side fairing behind the front wheel
-	-- (two). Each element is a real section (a round leading edge, a slab, a tapered trailing edge)
-	-- pitched trailing edge up, and the stack cascades up and back, each element steeper than the
-	-- one under it, with open gaps between them. Their tips are tied by a narrow raked end plate in
-	-- the Secondary with an LED strip down its trailing edge: narrower than the elements' chord, so
+	-- (two). Each element is a thin 2 cm section (a slab and a tapered trailing edge) pitched
+	-- trailing edge up, and the stack cascades up and back, each element steeper than the one under
+	-- it, with open gaps between them. Their tips are tied by a narrow raked carbon end plate with an
+	-- LED strip down its trailing edge (a light plate read as a white handle on the red bike): narrower than the elements' chord, so
 	-- side-on the sections and the gaps show ahead of and behind it (a staircase of wings, not a
 	-- flat dark panel), and from the three-quarter views it reads as a solid fence.
 	-- (each element's root is sunk 0.015 into the fairing wherever its flank lies, so the boxes stay
@@ -1979,20 +1978,20 @@ local function moto(model: Model, d: Dims)
 		return p[3].X
 	end
 	local function wingBox(els: { { number } }, plateX: number, ext: number, chord: number)
-		local th = 0.03
+		local th = 0.02
 		for _, e in els do -- { y, z centre, chord, pitch (degrees) }
 			local root = math.min(flankX(e[1], e[2] - e[3] / 2), flankX(e[1], e[2]), flankX(e[1], e[2] + e[3] / 2)) - 0.015
 			local span = plateX - root
 			pair(function(s: number)
 				local cf = CFrame.new(M(s * (root + span / 2), e[1], e[2])) * CFrame.Angles(math.rad(-e[4]), 0, 0)
 				local core = e[3] * 0.5
-				local tail = e[3] - th / 2 - core
-				cyl(model, span * K, th * K, (cf * CFrame.new(M(0, 0, -e[3] / 2 + th / 2))).Position, Vector3.xAxis, C, "WingletNose")
-				box(model, M(span, th, core), cf * CFrame.new(M(0, 0, -e[3] / 2 + th / 2 + core / 2)), C, "Winglet")
+				local tail = e[3] - core
+				box(model, M(span, th, core), cf * CFrame.new(M(0, 0, -e[3] / 2 + core / 2)), C, "Winglet")
 				wedgePart(model, M(span, th, tail), cf * CFrame.new(M(0, 0, e[3] / 2 - tail / 2)) * CFrame.Angles(0, math.pi, 0), C)
-				-- a Gurney tab in the Accent along the trailing edge (a little proud of the element's
-				-- underside, no shared face), so each element shows on any body colour
-				box(model, M(span, 0.018, 0.008), cf * CFrame.new(M(0, -th / 2 + 0.006, e[3] / 2 - 0.004)), MOTO.pin, "Gurney")
+				-- a Gurney tab in the Accent along the trailing edge, hanging 9 mm under the element and
+				-- standing 9 mm behind its blunt trailing face (past tools/dev/zscan2's 1/40-stud plane
+				-- step, so no shared face), so each element shows on any body colour
+				box(model, M(span, 0.018, 0.012), cf * CFrame.new(M(0, -th / 2, e[3] / 2 + 0.003)), MOTO.pin, "Gurney")
 			end)
 		end
 		-- the end plate on the line through the first and last elements' centres, `ext` past each
@@ -2000,14 +1999,16 @@ local function moto(model: Model, d: Dims)
 		local dir = Vector3.new(0, e1[1] - e0[1], e1[2] - e0[2]).Unit
 		local lo = Vector3.new(plateX + 0.006, e0[1], e0[2]) - dir * ext
 		local hi = Vector3.new(plateX + 0.006, e1[1], e1[2]) + dir * ext
-		local back = Vector3.new(0, -dir.Z, dir.Y) * (chord / 2 - 0.005) -- (towards the trailing edge)
+		-- (towards the trailing edge; the LED's edge 9 mm in from the plate's and its face 10 mm
+		-- proud of the plate's, past tools/dev/zscan2's plane step)
+		local back = Vector3.new(0, -dir.Z, dir.Y) * (chord / 2 - 0.013)
 		pair(function(s: number)
 			local function at(v: Vector3): Vector3
 				return Vector3.new(s * v.X, v.Y, v.Z) * K
 			end
-			bar(model, at(lo), at(hi), chord * K, 0.012 * K, Vector3.new(s, 0, 0), Sx)
-			local led = Vector3.new(0.008, 0, 0) + back
-			bar(model, at(lo + led + dir * 0.01), at(hi + led - dir * 0.01), 0.008 * K, 0.008 * K, Vector3.new(s, 0, 0), MOTO.led)
+			bar(model, at(lo), at(hi), chord * K, 0.012 * K, Vector3.new(s, 0, 0), C)
+			local led = Vector3.new(0.01, 0, 0) + back
+			bar(model, at(lo + led + dir * 0.01), at(hi + led - dir * 0.01), 0.008 * K, 0.012 * K, Vector3.new(s, 0, 0), MOTO.led)
 		end)
 	end
 	wingBox({ { 0.702, -0.8, 0.165, 5 }, { 0.759, -0.765, 0.15, 11 }, { 0.816, -0.73, 0.135, 17 } }, 0.276, 0.036, 0.045)
@@ -2102,9 +2103,6 @@ local function moto(model: Model, d: Dims)
 			bar(model, M(s * 0.139, 0.556, z - 0.006), M(s * 0.139, 0.514, z + 0.012), 0.012 * K, 0.008 * K, Vector3.new(s, 0, 0), C)
 		end
 		bar(model, M(s * 0.131, 0.603, 0.13), M(s * 0.131, 0.711, 0.42), 0.008 * K, 0.004 * K, Vector3.new(s, 0, 0), MOTO.pin)
-		for _, f in { { 0.47, 0.16 }, { 0.47, 0.39 } } do
-			cyl(model, 0.008 * K, 0.016 * K, M(s * 0.129, f[1], f[2]), Vector3.xAxis, MOTO.alloy, "Fastener")
-		end
 	end)
 	box(model, M(0.236, 0.22, 0.012), CFrame.new(M(0, 0.59, 0.425)), C, "CoverBack")
 	-- the covers' tails: a raked carbon triangle each side tapering up into the tail's underside above
