@@ -1,17 +1,23 @@
 --!strict
--- Robux shop: the "big shop" from DESIGN.md (Robux shop), loud and simple, the Roblox way.
+-- Robux shop: the "big shop" from DESIGN.md (Robux shop), loud and simple, the Roblox way, with the
+-- Kit's racing trim (2026-12-02: "more of a racing vibe ... still the same roblox vibe").
 --
---   * Window: Kit.window with a Robux-green header (glyph + SHOP), two chunky tabs in it
---     (PASSES, CASH & BOOSTS) and the red X.
+--   * Window: Kit.window with the pit header in the team colour (yellow before a team is claimed):
+--     the glyph and SHOP on the raked plate, the two chunky tabs (PASSES, CASH & BOOSTS) on the
+--     dark stretch after the speed slashes, the chequered end-cap and the red X, a kerb under it.
+--     Narrow windows drop the plate and the title and keep the tabs.
 --   * PASSES: the timed STARTER PACK banner (LIMITED ribbon, live countdown) while Offers runs
---     it, the Aero-Formula hero (the GP car that flies: spinning model, POPULAR ribbon, a big
---     pulsing Robux button), then a big card per pass; 2X CASH wears BEST VALUE. Owned passes get
---     a green OWNED ribbon and button and move to the end.
+--     it, the Aero-Formula hero (the GP car that flies: spinning model, POPULAR ribbon, a big Robux
+--     button), then a card per pass; 2X CASH wears BEST VALUE. Owned passes get a green OWNED
+--     ribbon and button and move to the end. The banners carry a raked title plate (pink, yellow)
+--     with a yellow and a blue speed slash; every card a white raked title band ending in a
+--     carbon end-cap with a small chequered flag.
 --   * CASH & BOOSTS: developer products in three groups (INSTANT CASH, 2X CASH BOOSTS, EXTRAS),
 --     each card with a big live preview (an income pack at your current income, boost minutes,
 --     "x3", the season fee) and what you already hold (active boost, Race Day bonuses ready,
 --     prepaid fees, streak protection). Factory Deal is BEST VALUE, Title Sponsor POPULAR.
---   * Every price is a green Robux button with the Robux glyph, shining on an idle loop.
+--   * Every price is a still green Robux button with the Robux glyph: no shine, pulse or bounce,
+--     and no racing trim on it; ribbons sit still.
 --   * Prices are read live with MarketplaceService:GetProductInfoAsync (pcall, cached, retried at
 --     most once a minute after a failure). The config price is the label until then, and stays
 --     the label when the id is 0 or the lookup fails. A 0 id is never sent to MarketplaceService;
@@ -52,6 +58,7 @@ local ShopConfig = require(Shared.Config.Shop)
 local Progress = require(Shared.Config.Progress)
 local Catalog = require(Shared.Config.Catalog)
 local Races = require(Shared.Config.Races)
+local Teams = require(Shared.Config.Teams)
 local Format = require(Shared.Util.Format)
 local Kit = require(script.Parent.Kit)
 local State = require(script.Parent.Parent.State)
@@ -101,17 +108,26 @@ local TOAST_DISPLAY_ORDER = 13 -- above every panel (Tablet is 12), below Celebr
 local HEADER_H = 60
 local BODY_PAD = 14 -- Kit.window's body padding
 local GAP = 12
-local ROW_GAP = 24 -- grid rows: room for the ribbons that straddle a card's top edge
-local PAGE_L, PAGE_R, PAGE_T = 10, 12, 24 -- page padding: ribbons overhang cards by 8 px, and by 15 px (+7 px bounce) on top
+local RIBBON_DIP = 7 -- a ribbon perches on a card's top edge, reaching only this far down (clear of the title band's text)
+local ROW_GAP = 28 -- grid rows: room for the ribbons perched on a card's top edge (23 px and their 3 px outline above it)
+local PAGE_L, PAGE_R, PAGE_T = 10, 12, 28 -- page padding: ribbons overhang cards by 8 px at the side and 26 px on top
 local SCROLL_BAR = 6
 local TAB_H = 44
-local PASS_H = 172
-local PRODUCT_H = 222
+local TAB_GAP = 8
+local PLATE_MIN = 160 -- the header plate's rake (Kit.window's PlateW): the glyph and SHOP sit on it
+local BAND_H = 52 -- the banners' raked title band (Starter Pack, Aero-Formula)
+local BAND_SLASHES: { Kit.SlashSpec } = { { Color = C.Yellow }, { Color = C.Blue } }
+local CARD_BAND_H = 44 -- a card's white raked title band
+local CARD_TWILL = 62 -- its carbon end-cap (the rake to the right edge), holding the chequer; at least 60, so the plate (60 px past its rake) ends under it
+local CUT_ROOM = 92 -- a raked plate's rake stays this far from the right edge (its clip clears the corner)
+local ICON = 52 -- a card's icon tile, under its title band
+local PASS_H = 188
+local PRODUCT_H = 248
 local CARD_MIN_W = 236
 local BUY_H = 54
-local HERO_H = 236
-local STARTER_H = 150
-local STARTER_NARROW_H = 226
+local HERO_H = 248
+local STARTER_H = 152
+local STARTER_NARROW_H = 228
 local STARTER_WIDE_W = 680 -- banner width from which its button sits beside the copy
 local STARTER_COMPACT_W = 440 -- under this the reward chips use smaller, shorter text
 local TOAST_W, TOAST_H = 440, 64
@@ -405,6 +421,8 @@ type Card = {
 	price: number,
 	order: number,
 	root: Frame,
+	band: Kit.RakedPlate, -- the white raked title band
+	title: TextLabel,
 	button: TextButton,
 	value: TextLabel?,
 	caption: TextLabel?,
@@ -416,6 +434,7 @@ type Card = {
 
 type Hero = {
 	root: Frame,
+	band: Kit.RakedPlate,
 	art: Frame,
 	viewport: ViewportFrame,
 	camera: Camera,
@@ -437,6 +456,7 @@ type Hero = {
 
 type Starter = {
 	root: Frame,
+	band: Kit.RakedPlate,
 	title: TextLabel,
 	rewards: Frame,
 	compact: boolean,
@@ -457,7 +477,10 @@ type Ui = {
 	fitScale: UIScale,
 	window: Frame,
 	popScale: UIScale,
+	header: Frame, -- recoloured with the team (Kit's pit header follows header.BackgroundColor3)
 	title: TextLabel,
+	rake: Kit.RakedPlate?,
+	mid: Frame?,
 	tabButtons: { [Tab]: TextButton },
 	pages: { [Tab]: ScrollingFrame },
 	grids: { UIGridLayout },
@@ -556,7 +579,8 @@ local function iconTile(parent: Instance, icon: string, size: number, x: number,
 		cup(tile, size)
 	else
 		local n = #spec.glyph
-		local ts = if n <= 1 then math.floor(size * 0.62) elseif n == 2 then math.floor(size * 0.5) elseif n == 3 then math.floor(size * 0.36) else math.floor(size * 0.28)
+		-- (16 px at least: the shop's fit scale never draws it under 14)
+		local ts = math.max(16, if n <= 1 then math.floor(size * 0.62) elseif n == 2 then math.floor(size * 0.5) elseif n == 3 then math.floor(size * 0.36) else math.floor(size * 0.28))
 		Kit.text({
 			Name = "Glyph",
 			Text = spec.glyph,
@@ -590,7 +614,7 @@ local function makePage(parent: Instance, name: string): ScrollingFrame
 	sf.Visible = false
 	sf.ZIndex = 3
 	sf.Parent = parent
-	Kit.list(sf, GAP + 6)
+	Kit.list(sf, ROW_GAP) -- room for the ribbons perched on the next banner or card row
 	local pad = Instance.new("UIPadding")
 	pad.PaddingLeft = UDim.new(0, PAGE_L)
 	pad.PaddingRight = UDim.new(0, PAGE_R)
@@ -636,24 +660,107 @@ local function sectionHeader(parent: Instance, text: string, order: number): Tex
 	return note
 end
 
+-- A ribbon perched on the card's top edge: it stands mostly above the card, so it never covers
+-- the title band's text. Still (Attention "none"), as every ribbon in the shop is.
+local function perch(r: Frame): Frame
+	r.Position = UDim2.new(r.Position.X.Scale, r.Position.X.Offset, 0, -(r.Size.Y.Offset - RIBBON_DIP))
+	return r
+end
+
 local function ownedRibbon(parent: GuiObject): Frame
-	local r = Kit.ribbon(parent, "OWNED", C.Green, { Name = "OwnedRibbon", Corner = "TopLeft", Attention = "none" })
+	local r = perch(Kit.ribbon(parent, "OWNED", C.Green, { Name = "OwnedRibbon", Corner = "TopLeft", Attention = "none" }))
 	r.Visible = false
 	return r
+end
+
+-- The largest whole FredokaOne size from maxSize down to minSize at which text fits width.
+local function fitFredoka(text: string, maxSize: number, minSize: number, width: number): number
+	local size = maxSize
+	while size > minSize and fredokaWidth(text, size) > width do
+		size -= 1
+	end
+	return size
+end
+
+-- A banner's title band, a small pit header: a PanelDark strip across the top with the coloured
+-- plate raked off after the title, a yellow and a blue speed slash, and a 3 px outline under it.
+-- The title goes in the returned plate's face; layout moves the rake (setWidth), never rebuilds.
+local function titleBand(panel: Frame, color: Color3): Kit.RakedPlate
+	local z = panel.ZIndex + 1
+	local base = Kit.frame({ Name = "Band", Color = C.PanelDark, Radius = 14, Size = UDim2.new(1, 0, 0, BAND_H), ZIndex = z, Parent = panel })
+	Kit.frame({ Name = "Square", Color = C.PanelDark, Radius = 0, Size = UDim2.new(1, 0, 0, 14), Position = UDim2.new(0, 0, 1, -14), ZIndex = z, Parent = base })
+	Kit.frame({ Name = "BandEdge", Color = C.Outline, Radius = 0, Size = UDim2.new(1, 0, 0, 3), Position = UDim2.fromOffset(0, BAND_H), ZIndex = z, Parent = panel })
+	return Kit.rakedPlate(base, color, PLATE_MIN, {
+		Name = "Plate",
+		PanelHeight = BAND_H,
+		Radius = 14,
+		PanelColor = C.PanelDark,
+		SquareBottom = true,
+		Stroke = 3,
+		Gloss = true,
+		Slashes = BAND_SLASHES,
+		ZIndex = z,
+	})
+end
+
+-- The band's title label, in the plate's face (unrotated, left of the rake).
+local function bandTitle(band: Kit.RakedPlate, text: string, size: number, fill: Color3): TextLabel
+	local t = Kit.text({
+		Name = "Title",
+		Text = text,
+		Font = Kit.Fonts.Title,
+		TextSize = size,
+		Color = Kit.inkOn(fill, size),
+		Position = UDim2.fromOffset(18, 0),
+		Size = UDim2.new(1, -18, 1, 0),
+		Outline = true,
+		ZIndex = band.face.ZIndex + 1,
+		Parent = band.face,
+	})
+	t.TextTruncate = Enum.TextTruncate.AtEnd
+	return t
+end
+
+-- Moves a banner band's rake to just past its title (the title steps down to fit narrow banners).
+local function layoutBand(band: Kit.RakedPlate, title: TextLabel, text: string, maxSize: number, w: number)
+	local room = math.max(PLATE_MIN, w - CUT_ROOM)
+	local size = fitFredoka(text, maxSize, 20, room - 56)
+	title.TextSize = size
+	band.setWidth(math.clamp(fredokaWidth(text, size) + 56, PLATE_MIN, room))
 end
 
 local function buildCard(parent: Instance, order: number, kind: Kind, key: string, id: number, price: number, icon: string, title: string, copy: string, preview: boolean): Card
 	local cardH = if preview then PRODUCT_H else PASS_H
 	local root = Kit.frame({ Name = "Card_" .. key, Color = C.PanelLight, Radius = 14, Stroke = true, LayoutOrder = order, ZIndex = 3, Parent = parent })
-	Kit.bevel(root, 5)
-	iconTile(root, icon, 60, 12, 14)
-	local name = label(root, "Title", title, Kit.Fonts.Title, 22, C.Text, true)
-	name.Position = UDim2.fromOffset(84, 14)
-	name.Size = UDim2.new(1, -96, 0, 28)
+	Kit.flatLip(root, 5)
+	-- the white title band: raked off into a carbon end-cap with a small chequered flag
+	local band = Kit.rakedPlate(root, C.White, CARD_MIN_W - CARD_TWILL, {
+		Name = "TitleBand",
+		Height = CARD_BAND_H,
+		PanelHeight = cardH,
+		Radius = 14,
+		TwillEnd = true,
+		Chequer = { cols = 2, rows = 2, size = 10 },
+		ZIndex = 4,
+	})
+	Kit.frame({ Name = "BandEdge", Color = C.Outline, Radius = 0, Size = UDim2.new(1, 0, 0, 3), Position = UDim2.fromOffset(0, CARD_BAND_H), ZIndex = 4, Parent = root })
+	local name = Kit.text({
+		Name = "Title",
+		Text = title,
+		Font = Kit.Fonts.Title,
+		TextSize = 22,
+		Color = C.Ink,
+		Position = UDim2.fromOffset(12, 0),
+		Size = UDim2.new(1, -14, 1, 0),
+		ZIndex = band.face.ZIndex + 1,
+		Parent = band.face,
+	})
 	name.TextTruncate = Enum.TextTruncate.AtEnd
+	local top = CARD_BAND_H + 3 + 9
+	iconTile(root, icon, ICON, 12, top)
 	local d = label(root, "Copy", copy, Kit.Fonts.Body, TEXT, C.SubText)
-	d.Position = UDim2.fromOffset(84, 44)
-	d.Size = UDim2.new(1, -96, 0, 40)
+	d.Position = UDim2.fromOffset(ICON + 24, top)
+	d.Size = UDim2.new(1, -(ICON + 36), 0, 44)
 	d.TextWrapped = true
 	d.TextYAlignment = Enum.TextYAlignment.Top
 	d.TextTruncate = Enum.TextTruncate.AtEnd
@@ -661,11 +768,11 @@ local function buildCard(parent: Instance, order: number, kind: Kind, key: strin
 	local value: TextLabel?, caption: TextLabel?, chipF: Frame?, chipT: TextLabel? = nil, nil, nil, nil
 	if preview then
 		local v = label(root, "Value", "", Kit.Fonts.Number, 30, C.Cash, true)
-		v.Position = UDim2.fromOffset(14, 88)
+		v.Position = UDim2.fromOffset(14, top + ICON + 4)
 		v.Size = UDim2.new(1, -28, 0, 36)
 		v.TextTruncate = Enum.TextTruncate.AtEnd
 		local cap = label(root, "Caption", "", Kit.Fonts.Body, TEXT, C.SubText)
-		cap.Position = UDim2.fromOffset(14, 124)
+		cap.Position = UDim2.fromOffset(14, top + ICON + 40)
 		cap.Size = UDim2.new(1, -28, 0, 20)
 		cap.TextTruncate = Enum.TextTruncate.AtEnd
 		local f = Kit.frame({
@@ -675,7 +782,7 @@ local function buildCard(parent: Instance, order: number, kind: Kind, key: strin
 			Stroke = true,
 			Size = UDim2.fromOffset(0, 30),
 			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -12, 0, 92),
+			Position = UDim2.new(1, -12, 0, top + ICON + 7),
 			ZIndex = 5,
 			Parent = root,
 		})
@@ -714,7 +821,7 @@ local function buildCard(parent: Instance, order: number, kind: Kind, key: strin
 	root.Size = UDim2.fromOffset(CARD_MIN_W, cardH)
 
 	local spec = RIBBONS[key]
-	local ribbon = if spec then Kit.ribbon(root, spec.text, spec.color, { Corner = "TopLeft", Attention = "none" }) else nil
+	local ribbon = if spec then perch(Kit.ribbon(root, spec.text, spec.color, { Corner = "TopLeft", Attention = "none" })) else nil
 	return {
 		key = key,
 		kind = kind,
@@ -722,6 +829,8 @@ local function buildCard(parent: Instance, order: number, kind: Kind, key: strin
 		price = price,
 		order = order,
 		root = root,
+		band = band,
+		title = name,
 		button = button,
 		value = value,
 		caption = caption,
@@ -733,9 +842,10 @@ local function buildCard(parent: Instance, order: number, kind: Kind, key: strin
 end
 
 local function buildHero(): Hero
-	local root = Kit.frame({ Name = "Hero", Color = C.PanelDark, Radius = 14, Stroke = true, LayoutOrder = 2, ZIndex = 3 })
-	Kit.bevel(root, 6)
+	local root = Kit.frame({ Name = "Hero", Color = C.PanelLight, Radius = 14, Stroke = true, LayoutOrder = 2, ZIndex = 3 })
+	Kit.flatLip(root, 6)
 	root.Size = UDim2.new(1, 0, 0, HERO_H)
+	local band = titleBand(root, C.Yellow)
 
 	local art = Kit.frame({ Name = "Art", Color = C.Carbon, Radius = 12, Stroke = true, ZIndex = 4, Parent = root })
 	art.ClipsDescendants = true
@@ -758,8 +868,7 @@ local function buildHero(): Hero
 	fallback.AnchorPoint = Vector2.new(0.5, 0.5)
 	fallback.Position = UDim2.fromScale(0.5, 0.5)
 
-	local title = label(root, "Title", HERO.title, Kit.Fonts.Title, 34, C.Text, true)
-	title.TextTruncate = Enum.TextTruncate.AtEnd
+	local title = bandTitle(band, HERO.title, 30, C.Yellow)
 	local tagline = label(root, "Tagline", HERO.tagline, Kit.Fonts.Title, 20, C.Yellow, true)
 	tagline.TextTruncate = Enum.TextTruncate.AtEnd
 	local bullets: { TextLabel } = {}
@@ -786,9 +895,10 @@ local function buildHero(): Hero
 	})
 	button.Selectable = true
 	local spec = RIBBONS[HERO_KEY] or { text = "POPULAR", color = C.Red }
-	local ribbon = Kit.ribbon(root, spec.text, spec.color, { Corner = "TopLeft", Attention = "none" })
+	local ribbon = perch(Kit.ribbon(root, spec.text, spec.color, { Corner = "TopLeft", Attention = "none" }))
 	return {
 		root = root,
+		band = band,
 		art = art,
 		viewport = viewport,
 		camera = camera,
@@ -829,18 +939,17 @@ local function rewardChip(parent: Instance, name: string, color: Color3, order: 
 end
 
 local function buildStarter(): Starter
-	local root = Kit.frame({ Name = "Starter", Color = C.Pink, Radius = 14, Stroke = true, LayoutOrder = 1, ZIndex = 3 })
-	Kit.bevel(root, 6)
+	local root = Kit.frame({ Name = "Starter", Color = C.PanelLight, Radius = 14, Stroke = true, LayoutOrder = 1, ZIndex = 3 })
+	Kit.flatLip(root, 6)
 	root.Size = UDim2.new(1, 0, 0, STARTER_H)
 	root.Visible = false
-	local title = label(root, "Title", "STARTER PACK", Kit.Fonts.Title, 32, C.Text, true)
-	title.Position = UDim2.fromOffset(18, 14)
-	title.Size = UDim2.new(1, -36, 0, 36)
+	local band = titleBand(root, C.Pink)
+	local title = bandTitle(band, "STARTER PACK", 30, C.Pink)
 	-- the two reward chips sit in a row (their widths follow the live cash value)
 	local rewards = Instance.new("Frame")
 	rewards.Name = "Rewards"
 	rewards.BackgroundTransparency = 1
-	rewards.Position = UDim2.fromOffset(18, 56)
+	rewards.Position = UDim2.fromOffset(18, BAND_H + 14)
 	rewards.Size = UDim2.new(1, -36, 0, 40)
 	rewards.ZIndex = 4
 	rewards.Parent = root
@@ -864,9 +973,10 @@ local function buildStarter(): Starter
 	})
 	button.Selectable = true
 	local spec = RIBBONS[STARTER_KEY] or { text = "LIMITED", color = C.Red }
-	Kit.ribbon(root, spec.text, spec.color, { Corner = "TopRight", Attention = "none" })
+	perch(Kit.ribbon(root, spec.text, spec.color, { Corner = "TopRight", Attention = "none" }))
 	return {
 		root = root,
+		band = band,
 		title = title,
 		rewards = rewards,
 		compact = false,
@@ -945,9 +1055,12 @@ local function loadHeroModel(h: Hero)
 	frameHero(h)
 end
 
--- Art on the left, copy and the big button on the right; the art gives way on narrow pages.
+-- The title on the yellow band; under it the art on the left, copy and the big button on the
+-- right; the art gives way on narrow pages.
 local function layoutHero(h: Hero, w: number)
 	local ht = HERO_H
+	layoutBand(h.band, h.title, HERO.title, 30, w)
+	local top = BAND_H + 3 + 10
 	local artW = math.floor(w * 0.4)
 	if w - artW < 270 then
 		artW = math.max(0, w - 270)
@@ -956,30 +1069,24 @@ local function layoutHero(h: Hero, w: number)
 		artW = 0
 	end
 	h.art.Visible = artW > 0
-	h.art.Position = UDim2.fromOffset(12, 12)
-	h.art.Size = UDim2.fromOffset(math.max(0, artW - 12), ht - 30)
-	h.aspect = math.max(1, artW - 12) / math.max(1, ht - 30)
+	local artH = ht - top - 6 - 12
+	h.art.Position = UDim2.fromOffset(12, top)
+	h.art.Size = UDim2.fromOffset(math.max(0, artW - 12), artH)
+	h.aspect = math.max(1, artW - 12) / math.max(1, artH)
 	local x = if artW > 0 then artW + 14 else 18
 	local tw = w - x - 16
-	h.title.Position = UDim2.fromOffset(x, 18)
-	h.title.Size = UDim2.fromOffset(tw, 38)
-	h.title.TextSize = if fredokaWidth(HERO.title, 34) <= tw then 34 else 26
-	h.tagline.Position = UDim2.fromOffset(x, 56)
+	h.tagline.Position = UDim2.fromOffset(x, top - 1)
 	h.tagline.Size = UDim2.fromOffset(tw, 24)
 	-- the tagline spells "GRAND PRIX" out: a narrow hero steps its size down to fit (14 px floor)
-	local tagSize = 20
-	while tagSize > 14 and fredokaWidth(HERO.tagline, tagSize) > tw do
-		tagSize -= 1
-	end
-	h.tagline.TextSize = tagSize
+	h.tagline.TextSize = fitFredoka(HERO.tagline, 20, 14, tw)
 	for i, b in h.bullets do
-		b.Position = UDim2.fromOffset(x, 84 + (i - 1) * 22)
+		b.Position = UDim2.fromOffset(x, top + 27 + (i - 1) * 22)
 		b.Size = UDim2.fromOffset(tw, 22)
 	end
 	local btnW = math.min(tw, 260)
 	h.button.Position = UDim2.fromOffset(x, ht - 6 - 14 - 60)
 	h.button.Size = UDim2.fromOffset(even(btnW), 60)
-	h.note.Position = UDim2.fromOffset(x, 84) -- shown in place of the bullets once owned
+	h.note.Position = UDim2.fromOffset(x, top + 27) -- shown in place of the bullets once owned
 	h.note.Size = UDim2.fromOffset(tw, 22)
 	frameHero(h)
 end
@@ -992,12 +1099,13 @@ local function layoutStarter(st: Starter, w: number)
 	local ts = if st.compact then 18 else 22
 	st.cashText.TextSize = ts
 	st.boostText.TextSize = ts
-	st.title.TextSize = if st.compact then 26 else 32
-	st.timer.Position = UDim2.fromOffset(18, 104)
+	layoutBand(st.band, st.title, "STARTER PACK", if st.compact then 26 else 30, w)
+	local top = BAND_H + 3
+	st.timer.Position = UDim2.fromOffset(18, top + 57)
 	if wide then
 		-- copy on the left, the big button on the right
 		st.rewards.Size = UDim2.new(1, -(36 + 200 + 18), 0, 40)
-		st.button.Position = UDim2.new(1, -(18 + 200), 0, math.floor((h - 6 - 64) / 2))
+		st.button.Position = UDim2.new(1, -(18 + 200), 0, top + math.floor((h - 6 - top - 64) / 2))
 		st.button.Size = UDim2.fromOffset(200, 64)
 	else
 		st.rewards.Size = UDim2.new(1, -36, 0, 40)
@@ -1330,16 +1438,46 @@ local function tabText(tab: Tab, narrow: boolean): string
 	return if narrow then "BOOSTS" else "CASH & BOOSTS"
 end
 
-local function applyLayout(u: Ui, w: number, h: number)
-	if w == layoutW and h == layoutH then
+local function tabsWidth(narrow: boolean): number
+	local total = 0
+	for i, tab in TABS do
+		total += even(fredokaWidth(tabText(tab, narrow), 20) + 32) + (if i > 1 then TAB_GAP else 0)
+	end
+	return total
+end
+
+-- The tabs sit on the pit header's dark stretch between the speed slashes and the chequered
+-- end-cap (Kit lays that stretch out as win.mid for the window's width). When even the short
+-- labels do not fit there, the plate and the title give way and the tabs start at the left.
+local function placeTabs(u: Ui)
+	local w = layoutW
+	if w <= 0 then
 		return
 	end
-	layoutW, layoutH = w, h
-	-- header: title, then the two tabs; narrow windows drop the title
-	local showTitle = w >= 540
-	u.title.Visible = showTitle
-	local narrow = w < 470
-	local x = if showTitle then 18 + fredokaWidth("SHOP", 30) + 52 else 12
+	local midL, midR = 12, w - 80
+	local mid = u.mid
+	if mid then
+		midL = mid.Position.X.Offset
+		midR = w + mid.Size.X.Offset
+	end
+	local onPlate, narrow, x = true, false, midL
+	if midL + tabsWidth(false) <= midR - 8 then
+		narrow = false
+	elseif midL + tabsWidth(true) <= midR - 8 then
+		narrow = true
+	else
+		onPlate, x = false, 12
+		narrow = x + tabsWidth(false) > midR - 8
+	end
+	local rake = u.rake
+	if rake then
+		for _, child in rake.root:GetChildren() do
+			if child:IsA("GuiObject") and child ~= rake.cap and child.Visible ~= onPlate then
+				child.Visible = onPlate
+			end
+		end
+	end
+	u.title.Visible = onPlate
 	for _, tab in TABS do
 		local b = u.tabButtons[tab]
 		local text = tabText(tab, narrow)
@@ -1347,8 +1485,27 @@ local function applyLayout(u: Ui, w: number, h: number)
 		local tw = even(fredokaWidth(text, 20) + 32)
 		b.Position = UDim2.fromOffset(x, math.floor((HEADER_H - TAB_H) / 2))
 		b.Size = UDim2.fromOffset(tw, TAB_H)
-		x += tw + 8
+		x += tw + TAB_GAP
 	end
+end
+
+-- A card's title band: the rake leaves the carbon end-cap CARD_TWILL wide; the title steps down
+-- to fit what is left of the white plate.
+local function layoutCards(cards: { Card }, cellW: number)
+	local pw = math.max(80, cellW - CARD_TWILL)
+	local room = pw - (math.ceil(CARD_BAND_H / 2 * math.tan(math.rad(Kit.RAKE))) + 4) - 14 - 4 -- the face, the label's inset, a little air
+	for _, card in cards do
+		card.band.setWidth(pw)
+		card.title.TextSize = fitFredoka(card.title.Text, 22, 16, room)
+	end
+end
+
+local function applyLayout(u: Ui, w: number, h: number)
+	if w == layoutW and h == layoutH then
+		return
+	end
+	layoutW, layoutH = w, h
+	placeTabs(u)
 	-- body: the pages' content width (padding and scroll bar off)
 	local contentW = w - 2 * BODY_PAD - PAGE_L - PAGE_R - SCROLL_BAR
 	layoutHero(u.hero, contentW)
@@ -1358,6 +1515,8 @@ local function applyLayout(u: Ui, w: number, h: number)
 	for _, g in u.grids do
 		g.CellSize = UDim2.fromOffset(cellW, g.CellSize.Y.Offset)
 	end
+	layoutCards(u.passCards, cellW)
+	layoutCards(u.productCards, cellW)
 end
 
 local function hudFrame(guiName: string, frameName: string): GuiObject?
@@ -1772,6 +1931,24 @@ end
 ------------------------------------------------------------------------------------------------
 -- Build
 
+-- The pit header's plate: the team colour, or yellow before a team is claimed. A dark primary
+-- (navy, racing green) falls back to the livery colour that reads on the dark header.
+local function teamAccent(): Color3
+	local id = player:GetAttribute("TeamId")
+	local team = if type(id) == "string" then Teams.ById[id] else nil
+	if not team then
+		return C.Yellow
+	end
+	for _, hex in { team.primary, team.secondary, team.accent } do
+		local c = Color3.fromHex(hex)
+		local _, _, v = c:ToHSV()
+		if v >= 0.45 then
+			return c
+		end
+	end
+	return C.Yellow
+end
+
 local function build(): Ui
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "ShopUi"
@@ -1813,8 +1990,9 @@ local function build(): Ui
 	local win = Kit.window({
 		Name = "Window",
 		Size = UDim2.fromScale(1, 1),
-		Accent = C.Robux,
+		Accent = teamAccent(),
 		Title = "SHOP",
+		PlateW = math.max(PLATE_MIN, fredokaWidth(" SHOP", 30) + 34 + 56), -- the glyph is about 34 px
 		HeaderHeight = HEADER_H,
 		ZIndex = 2,
 		OnClose = function()
@@ -1832,7 +2010,7 @@ local function build(): Ui
 	popScale.Name = "PopScale"
 	popScale.Parent = window
 
-	-- Tabs, in the header beside the title -------------------------------------------------------
+	-- Tabs, in the header after the plate (placeTabs) -------------------------------------------
 	local tabButtons: { [Tab]: TextButton } = {}
 	for _, tab in TABS do
 		local b = Kit.button({
@@ -1894,7 +2072,10 @@ local function build(): Ui
 		fitScale = fitScale,
 		window = window,
 		popScale = popScale,
+		header = win.header,
 		title = win.title,
+		rake = win.rake,
+		mid = win.mid,
 		tabButtons = tabButtons,
 		pages = { Passes = passesPage, Products = productsPage },
 		grids = grids,
@@ -1905,6 +2086,16 @@ local function build(): Ui
 		toast = buildToast(),
 		close = win.close,
 	}
+	-- Kit re-lays the header's dark stretch out when the window's width settles: the tabs follow
+	local mid = win.mid
+	if mid then
+		mid:GetPropertyChangedSignal("Position"):Connect(function()
+			placeTabs(u)
+		end)
+		mid:GetPropertyChangedSignal("Size"):Connect(function()
+			placeTabs(u)
+		end)
+	end
 	local playerGui = player:WaitForChild("PlayerGui")
 	gui.Parent = playerGui
 	u.toast.gui.Parent = playerGui
@@ -2013,6 +2204,9 @@ function Shop.init()
 	end)
 	starterEvent.Event:Connect(function()
 		refreshStarter(u)
+	end)
+	player:GetAttributeChangedSignal("TeamId"):Connect(function()
+		u.header.BackgroundColor3 = teamAccent()
 	end)
 
 	State.Changed:Connect(function(key: string)

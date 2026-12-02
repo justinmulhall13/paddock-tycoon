@@ -94,6 +94,9 @@ local L = {
 	TOUCH_MIN = 44 / 56, -- hard touch floor: TOUCH (56) design px never drop under 44 screen px
 	GUTTER = 12, -- screen px kept clear around the panel
 	HEADER_H = 72,
+	HEADER_TRIM = 3 + Kit.KERB_H + 3, -- under the header: an outline, the red and white kerb, an outline
+	CAP_W = 56 + 16 + 22, -- the header's carbon end-cap: the close button (TOUCH), its 16 px margin, room for the rake
+	PIT_TAIL = 62, -- px after the header plate's rake that its two speed slashes take
 	TITLE_SIZE = 32,
 	TITLE_MIN = 20, -- a title shrinks to this before it falls back to its short form (MODE_SHORT)
 	CASH_W = 188, -- the cash pill, its green Robux "+" included; wide enough for "+$1.25M a second"
@@ -105,6 +108,7 @@ local L = {
 	SCROLL_ROOM = 14, -- a 4 px inset for the left outline, then room for the scroll bar (ribbons overhang into it)
 	SECTION_H = 52,
 	HEAD_H = 34, -- coloured header strip on a card (plus a 3 px dark rule under it)
+	HEAD_TAIL = 96, -- a card header's dark end after its raked plate: the rake, a white slash, a short label
 	CAR_CARD_W = 300,
 	CAR_CARD_H = 266,
 	ROBUX_W = 104, -- a Robux button's default width (callers resize it)
@@ -427,10 +431,40 @@ local function robuxButton(parent: Instance, name: string, onClick: () -> ()): T
 end
 
 local teamHeads: { Frame } = {} -- card header strips recoloured when the team changes
+local headRight: { [Frame]: TextLabel } = {} -- a card header's right-hand label (headLabel): the plate stops short of it
+local headLayouts: { [Frame]: () -> () } = {}
 
--- A card: light blue, top-lighter gradient, solid dark outline. With a title it gets a coloured
--- header strip (headColor, or the team colour) carrying the title, and a dark rule under it.
--- Returns the card, its header strip and the title label.
+local RAKE_TAN = math.tan(math.rad(Kit.RAKE))
+
+-- A gui's width in design px: its offset, or for a scale-sized one its AbsoluteSize over the
+-- UIScales it draws under (0 before it is laid out).
+local function designWidth(gui: GuiObject): number
+	local sx = gui.Size.X
+	if sx.Scale == 0 and sx.Offset > 0 then
+		return sx.Offset
+	end
+	local k = 1
+	local node: Instance? = gui
+	while node and node:IsA("GuiObject") do
+		local u = node:FindFirstChildOfClass("UIScale")
+		if u then
+			k *= u.Scale
+		end
+		node = node.Parent
+	end
+	return if k > 0 then gui.AbsoluteSize.X / k else 0
+end
+
+local function labelWidth(t: TextLabel): number
+	local font = if t.FontFace.Family == Kit.Fonts.Title.Family then Enum.Font.FredokaOne else Enum.Font.BuilderSansExtraBold
+	return math.ceil(TextService:GetTextSize(t.Text, t.TextSize, font, Vector2.new(4096, 4096)).X)
+end
+
+-- A card: light blue, top-lighter gradient, solid dark outline. With a title it gets a header
+-- strip in the Kit's racing trim: a dark base with the coloured plate (headColor, or the team
+-- colour) carrying the title, raked off near the right end with a white speed slash after it, and
+-- a dark rule under it. Returns the card, its header (recolour it with head.BackgroundColor3: the
+-- plate and the title ink follow) and the title label.
 local function card(parent: Instance, name: string, headColor: Color3?, title: string?): (Frame, Frame?, TextLabel?)
 	local f = Kit.frame({ Name = name, Color = P.CARD, Radius = 12, Size = UDim2.fromOffset(200, 100), Parent = parent })
 	Kit.gradient(f, Color3.new(1, 1, 1), Color3.fromRGB(212, 214, 226), 90).Name = "Shade"
@@ -439,13 +473,57 @@ local function card(parent: Instance, name: string, headColor: Color3?, title: s
 		return f, nil, nil
 	end
 	local color = headColor or teamColor()
-	local head = Kit.frame({ Name = "Head", Color = color, Radius = 12, Size = UDim2.new(1, 0, 0, L.HEAD_H), ZIndex = 2, Parent = f })
-	local square = Kit.frame({ Name = "Square", Color = color, Radius = 0, Position = UDim2.new(0, 0, 1, -12), Size = UDim2.new(1, 0, 0, 12), ZIndex = 2, Parent = head })
+	-- the head carries the colour (callers recolour it); the base and the plate draw it
+	local head = Kit.frame({ Name = "Head", Color = color, Transparency = 1, Radius = 12, Size = UDim2.new(1, 0, 0, L.HEAD_H), ZIndex = 2, Parent = f })
+	local base = Kit.frame({ Name = "Base", Color = C.PanelDark, Radius = 12, ZIndex = 2, Parent = head })
+	Kit.frame({ Name = "Square", Color = C.PanelDark, Radius = 0, Position = UDim2.new(0, 0, 1, -12), Size = UDim2.new(1, 0, 0, 12), ZIndex = 2, Parent = base })
+	local plate = Kit.rakedPlate(base, color, 120, {
+		Name = "Plate",
+		PanelHeight = L.HEAD_H,
+		Radius = 12,
+		PanelColor = C.PanelDark,
+		SquareBottom = true,
+		Stroke = 3,
+		Slash = C.White,
+		ZIndex = 2,
+	})
 	Kit.frame({ Name = "HeadEdge", Color = C.Outline, Radius = 0, Position = UDim2.fromOffset(0, L.HEAD_H), Size = UDim2.new(1, 0, 0, 3), ZIndex = 2, Parent = f })
-	local label = txt(head, "Title", title, Kit.Fonts.Title, 20, Kit.inkOn(color, 20), UDim2.fromOffset(14, 0), UDim2.new(1, -28, 1, 0))
+	local label = txt(head, "Title", title, Kit.Fonts.Title, 20, Kit.inkOn(color, 20), UDim2.fromOffset(14, 0), UDim2.new(0, 100, 1, 0))
 	label.ZIndex = 3
+	-- the plate runs to HEAD_TAIL short of the right edge (further for a right-hand label), never
+	-- shorter than its title, and its rake's clip stays clear of the card's right corners
+	local lean = math.ceil(L.HEAD_H / 2 * RAKE_TAN)
+	local lastPw = -1
+	local function layoutHead()
+		local w = designWidth(f)
+		if w <= 0 then
+			return
+		end
+		local tail = L.HEAD_TAIL
+		local right = headRight[head]
+		if right and right.Visible and right.Text ~= "" then
+			tail = math.max(tail, labelWidth(right) + 14 + 64)
+		end
+		local need = 14 + labelWidth(label) + lean + 12
+		local pw = math.round(math.max(40, math.min(math.max(need, w - tail), w - 89)))
+		if pw ~= lastPw then
+			lastPw = pw
+			plate.setWidth(pw)
+			label.Size = UDim2.new(0, math.max(20, pw - 14 - lean - 4), 1, 0)
+		end
+	end
+	headLayouts[head] = layoutHead
+	layoutHead()
+	f:GetPropertyChangedSignal("Size"):Connect(layoutHead)
+	f:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if f.Size.X.Scale ~= 0 then
+			layoutHead() -- a card sized by scale (DRIVING) follows the panel's width
+		end
+	end)
+	label:GetPropertyChangedSignal("Text"):Connect(layoutHead)
+	label:GetPropertyChangedSignal("TextSize"):Connect(layoutHead)
 	head:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
-		square.BackgroundColor3 = head.BackgroundColor3
+		plate.setColor(head.BackgroundColor3)
 		label.TextColor3 = Kit.inkOn(head.BackgroundColor3, label.TextSize)
 	end)
 	if headColor == nil then
@@ -591,8 +669,8 @@ type ShellUi = {
 }
 
 type HeaderUi = {
-	root: Frame, -- the team-colour header strip across the top of the window
-	square: Frame,
+	root: Frame, -- the pit header across the top of the window; its BackgroundColor3 is the team colour (the plate follows)
+	rake: Kit.RakedPlate, -- the team-colour plate, its speed slashes and the carbon end-cap behind the close button
 	title: TextLabel,
 	tabs: Frame,
 	tabButtons: { [string]: TextButton },
@@ -1224,7 +1302,6 @@ do
 		c.tag.Text = e.tag
 		c.order.Visible = not tagged and not e.isNew -- the NEW ribbon sits over that corner
 		c.order.Text = if v.pass then "" else string.format("%02d", v.order)
-		c.order.TextColor3 = Kit.inkOn(headColor, 20)
 		c.name.Text = v.name
 		fitTitle(c.name, 26, 18, w - 28)
 		c.name.TextColor3 = if dim then C.SubText else C.Text
@@ -1794,9 +1871,16 @@ do
 		if not head then
 			error("team cards have a header strip")
 		end
-		local t = txt(head, name, "", font, size, Kit.inkOn(head.BackgroundColor3, size), UDim2.new(1, -14, 0, 0), UDim2.fromOffset(width, L.HEAD_H), Enum.TextXAlignment.Right)
+		-- on the header's dark end, after the plate's rake (the plate stops short of the text)
+		local t = txt(head, name, "", font, size, C.Text, UDim2.new(1, -14, 0, 0), UDim2.fromOffset(width, L.HEAD_H), Enum.TextXAlignment.Right)
 		t.AnchorPoint = Vector2.new(1, 0)
 		t.ZIndex = 3
+		headRight[head] = t
+		local relayout = headLayouts[head]
+		if relayout then
+			t:GetPropertyChangedSignal("Text"):Connect(relayout)
+			t:GetPropertyChangedSignal("Visible"):Connect(relayout)
+		end
 		return t
 	end
 
@@ -2694,6 +2778,15 @@ local refreshHeader: () -> ()
 local refreshBadges: () -> ()
 local applyMode: (string) -> ()
 do
+	-- The header plate's speed slashes: yellow then white; on a yellow plate, white then the
+	-- plate's own colour (as Kit.window's pit header).
+	local function headerSlashes(plate: Color3): (Color3, Color3)
+		if plate.R > 0.85 and plate.G > 0.7 and plate.B < 0.5 then
+			return C.White, plate
+		end
+		return C.Yellow, C.White
+	end
+
 	-- Red count badge on a tab's top-right corner (it overhangs the corner, clear of the label).
 	local function tabBadge(parent: Instance): TextLabel
 		local b = Kit.text({
@@ -2730,12 +2823,39 @@ do
 	end
 
 	function buildHeader(panel: Frame, onTab: (string) -> ()): HeaderUi
-		-- the team-colour strip across the top of the window, a dark rule under it
-		local root = Kit.frame({ Name = "Header", Color = teamColor(), Radius = 16, Size = UDim2.new(1, 0, 0, L.HEADER_H), ZIndex = 2, Parent = panel })
-		local square = Kit.frame({ Name = "Square", Color = teamColor(), Radius = 0, Position = UDim2.new(0, 0, 1, -16), Size = UDim2.new(1, 0, 0, 16), ZIndex = 2, Parent = root })
+		-- the pit header (as Kit.window draws it): a dark base, the team-colour plate with the title
+		-- raked off after it, a yellow and a white speed slash, a carbon end-cap behind the close
+		-- button; under it an outline, a red and white kerb and a second outline
+		local color = teamColor()
+		local root = Kit.frame({ Name = "Header", Color = color, Transparency = 1, Radius = 16, Size = UDim2.new(1, 0, 0, L.HEADER_H), ZIndex = 2, Parent = panel })
+		local base = Kit.frame({ Name = "Base", Color = C.PanelDark, Radius = 16, ZIndex = 2, Parent = root })
+		Kit.frame({ Name = "Square", Color = C.PanelDark, Radius = 0, Position = UDim2.new(0, 0, 1, -16), Size = UDim2.new(1, 0, 0, 16), ZIndex = 2, Parent = base })
+		local s1, s2 = headerSlashes(color)
+		local rake = Kit.rakedPlate(base, color, 200, {
+			Name = "Pit",
+			PanelHeight = L.HEADER_H,
+			Radius = 16,
+			PanelColor = C.PanelDark,
+			SquareBottom = true,
+			Stroke = 3,
+			Gloss = true,
+			Slashes = { { Color = s1, Width = 9 }, { Color = s2, Width = 6 } },
+			TwillEnd = L.CAP_W,
+			ZIndex = 2,
+		})
 		Kit.frame({ Name = "HeaderEdge", Color = C.Outline, Radius = 0, Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 3), ZIndex = 2, Parent = root })
-		local title = txt(root, "Title", MODE_TITLE.Garage, Kit.Fonts.Title, L.TITLE_SIZE, C.Text, UDim2.fromOffset(PAD, 0), UDim2.fromOffset(96, L.HEADER_H))
+		Kit.kerb(root, L.HEADER_H + 3, Kit.KERB_H, nil, { ZIndex = 2 })
+		Kit.frame({ Name = "KerbEdge", Color = C.Outline, Radius = 0, Position = UDim2.new(0, 0, 1, 3 + Kit.KERB_H), Size = UDim2.new(1, 0, 0, 3), ZIndex = 2, Parent = root })
+		local title = txt(root, "Title", MODE_TITLE.Garage, Kit.Fonts.Title, L.TITLE_SIZE, Kit.inkOn(color, L.TITLE_SIZE), UDim2.fromOffset(PAD, 0), UDim2.fromOffset(96, L.HEADER_H))
 		title.ZIndex = 3
+		root:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+			local c = root.BackgroundColor3
+			rake.setColor(c)
+			local a, b = headerSlashes(c)
+			rake.slashes[1].BackgroundColor3 = a
+			rake.slashes[2].BackgroundColor3 = b
+			title.TextColor3 = Kit.inkOn(c, title.TextSize)
+		end)
 
 		local tabs = Instance.new("Frame")
 		tabs.Name = "Tabs"
@@ -2811,7 +2931,7 @@ do
 
 		return {
 			root = root,
-			square = square,
+			rake = rake,
 			title = title,
 			tabs = tabs,
 			tabButtons = tabButtons,
@@ -2834,11 +2954,15 @@ do
 	local function layoutHeader(w: number): number
 		local names = MODE_TABS[currentMode]
 		local n = #names
-		-- the title takes the largest whole size that leaves the cash pill and close button room;
-		-- it falls back to its short name on the narrowest panels
-		local right = L.CASH_W + 8 + TOUCH + PAD
-		local room = w - PAD - 12 - right
+		-- the title takes the largest whole size that leaves the speed slashes, the cash pill and the
+		-- end-cap with the close button room; it falls back to its short name on the narrowest panels
+		local right = L.CAP_W + 18 + L.CASH_W + 10
+		local lean = math.ceil(L.HEADER_H / 2 * RAKE_TAN)
+		local room = w - PAD - (lean + 14) - L.PIT_TAIL - right
 		local text = MODE_TITLE[currentMode]
+		if room < titleWidth(MODE_SHORT[currentMode] or text, L.TITLE_MIN) then
+			room += L.PIT_TAIL -- narrow panels: the speed slashes tuck under the cash pill
+		end
 		local size = fitSize(text, L.TITLE_SIZE, L.TITLE_MIN, room)
 		if titleWidth(text, size) > room and MODE_SHORT[currentMode] then
 			text = MODE_SHORT[currentMode]
@@ -2849,27 +2973,31 @@ do
 			hd.title.Text = text
 		end
 		hd.title.TextSize = size
+		hd.title.TextColor3 = Kit.inkOn(hd.root.BackgroundColor3, size)
 		hd.title.Size = UDim2.fromOffset(titleW, L.HEADER_H)
-		hd.cashBlock.Position = UDim2.new(1, -(PAD + TOUCH + 8), 0, (L.HEADER_H - 52) // 2)
+		-- the plate's rake sits just past the title; the cash pill stays left of the end-cap's rake
+		local pw = PAD + titleW + lean + 14
+		hd.rake.setWidth(pw)
+		hd.cashBlock.Position = UDim2.new(1, -(L.CAP_W + 18), 0, (L.HEADER_H - 52) // 2)
 		hd.tabs.Visible = n > 1
 		if n <= 1 then
 			for _, name in TABS do
 				hd.tabButtons[name].Visible = false
 			end
-			return L.HEADER_H + 3
+			return L.HEADER_H + L.HEADER_TRIM
 		end
-		local tabsX = PAD + titleW + 12
+		local tabsX = pw + L.PIT_TAIL
 		local fixed = tabsX + 12 + right
 		local single = w - fixed >= n * L.TAB_MIN
 		local headerH
 		if single then
 			tabWidth = math.min(L.TAB_MAX, math.floor((w - fixed) / n))
 			hd.tabs.Position = UDim2.fromOffset(tabsX, (L.HEADER_H - TOUCH) // 2)
-			headerH = L.HEADER_H + 3
+			headerH = L.HEADER_H + L.HEADER_TRIM
 		else
 			tabWidth = math.floor((w - 2 * PAD + L.TAB_GAP) / n)
-			hd.tabs.Position = UDim2.fromOffset(PAD, L.HEADER_H + 3 + 8)
-			headerH = L.HEADER_H + 3 + 8 + TOUCH
+			hd.tabs.Position = UDim2.fromOffset(PAD, L.HEADER_H + L.HEADER_TRIM + 8)
+			headerH = L.HEADER_H + L.HEADER_TRIM + 8 + TOUCH
 		end
 		hd.tabs.Size = UDim2.fromOffset(tabWidth * n, TOUCH)
 		-- one whole text size for every tab: the largest at which the longest label fits
@@ -2971,8 +3099,7 @@ do
 		for _, head in teamHeads do
 			head.BackgroundColor3 = c
 		end
-		hd.root.BackgroundColor3 = c
-		hd.square.BackgroundColor3 = c
+		hd.root.BackgroundColor3 = c -- the header plate, its slashes and the title ink follow
 		season.reqRows[1].fill.BackgroundColor3 = c
 		local first = garSections[1]
 		if first and first.key == "Garage" then
