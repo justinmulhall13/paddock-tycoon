@@ -517,52 +517,68 @@ the centre, is `docs/specs/island.md`.
   Champion, with some rasp), far from the Formula 4's mellow one, and it pops on upshifts like
   the GP cars. Body (`BodyKit` moto, an original design, no number or logo; redone 2026-12-01
   after the owner's play-test, "it needs to look like a moto gp bike like super techy", as a
-  sculpted-aero factory prototype, polished from three concepts, then reworked twice against the
-  critic's lists): a faceted loft of WedgeParts whose stations are tuned so each face folds by only
-  a few degrees between its two triangles, so the panels light as crisp flat facets instead of
-  crumpled paper. Long, low and forward-leaning: the nose rakes to a pointed beak over the front
-  tyre with a slim dark ram-air slot (a carbon divider in it, a carbon splitter and a pitot under
-  the chin, no outline and no "eyes"), the smoked bubble screen rises out of the nose's top line,
-  and the top line falls from the screen over a narrow tank hump to the seat and rises again along
-  a long tail wedge to a sharp tip. One continuous side fairing runs from the beak to a raked
-  trailing edge behind the rider's knees, its carbon belly pan running back under the engine (no
-  bare engine block); behind it the frame's machined dark side plates with the swingarm pivot
-  bolts and the rear shock's gold spring, and a carbon cover over the subframe under the seat.
-  Layers on the fairing: a dark shut line along the crease, a Secondary side flash (an arrow ahead
-  of the knee), a raised Secondary side pod with an LED strip along its top edge on a carbon
-  ground-effect shelf with three swept stegosaurus fins, a recessed hot-air outlet with carbon
-  louvres, and an Accent split line over the belly pan. Tail: a blank race panel (no number),
-  three dark outlets, a sensor fin, a camera pod, a GPS dome, an LED strip along its crease and a
-  flush red light under the tip. Livery: a Primary body with Secondary as a band along the top
-  (beak, tank, tail), the side flash, the side pods and the tail flash; the tank in the body colour
-  with carbon knee pads; carbon (dark SmoothPlastic, not Fabric, which read as granite) on the
-  chin, belly, winglets, end plates, swingarm and covers; Accent rim lines and pins; the LEDs on
-  their own "Light" paint channel (Neon in the accent, or the secondary when the accent is too dark
-  to glow), kept to light strips along panel lines (the nose's crease behind the face, the side
-  pods, the winglet feet, the tail). A wing box either side of the nose: two thick carbon
-  aerofoil elements, one over the other, out to a carbon end plate with a swept leading edge, a
-  Primary panel on its face and an LED strip along its foot. Gold upside-down forks (chunky gold
-  uppers, black lowers, a visible top clamp with gold caps), gold radial calipers, brake-cooling
-  scoops, a carbon mudguard hugging the front tyre on stays to the sliders, fender winglets; twin
-  front discs that read as discs (a dark friction ring round an open centre, a small gold carrier
-  on six alloy arms and bobbins); slicks with a rounded profile (a crown, a shoulder step and the
-  sidewall, a fatter rear) on seven split-spoke rims; a carbon swingarm under a Primary aero cover
-  with a gold ride-height actuator; a short, fat titanium can tucked under the tail (headers
-  hidden) with a burnt tip under the tail light and a carbon heat shield. The rear disc and
-  sprocket sit between the spokes' and the hub's faces inboard of the swingarm, and every small
-  part is offset so `tools/dev/zscan2.luau` finds no coplanar pair (no chain run: it could not
-  clear the spokes, hub and swingarm planes). The AI rider figure lies in a racing tuck in
-  Secondary leathers (so it stands out from the Primary bodywork): a rounded torso tube along the
-  tank, a Primary aero hump ridge and an Accent spine stripe, a Primary helmet with a Secondary
-  chin bar and spoiler and a wraparound visor low behind the screen, elbows tucked under the
-  shoulders and bent to the clip-ons, knees pressed outside the tank with black sliders and the
-  boots on the rearsets (`GripHalf` tells it where the grips are). **Part budget: about 810**
-  (807 visible parts; concept B came in at 805, the first polish 706, round 2 773). The judge's aim
-  was 650-700; the extra goes on the continuous fairing (a longer loft, its trailing cap and the
-  frame plates that replace the engine block), the rounded tyres and the layered panels, which
-  are what make it read as one factory prototype rather than a toy. The GP-1 is about 500 and the
-  hypercar 965, and it is one vehicle per player, so the bike stays under hypercar money; faces
-  nobody sees (under the tank hump, under the seat pad) are culled. Anything new on the body comes
+  sculpted-aero factory prototype, polished from three concepts, then reworked three times against
+  the critic's lists): a faceted loft of WedgeParts whose stations are tuned so each face folds by
+  only a few degrees between its two triangles, so the panels light as crisp flat facets instead
+  of crumpled paper. Long, low and forward-leaning: the nose rakes to a beak around a big dark
+  ram-air mouth right under the screen (the head-on MotoGP cue; a carbon divider in it, a carbon
+  splitter and a pitot under the chin, no outline and no "eyes"), the smoked bubble screen rises
+  out of the nose's top line, and the top line falls from the screen over a narrow tank hump
+  (four stations, so it eases down to the seat instead of a V notch) and rises again along a long
+  tail wedge to a sharp tip. One continuous side fairing runs from the beak to a raked trailing
+  edge behind the rider's knees, its carbon belly pan running back under the engine (no bare
+  engine block); behind it the frame's machined dark side plates with the swingarm pivot bolts and
+  the rear shock's gold spring, and a carbon cover over the subframe under the seat. Aero: wing
+  boxes that hug the flanks instead of standing out on stalks: three stacked carbon aerofoils
+  either side of the nose at the crease (each pitched steeper than the one above) and a second,
+  two-element box on the side fairing behind the front wheel, each closed by a carbon end plate
+  with a raked leading edge and an LED strip along its foot (no flat Secondary boards). Layers on
+  the fairing: a 2 cm carbon shut line under the crease (the upper fairing reads as a layer over
+  the lower), a Secondary side flash (an arrow ahead of the knee), a recessed hot-air outlet with
+  four carbon louvres, a row of five gills, a raised Secondary side pod with an LED strip along
+  its top edge on a carbon ground-effect shelf with swept fins, and an Accent split line over the
+  belly pan. Tail: three swept carbon "stegosaurus" fins on each shoulder (they break the tail's
+  silhouette in side view), a blank race panel (no number), three dark outlets, a sensor fin, a
+  camera pod, a GPS dome, an LED strip along its crease and a flush red light under the tip.
+  Livery: a Primary body with Secondary as a band along the top (beak, tank, tail), the side
+  flash, the side pods and the tail flash; the tank in the body colour with carbon knee pads;
+  carbon on the chin, belly, wing boxes, swingarm and covers: a dark neutral grey SmoothPlastic
+  (33, 34, 38; not Fabric, which read as granite, and nearly no reflectance, which turned it
+  sky-blue in Studio), so it stays apart from a navy body; Accent pins and a thin (7 mm) Accent
+  rim stripe; the LEDs on their own "Light" paint channel (Neon in the accent, or the secondary
+  when the accent is too dark to glow), kept to light strips along panel lines (the nose's crease,
+  the side pods, the wing boxes' feet, the tail). Gold upside-down forks (the gold outer tubes run
+  down to just above black axle clamps, so the gold reads to the axle; a visible top clamp with
+  gold caps), gold radial calipers with two bolts each straddling the discs, brake-cooling scoops,
+  a carbon mudguard hugging the front tyre on stays to the sliders, fender winglets; twin 355 mm
+  front discs (a dark friction ring floating on six alloy bobbins round a big gold carrier with a
+  dark boss: no arms, which read as bone-shaped spokes); slicks with a rounded profile (a crown, a
+  shoulder step and the sidewall, a fatter rear) on the same seven split-spoke dark rims front and
+  rear; a carbon swingarm under a deep carbon aero cover that reaches below it, a Primary flash
+  and an Accent pin on it and a small winglet off it, the "spoon" (a carbon plate between the
+  arms' undersides with a lip turned down ahead of the tyre, so it is mounted, not floating), the
+  rear caliper on a hanger, a gold carrier on the rear disc and on the dark sprocket; a short
+  (28 cm), fat titanium can coming out from under the tail through a carbon shroud (no header in
+  sight, nothing hanging in mid-air) with an alloy ring, a carbon end cap and a carbon heat shield.
+  The rear disc and sprocket sit between the spokes' and the hub's faces inboard of the swingarm,
+  and every small part is offset so `tools/dev/zscan2.luau` finds no coplanar pair. The AI rider
+  figure is sized like a player's avatar on this bike (round 3's read as a stick figure: limbs
+  0.3 studs thick on a bike 6.7 long): Secondary leathers (so it stands out from the Primary
+  bodywork), a broad torso tube (about 1 stud) lying low along the tank with a cross tube for the
+  shoulders, a Primary aero hump and shoulder panels, an Accent spine stripe, a race helmet (a
+  Primary shell with the chin bar fused into it, a dark visor band wrapping round the front, an
+  Accent stripe over the crown, a Secondary spoiler), elbows tucked in and bent to the clip-ons,
+  rounded leather gloves, thick thighs and shins with rounded knees and Accent slider pucks (which
+  just reach the ground at a ghost's full 62-degree lean), rounded boots on the rearsets
+  (`GripHalf` tells it where the grips are). **Part budget: about 880** (881 visible parts on the
+  bike, the rider figure 36 more; concept B came in at 805, the first polish 706, round 2 773,
+  round 3 807). The judge's aim was 650-700, but the critic's round-3 verdict was that the bike
+  lacked density (no layered side pods, no fins, no visible aero in profile), so round 4 spends
+  about 75 parts on exactly that: the second wing box, the stacked third element, the louvres,
+  gills and tail fins, the swingarm cover and spoon, and the exhaust shroud, while the wheels lost
+  the disc carriers' six arms and the front's hidden inner spokes stay culled. It stays under the
+  hypercar (965) and it is one vehicle per player; faces nobody sees (under the tank hump, under
+  the seat pad) are culled. Anything new on the body comes
   out of that budget. It is 6.67 long and 1.93 across the winglets (so the collision
   chassis is about 1.7 wide). The rider's feet stay on the pegs (CrankRadius 0, no crank) and
   RiderRig pitches the torso down to the low clip-ons, the tuck. A ghost or AI motorbike leans to

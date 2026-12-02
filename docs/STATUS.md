@@ -3,6 +3,31 @@
 Updated 2026-12-01. Newest first. A new chat should read this, then `CLAUDE.md`.
 
 ## Motorbike polish 2026-12-01 (branch playtest/1201-moto-polish, local only, not pushed)
+Round 4, against the round-3 critic's list (6.2/10: "a sci-fi or Tron-style sport bike, not a
+MotoGP prototype").
+- What changed: a big dark ram-air mouth right under the screen (the head-on MotoGP cue); wing
+  boxes that hug the flanks (three stacked carbon elements by the nose, a second two-element box
+  on the side fairing, carbon end plates with an LED foot, no Primary badge that read as a camera);
+  side fairing layering (a carbon shut line under the crease, a bigger outlet with four louvres, a
+  row of gills); three swept "stegosaurus" fins on each tail shoulder; a thin 7 mm rim stripe
+  instead of the thick yellow ring; the same split-spoke rims front and rear; 355 mm front discs
+  floating on bobbins round a big gold carrier (the bone-shaped arms are gone), bigger gold
+  calipers, the gold fork tubes down to the axle clamps; the "spoon" mounted under the swingarm
+  (it was the floating light plate), a deep carbon swingarm cover with a winglet, the rear caliper
+  on a hanger; a 28 cm can out of a carbon shroud under the tail (nothing hanging in mid-air, a
+  carbon end cap instead of the bronze tip); the tank eases down to the seat (no V notch); carbon
+  is a dark neutral grey with almost no reflectance (it went sky-blue in Studio), apart from a
+  navy body; the AI rider is avatar-sized (thick limbs, a broad torso, a helmet with a fused chin
+  bar, a wraparound visor band and a stripe, rounded gloves and boots, slider pucks that just
+  touch the ground at a ghost's 62-degree lean). 881 visible parts (DESIGN budgets about 880).
+  Physics, wheel positions, wheelbase, seat, grips, pegs and the bike's footprint unchanged
+  (length 6.665, width 1.931, height 3.344).
+- Checked in Studio Edit: both sides, front, rear, top, front three-quarter low, rear three-quarter
+  high, nose and tail close up, red and blue liveries, with and without the rider, and the bike on
+  its MotoStand in front of an HQ.
+- Not checked this round: the player's own avatar on it in Play (the saddle, grip and peg points
+  are unchanged, so RiderRig's tuck is as before).
+
 Round 3 of the redesign, against the critic's list (round 2 scored 6.2/10).
 - What changed: the nose is a longer, finer beak with a slim dark slot and a carbon divider,
   splitter and pitot (no octagon, no LED "eyes": the nose LEDs are strips set back along the
