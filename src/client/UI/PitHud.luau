@@ -37,11 +37,13 @@ local C = Kit.Colors
 local F = Kit.Fonts
 local player = Players.LocalPlayer
 
-local COL_W = 224 -- design px (TRACTION at 18 px is 96 px wide)
+local COL_W = 240 -- design px (TRACTION at 18 px is 96 px wide)
 local GAUGE_H = 36
+local GAUGE_LIP = 4
+local GAUGE_PLATE_W = 118 -- the TRACTION plate's rake (racing trim, as the NEXT RACE chip)
 local CALL_H = 52
 local GAP = 6
-local BAR_W = 60
+local BAR_W = 48
 -- the edge pointer (design px): a pill with YOUR BAY and a chevron just outside it, the chevron
 -- this far in from the screen edge (further from the top, clear of the Roblox buttons)
 local POINTER_W, POINTER_H = 112, 32
@@ -177,24 +179,35 @@ local function build(): Ui
 	scale.Parent = col
 	Kit.list(col, GAP, false, Enum.HorizontalAlignment.Center)
 
-	-- the tyre gauge: TRACTION, a bar, the traction left
+	-- the tyre gauge: TRACTION on a raked yellow plate (like the NEXT RACE chip), a bar, the
+	-- traction left
 	local gauge = chip(col, "Tyres", GAUGE_H, C.Carbon, 1)
+	local plate = Kit.rakedPlate(gauge, C.Yellow, GAUGE_PLATE_W, {
+		Name = "Plate",
+		PanelWidth = COL_W,
+		PanelHeight = GAUGE_H,
+		Radius = 10,
+		Lip = GAUGE_LIP,
+		ZIndex = 1,
+	})
 	Kit.text({
 		Name = "Title",
 		Text = "TRACTION",
 		Font = F.Title,
 		TextSize = 18,
-		Size = UDim2.fromOffset(98, GAUGE_H - 4),
+		Color = C.Ink,
+		Size = UDim2.new(1, -10, 1, 0),
 		Position = UDim2.fromOffset(10, 0),
 		Outline = true,
-		Parent = gauge,
+		Parent = plate.face,
 	})
 	local well = Kit.frame({
 		Name = "Well",
 		Size = UDim2.fromOffset(BAR_W, 14),
-		Position = UDim2.fromOffset(110, 10),
+		Position = UDim2.fromOffset(GAUGE_PLATE_W + 16, (GAUGE_H - GAUGE_LIP - 14) // 2),
 		Color = C.PanelDark,
 		Radius = 7,
+		ZIndex = 2,
 		Parent = gauge,
 	})
 	local fill = Kit.frame({
@@ -209,8 +222,8 @@ local function build(): Ui
 		Text = "100%",
 		Font = F.Title,
 		TextSize = 18,
-		Size = UDim2.fromOffset(42, GAUGE_H - 4),
-		Position = UDim2.fromOffset(COL_W - 50, 0),
+		Size = UDim2.fromOffset(46, GAUGE_H - GAUGE_LIP),
+		Position = UDim2.fromOffset(COL_W - 54, 0),
 		XAlign = Enum.TextXAlignment.Right,
 		Outline = true,
 		Parent = gauge,
@@ -239,6 +252,9 @@ local function build(): Ui
 		XAlign = Enum.TextXAlignment.Center,
 		Parent = call,
 	})
+	-- racing trim: white speed chevrons either side of BOX BOX
+	Kit.chevrons(call, 12, 8, 3, C.White, 10, { Name = "ChevronsLeft" })
+	Kit.chevrons(call, COL_W - 12 - 36, 8, 3, C.White, 10, { Name = "ChevronsRight" })
 
 	-- the stop itself
 	local status = chip(col, "PitStatus", CALL_H, C.Panel, 3)
