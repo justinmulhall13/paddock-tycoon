@@ -37,6 +37,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PathfindingService = game:GetService("PathfindingService")
 local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net.Net)
@@ -63,6 +64,7 @@ local RING_D0, RING_D1 = 9.4, 12 -- the pulsing ring round the pad (its rim is 8
 local GUIDE = Color3.fromRGB(255, 212, 46) -- UI/Kit Colors.Yellow: reads on grass, tarmac and dirt
 local INK = Color3.fromRGB(20, 20, 30) -- UI/Kit Colors.Outline
 local UP = CFrame.Angles(0, 0, math.pi / 2) -- a cylinder's axis (X) pointing up
+local MENU_MARGIN = 6 -- screen px kept between the arrow and the side menu (Controllers/PadFX's rule)
 
 local player = Players.LocalPlayer
 
@@ -102,6 +104,8 @@ local lightAlpha: { number } = {}
 local ring: BasePart
 local ringTween: Tween
 local arrowTween: Tween
+local arrowGui: BillboardGui
+local menuWatch: RBXScriptConnection? = nil
 local moveParts: { BasePart } = {}
 local moveCFrames: { CFrame } = {}
 
@@ -172,7 +176,56 @@ local function buildArrow(adornee: BasePart): Frame
 		bar(arrow, L + grow, T + grow, 24 + back, 56 - back, -45, color, layer)
 	end
 	gui.Parent = adornee
+	arrowGui = gui
 	return arrow
+end
+
+-- The side menu (UI/TopBar "Side"): the arrow hides while its box on screen overlaps it, as the
+-- pad labels do (Controllers/PadFX), so it never draws under the cash panel or the buttons.
+local side: GuiObject? = nil
+local function findSide(): GuiObject?
+	local s = side
+	if s and s.Parent then
+		return s
+	end
+	side = nil
+	local pg = player:FindFirstChildOfClass("PlayerGui")
+	local gui = pg and pg:FindFirstChild("TopBar")
+	local f = gui and gui:FindFirstChild("Side")
+	if f and f:IsA("GuiObject") then
+		side = f
+	end
+	return side
+end
+
+local function underMenu(): boolean
+	local f = findSide()
+	local top = f and f.Parent
+	if not (f and f.Visible and top and top:IsA("ScreenGui") and top.Enabled) then
+		return false
+	end
+	local p, s = f.AbsolutePosition, f.AbsoluteSize
+	if s.X <= 0 or s.Y <= 0 or p.X + s.X <= 0 then
+		return false -- slid out (in a race) or not laid out
+	end
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return false
+	end
+	local sp = cam:WorldToScreenPoint(ring.Position + Vector3.new(0, LABEL_UP, 0))
+	if sp.Z <= 0 then
+		return false
+	end
+	local hw = arrowGui.Size.X.Offset / 2 + MENU_MARGIN
+	local hh = arrowGui.Size.Y.Offset / 2 + MENU_MARGIN
+	return sp.X - hw < p.X + s.X and sp.X + hw > p.X and sp.Y - hh < p.Y + s.Y and sp.Y + hh > p.Y
+end
+
+local function watchMenu()
+	local clear = not underMenu()
+	if arrowGui.Enabled ~= clear then
+		arrowGui.Enabled = clear
+	end
 end
 
 local function build()
@@ -348,10 +401,18 @@ local function setShown(on: boolean)
 		folder.Parent = workspace
 		ringTween:Play()
 		arrowTween:Play()
+		if not menuWatch then
+			menuWatch = RunService.RenderStepped:Connect(watchMenu)
+		end
 	else
 		folder.Parent = nil
 		ringTween:Pause()
 		arrowTween:Pause()
+		local w = menuWatch
+		if w then
+			w:Disconnect()
+			menuWatch = nil
+		end
 	end
 end
 

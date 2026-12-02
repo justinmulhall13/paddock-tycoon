@@ -2,6 +2,24 @@
 
 Updated 2026-12-02. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Racing theme, round 3 fixes 2026-12-02 (same branch, local only, not pushed)
+The pacing branch (playtest/1202-pacing) is merged in. From the critic's round 2 (7.5/10):
+- Robux out of the race screens: the car picker's big button is now the free ENTER RACE (READY
+  once entered), with the Race Day offer a small green button on the left before you enter; the
+  results card's Race Day strip is a small right-aligned box under CLOSE; while you are entered or
+  the results show, the side menu folds away 2X BOOST and the Robux buttons.
+- Rivals' name tags rebuilt in the chunky Kit look (solid team plate, outline, white FredokaOne)
+  and decluttered every frame: a farther tag steps up a row or hides, never crossing another.
+- One retire toast, not two; the results toast and podium band say "3rd place" / "2ND PLACE",
+  never "P3". Toasts sit 20 px in from the edge with 12 px between them.
+- Registration banner: RACE OPEN on a raked plate with a white slash, a kerb tape on its bottom.
+- Rewards: day tiles with a lip, a DAY n pill and room-filling height; no "midnight UTC".
+  Everyday celebration strips wait while a window is open instead of sitting over its header.
+- HQ cash pill hugs its numbers; 2X in capitals everywhere; shop card chequers are 5 × 2 strips;
+  STEP n OF 5 is white FredokaOne; the pad guide's arrow hides while it would overlap the side menu.
+- Not checked in Studio (this round was code only): every item above needs a Play look, the
+  name tags on a full grid and mid-race especially, and the picker footer on a phone.
+
 ## Racing theme, round 2 fixes 2026-12-02 (same branch, local only, not pushed)
 From the critic's review of round 1:
 - Side menu: the green Robux price pills (2X CASH, VIP, FLY CAR) hang under the caption tag

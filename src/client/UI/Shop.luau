@@ -740,7 +740,7 @@ local function buildCard(parent: Instance, order: number, kind: Kind, key: strin
 		PanelHeight = cardH,
 		Radius = 14,
 		TwillEnd = true,
-		Chequer = { cols = 2, rows = 2, size = 10 },
+		Chequer = { cols = 5, rows = 2, size = 7 }, -- a proper chequer strip, not a lone 2 x 2 square
 		ZIndex = 4,
 	})
 	Kit.frame({ Name = "BandEdge", Color = C.Outline, Radius = 0, Size = UDim2.new(1, 0, 0, 3), Position = UDim2.fromOffset(0, CARD_BAND_H), ZIndex = 4, Parent = root })

@@ -394,7 +394,15 @@ type TrophyCard = {
 	status: TextLabel,
 }
 
-type DayTile = { root: Frame, value: TextLabel, extra: TextLabel, foot: Frame, footText: TextLabel, pulsing: boolean }
+type DayTile = {
+	root: Frame,
+	plate: Kit.Pill, -- the chunky "DAY n" pill at the tile's top
+	value: TextLabel,
+	extra: TextLabel,
+	foot: Frame,
+	footText: TextLabel,
+	pulsing: boolean,
+}
 
 type GiftTile = {
 	root: Frame,
@@ -655,20 +663,27 @@ local function buildTrophyCard(parent: Instance, order: number, t: Trophy): Trop
 end
 
 local function buildDayTile(parent: Instance, day: number): DayTile
-	-- sized by the strip's UIGridLayout (applyLayout)
+	-- sized by the strip's UIGridLayout (applyLayout, fitDays): a chunky tile with a 3D lip, the
+	-- day on a yellow pill at the top (grey once claimed), the prize in the middle
 	local root = Kit.frame({ Name = "Day" .. day, Color = C.PanelLight, Radius = 12, LayoutOrder = day, ZIndex = 2, Parent = parent })
 	Kit.stroke(root).Name = "Edge"
-	local cap = label(root, "Caption", ("Day %d"):format(day), Kit.Fonts.Title, 18, C.Text)
-	cap.Position = UDim2.fromOffset(4, 8)
-	cap.Size = UDim2.new(1, -8, 0, 22)
-	cap.TextXAlignment = Enum.TextXAlignment.Center
-	local value = label(root, "Value", "", Kit.Fonts.Number, 22, C.Cash)
-	value.Position = UDim2.fromOffset(4, 36)
-	value.Size = UDim2.new(1, -8, 0, 30)
+	Kit.bevel(root, 4)
+	local plate = Kit.pill(root, ("DAY %d"):format(day), C.Yellow, {
+		Name = "DayPill",
+		Height = 26,
+		TextSize = 16,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 8),
+		ZIndex = 3,
+	})
+	-- the prize sits in the middle of the tile, however tall fitDays makes it
+	local value = label(root, "Value", "", Kit.Fonts.Number, 26, C.Cash)
+	value.Position = UDim2.new(0, 4, 0.5, -20)
+	value.Size = UDim2.new(1, -8, 0, 32)
 	value.TextXAlignment = Enum.TextXAlignment.Center
 	value.TextTruncate = Enum.TextTruncate.AtEnd
 	local extra = label(root, "Extra", "", Kit.Fonts.Body, 15, C.Yellow)
-	extra.Position = UDim2.fromOffset(4, 68)
+	extra.Position = UDim2.new(0, 4, 0.5, 14)
 	extra.Size = UDim2.new(1, -8, 0, 20)
 	extra.TextXAlignment = Enum.TextXAlignment.Center
 	extra.TextTruncate = Enum.TextTruncate.AtEnd
@@ -682,7 +697,7 @@ local function buildDayTile(parent: Instance, day: number): DayTile
 	footText.Size = UDim2.fromScale(1, 1)
 	footText.TextXAlignment = Enum.TextXAlignment.Center
 	footText.ZIndex = 4
-	return { root = root, value = value, extra = extra, foot = foot, footText = footText, pulsing = false }
+	return { root = root, plate = plate, value = value, extra = extra, foot = foot, footText = footText, pulsing = false }
 end
 
 -- White ">>>" chevrons at a CLAIM button's right end, centred on its face (Kit.button's lip
@@ -953,6 +968,29 @@ local function layoutOffer(u: Ui, withButton: boolean)
 	end
 end
 
+-- The day tiles grow to fill the Daily page (the critic: an empty bottom third), from their
+-- base height up to DAY_GROW more, leaving room for the head, CLAIM and the streak offer when it
+-- shows. applyLayout records the page; refreshDaily calls this again as the offer comes and goes.
+local DAY_GROW = 90
+local dayFit = { pageH = 0, headH = HEAD_H, contentW = 0, cols = 7, rows = 1 }
+local function fitDays(u: Ui)
+	if dayFit.contentW <= 0 then
+		return
+	end
+	local base = if dayFit.rows == 1 then STRIP_H else STRIP_H_COMPACT
+	local room = dayFit.pageH - 10 - dayFit.headH - GAP - (BUTTON_H + 8) - GAP - 4
+	if u.offer.Visible then
+		room -= GAP + u.offer.Size.Y.Offset
+	end
+	local tileH = math.floor((room - (dayFit.rows - 1) * STRIP_GAP) / dayFit.rows)
+	tileH = math.clamp(tileH, base, base + DAY_GROW)
+	tileH -= tileH % 2
+	local cell = UDim2.fromOffset(math.floor((dayFit.contentW - STRIP_GAP * (dayFit.cols - 1)) / dayFit.cols), tileH)
+	if u.stripGrid.CellSize ~= cell then
+		u.stripGrid.CellSize = cell
+	end
+end
+
 local function refreshDaily(u: Ui)
 	if not synced() then
 		setText(u.streakValue, "--")
@@ -967,11 +1005,11 @@ local function refreshDaily(u: Ui)
 	for day, tile in u.days do
 		local cash, boostMinutes = dailyReward(day)
 		setText(tile.value, Format.cash(cash))
-		fitLabel(tile.value, 22, 14, tileW - 8)
+		fitLabel(tile.value, 26, 14, tileW - 8)
 		-- the boost in words: "+15 minutes 2x", or "+15 minutes" on a tile too narrow for it
 		local extra = ""
 		if boostMinutes then
-			extra = ("+%d minutes 2x"):format(boostMinutes)
+			extra = ("+%d minutes 2X"):format(boostMinutes)
 			if TextService:GetTextSize(extra, 14, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X > tileW - 8 then
 				extra = ("+%d minutes"):format(boostMinutes)
 			end
@@ -997,6 +1035,12 @@ local function refreshDaily(u: Ui)
 			tile.foot.Visible = false
 		end
 		tile.footText.TextColor3 = Kit.inkOn(tile.foot.BackgroundColor3, 15)
+		-- the day pill: yellow ahead and today, grey once claimed
+		local claimed = day < idx or (day == idx and not today)
+		local pillColor = if claimed then C.Disabled else C.Yellow
+		if tile.plate.root.BackgroundColor3 ~= pillColor then
+			tile.plate.setColor(pillColor)
+		end
 		-- today's tile pulses while it can be claimed
 		if today ~= tile.pulsing then
 			tile.pulsing = today
@@ -1029,6 +1073,7 @@ local function refreshDaily(u: Ui)
 	else
 		u.offer.Visible = false
 	end
+	fitDays(u)
 end
 
 local function refreshGifts(u: Ui)
@@ -1042,7 +1087,7 @@ local function refreshGifts(u: Ui)
 		-- "45 minutes" beside the "Gift 7" tag: shrinks a little on the narrowest tiles
 		fitLabel(tile.title, 22, 16, giftW - 90)
 		setText(tile.value, Format.cash(math.max(GIFT_MIN_CASH, rate * gift.seconds)))
-		setText(tile.boost, if gift.boostMinutes then ("+%d minutes 2x cash"):format(gift.boostMinutes) else "")
+		setText(tile.boost, if gift.boostMinutes then ("+%d minutes 2X cash"):format(gift.boostMinutes) else "")
 		local need = giftNeed(i)
 		local state = if known then giftState(i, elapsed) else "Waiting"
 		if state == "Claimed" then
@@ -1237,7 +1282,12 @@ local function applyLayout(u: Ui, w: number, h: number)
 	local days = #u.days
 	local oneRow = contentW >= days * DAY_MIN_W + (days - 1) * STRIP_GAP
 	local dayCols = if oneRow then days else math.ceil(days / 2)
-	u.stripGrid.CellSize = UDim2.fromOffset(math.floor((contentW - STRIP_GAP * (dayCols - 1)) / dayCols), if oneRow then STRIP_H else STRIP_H_COMPACT)
+	dayFit.pageH = h - Kit.windowBodyTop(HEADER_H) - 2 * PAD - (TAB_H + 10)
+	dayFit.headH = if stacked then HEAD_STACKED_H else HEAD_H
+	dayFit.contentW = contentW
+	dayFit.cols = dayCols
+	dayFit.rows = if oneRow then 1 else 2
+	fitDays(u)
 	offerNarrow = contentW < OFFER_NARROW_W
 	-- trophy names, day values and the offer re-fit to the new cell sizes
 	if isOpen then
@@ -1699,7 +1749,7 @@ local function build(): Ui
 	end
 
 	-- DAILY ---------------------------------------------------------------------------------------
-	local streakValue = headBlock(dailyPage, "Daily streak", "Claim every day. Rewards grow for 7 days, then start again. Days reset at midnight UTC.", 1, heads)
+	local streakValue = headBlock(dailyPage, "Daily streak", "Claim every day. Rewards grow for 7 days.", 1, heads)
 	local strip = Instance.new("Frame")
 	strip.Name = "Strip"
 	strip.BackgroundTransparency = 1

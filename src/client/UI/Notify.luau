@@ -50,9 +50,10 @@ local MARK_W = 28 -- the box the kind's mark is centred in, from the card's left
 local TEXT_X = 44
 local TEXT_SIZE = 14 -- two lines fit the 36 px text box
 local COUNT_W = 30 -- the "x2" counter at the right end
-local GAP = 6
+local GAP = 12 -- between two cards: their 3 px outlines leave 6 px of clear space
 local SLOT_H = TOAST_H + GAP
-local RIGHT = 12 -- same edge as RaceHud's chip
+local RIGHT = 20 -- px from the right edge to the card (its outline 3 px outside it): a clear margin
+local STROKE = 3 -- Kit.frame's outline, drawn outside the card
 local CHIP_TOP, CHIP_H = 64, 38 -- RaceHud's next-race chip (design px) when it isn't found
 local CLEAR = 8 -- px below the chip area
 local OFF_X = TOAST_W + 40
@@ -479,7 +480,8 @@ local function place()
 			TweenService:Create(s, MOVE, { Position = pos }):Play()
 		end
 	end
-	local room = math.floor((limit - top) / (SLOT_H * k))
+	-- the last card needs its height and outline, not the gap after it
+	local room = math.floor((limit - top + (GAP - STROKE) * k) / (SLOT_H * k))
 	maxVisible = math.clamp(room, 1, MAX_VISIBLE)
 end
 

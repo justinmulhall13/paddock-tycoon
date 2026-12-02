@@ -146,7 +146,8 @@ the centre, is `docs/specs/island.md`.
    straight line along the ground (laid on the ground and roofs under a flying car). It is worked
    out again on a new pad, when the plot is laid out again and the pad moves, 10 studs off the
    route (at most every second) and every 4 s. The trail shows the next 36 lights (3.5 studs apart); the
-   arrow marks the pad beyond. The server sends the owner's unlocked item pads (plot-local spot and
+   arrow marks the pad beyond. The arrow is the Kit look (chunky yellow, a solid 3 px dark outline)
+   and, like the pad labels, hides while its box on screen would overlap the side menu. The server sends the owner's unlocked item pads (plot-local spot and
    price) as `PadSpots` on every change and on Ready (`Services/BuyPads`), so a pad streamed out
    on the client is still found. Hidden in a Grand Prix, while a panel is open, off the player's
    own plot, when nothing is affordable and once walking onto the pad has bought it; shown on foot
@@ -870,11 +871,16 @@ the centre, is `docs/specs/island.md`.
 - **Shop and HQ racing trim** (`UI/Shop`, `UI/Tablet`): the pit header plate is your team colour
   (yellow before a claim; navy and racing green fall back to a brighter livery colour), with the
   tabs on the dark stretch after the speed slashes and the red X in the carbon end-cap. Every
-  shop card has a white raked title band ending in a carbon end-cap with a small chequer; the
+  shop card has a white raked title band ending in a carbon end-cap with a 5 × 2 chequer strip; the
   Starter Pack and Aero-Formula banners get a raked pink or yellow title plate. Ribbons perch on
   the card tops (Attention "none"), on the Tablet's pass strip too, inside the card's right end and
   clear of the price pill; every Robux button stays green and still. The Tablet's card
-  heads are raked plates in the head colour with one white slash.
+  heads are raked plates in the head colour with one white slash. The HQ's cash pill hugs its
+  numbers (at most 188 px; the cash centred when there is no rate line). 2X is written in capitals
+  everywhere (2X CASH, 2X Boost). Rewards' Daily tab: each day tile has a 3D lip and its day on a
+  chunky pill (yellow, grey once claimed), and the tiles grow to fill the page (up to 90 px taller),
+  so the page has no empty bottom third; the help line is "Claim every day. Rewards grow for 7
+  days." (the wait shows on the button as NEXT REWARD IN h:mm:ss).
 - **Tachometer** in the bottom-right corner while driving, 286 × 188: a 164 px 270° dial with
   a red zone (numbers every 2000 rpm when 1000 would need more than 11), a large gear numeral
   with x1000 under it, km/h, a 15-LED rev-light strip (green → red → blue, flashing at the
@@ -902,7 +908,7 @@ the centre, is `docs/specs/island.md`.
   every panel): a 400 px wide Kit.window with the pit header (the title on a team-colour plate
   raked at one width, 238 px, on every step, so the longest title, BUILD YOUR PADDOCK, takes a
   smaller whole size; a small carbon end-cap holding the red X) and the kerb under it, 16 px body
-  copy, a STEP n OF 5 counter and SKIP / NEXT buttons (white ">>>" on NEXT while its text clears
+  copy, a white FredokaOne STEP n OF 5 counter and SKIP / NEXT buttons (white ">>>" on NEXT while its text clears
   them; the gamepad's own Y and B pictures beside them after controller input). It sits beside what it talks about (right of the side menu, below the
   next-race pill), clear of RaceHud's top panels and the toasts, above the bottom 40% of a touch
   screen, and draws a 3 px yellow ring that softly fades in and out round the real element (the
@@ -914,9 +920,23 @@ the centre, is `docs/specs/island.md`.
   yellow plate, five toy-bulb start lamps (unlit in a lighter dim red, so they read as off) that light one a minute over the last five minutes,
   then the time; during another race the plate turns red with LIVE and LAP n/n),
   and from one minute out the 480 × 80 registration banner with GO TO RACE (CHANGE CAR once
-  entered). The **car picker** lists your ground cars
-  fastest first (name, class in white, the top speed alone in km/h; SELECTED or SUGGESTED), a tap enters or switches car,
-  WITHDRAW leaves; it closes when entries close. On the grid and in the race a small red QUIT RACE
+  entered), in the racing trim: RACE OPEN (green YOU'RE IN once entered) on a raked plate with a
+  white speed slash across its top left, and a red and white kerb tape across its bottom edge. The **car picker** lists your ground cars
+  fastest first (name, class in white, the top speed alone in km/h; SELECTED or SUGGESTED), a tap enters or switches car.
+  Its footer's big button, bottom right, is the free one: ENTER RACE (your fastest car), then
+  READY (closes the picker); WITHDRAW (red, smaller) takes the left once entered, and before that
+  the Race Day offer is a small green Robux button on the left (x3 PRIZE, 136 × 34, never where
+  enter belongs). It closes when entries close. While you are entered in a race (picker, grid,
+  lights, racing) or the results card is up, the side menu folds its Robux away: the 2X BOOST pill
+  and the 2X CASH, VIP, FLY CAR and STARTER buttons hide and the free buttons close up under the
+  cash. Rivals' name tags are chunky Kit plates: a solid plate in the team colour (navy and racing
+  green lifted to a brighter shade), the 3 px dark outline and a lip, the name in white FredokaOne
+  with its stroke, as wide as the name; tags that would cross on screen sort themselves every
+  frame, nearest first: a farther one steps up a row, else hides until clear. The results toast
+  says the place in words ("3rd place in the Grand Prix", never "P3"; the podium band reads
+  "2ND PLACE"), and a driver who retired gets only the "You retired from the race" toast when it
+  happens, not a second one with the results. The results card's Race Day strip is small and
+  right-aligned under CLOSE (292 × 42: TRIPLE NEXT PRIZE and a 96 × 32 Robux price). On the grid and in the race a small red QUIT RACE
   (140 × 32) top right under the next-race pill (tap, then CONFIRM QUIT within 3 s) retires you,
   removes the race car and sends you home (`LeaveRace`). A driver whose race is over early (quit,
   disqualified, or the race car removed) is off the entry list at once, so free roam, the shop, the
@@ -956,10 +976,11 @@ the centre, is `docs/specs/island.md`.
   tip can bob under CREW BUSY while you wait in the box). On a desktop window 600 px tall or more
   PIT LANE always shows.
 - **Toasts and celebrations.** Toasts (`UI/Notify`) are 236 × 50 white cards top right under the
-  next-race pill, two lines of 14 px text, with a kind-coloured plate down the left end raked off
+  next-race pill, 20 px in from the right edge with 12 px between cards, two lines of 14 px text, with a kind-coloured plate down the left end raked off
   at 20 degrees (blue i, green +, red !, a gold diamond) and a timer bar in the same colour. Everyday moments (`UI/Celebrate`: Purchase, Trophy,
   Daily, Record) play as a 64 px outlined strip at the top centre under the lap panel, as wide as
-  its text (220 px to 40% of the screen), for at most 2.4 s with a little confetti; a new lap
+  its text (220 px to 40% of the screen), for at most 2.4 s with a little confetti (one waits while
+  a window is open, OpenPanel, and plays when it closes, so it never sits over a window header); a new lap
   record (plot track or Grand Prix circuit) is a purple strip with no confetti and a quiet chime
   (owner, 2026-11-22: the full-screen record band was too much). Season, RaceWin and Podium keep
   the full-width band. The not-enough-cash card (`UI/Offers`) is 232 × 94 beside

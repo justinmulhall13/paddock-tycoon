@@ -17,7 +17,8 @@
 --     wide enough apart that neighbouring captions and pills never touch. Short screens get a
 --     third column, then the menu scrolls. It sits below the Roblox top bar (CoreUISafeInsets),
 --     above the touch steering while driving, and slides out while the race timing tower (also
---     on the left) is up.
+--     on the left) is up. While you are entered in a race or the results card shows, the Robux
+--     (2X BOOST and the offer buttons) folds away and the free buttons close up (raceScreen).
 --   * Racing trim (2026-12-02, the owner: "more of a racing vibe"): the cash panel wears the
 --     team's livery slashes on its right end (yellow and white before a team is claimed) and a
 --     small red and white kerb across its bottom edge. Nothing racing goes on the Robux pills.
@@ -214,6 +215,10 @@ local lastBoostText = ""
 local season = 1
 local cashW = L.COL_W -- the cash panel's current width (fitHead)
 local boostTextW = 0 -- the 2X pill's text area: its widest text, so the pill never resizes per second
+-- Race screens keep Robux out of the way: while you are entered in a race (car picker, grid,
+-- lights, racing) or the results card is up, the 2X BOOST pill and the Robux offer buttons
+-- (2X CASH, VIP, FLY CAR, STARTER) fold away and the free buttons close up under the cash.
+local quiet = false
 
 ------------------------------------------------------------------------------------------------
 -- Helpers
@@ -867,10 +872,43 @@ local function towerUp(): boolean
 	return (s == Races.States.Racing or s == Races.States.Finishing) and id ~= nil and player:GetAttribute("RaceEntered") == id
 end
 
+-- A side button on show now: wanted, and not a Robux offer folded away for a race.
+local function listed(e: Entry): boolean
+	return e.visible and not (quiet and e.pill ~= nil)
+end
+
+-- The head above the button grid: the cash panel and its chips, and the 2X BOOST pill unless a
+-- race has folded it away.
+local function headH(): number
+	return if quiet then HEAD_H - L.GAP - L.BOOST_H else HEAD_H
+end
+
+-- Whether a race screen is up for you: entered in the current race (from the car picker to the
+-- flag), or RaceHud's car picker or results card on screen.
+local function raceScreen(): boolean
+	local id = workspace:GetAttribute("RaceId")
+	if id ~= nil and player:GetAttribute("RaceEntered") == id then
+		return true
+	end
+	local pg = player:FindFirstChildOfClass("PlayerGui")
+	local hud = pg and pg:FindFirstChild("RaceHud")
+	if not (hud and hud:IsA("ScreenGui") and hud.Enabled) then
+		return false
+	end
+	for _, path in { { "ResultsHolder", "Results" }, { "PickerHolder", "CarPicker" } } do
+		local holder = hud:FindFirstChild(path[1])
+		local card = holder and holder:FindFirstChild(path[2])
+		if card and card:IsA("GuiObject") and card.Visible then
+			return true
+		end
+	end
+	return false
+end
+
 local function visibleEntries(): { Entry }
 	local list: { Entry } = {}
 	for _, e in entries do
-		if e.visible then
+		if listed(e) then
 			table.insert(list, e)
 		end
 	end
@@ -961,6 +999,9 @@ local function layout(animated: boolean)
 	if size.X < 50 or size.Y < 50 then
 		return
 	end
+	local HEAD = headH()
+	u.boost.Visible = not quiet
+	u.grid.Position = UDim2.fromOffset(-L.PAD_L, HEAD)
 	local list = visibleEntries()
 	local n = #list
 	local top = topLimit(u)
@@ -974,7 +1015,7 @@ local function layout(animated: boolean)
 	end
 	local cam = workspace.CurrentCamera
 	local s = Kit.hudScale(if cam then cam.ViewportSize else size)
-	local avail = math.max(HEAD_H * s, bottom - top)
+	local avail = math.max(HEAD * s, bottom - top)
 	-- two columns; three where the screen is too short; then the grid scrolls
 	local cols = 2
 	local tops: { number } = {}
@@ -982,15 +1023,15 @@ local function layout(animated: boolean)
 	for c = 2, L.MAX_COLS do
 		cols = c
 		tops, gridH = rowTops(list, c)
-		if (HEAD_H + gridH) * s <= avail then
+		if (HEAD + gridH) * s <= avail then
 			break
 		end
 	end
 	local pitch = columnPitch(list, cols)
 	local viewH = gridH
-	if (HEAD_H + gridH) * s > avail then
+	if (HEAD + gridH) * s > avail then
 		local firstRow = L.PAD_T + L.BTN + TAG_HANG + L.PAD_B
-		viewH = math.max(math.min(gridH, firstRow), math.floor(avail / s) - HEAD_H)
+		viewH = math.max(math.min(gridH, firstRow), math.floor(avail / s) - HEAD)
 	end
 	local scrolls = viewH < gridH
 
@@ -1001,7 +1042,7 @@ local function layout(animated: boolean)
 		e.ib.button.Visible = true
 	end
 	for _, e in entries do
-		if not e.visible then
+		if not listed(e) then
 			e.ib.button.Visible = false
 		end
 	end
@@ -1013,7 +1054,7 @@ local function layout(animated: boolean)
 	u.grid.ScrollBarThickness = if scrolls then 4 else 0
 
 	local w = math.max(cashW, gw - L.PAD_L)
-	local h = HEAD_H + viewH
+	local h = HEAD + viewH
 	u.root.Size = UDim2.fromOffset(w, h)
 	u.scale.Scale = s
 	-- hugs the corner: straight under the Roblox top bar
@@ -1025,7 +1066,7 @@ end
 local function layoutSignature(u: Ui): string
 	local size = u.gui.AbsoluteSize
 	local steer = steeringTop(u)
-	return ("%d|%d|%s|%s|%d"):format(size.X, size.Y, tostring(hidden), tostring(steer), topLimit(u))
+	return ("%d|%d|%s|%s|%d|%s"):format(size.X, size.Y, tostring(hidden), tostring(steer), topLimit(u), tostring(quiet))
 end
 
 local function relayout(animated: boolean)
@@ -1439,7 +1480,7 @@ end
 function TopBar.button(name: string): GuiObject?
 	local u = ui
 	local e = byKey[string.upper(name)]
-	if not u or not e or not shown or hidden or not u.root.Visible or not u.grid.Visible or not e.visible then
+	if not u or not e or not shown or hidden or not u.root.Visible or not u.grid.Visible or not listed(e) then
 		return nil
 	end
 	return e.ib.button
@@ -1535,6 +1576,7 @@ local function tick()
 	if wantHidden ~= hidden then
 		hidden = wantHidden
 	end
+	quiet = raceScreen()
 	local sig = layoutSignature(u)
 	if sig ~= lastSig then
 		relayout(true)

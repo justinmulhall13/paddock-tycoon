@@ -973,7 +973,7 @@ local function describe(m: Moment): Look
 		look.eyebrow = "DAILY REWARD"
 		look.title = ("DAY %d"):format(n)
 		if reward and reward.boostMinutes then
-			look.subtitle = ("Bonus day: %d minutes of 2x cash on top."):format(reward.boostMinutes)
+			look.subtitle = ("Bonus day: %d minutes of 2X cash on top."):format(reward.boostMinutes)
 		elseif n == 1 then
 			look.subtitle = "Your streak starts today. Come back tomorrow for more."
 		else
@@ -1011,7 +1011,7 @@ local function describe(m: Moment): Look
 		local ev = eventName(id)
 		look.eyebrow = "PODIUM FINISH"
 		if pos then
-			look.title = ("P%d"):format(pos)
+			look.title = Format.ordinal(pos) .. " PLACE"
 			look.subtitle = ("%s place in the %s."):format(ORDINAL[pos], ev)
 		else
 			look.title = "ON THE PODIUM"
@@ -1333,12 +1333,19 @@ local function show(m: Moment)
 	task.wait(look.duration)
 end
 
--- Waits out an entrant's race start; returns the seconds waited. Moments stay in the queue
+-- Waits out an entrant's race start, and an everyday strip waits for an open window to close;
+-- returns the seconds waited. Moments stay in the queue
 -- meanwhile, so new ones can still merge into them.
 local function holdForStart(): number
 	local t0 = os.clock()
 	while os.clock() - t0 < MAX_HOLD do
 		local h = startHold()
+		-- an everyday strip waits for an open window (Rewards, Shop, HQ, the car picker) to close:
+		-- at the top centre it would sit over the window's header (the critic, round 2)
+		local head = queue[1]
+		if h <= 0 and head and STRIP[head.kind] == true and player:GetAttribute("OpenPanel") ~= nil then
+			h = 0.25
+		end
 		if h <= 0 then
 			break
 		end

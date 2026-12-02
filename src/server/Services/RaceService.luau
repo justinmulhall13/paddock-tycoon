@@ -1769,8 +1769,16 @@ local function payout(r: Race, car: Car, pos: number, fastestLap: boolean): numb
 	elseif car.finished and pos <= 3 then
 		Net.event("Celebrate"):FireClient(p, "Podium", e.key)
 	end
-	local headline = if car.finished then ("P%d in the %s"):format(pos, e.name) elseif car.dnf then "Retired from the " .. e.name elseif classified then ("Classified P%d in the %s"):format(pos, e.name) else "Not classified in the " .. e.name
-	notify(p, if cash > 0 then ("%s: +%s"):format(headline, Format.cash(cash)) else headline, if car.finished and pos <= 3 then "Gold" else "Info")
+	-- a place in words ("3rd place", never "P3"); a driver who retired already had "You retired
+	-- from the race" when it happened, so the results only toast them a prize
+	local place = Format.ordinal(pos):lower() .. " place"
+	local headline = if car.finished then ("%s in the %s"):format(place, e.name)
+		elseif car.dnf then "Retired from the " .. e.name
+		elseif classified then ("Classified %s in the %s"):format(place, e.name)
+		else "Not classified in the " .. e.name
+	if not car.dnf or cash > 0 then
+		notify(p, if cash > 0 then ("%s: +%s"):format(headline, Format.cash(cash)) else headline, if car.finished and pos <= 3 then "Gold" else "Info")
+	end
 	RewardService.check(p)
 	return cash
 end

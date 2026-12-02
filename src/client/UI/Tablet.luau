@@ -1229,7 +1229,7 @@ do
 	-- row tall and the cars stay in view.
 	type PassSpec = { key: string, icon: string, title: string, sub: string, ribbon: string?, ribbonColor: Color3? }
 	local STRIP_PASSES: { PassSpec } = {
-		{ key = "CashX2", icon = "2x", title = "2X CASH", sub = "Double cash, forever", ribbon = "BEST VALUE", ribbonColor = C.Red },
+		{ key = "CashX2", icon = "2X", title = "2X CASH", sub = "Double cash, forever", ribbon = "BEST VALUE", ribbonColor = C.Red },
 		{ key = "VIP", icon = "VIP", title = "VIP PASS", sub = "+20% cash, forever" },
 		{ key = "FlyingCar", icon = "FLY", title = "FLYING CAR", sub = "Lift off anywhere", ribbon = "EXCLUSIVE", ribbonColor = P.EXCLUSIVE },
 	}
@@ -1918,11 +1918,11 @@ do
 			return
 		end
 		local vip = key == "VIP"
-		local title = if vip then "VIP PASS" else "2x CASH"
+		local title = if vip then "VIP PASS" else "2X CASH"
 		if p.title.Text ~= title then
 			p.title.Text = title
 			p.sub.Text = if vip then "+20% cash, forever" else "Double cash, forever"
-			p.icon.Text = if vip then "VIP" else "2x"
+			p.icon.Text = if vip then "VIP" else "2X"
 			p.icon.TextSize = if vip then 20 else 26
 		end
 		p.ribbon.Visible = not vip
@@ -1951,9 +1951,9 @@ do
 		local iconBox = Kit.frame({ Name = "Icon", Color = C.Yellow, Radius = 12, Position = UDim2.fromOffset(12, 7), Size = UDim2.fromOffset(48, 48), ZIndex = 3, Parent = root })
 		Kit.stroke(iconBox, C.Outline, 2, 0)
 		Kit.bevel(iconBox, 4)
-		local icon = txt(iconBox, "Text", "2x", Kit.Fonts.Title, 26, C.Text, UDim2.new(), UDim2.new(1, 0, 1, -4), Enum.TextXAlignment.Center)
+		local icon = txt(iconBox, "Text", "2X", Kit.Fonts.Title, 26, C.Text, UDim2.new(), UDim2.new(1, 0, 1, -4), Enum.TextXAlignment.Center)
 		icon.ZIndex = 4
-		local title = txt(root, "Title", "2x CASH", Kit.Fonts.Title, 26, C.Text, UDim2.fromOffset(72, 4), UDim2.new(1, -(72 + 150), 0, 32))
+		local title = txt(root, "Title", "2X CASH", Kit.Fonts.Title, 26, C.Text, UDim2.fromOffset(72, 4), UDim2.new(1, -(72 + 150), 0, 32))
 		title.ZIndex = 3
 		local sub = txt(root, "Sub", "Double cash, forever", Kit.Fonts.Body, 17, C.Text, UDim2.fromOffset(72, 36), UDim2.new(1, -(72 + 150), 0, 20))
 		sub.ZIndex = 3
@@ -3143,6 +3143,19 @@ do
 		-- passive income only (the AI drivers), and nothing before one is hired
 		local passive = math.floor(num(State.data.passiveRate) + 0.5)
 		hd.income.Text = if passive > 0 then Format.perSecond(passive) else ""
+		-- the pill hugs its numbers (the critic: "$0" crammed right in a wide dark box): as wide as
+		-- the cash or the rate needs, at most CASH_W, and the cash sits in the middle with no rate
+		local big = Vector2.new(4096, 4096)
+		local need = TextService:GetTextSize(hd.cash.Text, 26, Enum.Font.FredokaOne, big).X
+		if passive > 0 then
+			need = math.max(need, TextService:GetTextSize(hd.income.Text, 15, Enum.Font.BuilderSansBold, big).X)
+		end
+		local w = math.clamp(math.ceil(need) + 2 + 12 + L.PLUS_W + 14, 112, L.CASH_W)
+		w += w % 2
+		if hd.cashBlock.Size.X.Offset ~= w then
+			hd.cashBlock.Size = UDim2.fromOffset(w, 52)
+		end
+		hd.cash.Position = UDim2.fromOffset(12, if passive > 0 then 3 else 12)
 	end
 
 	-- The office's SEASON tab: "!" once a New Season can start.

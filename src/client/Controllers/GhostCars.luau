@@ -23,6 +23,7 @@
 -- Updates are throttled by distance from the camera.
 -- Their sounds are stripped; VehicleFX gives the nearest ones an engine voice (GhostCars.forEach).
 local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -95,6 +96,7 @@ type Rig = {
 	fresh: boolean, -- not posed yet: pose on the next frame whatever the distance
 	vehicleId: string,
 	speed: number, -- studs/s it was last posed at (VehicleFX's engine voices)
+	tag: BillboardGui?, -- the rival's name tag (race rivals only)
 }
 
 local folder: Folder? = nil
@@ -552,43 +554,71 @@ local function tint(model: Model, teamId: string?)
 	BodyKit.paint(model, primary, secondary, accent)
 end
 
-local function nameTag(rigRoot: BasePart, name: string, teamId: string?)
+-- A rival's name tag, in the chunky Kit look (not a broadcast caption): a solid plate in the team
+-- colour (a dark primary, navy or racing green, is lifted to a brighter shade of itself), the
+-- solid 3 px dark outline and a hard lip, and the name in white FredokaOne with its dark stroke.
+-- As wide as the name. Tags that would pile into each other on screen are sorted out every frame
+-- (declutterTags): the nearest car's tag stays put, a farther one steps up one row, and one that
+-- still overlaps hides until it is clear.
+local TAG_TEXT = 18 -- px: the size the Kit gives light text its solid dark stroke
+local TAG_PLATE_H = 30 -- px, the plate (its lip included)
+local TAG_LIP = 4
+local TAG_PAD = 10 -- px either side of the name
+local TAG_MAX_W = 170 -- px, the plate at most (a longer name is cut with "...")
+local TAG_GAP = 4 -- px kept between two tags on screen
+
+local function tagFill(team: { primary: string }?): Color3
+	if not team then
+		return Kit.Colors.Disabled
+	end
+	local c = Color3.fromHex(team.primary)
+	local h, sat, v = c:ToHSV()
+	if v < 0.5 then
+		return Color3.fromHSV(h, math.min(sat, 0.75), 0.62)
+	end
+	return c
+end
+
+local function nameTag(rigRoot: BasePart, name: string, teamId: string?): BillboardGui
 	local team = if teamId then Teams.ById[teamId] else nil
+	local text = string.upper(name)
+	local textW = math.ceil(TextService:GetTextSize(text, TAG_TEXT, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X)
+	local w = math.min(TAG_MAX_W, textW + TAG_PAD * 2)
+	w += w % 2 -- even, under a centre anchor
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "Tag"
-	bb.Size = UDim2.fromOffset(150, 22)
+	bb.Size = UDim2.fromOffset(w + 6, TAG_PLATE_H + 6) -- the 3 px outline all round
 	bb.StudsOffsetWorldSpace = Vector3.new(0, 4.6, 0)
 	bb.MaxDistance = LABEL_DISTANCE
 	bb.LightInfluence = 0
 	bb.ResetOnSpawn = false
 	local f = Instance.new("Frame")
 	f.Name = "Plate"
-	f.AnchorPoint = Vector2.new(0.5, 0.5)
-	f.Position = UDim2.fromScale(0.5, 0.5)
-	f.Size = UDim2.fromScale(1, 1)
-	f.BackgroundColor3 = Kit.Colors.Carbon
-	f.BackgroundTransparency = 0.2
+	f.Position = UDim2.fromOffset(3, 3)
+	f.Size = UDim2.fromOffset(w, TAG_PLATE_H)
+	f.BackgroundColor3 = tagFill(team)
+	f.BackgroundTransparency = 0
 	f.BorderSizePixel = 0
-	Kit.corner(f, 4)
+	Kit.corner(f, 8)
+	Kit.stroke(f, Kit.Colors.Outline, 3, 0)
+	Kit.flatLip(f, TAG_LIP)
 	f.Parent = bb
-	local bar = Instance.new("Frame")
-	bar.Name = "TeamBar"
-	bar.BackgroundColor3 = if team then Color3.fromHex(team.primary) else Kit.Colors.Line
-	bar.BorderSizePixel = 0
-	bar.Position = UDim2.fromOffset(4, 4)
-	bar.Size = UDim2.new(0, 4, 1, -8)
-	bar.Parent = f
-	Kit.text({
+	local label = Kit.text({
 		Name = "Name",
-		Text = string.upper(name),
-		Font = Kit.Fonts.Bold,
-		TextSize = 14,
-		Position = UDim2.fromOffset(14, 0),
-		Size = UDim2.new(1, -18, 1, 0),
+		Text = text,
+		Font = Kit.Fonts.Title,
+		TextSize = TAG_TEXT,
+		Color = Kit.Colors.White,
+		XAlign = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(TAG_PAD / 2, 0),
+		Size = UDim2.new(1, -TAG_PAD, 1, -TAG_LIP),
+		Outline = true,
 		Parent = f,
-	}).TextTruncate = Enum.TextTruncate.AtEnd
+	})
+	label.TextTruncate = Enum.TextTruncate.AtEnd
 	bb.Adornee = rigRoot
 	bb.Parent = rigRoot
+	return bb
 end
 
 local function spawnRig(vehicleId: string, teamId: string?, label: string?, hidden: boolean?): Rig?
@@ -614,9 +644,7 @@ local function spawnRig(vehicleId: string, teamId: string?, label: string?, hidd
 			zMin, zMax = math.min(zMin, z), math.max(zMax, z)
 		end
 	end
-	if label then
-		nameTag(root, label, teamId)
-	end
+	local tag = if label then nameTag(root, label, teamId) else nil
 	model.Parent = if hidden then nil else ghostFolder()
 	local r: Rig = {
 		model = model,
@@ -634,6 +662,7 @@ local function spawnRig(vehicleId: string, teamId: string?, label: string?, hidd
 		fresh = true,
 		vehicleId = vehicleId,
 		speed = 0,
+		tag = tag,
 	}
 	live[r] = true
 	return r
@@ -1155,6 +1184,73 @@ type PlotGhost = {
 local plotGhosts: { [Instance]: PlotGhost } = {}
 local scanClock = 0
 
+-- Rivals' name tags never pile into each other (the critic: "C|ASS" where two names crossed).
+-- Every frame, nearest first: a tag stays on its own row if that is clear of the tags already
+-- placed, else steps up one row (SizeOffset), else hides until it is clear. A tag RaceHud has
+-- turned off (under the start lights) is left alone and takes no room.
+type TagSlot = { x0: number, y0: number, x1: number, y1: number }
+local tagOrder: { { tag: BillboardGui, d: number, x: number, y: number } } = {}
+local tagPlaced: { TagSlot } = {}
+local function overlapsPlaced(x0: number, y0: number, x1: number, y1: number, n: number): boolean
+	for i = 1, n do
+		local b = tagPlaced[i]
+		if x0 < b.x1 + TAG_GAP and x1 + TAG_GAP > b.x0 and y0 < b.y1 + TAG_GAP and y1 + TAG_GAP > b.y0 then
+			return true
+		end
+	end
+	return false
+end
+
+local function declutterTags(camera: Camera, camPos: Vector3)
+	table.clear(tagOrder)
+	for _, g in raceGhosts do
+		local r = g.rig
+		local tag = r.tag
+		if tag and tag.Enabled and r.model.Parent ~= nil then
+			local at = r.root.Position + tag.StudsOffsetWorldSpace
+			local d = (at - camPos).Magnitude
+			local sp = camera:WorldToScreenPoint(at)
+			if d <= LABEL_DISTANCE and sp.Z > 0 then
+				table.insert(tagOrder, { tag = tag, d = d, x = sp.X, y = sp.Y })
+			end
+		end
+	end
+	table.sort(tagOrder, function(a, b)
+		return a.d < b.d
+	end)
+	local n = 0
+	for _, e in tagOrder do
+		local tag = e.tag
+		local w, h = tag.Size.X.Offset, tag.Size.Y.Offset
+		local x0, x1 = e.x - w / 2, e.x + w / 2
+		local row = -1
+		for k = 0, 1 do
+			local y0 = e.y - h / 2 - k * h
+			if not overlapsPlaced(x0, y0, x1, y0 + h, n) then
+				row = k
+				break
+			end
+		end
+		local plate = tag:FindFirstChild("Plate")
+		if plate and plate:IsA("GuiObject") then
+			plate.Visible = row >= 0
+		end
+		if row >= 0 then
+			if tag.SizeOffset.Y ~= row then
+				tag.SizeOffset = Vector2.new(0, row)
+			end
+			n += 1
+			local y0 = e.y - h / 2 - row * h
+			local slot = tagPlaced[n]
+			if slot then
+				slot.x0, slot.y0, slot.x1, slot.y1 = x0, y0, x1, y0 + h
+			else
+				tagPlaced[n] = { x0 = x0, y0 = y0, x1 = x1, y1 = y0 + h }
+			end
+		end
+	end
+end
+
 local function destroyPlot(pg: PlotGhost)
 	for _, r in pg.rigs do
 		destroyRig(r)
@@ -1270,6 +1366,9 @@ local function step(dt: number)
 		cullRace(camPos)
 	end
 	stepRace(dt, now, camPos)
+	if next(raceGhosts) ~= nil then
+		declutterTags(camera, camPos)
+	end
 	stepPlots(workspace:GetServerTimeNow(), now, camPos)
 end
 

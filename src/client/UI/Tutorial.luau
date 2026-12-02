@@ -432,9 +432,9 @@ local function build(): Ui
 	local counter = Kit.text({
 		Name = "Counter",
 		Text = TutorialSteps.counter(1, #STEPS),
-		Font = Kit.Fonts.Body,
+		Font = Kit.Fonts.Title, -- white and heavy, as every caption that stays (no light caps)
 		TextSize = L.TEXT,
-		Color = C.SubText,
+		Color = C.Text,
 		Size = UDim2.new(1, -(L.NEXT_W + L.SKIP_W + L.BUTTON_GAP * 2), 1, 0),
 		ZIndex = 4,
 		Parent = footer,

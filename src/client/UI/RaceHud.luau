@@ -174,7 +174,8 @@ Body.RES_ROW_Y = Body.RES + 30
 local RES_ROW_H = 30
 local RES_ROW_STEP = 34
 local RES_FOOT_H = 88
-local RES_BOOST_H = 60
+local RES_BOOST_H = 42 -- the Race Day strip (Robux): small, right-aligned under CLOSE
+Body.RES_BOOST_W = 292
 -- Car picker (design px). The list scrolls past PICK_ROWS cards, or fewer where the screen is
 -- short; on touch a card grows to the 44 px target.
 local PICK_W = 560
@@ -530,6 +531,7 @@ type LapUi = {
 type LightsUi = { root: Frame, beam: { Frame }, caption: TextLabel, lamps: { Kit.Lamp } }
 type BannerUi = {
 	root: Frame,
+	plate: Kit.RakedPlate, -- the caption's raked plate: yellow RACE OPEN, green YOU'RE IN
 	caption: TextLabel,
 	title: TextLabel,
 	sub: TextLabel,
@@ -620,7 +622,8 @@ type PickerUi = {
 	footer: Frame,
 	note: TextLabel,
 	withdraw: TextButton,
-	boost: TextButton, -- Race Day (Robux): the next prize x3
+	enter: TextButton, -- the big primary button: ENTER RACE (your fastest car), then READY (closes)
+	boost: TextButton, -- Race Day (Robux): the next prize x3, small and on the left
 	close: TextButton, -- the header's X
 }
 
@@ -928,8 +931,22 @@ do
 	function Build.banner(stack: Frame, onButton: () -> ()): BannerUi
 		local root = hudPanel({ Name = "Registration", Radius = 14, Size = UDim2.fromOffset(BANNER_W, BANNER_H), LayoutOrder = 4, Parent = stack })
 		root.Visible = false
+		-- racing trim, as the lap panel and the chip: the caption on a raked plate with a white
+		-- speed slash (the panel's face is flat so the plate's cutter matches it), and a red and
+		-- white kerb tape across the bottom edge, as on the cash panel
+		Kit.flatLip(root, 4)
+		local plate = Kit.rakedPlate(root, C.Yellow, 128, {
+			Name = "Plate",
+			Height = 26,
+			PanelWidth = BANNER_W,
+			PanelHeight = BANNER_H,
+			Radius = 14,
+			Slash = C.White,
+			ZIndex = 2,
+		})
+		Kit.kerbTape(root, 16, BANNER_H, BANNER_W - 32, { Name = "Kerb", ZIndex = 6 })
 		-- the left column ends before the divider (refreshBanner fits the event line to it)
-		local caption = label(root, "Caption", "RACE OPEN", 14, 6, BANNER_TEXT_W, 20, Kit.Fonts.Title, 18, C.Yellow)
+		local caption = label(plate.face, "Caption", "RACE OPEN", 14, 0, 110, 26, Kit.Fonts.Title, 18, C.Ink)
 		local title = label(root, "Title", "", 14, 26, BANNER_TEXT_W, 28, Kit.Fonts.Title, 22)
 		title.TextTruncate = Enum.TextTruncate.AtEnd
 		local sub = label(root, "Sub", "", 14, 54, BANNER_TEXT_W, 18, Kit.Fonts.Body, 14, C.SubText)
@@ -950,7 +967,7 @@ do
 			OnClick = onButton,
 			Parent = root,
 		})
-		return { root = root, caption = caption, title = title, sub = sub, countCaption = countCaption, count = count, button = button }
+		return { root = root, plate = plate, caption = caption, title = title, sub = sub, countCaption = countCaption, count = count, button = button }
 	end
 
 	-- The next-race chip pinned to the top-right corner: a small Carbon chip with the caption on a
@@ -1150,18 +1167,18 @@ do
 			OnClick = onClose,
 			Parent = footer,
 		})
-		local boost = Kit.frame({ Name = "RaceDay", Color = C.PanelDark, Radius = 12, Position = UDim2.fromOffset(24, 0), Size = UDim2.fromOffset(RES_W - 48, RES_BOOST_H), ZIndex = 2, Parent = root })
+		local boost = Kit.frame({ Name = "RaceDay", Color = C.PanelDark, Radius = 10, Position = UDim2.fromOffset(RES_W - 24 - Body.RES_BOOST_W, 0), Size = UDim2.fromOffset(Body.RES_BOOST_W, RES_BOOST_H), ZIndex = 2, Parent = root })
 		edge(boost, 3)
 		boost.Visible = false
-		local boostText = label(boost, "Text", "TRIPLE YOUR NEXT PRIZE", 16, 0, 400, RES_BOOST_H, Kit.Fonts.Title, 22)
+		local boostText = label(boost, "Text", "TRIPLE NEXT PRIZE", 12, 0, Body.RES_BOOST_W - 124, RES_BOOST_H, Kit.Fonts.Title, 16)
 		local boostBuy = Kit.robuxButton({
 			Name = "Buy",
-			Price = nil, -- showCard writes "x3 <price>"
-			Size = UDim2.fromOffset(176, 46),
+			Price = nil, -- paintBoost writes the price
+			Size = UDim2.fromOffset(96, 32),
 			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -8, 0.5, 0),
-			TextSize = 22,
-			Radius = 12,
+			Position = UDim2.new(1, -5, 0.5, 0),
+			TextSize = 16,
+			Radius = 10,
 			ZIndex = 3,
 			OnClick = onBoost,
 			Parent = boost,
@@ -1224,7 +1241,7 @@ do
 	-- the top stack (TopBar and Notify measure the stack). Its holder's UIScale and whole-pixel
 	-- position are set by fitPicker; the cards are made on demand (makePickCard) and stacked by a
 	-- list in the scrolling frame. The footer: WITHDRAW, a line of help, Race Day (Robux).
-	function Build.picker(gui: ScreenGui, stripes: { Frame }, onClose: () -> (), onWithdraw: () -> (), onBoost: () -> ()): PickerUi
+	function Build.picker(gui: ScreenGui, stripes: { Frame }, onClose: () -> (), onWithdraw: () -> (), onBoost: () -> (), onEnter: () -> ()): PickerUi
 		local holder = Instance.new("Frame")
 		holder.Name = "PickerHolder"
 		holder.BackgroundTransparency = 1
@@ -1285,15 +1302,31 @@ do
 		footer.Position = UDim2.fromOffset(PICK_SIDE, Body.PICK_LIST_Y + PICK_CARD_H + PICK_FOOT_GAP)
 		footer.Size = UDim2.fromOffset(PICK_W - 2 * PICK_SIDE, PICK_FOOT_H)
 		footer.Parent = root
+		-- The free action is the big button, bottom right: ENTER RACE, then READY once entered.
+		-- Robux stays small and secondary on the left (only before you enter: WITHDRAW takes the
+		-- left once you are in).
+		local enter = Kit.button({
+			Name = "Enter",
+			Text = "ENTER RACE",
+			Size = UDim2.fromOffset(168, 48),
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.fromScale(1, 0.5),
+			Color = C.Green,
+			TextSize = 20,
+			Radius = 12,
+			ZIndex = 3,
+			OnClick = onEnter,
+			Parent = footer,
+		})
 		local withdraw = Kit.button({
 			Name = "Withdraw",
 			Text = "WITHDRAW",
-			Size = UDim2.fromOffset(140, 48),
+			Size = UDim2.fromOffset(128, 40),
 			AnchorPoint = Vector2.new(0, 0.5),
 			Position = UDim2.fromScale(0, 0.5),
 			Color = C.Red,
-			TextSize = 20,
-			Radius = 12,
+			TextSize = 18,
+			Radius = 10,
 			ZIndex = 3,
 			OnClick = onWithdraw,
 			Parent = footer,
@@ -1302,16 +1335,16 @@ do
 		local boost = Kit.robuxButton({
 			Name = "RaceDay",
 			Price = nil, -- paintPicker writes "x3 PRIZE <price>"
-			Size = UDim2.fromOffset(184, 48),
-			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.fromScale(1, 0.5),
-			TextSize = 20,
-			Radius = 12,
+			Size = UDim2.fromOffset(136, 34),
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromScale(0, 0.5),
+			TextSize = 16,
+			Radius = 10,
 			ZIndex = 3,
 			OnClick = onBoost,
 			Parent = footer,
 		})
-		-- between the buttons; layoutPickerFooter moves it as WITHDRAW comes and goes
+		-- between the buttons; layoutPickerFooter moves it as the left button comes and goes
 		local note = label(footer, "Note", "", 0, 0, 160, PICK_FOOT_H, Kit.Fonts.Body, 15, C.SubText)
 		note.TextWrapped = true
 		return {
@@ -1328,6 +1361,7 @@ do
 			footer = footer,
 			note = note,
 			withdraw = withdraw,
+			enter = enter,
 			boost = boost,
 			close = close,
 		}
@@ -2290,7 +2324,7 @@ local function fitResults(u: Ui, s: number, area: Vector2, touch: boolean)
 	res.holder.Position = UDim2.fromOffset(math.floor((area.X - w * scale) / 2), math.floor((area.Y - h * scale) / 2))
 	floorButton(res.close, scale, touch, 76)
 	floorButton(res.boostBuy, scale, touch, RES_BOOST_H - 6)
-	floorText(res.boostText, scale, touch, 26)
+	floorText(res.boostText, scale, touch, RES_BOOST_H - 8)
 	for _, head in res.heads do
 		floorText(head, scale, touch, 22)
 	end
@@ -2305,9 +2339,9 @@ end
 -- The results card's Race Day strip: "x3 <price>", and the line says when a boost is waiting.
 local function paintBoost(res: ResultsUi)
 	local ready = Robux.boosts() > 0
-	setText(res.boostText, if ready then "NEXT PRIZE x3 READY" else "TRIPLE YOUR NEXT PRIZE")
+	setText(res.boostText, if ready then "x3 PRIZE READY" else "TRIPLE NEXT PRIZE")
 	res.boostText.TextColor3 = if ready then C.Gold else C.Text
-	local text = "x3 " .. Kit.robuxRich(Robux.price("RaceDay"))
+	local text = Kit.robuxRich(Robux.price("RaceDay"))
 	if res.boostBuy.Text ~= text then
 		res.boostBuy.Text = text
 	end
@@ -2364,7 +2398,7 @@ local function showCard(u: Ui, awards: { { [string]: any } }, mine: { [string]: 
 	res.flBadge.Visible = mine.fastestLap == true
 	res.recBadge.Visible = mine.newRecord == true
 	local boostY = footerY + RES_FOOT_H + 10
-	res.boost.Position = UDim2.fromOffset(24, boostY)
+	res.boost.Position = UDim2.fromOffset(RES_W - 24 - Body.RES_BOOST_W, boostY)
 	res.boost.Visible = true
 	paintBoost(res)
 	-- the window fills its holder; an even height keeps its centre on a whole pixel
@@ -2524,12 +2558,13 @@ local function pickerChoice(): string?
 	return if entered() then str(player:GetAttribute("RaceVehicle")) else nil
 end
 
--- The footer line sits between WITHDRAW (when shown) and the Race Day button, both of which the
--- touch floor can widen.
+-- The footer line sits between the left button (WITHDRAW once entered, else the small Race Day
+-- button) and the big ENTER RACE / READY button, all of which the touch floor can widen.
 local function layoutPickerFooter(p: PickerUi)
 	local w = PICK_W - 2 * PICK_SIDE
-	local x = if p.withdraw.Visible then p.withdraw.Size.X.Offset + 12 else 0
-	local right = p.boost.Size.X.Offset + 12
+	local left = if p.withdraw.Visible then p.withdraw elseif p.boost.Visible then p.boost else nil
+	local x = if left then left.Size.X.Offset + 12 else 0
+	local right = if p.enter.Visible then p.enter.Size.X.Offset + 12 else 0
 	p.note.Position = UDim2.fromOffset(x, 0)
 	p.note.Size = UDim2.fromOffset(math.max(40, w - x - right), PICK_FOOT_H)
 end
@@ -2589,6 +2624,7 @@ local function fitPicker(u: Ui, s: number, area: Vector2, touch: boolean)
 	floorText(p.empty, scale, touch, 24)
 	floorText(p.note, scale, touch, 18)
 	floorButton(p.withdraw, scale, touch, PICK_FOOT_H)
+	floorButton(p.enter, scale, touch, PICK_FOOT_H)
 	floorButton(p.boost, scale, touch, PICK_FOOT_H)
 	-- the header's red X: 42 px, on touch up to the target where the header has room
 	local x = if touch then even(math.clamp(math.ceil(TOUCH_TARGET / scale), PICK_HEAD_H - 14, PICK_HEAD_H - 4)) else PICK_HEAD_H - 14
@@ -2771,6 +2807,12 @@ local function paintPicker(u: Ui): (number, string?)
 	p.list.Visible = total > 0
 	p.empty.Visible = total == 0
 	p.withdraw.Visible = chosen ~= nil
+	p.boost.Visible = chosen == nil
+	p.enter.Visible = chosen ~= nil or #cars > 0
+	local enterText = if chosen ~= nil then "READY" else "ENTER RACE"
+	if p.enter.Text ~= enterText then
+		p.enter.Text = enterText
+	end
 	if p.boost.Text ~= boostText then
 		p.boost.Text = boostText
 	end
@@ -2854,8 +2896,8 @@ local function renderPicker(u: Ui, s: string, now: number)
 		local idle = if count == 0
 			then (if p.empty.Visible then "" else "No car yet? Buy one on a pad.")
 			elseif boosted then "Race Day ready: prize x3"
-			elseif chosen then "Pick another car to switch"
-			else "Pick a car to enter"
+			elseif chosen then "Tap a car to switch"
+			else "Or tap a car"
 		setText(p.note, idle)
 		p.note.TextColor3 = if boosted then C.Gold else C.SubText
 	end
@@ -3036,7 +3078,10 @@ local function refreshBanner(u: Ui, s: string, now: number)
 	end
 	setText(b.sub, sub)
 	setText(b.caption, if joined then "YOU'RE IN" else "RACE OPEN")
-	b.caption.TextColor3 = if joined then C.Green else C.Yellow
+	local plateColor = if joined then C.Green else C.Yellow
+	if b.plate.plate.BackgroundColor3 ~= plateColor then
+		b.plate.setColor(plateColor)
+	end
 	-- GO TO RACE stays live without a car: the picker then says how to get one. It bounces until
 	-- you're entered (attention restarts its phase, so only on a change).
 	if joined then
@@ -3152,7 +3197,7 @@ end
 
 -- The rivals' in-world name tags (GhostCars: a BillboardGui "Tag" on each model's root) hide while
 -- they would draw right under the start-lights gantry, so no half-covered name pokes out below it.
-Trim.TAG_W, Trim.TAG_H, Trim.TAG_LIFT = 150, 22, 4.6 -- GhostCars.nameTag's size and offset
+-- GhostCars.nameTag sizes each tag to its name and may lift it a row (SizeOffset) off another tag.
 Trim.hiddenTags = {} :: { [BillboardGui]: boolean }
 function Trim.tagsUnderGantry(panel: GuiObject?)
 	local cam = workspace.CurrentCamera
@@ -3164,12 +3209,14 @@ function Trim.tagsUnderGantry(panel: GuiObject?)
 			local tag = root and root:FindFirstChild("Tag")
 			if root and tag and tag:IsA("BillboardGui") then
 				-- screen point (gui space, as AbsolutePosition is), not the viewport point
-				local at, onScreen = cam:WorldToScreenPoint(root.Position + Vector3.new(0, Trim.TAG_LIFT, 0))
+				local at, onScreen = cam:WorldToScreenPoint(root.Position + tag.StudsOffsetWorldSpace)
+				local tw, th = tag.Size.X.Offset, tag.Size.Y.Offset
+				local cy = at.Y - tag.SizeOffset.Y * th
 				local under = onScreen
-					and at.X + Trim.TAG_W / 2 > p0.X
-					and at.X - Trim.TAG_W / 2 < p0.X + size.X
-					and at.Y + Trim.TAG_H / 2 > p0.Y
-					and at.Y - Trim.TAG_H / 2 < p0.Y + size.Y + 6
+					and at.X + tw / 2 > p0.X
+					and at.X - tw / 2 < p0.X + size.X
+					and cy + th / 2 > p0.Y
+					and cy - th / 2 < p0.Y + size.Y + 6
 				if under ~= (Trim.hiddenTags[tag] == true) then
 					tag.Enabled = not under
 					Trim.hiddenTags[tag] = if under then true else nil
@@ -3540,7 +3587,17 @@ local function build(): Ui
 	local tower = Build.tower(gui, stripes)
 	local results = Build.results(gui, stripes, scales, hideResults, buyRaceDay)
 	local toast = Build.toast(gui, scales)
-	local picker = Build.picker(gui, stripes, closePicker, onWithdraw, buyRaceDay)
+	-- ENTER RACE enters your fastest car (the SUGGESTED one); READY, once entered, closes the picker
+	local picker = Build.picker(gui, stripes, closePicker, onWithdraw, buyRaceDay, function()
+		if pickerChoice() ~= nil then
+			closePicker()
+			return
+		end
+		local first = ownedGround()[1]
+		if first then
+			onPickCar(first.id)
+		end
+	end)
 	-- top right, under the next-race pill (it rides the pill's holder and scale)
 	local quit = Kit.button({
 		Name = "QuitRace",

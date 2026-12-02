@@ -216,7 +216,7 @@ local function grant(player: Player, product: Shop.Product): (boolean, string?)
 		return true, ("%s: +%s"):format(product.name, Format.cash(cash))
 	elseif product.kind == "Boost" then
 		PlayerData.addBoost(player, product.amount)
-		return true, ("2x cash for %d minutes!"):format(product.amount)
+		return true, ("2X cash for %d minutes!"):format(product.amount)
 	elseif product.kind == "RaceBoost" then
 		d.raceBoosts += 1
 		PlayerData.patch(player, "raceBoosts")
@@ -245,7 +245,7 @@ local function grant(player: Player, product: Shop.Product): (boolean, string?)
 		local minutes = product.boostMinutes or 0
 		if minutes > 0 then
 			PlayerData.addBoost(player, minutes)
-			return true, ("Starter Pack: +%s and 2x cash for %d minutes!"):format(Format.cash(cash), minutes)
+			return true, ("Starter Pack: +%s and 2X cash for %d minutes!"):format(Format.cash(cash), minutes)
 		end
 		return true, ("Starter Pack: +%s"):format(Format.cash(cash))
 	end
