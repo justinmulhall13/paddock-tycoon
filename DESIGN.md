@@ -541,13 +541,28 @@ the centre, is `docs/specs/island.md`.
   silhouette in side view), a blank race panel (no number), three dark outlets, a sensor fin, a
   camera pod, a GPS dome, an LED strip along its crease and a flush red light under the tip.
   Livery: a Primary body with Secondary as a band along the top (beak, tank, tail), the side
-  flash, the side pods and the tail flash; the tank in the body colour with carbon knee pads;
-  carbon on the chin, belly, wing boxes, swingarm and covers: a dark neutral grey SmoothPlastic
-  (33, 34, 38; not Fabric, which read as granite, and nearly no reflectance, which turned it
-  sky-blue in Studio), so it stays apart from a navy body; Accent pins and a thin (7 mm) Accent
-  rim stripe; the LEDs on their own "Light" paint channel (Neon in the accent, or the secondary
-  when the accent is too dark to glow), kept to light strips along panel lines (the nose's crease,
-  the side pods, the wing boxes' feet, the tail). Gold upside-down forks (the gold outer tubes run
+  flash, the side pods and the tail flash; the tank in the body colour with carbon knee pads and
+  a carbon airbox cover on its front flanks; Accent pins and a thin (7 mm) Accent rim stripe.
+  Every team reads on it (round 5, 2026-12-01: the critic's navy bike "lost all detail", and its
+  LEDs were yellow like the red bike's) through four channels `BodyKit.paint` works out from the
+  three team colours: "Trim" pinstripes in the team colour furthest in lightness from the body
+  (white on the Red team, yellow on the Blue, cream on the Green, white on the Pink, near-black on
+  the Silver and Orange): an underline below the side flash carrying the nose's LED line back to
+  the knee, piping along the fairing's top edge under the tank (the second livery stripe), the
+  belly pan's split line from the radiator to the trailing edge, a pair either side of the top
+  band from the tank over the tail hump, and a line along the tail's crease ahead of its LEDs;
+  "Light" LEDs (Neon) in a team colour that stands out on the body (the Secondary when it is
+  bright and far from the Primary, else the Accent: white on Red, red on Blue, sky blue on Orange,
+  teal on Silver, gold on Green, white on Pink), kept to light strips along panel lines (the
+  nose's crease, the side pods, the wing boxes' feet, the tail); "Tone" on the lower flanks (the
+  lower fairing, the tail's lower flanks, the swingarm flash), a lighter shade of a dark body
+  (navy to royal blue, black to gunmetal) so the upper and lower layers read apart, the body
+  colour itself on a bright body; and "Carbon" on the chin, belly, wing boxes, swingarm and
+  covers: a dark neutral SmoothPlastic (33, 34, 38; not Fabric, which read as granite, and nearly
+  no reflectance, which turned it sky-blue in Studio), lifted to a mid grey (70, 72, 80) when the
+  body colour is close to it, so a navy, black or dark green body never sinks into its carbon. On
+  the upper fairing a dark shut line rakes across the flank ahead of the knee with a carbon grip
+  insert behind it. Gold upside-down forks (the gold outer tubes run
   down to just above black axle clamps, so the gold reads to the axle; a visible top clamp with
   gold caps), gold radial calipers with two bolts each straddling the discs, brake-cooling scoops,
   a carbon mudguard hugging the front tyre on stays to the sliders, fender winglets; twin 355 mm

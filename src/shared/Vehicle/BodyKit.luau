@@ -9,9 +9,10 @@
 --   * one Model per wheel named Wheel_FL/FR/RL/RR (bikes Wheel_F/R) whose PrimaryPart "Tyre" is a
 --     cylinder sized (width, 2r, 2r) on the axle (local X); every other part in it spins along
 --   * an Attachment "Seat" where the driver sits
---   * livery parts carry the attribute Paint = "Primary" | "Secondary" | "Accent" | "Light";
---     spawners recolour them with the team colours (Primary also takes the Gold Livery; "Light",
---     the motorbike's Neon LEDs, glows in the Accent, or the Secondary when the Accent is dark)
+--   * livery parts carry the attribute Paint = "Primary" | "Secondary" | "Accent" | "Light" |
+--     "Trim" | "Carbon" | "Tone"; spawners recolour them with the team colours (Primary also takes
+--     the Gold Livery; the last four, the motorbike's, are worked out from the team colours in
+--     BodyKit.paint: its Neon LEDs, pinstripes, carbon and lower flanks)
 --
 -- Bodies are built as faceted lofts between cross-section rings: each face is an exact triangle
 -- made of WedgeParts with its outer face on the surface and its thickness extruded inwards, so
@@ -1421,9 +1422,13 @@ end
 -- carbon heat shield.
 -- Livery: a Primary body with a few deliberate secondary graphics (the side flash, the side pods,
 -- the tail flash, one band along the top from the beak over the tank to the tail), accent pins,
--- and LED strips along panel lines on the "Light" paint channel (the accent, else the secondary,
--- else the primary: whichever is bright enough to glow). Carbon is a dark neutral SmoothPlastic
--- (Fabric read as granite; any reflectance turned it sky-blue in Studio), so it stays apart from a
+-- and layers in channels BodyKit.paint works out from the team colours so every team reads:
+-- "Trim" pinstripes (the team colour furthest in lightness from the body: an underline below the
+-- flash, piping under the tank's edge and along the belly, a pair either side of the top band, a
+-- line along the tail's crease), "Light" LED strips along panel lines (a team colour that stands
+-- out on the body, so the lights differ team to team), "Tone" lower flanks (a lighter shade of a
+-- dark body) and "Carbon" (a dark neutral SmoothPlastic, lifted to a mid grey under a dark body;
+-- Fabric read as granite; any reflectance turned it sky-blue in Studio), so it stays apart from a
 -- navy body. About 880 parts (DESIGN, Grand Prix Motorbike). No number, logo, sponsor or
 -- brand mark; the race panel on the tail stays blank.
 --
@@ -1436,7 +1441,7 @@ end
 -- PedalR. The seated avatar's torso pitches down to the clip-ons (RiderRig solves the reach), the
 -- tuck.
 local MOTO = {
-	carbon = { color = rgb(33, 34, 38), material = Enum.Material.SmoothPlastic, reflectance = 0.04 },
+	carbon = { color = rgb(33, 34, 38), material = Enum.Material.SmoothPlastic, reflectance = 0.04, paint = "Carbon" },
 	gold = { color = rgb(214, 160, 44), material = Enum.Material.Metal, reflectance = 0.2 },
 	dlc = { color = rgb(40, 42, 48), material = Enum.Material.Metal, reflectance = 0.18 },
 	titanium = { color = rgb(160, 154, 146), material = Enum.Material.Metal, reflectance = 0.18 },
@@ -1452,6 +1457,17 @@ local MOTO = {
 	lens = { color = rgb(60, 92, 120), material = Enum.Material.Glass, reflectance = 0.4 },
 	dash = { color = rgb(120, 200, 230), material = Enum.Material.Neon },
 }
+
+-- Moto livery: the colours BodyKit.paint works the motorbike's derived channels out from ("Carbon",
+-- "Trim", "Light"), and the pinstripe style on the "Trim" channel
+local MOTO_LIVERY = {
+	carbon = rgb(33, 34, 38), -- MOTO.carbon's template colour
+	carbonLift = rgb(70, 72, 80), -- the carbon on a body close to it (navy, black, dark green)
+	white = rgb(240, 240, 236),
+	black = rgb(22, 24, 29),
+	coolWhite = rgb(235, 242, 255),
+}
+local MOTO_TRIM: Style = { color = BodyKit.DEFAULT_SECONDARY, material = Enum.Material.SmoothPlastic, paint = "Trim", reflectance = 0.06 }
 
 -- Motorbike wheel: the physics "Tyre" (invisible, the width both stand on) and a smooth cylinder
 -- slick drawn over it (the rear wider than the front), then discs stacked on the slick, each
@@ -1713,13 +1729,34 @@ local function moto(model: Model, d: Dims)
 	end
 	strip(FF, -0.8, 2.04, -0.68, 2.04, 0.009, 0.009, MOTO.led)
 	strip(FF, -0.68, 2.04, -0.56, 2.04, 0.009, 0.009, MOTO.led)
-	strip(FF, -0.42, 1.0, -0.26, 1.0, 0.006, 0.006, MOTO.pin)
-	strip(FF, -0.26, 1.0, -0.08, 1.0, 0.006, 0.006, MOTO.pin)
+	strip(FF, -0.42, 1.0, -0.26, 1.0, 0.006, 0.006, MOTO_TRIM)
+	strip(FF, -0.26, 1.0, -0.08, 1.0, 0.006, 0.006, MOTO_TRIM)
 
 	-- the side flash: one secondary arrow on the upper flank, from behind the winglets back to a
 	-- point ahead of the rider's knee
 	band(FF, -0.56, -0.3, 2.12, 2.8, 2.3, 2.6, 0.006, Sx)
-	band(FF, -0.3, -0.14, 2.3, 2.6, 2.44, 2.47, 0.006, Sx)
+	do -- Moto livery: the arrow's point, one triangle (a band cut at every station cost 16 parts)
+		local function on(z: number, f: number): Vector3
+			return (sp(FF, z, f) + sn(FF, z, f) * 0.006) * K
+		end
+		tri2(on(-0.3, 2.3), on(-0.3, 2.6), on(-0.14, 2.455), M(0, 0.6, -0.22), 0.008 * K, Sx)
+	end
+
+	-- Moto livery: layering on the upper fairing, in the "Trim" colour (the team colour furthest in
+	-- lightness from the body): an underline below the side flash carrying the nose's LED line on
+	-- back to the knee, piping along the fairing's top edge under the tank (the second livery
+	-- stripe, beak to trailing edge), the belly pan's split line run on to both ends; a dark shut
+	-- line raking up across the flank ahead of the knee and a carbon grip insert behind it
+	for _, seg in { { -0.56, 2.06, -0.42, 2.16 }, { -0.42, 2.16, -0.26, 2.27 }, { -0.26, 2.27, -0.12, 2.37 } } do
+		strip(FF, seg[1], seg[2], seg[3], seg[4], 0.016, 0.006, MOTO_TRIM)
+	end
+	for _, seg in { { -0.56, -0.42 }, { -0.42, -0.26 }, { -0.26, -0.08 }, { -0.08, 0.07 } } do
+		strip(FF, seg[1], 2.86, seg[2], 2.86, 0.014, 0.006, MOTO_TRIM)
+	end
+	strip(FF, -0.56, 1.0, -0.42, 1.0, 0.006, 0.006, MOTO_TRIM)
+	strip(FF, -0.08, 1.0, 0.07, 1.0, 0.006, 0.006, MOTO_TRIM)
+	strip(FF, -0.085, 2.06, -0.145, 2.79, 0.007, 0.005, MOTO.void)
+	strip(FF, -0.06, 2.56, 0.06, 2.5, 0.05, 0.006, C)
 
 	-- the hot-air outlet behind the front wheel: a dark recess raked like the fairing's leading
 	-- edge, three carbon louvres standing out of it
@@ -1813,6 +1850,12 @@ local function moto(model: Model, d: Dims)
 			local a, b = sp(TANK, TK[k][1], 4) + Vector3.new(0, 0.006, 0), sp(TANK, TK[k + 1][1], 4) + Vector3.new(0, 0.006, 0)
 			bar(model, a * K, b * K, 0.07 * K, 0.008 * K, Vector3.yAxis, Sx)
 		end
+		-- Moto livery: trim pinstripes either side of the top band (a layered stripe), and a carbon
+		-- airbox cover on the tank's front flanks under the screen's tail
+		for k = 1, #TK - 1 do
+			strip(TANK, TK[k][1], 3.3, TK[k + 1][1], 3.3, 0.009, 0.004, MOTO_TRIM)
+		end
+		strip(TANK, -0.54, 2.55, -0.32, 2.6, 0.03, 0.004, C)
 	end
 
 	-- THE TAIL: a long wedge from the seat to a high, sharp tip
@@ -1849,6 +1892,14 @@ local function moto(model: Model, d: Dims)
 	strip(TL, 0.55, 2.0, 0.8, 2.0, 0.009, 0.008, MOTO.led)
 	strip(TL, 0.8, 2.0, 0.97, 2.0, 0.009, 0.008, MOTO.led)
 	strip(TL, 0.86, 0.55, 0.98, 0.55, 0.012, 0.006, ST.redLight)
+	-- Moto livery: the trim line along the tail's crease ahead of its LED strip (one line from the
+	-- knee to the tip), and the tank's trim pinstripes carried on either side of the top band over
+	-- the hump to the tail's last third
+	strip(TL, 0.16, 2.0, 0.3, 2.0, 0.012, 0.007, MOTO_TRIM)
+	strip(TL, 0.3, 2.0, 0.55, 2.0, 0.012, 0.007, MOTO_TRIM)
+	for _, seg in { { 0.24, 0.3 }, { 0.3, 0.55 }, { 0.55, 0.8 } } do
+		strip(TL, seg[1], 3.5, seg[2], 3.5, 0.009, 0.004, MOTO_TRIM)
+	end
 	-- the sensor fin on the tail's spine, the onboard camera pod and the GPS dome on the hump
 	wedgePart(model, M(0.007, 0.05, 0.14), CFrame.new(sp(TL, 0.86, 4) * K + M(0, 0.03, 0)), C)
 	do
@@ -2044,6 +2095,23 @@ local function moto(model: Model, d: Dims)
 	model:SetAttribute("PedalPoint", peg)
 	model:SetAttribute("Footpegs", true)
 	model:SetAttribute("GripHalf", gripR.X)
+
+	-- Moto livery: two-tone. The shells' body-colour faces that look sideways and a little down
+	-- (the lower fairing, the tail's lower flanks, the swingarm flash) go on the "Tone" channel:
+	-- BodyKit.paint lifts them to a lighter shade of a dark team colour (navy, black, dark green),
+	-- so the upper and lower layers read apart and the body never sinks into its carbon; on a
+	-- bright body Tone is the body colour itself
+	for _, p in model:GetChildren() do
+		if p:IsA("WedgePart") and p:GetAttribute("Paint") == "Primary" then
+			local n = p.CFrame.RightVector
+			if n.X * p.Position.X < 0 then
+				n = -n
+			end
+			if math.abs(n.X) > 0.85 and n.Y < 0.05 then
+				p:SetAttribute("Paint", "Tone")
+			end
+		end
+	end
 end
 
 ------------------------------------------------------------------------------------------------
@@ -2191,12 +2259,48 @@ local FORMULA: { [string]: FormulaOpts } = {
 -- Recolours every Paint-tagged part (nil keeps the template colour). SurfaceAppearances on authored
 -- meshes take the primary colour.
 function BodyKit.paint(model: Instance, primary: Color3?, secondary: Color3?, accent: Color3?)
-	-- "Light" parts (the motorbike's Neon LEDs) glow in the Accent colour, or the Secondary when
-	-- the Accent is too dark to light up, so a black-accented livery still shows its lights
-	local function bright(c: Color3?): boolean
-		return c ~= nil and math.max(c.R, c.G, c.B) > 0.3
+	-- Moto livery: the motorbike's derived channels, worked out from the team's colours (nil reads
+	-- as the template's default) so every team reads on it:
+	--   "Light" (its Neon LEDs) glows in a team colour that stands out on the body: the Secondary
+	--     when it is bright and far from the Primary, else the Accent, else whichever team colour
+	--     can light up, else a cool white (two teams sharing a gold accent get different lights)
+	--   "Trim" (its pinstripes and piping) takes the team colour furthest in lightness from the
+	--     Primary, or white / near-black when neither is far enough, so panels outline themselves
+	--   "Carbon" is a dark neutral, lifted to a mid grey when the Primary is itself close to it (a
+	--     navy, black or dark green body), so the body never merges into its carbon
+	local lp = primary or BodyKit.DEFAULT_PRIMARY
+	local ls = secondary or BodyKit.DEFAULT_SECONDARY
+	local la = accent or BodyKit.DEFAULT_ACCENT
+	local function lum(c: Color3): number
+		return 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B
 	end
-	local light = if bright(accent) then accent elseif bright(secondary) then secondary else primary
+	local function dist(a: Color3, b: Color3): number
+		return math.sqrt((a.R - b.R) ^ 2 + (a.G - b.G) ^ 2 + (a.B - b.B) ^ 2)
+	end
+	local function glows(c: Color3): boolean
+		return math.max(c.R, c.G, c.B) > 0.45
+	end
+	local light = if glows(ls) and dist(ls, lp) > 0.3
+		then ls
+		elseif glows(la) and dist(la, lp) > 0.3 then la
+		elseif glows(la) then la
+		elseif glows(ls) then ls
+		elseif glows(lp) then lp
+		else MOTO_LIVERY.coolWhite
+	local ds, da = math.abs(lum(ls) - lum(lp)), math.abs(lum(la) - lum(lp))
+	local trim = if math.max(ds, da) >= 0.3
+		then (if ds >= da then ls else la)
+		elseif lum(lp) < 0.5 then MOTO_LIVERY.white
+		else MOTO_LIVERY.black
+	local carbon = if dist(lp, MOTO_LIVERY.carbon) < 0.3 then MOTO_LIVERY.carbonLift else MOTO_LIVERY.carbon
+	--   "Tone" (the lower flanks) is the Primary, lifted on a dark body to a lighter shade of it
+	local tone = primary
+	do
+		local h, sat, v = lp:ToHSV()
+		if v < 0.5 then
+			tone = Color3.fromHSV(h, sat * 0.9, math.min(1, v + 0.3 + (0.5 - v) * 0.3))
+		end
+	end
 	for _, d in model:GetDescendants() do
 		local which = d:GetAttribute("Paint")
 		local c = if which == "Primary"
@@ -2204,6 +2308,9 @@ function BodyKit.paint(model: Instance, primary: Color3?, secondary: Color3?, ac
 			elseif which == "Secondary" then secondary
 			elseif which == "Accent" then accent
 			elseif which == "Light" then light
+			elseif which == "Trim" then trim
+			elseif which == "Carbon" then carbon
+			elseif which == "Tone" then tone
 			else nil
 		if d:IsA("BasePart") then
 			if c then
