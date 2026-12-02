@@ -227,6 +227,7 @@ python3 tools/lib/islandbundle.py tools/test_trackside_pads.luau && luau build/t
 selene src                       # lint (selene.toml, roblox std)
 sh tools/test_services.sh        # the services that handle money and saves, on their real source with a mocked Roblox (tools/services/): Robux receipts, SaveStore locks and rejoins, the plot lap validator, purchases and the New Season, the Grand Prix payout, save migration, the daily streak, the owner door, admin test progress kept off the global boards, where the garage parks every car (each in its own bay after a grant or one purchase at a time, the overflow row only until the spot passes, nothing in the Robux corner), the sprint hint when Running Shoes are bought, driver input on each device (gamepad B tap, the helicopter's touch pad, tilt centre, touch controls on touchscreen laptops), the how-to-play cards' flow (wait for the claim and any panel, drive or race; one TutorialDone; replay after an admin reset)
 sh tools/check_generated.sh      # fails when Config/LapTimes or Config/TyrePace no longer match their generators
+sh tools/check_compile.sh        # luau-compile on every source file: catches compiler limits such as "Out of local registers" that selene misses
 ```
 
 Emberfrost Island tools. `--codegen` (native code) makes them several times faster; `check_island`

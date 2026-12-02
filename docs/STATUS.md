@@ -2,6 +2,33 @@
 
 Updated 2026-12-02. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Racing theme ("Pit Wall") 2026-12-02 (branch playtest/1202-f1-theme, local only, not pushed)
+The owner: "change the themes again to more of a racing vibe. Like still the same roblox vibe but
+more F1 tech." Built from the Pit Wall mock-ups in four lanes (lobby, topbar, shop, race), merged.
+- What changed: Kit's pit header on every window (raked team or yellow plate, speed slashes, a
+  carbon end-cap with a chequer and the red X, a kerb under it; bodies start 13 px lower), team
+  livery slashes and ">>>" chevrons on the claim cards, grid-slot plates under them; livery slashes
+  and a kerb tape on the cash panel (192 px); team-colour shop header with raked title bands on
+  every card; raked card heads on the Tablet; the NEXT RACE chip with five start lamps; a 272 px
+  timing tower with gold, silver and bronze plates and raked team bands; a raked lap plate and
+  green, yellow or purple delta pills; a yellow gantry with kerb and toy-bulb lamps; trim on the
+  results card, car picker, Pit HUD, Drive HUD, Notify toasts and Celebrate bands.
+- Robux surfaces unchanged: green pills with the glyph, no trim, no motion.
+- Found in Studio and fixed: RaceHud failed to load ("Out of local registers": a module's
+  top-level locals share Luau's 200-register limit). Derived offsets, the picker state and the
+  trim helpers now live in tables (about 12 registers spare). `tools/check_compile.sh` runs
+  luau-compile on every source file, since selene and the luau tests do not catch it. Also: the
+  cash panel's livery clip widened to 46 px (36 cut the first slash), the empty BEST pill is
+  dark until there is a best lap, and the results card's fastest lap reads white on the blue rows.
+- Checked in Studio Play (1271 x 623 viewport, hudScale 1): claim screen, claim confirmation,
+  how-to-play cards, top bar, shop (both tabs), HQ tablet, toasts, NEXT RACE chip (idle and
+  counting), car picker, grid and start lights, timing tower, lap panel, Pit and Drive HUD,
+  results card. No text under 14 px, no rotated text. Screenshots in
+  `scratchpad/f1theme/studio-round-1`.
+- Not yet checked: phone width, hudScale 2, and the Lobby or Shop at a 0.88 fit scale (Studio's
+  device emulator was not driven); the Starter Pack popup, Rewards window and Celebrate bands
+  were not opened in Play.
+
 ## Motorbike mesh body 2026-12-02 (branch playtest/1201-moto-polish, local only, not pushed)
 The owner: "Try a mesh body". Mesh round 1.
 - What changed: `Shared/Vehicle/MeshKit` (lofts, lathes, extrusions, NACA wings, an EditableMesh

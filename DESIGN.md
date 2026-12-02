@@ -829,6 +829,13 @@ the centre, is `docs/specs/island.md`.
   ... IS YOURS!, is a second window in the team colour whose red X is STAY HERE; TELEPORT TO MY
   PADDOCK carries white ">>>". Both are 13 px taller for the kerb (`Kit.windowBodyTop`); the
   claim page scrolls its cards down to 261 px tall, so the cards keep the same room.
+- **Shop and HQ racing trim** (`UI/Shop`, `UI/Tablet`): the pit header plate is your team colour
+  (yellow before a claim; navy and racing green fall back to a brighter livery colour), with the
+  tabs on the dark stretch after the speed slashes and the red X in the carbon end-cap. Every
+  shop card has a white raked title band ending in a carbon end-cap with a small chequer; the
+  Starter Pack and Aero-Formula banners get a raked pink or yellow title plate. Ribbons perch on
+  the card tops (Attention "none"); every Robux button stays green and still. The Tablet's card
+  heads are raked plates in the head colour with one white slash.
 - **Tachometer** in the bottom-right corner while driving, 286 × 188: a 164 px 270° dial with
   a red zone (numbers every 2000 rpm when 1000 would need more than 11), a large gear numeral
   with x1000 under it, km/h, a 15-LED rev-light strip (green → red → blue, flashing at the
@@ -838,8 +845,10 @@ the centre, is `docs/specs/island.md`.
   km/h number, one PEDAL / COAST / BRAKE bar (held for 0.3 s through a gear change so it never
   flickers) and CADENCE, with an "E  GET OFF" key hint above its top-right corner (Y after
   gamepad input, hidden on touch).
-- **Side menu** (top left, `UI/TopBar`, 8 px from the edge under the Roblox top bar): a 176 × 52
-  cash panel with the team and season chips on its top edge, a +$x float and, once an AI driver
+- **Side menu** (top left, `UI/TopBar`, 8 px from the edge under the Roblox top bar): a 192 × 52
+  cash panel (it widens when the cash or the rate needs it) with two livery slashes in your team
+  colours on its right end (yellow and white before a claim) and a red and white kerb tape across
+  its bottom edge, the team and season chips on its top edge, a +$x float and, once an AI driver
   is hired, their passive "+$x a second" under the cash (none before: the cash sits centred), a 30 px 2X
   BOOST pill (Robux), then up to 3 columns of 44 px square buttons with dark caption tags, count
   badges and green Robux price pills: PADDOCK, HQ and REWARDS first, then SHOP, the STARTER
@@ -861,7 +870,9 @@ the centre, is `docs/specs/island.md`.
   dim, no gamepad selection: you can walk, run and jump with a card up. While the cards are due
   or showing the LocalPlayer attribute `TutorialOpen` is true; the Starter Pack popup and the
   NOT ENOUGH CASH card wait for it.
-- **Race HUD:** a next-race pill top right (34 px tall, as wide as its text, at most 300 px),
+- **Race HUD:** a NEXT RACE chip top right (38 px tall, at most 300 px: the caption on a raked
+  yellow plate, five toy-bulb start lamps that light one a minute over the last five minutes,
+  then the time; during another race the plate turns red with LIVE and LAP n/n),
   and from one minute out the 480 × 80 registration banner with GO TO RACE (CHANGE CAR once
   entered). The **car picker** lists your ground cars
   fastest first (name, class, top speed; SELECTED or SUGGESTED), a tap enters or switches car,
@@ -870,9 +881,12 @@ the centre, is `docs/specs/island.md`.
   removes the race car and sends you home (`LeaveRace`). A driver whose race is over early (quit,
   disqualified, or the race car removed) is off the entry list at once, so free roam, the shop, the
   rewards, the HQ and the claim panel open again; the results still list and pay them. A driver who
-  quits on the grid is never put back in a race car by the grid retry and does not count as a start. Then start lights, the timing tower (top left,
-  level with the lap panel, 246 px wide with 24 px rows), the 360 × 72 lap panel at the top
-  centre (lap, current, last delta, best, purple flash on a race-fastest lap; its 20 px sector
+  quits on the grid is never put back in a race car by the grid retry and does not count as a start. Then the start lights (a yellow gantry beam with the caption over a kerb, five dark pods of two red toy bulbs each), the timing tower (top left,
+  level with the lap panel, 272 px wide with 24 px rows on a 26 px pitch: a raked team plate with
+  the lap count and a small chequer on top, gold, silver and bronze position plates, a raked
+  team band per row, your row yellow, a purple BEST pill), the 360 × 72 lap panel at the top
+  centre (the lap number on a raked team plate, current time, a green, yellow or purple delta
+  pill, a BEST pill that turns purple once there is a best lap, purple flash on a race-fastest lap; its 20 px sector
   strip shows on plot laps and is dropped in a race) and the results card. On touch
   screens the top panels stay at 0.75 scale where they fit, buttons keep a 44 px target and text
   12 px. While seated, the chip, podium toast and results card keep the normal scale so they stay

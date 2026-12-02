@@ -165,9 +165,12 @@ local BANNER_TEXT_W = 206
 -- Results card
 local RES_W = 660
 local RES_HEAD_H = 52
-local RES_BODY = Kit.windowBodyTop(RES_HEAD_H) -- under the pit header and its kerb
-local RES_HEAD_Y = RES_BODY + 8
-local RES_ROW_Y = RES_BODY + 30
+-- Offsets that hang off Kit's pit header live in one table (each top-level local that is not a
+-- plain constant costs a register, and this module sits near Luau's 200 limit).
+local Body = {} :: { [string]: number }
+Body.RES = Kit.windowBodyTop(RES_HEAD_H) -- under the pit header and its kerb
+Body.RES_HEAD_Y = Body.RES + 8
+Body.RES_ROW_Y = Body.RES + 30
 local RES_ROW_H = 30
 local RES_ROW_STEP = 34
 local RES_FOOT_H = 88
@@ -176,10 +179,10 @@ local RES_BOOST_H = 60
 -- short; on touch a card grows to the 44 px target.
 local PICK_W = 560
 local PICK_HEAD_H = 56
-local PICK_BODY = Kit.windowBodyTop(PICK_HEAD_H) -- under the pit header and its kerb
-local PICK_INFO_Y = PICK_BODY + 5
+Body.PICK = Kit.windowBodyTop(PICK_HEAD_H) -- under the pit header and its kerb
+Body.PICK_INFO_Y = Body.PICK + 5
 local PICK_INFO_H = 36
-local PICK_LIST_Y = PICK_BODY + 49
+Body.PICK_LIST_Y = Body.PICK + 49
 local PICK_CARD_H = 64
 local PICK_CARD_GAP = 8
 local PICK_INSET = 4 -- the list's padding: card outlines stay inside its clip
@@ -230,14 +233,18 @@ local function teamColor(id: any): Color3
 end
 
 -- The thin slash on a row's raked team band: the team's secondary (white without a team).
-local function teamSecondary(id: any): Color3
+-- Racing-trim helpers in one table (this module sits near Luau's 200-register limit for
+-- top-level locals). chipPlateColor = the NEXT RACE plate's current colour.
+local Trim = { chipPlateColor = nil :: Color3? }
+
+function Trim.teamSecondary(id: any): Color3
 	local t = teamOf(id)
 	return if t then Color3.fromHex(t.secondary) else C.White
 end
 
 -- Paint a row's raked team band (Build's teamBand) for a team id; only on a change.
-local function paintBand(band: Frame, band2: Frame, id: any)
-	local a, b = teamColor(id), teamSecondary(id)
+function Trim.paintBand(band: Frame, band2: Frame, id: any)
+	local a, b = teamColor(id), Trim.teamSecondary(id)
 	if band.BackgroundColor3 ~= a then
 		band.BackgroundColor3 = a
 	end
@@ -830,7 +837,7 @@ do
 		label(p, "LastCaption", "LAST", 246, y0 + 2, 34, 18, Kit.Fonts.Body, 14, C.SubText)
 		local lastValue = label(p, "LastValue", "--:--.---", 280, y0 + 2, 70, 18, Kit.Fonts.Number, 15, C.Text, Enum.TextXAlignment.Right)
 		label(p, "BestCaption", "BEST", 246, y0 + 23, 34, 18, Kit.Fonts.Body, 14, C.SubText)
-		local best = Kit.pill(p, "--:--.---", C.SectorRecord, {
+		local best = Kit.pill(p, "--:--.---", C.PanelDark, { -- purple once there is a best lap (setLastBest)
 			Name = "Best",
 			Height = 18,
 			TextSize = 14,
@@ -1097,7 +1104,7 @@ do
 		local sub = label(win.mid or win.header, "Sub", "", 0, 0, 150, RES_HEAD_H, Kit.Fonts.Title, 22, C.Text, Enum.TextXAlignment.Right)
 		sub.Size = UDim2.new(1, -10, 1, 0)
 		sub.ZIndex = title.ZIndex
-		local hy = RES_HEAD_Y
+		local hy = Body.RES_HEAD_Y
 		local heads = {
 			label(root, "HPos", "PLACE", 24, hy, 46, 18, Kit.Fonts.Body, 14, C.SubText),
 			label(root, "HName", "DRIVER", 86, hy, 160, 18, Kit.Fonts.Body, 14, C.SubText),
@@ -1106,7 +1113,7 @@ do
 		}
 		local rows: { ResultRow } = {}
 		for i = 1, MAX_ROWS do
-			local r = box(root, "Row" .. i, 24, RES_ROW_Y + (i - 1) * RES_ROW_STEP, RES_W - 48, RES_ROW_H, if i % 2 == 0 then Paint.ROW_ALT else Paint.ROW_BG, 8)
+			local r = box(root, "Row" .. i, 24, Body.RES_ROW_Y + (i - 1) * RES_ROW_STEP, RES_W - 48, RES_ROW_H, if i % 2 == 0 then Paint.ROW_ALT else Paint.ROW_BG, 8)
 			edge(r, 2)
 			r.Visible = false
 			local plate = Kit.positionPlate(r, i, { Width = 30, Radius = 8, TextSize = 16, ZIndex = 3 })
@@ -1221,7 +1228,7 @@ do
 		holder.Name = "PickerHolder"
 		holder.BackgroundTransparency = 1
 		holder.Position = UDim2.fromOffset(0, PICK_TOP)
-		holder.Size = UDim2.fromOffset(PICK_W, even(PICK_LIST_Y + PICK_CARD_H + PICK_FOOT_GAP + PICK_FOOT_H + PICK_PAD))
+		holder.Size = UDim2.fromOffset(PICK_W, even(Body.PICK_LIST_Y + PICK_CARD_H + PICK_FOOT_GAP + PICK_FOOT_H + PICK_PAD))
 		holder.Parent = gui
 		local scale = Instance.new("UIScale")
 		scale.Parent = holder
@@ -1242,20 +1249,20 @@ do
 		root.Visible = false
 		root.Active = true -- a tap between the cars lands on the panel, not the world behind it
 		local close = assert(win.close, "the picker window has a close button")
-		local caption = label(root, "Caption", "", PICK_SIDE, PICK_INFO_Y, PICK_W - 2 * PICK_SIDE - 200, PICK_INFO_H, Kit.Fonts.Title, 18, C.Yellow)
+		local caption = label(root, "Caption", "", PICK_SIDE, Body.PICK_INFO_Y, PICK_W - 2 * PICK_SIDE - 200, PICK_INFO_H, Kit.Fonts.Title, 18, C.Yellow)
 		caption.TextTruncate = Enum.TextTruncate.AtEnd
 		local count = label(root, "Count", "0:00", 0, 0, 84, PICK_INFO_H, Kit.Fonts.Number, 30, C.Text, Enum.TextXAlignment.Right)
 		count.AnchorPoint = Vector2.new(1, 0)
-		count.Position = UDim2.new(1, -PICK_SIDE, 0, PICK_INFO_Y)
+		count.Position = UDim2.new(1, -PICK_SIDE, 0, Body.PICK_INFO_Y)
 		local countCaption = label(root, "CountCaption", "CLOSES IN", 0, 0, 100, PICK_INFO_H, Kit.Fonts.Body, 15, C.SubText, Enum.TextXAlignment.Right)
 		countCaption.AnchorPoint = Vector2.new(1, 0)
-		countCaption.Position = UDim2.new(1, -(PICK_SIDE + 84 + 8), 0, PICK_INFO_Y)
+		countCaption.Position = UDim2.new(1, -(PICK_SIDE + 84 + 8), 0, Body.PICK_INFO_Y)
 
 		local list = Instance.new("ScrollingFrame")
 		list.Name = "Cars"
 		list.BackgroundTransparency = 1
 		list.BorderSizePixel = 0
-		list.Position = UDim2.fromOffset(PICK_SIDE - PICK_INSET, PICK_LIST_Y - PICK_INSET)
+		list.Position = UDim2.fromOffset(PICK_SIDE - PICK_INSET, Body.PICK_LIST_Y - PICK_INSET)
 		list.Size = UDim2.fromOffset(PICK_W - 2 * (PICK_SIDE - PICK_INSET), PICK_CARD_H + 2 * PICK_INSET)
 		list.CanvasSize = UDim2.new()
 		list.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -1267,14 +1274,14 @@ do
 		list.Parent = root
 		Kit.padding(list, PICK_INSET)
 		Kit.list(list, PICK_CARD_GAP)
-		local empty = label(root, "Empty", "No car yet. Buy one on its pad in your paddock.", PICK_SIDE, PICK_LIST_Y, PICK_W - 2 * PICK_SIDE, PICK_EMPTY_H, Kit.Fonts.Body, 18, C.SubText, Enum.TextXAlignment.Center)
+		local empty = label(root, "Empty", "No car yet. Buy one on its pad in your paddock.", PICK_SIDE, Body.PICK_LIST_Y, PICK_W - 2 * PICK_SIDE, PICK_EMPTY_H, Kit.Fonts.Body, 18, C.SubText, Enum.TextXAlignment.Center)
 		empty.TextWrapped = true
 		empty.Visible = false
 
 		local footer = Instance.new("Frame")
 		footer.Name = "Footer"
 		footer.BackgroundTransparency = 1
-		footer.Position = UDim2.fromOffset(PICK_SIDE, PICK_LIST_Y + PICK_CARD_H + PICK_FOOT_GAP)
+		footer.Position = UDim2.fromOffset(PICK_SIDE, Body.PICK_LIST_Y + PICK_CARD_H + PICK_FOOT_GAP)
 		footer.Size = UDim2.fromOffset(PICK_W - 2 * PICK_SIDE, PICK_FOOT_H)
 		footer.Parent = root
 		local withdraw = Kit.button({
@@ -1560,6 +1567,8 @@ local function setLastBest(last: number?, deltaText: string?, dColor: Color3?, b
 		u.lap.delta.setColor(dColor or C.SectorSlower)
 	end
 	u.lap.best.setText(if best then Format.lapTime(best) else "--:--.---")
+	-- purple only once there is a best lap: an empty purple pill read like a record
+	u.lap.best.setColor(if best then C.SectorRecord else C.PanelDark)
 end
 
 -- Called whenever the lap panel switches mode: repaint the static parts once.
@@ -1868,7 +1877,7 @@ local function setOverlayLamps(lit: number)
 end
 
 -- The gantry beam's caption and colour: yellow for the sequence, green at lights out (dark ink).
-local function setBeam(lights: LightsUi, text: string, color: Color3)
+function Trim.setBeam(lights: LightsUi, text: string, color: Color3)
 	setText(lights.caption, text)
 	for _, f in lights.beam do
 		if f.BackgroundColor3 ~= color then
@@ -1900,12 +1909,12 @@ local function setLit(lit: number)
 	setOverlayLamps(lit)
 	if lit == -1 then
 		lightsOutAt = os.clock()
-		setBeam(u.lights, "LIGHTS OUT", C.Green)
+		Trim.setBeam(u.lights, "LIGHTS OUT", C.Green)
 		if mine then
 			playBeep(1.5)
 		end
 	elseif lit > 0 then
-		setBeam(u.lights, "START SEQUENCE", C.Yellow)
+		Trim.setBeam(u.lights, "START SEQUENCE", C.Yellow)
 		if mine then
 			playBeep(1)
 		end
@@ -2002,7 +2011,7 @@ local function renderTower(st: { [string]: any })
 		local id = car.id :: string
 		local mine = id == MY_ID
 		row.plate.setPosition(i)
-		paintBand(row.band, row.band2, car.team)
+		Trim.paintBand(row.band, row.band2, car.team)
 		local gap, gapColor = gapText(car, leader, length)
 		setText(row.gap, gap)
 		-- your own row is yellow: dark ink on it
@@ -2313,7 +2322,7 @@ local function showCard(u: Ui, awards: { { [string]: any } }, mine: { [string]: 
 		local isMine = a.id == MY_ID
 		row.root.BackgroundColor3 = if isMine then Paint.ROW_MINE elseif i % 2 == 0 then Paint.ROW_ALT else Paint.ROW_BG
 		row.plate.setPosition(num(a.pos) or i)
-		paintBand(row.band, row.band2, teamById[a.id])
+		Trim.paintBand(row.band, row.band2, teamById[a.id])
 		row.name.Text = string.upper(a.name)
 		row.name.TextColor3 = if isMine then C.Ink else C.Text
 		local tText, tColor = resultTime(a, winnerTime, i == 1)
@@ -2321,7 +2330,9 @@ local function showCard(u: Ui, awards: { { [string]: any } }, mine: { [string]: 
 		row.time.TextColor3 = if isMine then C.Ink else tColor
 		local best = num(a.best)
 		row.best.Text = if best then Format.lapTime(best) else ""
-		row.best.TextColor3 = if a.fastestLap == true then (if isMine then C.Ink else C.SectorRecord) elseif isMine then C.Ink else C.SubText
+		-- the fastest lap reads white (purple text was too dark on the blue rows); its purple BEST
+		-- badge marks it
+		row.best.TextColor3 = if isMine then C.Ink elseif a.fastestLap == true then C.Text else C.SubText
 		if a.newRecord == true then
 			row.badge.Visible = true
 			row.badge.BackgroundColor3 = C.Gold
@@ -2337,7 +2348,7 @@ local function showCard(u: Ui, awards: { { [string]: any } }, mine: { [string]: 
 		end
 	end
 	local n = math.min(#awards, MAX_ROWS)
-	local footerY = RES_ROW_Y + n * RES_ROW_STEP + 6
+	local footerY = Body.RES_ROW_Y + n * RES_ROW_STEP + 6
 	res.footer.Position = UDim2.fromOffset(24, footerY)
 	res.footer.Visible = true
 	local pos = num(mine.pos)
@@ -2465,30 +2476,42 @@ end
 ------------------------------------------------------------------------------------------------
 -- Car picker
 
-local pickerOpen = false
-local pickerBusy: string? = nil -- the car whose JoinRace is in flight
--- The server's last answer (id = the car it accepted, nil = withdrawn), trusted for a moment
--- because RaceEntered / RaceVehicle can replicate a little after the invoke returns.
-local pickerAnswer: { id: string?, untilAt: number }? = nil
-local pickerNote: { text: string, color: Color3, untilAt: number }? = nil
-local pickerKey = "" -- what the cards last showed: repaint only on a change
-local pickerCount = -1 -- cars at the last fit
-local pickerCardH = PICK_CARD_H
-local pickerFitLap = false -- the lap panel was on screen at the last fit
+-- Picker state in one table: this module sits near Luau's 200-register limit for top-level locals.
+local Picker: {
+	open: boolean,
+	busy: string?, -- the car whose JoinRace is in flight
+	-- The server's last answer (id = the car it accepted, nil = withdrawn), trusted for a moment
+	-- because RaceEntered / RaceVehicle can replicate a little after the invoke returns.
+	answer: { id: string?, untilAt: number }?,
+	note: { text: string, color: Color3, untilAt: number }?,
+	key: string, -- what the cards last showed: repaint only on a change
+	count: number, -- cars at the last fit
+	cardH: number,
+	fitLap: boolean, -- the lap panel was on screen at the last fit
+} = {
+	open = false,
+	busy = nil,
+	answer = nil,
+	note = nil,
+	key = "",
+	count = -1,
+	cardH = PICK_CARD_H,
+	fitLap = false,
+}
 local lastPickerSecond = -1
 
 local function setPickerNote(text: string, color: Color3)
-	pickerNote = { text = text, color = color, untilAt = os.clock() + PICK_NOTE_SHOW }
+	Picker.note = { text = text, color = color, untilAt = os.clock() + PICK_NOTE_SHOW }
 end
 
 -- The car this player is entered with, or nil when not entered.
 local function pickerChoice(): string?
-	local answer = pickerAnswer
+	local answer = Picker.answer
 	if answer then
 		if os.clock() < answer.untilAt then
 			return answer.id
 		end
-		pickerAnswer = nil
+		Picker.answer = nil
 	end
 	return if entered() then str(player:GetAttribute("RaceVehicle")) else nil
 end
@@ -2517,19 +2540,19 @@ local function fitPicker(u: Ui, s: number, area: Vector2, touch: boolean)
 		side = math.max(side, tower.AbsolutePosition.X - u.gui.AbsolutePosition.X + tower.AbsoluteSize.X + 8)
 	end
 	scale = math.max(0.3, math.min(scale, (area.X - 2 * side) / PICK_W))
-	pickerFitLap = shownState[u.lap.root] == true
+	Picker.fitLap = shownState[u.lap.root] == true
 	local top = PICK_TOP
-	if pickerFitLap then
+	if Picker.fitLap then
 		top += math.ceil(u.lap.root.Size.Y.Offset * u.stackScale.Scale) + 8
 	end
 	local room = area.Y - top - 16
 	local cardH = if touch then even(math.max(PICK_CARD_H, math.ceil(TOUCH_TARGET / scale))) else PICK_CARD_H
-	local n = math.max(0, pickerCount)
+	local n = math.max(0, Picker.count)
 	local function listHeight(rows: number): number
 		return if n == 0 then PICK_EMPTY_H else rows * (cardH + PICK_CARD_GAP) - PICK_CARD_GAP
 	end
 	local function height(rows: number): number
-		return even(PICK_LIST_Y + listHeight(rows) + PICK_FOOT_GAP + PICK_FOOT_H + PICK_PAD)
+		return even(Body.PICK_LIST_Y + listHeight(rows) + PICK_FOOT_GAP + PICK_FOOT_H + PICK_PAD)
 	end
 	local rows = math.clamp(n, 1, PICK_ROWS)
 	while rows > 1 and height(rows) * scale > room do
@@ -2539,13 +2562,13 @@ local function fitPicker(u: Ui, s: number, area: Vector2, touch: boolean)
 	if h * scale > room then
 		scale = math.max(0.3, room / h) -- not even one row fits at the floor: shrink
 	end
-	pickerCardH = cardH
+	Picker.cardH = cardH
 	p.scale.Scale = scale
 	p.holder.Size = UDim2.fromOffset(PICK_W, h)
 	p.holder.Position = UDim2.fromOffset(math.floor((area.X - PICK_W * scale) / 2), math.floor(top + math.max(0, (room - h * scale) / 2)))
 	local listH = listHeight(rows)
 	p.list.Size = UDim2.fromOffset(PICK_W - 2 * (PICK_SIDE - PICK_INSET), listH + 2 * PICK_INSET)
-	p.footer.Position = UDim2.fromOffset(PICK_SIDE, PICK_LIST_Y + listH + PICK_FOOT_GAP)
+	p.footer.Position = UDim2.fromOffset(PICK_SIDE, Body.PICK_LIST_Y + listH + PICK_FOOT_GAP)
 	for _, c in p.cards do
 		c.root.Size = UDim2.new(1, 0, 0, cardH)
 		floorText(c.name, scale, touch, 26)
@@ -2606,7 +2629,7 @@ local function makePickCard(p: PickerUi, index: number): PickCard
 	root.AutoButtonColor = false
 	root.BackgroundColor3 = Paint.ROW_BG
 	root.BorderSizePixel = 0
-	root.Size = UDim2.new(1, 0, 0, pickerCardH)
+	root.Size = UDim2.new(1, 0, 0, Picker.cardH)
 	root.LayoutOrder = index
 	root.ZIndex = 3
 	Kit.corner(root, 12)
@@ -2669,7 +2692,7 @@ local function makePickCard(p: PickerUi, index: number): PickCard
 end
 
 local function lookFor(id: string, chosen: string?, suggested: string?): PickLook
-	if pickerBusy == id then
+	if Picker.busy == id then
 		return "Busy"
 	elseif chosen == id then
 		return "Selected"
@@ -2700,11 +2723,11 @@ local function paintPicker(u: Ui): (number, string?)
 		table.insert(ids, "$" .. v.id .. "=" .. tostring(price))
 	end
 	local boostText = "x3 PRIZE " .. Kit.robuxRich(Robux.price("RaceDay"))
-	local key = table.concat(ids, ",") .. "|" .. (chosen or "") .. "|" .. (pickerBusy or "") .. "|" .. boostText
-	if key == pickerKey then
+	local key = table.concat(ids, ",") .. "|" .. (chosen or "") .. "|" .. (Picker.busy or "") .. "|" .. boostText
+	if key == Picker.key then
 		return #cars, chosen
 	end
-	pickerKey = key
+	Picker.key = key
 	local suggested = if chosen == nil and cars[1] then cars[1].id else nil
 	local made = false
 	local function card(i: number, v: Vehicles.Vehicle): PickCard
@@ -2747,8 +2770,8 @@ local function paintPicker(u: Ui): (number, string?)
 	if p.boost.Text ~= boostText then
 		p.boost.Text = boostText
 	end
-	if made or total ~= pickerCount then
-		pickerCount = total
+	if made or total ~= Picker.count then
+		Picker.count = total
 		fitPicker(u, viewFit(u))
 	else
 		layoutPickerFooter(p)
@@ -2774,7 +2797,7 @@ local function bindPickerClose(on: boolean)
 end
 
 function closePicker()
-	pickerOpen = false
+	Picker.open = false
 	bindPickerClose(false)
 	if player:GetAttribute("OpenPanel") == PANEL_NAME then
 		player:SetAttribute("OpenPanel", nil)
@@ -2791,7 +2814,7 @@ end
 
 -- 10 Hz while open: countdown, cards and the footer line. Entries closing closes it.
 local function renderPicker(u: Ui, s: string, now: number)
-	if not pickerOpen then
+	if not Picker.open then
 		return
 	end
 	if s ~= Races.States.Open then
@@ -2808,14 +2831,14 @@ local function renderPicker(u: Ui, s: string, now: number)
 		p.count.Text = clockText(left)
 		p.count.TextColor3 = if left <= 10 then C.Yellow else C.Text
 	end
-	if (shownState[u.lap.root] == true) ~= pickerFitLap then
+	if (shownState[u.lap.root] == true) ~= Picker.fitLap then
 		fitPicker(u, viewFit(u))
 	end
 	local count, chosen = paintPicker(u)
 	-- the footer line: the last answer for a few seconds, else what a tap does
-	local note = pickerNote
+	local note = Picker.note
 	if note and os.clock() > note.untilAt then
-		pickerNote = nil
+		Picker.note = nil
 		note = nil
 	end
 	if note then
@@ -2846,15 +2869,15 @@ local function openPicker()
 	if not u or raceState() ~= Races.States.Open then
 		return
 	end
-	local opening = not pickerOpen
+	local opening = not Picker.open
 	if opening then
-		pickerOpen = true
-		pickerKey = ""
+		Picker.open = true
+		Picker.key = ""
 		lastPickerSecond = -1
 		u.picker.list.CanvasPosition = Vector2.zero
 		bindPickerClose(true)
 	end
-	player:SetAttribute("OpenPanel", PANEL_NAME) -- after pickerOpen: our own listener ignores it
+	player:SetAttribute("OpenPanel", PANEL_NAME) -- after Picker.open: our own listener ignores it
 	repaintPicker()
 	setShown(u.banner.root, false) -- the picker takes the banner's place until it closes
 	setShown(u.picker.root, true)
@@ -2869,7 +2892,7 @@ end
 
 function onPickCar(id: string)
 	-- already racing this car, or a pick is on its way
-	if pickerBusy or pickerChoice() == id then
+	if Picker.busy or pickerChoice() == id then
 		return
 	end
 	local now = os.clock()
@@ -2878,13 +2901,13 @@ function onPickCar(id: string)
 	end
 	buttonReadyAt = now + BUTTON_COOLDOWN
 	local switching = pickerChoice() ~= nil
-	pickerBusy = id
+	Picker.busy = id
 	repaintPicker()
 	task.spawn(function()
 		local ok, msg = invoke("JoinRace", id)
-		pickerBusy = nil
+		Picker.busy = nil
 		if ok then
-			pickerAnswer = { id = id, untilAt = os.clock() + 2 }
+			Picker.answer = { id = id, untilAt = os.clock() + 2 }
 			local v = Vehicles.ById[id]
 			local fallback = if switching and v then "You'll race the " .. v.name else "You're in! Get ready for the grid."
 			setPickerNote(msg or fallback, C.Green)
@@ -2918,14 +2941,14 @@ end
 
 local function onWithdraw()
 	local now = os.clock()
-	if pickerBusy or now < buttonReadyAt then
+	if Picker.busy or now < buttonReadyAt then
 		return
 	end
 	buttonReadyAt = now + BUTTON_COOLDOWN
 	task.spawn(function()
 		local ok, msg = invoke("LeaveRace")
 		if ok then
-			pickerAnswer = { id = nil, untilAt = os.clock() + 2 }
+			Picker.answer = { id = nil, untilAt = os.clock() + 2 }
 		end
 		setPickerNote(msg or (if ok then "You've withdrawn from the race" else "Couldn't withdraw."), if ok then C.SubText else C.Yellow)
 		repaintPicker()
@@ -2965,7 +2988,7 @@ local bannerBouncing = false
 local function refreshBanner(u: Ui, s: string, now: number)
 	local open = s == Races.States.Open
 	-- the picker carries the same event, laps and countdown, so it takes the banner's place
-	setShown(u.banner.root, open and not pickerOpen)
+	setShown(u.banner.root, open and not Picker.open)
 	if not open then
 		lastBannerSecond = -1
 		return
@@ -3039,7 +3062,7 @@ end
 -- the value, capped at CHIP_MAX_W (the caption gives way). The value is measured with its digits
 -- as zeros, so a ticking countdown never nudges the chip.
 local chipShape = ""
-local CHIP_FACE_IN = math.ceil((CHIP_H - CHIP_LIP) / 2 * math.tan(math.rad(Kit.RAKE))) + 4 -- the plate face stops this far left of the rake
+Body.CHIP_FACE_IN = math.ceil((CHIP_H - CHIP_LIP) / 2 * math.tan(math.rad(Kit.RAKE))) + 4 -- the plate face stops this far left of the rake
 local CHIP_PAST_RAKE = 19 -- the rake's top, its outline and a gap: px from the plate width to what follows
 local function fitChip(chip: ChipUi)
 	local cap = chip.caption.Text
@@ -3054,8 +3077,8 @@ local function fitChip(chip: ChipUi)
 	local vw = textW(shape, CHIP_VALUE) + 2
 	local lampsW = if lamps then chip.lamps.root.Size.X.Offset + gap else 0
 	local rest = CHIP_PAST_RAKE + lampsW + vw + 14 -- right of the plate width
-	local cw = math.max(0, math.min(textW(cap, CHIP_CAPTION) + 2, CHIP_MAX_W - rest - pad - CHIP_FACE_IN - 2))
-	local plateW = pad + cw + CHIP_FACE_IN + 2
+	local cw = math.max(0, math.min(textW(cap, CHIP_CAPTION) + 2, CHIP_MAX_W - rest - pad - Body.CHIP_FACE_IN - 2))
+	local plateW = pad + cw + Body.CHIP_FACE_IN + 2
 	chip.plate.setWidth(plateW)
 	local x = plateW + CHIP_PAST_RAKE
 	chip.lamps.root.Position = UDim2.fromOffset(x, chip.lamps.root.Position.Y.Offset)
@@ -3065,12 +3088,11 @@ local function fitChip(chip: ChipUi)
 end
 
 -- The chip's caption plate: yellow for NEXT RACE, red while a race is live (ink to match).
-local chipPlateColor: Color3? = nil
-local function setChipPlate(chip: ChipUi, color: Color3)
-	if chipPlateColor == color then
+function Trim.setChipPlate(chip: ChipUi, color: Color3)
+	if Trim.chipPlateColor == color then
 		return
 	end
-	chipPlateColor = color
+	Trim.chipPlateColor = color
 	chip.plate.setColor(color)
 	chip.caption.TextColor3 = Kit.inkOn(color, CHIP_CAPTION)
 end
@@ -3086,7 +3108,7 @@ local function refreshChip(u: Ui, s: string, now: number, mine: boolean)
 	end
 	if s == Races.States.Idle then
 		setText(chip.caption, "NEXT RACE")
-		setChipPlate(chip, C.Yellow)
+		Trim.setChipPlate(chip, C.Yellow)
 		chip.lamps.root.Visible = true
 		local at = num(workspace:GetAttribute("RaceAt"))
 		local left = if at then math.max(0, at - now) else 0
@@ -3101,7 +3123,7 @@ local function refreshChip(u: Ui, s: string, now: number, mine: boolean)
 		lastChipSecond = -1
 		local ev = eventOf(workspace:GetAttribute("RaceEvent"))
 		setText(chip.caption, "LIVE  ·  " .. string.upper(if ev then ev.name else "Grand Prix"))
-		setChipPlate(chip, C.Red)
+		Trim.setChipPlate(chip, C.Red)
 		chip.lamps.root.Visible = false
 		if isRacing(s) then
 			local st = standings
@@ -3121,7 +3143,7 @@ local function refreshLights(u: Ui, s: string, mine: boolean)
 	local show = mine and (s == Races.States.Grid or s == Races.States.Lights or recentOut)
 	setShown(u.lights.root, show)
 	if show and not recentOut and litNow <= 0 then
-		setBeam(u.lights, if s == Races.States.Grid then "FORMING THE GRID" else "START SEQUENCE", C.Yellow)
+		Trim.setBeam(u.lights, if s == Races.States.Grid then "FORMING THE GRID" else "START SEQUENCE", C.Yellow)
 	end
 end
 
@@ -3573,7 +3595,7 @@ function RaceHud.init()
 	player:GetAttributeChangedSignal("RaceVehicle"):Connect(refresh) -- the picker's SELECTED card
 	player:GetAttributeChangedSignal("OpenPanel"):Connect(function()
 		local open = player:GetAttribute("OpenPanel")
-		if pickerOpen and open ~= nil and open ~= PANEL_NAME then
+		if Picker.open and open ~= nil and open ~= PANEL_NAME then
 			closePicker() -- another panel opened
 		end
 	end)

@@ -93,7 +93,7 @@ local L = {
 	STEER_GAP = 10,
 	THUMB_RESERVE = 0.4, -- share of the screen height kept clear for the on-foot thumbstick
 	-- racing trim on the cash panel
-	LIVERY_W = 36, -- the livery slashes' clip, on the panel's right end
+	LIVERY_W = 46, -- the livery slashes' clip: both 48 px slashes fit whole at a 20 degree rake (36 cut the first one)
 	LIVERY_R = 14, -- clip from the panel's right edge: clear of its 12 px corners
 	TAPE_INSET = 10, -- the kerb tape's ends from the panel's left and right edges
 	TAPE_BUILT = 480, -- the tape's bars are laid once for this width; it is then resized, never rebuilt
