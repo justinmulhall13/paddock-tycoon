@@ -31,6 +31,7 @@ Net.ClientEvents = {
 	"SetCamera", -- (mode: "Chase" | "Far" | "Cockpit" | "Bumper") saved drive camera view
 	"HitProp", -- (prop: Instance, velocity: Vector3) your car broke a breakable prop (Services/Breakables checks it)
 	"TutorialDone", -- () the first-join how-to-play cards were finished or skipped (PlayerData saves tutorialSeen)
+	"GarageDrive", -- (display: Model, choice: "Track" | "Outside") the drive chooser's pick for a garage display (Services/Garage checks it)
 }
 
 -- Server -> client, RemoteEvent
@@ -46,6 +47,7 @@ Net.ServerEvents = {
 	"RaceLights", -- (lit: number) 0..5 red lights; -1 = lights out (go)
 	"RaceResult", -- (result: Races.Result) final classification, to everyone
 	"PadSpots", -- (plotIndex: number, spots: { { id, x, y, z, price } }) the owner's unlocked item pads, plot-local (BuyPads -> PadGuide)
+	"GarageOffer", -- (display: Model, offer: { name: string, ride: boolean, reach: number }) E or a click on your own garage display: open the drive chooser (UI/DriveChoice)
 }
 
 local FOLDER = "NetRemotes"

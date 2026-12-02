@@ -33,9 +33,10 @@ bleachers and the rest) raises the cash every lap pays, and its pad shows by how
 VEHICLE tag and the price); the ones you can buy next glow in front of a see-through ghost of
 themselves, and one you can't buy yet is a plain grey disc whose card (up close) says what it needs
 first. Pad cards hide behind walls and pillars. Bays the HQ doesn't cover yet are staked out on the ground. A paddock road runs from
-the gate along the garage fronts and branches off to the track (or the pit lane): "Drive out" (E)
-on a car in its bay puts you in it on that lane, to drive onto the track or out through the gate
-onto the island. Yard Lights ($120, right after clearing the junk) light the paddock and
+the gate along the garage fronts and branches off to the track (or the pit lane). E (or a click)
+on a vehicle you own opens a small chooser: TAKE TO TRACK starts you on the start line, DRIVE
+OUTSIDE puts you on the paddock road facing the gate (a car in its bay on the lane in front of it,
+anything else just inside the gate), to drive out onto the island. Yard Lights ($120, right after clearing the junk) light the paddock and
 the track at night. Hire up to five AI drivers, from the Kart Circuit on: they pay straight
 into your cash (there is no vault to collect); the "+$x/s" under the cash is their rate and
 shows only once one is hired. Lap

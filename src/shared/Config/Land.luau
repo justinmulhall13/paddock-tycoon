@@ -229,18 +229,28 @@ function Land.trackLink(tier: number, pitLane: boolean?): Link
 	return { rect = { x0 = Land.LINK_X0, x1 = Land.LINK_X1, z0 = Land.LANE_Z1, z1 = z1 }, rampZ = rampZ, topY = topY }
 end
 
--- Where the garage's "Drive out" (Services/Garage) puts a car parked in its bay: on the garage lane
--- in front of the bay's mouth, across the lane's middle, nose along it toward the track link, or
--- straight at the track when the bay opens onto the link. Plot-local x, z and the heading (yaw, as
--- GarageSlots: 180 = nose to the track, 90 = nose to -X, -90 = nose to +X).
+-- Where the garage's "Drive outside" (Services/Garage, the drive chooser) puts a car parked in its
+-- bay: on the garage lane in front of the bay's mouth, across the lane's middle, nose along it to
+-- the west, the way to the gate (the lane's west end meets the driveway at every stage). "Take to
+-- track" puts the car on the start line instead, so no bay faces the track link any more.
+-- Plot-local x, z and the heading (yaw, as GarageSlots: 180 = nose to the track, 90 = nose to -X,
+-- -90 = nose to +X, 0 = nose to the promenade fence).
 function Land.driveOutSpot(bayX: number): (number, number, number)
-	local lz = (Land.LANE_Z0 + Land.LANE_Z1) / 2
-	local lx = (Land.LINK_X0 + Land.LINK_X1) / 2
-	if math.abs(bayX - lx) < GarageSlots.BAY_W / 2 then
-		return bayX, lz, 180
-	end
-	return bayX, lz, if bayX < lx then -90 else 90
+	return bayX, (Land.LANE_Z0 + Land.LANE_Z1) / 2, 90
 end
+
+-- "Drive outside" for every vehicle not parked in its own bay (the bike rack and the stands, the
+-- overflow rows, the Robux corner, the Aero-Formula's plinth): one shared spot in the driveway's
+-- throat behind the gate (Land.gateDriveway's first rect, X -113..-77, Z -250..-199), nose to the
+-- gate, so the car drives straight out onto the promenade road. Three lanes side by side, tried in
+-- order (Services/Garage takes the first with no vehicle standing in it); each holds the widest
+-- and longest car (the Apex Hypercar, 10.2 x 19) inside the throat and through the 28-wide gate.
+-- Buy pads, light poles and displays keep out of the driveway, so nothing else stands there.
+Land.GATE_SPOTS = {
+	{ x = -95, z = -224, yaw = 0 },
+	{ x = -103, z = -224, yaw = 0 },
+	{ x = -87, z = -224, yaw = 0 },
+} :: { { x: number, z: number, yaw: number } }
 
 -- ─────────────────────────────── by the start line ───────────────────────────────
 -- Owner, 2026-11-22: "the running shoes are out of the way and not obvious to buy... move a small

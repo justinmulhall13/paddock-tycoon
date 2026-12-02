@@ -2,6 +2,40 @@
 
 Updated 2026-12-02. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Drive chooser 2026-12-02 (branch playtest/1202-drive-choice, local only, not pushed)
+The owner: "when you click e on a car it should prompt take to track of take outside for a drive."
+- One prompt per owned display: "Drive" ("Ride" on a bike, "Fly" on the Sky Shuttle, "Buy with
+  Robux" on a locked Robux car). The old F "Take to track" prompt is gone.
+- E, a click, a tap or the gamepad's prompt button opens a small card in the middle of the screen
+  (new `src/client/UI/DriveChoice.luau`): TAKE TO TRACK (start line) or DRIVE OUTSIDE (RIDE
+  OUTSIDE on a bike). The server only offers it (GarageOffer); the pick comes back on GarageDrive
+  and `Services/Garage` checks it again (own plot, display still there and unlocked, within reach,
+  not seated or racing, rate limited) before it runs `VehicleService.spawn` or `driveOut`.
+- Drive outside: a car in its bay starts on the garage lane in front of it, now nose west toward
+  the gate (it used to face the track link); everything else (bike rack, stands, overflow rows,
+  Robux corner, plinth) starts in the throat behind the gate, nose to the gate, on the first of
+  three side-by-side spots with no vehicle in it (`Land.GATE_SPOTS`).
+- The Sky Shuttle keeps one "Fly" (it only ever takes off from its roof helipad). No choice is
+  remembered.
+- Tests: `tools/services/garage.luau` S5 (E only offers; the picks; every refusal; the gate spot
+  moving over when one is taken); `tools/test_progress.luau` (bay spots face the gate and the lane
+  meets the driveway; every gate spot fits the Hypercar in the throat and the gate and stays clear
+  of every pad and keep-out at every tier and stage). The whole suite passes.
+- Not checked in Studio (code only, Studio was in use). What to try in Play:
+  1. Walk up to the Rusty Roadster in its bay: the prompt reads "Drive". Press E: the card opens
+     with the car's name. Press 2 (or click DRIVE OUTSIDE): you are on the lane in front of the bay
+     facing west; drive to the gate and out; the "Free roam!" toast shows past the fence.
+  2. E again, TAKE TO TRACK (or 1): you start on the start line as before.
+  3. A bike on the rack: "Ride", RIDE OUTSIDE starts you just inside the gate facing out.
+  4. With a second player's car standing just inside your gate, RIDE OUTSIDE starts you on the
+     next spot over (your own parked car never blocks: it is removed when you take another out).
+  5. Close the card each way: the X, Escape, gamepad B, walking away, opening the shop, getting
+     into a car, dying. Arrow keys plus Return pick too; on a gamepad the first button is selected.
+  6. Phone or tablet emulator: the card fits, the buttons are easy to tap and clear of the
+     thumbstick and jump.
+  7. The Sky Shuttle on the roof: "Fly" takes off with no card. A locked Hypercar or Aero-Formula
+     still opens its Robux pass and never the card.
+
 ## Racing theme, round 3 fixes 2026-12-02 (same branch, local only, not pushed)
 The pacing branch (playtest/1202-pacing) is merged in. From the critic's round 2 (7.5/10):
 - Robux out of the race screens: the car picker's big button is now the free ENTER RACE (READY

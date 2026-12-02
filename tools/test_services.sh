@@ -23,7 +23,8 @@
 #                toast, no chain buying when the next pad comes up underfoot
 #   garage       Garage.relayout: every owned car in its own bay after a grant and after buying one by
 #                one; an overflow car goes home as soon as its spot passes; nothing but the Robux
-#                cars in the Robux corner
+#                cars in the Robux corner; the drive chooser: E only offers it, the GarageDrive pick
+#                (Take to track, Drive outside from a bay or the gate spots) and its refusals
 #   collision    Physics collision groups: cars, walkers, a seated driver (Driver), ghosts, debris
 #   breakables   HitProp: only a seated driver in a car free to move; reach from the ground the server
 #                saw the car cover (not a written velocity) and in height; a hedge row at full speed;

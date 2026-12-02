@@ -1,7 +1,8 @@
 --!strict
--- Parked vehicle prompts (server Services/Garage). Every display on every plot carries a
--- "Take to track" ProximityPrompt (tag "GarageDisplayPrompt") and a ClickDetector (tag
--- "GarageDisplayClick"), and they replicate to everyone. This client keeps them only on its own
+-- Parked vehicle prompts (server Services/Garage). Every display on every plot carries one
+-- "Drive" / "Ride" / "Fly" ProximityPrompt (tag "GarageDisplayPrompt"; using it opens the drive
+-- chooser, UI/DriveChoice) and a ClickDetector (tag "GarageDisplayClick"), and they replicate to
+-- everyone. This client keeps them only on its own
 -- displays (the display model's OwnerUserId) and turns them off while seated, so E and clicks stay
 -- with the vehicle being driven. Everyone still sees the vehicles; the server checks the owner
 -- again on every use.
