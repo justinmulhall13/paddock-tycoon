@@ -999,12 +999,12 @@ A second pass adds churn to show who ever gets there. Median active play / calen
 | | Casual kid | Regular | Grinder | AFK idler |
 |---|---|---|---|---|
 | First vehicle | 0:04 / day 1 | 0:04 / 1 | 0:04 / 1 | 0:04 / 1 |
-| Kart Circuit | 0:26 / day 3 | 0:21 / 1 | 0:17 / 1 | 0:22 / 1 |
-| First AI driver | 0:45 / day 7 | 0:33 / 1 | 0:23 / 1 | 0:34 / 1 |
-| GP-1 | 1:16 / day 12 | 1:06 / 2 | 0:54 / 1 | 1:04 / 2 |
-| Season 1 complete | 1:24 / day 13 | 1:18 / 3 | 1:04 / 1 | 1:15 / 2 |
-| Season 4 complete (all content) | 4:09 / day 37 | 3:50 / 10 | 3:13 / 2 | 3:44 / 7 |
-| Season 10 complete (final) | 8:09 / day 74 | 7:33 / 22 | 6:21 / 3 | 7:23 / 13 |
+| Kart Circuit | 0:26 / day 3 | 0:21 / 1 | 0:17 / 1 | 0:20 / 1 |
+| First AI driver | 0:45 / day 7 | 0:33 / 1 | 0:23 / 1 | 0:33 / 1 |
+| GP-1 | 1:16 / day 12 | 1:06 / 2 | 0:54 / 1 | 1:03 / 2 |
+| Season 1 complete | 1:24 / day 13 | 1:18 / 3 | 1:04 / 1 | 1:14 / 2 |
+| Season 4 complete (all content) | 4:09 / day 37 | 3:50 / 10 | 3:14 / 2 | 3:38 / 6 |
+| Season 10 complete (final) | 8:09 / day 74 | 7:34 / 21 | 6:22 / 3 | 7:08 / 12 |
 
 - The greedy sim smooths race prizes into a steady rate. Paid as lumps when each race ends (as
   the game does), the same greedy player takes 4.7 h to Season 4 complete and 8.4 h to Season 10,
@@ -1012,12 +1012,19 @@ A second pass adds churn to show who ever gets there. Median active play / calen
 - Short sessions earn far more per minute played: offline pay (2 h of AI pay per day at the cap),
   daily rewards and the playtime gifts all come per session or per day. Offline pay is ~80% of a
   casual kid's cash, so they need fewer active hours than the greedy player but ten times the days.
-- With churn, about 30% of casual kids ever buy a vehicle (half leave inside 5 minutes), ~2.5%
-  hire a driver and almost none finish Season 1. Regulars nearly all finish Season 1 (by day 3)
+- With churn, about 65% of casual kids ever buy a vehicle (half leave inside 5 minutes), ~25%
+  reach the Kart Circuit, ~4.5% hire a driver and almost none finish Season 1. Regulars nearly all finish Season 1 (by day 3)
   and about half reach Season 4 complete; grinders finish everything in 3-4 days.
 - Dead zones: the longest no-purchase stretch is ~10-13 active minutes in Season 1 (races
   included). Without race time the longest quiet stretch is ~7 min for a casual kid, ~4 min for a
   regular, ~3 min for a grinder, mostly before the Cigar Classic, Shifter Kart and Rental Kart.
+- `luau tools/sim_players.luau -a sens [SEEDS]` moves one input at a time. For everyone but the
+  grinder, cash is not what holds them back: offline pay hands them more than they can spend, so
+  the time to max is set by the days they play (the 8 h offline cap) and by walking to ~800 pads
+  (314 to Season 4 complete). Doubling the time to notice and walk to a pad adds ~1 h of play to
+  Season 4 complete for a casual kid (+2.3 h to Season 10); halving the days played doubles the
+  calendar days; never racing is slightly quicker in play time (races take session time and the
+  cash is not needed). Only the grinder depends on races: never racing adds ~30 min to Season 4.
 
 ## World
 - The central complex (plots, circuit, hub, lobby and promenades) stands on its quays at Y = 0,

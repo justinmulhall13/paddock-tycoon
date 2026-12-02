@@ -1,6 +1,7 @@
 --!strict
 -- Time to max for real players: a Monte Carlo over player archetypes.
 -- Run: luau tools/sim_players.luau [-a SEEDS [COHORT_SEEDS]]   (from the repo root; defaults 200 / 1000)
+--      luau tools/sim_players.luau -a sens [SEEDS]          (sensitivity: one input moved at a time; 60)
 --
 -- tools/sim.luau is one greedy, perfect player who laps without stopping. This plays the live
 -- rules instead, second by second (DT), through the same shared config the server runs on:
@@ -621,7 +622,7 @@ local function startRace(P: any, lightsOut: number)
 	local dur = math.min(Races.MAX_DURATION, drive + 15) -- (+ the wait for the last cars over the line)
 	P.mode = "race"
 	P.modeEnd = P.t + lobby + dur + Races.RESULTS_SECONDS + a.raceReturn
-	P.race = { ev = ev, classifiable = classifiable }
+	P.race = { ev = ev, classifiable = classifiable, finished = not capped }
 	P.races += 1
 	quietGap(P, "a Grand Prix")
 end
@@ -641,10 +642,12 @@ local function payRace(P: any)
 	if not dnf and r.classifiable then
 		seconds = Races.PRIZE_SECONDS[pos] or Races.PRIZE_FINISHER.seconds
 		floor = Races.PRIZE_FLOOR[pos] or Races.PRIZE_FINISHER.floor
-		if pos <= 3 then
+		-- (RaceService counts podiums and wins only for cars that took the flag, not those
+		-- classified at the MAX_DURATION cap)
+		if r.finished and pos <= 3 then
 			P.podiums += 1
 		end
-		if pos == 1 then
+		if r.finished and pos == 1 then
 			P.wins += 1
 		end
 	elseif bern(0.6) then -- retired after covering a lap
@@ -762,8 +765,18 @@ local function join(P: any, continued: boolean)
 		P.giftNext = 1
 		P.cash = math.max(0, P.cash - 0.5 * (P.aiLap or 0)) -- the AI lap clock starts again
 		P.mode = "load"
-		P.modeEnd = P.t + (if P.sessions == 1 then 150 else 25) -- claim a paddock + tutorial / spawn
+		local load = if P.sessions == 1 then 150 else 25 -- claim a paddock + tutorial / spawn
+		P.modeEnd = P.t + load
 		P.nextLights = P.t + uniform(0, Races.INTERVAL) -- a server's race clock, any phase
+		-- (COHORT) the dry-spell clock starts once they are on the plot, not during the tutorial
+		-- or carried over from the last session
+		P.dryMark = P.active + load + 120
+	else
+		-- back from a left-running client: the races that opened while it idled are gone (without
+		-- this, every missed race would start back to back with no lobby)
+		while P.nextLights - Races.ENTRY_LEAD < P.t do
+			P.nextLights += Races.INTERVAL
+		end
 	end
 	local day = P.t // DAY
 	if P.dailyDay < day and bern(a.dailyClaim) then
@@ -918,6 +931,95 @@ local function days(d: number): string
 	return ("%3d"):format(d)
 end
 
+-- Sensitivity (luau tools/sim_players.luau -a sens [SEEDS]): HABIT runs with one input moved at a
+-- time, p50 active h:mm and calendar day for Season 4 complete and Season 10 complete.
+local SENS: { { any } } = {
+	{ "base", function(_a: Arch) end },
+	{ "sessions x0.5", function(a: Arch)
+		a.sessionMed *= 0.5
+		a.sessionP90 *= 0.5
+	end },
+	{ "sessions x1.5", function(a: Arch)
+		a.sessionMed *= 1.5
+		a.sessionP90 *= 1.5
+	end },
+	{ "days played x0.5", function(a: Arch)
+		local f = a.habitDay
+		a.habitDay = function(d: number): number
+			return f(d) * 0.5
+		end
+	end },
+	{ "days played x1.5", function(a: Arch)
+		local f = a.habitDay
+		a.habitDay = function(d: number): number
+			return math.min(1, f(d) * 1.5)
+		end
+	end },
+	{ "lap + race skill x0.8", function(a: Arch)
+		a.eff *= 0.8
+		a.raceSkill *= 0.8
+	end },
+	{ "lap + race skill x1.2", function(a: Arch)
+		a.eff = math.min(0.95, a.eff * 1.2)
+		a.raceSkill = math.min(0.95, a.raceSkill * 1.2)
+	end },
+	{ "race join x0.5", function(a: Arch)
+		a.raceJoin *= 0.5
+	end },
+	{ "race join x1.5", function(a: Arch)
+		a.raceJoin = math.min(1, a.raceJoin * 1.5)
+	end },
+	{ "never races", function(a: Arch)
+		a.raceJoin = 0
+	end },
+	{ "never left running", function(a: Arch)
+		a.leaveRunning, a.autoClicker, a.afterEvery = 0, 0, false
+	end },
+	{ "left running every session", function(a: Arch)
+		a.leaveRunning, a.afterEvery = 1, true
+	end },
+	{ "+ auto-clicker (all)", function(a: Arch)
+		a.leaveRunning, a.afterEvery, a.autoClicker = 1, true, 1
+		if a.autoHours[2] <= 0 then
+			a.autoHours = { 2, 4 }
+		end
+	end },
+	{ "notice + walk x2", function(a: Arch)
+		a.notice *= 2
+		a.walk *= 2
+	end },
+	{ "time off laps x2", function(a: Arch)
+		a.explore = math.min(0.6, a.explore * 2)
+	end },
+}
+
+local function runSens(seeds: number)
+	print(("Sensitivity: HABIT mode, %d seeds per cell, p50 active h:mm / calendar day"):format(seeds))
+	for _, base in ARCHES do
+		print(("\n== %s =="):format(base.name))
+		print(("  %-28s %15s %15s"):format("change", "S4 complete", "S10 complete"))
+		for _, v in SENS do
+			local a: Arch = table.clone(base)
+			a.autoHours = table.clone(base.autoHours)
+			v[2](a)
+			local A4, D4, A10, D10 = {}, {}, {}, {}
+			for seed = 1, seeds do
+				math.randomseed(seed * 7919 + #a.key)
+				local P = runPlayer(a, false)
+				if P.ms.s4max then
+					table.insert(A4, P.ms.s4max.active)
+					table.insert(D4, P.ms.s4max.day)
+				end
+				if P.ms.s10max then
+					table.insert(A10, P.ms.s10max.active)
+					table.insert(D10, P.ms.s10max.day)
+				end
+			end
+			print(("  %-28s %s / d%s   %s / d%s"):format(v[1], hm(pct(A4, 0.5)), days(pct(D4, 0.5)), hm(pct(A10, 0.5)), days(pct(D10, 0.5))))
+		end
+	end
+end
+
 local function greedyCore(trophyCount: number, final: number): (number, number)
 	local state = Core.newState()
 	state.trophies = trophyCount
@@ -950,6 +1052,11 @@ local function greedyCore(trophyCount: number, final: number): (number, number)
 		end
 	end
 	return s4, state.t
+end
+
+if args[1] == "sens" then
+	runSens(tonumber(args[2]) or 60)
+	return
 end
 
 print("Paddock Tycoon: time to max for real players (tools/sim_players.luau)")
