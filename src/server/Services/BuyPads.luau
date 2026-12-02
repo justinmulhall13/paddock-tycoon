@@ -26,6 +26,10 @@
 -- never on what else is owned, so nothing shuffles under the player's feet. Buying is
 -- edge-triggered from a position poll rather than Touched: it fires when the owner's root moves
 -- onto a pad, never because a pad appeared under someone standing still.
+--
+-- The owner's client gets every unlocked item pad's spot (plot-local) and price as "PadSpots"
+-- whenever the set changes, and again on Ready: the pad guide (client Controllers/PadGuide) leads
+-- to the next one they can afford, and a pad far off may be streamed out on the client.
 local CollectionService = game:GetService("CollectionService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
@@ -136,7 +140,11 @@ type State = {
 	robux: { [number]: RobuxPad }, -- by Robux spot index
 	standing: string?, -- "i:<item id>" or "r:<index>": the pad the owner is on (edge trigger)
 	queued: boolean,
+	spots: { PadSpot }?, -- what the owner's client was last sent ("PadSpots")
+	sentKey: string?,
 }
+-- One unlocked item pad as the owner's client gets it: plot-local centre on the floor, and price.
+export type PadSpot = { id: string, x: number, y: number, z: number, price: number }
 
 local states: { [number]: State } = {}
 local layouts: { [string]: Land.Layout } = {}
@@ -183,7 +191,7 @@ end
 local function stateOf(plot: Plots.Plot): State
 	local st = states[plot.index]
 	if not st then
-		st = { folder = folderOf(plot), key = nil, layout = nil, pads = {}, robux = {}, standing = nil, queued = false }
+		st = { folder = folderOf(plot), key = nil, layout = nil, pads = {}, robux = {}, standing = nil, queued = false, spots = nil, sentKey = nil }
 		states[plot.index] = st
 	end
 	return st
@@ -689,6 +697,37 @@ local function clear(st: State)
 	end
 end
 
+-- Send the owner's client the unlocked item pads (spot and price), when they changed since the
+-- last send. Locked vehicle pads and Robux pads are left out: the guide never leads to them.
+local function publish(plot: Plots.Plot, st: State)
+	local owner = plot.owner
+	if not owner then
+		st.spots, st.sentKey = nil, nil
+		return
+	end
+	local ids: { string } = {}
+	for id, p in st.pads do
+		if not p.lock then
+			table.insert(ids, id)
+		end
+	end
+	table.sort(ids)
+	local spots: { PadSpot } = table.create(#ids)
+	local parts: { string } = table.create(#ids + 1)
+	parts[1] = tostring(owner.UserId)
+	for i, id in ids do
+		local p = st.pads[id]
+		spots[i] = { id = id, x = p.at.x, y = p.at.y, z = p.at.z, price = p.cost }
+		parts[i + 1] = ("%s@%.2f,%.2f,%.2f"):format(id, p.at.x, p.at.y, p.at.z)
+	end
+	local key = table.concat(parts, ";")
+	if key == st.sentKey then
+		return
+	end
+	st.spots, st.sentKey = spots, key
+	Net.event("PadSpots"):FireClient(owner, plot.index, spots)
+end
+
 -- Bring the pads in line with what the owner can buy next. A pad stays on its spot until its item
 -- is bought or stops being buyable; a new tier or HQ stage lays the plot out again.
 local function refresh(plot: Plots.Plot)
@@ -699,6 +738,7 @@ local function refresh(plot: Plots.Plot)
 		clear(st)
 		st.key, st.layout = nil, nil
 		st.standing = nil
+		st.spots, st.sentKey = nil, nil
 		return
 	end
 	local tier, stage = s.derived.trackTier, s.derived.facilityStage
@@ -831,6 +871,7 @@ local function refresh(plot: Plots.Plot)
 	-- they step off it and back on
 	st.standing = if owner then (padUnder(st, plot, owner)) else nil
 	recolour(plot)
+	publish(plot, st)
 end
 
 local function queue(plot: Plots.Plot)
@@ -947,6 +988,14 @@ function BuyPads.init()
 	Players.PlayerRemoving:Connect(function(p)
 		lastFail[p] = nil
 		lastPrompt[p] = nil
+	end)
+	-- a client (re)started after the last send gets the pad spots again
+	Net.event("Ready").OnServerEvent:Connect(function(player: Player)
+		local plot = Plots.of(player)
+		local st = plot and states[plot.index]
+		if plot and st and st.spots and plot.owner == player then
+			Net.event("PadSpots"):FireClient(player, plot.index, st.spots)
+		end
 	end)
 	task.spawn(function()
 		while true do

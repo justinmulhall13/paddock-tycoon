@@ -165,6 +165,16 @@ for _, it in Catalog.Items do
 end
 check(P.available({}, 0, "l_back") == true, "Back Field must be buyable from the start")
 
+-- The 2026-12-02 pacing pass (docs/TIME_TO_MAX.md): the Rusty Roadster is the very first buy of
+-- every season (on sale from the start and strictly cheaper than anything else then), and the
+-- Reserve Driver comes before the Shifter Kart, so passive income starts right after the Kart Circuit.
+for r = 0, 9 do
+	local first = P.nextItems({}, r)
+	check(first[1] ~= nil and first[1].id == "v_RustyBike", ("season %d: the first buy is %s, not the Rusty Roadster"):format(r + 1, if first[1] then first[1].id else "nothing"))
+	check(first[2] == nil or first[2].price > first[1].price, ("season %d: %s costs no more than the Rusty Roadster"):format(r + 1, if first[2] then first[2].id else ""))
+end
+check(Catalog.ById.a_driver1.price < Catalog.ById.v_RacingKart.price, "the Reserve Driver must cost less than the Shifter Kart")
+
 -- 2. every track tier requires the land that holds it (with Land.MARGIN of run-off)
 check(Land.trackLevel(0) == 0, "the Dirt Track must fit the Starter Yard")
 for _, it in Catalog.Items do

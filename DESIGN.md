@@ -132,6 +132,29 @@ the centre, is `docs/specs/island.md`.
    the only way to buy a cash upgrade: the HQ tablet has no buy buttons, and the server refuses
    the client's `Buy` remote ("Walk onto its pad in your paddock to buy it"). Every purchase
    builds in with a staggered rise animation, sound and confetti.
+   **Pad guide** (2026-12-02, `docs/TIME_TO_MAX.md` fix 4: cut the time to find and walk to the
+   next pad in half, keeping walk-over pads). The moment the player can pay for a pad, a trail of
+   yellow lights on the ground leads from them to it, a chasing light running along it toward the
+   pad, and the pad gets a pulsing yellow ring and a bouncing yellow arrow over its card (drawn
+   through walls, fixed pixel size, so it reads across the plot and on a phone). No words. Which
+   pad (`Controllers/PadGuidePick`, tested by `tools/test_pad_guide.luau`): only one the player can
+   afford now (a red pad would not buy when they got there), never a locked vehicle or a Robux pad;
+   an affordable pad within 16 studs on their floor first, else the one already led to while it
+   stays affordable, else the cheapest (cheapest first grows income fastest). The route is
+   PathfindingService's, so it goes round the garages, in at the HQ's door and up the stairs to a
+   pad on an upper floor; with no path (from inside a car, or the far floor not streamed in yet) a
+   straight line along the ground (laid on the ground and roofs under a flying car). It is worked
+   out again on a new pad, when the plot is laid out again and the pad moves, 10 studs off the
+   route (at most every second) and every 4 s. The trail shows the next 36 lights (3.5 studs apart); the
+   arrow marks the pad beyond. The server sends the owner's unlocked item pads (plot-local spot and
+   price) as `PadSpots` on every change and on Ready (`Services/BuyPads`), so a pad streamed out
+   on the client is still found. Hidden in a Grand Prix, while a panel is open, off the player's
+   own plot, when nothing is affordable and once walking onto the pad has bought it; shown on foot
+   and in a vehicle. A pad buys only on the edge, walked onto on foot with the cash, so the guide
+   stays (its ring round the player's feet) after driving onto the pad and hopping out, when the
+   pad turns affordable underfoot, and when the next pad of a chain comes up underfoot: each
+   needs a step off and back on. "On it" is 3.2 studs, inside BuyPads' 3.4. Client-only parts, no
+   collisions or ray hits, a 0.1 s update and one `BulkMoveTo`.
    **HQ and Team Office.** The HQ button (or B) opens the garage only, titled HQ GARAGE with no
    tab strip: a Robux strip on top (2X CASH, VIP PASS, FLYING CAR, only the passes not owned yet,
    as many as fit one row; nothing in the garage sells for cash), then the vehicles you own with
@@ -200,7 +223,7 @@ the centre, is `docs/specs/island.md`.
    **Land.** A fresh plot owns only the 240 × 240 Starter Yard round the Dirt Track and the camp;
    the rest is wasteland (dead grass, weeds, rocks, an old wire fence, LAND FOR SALE boards with
    the name and price). Six land items in the Track branch move the team fence out:
-   Back Field $150, West Lot $450, East Lot $1,200, Old Farm $30,000, Hillside $200,000, The Whole
+   Back Field $150, West Lot $450, East Lot $600, Old Farm $30,000, Hillside $200,000, The Whole
    Estate $700,000 (`Config/Land.luau` holds the rects). Each bigger circuit and the far HQ
    annexes require their land (Kart Circuit needs the East Lot, Club the Old Farm, National the
    Hillside, Championship the Whole Estate). Land resets with the season; old saves get the land
@@ -247,15 +270,21 @@ the centre, is `docs/specs/island.md`.
    lap, driver k `Economy.aiStagger(k, n)` = (k-1)/n of a lap ahead (`Services/AIDrivers` pays
    and `Controllers/GhostCars` draws on that one clock; `tools/check_tracks.luau` keeps five
    ghost cars at least 40 studs apart on every tier). Prices are hand-tuned with `tools/sim.luau`
-   so early drivers help without collapsing the season (the plot maxes 14% sooner than with two):
+   so early drivers help without collapsing the season (the plot maxes 14% sooner than with two).
+   The Reserve Driver is $4,000 (was $11,000 until the 2026-12-02 pacing pass, `docs/TIME_TO_MAX.md`
+   fix 1): passive income is what brings young players back, so it comes right after the Kart
+   Circuit, before the Shifter Kart:
 
    | Driver | Price | Greedy sim hires at | One driver's pay then | Pays back in |
    |---|---|---|---|---|
-   | Reserve | $11,000 | 19:28, Kart Circuit | $37 a second | 5 min |
-   | Second | $60,000 | 34:49, Club Circuit, with the Cigar Classic | $280 a second | 3.6 min |
-   | Third | $400,000 | 47:46, National Circuit | $989 a second | 6.8 min |
-   | Fourth | $3,000,000 | 59:19, Championship Circuit, just before GP-1 | $3.6K a second | 14 min |
-   | Fifth | $20,000,000 | 81:27, the season's last buy | $7.7K a second | 43 min |
+   | Reserve | $4,000 | 9:03, Kart Circuit, with the Rental Kart | $31 a second | 2.2 min |
+   | Second | $60,000 | 23:27, Club Circuit, with the Cigar Classic | $280 a second | 3.6 min |
+   | Third | $400,000 | 36:27, National Circuit | $989 a second | 6.8 min |
+   | Fourth | $3,000,000 | 48:42, Championship Circuit, just before GP-1 | $4.6K a second | 11 min |
+   | Fifth | $20,000,000 | 70:34, the season's last buy | $7.7K a second | 43 min |
+
+   Real players (`tools/sim_players.luau`, median): a casual kid hires the Reserve Driver after
+   0:26 of play on about day 4 (was 0:45, day 7), a regular after 0:19 on day 1.
 
    A save from before 2026-12-01 (save version under 5) whose plot is complete once the Third,
    Fourth and Fifth Drivers are counted is given them on load (`SaveMigrate.grantDrivers`, no
@@ -976,35 +1005,45 @@ fails if a tier-0 lap drifts outside 0.97-1.08 of it. `Progress.incomeRate`,
 
 | Milestone | Time |
 |---|---|
-| First purchase | 0:20 |
-| First bike | 2:20 |
-| Back Field / West Lot / East Lot | 2:47 / 5:37 / 7:00 |
-| First kart | 10:46 |
-| Kart Circuit | 12:12 |
-| First AI driver | 19:28 |
-| Club Circuit | 30:04 |
-| First single-seater | 34:05 |
-| Second AI driver | 34:49 |
-| Third AI driver | 47:46 |
-| The Whole Estate | 52:31 |
-| Grand Prix Motorbike | 58:41 |
-| Fourth AI driver | 59:59 |
-| GP-1 | 61:15 |
-| Fifth AI driver, season 1 complete | 81:46 |
-| Seasons 2 / 3 / 4 | 52 / 42 / 38 min |
-| Plot maxed | 3.60 h in `tools/sim` with five AI drivers and the motorbike (2026-12-01; 3.59 h before it, 4.19 h with two drivers) |
+| First purchase, the Rusty Roadster ($25) | 0:12 |
+| Back Field / West Lot / East Lot | 1:36 / 4:26 / 5:26 |
+| Carbon Sprint Bike | 4:58 |
+| First kart | 7:31 |
+| Kart Circuit | 8:20 |
+| First AI driver | 9:03 |
+| Shifter Kart | 14:03 |
+| First single-seater | 18:16 |
+| Club Circuit | 21:18 |
+| Second AI driver | 23:27 |
+| Third AI driver | 36:27 |
+| The Whole Estate | 41:12 |
+| Grand Prix Motorbike | 47:23 |
+| Fourth AI driver | 48:42 |
+| GP-1 | 49:58 |
+| Fifth AI driver, season 1 complete | 70:34 |
+| Seasons 2 / 3 / 4 | 46 / 38 / 35 min |
+| Plot maxed | 3.19 h in `tools/sim` (2026-12-02 pacing pass; 3.62 h before it, with five AI drivers and the motorbike; 3.60 h before the fastest-lap fix, 3.59 h before the motorbike, 4.19 h with two drivers) |
+
+The 2026-12-02 pacing pass (`docs/TIME_TO_MAX.md` "What to change" 1, 2, 3 and 5) made the
+start cheaper so young players get a vehicle, the Kart Circuit and passive income sooner: Rusty
+Roadster $90 to $25 (now the very first buy, before Clear the Junk), East Lot $1,200 to $600,
+Hand-Painted Sponsor Sign $1,500 to $800, Carbon Spikes $2,000 to $1,000, Rental Kart $2,200 to
+$1,200, Kart Circuit $5,500 to $3,000, Reserve Driver $11,000 to $4,000, Shifter Kart $20,000 to
+$12,000 and Cigar Classic $60,000 to $35,000. They are hand-set, so `tools/calibrate.luau` would
+undo them. Before it the greedy player had the first kart at 10:48, the Kart Circuit at 12:14,
+the first AI driver at 19:32, the GP-1 at 61:28 and season 1 done at 82:04. Prices are the same
+in every season (each New Season multiplies lap cash instead), so later seasons get the same
+cheaper start.
 
 The Grand Prix Motorbike (2026-12-01) was priced with the sim: $1.2M / $1.5M / $1.8M / $2.2M put
 the GP-1 at 60:56 / 61:05 / 61:15 / 61:28 and the plot maxed at 3.59 / 3.60 / 3.60 / 3.61 h;
 $1.8M keeps it a real purchase (a minute of income at that point) without moving the GP-1 by more
 than 20 s. `tools/calibrate.luau` would put it at $1.7M.
 
-The Cigar Classic on the Kart Circuit (2026-12-01) leaves this table as it was: the sim's
-cheapest-first player still buys the Club Circuit ($45,000) before the Cigar Classic ($60,000). A
-player who buys every car as soon as it is for sale has the Cigar Classic at 17:18 (was 25:42),
-GP-1 at 47:41 (was 49:21), season 1 done at 69:15 (was 70:56) and the plot maxed at 3.10 h (was
-3.16 h). On the Kart Circuit it earns about 1.9 times the Shifter Kart's lap cash a second, and the
-Club Circuit with it still pays about 1.8 times more again.
+The Cigar Classic is on sale on the Kart Circuit (2026-12-01). At $35,000 the cheapest-first
+player buys it before the Club Circuit ($45,000), on the Kart Circuit, where it earns about 1.9
+times the Shifter Kart's lap cash a second; the Club Circuit with it still pays about 1.8 times
+more again.
 
 Cash comes mainly from racing. A win pays 40 minutes of the driver's own income (2nd 27 min,
 3rd 20 min, down to 7.5 min for any finisher), plus the fastest-lap and lap-record bonuses. The
@@ -1025,6 +1064,61 @@ both bikes against every sprint). The Rental Kart earns $27.2 a second there. La
 long as before, so the clean-lap streak and the lap-count trophies come about twice as fast in
 time at tier 0.
 Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Economy or Races.
+
+### Real players (tools/sim_players.luau, 2026-12-02)
+
+`luau tools/sim_players.luau [-a SEEDS [COHORT_SEEDS]]` plays the live rules second by second for
+four archetypes (casual kid, regular, grinder, AFK idler; parameters and sources at the top of the
+file) over 200 seeds each: real sessions and days, laps slower than ideal, time off the laps,
+walking to the buy pads, races joined or not on the 15-minute clock and paid when they finish,
+trophies, the group bonus, daily rewards, per-session playtime gifts and boosts, AI pay online and
+offline (25%, 8 h cap), idle kicks, and New Seasons up to Season 10 (`Purchases.FINAL_REBIRTH`).
+A second pass adds churn to show who ever gets there. Median active play / calendar day, with
+the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs/TIME_TO_MAX.md`):
+
+| | Casual kid | Regular | Grinder | AFK idler |
+|---|---|---|---|---|
+| First vehicle | 0:03 / day 1 (0:04) | 0:03 / 1 | 0:03 / 1 | 0:03 / 1 |
+| Kart Circuit | 0:20 / day 3 (0:26 / 3) | 0:17 / 1 | 0:14 / 1 | 0:15 / 1 |
+| First AI driver | 0:26 / day 4 (0:45 / 7) | 0:19 / 1 | 0:15 / 1 | 0:17 / 1 |
+| GP-1 | 0:57 / day 8 (1:16 / 12) | 0:55 / 2 | 0:49 / 1 | 0:51 / 2 |
+| Season 1 complete | 1:04 / day 10 (1:24 / 13) | 1:07 / 3 | 0:59 / 1 | 0:59 / 2 |
+| Season 4 complete (all content) | 3:25 / day 30 (4:09 / 37) | 3:23 / 9 (3:50 / 10) | 2:56 / 2 | 3:03 / 5 |
+| Season 10 complete (final) | 7:02 / day 63 (8:09 / 74) | 6:51 / 20 (7:34 / 21) | 5:50 / 3 | 6:11 / 11 |
+
+- The greedy sim smooths race prizes into a steady rate. Paid as lumps when each race ends (as
+  the game does), the same greedy player takes 4.2 h to Season 4 complete and 7.4 h to Season 10,
+  not 3.2 / 5.6 h: income compounds faster than one race every half hour can pay it back.
+- Short sessions earn far more per minute played: offline pay (2 h of AI pay per day at the cap),
+  daily rewards and the playtime gifts all come per session or per day. Offline pay is ~80% of a
+  casual kid's cash, so they need fewer active hours than the greedy player but ten times the days.
+- With churn, about 72% of casual kids ever buy a vehicle (half leave inside 5 minutes; 65%
+  before the pacing pass), ~39% reach the Kart Circuit (25%), ~31% hire a driver (4.5%) and about
+  1% finish Season 1. Regulars nearly all finish Season 1 (by day 3) and about half reach Season 4
+  complete; grinders finish everything in 3-4 days. Of all new players (55% casual, 30% regular,
+  10% grinder, 5% AFK) 85% get a vehicle, 62% a driver (45%), 29% Season 4 complete (25%) and 16%
+  Season 10 (12.5%), a best case: the archetypes keep players far longer than the median game.
+- Dead zones: the longest no-purchase stretch is ~9-12 active minutes in Season 1 (races
+  included). Without race time the longest quiet stretch is ~5 min for a casual kid (7 before the
+  pacing pass, 3 stretches over 3 minutes instead of 6), ~3 min for a regular, grinder and AFK
+  idler, mostly before the Cigar Classic, Rental Kart and Shifter Kart.
+- `luau tools/sim_players.luau -a sens [SEEDS]` moves one input at a time (figures below are from
+  before the pacing pass). For everyone but the
+  grinder, cash is not what holds them back: offline pay hands them more than they can spend, so
+  the time to max is set by the days they play (the 8 h offline cap) and by walking to ~800 pads
+  (314 to Season 4 complete). Doubling the time to notice and walk to a pad adds ~1 h of play to
+  Season 4 complete for a casual kid (+2.3 h to Season 10); halving the days played doubles the
+  calendar days; never racing is slightly quicker in play time (races take session time and the
+  cash is not needed). Only the grinder depends on races: never racing adds ~30 min to Season 4.
+- The pad guide's effect is an assumption until play-test data comes in: half the time to notice
+  and walk to a pad (`GUIDE_FACTOR`). The default run and the table above are without it (the
+  ARCHES numbers were set before it); `luau tools/sim_players.luau -a 120 1000 guide` runs with it.
+  With the pacing prices and the guide together: casual kid first driver 0:20 / day 3, Season 1
+  complete 0:58 / day 9, Season 4 complete 2:58 / day 26, Season 10 5:56 / day 52; regular Season 4
+  / Season 10 complete 3:06 / 6:02; grinder 2:42 / 5:19; AFK idler 2:46 / 5:24. Casual kids who ever
+  get a vehicle / reach the Kart Circuit / hire a driver 76.2% / 44.6% / 34.4%; all new players
+  86.9% vehicle, 63.9% driver, 29.5% Season 4 complete, 17.1% Season 10. These match
+  `docs/TIME_TO_MAX.md`'s fix-6 prediction. The greedy sim does not change (it buys in 4 s).
 
 ## World
 - The central complex (plots, circuit, hub, lobby and promenades) stands on its quays at Y = 0,

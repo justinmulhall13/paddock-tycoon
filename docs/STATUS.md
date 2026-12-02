@@ -54,6 +54,42 @@ more F1 tech." Built from the Pit Wall mock-ups in four lanes (lobby, topbar, sh
   device emulator was not driven); the Starter Pack popup, Rewards window and Celebrate bands
   were not opened in Play.
 
+## Pacing pass 2026-12-02 (branch playtest/1202-pacing, local only, not pushed)
+The owner said "Yes, apply fixes" to `docs/TIME_TO_MAX.md`'s top five. Merged from two lanes,
+pacing-prices (fixes 1, 2, 3 and 5) and pacing-guide (fix 4); the lane branches are kept.
+- **Try in Play:**
+  - A fresh save: the first thing you can buy is the **Rusty Roadster for $25** at the bike rack
+    by the start line, before Clear the Junk ($50).
+  - The **pad guide**: when you can afford a pad, a trail of yellow lights on the ground leads to
+    it, with a chasing light, a pulsing yellow ring on the pad and a bouncing yellow arrow over its
+    card. It hides in a Grand Prix, with a panel open, off your plot, when nothing is affordable
+    and once walking onto the pad buys it. Drive onto a pad and hop out: the ring stays round your
+    feet until you step off and back on (that is when it buys). Check it on foot, in a car, in a
+    flying car over the plot, up the HQ stairs and on a phone
+    (the arrow draws through walls). Not yet screenshot-reviewed: the arrow shape, the ring under
+    the pad's rim, lights on stairs and floors, the arrow's height over the card.
+  - The **first driver at $4,000** (Hire Reserve Driver) comes right after the Kart Circuit
+    ($3,000, after the $600 East Lot) and the $1,200 Rental Kart, its two requirements, and
+    before the Shifter Kart. The greedy sim hires it at 9:03 (was 19:32).
+- Prices: Rusty Roadster $90 to $25, East Lot $1,200 to $600, Hand-Painted Sponsor Sign $1,500 to
+  $800, Carbon Spikes $2,000 to $1,000, Rental Kart $2,200 to $1,200, Kart Circuit $5,500 to
+  $3,000, Reserve Driver $11,000 to $4,000 (same requirements), Shifter Kart $20,000 to $12,000,
+  Cigar Classic $60,000 to $35,000. Hand-set: `tools/calibrate.luau` would undo them.
+  `tools/test_progress.luau` checks the Rusty Roadster is the first buy in every season and the
+  Reserve Driver costs less than the Shifter Kart.
+- Pad guide: `Controllers/PadGuide` (client-only neon parts, PathfindingService route, straight
+  ground line as a fallback) and `Controllers/PadGuidePick` (pure: target, show gate, route maths;
+  `tools/test_pad_guide.luau`, 60 checks). The server sends the owner's unlocked item pads as
+  `PadSpots` (`Services/BuyPads`, 7 new checks in `tools/services/buypads.luau`).
+- Numbers (`tools/sim_players.luau -a 120 1000 guide`, the guide modelled as half the time to
+  notice and walk to a pad) match the report's fix-6 prediction exactly: casual kid first driver
+  0:20 / day 3 (was 0:45 / day 7), Season 4 complete 2:58 / day 26 (4:07 / day 37), Season 10
+  5:56 / day 52 (8:09 / day 76); 34% of casual kids hire a driver (4.5%). Greedy sim 3.19 h to
+  Season 4 complete (3.62 h). Details in `docs/TIME_TO_MAX.md` "Applied 2026-12-02".
+- Open: the guide's real effect is an assumption until play-test or live data; the default
+  `sim_players` run still leaves it out. UI files of the theme branch (playtest/1202-f1-theme) were
+  not touched.
+
 ## Motorbike mesh body 2026-12-02 (branch playtest/1201-moto-polish, local only, not pushed)
 The owner: "Try a mesh body". Mesh round 1.
 - What changed: `Shared/Vehicle/MeshKit` (lofts, lathes, extrusions, NACA wings, an EditableMesh
@@ -290,7 +326,8 @@ synced to Studio or play-tested; needs a Studio screenshot review of the Team Of
   save from before them whose plot is complete once they are counted (any season, the final
   season's maxed plot too) is given them free on load (`SaveMigrate.grantDrivers`, after the
   motorbike grant, no cash), so its New Season stays open; a save still short of other items
-  hires them like anyone else. Prices 11K / 60K / 400K / 3M / 20M.
+  hires them like anyone else. Prices 11K / 60K / 400K / 3M / 20M (the first 4K since the
+  2026-12-02 pacing pass).
 - Five ghost cars per plot, a fifth of a lap apart on the same lap clock as the pay
   (`Economy.aiStagger`); closest pair over a lap 54 / 139 / 216 / 253 / 303 studs on tiers 0..4.
 - Team Office AI DRIVERS card: five rows ("0 / 5"), the card 338 px tall (was 222; the Grand Prix

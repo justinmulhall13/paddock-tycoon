@@ -66,7 +66,7 @@ Catalog.Items = {
 	item("f_chair", "Plastic-Chair Pit Wall", "Facility", 75, {}, { prestige = 4 }, "Two chairs, one umbrella, zero budget."),
 	item("shoes2", "Trail Runners", "Team", 80, { "shoes1" }, { walkSpeed = 22 }, "Grippy, light, quick."),
 	item("t_hay", "Hay Bale Barriers", "Track", 85, { "t_cones" }, { prestige = 6 }, "Straw bales soften the corners."),
-	item("v_RustyBike", "Rusty Roadster", "Team", 90, {}, { vehicle = "RustyBike" }, "A squeaky old bicycle. Faster than running!"),
+	item("v_RustyBike", "Rusty Roadster", "Team", 25, {}, { vehicle = "RustyBike" }, "A squeaky old bicycle. Faster than running!"),
 	item("f_door", "Owner Door", "Facility", 400, {}, { prestige = 3 }, "A laser door in team colours on the gate. Lock your paddock or let only friends in."),
 	item("t_yardlights", "Yard Lights", "Track", 120, { "t_junk" }, { prestige = 4 }, "Work lights on wooden poles and a string of bulbs, run off an old generator. Lap the yard after dark."),
 	item("l_back", "Back Field", "Track", 150, {}, { land = 1, prestige = 3 }, "The weedy field behind the loop. Room to grow."),
@@ -76,25 +76,30 @@ Catalog.Items = {
 	item("f_tools", "Toolbox & Tyre Stack", "Facility", 450, { "f_chair" }, { prestige = 6 }, "Spanners, a jack, and a pile of used tyres."),
 	item("v_RoadBike", "Carbon Sprint Bike", "Team", 500, { "v_RustyBike" }, { vehicle = "RoadBike" }, "A featherweight carbon racing bike."),
 	item("l_west", "West Lot", "Track", 450, { "l_back" }, { land = 2, prestige = 3 }, "The rubble lot past the west fence."),
-	item("t_sign1", "Hand-Painted Sponsor Sign", "Track", 1_500, { "t_startline" }, { sponsors = 8 }, "The local garage pays for a plywood sign."),
-	item("shoes3", "Carbon Spikes", "Team", 2_000, { "shoes2" }, { walkSpeed = 25 }, "Featherweight racing spikes."),
-	item("v_RentalKart", "Rental Kart", "Team", 2_200, { "v_RoadBike" }, { vehicle = "RentalKart" }, "Your first engine. Bumper-ringed and loud."),
-	item("l_east", "East Lot", "Track", 1_200, { "l_west" }, { land = 3, prestige = 4 }, "The scrubland east of the yard. Enough room for a kart circuit."),
+	item("t_sign1", "Hand-Painted Sponsor Sign", "Track", 800, { "t_startline" }, { sponsors = 8 }, "The local garage pays for a plywood sign."),
+	item("shoes3", "Carbon Spikes", "Team", 1_000, { "shoes2" }, { walkSpeed = 25 }, "Featherweight racing spikes."),
+	item("v_RentalKart", "Rental Kart", "Team", 1_200, { "v_RoadBike" }, { vehicle = "RentalKart" }, "Your first engine. Bumper-ringed and loud."),
+	item("l_east", "East Lot", "Track", 600, { "l_west" }, { land = 3, prestige = 4 }, "The scrubland east of the yard. Enough room for a kart circuit."),
 
 	-- ───────────── Kart circuit era ─────────────
-	item("t_kart", "Kart Circuit", "Track", 5_500, { "t_hay", "t_startline", "l_east" }, { trackTier = 1 }, "Tarmac at last: a twisty kart track with a hairpin."),
+	item("t_kart", "Kart Circuit", "Track", 3_000, { "t_hay", "t_startline", "l_east" }, { trackTier = 1 }, "Tarmac at last: a twisty kart track with a hairpin."),
 	item("f_workshop", "Steel Workshop", "Facility", 8_000, { "f_tools" }, { facilityStage = 1, prestige = 8 }, "Swap the shipping container for a real workshop."),
 	item("t_tyrewall", "Tyre Walls", "Track", 9_000, { "t_kart" }, { prestige = 8 }, "Stacked, belted tyre barriers."),
 	item("t_kerbs", "Red & White Kerbs", "Track", 9_500, { "t_kart" }, { prestige = 9 }, "Proper kerbs at every apex and exit."),
 	item("t_bleach1", "Wooden Bleachers", "Track", 10_000, { "t_chairs", "t_kart" }, { fans = 12 }, "Rough plank bleachers along the straight."),
 	-- AI drivers (owner, 2026-12-01: up to five, all from the kart days on). The first needs what the
 	-- Shifter Kart needs; each next one needs only the one before, so their pads share one HQ spot
-	-- (Land ROLE "driver"). Prices are hand-tuned with tools/sim.luau like land (ladder 11K / 60K /
-	-- 400K / 3M / 20M keeps the plot-maxed time within 15% of two drivers'), so check the diff after
+	-- (Land ROLE "driver"). Prices are hand-tuned with tools/sim.luau like land (ladder 4K / 60K /
+	-- 400K / 3M / 20M; the first was 11K until the 2026-12-02 pacing pass), so check the diff after
 	-- tools/apply_prices.py. a_driver5 must stay before t_crew (calibrate's last anchor).
-	item("a_driver1", "Hire Reserve Driver", "Team", 11_000, { "v_RentalKart", "t_kart" }, { aiDrivers = 1 }, "A driver who laps your track on their own. Their winnings go straight into your cash."),
+	-- 2026-12-02 pacing pass (docs/TIME_TO_MAX.md "What to change" 1, 2, 3, 5): Rusty Roadster 25,
+	-- East Lot 600, Sponsor Sign 800, Carbon Spikes 1K, Rental Kart 1.2K, Kart Circuit 3K, Reserve
+	-- Driver 4K, Shifter Kart 12K and Cigar Classic 35K are hand-set from tools/sim_players.luau, so
+	-- the Rusty Roadster is the first buy and passive income comes early; tools/calibrate.luau would
+	-- undo them, so put them back after tools/apply_prices.py.
+	item("a_driver1", "Hire Reserve Driver", "Team", 4_000, { "v_RentalKart", "t_kart" }, { aiDrivers = 1 }, "A driver who laps your track on their own. Their winnings go straight into your cash."),
 	item("f_emblem", "Team Emblem Sign", "Facility", 18_000, { "f_workshop" }, { prestige = 8 }, "Your team crest, lit up on the workshop."),
-	item("v_RacingKart", "Shifter Kart", "Team", 20_000, { "v_RentalKart", "t_kart" }, { vehicle = "RacingKart" }, "Six gears and serious pace."),
+	item("v_RacingKart", "Shifter Kart", "Team", 12_000, { "v_RentalKart", "t_kart" }, { vehicle = "RacingKart" }, "Six gears and serious pace."),
 	item("l_farm", "Old Farm", "Track", 30_000, { "l_east" }, { land = 4, prestige = 5 }, "The overgrown farmland out back. A club circuit fits here."),
 	item("t_boards1", "Sponsor Boards", "Track", 38_000, { "t_sign1", "t_kart" }, { sponsors = 12 }, "Printed sponsor boards around the circuit."),
 	item("f_bay2", "Second Garage Bay", "Facility", 40_000, { "f_workshop" }, { prestige = 9 }, "Room for a second car and a proper lift."),
@@ -105,7 +110,7 @@ Catalog.Items = {
 	item("t_armco", "Armco Guardrail", "Track", 55_000, { "t_club" }, { prestige = 10 }, "Double steel guardrail on posts."),
 	-- on sale from the Kart Circuit with the Shifter Kart (owner, 2026-12-01); listed here, after the
 	-- Club Circuit, so tools/calibrate's anchors (t_club, then v_F4) stay in order
-	item("v_F4", "Cigar Classic", "Team", 60_000, { "v_RacingKart", "t_kart" }, { vehicle = "F4" }, "Your first single-seater: a sixties racer on wire wheels."),
+	item("v_F4", "Cigar Classic", "Team", 35_000, { "v_RacingKart", "t_kart" }, { vehicle = "F4" }, "Your first single-seater: a sixties racer on wire wheels."),
 	item("a_driver2", "Hire Second Driver", "Team", 60_000, { "a_driver1" }, { aiDrivers = 2 }, "A second driver lapping for your team. Doubles your passive income."),
 	item("f_factory", "Factory Floor", "Facility", 65_000, { "f_bay2", "l_west" }, { facilityStage = 2, prestige = 12 }, "A clean white build hall with car lifts."),
 	item("t_stand1", "Steel Grandstand", "Track", 140_000, { "t_bleach1", "t_club" }, { fans = 16 }, "Tiered steel seating for a real crowd."),
