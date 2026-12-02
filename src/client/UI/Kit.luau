@@ -1,25 +1,44 @@
 --!strict
 -- Kit: the shared UI kit. Every screen builds from it so the game reads as one Roblox game.
 --
--- STYLE (the popular Roblox simulator / tycoon look: chunky, bright, few words)
+-- STYLE (the popular Roblox simulator / tycoon look: chunky, bright, few words), with F1 racing
+-- trim on top (2026-12-02, the owner: "more of a racing vibe ... still the same roblox vibe but
+-- more F1 tech"). Not a broadcast graphic: no dark carbon panels, thin fonts, tiny caps labels,
+-- translucent strokes or blur (rejected 2026-11-15 as "AIed").
 --  * Shapes: rounded corners (buttons 12, windows 14), saturated fills with a gentle top-lighter
 --    gradient and a darker 3D lip along the bottom, a SOLID near-black outline (Colors.Outline,
---    3 px Border stroke). Windows: blue body, coloured header strip, red X close button.
+--    3 px Border stroke; 2 px on pieces under 30 px). Windows: blue body and the PIT HEADER: a
+--    PanelDark base, the accent plate (gloss, title) raked off at 20 degrees with a 3 px outline,
+--    a yellow and a white speed slash, a Carbon-and-twill end-cap holding a chequered flag and
+--    the red X; under it outline, red/white kerb, outline (the body starts 13 px lower: 72 px
+--    under a 56 px header, Kit.windowBodyTop). Pit = false keeps the plain accent strip.
+--  * Racing vocabulary (accents, never whole panels): raked plates and slashes (Kit.RAKE "/"),
+--    kerbs, chequers, team livery slashes, ">>>" chevrons, position plates (gold, silver,
+--    bronze, white), toy-bulb start lamps. Carbon (+ Twill lines) only as an end-cap or a small
+--    well. Colour meaning: Purple = race best or record, Green = personal best or faster,
+--    Yellow = slower and your own row. No tyre-compound colours (the game has no compounds).
+--    Liveries come only from Config/Teams; no real brands, logos or marks.
+--  * Slants: rotated Frames inside an unrotated ClipsDescendants Frame (Kit.rakeClip), clear of
+--    rounded corners; cutters paint over a FLAT face only (Kit.flatLip), never a bevel. Floating
+--    HUD pieces stay rounded rectangles with the rakes inside. Built once, never per frame.
 --  * Fonts: Fonts.Title (FredokaOne) for titles, buttons, numbers and prices; Fonts.Body
 --    (BuilderSans Bold) for short body copy. The legacy keys (Black, Bold, SemiBold, Number...)
 --    map onto these, so older call sites take the new look too.
 --  * Crisp text: integer TextSize, never under MIN_TEXT (14). Light text at >= 18 px gets a SOLID
 --    dark text stroke (Kit.textStroke; automatic on buttons); under 18 px, and on dark text, no
 --    stroke. Never a semi-transparent stroke, no TextScaled (a Scaled prop fits a whole TextSize
---    to the box instead, Kit.fitText), no CanvasGroup or resting rotation on text, whole-pixel
+--    to the box instead, Kit.fitText), no CanvasGroup or rotation on text, ever, whole-pixel
 --    positions (Kit.crisp; even sizes when AnchorPoint is 0.5).
 --  * Light fills (white, silver, pastel) take dark ink (Colors.Ink) and no stroke: Kit.inkOn.
 --  * Robux: Colors.Robux fill, glyph Kit.ROBUX (U+E002, drawn in BuilderSans), price digits in
---    FredokaOne. Robux buttons sit still (no pulse or shine) and may wear a ribbon (Kit.ribbon).
+--    FredokaOne. Robux buttons and pills sit still (no pulse, shine or bounce: the default is
+--    "none") and may wear a still ribbon (Kit.ribbon with Attention = "none"). No chevrons,
+--    slashes, kerbs or rakes on a Robux surface: the racing pieces refuse one (a warning).
 --
 -- API (props tables are typed below)
---  Fonts.*, Colors.*, accent (team colour), MIN_TEXT, ROBUX
+--  Fonts.*, Colors.*, accent (team colour), MIN_TEXT, ROBUX, RAKE, KERB_H, KERB_PITCH, KERB_BAR
 --  tween corner stroke textStroke padding gradient bevel list frame text playClick inkOn isLight
+--  flatLip(gui, lip?) -> UIGradient: flat face + hard lip (replaces a bevel; cutters need it)
 --  fitText(label, maxSize?): whole TextSize fitted to the box, kept up to date (TextService)
 --  button(ButtonProps) -> TextButton       setButtonEnabled(b, on)
 --  robuxText(price) -> "<glyph> 1,234" for BuilderSans text; robuxRich(price) -> RichText string
@@ -30,8 +49,21 @@
 --    LabelTag puts the caption in a small dark tag across the bottom edge (compact HUD buttons)
 --  attention(gui, "bounce"|"wiggle"|"shine"|"pulse", opts?) -> stop(); stopAttention(gui, kind?)
 --    One shared Heartbeat driver; frozen while hidden, released when the gui is destroyed.
---  panel(PanelProps) -> Frame (Title set: header strip + title + close X + "Body" frame)
---  window(PanelProps) -> Window {root, header, title, close, body}
+--  Racing pieces:
+--  rakeClip(parent, pos, size, z?) -> Frame; slash(clip, x, width, color, SlashProps?) -> Frame
+--  kerb(parent, y, h?, width?, KerbProps?) -> Frame; kerbTape(parent, x, y, w, KerbTapeProps?)
+--  chequer(parent, cols, rows, size, ChequerProps?) -> Frame
+--  teamColors(team) -> primary, secondary, accent; teamMark(team) -> chevron colour on white
+--  livery(card, team, LiveryProps?) -> Frame; chevrons(parent, x, y, n?, color?, size?, props?)
+--  rakedPlate(panel, color, width, RakedPlateProps?) -> RakedPlate {root, plate, face, cap,
+--    chequer, slashes, setColor, setPanelColor, setWidth, setCapWidth}
+--  positionColor(pos); positionPlate(row, pos, props?) -> {root, label, setPosition}
+--  pill(parent, text, fill, PillProps?) -> Pill {root, label, setText, setColor}
+--  lamp(parent, d, on?, LampProps?) -> Lamp {root, glint, setOn}
+--  startLamps(parent, n?, StartLampsProps?) -> {root, lamps, setLit}; lampsFor(secondsLeft, n?)
+--  panel(PanelProps) -> Frame (Title set: pit header + title + close X + "Body" frame)
+--  window(PanelProps) -> Window {root, header, title, close, body, bodyTop, mid, rake, kerb}
+--  windowBodyTop(headerHeight?, pit?, kerb?) -> px from a window's top to its body
 --  crisp(gui, deep?) -> gui; safeScale(scale, smallestText) -> number (UIScale floor)
 --  hudScale(viewport) -> 1 | 2 | ... whole-number UIScale for the play HUD (2 from 2000 px tall)
 --  popIn(gui) popOut(gui) countTo(label, from, to, seconds, formatter)
@@ -97,6 +129,21 @@ Kit.Colors = {
 	RobuxBright = rgb(40, 230, 150), -- glow / shine on Robux surfaces
 	Disabled = rgb(118, 126, 150),
 	DisabledText = rgb(226, 230, 240),
+	-- racing trim (2026-12-02): accents on the bright look, never whole dark panels
+	Twill = rgb(38, 48, 92), -- the thin diagonal lines over Carbon, on end-caps only
+	KerbRed = rgb(240, 52, 52), -- = Red
+	KerbWhite = rgb(255, 255, 255),
+	PosGold = rgb(255, 196, 46), -- position plates: 1st (= Gold), 2nd, 3rd; 4th on are White
+	PosSilver = rgb(223, 228, 236),
+	PosBronze = rgb(224, 146, 74),
+	LampOn = rgb(255, 34, 34), -- start lights, lit and dark (the gantry and the NEXT RACE chip)
+	LampOff = rgb(48, 10, 12),
+	LampGlint = rgb(255, 190, 180), -- the highlight dot on a lit lamp: toy bulbs, not LEDs
+	-- what a time colour means: Purple = race best or a record, Green = a personal best or
+	-- faster, Yellow = slower (and your own row on the timing tower)
+	SectorRecord = rgb(170, 86, 255), -- = Purple
+	SectorFaster = rgb(58, 214, 88), -- = Green
+	SectorSlower = rgb(255, 212, 46), -- = Yellow
 }
 local C = Kit.Colors
 
@@ -106,6 +153,8 @@ Kit.ROBUX = utf8.char(0xE002)
 
 local MIN_TEXT = 14
 local STROKE_MIN = 18 -- text strokes only at this size and up
+local LIP_SHADE = 0.64 -- a flat face's hard lip: the fill times this
+local ROBUX_ATTR = "KitRobux" -- set on Robux surfaces: racing trim never goes on them
 local HOVER_SCALE = 1.04
 local PRESS_SCALE = 0.93
 
@@ -291,7 +340,20 @@ end
 ------------------------------------------------------------------------------------------------
 -- Shade: the top-lighter gradient plus a hard-edged darker lip along the bottom (3D button).
 
-local function shadeSequence(height: number, lip: number, hover: boolean): ColorSequence
+local function shadeSequence(height: number, lip: number, hover: boolean, flat: boolean?): ColorSequence
+	if flat then
+		-- flat face (exactly the fill, so a cutter in that colour leaves no seam) and a hard lip
+		if lip <= 0 or height <= lip * 2 then
+			return ColorSequence.new(grey(1))
+		end
+		local cut = 1 - lip / height
+		return ColorSequence.new({
+			ColorSequenceKeypoint.new(0, grey(1)),
+			ColorSequenceKeypoint.new(cut - 0.002, grey(1)),
+			ColorSequenceKeypoint.new(cut, grey(LIP_SHADE)),
+			ColorSequenceKeypoint.new(1, grey(LIP_SHADE)),
+		})
+	end
 	local face = if hover then 0.95 else 0.86
 	if lip <= 0 or height <= lip * 2 then
 		return ColorSequence.new(grey(1), grey(face))
@@ -316,7 +378,7 @@ local function localHeight(gui: GuiObject): number
 	return if h > 0 then h else 48
 end
 
-local function attachShade(gui: GuiObject, lip: number): (UIGradient, (boolean) -> ())
+local function attachShade(gui: GuiObject, lip: number, flat: boolean?): (UIGradient, (boolean) -> ())
 	local g = Instance.new("UIGradient")
 	g.Name = "Shade"
 	g.Rotation = 90
@@ -328,7 +390,7 @@ local function attachShade(gui: GuiObject, lip: number): (UIGradient, (boolean) 
 			return
 		end
 		lastH = h
-		g.Color = shadeSequence(h, lip, hover)
+		g.Color = shadeSequence(h, lip, hover, flat)
 	end
 	refresh(true)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
@@ -359,6 +421,18 @@ end
 -- The 3D-lip shade on any frame (cards, tiles). Returns the UIGradient ("Shade").
 function Kit.bevel(gui: GuiObject, lipPx: number?): UIGradient
 	local g = attachShade(gui, lipPx or 4)
+	return g
+end
+
+-- A FLAT face with the same hard lip (4 or 6 px) along the bottom: the face is exactly the fill,
+-- so a raked cutter painted in that colour (Kit.rakedPlate) shows no seam. Replaces the gui's
+-- Kit.bevel / panel "Shade" gradient. Returns the new UIGradient ("Shade").
+function Kit.flatLip(gui: GuiObject, lipPx: number?): UIGradient
+	local old = gui:FindFirstChild("Shade")
+	if old and old:IsA("UIGradient") then
+		old:Destroy()
+	end
+	local g = attachShade(gui, lipPx or 4, true)
 	return g
 end
 
@@ -1092,7 +1166,7 @@ end
 -- Robux-green buy button with the glyph price. No idle motion unless Attention asks for one
 -- (owner, 2026-11-19: Robux not in your face).
 function Kit.robuxButton(props: ButtonProps & { Price: (number | string)? }): TextButton
-	return button({
+	local b = button({
 		Name = props.Name or "RobuxButton",
 		Text = Kit.robuxRich(props.Price),
 		RichText = true,
@@ -1112,6 +1186,8 @@ function Kit.robuxButton(props: ButtonProps & { Price: (number | string)? }): Te
 		Parent = props.Parent,
 		Attention = props.Attention or "none",
 	})
+	b:SetAttribute(ROBUX_ATTR, true)
+	return b
 end
 
 function Kit.setRobuxPrice(b: TextButton, price: (number | string)?)
@@ -1130,7 +1206,7 @@ export type RobuxPillProps = {
 	ZIndex: number?,
 	Color: Color3?, -- default Colors.Robux
 	OnClick: (() -> ())?, -- makes the pill a button
-	Attention: (AttentionKind | "none")?, -- default "shine"
+	Attention: (AttentionKind | "none")?, -- default "none": Robux sits still
 }
 
 export type RobuxPill = {
@@ -1220,8 +1296,9 @@ function Kit.robuxPill(parent: Instance?, price: (number | string)?, props: Robu
 		amount.Size = UDim2.new(0, aw, 1, 0)
 	end
 	setPrice(price)
+	root:SetAttribute(ROBUX_ATTR, true)
 	root.Parent = parent
-	local kind = p.Attention or "shine"
+	local kind = p.Attention or "none"
 	if kind ~= "none" then
 		attention(root, kind :: AttentionKind, { Color = C.RobuxBright })
 	end
@@ -1486,23 +1563,917 @@ function Kit.iconButton(props: IconButtonProps): IconButton
 end
 
 ------------------------------------------------------------------------------------------------
+-- Racing pieces (2026-12-02, the owner: "more of a racing vibe ... still the same roblox vibe but
+-- more F1 tech"). Kerbs, chequers, raked plates, livery slashes, chevrons, position plates and
+-- start lamps: bright toy-like trim on the same chunky look.
+--
+-- Every slant is a rotated Frame inside an UNROTATED ClipsDescendants Frame (Kit.rakeClip). It
+-- clips correctly only while neither the clip nor any ancestor is rotated or a CanvasGroup.
+-- ClipsDescendants clips to a rectangle, not to a UICorner: keep every clip clear of rounded
+-- corners (or give the plate being clipped its own UICorner). A slash runs 2-3x the clip's height
+-- so its ends never show; only its long edges (and their UIStroke) do. Cutters paint over a FLAT
+-- face only (Kit.flatLip), never over Kit.bevel or a shade gradient. Build these once per window
+-- or HUD; never rebuild them per frame. No text is ever rotated, and none of this goes on a Robux
+-- surface (Kit.robuxButton / Kit.robuxPill refuse it with a warning).
+
+local RAKE = 20 -- degrees, a "/" lean
+local TAN = math.tan(math.rad(RAKE))
+local COS = math.cos(math.rad(RAKE))
+local KERB_H, KERB_PITCH, KERB_BAR = 10, 32, 16
+local SLASH_PITCH = 18 -- trailing slashes: 16 px after the rake, then every 18 px
+local CLIP_L, CLIP_R = 16, 76 -- a plate's rake clip: px left and right of the rake
+local CAP_L = 14 -- an end-cap's rake clip starts this far left of its rake
+
+Kit.RAKE = RAKE
+Kit.KERB_H = KERB_H
+Kit.KERB_PITCH = KERB_PITCH
+Kit.KERB_BAR = KERB_BAR
+
+local function scaled(c: Color3, k: number): Color3
+	return Color3.new(c.R * k, c.G * k, c.B * k)
+end
+
+local function cornerOf(gui: Instance): number
+	local c = gui:FindFirstChildOfClass("UICorner") :: UICorner?
+	if c then
+		return c.CornerRadius.Offset
+	end
+	return 0
+end
+
+-- The gui's width in design px (its offset, or AbsoluteSize over the UIScales it draws under);
+-- 0 while it is not laid out yet.
+local function designWidth(gui: GuiObject): number
+	local s = gui.Size.X
+	local auto = gui.AutomaticSize
+	if s.Scale == 0 and s.Offset > 0 and auto ~= Enum.AutomaticSize.X and auto ~= Enum.AutomaticSize.XY then
+		return s.Offset
+	end
+	local w = gui.AbsoluteSize.X
+	if w <= 0 then
+		return 0
+	end
+	return w / drawScale(gui)
+end
+
+local function onRobux(gui: Instance?): boolean
+	local node = gui
+	while node and not node:IsA("LayerCollector") do
+		if node:GetAttribute(ROBUX_ATTR) then
+			return true
+		end
+		node = node.Parent
+	end
+	return false
+end
+
+-- Racing trim on a Robux surface: warn and hide it (Robux stays plain and still).
+local function refuseRobux(target: Instance?, piece: GuiObject, what: string): boolean
+	if onRobux(target) then
+		warn(("Kit.%s: no racing trim on a Robux surface"):format(what))
+		piece.Visible = false
+		return true
+	end
+	return false
+end
+
+local function blankFrame(name: string, z: number): Frame
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.BackgroundTransparency = 1
+	f.BorderSizePixel = 0
+	f.ZIndex = z
+	return f
+end
+
+-- An unrotated, transparent clip for slashes (ClipsDescendants). Keep it clear of rounded corners.
+function Kit.rakeClip(parent: Instance, position: UDim2, size: UDim2, zIndex: number?): Frame
+	local f = blankFrame("RakeClip", zIndex or 1)
+	f.ClipsDescendants = true
+	f.Position = position
+	f.Size = size
+	f.Parent = parent
+	return f
+end
+
+export type SlashProps = {
+	Height: number?, -- the clip's height in px (default: read from the clip)
+	Stroke: number?, -- solid outline px on its long edges (default 0: none)
+	ZIndex: number?, -- default clip.ZIndex + 1
+	Name: string?,
+}
+
+-- A raked bar inside a rake clip: its left edge crosses x (px in the clip) at the clip's vertical
+-- middle and leans "/" at Kit.RAKE; it runs well past the clip's top and bottom. Rotation turns a
+-- gui about its centre, so the box is placed by its centre (AnchorPoint stays 0: Kit.crisp keeps
+-- its width).
+function Kit.slash(clip: GuiObject, x: number, width: number, color: Color3, props: SlashProps?): Frame
+	local p: SlashProps = props or {}
+	local h = p.Height or localHeight(clip)
+	local w = math.max(1, math.round(width))
+	local tall = math.round(h * 2 + w * 0.4 + 12)
+	local f = Instance.new("Frame")
+	f.Name = p.Name or "Slash"
+	f.BackgroundColor3 = color
+	f.BorderSizePixel = 0
+	f.Size = UDim2.fromOffset(w, tall)
+	f.Position = UDim2.new(0, math.round(x + w / (2 * COS) - w / 2), 0.5, -math.floor(tall / 2))
+	f.Rotation = RAKE
+	f.ZIndex = p.ZIndex or (clip.ZIndex + 1)
+	local stroke = p.Stroke or 0
+	if stroke > 0 then
+		Kit.stroke(f, C.Outline, stroke, 0)
+	end
+	f.Parent = clip
+	return f
+end
+
+-- Fills a clip with slashes every `pitch` px from x0 (kerb bars, twill lines), adding more if the
+-- clip grows (never rebuilt, never removed).
+local function stripes(clip: Frame, h: number, x0: number, pitch: number, barW: number, color: Color3, knownW: number?, hint: number?)
+	local made = 0
+	local function cover(w: number)
+		local need = math.ceil((w - x0 + h * TAN) / pitch) + 2
+		while made < need do
+			Kit.slash(clip, x0 + made * pitch, barW, color, { Height = h, Name = "Bar" })
+			made += 1
+		end
+	end
+	if knownW then
+		cover(knownW)
+		return
+	end
+	local function measure()
+		cover(designWidth(clip))
+	end
+	cover(hint or 0) -- the expected width, before the clip is laid out
+	measure()
+	clip:GetPropertyChangedSignal("AbsoluteSize"):Connect(measure)
+end
+
+export type KerbProps = {
+	X: number?, -- left px (default 0)
+	Bar: Color3?, -- the bars (default Colors.KerbRed; a team colour for a team kerb)
+	Base: Color3?, -- under the bars (default Colors.KerbWhite)
+	Pitch: number?, -- bar pitch px (default Kit.KERB_PITCH, 32)
+	BarWidth: number?, -- default Kit.KERB_BAR, 16
+	ZIndex: number?, -- default parent.ZIndex + 1
+	Name: string?,
+}
+
+-- A kerb strip at y: KerbWhite with KerbRed bars 16 px wide every 32 px, raked at Kit.RAKE and
+-- clipped. Height h (default Kit.KERB_H, 10); width px, or nil to span the parent from X to its
+-- right edge (bars are added if it grows). Straight edges only: keep it off rounded corners.
+function Kit.kerb(parent: GuiObject, y: number, h: number?, width: number?, props: KerbProps?): Frame
+	local p: KerbProps = props or {}
+	local kh = math.max(2, math.round(h or KERB_H))
+	local x = math.round(p.X or 0)
+	local size = if width then UDim2.fromOffset(math.round(width), kh) else UDim2.new(1, -x, 0, kh)
+	local clip = Kit.rakeClip(parent, UDim2.fromOffset(x, math.round(y)), size, p.ZIndex or (parent.ZIndex + 1))
+	clip.Name = p.Name or "Kerb"
+	clip.BackgroundTransparency = 0
+	clip.BackgroundColor3 = p.Base or C.KerbWhite
+	local pitch = p.Pitch or KERB_PITCH
+	stripes(clip, kh, -pitch, pitch, p.BarWidth or KERB_BAR, p.Bar or C.KerbRed, if width then math.round(width) else nil, designWidth(parent) - x)
+	refuseRobux(parent, clip, "kerb")
+	return clip
+end
+
+export type KerbTapeProps = {
+	Height: number?, -- default 8
+	Pitch: number?, -- default 24
+	BarWidth: number?, -- default 12
+	Bar: Color3?,
+	Base: Color3?,
+	ZIndex: number?, -- default parent.ZIndex + 2
+	Name: string?,
+}
+
+-- A small rounded kerb (8 px, radius 3, 2 px outline) w px long, centred on the line y: lay it
+-- across a panel's edge. The bars stop 3 px short of the rounded ends.
+function Kit.kerbTape(parent: GuiObject, x: number, y: number, w: number, props: KerbTapeProps?): Frame
+	local p: KerbTapeProps = props or {}
+	local h = even(p.Height or 8)
+	local width = math.round(w)
+	local holder = Kit.frame({
+		Name = p.Name or "KerbTape",
+		Color = p.Base or C.KerbWhite,
+		Size = UDim2.fromOffset(width, h),
+		Position = UDim2.fromOffset(math.round(x), math.round(y - h / 2)),
+		Radius = 3,
+		ZIndex = p.ZIndex or (parent.ZIndex + 2),
+	})
+	local edge = Kit.stroke(holder, C.Outline, 2, 0)
+	edge.Name = "Edge"
+	local inner = Kit.rakeClip(holder, UDim2.fromOffset(3, 0), UDim2.new(1, -6, 1, 0), holder.ZIndex + 1)
+	local pitch = p.Pitch or 24
+	stripes(inner, h, -pitch, pitch, p.BarWidth or 12, p.Bar or C.KerbRed, width - 6)
+	holder.Parent = parent
+	refuseRobux(parent, holder, "kerbTape")
+	return holder
+end
+
+export type ChequerProps = {
+	Name: string?,
+	Position: UDim2?,
+	AnchorPoint: Vector2?,
+	LayoutOrder: number?,
+	ZIndex: number?, -- default 2
+	Stroke: number?, -- outline px round the whole flag (default 2; 0 for none)
+}
+
+-- A chequered strip: cols x rows squares of `size` px, alternating White (top-left) and Ink.
+function Kit.chequer(parent: Instance?, cols: number, rows: number, size: number, props: ChequerProps?): Frame
+	local p: ChequerProps = props or {}
+	local s = math.max(2, math.round(size))
+	local f = Instance.new("Frame")
+	f.Name = p.Name or "Chequer"
+	f.BackgroundColor3 = C.White
+	f.BorderSizePixel = 0
+	f.Size = UDim2.fromOffset(cols * s, rows * s)
+	f.Position = p.Position or UDim2.new()
+	f.AnchorPoint = p.AnchorPoint or Vector2.zero
+	f.LayoutOrder = p.LayoutOrder or 0
+	f.ZIndex = p.ZIndex or 2
+	local stroke = p.Stroke or 2
+	if stroke > 0 then
+		local edge = Kit.stroke(f, C.Outline, stroke, 0)
+		edge.Name = "Edge"
+	end
+	for r = 0, rows - 1 do
+		for c = 0, cols - 1 do
+			if (r + c) % 2 == 1 then
+				local sq = Instance.new("Frame")
+				sq.Name = "Sq"
+				sq.BackgroundColor3 = C.Ink
+				sq.BorderSizePixel = 0
+				sq.Position = UDim2.fromOffset(c * s, r * s)
+				sq.Size = UDim2.fromOffset(s, s)
+				sq.ZIndex = f.ZIndex + 1
+				sq.Parent = f
+			end
+		end
+	end
+	f.Parent = parent
+	return f
+end
+
+-- A team's livery as Config/Teams stores it (hex strings).
+export type TeamLivery = { primary: string, secondary: string, accent: string }
+
+function Kit.teamColors(team: TeamLivery): (Color3, Color3, Color3)
+	return Color3.fromHex(team.primary), Color3.fromHex(team.secondary), Color3.fromHex(team.accent)
+end
+
+-- The colour a team's marks (chevrons) take on a white button: the primary, or for a light
+-- primary (Silver) the accent if it reads on white, else grey.
+function Kit.teamMark(team: TeamLivery): Color3
+	local primary, _, accent = Kit.teamColors(team)
+	if not isLightFill(primary) then
+		return primary
+	end
+	if not isLightFill(accent) and luma(accent) < 0.62 then
+		return accent
+	end
+	return C.Disabled
+end
+
+export type LiveryProps = {
+	Width: number?, -- clip width (default 68)
+	Height: number?, -- clip height from Top (default: card height - 50, at least 24); stop it above the motto and buttons
+	Right: number?, -- px from the card's right edge (default: its corner radius + 2, clear of the corner)
+	Top: number?, -- default 0
+	Fill: Color3?, -- the card fill under the slashes (default card.BackgroundColor3)
+	Stroke: boolean?, -- force the 2 px outline on or off (default: only on a slash within 40 luminance of the fill)
+	ZIndex: number?, -- default card.ZIndex + 1
+}
+
+-- Two raked livery slashes in a card's upper-right: the team's secondary (14 px) and accent
+-- (7 px), 6 px apart. Returns the clip ("Livery"; children "Secondary" and "Accent").
+function Kit.livery(card: GuiObject, team: TeamLivery, props: LiveryProps?): Frame
+	local p: LiveryProps = props or {}
+	local _, secondary, accent = Kit.teamColors(team)
+	local w = math.round(p.Width or 68)
+	local h = math.round(p.Height or math.max(24, localHeight(card) - 50))
+	local right = math.round(p.Right or (cornerOf(card) + 2))
+	local clip = Kit.rakeClip(card, UDim2.new(1, -(right + w), 0, math.round(p.Top or 0)), UDim2.fromOffset(w, h), p.ZIndex or (card.ZIndex + 1))
+	clip.Name = "Livery"
+	local fill = p.Fill or card.BackgroundColor3
+	local force = p.Stroke
+	local function strokeFor(c: Color3): number
+		if force ~= nil then
+			return if force then 2 else 0
+		end
+		return if math.abs(luma(c) - luma(fill)) * 255 < 40 then 2 else 0
+	end
+	local w1, gap, w2 = 14, 6, 7
+	local span = (w1 + w2) / COS + gap
+	local x0 = math.floor((w - span) / 2)
+	Kit.slash(clip, x0, w1, secondary, { Height = h, Stroke = strokeFor(secondary), Name = "Secondary" })
+	Kit.slash(clip, x0 + math.round(w1 / COS) + gap, w2, accent, { Height = h, Stroke = strokeFor(accent), Name = "Accent" })
+	refuseRobux(card, clip, "livery")
+	return clip
+end
+
+export type ChevronProps = {
+	Name: string?,
+	Pitch: number?, -- px between marks (default size + 2)
+	ZIndex: number?, -- default parent.ZIndex + 1
+}
+
+-- n ">" speed marks (default 3) in `color` (default White): each two 4 px round-ended bars
+-- `size` px long (default 10), turned +40 and -40 degrees about their right ends. (x, y) is the
+-- top-left of the returned box (about (n - 1) * pitch + 0.77 * size + 4 wide, 1.29 * size + 4
+-- tall). Never on a Robux surface.
+function Kit.chevrons(parent: GuiObject, x: number, y: number, n: number?, color: Color3?, size: number?, props: ChevronProps?): Frame
+	local p: ChevronProps = props or {}
+	local count = math.max(1, n or 3)
+	local len = math.max(4, math.round(size or 10))
+	local pitch = p.Pitch or (len + 2)
+	local ang = math.rad(40)
+	local reachX, reachY = len * math.cos(ang), len * math.sin(ang)
+	local boxW = even((count - 1) * pitch + reachX + 4)
+	local boxH = even(2 * reachY + 4)
+	local box = blankFrame(p.Name or "Chevrons", p.ZIndex or (parent.ZIndex + 1))
+	box.Size = UDim2.fromOffset(boxW, boxH)
+	box.Position = UDim2.fromOffset(math.round(x), math.round(y))
+	local fill = color or C.White
+	for i = 0, count - 1 do
+		local tipX, tipY = i * pitch + reachX + 2, boxH / 2
+		for _, sign in { 1, -1 } do
+			local cx = tipX - (len / 2) * math.cos(ang)
+			local cy = tipY - sign * (len / 2) * math.sin(ang)
+			local bar = Instance.new("Frame")
+			bar.Name = "Bar"
+			bar.BackgroundColor3 = fill
+			bar.BorderSizePixel = 0
+			bar.Size = UDim2.fromOffset(len, 4)
+			bar.Position = UDim2.fromOffset(cx - len / 2, cy - 2)
+			bar.Rotation = 40 * sign
+			bar.ZIndex = box.ZIndex + 1
+			Kit.corner(bar, 2)
+			bar.Parent = box
+		end
+	end
+	box.Parent = parent
+	refuseRobux(parent, box, "chevrons")
+	return box
+end
+
+export type SlashSpec = { Color: Color3, Width: number? } -- Width default 7
+export type ChequerSpec = { cols: number, rows: number, size: number? } -- size default 10
+
+export type RakedPlateProps = {
+	Name: string?,
+	Height: number?, -- band height from the panel's top (default: the whole panel)
+	PanelWidth: number?, -- design px (default: the panel's offset width, if it has one)
+	PanelHeight: number?, -- design px (default: the panel's height)
+	Radius: number?, -- the panel's corner radius (default: its UICorner)
+	PanelColor: Color3?, -- the cutter's colour (default panel.BackgroundColor3)
+	SquareBottom: boolean?, -- the panel's bottom corners are square (a window header)
+	Lip: number?, -- whole-panel plates: flat face plus a hard lip this tall (4 or 6) along the bottom
+	Stroke: number?, -- rake-edge outline px (default 3; 2 on bands under 30 px)
+	Gloss: boolean?, -- the window header's gloss on the plate
+	Slash: Color3?, -- one trailing slash (7 px)
+	Slashes: { SlashSpec }?, -- several trailing slashes, 18 px apart
+	TwillEnd: (boolean | number)?, -- Carbon with twill: true = from the rake to the right edge; a number = an end-cap that wide with its own raked left edge
+	Chequer: ChequerSpec?, -- in the twill end (or at the right end without one)
+	ChequerRight: number?, -- px from the panel's right edge to the chequer (default 12)
+	ZIndex: number?, -- default panel.ZIndex + 1
+}
+
+export type RakedPlate = {
+	root: Frame, -- holds every piece (band-sized, over the panel)
+	plate: Frame, -- the flat colour plate
+	face: Frame, -- unrotated box over the plate, left of the rake: put the text here
+	cap: Frame?, -- the twill end (hide it on a narrow panel)
+	chequer: Frame?,
+	slashes: { Frame },
+	setColor: (color: Color3) -> (),
+	setPanelColor: (color: Color3) -> (),
+	setWidth: (width: number) -> (), -- move the rake (the plate's text changed)
+	setCapWidth: (width: number) -> (), -- a numeric TwillEnd: resize the end-cap
+}
+
+-- A flat-colour plate from the panel's left edge whose right edge is raked at Kit.RAKE: a cutter
+-- in the panel colour with a 2-3 px outline paints the rest of it away. `width` is where the rake
+-- crosses the band's middle. The plate carries the panel's corner radius, so it matches the
+-- panel's rounded left corners. Text goes in the returned `face`.
+function Kit.rakedPlate(panel: GuiObject, color: Color3, width: number, props: RakedPlateProps?): RakedPlate
+	local p: RakedPlateProps = props or {}
+	local panelH = math.round(p.PanelHeight or localHeight(panel))
+	local bandH = math.round(math.min(p.Height or panelH, panelH))
+	local whole = bandH >= panelH
+	local radius = math.round(p.Radius or cornerOf(panel))
+	local lip = if whole then math.round(p.Lip or 0) else 0
+	local faceH = bandH - lip
+	local stroke = p.Stroke or (if bandH >= 30 then 3 else 2)
+	local panelColor = p.PanelColor or panel.BackgroundColor3
+	local z = p.ZIndex or (panel.ZIndex + 1)
+	local roundBottom = whole and not p.SquareBottom
+	local twill = p.TwillEnd
+	local fullCap = twill == true
+	local panelW = p.PanelWidth or (if panel.Size.X.Scale == 0 and panel.Size.X.Offset > 0 then panel.Size.X.Offset else nil)
+	local W = math.round(width)
+
+	local root = blankFrame(p.Name or "RakedPlate", z)
+	root.Size = UDim2.new(1, 0, 0, bandH)
+	root.Parent = panel
+	if lip > 0 then
+		Kit.flatLip(panel, lip)
+	end
+
+	-- the plate: flat colour, the panel's corner radius, squared where the panel is square
+	local plate = Kit.frame({ Name = "Plate", Color = color, Size = UDim2.fromOffset(W + 60, bandH), Radius = radius, ZIndex = z + 1, Parent = root })
+	local square: Frame? = nil
+	if radius > 0 and not roundBottom then
+		local sh = math.min(radius, math.floor(bandH / 2))
+		square = Kit.frame({
+			Name = "Square",
+			Color = color,
+			Radius = 0,
+			Size = UDim2.new(1, 0, 0, sh),
+			Position = UDim2.new(0, 0, 1, -sh),
+			ZIndex = z + 1,
+			Parent = plate,
+		})
+	end
+	if lip > 0 then
+		Kit.flatLip(plate, lip)
+	end
+	local gloss: Frame? = nil
+	if p.Gloss then
+		gloss = Kit.frame({
+			Name = "Gloss",
+			Color = C.White,
+			Transparency = 0.84,
+			Size = UDim2.fromOffset(W + 40, math.floor(bandH * 0.36)),
+			Position = UDim2.fromOffset(8, 5),
+			Radius = math.floor(bandH * 0.18),
+			ZIndex = z + 2,
+			Parent = plate,
+		})
+	end
+
+	-- the cutter: the panel colour over everything right of the rake (a full twill end is its own)
+	local cutClip: Frame? = nil
+	local cutter: Frame? = nil
+	local lipStrip: Frame? = nil
+	if not fullCap then
+		local cw = CLIP_L + CLIP_R
+		local clip = Kit.rakeClip(root, UDim2.fromOffset(W - CLIP_L, 0), UDim2.fromOffset(cw, faceH), z + 3)
+		cutter = Kit.slash(clip, CLIP_L, cw + faceH, panelColor, { Height = faceH, Stroke = stroke, Name = "Cutter" })
+		cutClip = clip
+		if lip > 0 then
+			-- the panel's own lip, right of the rake, over the plate's lip
+			local x0 = math.round(W - faceH / 2 * TAN)
+			lipStrip = Kit.frame({
+				Name = "LipStrip",
+				Color = scaled(panelColor, LIP_SHADE),
+				Radius = 0,
+				Size = UDim2.fromOffset(W + 62 - x0, lip),
+				Position = UDim2.fromOffset(x0, faceH),
+				ZIndex = z + 3,
+				Parent = root,
+			})
+		end
+	end
+
+	-- the Carbon and twill end
+	local cap: Frame? = nil
+	local chequer: Frame? = nil
+	local capPlace: ((UDim) -> ())? = nil
+	if twill then
+		local box = blankFrame("TwillEnd", z + 4)
+		box.Size = UDim2.fromScale(1, 1)
+		box.Parent = root
+		local fillIn = math.ceil(bandH / 2 * TAN) + 2 -- the fill starts right of the rake's top
+		local fill = Kit.frame({ Name = "Fill", Color = C.Carbon, Radius = radius, ZIndex = z + 4, Parent = box })
+		if radius > 0 and not roundBottom then
+			local sh = math.min(radius, math.floor(bandH / 2))
+			Kit.frame({ Name = "Square", Color = C.Carbon, Radius = 0, Size = UDim2.new(1, 0, 0, sh), Position = UDim2.new(0, 0, 1, -sh), ZIndex = z + 4, Parent = fill })
+		end
+		local ccW = CAP_L + fillIn + radius + 2
+		local cClip = Kit.rakeClip(box, UDim2.new(), UDim2.fromOffset(ccW, bandH), z + 5)
+		Kit.slash(cClip, CAP_L, ccW + bandH, C.Carbon, { Height = bandH, Stroke = stroke, Name = "Cutter" })
+		local tClip = Kit.rakeClip(box, UDim2.new(), UDim2.fromOffset(0, bandH), z + 6)
+		tClip.Name = "Twill"
+		stripes(tClip, bandH, CAP_L + 5, 10, 4, C.Twill, nil, if fullCap then (panelW or 0) - W else math.round(twill :: number))
+		capPlace = function(left: UDim)
+			fill.Position = UDim2.new(left.Scale, left.Offset + fillIn, 0, 0)
+			fill.Size = UDim2.new(1 - left.Scale, -(left.Offset + fillIn), 0, bandH)
+			cClip.Position = UDim2.new(left.Scale, left.Offset - CAP_L, 0, 0)
+			tClip.Position = UDim2.new(left.Scale, left.Offset - CAP_L, 0, 0)
+			tClip.Size = UDim2.new(1 - left.Scale, -(left.Offset - CAP_L) - math.max(radius, 1), 0, bandH)
+		end
+		if fullCap then
+			capPlace(UDim.new(0, W))
+		else
+			capPlace(UDim.new(1, -math.round(twill :: number)))
+		end
+		cap = box
+	end
+	local spec = p.Chequer
+	if spec then
+		local s = spec.size or 10
+		local cqW, cqH = spec.cols * s, spec.rows * s
+		chequer = Kit.chequer(cap or root, spec.cols, spec.rows, s, {
+			Position = UDim2.new(1, -(math.round(p.ChequerRight or 12) + cqW), 0, math.floor((faceH - cqH) / 2)),
+			ZIndex = z + 7,
+		})
+	end
+
+	-- trailing slashes, over the cutter and the twill
+	local slashes: { Frame } = {}
+	local specs: { SlashSpec } = p.Slashes or {}
+	local one = p.Slash
+	if one and #specs == 0 then
+		specs = { { Color = one } }
+	end
+	local slashClip: Frame? = nil
+	if #specs > 0 then
+		local clip = Kit.rakeClip(root, UDim2.fromOffset(W - CLIP_L, 0), UDim2.fromOffset(CLIP_L + CLIP_R, faceH), z + 8)
+		for i, sp in specs do
+			table.insert(slashes, Kit.slash(clip, CLIP_L + 16 + (i - 1) * SLASH_PITCH, sp.Width or 7, sp.Color, { Height = faceH, Stroke = 2, Name = "Slash" .. i }))
+		end
+		slashClip = clip
+	end
+
+	local faceIn = math.ceil(faceH / 2 * TAN) + 4
+	local face = blankFrame("Face", z + 9)
+	face.Size = UDim2.fromOffset(W - faceIn, faceH)
+	face.Parent = root
+
+	-- keep the plate and its clips clear of the panel's right corners
+	local function clampW(w: number): number
+		if panelW then
+			return math.min(w, panelW - radius - CLIP_R - 1)
+		end
+		return w
+	end
+
+	local function setWidth(width2: number)
+		W = math.round(clampW(width2))
+		plate.Size = UDim2.fromOffset(W + 60, bandH)
+		local g = gloss
+		if g then
+			g.Size = UDim2.fromOffset(W + 40, g.Size.Y.Offset)
+		end
+		local cc = cutClip
+		if cc then
+			cc.Position = UDim2.fromOffset(W - CLIP_L, 0)
+		end
+		local ls = lipStrip
+		if ls then
+			local x0 = math.round(W - faceH / 2 * TAN)
+			ls.Position = UDim2.fromOffset(x0, faceH)
+			ls.Size = UDim2.fromOffset(W + 62 - x0, lip)
+		end
+		local sc = slashClip
+		if sc then
+			sc.Position = UDim2.fromOffset(W - CLIP_L, 0)
+		end
+		face.Size = UDim2.fromOffset(W - faceIn, faceH)
+		local place = capPlace
+		if fullCap and place then
+			place(UDim.new(0, W))
+		end
+	end
+	if W ~= clampW(W) then
+		setWidth(W)
+	end
+
+	refuseRobux(panel, root, "rakedPlate")
+	return {
+		root = root,
+		plate = plate,
+		face = face,
+		cap = cap,
+		chequer = chequer,
+		slashes = slashes,
+		setColor = function(c: Color3)
+			plate.BackgroundColor3 = c
+			local sq = square
+			if sq then
+				sq.BackgroundColor3 = c
+			end
+		end,
+		setPanelColor = function(c: Color3)
+			local cut = cutter
+			if cut then
+				cut.BackgroundColor3 = c
+			end
+			local ls = lipStrip
+			if ls then
+				ls.BackgroundColor3 = scaled(c, LIP_SHADE)
+			end
+		end,
+		setWidth = setWidth,
+		setCapWidth = function(w: number)
+			local place = capPlace
+			if place and not fullCap then
+				place(UDim.new(1, -math.round(w)))
+			end
+		end,
+	}
+end
+
+export type PositionPlateProps = {
+	Name: string?,
+	Width: number?, -- default 30
+	Radius: number?, -- the row's corner radius (default: its UICorner)
+	TextSize: number?, -- default 16
+	ZIndex: number?, -- default row.ZIndex + 1
+}
+
+export type PositionPlate = {
+	root: Frame,
+	label: TextLabel,
+	setPosition: (pos: number) -> (),
+}
+
+-- Plate colour for a race position: gold, silver, bronze, then white. All take Ink text.
+function Kit.positionColor(pos: number): Color3
+	if pos == 1 then
+		return C.PosGold
+	elseif pos == 2 then
+		return C.PosSilver
+	elseif pos == 3 then
+		return C.PosBronze
+	end
+	return C.White
+end
+
+-- The position plate at the left end of a tower row: full row height, the row's rounded left
+-- corners, a 2 px outline rule on its right, the number in Ink FredokaOne.
+function Kit.positionPlate(row: GuiObject, pos: number, props: PositionPlateProps?): PositionPlate
+	local p: PositionPlateProps = props or {}
+	local w = even(p.Width or 30)
+	local radius = math.round(p.Radius or cornerOf(row))
+	local z = p.ZIndex or (row.ZIndex + 1)
+	local fill = Kit.positionColor(pos)
+	local root = Kit.frame({ Name = p.Name or "Position", Color = fill, Size = UDim2.new(0, w, 1, 0), Radius = radius, ZIndex = z, Parent = row })
+	local square: Frame? = nil
+	if radius > 0 then
+		square = Kit.frame({ Name = "Square", Color = fill, Radius = 0, Size = UDim2.new(0, radius, 1, 0), Position = UDim2.new(1, -radius, 0, 0), ZIndex = z, Parent = root })
+	end
+	Kit.frame({ Name = "Rule", Color = C.Outline, Radius = 0, Size = UDim2.new(0, 2, 1, 0), Position = UDim2.fromScale(1, 0), ZIndex = z + 1, Parent = root })
+	local label = Kit.text({
+		Name = "Number",
+		Text = tostring(pos),
+		Font = Kit.Fonts.Title,
+		TextSize = p.TextSize or 16,
+		Color = C.Ink,
+		XAlign = Enum.TextXAlignment.Center,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = z + 2,
+		Parent = root,
+	})
+	local function setPosition(n: number)
+		local c = Kit.positionColor(n)
+		root.BackgroundColor3 = c
+		local sq = square
+		if sq then
+			sq.BackgroundColor3 = c
+		end
+		label.Text = tostring(n)
+	end
+	return { root = root, label = label, setPosition = setPosition }
+end
+
+export type PillProps = {
+	Name: string?,
+	Height: number?, -- default 22
+	TextSize: number?, -- default 16
+	Font: Font?, -- default Fonts.Title
+	TextColor: Color3?, -- default Kit.inkOn(fill)
+	PadX: number?, -- default 8
+	MinWidth: number?,
+	Position: UDim2?,
+	AnchorPoint: Vector2?,
+	LayoutOrder: number?,
+	ZIndex: number?, -- default 2
+}
+
+export type Pill = {
+	root: Frame,
+	label: TextLabel,
+	setText: (text: string) -> (),
+	setColor: (fill: Color3) -> (),
+}
+
+-- A small rounded tag (2 px outline) sized to its text in whole pixels: lap deltas in the sector
+-- colours, the purple BEST tag. Not for prices (Kit.robuxPill).
+function Kit.pill(parent: Instance?, text: string, fill: Color3, props: PillProps?): Pill
+	local p: PillProps = props or {}
+	local h = even(p.Height or 22)
+	local ts = textSize(p.TextSize or 16)
+	local font = p.Font or Kit.Fonts.Title
+	local padX = p.PadX or 8
+	local root = Kit.frame({
+		Name = p.Name or "Pill",
+		Color = fill,
+		Size = UDim2.fromOffset(h * 2, h),
+		Position = p.Position,
+		AnchorPoint = p.AnchorPoint,
+		Radius = math.floor(h / 2),
+		LayoutOrder = p.LayoutOrder,
+		ZIndex = p.ZIndex or 2,
+	})
+	local edge = Kit.stroke(root, C.Outline, 2, 0)
+	edge.Name = "Edge"
+	local fixedInk = p.TextColor
+	local label = Kit.text({
+		Name = "Label",
+		Font = font,
+		TextSize = ts,
+		Color = fixedInk or Kit.inkOn(fill, ts),
+		XAlign = Enum.TextXAlignment.Center,
+		Size = UDim2.fromScale(1, 1),
+		Outline = true,
+		ZIndex = root.ZIndex + 1,
+		Parent = root,
+	})
+	local measure = measureFont(font)
+	local function setText(s: string)
+		label.Text = s
+		local tw = math.ceil(TextService:GetTextSize(s, ts, measure, Vector2.new(4096, 4096)).X)
+		root.Size = UDim2.fromOffset(even(math.max(p.MinWidth or 0, tw + 2 + padX * 2)), h)
+	end
+	setText(text)
+	root.Parent = parent
+	return {
+		root = root,
+		label = label,
+		setText = setText,
+		setColor = function(c: Color3)
+			root.BackgroundColor3 = c
+			if not fixedInk then
+				label.TextColor3 = Kit.inkOn(c, ts)
+			end
+		end,
+	}
+end
+
+export type LampProps = {
+	Name: string?,
+	Position: UDim2?,
+	AnchorPoint: Vector2?,
+	LayoutOrder: number?,
+	ZIndex: number?, -- default 2
+	Border: number?, -- outline px (default 2)
+}
+
+export type Lamp = {
+	root: Frame,
+	glint: Frame,
+	setOn: (on: boolean) -> (),
+}
+
+-- A start-light bulb: a d px circle (even) in LampOn or LampOff with a solid outline and a soft
+-- top-lighter shade; lit, it shows a LampGlint dot (d x 0.28) at its top-left.
+function Kit.lamp(parent: Instance?, d: number, on: boolean?, props: LampProps?): Lamp
+	local p: LampProps = props or {}
+	local size = even(d)
+	local f = Kit.frame({
+		Name = p.Name or "Lamp",
+		Color = if on then C.LampOn else C.LampOff,
+		Size = UDim2.fromOffset(size, size),
+		Position = p.Position,
+		AnchorPoint = p.AnchorPoint,
+		Radius = 0,
+		LayoutOrder = p.LayoutOrder,
+		ZIndex = p.ZIndex or 2,
+	})
+	local round = Instance.new("UICorner")
+	round.CornerRadius = UDim.new(0.5, 0)
+	round.Parent = f
+	local edge = Kit.stroke(f, C.Outline, p.Border or 2, 0)
+	edge.Name = "Edge"
+	local shade = Kit.gradient(f, grey(1), grey(0.8), 90)
+	shade.Name = "Shade"
+	local g = math.max(2, math.round(size * 0.28))
+	local glint = Kit.frame({
+		Name = "Glint",
+		Color = C.LampGlint,
+		Size = UDim2.fromOffset(g, g),
+		Position = UDim2.fromOffset(math.round(size * 0.2), math.round(size * 0.16)),
+		Radius = 0,
+		ZIndex = f.ZIndex + 1,
+		Parent = f,
+	})
+	local dot = Instance.new("UICorner")
+	dot.CornerRadius = UDim.new(0.5, 0)
+	dot.Parent = glint
+	glint.Visible = on == true
+	f.Parent = parent
+	return {
+		root = f,
+		glint = glint,
+		setOn = function(v: boolean)
+			f.BackgroundColor3 = if v then C.LampOn else C.LampOff
+			glint.Visible = v
+		end,
+	}
+end
+
+export type StartLampsProps = {
+	Name: string?,
+	Size: number?, -- lamp px (default 12)
+	Gap: number?, -- px between lamps (default 5; the outlines sit in it)
+	Border: number?, -- lamp outline px (default 2)
+	Position: UDim2?,
+	AnchorPoint: Vector2?,
+	LayoutOrder: number?,
+	ZIndex: number?, -- default 2
+}
+
+export type StartLamps = {
+	root: Frame, -- n * Size + (n - 1) * Gap wide, Size tall
+	lamps: { Lamp },
+	setLit: (k: number) -> (), -- light the first k (clamped to 0..n)
+}
+
+-- A row of n start lamps (default 5), left to right, all dark.
+function Kit.startLamps(parent: Instance?, n: number?, props: StartLampsProps?): StartLamps
+	local p: StartLampsProps = props or {}
+	local count = math.max(1, n or 5)
+	local d = even(p.Size or 12)
+	local gap = math.round(p.Gap or 5)
+	local root = blankFrame(p.Name or "StartLamps", p.ZIndex or 2)
+	root.Size = UDim2.fromOffset(count * d + (count - 1) * gap, d)
+	root.Position = p.Position or UDim2.new()
+	root.AnchorPoint = p.AnchorPoint or Vector2.zero
+	root.LayoutOrder = p.LayoutOrder or 0
+	local layout = Kit.list(root, gap, true)
+	layout.VerticalAlignment = Enum.VerticalAlignment.Center
+	local lamps: { Lamp } = {}
+	for i = 1, count do
+		lamps[i] = Kit.lamp(root, d, false, { Name = "Lamp" .. i, LayoutOrder = i, ZIndex = root.ZIndex + 1, Border = p.Border })
+	end
+	local lit = 0
+	local function setLit(k: number)
+		local m = math.clamp(math.floor(k), 0, count)
+		if m == lit then
+			return
+		end
+		lit = m
+		for i, lamp in lamps do
+			lamp.setOn(i <= m)
+		end
+	end
+	root.Parent = parent
+	return { root = root, lamps = lamps, setLit = setLit }
+end
+
+-- How many of n countdown lamps are lit with secondsLeft to go: none while more than n minutes
+-- remain, then one more each minute (5 lamps: 1 from 5:00, all 5 in the last minute).
+function Kit.lampsFor(secondsLeft: number, n: number?): number
+	local count = n or 5
+	if secondsLeft > count * 60 then
+		return 0
+	end
+	return math.clamp(count - math.floor((secondsLeft - 1) / 60), 1, count)
+end
+
+------------------------------------------------------------------------------------------------
 -- Panels and windows
 
 export type PanelProps = FrameProps & {
-	Accent: Color3?, -- header strip / accent tab colour (default Kit.accent)
-	Title: string?, -- set: build window chrome (header strip, title, Body frame)
+	Accent: Color3?, -- header plate / accent tab colour (default Kit.accent)
+	Title: string?, -- set: build window chrome (header, title, Body frame)
 	OnClose: (() -> ())?, -- adds the red X close button to the header
 	HeaderHeight: number?, -- default 56
 	NoStripe: boolean?, -- plain panels: skip the accent tab
+	Pit: boolean?, -- the pit header (default true); false: the plain accent header strip
+	PlateW: number?, -- pit header: where the plate's rake crosses (default: title width + 56, at least 160)
+	Kerb: boolean?, -- pit header: the kerb strip under the header (default true)
 }
 
 export type Window = {
 	root: Frame,
-	header: Frame, -- recolour via header.BackgroundColor3 (its square-off and title follow)
+	header: Frame, -- recolour via header.BackgroundColor3 (its plate, slashes and title follow)
 	title: TextLabel,
 	close: TextButton?,
 	body: Frame, -- content area under the header, 14 px padding
+	bodyTop: number, -- px from the window's top to the body (Kit.windowBodyTop)
+	mid: Frame?, -- pit header: the clear stretch between the slashes and the end-cap (tabs go here)
+	rake: RakedPlate?, -- pit header: the accent plate, slashes, end-cap and chequer
+	kerb: Frame?,
 }
+
+local HEADER_SLASH_1, HEADER_SLASH_2 = 9, 6
+local HEADER_CQ_COLS, HEADER_CQ_ROWS, HEADER_CQ_PX = 10, 2, 10 -- the header's chequered flag
+
+-- px from a window's top to its body: header, 3 px outline, and with the pit header a 10 px kerb
+-- and a second outline (56 -> 72; 59 without the pit header).
+function Kit.windowBodyTop(headerHeight: number?, pit: boolean?, kerb: boolean?): number
+	local hh = even(headerHeight or 56)
+	if pit ~= false and kerb ~= false then
+		return hh + 6 + KERB_H
+	end
+	return hh + 3
+end
 
 local function panelBase(props: PanelProps): Frame
 	local f = Kit.frame({
@@ -1523,12 +2494,110 @@ local function panelBase(props: PanelProps): Frame
 	return f
 end
 
+-- Speed slashes on a header plate: yellow then white; on a yellow plate, white then the plate's own colour.
+local function headerSlashes(accent: Color3): (Color3, Color3)
+	if accent.R > 0.85 and accent.G > 0.7 and accent.B < 0.5 then
+		return C.White, accent
+	end
+	return C.Yellow, C.White
+end
+
+-- The pit header: a PanelDark base; the accent plate (gloss, flat face) raked off at PlateW with
+-- a 3 px outline; two speed slashes; a Carbon and twill end-cap (raked left edge) holding the
+-- chequer and the red X. A narrow window drops the chequer, then the end-cap.
+local function pitHeader(f: Frame, header: Frame, props: PanelProps, hh: number, radius: number, accent: Color3, z: number, closeSpace: number): (RakedPlate, Frame, (TextLabel) -> ())
+	header.BackgroundTransparency = 1 -- its colour still drives the plate (callers recolour it)
+	local squareH = math.min(radius, math.floor(hh / 2))
+	local base = Kit.frame({ Name = "Base", Size = UDim2.fromScale(1, 1), Color = C.PanelDark, Radius = radius, ZIndex = z + 1, Parent = header })
+	Kit.frame({ Name = "Square", Size = UDim2.new(1, 0, 0, squareH), Position = UDim2.new(0, 0, 1, -squareH), Color = C.PanelDark, Radius = 0, ZIndex = z + 1, Parent = base })
+
+	local ts = if hh >= 52 then 30 else 24
+	local fixedPlate = props.PlateW
+	local function plateFor(text: string): number
+		if fixedPlate then
+			return math.round(fixedPlate)
+		end
+		return math.max(160, textWidth(text, ts) + 56)
+	end
+	local fullCapW = HEADER_CQ_COLS * HEADER_CQ_PX + 24 + closeSpace
+	local smallCapW = if closeSpace > 0 then closeSpace + 24 else 0
+	local s1, s2 = headerSlashes(accent)
+	local knownW = designWidth(f)
+	local rake = Kit.rakedPlate(base, accent, plateFor(props.Title or ""), {
+		Name = "Pit",
+		PanelWidth = if knownW > 0 then knownW else nil,
+		PanelHeight = hh,
+		Radius = radius,
+		PanelColor = C.PanelDark,
+		SquareBottom = true,
+		Stroke = 3,
+		Gloss = true,
+		Slashes = { { Color = s1, Width = HEADER_SLASH_1 }, { Color = s2, Width = HEADER_SLASH_2 } },
+		TwillEnd = fullCapW,
+		Chequer = { cols = HEADER_CQ_COLS, rows = HEADER_CQ_ROWS, size = HEADER_CQ_PX },
+		ChequerRight = closeSpace + 12,
+		ZIndex = z + 1,
+	})
+	local mid = blankFrame("Mid", z + 2)
+	mid.Parent = header
+
+	-- Lay the plate, end-cap and mid out for the title and the window's width (moves, never rebuilds).
+	local function attach(title: TextLabel)
+		local lastKey = ""
+		local function layout()
+			local W = designWidth(f)
+			local pw = plateFor(title.Text)
+			local key = string.format("%d|%d", W, pw)
+			if key == lastKey then
+				return
+			end
+			lastKey = key
+			local capW = fullCapW
+			if W > 0 then
+				pw = math.max(60, math.min(pw, W - CLIP_R - closeSpace - 8))
+				if W < pw + CLIP_R + fullCapW + 8 then
+					capW = if smallCapW > 0 and W >= pw + CLIP_R + smallCapW + 8 then smallCapW else 0
+				end
+			end
+			rake.setWidth(pw)
+			local cap = rake.cap
+			if cap then
+				cap.Visible = capW > 0
+			end
+			local cq = rake.chequer
+			if cq then
+				cq.Visible = capW == fullCapW
+			end
+			if capW > 0 then
+				rake.setCapWidth(capW)
+			end
+			title.Size = UDim2.new(0, pw - 30, 1, 0)
+			local right = if capW > 0 then capW + CAP_L else closeSpace
+			mid.Position = UDim2.fromOffset(pw + CLIP_R, 0)
+			mid.Size = UDim2.new(1, -(pw + CLIP_R + right), 1, 0)
+		end
+		layout()
+		title:GetPropertyChangedSignal("Text"):Connect(layout)
+		f:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+		header:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+			local c = header.BackgroundColor3
+			rake.setColor(c)
+			local a, b = headerSlashes(c)
+			rake.slashes[1].BackgroundColor3 = a
+			rake.slashes[2].BackgroundColor3 = b
+		end)
+	end
+	return rake, mid, attach
+end
+
 local function buildWindow(f: Frame, props: PanelProps): Window
 	local radius = props.Radius or 14
 	local hh = even(props.HeaderHeight or 56)
 	local accent = props.Accent or Kit.accent
 	local z = f.ZIndex
 	local ts = if hh >= 52 then 30 else 24
+	local pit = props.Pit ~= false
+	local kerbed = pit and props.Kerb ~= false
 
 	local header = Kit.frame({
 		Name = "Header",
@@ -1538,28 +2607,41 @@ local function buildWindow(f: Frame, props: PanelProps): Window
 		ZIndex = z + 1,
 		Parent = f,
 	})
-	-- square off the header's bottom corners (the window's own corners round the top)
-	local squareH = math.min(radius, math.floor(hh / 2))
-	local square = Kit.frame({
-		Name = "Square",
-		Size = UDim2.new(1, 0, 0, squareH),
-		Position = UDim2.new(0, 0, 1, -squareH),
-		Color = accent,
-		Radius = 0,
-		ZIndex = z + 1,
-		Parent = header,
-	})
-	square.Visible = squareH > 0
-	Kit.frame({
-		Name = "Gloss",
-		Size = UDim2.new(1, -16, 0, math.floor(hh * 0.36)),
-		Position = UDim2.fromOffset(8, 5),
-		Color = C.White,
-		Transparency = 0.84,
-		Radius = math.floor(hh * 0.18),
-		ZIndex = z + 2,
-		Parent = header,
-	})
+	local closeSize = hh - 14
+	local onClose = props.OnClose
+	local closeSpace = if onClose then closeSize + 16 else 0
+
+	local rake: RakedPlate? = nil
+	local mid: Frame? = nil
+	local attach: ((TextLabel) -> ())? = nil
+	local square: Frame? = nil
+	if pit then
+		rake, mid, attach = pitHeader(f, header, props, hh, radius, accent, z, closeSpace)
+	else
+		-- square off the header's bottom corners (the window's own corners round the top)
+		local squareH = math.min(radius, math.floor(hh / 2))
+		local sq = Kit.frame({
+			Name = "Square",
+			Size = UDim2.new(1, 0, 0, squareH),
+			Position = UDim2.new(0, 0, 1, -squareH),
+			Color = accent,
+			Radius = 0,
+			ZIndex = z + 1,
+			Parent = header,
+		})
+		sq.Visible = squareH > 0
+		square = sq
+		Kit.frame({
+			Name = "Gloss",
+			Size = UDim2.new(1, -16, 0, math.floor(hh * 0.36)),
+			Position = UDim2.fromOffset(8, 5),
+			Color = C.White,
+			Transparency = 0.84,
+			Radius = math.floor(hh * 0.18),
+			ZIndex = z + 2,
+			Parent = header,
+		})
+	end
 	Kit.frame({
 		Name = "HeaderEdge",
 		Size = UDim2.new(1, 0, 0, 3),
@@ -1569,10 +2651,22 @@ local function buildWindow(f: Frame, props: PanelProps): Window
 		ZIndex = z + 1,
 		Parent = f,
 	})
+	local kerb: Frame? = nil
+	if kerbed then
+		kerb = Kit.kerb(f, hh + 3, KERB_H, nil, { ZIndex = z + 1 })
+		Kit.frame({
+			Name = "KerbEdge",
+			Size = UDim2.new(1, 0, 0, 3),
+			Position = UDim2.fromOffset(0, hh + 3 + KERB_H),
+			Color = C.Outline,
+			Radius = 0,
+			ZIndex = z + 1,
+			Parent = f,
+		})
+	end
+	local bodyTop = Kit.windowBodyTop(hh, pit, kerbed)
 
 	local close: TextButton? = nil
-	local closeSize = hh - 14
-	local onClose = props.OnClose
 	if onClose then
 		close = button({
 			Name = "Close",
@@ -1583,7 +2677,7 @@ local function buildWindow(f: Frame, props: PanelProps): Window
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.new(1, -8, 0, 7),
 			Radius = 10,
-			ZIndex = z + 3,
+			ZIndex = z + 4,
 			OnClick = onClose,
 			Parent = header,
 		})
@@ -1601,8 +2695,14 @@ local function buildWindow(f: Frame, props: PanelProps): Window
 		ZIndex = z + 3,
 		Parent = header,
 	})
+	if attach then
+		attach(title)
+	end
 	header:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
-		square.BackgroundColor3 = header.BackgroundColor3
+		local sq = square
+		if sq then
+			sq.BackgroundColor3 = header.BackgroundColor3
+		end
 		title.TextColor3 = Kit.inkOn(header.BackgroundColor3, ts)
 	end)
 
@@ -1610,12 +2710,22 @@ local function buildWindow(f: Frame, props: PanelProps): Window
 	body.Name = "Body"
 	body.BackgroundTransparency = 1
 	body.BorderSizePixel = 0
-	body.Position = UDim2.fromOffset(0, hh + 3)
-	body.Size = UDim2.new(1, 0, 1, -(hh + 3))
+	body.Position = UDim2.fromOffset(0, bodyTop)
+	body.Size = UDim2.new(1, 0, 1, -bodyTop)
 	body.ZIndex = z + 1
 	Kit.padding(body, 14)
 	body.Parent = f
-	return { root = f, header = header, title = title, close = close, body = body }
+	return {
+		root = f,
+		header = header,
+		title = title,
+		close = close,
+		body = body,
+		bodyTop = bodyTop,
+		mid = mid,
+		rake = rake,
+		kerb = kerb,
+	}
 end
 
 -- Standard panel: blue body, top-lighter gradient, solid dark outline. With Title it is a window

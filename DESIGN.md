@@ -1300,6 +1300,15 @@ Always re-run `luau tools/sim.luau` after touching Tracks, Vehicles, Catalog, Ec
   sit on whole pixels (even sizes under centre anchors, `Kit.crisp`, `Kit.safeScale`). Robux
   prices always show the U+E002 glyph on green. Attention effects (bounce, wiggle, shine, pulse)
   only ever rest on whole pixels.
+- **Racing trim** (2026-12-02, the owner: "more of a racing vibe ... still the same roblox vibe
+  but more F1 tech"): bright toy-like accents on that look, not a broadcast graphic. Every
+  `Kit.window` has the pit header (accent plate raked off at 20 degrees, a yellow and a white
+  speed slash, a Carbon and twill end-cap with a chequered flag and the red X) and a red and white
+  kerb under it, so the body starts at 72 px under a 56 px header (`Kit.windowBodyTop`). Kit also
+  has kerbs, chequers, raked plates, team livery slashes, chevrons, gold/silver/bronze position
+  plates and toy-bulb start lamps. Carbon is only an end-cap or a small well; purple means race
+  best, green faster, yellow slower; no tyre-compound colours. No racing trim and no idle motion
+  on Robux surfaces.
 - Vehicles are procedural (`BodyKit`); everything else procedural from `Util/Geometry`.
 - **Every model and build is screenshot-reviewed from all angles** (front, rear, both sides,
   top, low three-quarters, underside where visible) for z-fighting, gaps, floating parts and
