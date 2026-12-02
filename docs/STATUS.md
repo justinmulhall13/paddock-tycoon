@@ -3,6 +3,23 @@
 Updated 2026-12-01. Newest first. A new chat should read this, then `CLAUDE.md`.
 
 ## Motorbike polish 2026-12-01 (branch playtest/1201-moto-polish, local only, not pushed)
+Round 7, against the round-6 critic (still "a sci-fi or anime cyber-bike"), made bold.
+- What changed: the fairing is lofted from planar panels (fixed face angles and a shared rake per
+  station), so it reads smooth instead of a faceted egg; the nose is a narrow, tall, pointed beak
+  raked forward over a crisp carbon chin with a slot inside a sharp surround (no V notch); the wing
+  boxes are three tapered, cambered carbon aerofoils with a thicker leading edge tied by an end
+  plate (no gold Gurney tabs, no lower box); slim two-part brake scoops tucked against the
+  calipers; no tape decals (trim underline, shut line, void diagonal, knee insert, tank knee pads
+  and airbox cover gone); no pinstripes or accent pins; rim pinlines in the team's "Light" colour;
+  the tail Primary with a Secondary flash over a carbon underside (the blue bike's tail is no
+  longer solid salmon); carbon lifted only to (42, 44, 50) under a dark body (no grey primer); front
+  discs three parts each; levers inside the fairing's outline; the rider rebuilt from smooth matte
+  ellipsoids in a Secondary suit with Primary shoulder blocks and helmet, apart from the bike's
+  colour. 898 parts (895 visible), 922 with the rider (was 926 visible plus 44). Physics, wheel
+  positions, wheelbase, seat, grips, pegs and footprint unchanged (6.665 x 1.932; height 3.24).
+- Checked in Studio Edit: the round-4 camera set (red and blue, with the rider, on its MotoStand)
+  in `scratchpad/motogp/studio-round-7`, side by side with round 4.
+
 Round 6, against the round-5 critic's ten points (7/10), made bold.
 - What changed: wings about a third narrower, swept, drooped and raked into a stacked cascade with
   open gaps, no end plates and no LEDs (the glowing plates read as handles and eyes); a sharper,
