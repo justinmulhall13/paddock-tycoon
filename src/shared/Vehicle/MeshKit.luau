@@ -1013,7 +1013,8 @@ end
 local MAX_VERTS, MAX_TRIS = 60000, 20000
 
 -- Bakes one channel into an anchored, non-colliding MeshPart placed where its vertices are (the
--- mesh's local origin is its bounding box's centre). Yields. Returns nil and why on failure.
+-- mesh is stored about its bounding box's centre and the part sits there). Yields. Returns nil
+-- and why on failure.
 function MeshKit.bake(c: Chan, style: Style, name: string): (MeshPart?, string)
 	if #c.tris == 0 then
 		return nil, name .. ": empty"
@@ -1029,8 +1030,19 @@ function MeshKit.bake(c: Chan, style: Style, name: string): (MeshPart?, string)
 		return nil, name .. ": CreateEditableMesh failed: " .. tostring(emAny)
 	end
 	local em: any = emAny
-	local okB, center = pcall(function(): Vector3
-		local vIds = em:BatchAdd(Enum.MeshAttribute.Vertex, c.pos)
+	-- the vertices go in about their bounding box's centre: a baked MeshPart draws its mesh about
+	-- the mesh's own origin, so a body-frame mesh placed at its centre would be offset twice
+	local lo, hi = c.pos[1], c.pos[1]
+	for _, p in c.pos do
+		lo, hi = vector.min(lo, p), vector.max(hi, p)
+	end
+	local mid = (lo + hi) / 2
+	local rel = table.create(#c.pos)
+	for i, p in c.pos do
+		rel[i] = p - mid
+	end
+	local okB, err = pcall(function()
+		local vIds = em:BatchAdd(Enum.MeshAttribute.Vertex, rel)
 		local nIds = em:BatchAdd(Enum.MeshAttribute.Normal, c.nrm)
 		local faces = table.create(#c.tris)
 		local fn = table.create(#c.tris)
@@ -1040,11 +1052,10 @@ function MeshKit.bake(c: Chan, style: Style, name: string): (MeshPart?, string)
 		end
 		local fIds = em:BatchAdd(Enum.MeshAttribute.Face, faces)
 		em:BatchSetFaceAttributes(fIds, fn)
-		return em:GetCenter()
 	end)
 	if not okB then
 		em:Destroy()
-		return nil, name .. ": " .. tostring(center)
+		return nil, name .. ": " .. tostring(err)
 	end
 	local content: any = nil
 	local last = "?"
@@ -1093,7 +1104,7 @@ function MeshKit.bake(c: Chan, style: Style, name: string): (MeshPart?, string)
 	if style.paint then
 		mp:SetAttribute("Paint", style.paint)
 	end
-	mp.CFrame = CFrame.new(center)
+	mp.CFrame = CFrame.new(mid)
 	return mp, "ok"
 end
 
