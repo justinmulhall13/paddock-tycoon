@@ -2220,6 +2220,95 @@ function BodyKit.paint(model: Instance, primary: Color3?, secondary: Color3?, ac
 	end
 end
 
+-- Moto rider: the AI racer on the Grand Prix Motorbike in a full race tuck, at a real rider's
+-- proportions on this bike (about 1.75 m standing, laid out in the bike's own metres) in slim race
+-- leathers, so it sits down into the bike the way a MotoGP rider all but disappears behind the
+-- screen: hips back on the seat pad against the tail hump, the back lying along the tank and
+-- tapering from the shoulders to the hips, the chin down on the tank right behind the smoked
+-- screen with the visor at its top edge, the shoulders and elbows inside the fairing's width (the
+-- elbows down on the knees, the forearms forward to the grips), the knees tucked into the side
+-- fairing on Accent slider pucks and the boots on the pegs. Primary leathers with Secondary stripes
+-- along the hump, forearms and thighs, a Secondary helmet (Primary crown stripe and spoiler), dark
+-- gloves, cuffs, boots and visor, so every team colour reads on it. Called by addDriver for a
+-- footpeg bike.
+local function motoRider(fig: Model, model: Model, barP: Vector3)
+	local gh = model:GetAttribute("GripHalf")
+	-- studs per metre: moto lays its grips 0.25 m either side of the centreline
+	local K = (if type(gh) == "number" then gh else 0.82) / 0.25
+	-- a point in the bike's metres (moto's grips centre at y 0.85, z -0.4)
+	local function R(x: number, y: number, z: number): Vector3
+		return barP + Vector3.new(x, y - 0.85, z + 0.4) * K
+	end
+	local suit, trim = ST.primary, ST.secondary
+	local glove = { color = rgb(24, 25, 29), material = Enum.Material.Leather }
+	local boot = { color = rgb(20, 21, 24), material = Enum.Material.SmoothPlastic, reflectance = 0.05 }
+	-- a flat stripe laid along a tube from a to b (tube radius r metres), on its `out` side
+	local function stripe(a: Vector3, b: Vector3, r: number, out: Vector3)
+		local ax = (b - a).Unit
+		local o = (out - ax * out:Dot(ax)).Unit
+		local lift = o * (r + 0.004) * K
+		bar(fig, a + ax * 0.04 * K + lift, b - ax * 0.04 * K + lift, 0.028 * K, 0.012 * K, o, trim)
+	end
+	-- the torso: one tube from the hips to the chest lying along the tank, rounded at both ends;
+	-- the shoulder caps either side of the chest give the back its taper
+	local seatEnd, chest = R(0, 0.94, 0.17), R(0, 0.975, -0.2)
+	rod(fig, seatEnd, chest, 0.25 * K, suit)
+	ball(fig, 0.25 * K, seatEnd, suit)
+	ball(fig, 0.25 * K, chest, suit)
+	-- the aero hump along the spine behind the helmet, diving into the back at the hips, with a
+	-- Secondary stripe along its crest
+	local h0, h1 = R(0, 1.09, -0.16), R(0, 1.02, 0.12)
+	rod(fig, h0, h1, 0.11 * K, suit)
+	ball(fig, 0.11 * K, h0, suit)
+	stripe(h0, h1, 0.055, Vector3.yAxis)
+	-- the helmet: chin down on the tank behind the screen, the visor peeking over the screen's top
+	local hc = R(0, 0.99, -0.36)
+	rod(fig, R(0, 1.0, -0.2), hc, 0.1 * K, glove)
+	ball(fig, 0.27 * K, hc, trim)
+	ball(fig, 0.2 * K, hc + Vector3.new(0, -0.05, -0.045) * K, trim)
+	cyl(fig, 0.05 * K, 0.276 * K, hc, Vector3.xAxis, suit, "HelmetStripe")
+	-- the visor: a dark disc set forward in the shell, so only its front arc shows, wrapping round
+	cyl(fig, 0.065 * K, 0.22 * K, hc + Vector3.new(0, 0.02, -0.035) * K, Vector3.new(0, 1, 0.2), { color = rgb(40, 50, 64), material = Enum.Material.SmoothPlastic, reflectance = 0.3 }, "Visor")
+	local spoiler = Instance.new("WedgePart")
+	spoiler.Size = Vector3.new(0.12, 0.045, 0.1) * K
+	spoiler.CFrame = CFrame.new(hc + Vector3.new(0, 0.115, 0.075) * K) * CFrame.Angles(math.rad(-12), 0, 0)
+	apply(spoiler, suit)
+	spoiler.Name = "HelmetSpoiler"
+	spoiler.Parent = fig
+	for _, s in { -1, 1 } do
+		-- arms: shoulder caps inside the fairing's width, the upper arms down to the elbows resting
+		-- on the knees, the forearms forward to dark cuffs and gloves round the grips
+		local sh = R(s * 0.125, 0.965, -0.2)
+		local elbow = R(s * 0.155, 0.79, -0.1)
+		local wrist = R(s * 0.212, 0.865, -0.35)
+		ball(fig, 0.125 * K, sh, suit)
+		rod(fig, sh, elbow, 0.11 * K, suit)
+		ball(fig, 0.11 * K, elbow, suit)
+		rod(fig, elbow, wrist, 0.095 * K, suit)
+		stripe(elbow, wrist, 0.0475, Vector3.new(s, 1, 0))
+		local fa = (wrist - elbow).Unit
+		rod(fig, wrist - fa * 0.06 * K, wrist + fa * 0.01 * K, 0.1 * K, glove)
+		ball(fig, 0.085 * K, R(s * 0.218, 0.862, -0.4), glove)
+		-- legs: thighs down the tank's flanks, the knees tucked into the side fairing on slider
+		-- pucks, the shins back to boots on the pegs (PedalPoint, PedalHalf either side)
+		local hip = R(s * 0.085, 0.9, 0.15)
+		local knee = R(s * 0.18, 0.67, -0.14)
+		local ankle = R(s * 0.168, 0.54, 0.3)
+		ball(fig, 0.16 * K, hip, suit)
+		rod(fig, hip, knee, 0.15 * K, suit)
+		stripe(hip, knee, 0.075, Vector3.new(s, 0.4, 0))
+		ball(fig, 0.14 * K, knee, suit)
+		box(fig, Vector3.new(0.024, 0.062, 0.1) * K, CFrame.new(knee + Vector3.new(s * 0.068, -0.012, -0.012) * K) * CFrame.Angles(math.rad(-20), 0, 0), ST.accent, "KneeSlider")
+		local mid = knee:Lerp(ankle, 0.6)
+		rod(fig, knee, mid, 0.12 * K, suit)
+		rod(fig, mid, ankle, 0.105 * K, boot)
+		ball(fig, 0.105 * K, ankle, boot)
+		local toe = R(s * 0.168, 0.49, 0.17)
+		rod(fig, R(s * 0.168, 0.53, 0.34), toe, 0.095 * K, boot)
+		ball(fig, 0.095 * K, toe, boot)
+	end
+end
+
 -- A seated driver figure (suit = Primary, helmet = Accent) for driverless displays: the AI race
 -- cars and plot drivers. Player cars never get one; the player's own avatar sits in the seat.
 function BodyKit.addDriver(model: Model)
@@ -2244,79 +2333,7 @@ function BodyKit.addDriver(model: Model)
 	local bar = model:GetAttribute("BarPoint")
 	local pedal = model:GetAttribute("PedalPoint")
 	if typeof(bar) == "Vector3" and typeof(pedal) == "Vector3" and model:GetAttribute("Footpegs") == true then
-		-- a motorbike racer in a full tuck, in leathers of the secondary colour with a body-colour
-		-- aero hump, shoulder panels and a race helmet (so the rider stands out from the bodywork):
-		-- hips back on the seat pad, a broad torso lying low along the tank, the helmet down behind
-		-- the screen's trailing edge, elbows tucked in under the shoulders and bent to the clip-ons,
-		-- knees out by the tank on accent sliders, the boots up on the rearsets. Every limb is a tube
-		-- with rounded joints, so nothing reads as a stick or a cube.
-		-- (sized like a player's avatar on this bike, about 5.5 studs tall standing)
-		local half = model:GetAttribute("PedalHalf")
-		local gh = model:GetAttribute("GripHalf")
-		local gripX = if type(gh) == "number" then gh else 0.8
-		local pegX = if type(half) == "number" then half else 0.5
-		local leathers = ST.secondary
-		local gloves = { color = rgb(24, 25, 29), material = Enum.Material.Leather }
-		local hip = seatPos + Vector3.new(0, 0.6, 0.3)
-		local shoulder = Vector3.new(0, hip.Y + 0.32, bar.Z + 0.75)
-		local spine = (shoulder - hip).Unit
-		local back = spine:Cross(Vector3.xAxis).Unit
-		if back.Y < 0 then
-			back = -back
-		end
-		-- the torso: a broad tube from the seat to the chest, rounded at both ends, the shoulders a
-		-- cross tube, the aero hump and the shoulder panels in the body colour, an accent stripe
-		local seatEnd = hip - spine * 0.12
-		rod(fig, seatEnd, shoulder, 0.98, leathers)
-		ball(fig, 0.98, seatEnd, leathers)
-		ball(fig, 0.94, shoulder, leathers)
-		cyl(fig, 1.1, 0.62, shoulder + back * 0.04, Vector3.xAxis, leathers, "Shoulders")
-		rod(fig, shoulder - spine * 0.15 + back * 0.4, shoulder - spine * 0.85 + back * 0.32, 0.5, suit)
-		ball(fig, 0.5, shoulder - spine * 0.15 + back * 0.4, suit)
-		local s0, s1 = hip + back * 0.5, shoulder - spine * 0.15 + back * 0.53
-		box(fig, Vector3.new(0.14, 0.04, (s1 - s0).Magnitude), CFrame.lookAt((s0 + s1) / 2, s1, back), ST.accent, "BackStripe")
-		for _, s in { -1, 1 } do
-			ball(fig, 0.62, shoulder + Vector3.new(s * 0.5, -0.02, 0.02), suit)
-		end
-		-- the helmet: a rounded shell in the body colour with the chin bar fused into it, a dark visor
-		-- wrapping round the front, a secondary spoiler and an accent stripe over the crown
-		local helmetAt = Vector3.new(0, shoulder.Y + 0.28, shoulder.Z - 0.5)
-		ball(fig, 1.08, helmetAt, suit)
-		ball(fig, 0.82, helmetAt + Vector3.new(0, -0.18, -0.18), suit)
-		local visor = { color = rgb(14, 16, 20), material = Enum.Material.SmoothPlastic, reflectance = 0.15 }
-		cyl(fig, 0.22, 1.02, helmetAt + Vector3.new(0, 0.04, -0.1), Vector3.yAxis, visor, "Visor")
-		cyl(fig, 0.12, 1.1, helmetAt, Vector3.xAxis, ST.accent, "HelmetStripe")
-		local spoiler = Instance.new("WedgePart")
-		spoiler.Size = Vector3.new(0.42, 0.16, 0.4)
-		spoiler.CFrame = CFrame.new(helmetAt + Vector3.new(0, 0.4, 0.36))
-		apply(spoiler, leathers)
-		spoiler.Name = "HelmetSpoiler"
-		spoiler.Parent = fig
-		for _, s in { -1, 1 } do
-			-- arms: the elbows tucked in under the shoulders, the forearms forward to gloves on the grips
-			local sh = shoulder + Vector3.new(s * 0.52, -0.08, 0.04)
-			local grip = bar + Vector3.new(s * gripX, 0, 0)
-			local elbow = Vector3.new(s * (gripX * 0.85), grip.Y + 0.12, grip.Z + 0.45)
-			local wrist = grip + Vector3.new(-s * 0.08, 0.06, 0.1)
-			rod(fig, sh, elbow, 0.5, leathers)
-			ball(fig, 0.5, elbow, leathers)
-			rod(fig, elbow, wrist, 0.44, leathers)
-			ball(fig, 0.44, grip + Vector3.new(-s * 0.05, 0.06, 0), gloves)
-			-- legs: thighs over the tank's flanks, knees out by it (an accent slider puck each, which
-			-- just reaches the ground when a ghost bike leans its full 62 degrees), shins down to the
-			-- boots on the pegs
-			local hipJ = hip + Vector3.new(s * 0.42, -0.14, -0.02)
-			local knee = Vector3.new(s * 0.85, pedal.Y + (bar.Y - pedal.Y) * 0.62, bar.Z + (pedal.Z - bar.Z) * 0.5)
-			local foot = pedal + Vector3.new(s * (pegX + 0.14), 0.16, 0.06)
-			ball(fig, 0.66, hipJ, leathers)
-			rod(fig, hipJ, knee, 0.62, leathers)
-			ball(fig, 0.58, knee, leathers)
-			rod(fig, knee, foot, 0.48, leathers)
-			cyl(fig, 0.08, 0.32, knee + Vector3.new(s * 0.27, -0.05, -0.03), Vector3.xAxis, ST.accent, "KneeSlider")
-			local toe = foot + Vector3.new(0, -0.08, -0.32)
-			rod(fig, foot + Vector3.new(0, 0.02, 0.1), toe, 0.4, ST.matte)
-			ball(fig, 0.4, toe, ST.matte)
-		end
+		motoRider(fig, model, bar)
 	elseif typeof(bar) == "Vector3" then
 		-- rider: hips on the saddle, back leaning to the bars, feet on the pedals
 		local hip = seatPos + Vector3.new(0, 0.2, 0.05)
