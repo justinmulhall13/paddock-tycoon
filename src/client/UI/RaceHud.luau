@@ -77,18 +77,18 @@ local player = Players.LocalPlayer
 local MY_ID = "p" .. player.UserId
 
 local C = Kit.Colors
+-- Racing trim (2026-12-02): bright blue rows and cards (never dark Carbon rows), your own row
+-- yellow with dark ink, Carbon only for small wells (sector boxes, light pods, the NEXT RACE chip).
 local Paint = {
-	BOX_IDLE = C.Carbon, -- a sector box before its time is in
-	ROW_BG = C.Carbon, -- timing rows, picker cards
-	ROW_ALT = Color3.fromRGB(36, 48, 92), -- every other results row
-	ROW_MINE = C.PanelLight, -- the local player's row
-	PICK_SELECTED = Color3.fromRGB(26, 88, 58), -- the entered car's card
-	LAMP_OFF = Color3.fromRGB(48, 10, 12),
-	LAMP_ON = Color3.fromRGB(255, 34, 34),
+	BOX_IDLE = C.Carbon, -- a sector box before its time is in (a small well)
+	ROW_BG = C.PanelLight, -- timing rows, results rows, picker cards
+	ROW_ALT = C.PanelDark, -- every other results row
+	ROW_MINE = C.SectorSlower, -- the local player's row: yellow, dark ink
+	PICK_HOVER = C.Blue, -- a picker card under the mouse
+	PICK_SELECTED = Color3.fromRGB(32, 142, 78), -- the entered car's card
 	GAIN = Color3.fromRGB(30, 150, 70),
 	LOSS = Color3.fromRGB(170, 34, 34),
-	DIM_TEXT = Color3.fromRGB(150, 160, 192),
-	SWATCH_RIM = Color3.fromRGB(232, 238, 255), -- light rim round a timing row's team swatch
+	DIM_TEXT = Color3.fromRGB(178, 192, 228), -- a retired car on a blue row
 }
 
 local TICK = 0.1 -- lap clock / countdown rate
@@ -102,16 +102,20 @@ local RESULT_SHOW = Races.RESULTS_SECONDS + 4
 -- Timing tower placement: top left, level with the lap panel (the TopBar side menu hides while
 -- the tower shows, so that corner is free). On touch screens it also shrinks so it ends above
 -- the drive controls (DriveInput's steering cluster starts about 68 % down a phone screen).
-local TOWER_W = 264
+local TOWER_W = 272
 local TOWER_HEAD = 28
-local TOWER_ROW = 24 -- row pitch (22 px rows)
--- Tower row columns (design px): position box, team swatch, name, then the tag or chequer and the
--- gap against the right edge. The name takes whatever the tag and chequer leave free.
+local TOWER_ROW = 26 -- row pitch
+local TOWER_ROW_H = 24
+local TOWER_PLATE_W = 150 -- the header's raked team plate ("LAP 2/3")
+-- Tower row columns (design px): the position plate (gold, silver, bronze, white), the raked team
+-- band, the name, then the tag or chequer and the gap against the right edge. The name takes
+-- whatever the tag and chequer leave free.
 local TOWER_COL = {
-	SWATCH_X = 27,
-	NAME_X = 38,
+	POS_W = 30,
+	BAND_X = 32, -- the team band's clip, right of the plate's outline rule
+	BAND_W = 24,
+	NAME_X = 60,
 	GAP_W = 60, -- "+12.345", "+2 LAPS", "LEADER", "OUT"
-	TAG_W = 44, -- "BEST" (the fastest lap), "+0:10" (a time penalty)
 	CHEQUER_W = 14,
 }
 local TOWER_H = TOWER_HEAD + 4 + Races.MAX_GRID * TOWER_ROW
@@ -119,7 +123,7 @@ local TOWER_TOP = 64
 local TOWER_TOP_TOUCH = 64
 local TOUCH_CONTROLS_TOP = 0.66
 local TOAST_SHOW = 10
-local TOAST_TOP = 108 -- under the next-race pill (64 + 34 + 10)
+local TOAST_TOP = 112 -- under the next-race chip (64 + 38 + 10)
 local TOAST_TOP_TOUCH = 64 -- the chip's slot
 local TOAST_H = 84
 -- Touch floor (TopBar and Tablet keep one too): on touch screens the top panels stay at
@@ -139,22 +143,31 @@ local BUTTON_COOLDOWN = 0.75
 -- Lap panel (design px): a team-colour strip over the timer, the sector boxes under it. In a
 -- race the sector strip is hidden and the panel's root shrinks to LAP_PANEL_H, so PitHud's
 -- traction gauge (placed under the TopStack's visible children) sits right under the timer.
+-- Under the strip: a raked team plate with the lap, a yellow speed slash, the timer over the
+-- delta pill, then LAST and BEST (a purple pill).
 local LAP_PANEL_H = 72
 local LAP_HEAD_H = 22
+local LAP_PLATE_W = 84 -- where the lap plate's rake crosses the panel's middle
+local LAP_LIP = 4
 local SECTOR_Y = LAP_PANEL_H + 4
 local SECTOR_H = 20
--- Next-race pill (top right): caption and value on one line, as wide as its text
-local CHIP_H = 34
+-- Next-race chip (top right): a small Carbon chip, the caption on a raked yellow plate, five
+-- start lamps that light one a minute over the last five minutes, then the countdown. As wide as
+-- its text, at most CHIP_MAX_W.
+local CHIP_H = 38
+local CHIP_LIP = 4
 local CHIP_MAX_W = 300
-local CHIP_CAPTION, CHIP_VALUE = 14, 20 -- text px
+local CHIP_CAPTION, CHIP_VALUE = 16, 22 -- text px
+local CHIP_LAMP, CHIP_LAMP_GAP = 12, 5
 -- Registration banner
 local BANNER_W, BANNER_H = 480, 80
 local BANNER_TEXT_W = 206
 -- Results card
 local RES_W = 660
 local RES_HEAD_H = 52
-local RES_HEAD_Y = 64
-local RES_ROW_Y = 86
+local RES_BODY = Kit.windowBodyTop(RES_HEAD_H) -- under the pit header and its kerb
+local RES_HEAD_Y = RES_BODY + 8
+local RES_ROW_Y = RES_BODY + 30
 local RES_ROW_H = 30
 local RES_ROW_STEP = 34
 local RES_FOOT_H = 88
@@ -163,9 +176,10 @@ local RES_BOOST_H = 60
 -- short; on touch a card grows to the 44 px target.
 local PICK_W = 560
 local PICK_HEAD_H = 56
-local PICK_INFO_Y = 64
+local PICK_BODY = Kit.windowBodyTop(PICK_HEAD_H) -- under the pit header and its kerb
+local PICK_INFO_Y = PICK_BODY + 5
 local PICK_INFO_H = 36
-local PICK_LIST_Y = 108
+local PICK_LIST_Y = PICK_BODY + 49
 local PICK_CARD_H = 64
 local PICK_CARD_GAP = 8
 local PICK_INSET = 4 -- the list's padding: card outlines stay inside its clip
@@ -213,6 +227,23 @@ local function teamColor(id: any): Color3
 	end
 	local h, s, v = Color3.fromHex(t.primary):ToHSV()
 	return Color3.fromHSV(h, s, math.max(v, 0.8))
+end
+
+-- The thin slash on a row's raked team band: the team's secondary (white without a team).
+local function teamSecondary(id: any): Color3
+	local t = teamOf(id)
+	return if t then Color3.fromHex(t.secondary) else C.White
+end
+
+-- Paint a row's raked team band (Build's teamBand) for a team id; only on a change.
+local function paintBand(band: Frame, band2: Frame, id: any)
+	local a, b = teamColor(id), teamSecondary(id)
+	if band.BackgroundColor3 ~= a then
+		band.BackgroundColor3 = a
+	end
+	if band2.BackgroundColor3 ~= b then
+		band2.BackgroundColor3 = b
+	end
 end
 
 local function myTeamColor(): Color3
@@ -478,17 +509,18 @@ type LapUi = {
 	title: TextLabel,
 	tagWell: Frame,
 	tag: TextLabel,
+	lapCaption: TextLabel,
 	lapValue: TextLabel,
 	timer: TextLabel,
 	lastValue: TextLabel,
-	delta: TextLabel,
-	bestValue: TextLabel,
+	delta: Kit.Pill, -- green faster or a personal best, yellow slower, purple a record
+	best: Kit.Pill, -- purple
 	strip: Frame,
 	sectors: { Frame },
 	sectorText: { TextLabel },
 }
 
-type LightsUi = { root: Frame, caption: TextLabel, lamps: { Frame }, glows: { UIStroke } }
+type LightsUi = { root: Frame, beam: { Frame }, caption: TextLabel, lamps: { Kit.Lamp } }
 type BannerUi = {
 	root: Frame,
 	caption: TextLabel,
@@ -498,15 +530,23 @@ type BannerUi = {
 	count: TextLabel,
 	button: TextButton,
 }
-type ChipUi = { holder: Frame, root: Frame, scale: UIScale, caption: TextLabel, value: TextLabel }
+type ChipUi = {
+	holder: Frame,
+	root: Frame,
+	scale: UIScale,
+	plate: Kit.RakedPlate,
+	caption: TextLabel,
+	lamps: Kit.StartLamps,
+	value: TextLabel,
+}
 type TowerRow = {
 	root: Frame,
-	pos: TextLabel,
-	bar: Frame,
+	plate: Kit.PositionPlate,
+	band: Frame, -- the team's primary
+	band2: Frame, -- the team's secondary
 	name: TextLabel,
 	gap: TextLabel,
-	tag: Frame,
-	tagText: TextLabel,
+	tag: Kit.Pill, -- BEST (purple) or a time penalty (yellow)
 	chequer: Frame,
 	id: string?,
 	flash: Tween?,
@@ -515,8 +555,10 @@ type TowerRow = {
 type TowerUi = { root: Frame, scale: UIScale, title: TextLabel, rows: { TowerRow } }
 type ResultRow = {
 	root: Frame,
-	pos: TextLabel,
-	bar: Frame,
+	plate: Kit.PositionPlate,
+	pos: TextLabel, -- the plate's number
+	band: Frame,
+	band2: Frame,
 	name: TextLabel,
 	time: TextLabel,
 	best: TextLabel,
@@ -541,7 +583,7 @@ type ResultsUi = {
 	boostText: TextLabel,
 	boostBuy: TextButton,
 }
-type ToastUi = { holder: Frame, scale: UIScale, root: Frame, title: TextLabel, names: { TextLabel }, times: { TextLabel } }
+type ToastUi = { holder: Frame, scale: UIScale, root: Frame, title: TextLabel, names: { TextLabel }, times: { TextLabel }, plates: { Frame } }
 type PickLook = "Selected" | "Suggested" | "Busy" | "Robux" | "None"
 type PickCard = {
 	root: TextButton,
@@ -724,14 +766,27 @@ do
 		root.Visible = false
 		root.Parent = stack
 
-		local p = hudPanel({ Name = "Panel", Color = C.Carbon, Radius = 12, Size = UDim2.fromOffset(LAP_W, LAP_PANEL_H), Parent = root })
+		local p = hudPanel({ Name = "Panel", Color = C.Panel, Radius = 12, Size = UDim2.fromOffset(LAP_W, LAP_PANEL_H), Parent = root })
+		-- the lap plate: team colour raked off at LAP_PLATE_W, a yellow speed slash after it; its
+		-- top is under the strip (the strip draws over it), so it reads as the strip's tail
+		local plate = Kit.rakedPlate(p, myTeamColor(), LAP_PLATE_W, {
+			Name = "Plate",
+			PanelWidth = LAP_W,
+			PanelHeight = LAP_PANEL_H,
+			Radius = 12,
+			Lip = LAP_LIP,
+			Slash = C.Yellow,
+			ZIndex = 1,
+		})
+		table.insert(stripes, plate.plate)
 		local flash = box(p, "Flash", 0, 0, LAP_W, LAP_PANEL_H, C.Purple, 12)
 		flash.BackgroundTransparency = 1
-		flash.ZIndex = 1
+		flash.ZIndex = 2
 		flash.Size = UDim2.fromScale(1, 1)
 
 		-- the strip: track or event on the left, the tag (position, streak, lap cash) in a dark well
 		local head = headStrip(p, stripes, LAP_HEAD_H, 12)
+		head.ZIndex = 4
 		local title = label(head, "Title", "", 10, 0, 200, LAP_HEAD_H, Kit.Fonts.Title, 16)
 		title.TextTruncate = Enum.TextTruncate.AtEnd
 		inkFollows(head, title)
@@ -761,18 +816,28 @@ do
 			Parent = tagWell,
 		})
 
-		-- lap | timer | last, delta and best, in the 47 px under the strip
+		-- under the strip (y0 to the lip): the lap on the plate | timer over the delta pill | LAST
+		-- and BEST (a purple pill)
 		local y0 = LAP_HEAD_H + 3
-		label(p, "LapCaption", "LAP", 10, y0 + 3, 60, 16, Kit.Fonts.Body, 14, C.SubText)
-		local lapValue = label(p, "LapValue", "1", 10, y0 + 17, 62, 26, Kit.Fonts.Number, 22)
-		box(p, "Div1", 76, y0 + 6, 2, 36, C.PanelDark).ZIndex = 3
-		local timer = label(p, "Timer", "0:00.0", 86, y0 + 1, 144, 44, Kit.Fonts.Number, 30)
-		box(p, "Div2", 234, y0 + 6, 2, 36, C.PanelDark).ZIndex = 3
-		label(p, "LastCaption", "LAST", 244, y0 + 2, 34, 15, Kit.Fonts.Body, 14, C.SubText)
-		local lastValue = label(p, "LastValue", "--:--.---", 278, y0 + 2, 74, 15, Kit.Fonts.Number, 15, C.Text, Enum.TextXAlignment.Right)
-		local delta = label(p, "Delta", "", 278, y0 + 16, 74, 14, Kit.Fonts.Number, 14, C.SubText, Enum.TextXAlignment.Right)
-		label(p, "BestCaption", "BEST", 244, y0 + 30, 34, 15, Kit.Fonts.Body, 14, C.SubText)
-		local bestValue = label(p, "BestValue", "--:--.---", 278, y0 + 30, 74, 15, Kit.Fonts.Number, 15, C.Purple, Enum.TextXAlignment.Right)
+		local lapCaption = label(plate.face, "LapCaption", "LAP", 10, y0 + 3, 60, 16, Kit.Fonts.Body, 14)
+		inkFollows(plate.plate, lapCaption)
+		local lapValue = label(plate.face, "LapValue", "1", 10, y0 + 17, LAP_PLATE_W - 24, 26, Kit.Fonts.Number, 22)
+		inkFollows(plate.plate, lapValue)
+		local timer = label(p, "Timer", "0:00.0", 116, y0 - 2, 118, 26, Kit.Fonts.Number, 26)
+		local delta = Kit.pill(p, "", C.SectorFaster, { Name = "Delta", Height = 18, TextSize = 14, Position = UDim2.fromOffset(116, y0 + 25), ZIndex = 3 })
+		delta.root.Visible = false
+		box(p, "Div2", 238, y0 + 4, 2, 36, C.Line).ZIndex = 3
+		label(p, "LastCaption", "LAST", 246, y0 + 2, 34, 18, Kit.Fonts.Body, 14, C.SubText)
+		local lastValue = label(p, "LastValue", "--:--.---", 280, y0 + 2, 70, 18, Kit.Fonts.Number, 15, C.Text, Enum.TextXAlignment.Right)
+		label(p, "BestCaption", "BEST", 246, y0 + 23, 34, 18, Kit.Fonts.Body, 14, C.SubText)
+		local best = Kit.pill(p, "--:--.---", C.SectorRecord, {
+			Name = "Best",
+			Height = 18,
+			TextSize = 14,
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.fromOffset(LAP_W - 8, y0 + 23),
+			ZIndex = 3,
+		})
 
 		local strip = Instance.new("Frame")
 		strip.Name = "Sectors"
@@ -806,51 +871,49 @@ do
 			title = title,
 			tagWell = tagWell,
 			tag = tag,
+			lapCaption = lapCaption,
 			lapValue = lapValue,
 			timer = timer,
 			lastValue = lastValue,
 			delta = delta,
-			bestValue = bestValue,
+			best = best,
 			strip = strip,
 			sectors = sectors,
 			sectorText = sectorText,
 		}
 	end
 
+	-- The start lights: a yellow gantry beam with the caption and a kerb under it, then five dark
+	-- pods of two toy-bulb lamps (Kit.lamp: lit, a glint dot). The pods stay dark so the lamps read.
 	function Build.lights(stack: Frame): LightsUi
-		-- 352 x 128: caption, then five pods of two lamps (48 px pods, 14 px apart)
-		local w, h = 352, 128
-		local root = hudPanel({ Name = "StartLights", Color = C.Carbon, Radius = 14, Size = UDim2.fromOffset(w, h), LayoutOrder = 2, Parent = stack })
+		local w = 352
+		local beamH, kerbH = 28, 8
+		local podW, podH, podGap, lampD = 52, 96, 12, 40
+		local podsY = beamH + 3 + kerbH + 3 + 8
+		local h = podsY + podH + 10
+		local root = hudPanel({ Name = "StartLights", Color = C.Panel, Radius = 14, Size = UDim2.fromOffset(w, h), LayoutOrder = 2, Parent = stack })
 		root.Visible = false
-		local caption = label(root, "Caption", "", 0, 4, w, 24, Kit.Fonts.Title, 18, C.Text, Enum.TextXAlignment.Center)
-		local lamps: { Frame } = {}
-		local glows: { UIStroke } = {}
-		local x0 = (w - (5 * 48 + 4 * 14)) // 2
+		local beam = Kit.frame({ Name = "Beam", Color = C.Yellow, Radius = 14, Size = UDim2.new(1, 0, 0, beamH), ZIndex = 2, Parent = root })
+		local square = Kit.frame({ Name = "Square", Color = C.Yellow, Radius = 0, Position = UDim2.new(0, 0, 1, -14), Size = UDim2.new(1, 0, 0, 14), ZIndex = 2, Parent = beam })
+		local caption = label(beam, "Caption", "", 0, 0, w, beamH, Kit.Fonts.Title, 18, C.Ink, Enum.TextXAlignment.Center)
+		box(root, "BeamEdge", 0, beamH, w, 3, C.Outline).ZIndex = 2
+		Kit.kerb(root, beamH + 3, kerbH, w, { Pitch = 24, BarWidth = 12, ZIndex = 2, Name = "Kerb" })
+		box(root, "KerbEdge", 0, beamH + 3 + kerbH, w, 3, C.Outline).ZIndex = 2
+		local lamps: { Kit.Lamp } = {}
+		local x0 = (w - (5 * podW + 4 * podGap)) // 2
 		for col = 1, 5 do
-			local housing = box(root, "Pod" .. col, x0 + (col - 1) * 62, 30, 48, 90, Color3.fromRGB(10, 10, 14), 10)
-			edge(housing, 3)
+			local pod = box(root, "Pod" .. col, x0 + (col - 1) * (podW + podGap), podsY, podW, podH, C.Carbon, 10)
+			edge(pod, 3)
 			for row = 1, 2 do
-				local lamp = Instance.new("Frame")
-				lamp.Name = "Lamp" .. row
-				lamp.BackgroundColor3 = Paint.LAMP_OFF
-				lamp.BorderSizePixel = 0
-				lamp.Position = UDim2.fromOffset(6, 7 + (row - 1) * 42)
-				lamp.Size = UDim2.fromOffset(36, 36)
-				lamp.ZIndex = 3
-				local c = Instance.new("UICorner")
-				c.CornerRadius = UDim.new(0.5, 0)
-				c.Parent = lamp
-				local glow = Instance.new("UIStroke")
-				glow.Color = Color3.fromRGB(255, 70, 60)
-				glow.Thickness = 4
-				glow.Transparency = 1
-				glow.Parent = lamp
-				lamp.Parent = housing
+				local lamp = Kit.lamp(pod, lampD, false, {
+					Name = "Lamp" .. row,
+					Position = UDim2.fromOffset((podW - lampD) // 2, 6 + (row - 1) * (lampD + 4)),
+					ZIndex = 3,
+				})
 				table.insert(lamps, lamp)
-				table.insert(glows, glow)
 			end
 		end
-		return { root = root, caption = caption, lamps = lamps, glows = glows }
+		return { root = root, beam = { beam, square }, caption = caption, lamps = lamps }
 	end
 
 	-- Registration: event and countdown on the left, the big green GO TO RACE on the right (it
@@ -883,8 +946,9 @@ do
 		return { root = root, caption = caption, title = title, sub = sub, countCaption = countCaption, count = count, button = button }
 	end
 
-	-- A one-line pill pinned to the top-right corner: caption, then the value, as wide as the two
-	-- (fitChip). Text only, so the holder is just the pill (Notify reserves the holder's area).
+	-- The next-race chip pinned to the top-right corner: a small Carbon chip with the caption on a
+	-- raked yellow plate, five start lamps, then the countdown, as wide as they need (fitChip).
+	-- The holder is just the chip (Notify reserves the holder's area).
 	function Build.chip(gui: ScreenGui, scales: { UIScale }): ChipUi
 		local holder = Instance.new("Frame")
 		holder.Name = "ChipHolder"
@@ -896,35 +960,32 @@ do
 		local scale = Instance.new("UIScale")
 		scale.Parent = holder
 		table.insert(scales, scale)
-		local root = hudPanel({ Name = "NextRace", Color = C.Carbon, Radius = CHIP_H // 2, Size = UDim2.fromScale(1, 1), Parent = holder })
+		local root = hudPanel({ Name = "NextRace", Color = C.Carbon, Radius = 12, Size = UDim2.fromScale(1, 1), Parent = holder })
 		root.Visible = false
-		local caption = label(root, "Caption", "NEXT RACE", 14, 0, CHIP_W, CHIP_H, Kit.Fonts.Title, CHIP_CAPTION, C.SubText)
+		local faceH = CHIP_H - CHIP_LIP
+		local plate = Kit.rakedPlate(root, C.Yellow, 100, { Name = "Plate", PanelHeight = CHIP_H, Radius = 12, Lip = CHIP_LIP, ZIndex = 2 })
+		local caption = label(plate.face, "Caption", "NEXT RACE", 12, 0, 0, faceH, Kit.Fonts.Title, CHIP_CAPTION, C.Ink)
+		caption.Size = UDim2.new(1, -12, 0, faceH)
 		caption.TextTruncate = Enum.TextTruncate.AtEnd
-		local value = label(root, "Value", "", 14, 0, 60, CHIP_H, Kit.Fonts.Number, CHIP_VALUE)
-		return { holder = holder, root = root, scale = scale, caption = caption, value = value }
+		local lamps = Kit.startLamps(root, 5, {
+			Name = "Lamps",
+			Size = CHIP_LAMP,
+			Gap = CHIP_LAMP_GAP,
+			Position = UDim2.fromOffset(120, (faceH - CHIP_LAMP) // 2),
+			ZIndex = 3,
+		})
+		local value = label(root, "Value", "", 220, 0, 60, faceH, Kit.Fonts.Number, CHIP_VALUE)
+		return { holder = holder, root = root, scale = scale, plate = plate, caption = caption, lamps = lamps, value = value }
 	end
 
-	local function chequer(parent: Instance, x: number, y: number): Frame
-		local f = Instance.new("Frame")
-		f.Name = "Chequer"
-		f.BackgroundTransparency = 1
-		f.Position = UDim2.fromOffset(x, y)
-		f.Size = UDim2.fromOffset(14, 14)
-		f.ZIndex = 3
-		f.Visible = false
-		f.Parent = parent
-		for i = 0, 3 do
-			local cx, cy = i % 2, i // 2
-			local sq = Instance.new("Frame")
-			sq.Name = "Sq" .. i
-			sq.BorderSizePixel = 0
-			sq.BackgroundColor3 = if (cx + cy) % 2 == 0 then Color3.new(1, 1, 1) else Color3.new(0, 0, 0)
-			sq.Position = UDim2.fromOffset(cx * 7, cy * 7)
-			sq.Size = UDim2.fromOffset(7, 7)
-			sq.ZIndex = 4
-			sq.Parent = f
-		end
-		return f
+	-- The raked team band on a tower or results row, in a clip just right of the position plate:
+	-- the team's primary (2 px outline) and a thin slash of its secondary.
+	local function teamBand(row: Frame, x: number, w: number, h: number): (Frame, Frame)
+		local clip = Kit.rakeClip(row, UDim2.fromOffset(x, 0), UDim2.fromOffset(w, h), 3)
+		clip.Name = "TeamBand"
+		local band = Kit.slash(clip, 3, 8, C.Line, { Height = h, Stroke = 2, Name = "Primary" })
+		local band2 = Kit.slash(clip, 15, 3, C.White, { Height = h, Name = "Secondary" })
+		return band, band2
 	end
 
 	-- The tower stays a direct child of the ScreenGui named TimingTower (Shop and Celebrate measure
@@ -940,45 +1001,67 @@ do
 		root.Parent = gui
 		local scale = Instance.new("UIScale")
 		scale.Parent = root
-		local header = hudPanel({ Name = "Header", Color = myTeamColor(), Radius = 8, Size = UDim2.fromOffset(TOWER_W, TOWER_HEAD), Parent = root })
-		table.insert(stripes, header)
-		-- the leader's lap ("LAP 2/3", "FINAL LAP"): the lap panel already names the event
-		local title = label(header, "Title", "", 10, 0, TOWER_W - 20, TOWER_HEAD, Kit.Fonts.Title, 16)
+		-- the header: the leader's lap ("LAP 2/3", "FINAL LAP") on a raked team plate with a yellow
+		-- slash, then a Carbon and twill end-cap holding a small chequered flag (the lap panel
+		-- already names the event)
+		local header = hudPanel({ Name = "Header", Color = C.PanelDark, Radius = 8, Size = UDim2.fromOffset(TOWER_W, TOWER_HEAD), Parent = root })
+		Kit.flatLip(header, 0) -- a flat face under the cutter: no seam
+		local plate = Kit.rakedPlate(header, myTeamColor(), TOWER_PLATE_W, {
+			Name = "Plate",
+			PanelWidth = TOWER_W,
+			PanelHeight = TOWER_HEAD,
+			Radius = 8,
+			Slash = C.Yellow,
+			TwillEnd = 80,
+			Chequer = { cols = 4, rows = 2, size = 6 },
+			ZIndex = 2,
+		})
+		table.insert(stripes, plate.plate)
+		local title = label(plate.face, "Title", "", 10, 0, TOWER_PLATE_W - 20, TOWER_HEAD, Kit.Fonts.Title, 16)
+		title.Size = UDim2.new(1, -10, 0, TOWER_HEAD)
 		title.TextTruncate = Enum.TextTruncate.AtEnd
-		inkFollows(header, title)
-		-- row (22 px): position | team swatch | name | tag or chequer | gap. The tag and chequer
-		-- sit against the gap column; the name is resized round them as they come and go.
+		inkFollows(plate.plate, title)
+		-- row (24 px): position plate | team band | name | tag or chequer | gap. The tag and
+		-- chequer sit against the gap column; the name is resized round them as they come and go.
 		local gapX = TOWER_W - 6 - TOWER_COL.GAP_W
 		local rows: { TowerRow } = {}
 		for i = 1, MAX_ROWS do
-			local r = box(root, "Row" .. i, 0, TOWER_HEAD + 4 + (i - 1) * TOWER_ROW, TOWER_W, 22, Paint.ROW_BG, 6)
+			local r = box(root, "Row" .. i, 0, TOWER_HEAD + 4 + (i - 1) * TOWER_ROW, TOWER_W, TOWER_ROW_H, Paint.ROW_BG, 7)
 			edge(r, 2)
 			r.Visible = false
-			local posBox = box(r, "PosBox", 0, 0, 22, 22, C.White, 6)
-			posBox.ZIndex = 3
-			local pos = Kit.text({
-				Name = "Pos",
-				Text = tostring(i),
-				Font = Kit.Fonts.Number,
-				TextSize = 14,
-				Color = C.Ink,
-				XAlign = Enum.TextXAlignment.Center,
-				Size = UDim2.fromScale(1, 1),
-				ZIndex = 4,
-				Parent = posBox,
-			})
-			-- the team swatch: a light rim keeps the dark team colours (Blue, Green) readable on
-			-- the navy rows and on your own blue row
-			local bar = box(r, "TeamBar", TOWER_COL.SWATCH_X, 4, 6, 14, C.Line, 2)
-			bar.ZIndex = 3
-			Kit.stroke(bar, Paint.SWATCH_RIM, 1, 0).Name = "Rim"
-			local name = label(r, "Name", "", TOWER_COL.NAME_X, 0, gapX - 4 - TOWER_COL.NAME_X, 22, Kit.Fonts.BodyHeavy, 14)
+			local plateI = Kit.positionPlate(r, i, { Width = TOWER_COL.POS_W, Radius = 7, TextSize = 14, ZIndex = 3 })
+			local band, band2 = teamBand(r, TOWER_COL.BAND_X, TOWER_COL.BAND_W, TOWER_ROW_H)
+			local name = label(r, "Name", "", TOWER_COL.NAME_X, 0, gapX - 4 - TOWER_COL.NAME_X, TOWER_ROW_H, Kit.Fonts.BodyHeavy, 14)
 			name.TextTruncate = Enum.TextTruncate.AtEnd
-			local tag, tagText = pill(r, "Tag", gapX - 4 - TOWER_COL.TAG_W, 3, TOWER_COL.TAG_W, 16, "", C.Purple)
-			tag.Visible = false
-			local cq = chequer(r, gapX - 4 - TOWER_COL.CHEQUER_W, 4)
-			local gap = label(r, "Gap", "", gapX, 0, TOWER_COL.GAP_W, 22, Kit.Fonts.Number, 14, C.Text, Enum.TextXAlignment.Right)
-			rows[i] = { root = r, pos = pos, bar = bar, name = name, gap = gap, tag = tag, tagText = tagText, chequer = cq, id = nil, flash = nil, nameW = name.Size.X.Offset }
+			local tag = Kit.pill(r, "", C.SectorRecord, {
+				Name = "Tag",
+				Height = 18,
+				TextSize = 14,
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.fromOffset(gapX - 4, (TOWER_ROW_H - 18) // 2),
+				ZIndex = 3,
+			})
+			tag.root.Visible = false
+			local cq = Kit.chequer(r, 2, 2, 7, {
+				Position = UDim2.fromOffset(gapX - 4 - TOWER_COL.CHEQUER_W, (TOWER_ROW_H - 14) // 2),
+				ZIndex = 3,
+				Stroke = 0,
+			})
+			cq.Visible = false
+			local gap = label(r, "Gap", "", gapX, 0, TOWER_COL.GAP_W, TOWER_ROW_H, Kit.Fonts.Number, 14, C.Text, Enum.TextXAlignment.Right)
+			rows[i] = {
+				root = r,
+				plate = plateI,
+				band = band,
+				band2 = band2,
+				name = name,
+				gap = gap,
+				tag = tag,
+				chequer = cq,
+				id = nil,
+				flash = nil,
+				nameW = name.Size.X.Offset,
+			}
 		end
 		return { root = root, scale = scale, title = title, rows = rows }
 	end
@@ -1009,17 +1092,15 @@ do
 		root.Visible = false
 		table.insert(stripes, win.header)
 		local title = win.title
-		title.Size = UDim2.new(1, -(18 + 170), 1, 0)
 		title.TextTruncate = Enum.TextTruncate.AtEnd
-		local sub = label(win.header, "Sub", "", 0, 0, 150, RES_HEAD_H, Kit.Fonts.Title, 22, C.Text, Enum.TextXAlignment.Right)
-		sub.AnchorPoint = Vector2.new(1, 0)
-		sub.Position = UDim2.new(1, -18, 0, 0)
+		-- the laps sit in the header's clear blue stretch, between the speed slashes and the end-cap
+		local sub = label(win.mid or win.header, "Sub", "", 0, 0, 150, RES_HEAD_H, Kit.Fonts.Title, 22, C.Text, Enum.TextXAlignment.Right)
+		sub.Size = UDim2.new(1, -10, 1, 0)
 		sub.ZIndex = title.ZIndex
-		inkFollows(win.header, sub)
 		local hy = RES_HEAD_Y
 		local heads = {
 			label(root, "HPos", "PLACE", 24, hy, 46, 18, Kit.Fonts.Body, 14, C.SubText),
-			label(root, "HName", "DRIVER", 72, hy, 160, 18, Kit.Fonts.Body, 14, C.SubText),
+			label(root, "HName", "DRIVER", 86, hy, 160, 18, Kit.Fonts.Body, 14, C.SubText),
 			label(root, "HTime", "TIME", 304, hy, 130, 18, Kit.Fonts.Body, 14, C.SubText, Enum.TextXAlignment.Right),
 			label(root, "HBest", "BEST LAP", 440, hy, 110, 18, Kit.Fonts.Body, 14, C.SubText, Enum.TextXAlignment.Right),
 		}
@@ -1028,30 +1109,16 @@ do
 			local r = box(root, "Row" .. i, 24, RES_ROW_Y + (i - 1) * RES_ROW_STEP, RES_W - 48, RES_ROW_H, if i % 2 == 0 then Paint.ROW_ALT else Paint.ROW_BG, 8)
 			edge(r, 2)
 			r.Visible = false
-			local posBox = box(r, "PosBox", 0, 0, 30, 30, C.White, 8)
-			posBox.ZIndex = 3
-			local pos = Kit.text({
-				Name = "Pos",
-				Text = tostring(i),
-				Font = Kit.Fonts.Number,
-				TextSize = 16,
-				Color = C.Ink,
-				XAlign = Enum.TextXAlignment.Center,
-				Size = UDim2.fromScale(1, 1),
-				ZIndex = 4,
-				Parent = posBox,
-			})
-			local bar = box(r, "TeamBar", 38, 5, 5, 20, C.Line, 2)
-			bar.ZIndex = 3
-			Kit.stroke(bar, Paint.SWATCH_RIM, 1, 0).Name = "Rim"
-			local name = label(r, "Name", "", 48, 0, 230, 30, Kit.Fonts.Title, 18)
+			local plate = Kit.positionPlate(r, i, { Width = 30, Radius = 8, TextSize = 16, ZIndex = 3 })
+			local band, band2 = teamBand(r, 32, 26, RES_ROW_H)
+			local name = label(r, "Name", "", 62, 0, 216, 30, Kit.Fonts.Title, 18)
 			name.TextTruncate = Enum.TextTruncate.AtEnd
 			local time = label(r, "Time", "", 280, 0, 130, 30, Kit.Fonts.Number, 16, C.Text, Enum.TextXAlignment.Right)
 			local best = label(r, "Best", "", 416, 0, 110, 30, Kit.Fonts.Number, 16, C.SubText, Enum.TextXAlignment.Right)
 			-- RECORD (a new circuit record) or BEST (the race's fastest lap)
 			local badge, badgeText = pill(r, "Badge", 538, 5, 68, 20, "", C.Purple)
 			badge.Visible = false
-			rows[i] = { root = r, pos = pos, bar = bar, name = name, time = time, best = best, badge = badge, badgeText = badgeText }
+			rows[i] = { root = r, plate = plate, pos = plate.label, band = band, band2 = band2, name = name, time = time, best = best, badge = badge, badgeText = badgeText }
 		end
 		local footer = Kit.frame({ Name = "Footer", Color = C.PanelDark, Radius = 12, Position = UDim2.fromOffset(24, 0), Size = UDim2.fromOffset(RES_W - 48, RES_FOOT_H), ZIndex = 2, Parent = root })
 		edge(footer, 3)
@@ -1075,7 +1142,7 @@ do
 			OnClick = onClose,
 			Parent = footer,
 		})
-		local boost = Kit.frame({ Name = "RaceDay", Color = C.Carbon, Radius = 12, Position = UDim2.fromOffset(24, 0), Size = UDim2.fromOffset(RES_W - 48, RES_BOOST_H), ZIndex = 2, Parent = root })
+		local boost = Kit.frame({ Name = "RaceDay", Color = C.PanelDark, Radius = 12, Position = UDim2.fromOffset(24, 0), Size = UDim2.fromOffset(RES_W - 48, RES_BOOST_H), ZIndex = 2, Parent = root })
 		edge(boost, 3)
 		boost.Visible = false
 		local boostText = label(boost, "Text", "TRIPLE YOUR NEXT PRIZE", 16, 0, 400, RES_BOOST_H, Kit.Fonts.Title, 22)
@@ -1122,20 +1189,27 @@ do
 		local scale = Instance.new("UIScale")
 		scale.Parent = holder
 		table.insert(scales, scale)
-		local root = hudPanel({ Name = "ResultToast", Color = C.Carbon, Radius = 12, Size = UDim2.fromOffset(TOAST_W, TOAST_H), Parent = holder })
+		local root = hudPanel({ Name = "ResultToast", Color = C.Panel, Radius = 12, Size = UDim2.fromOffset(TOAST_W, TOAST_H), Parent = holder })
 		root.Visible = false
 		local title = label(root, "Title", "", 12, 4, TOAST_W - 24, 20, Kit.Fonts.Title, 14, C.Yellow)
 		title.TextTruncate = Enum.TextTruncate.AtEnd
+		-- the podium: a gold, silver and bronze position plate, the name, the time
 		local names: { TextLabel } = {}
 		local times: { TextLabel } = {}
+		local plates: { Frame } = {}
 		for i = 1, 3 do
 			local y = 24 + (i - 1) * 18
-			local n = label(root, "Name" .. i, "", 12, y, 144, 18, Kit.Fonts.BodyHeavy, 14)
+			local plate = box(root, "Pos" .. i, 12, y + 1, 22, 16, Kit.positionColor(i), 4)
+			plate.ZIndex = 3
+			edge(plate, 2)
+			label(plate, "Number", tostring(i), 0, 0, 22, 16, Kit.Fonts.Title, 14, C.Ink, Enum.TextXAlignment.Center).ZIndex = 4
+			plates[i] = plate
+			local n = label(root, "Name" .. i, "", 42, y, 114, 18, Kit.Fonts.BodyHeavy, 14)
 			n.TextTruncate = Enum.TextTruncate.AtEnd
 			names[i] = n
 			times[i] = label(root, "Time" .. i, "", 158, y, 66, 18, Kit.Fonts.Number, 14, C.SubText, Enum.TextXAlignment.Right)
 		end
-		return { holder = holder, scale = scale, root = root, title = title, names = names, times = times }
+		return { holder = holder, scale = scale, root = root, title = title, names = names, times = times, plates = plates }
 	end
 
 	-- The car picker: a centred Kit window (team-colour header, red X). It is a child of the gui, not
@@ -1338,7 +1412,7 @@ local function paintLight(part: BasePart, lit: number)
 	local on = lit > 0 and index >= 1 and index <= lit
 	if on then
 		part.Material = Enum.Material.Neon
-		part.Color = Paint.LAMP_ON
+		part.Color = C.LampOn
 	else
 		part.Color, part.Material = offLook(part)
 	end
@@ -1388,14 +1462,15 @@ local function clearSectors()
 	sectorClearAt = nil
 end
 
+-- The delta pill's colour: purple a record, green faster or a personal best, yellow slower.
 local function deltaColor(delta: number?, purple: boolean): Color3
 	if purple then
-		return C.Purple
+		return C.SectorRecord
 	end
 	if delta == nil or delta < 0 then
-		return C.Green
+		return C.SectorFaster
 	end
-	return C.Yellow
+	return C.SectorSlower
 end
 
 local function flashPurple()
@@ -1478,9 +1553,13 @@ local function setLastBest(last: number?, deltaText: string?, dColor: Color3?, b
 		return
 	end
 	setText(u.lap.lastValue, if last then Format.lapTime(last) else "--:--.---")
-	setText(u.lap.delta, deltaText or "")
-	u.lap.delta.TextColor3 = dColor or C.SubText
-	setText(u.lap.bestValue, if best then Format.lapTime(best) else "--:--.---")
+	local d = deltaText or ""
+	u.lap.delta.root.Visible = d ~= ""
+	if d ~= "" then
+		u.lap.delta.setText(d)
+		u.lap.delta.setColor(dColor or C.SectorSlower)
+	end
+	u.lap.best.setText(if best then Format.lapTime(best) else "--:--.---")
 end
 
 -- Called whenever the lap panel switches mode: repaint the static parts once.
@@ -1715,7 +1794,7 @@ local function onPlotLap(info: any)
 	-- Laps flags the first lap on a layout as a record too, but only celebrates a beaten time
 	local record = info.record == true and d ~= nil
 	local dText = if record then "TRACK RECORD" elseif d then Format.delta(d) elseif clean then "PERSONAL BEST" else ""
-	local dColor = if clean then deltaColor(d, record) else C.Yellow
+	local dColor = if clean then deltaColor(d, record) else C.SectorSlower
 	plotLast[key] = {
 		time = t,
 		best = num(info.best),
@@ -1784,10 +1863,19 @@ local function setOverlayLamps(lit: number)
 	end
 	for i, lamp in u.lights.lamps do
 		local col = (i + 1) // 2
-		local on = lit > 0 and col <= lit
-		lamp.BackgroundColor3 = if on then Paint.LAMP_ON else Paint.LAMP_OFF
-		u.lights.glows[i].Transparency = if on then 0.35 else 1
+		lamp.setOn(lit > 0 and col <= lit)
 	end
+end
+
+-- The gantry beam's caption and colour: yellow for the sequence, green at lights out (dark ink).
+local function setBeam(lights: LightsUi, text: string, color: Color3)
+	setText(lights.caption, text)
+	for _, f in lights.beam do
+		if f.BackgroundColor3 ~= color then
+			f.BackgroundColor3 = color
+		end
+	end
+	lights.caption.TextColor3 = Kit.inkOn(color, lights.caption.TextSize)
 end
 
 local function playBeep(speed: number)
@@ -1812,14 +1900,12 @@ local function setLit(lit: number)
 	setOverlayLamps(lit)
 	if lit == -1 then
 		lightsOutAt = os.clock()
-		u.lights.caption.Text = "LIGHTS OUT"
-		u.lights.caption.TextColor3 = C.Green
+		setBeam(u.lights, "LIGHTS OUT", C.Green)
 		if mine then
 			playBeep(1.5)
 		end
 	elseif lit > 0 then
-		u.lights.caption.Text = "START SEQUENCE"
-		u.lights.caption.TextColor3 = C.Text
+		setBeam(u.lights, "START SEQUENCE", C.Yellow)
 		if mine then
 			playBeep(1)
 		end
@@ -1915,38 +2001,38 @@ local function renderTower(st: { [string]: any })
 		row.root.Visible = true
 		local id = car.id :: string
 		local mine = id == MY_ID
-		setText(row.pos, tostring(i))
-		row.bar.BackgroundColor3 = teamColor(car.team)
+		row.plate.setPosition(i)
+		paintBand(row.band, row.band2, car.team)
 		local gap, gapColor = gapText(car, leader, length)
 		setText(row.gap, gap)
-		row.gap.TextColor3 = gapColor
-		row.name.TextColor3 = if car.dnf == true then Paint.DIM_TEXT else C.Text
+		-- your own row is yellow: dark ink on it
+		row.gap.TextColor3 = if mine then C.Ink else gapColor
+		row.name.TextColor3 = if mine then C.Ink elseif car.dnf == true then Paint.DIM_TEXT else C.Text
 		row.chequer.Visible = car.finished == true
 		local penalty = num(car.penalty) or 0
+		local tag = row.tag
 		if car.finished ~= true and penalty > 0 then
-			row.tag.Visible = true
-			row.tag.BackgroundColor3 = C.Yellow
-			row.tagText.TextColor3 = C.Carbon
-			setText(row.tagText, "+" .. Format.clock(penalty))
+			tag.root.Visible = true
+			tag.setColor(C.Yellow)
+			tag.setText("+" .. Format.clock(penalty))
 		elseif car.finished ~= true and fastestId == id then
 			-- the race's fastest lap: purple, as on the lap panel
-			row.tag.Visible = true
-			row.tag.BackgroundColor3 = C.Purple
-			row.tagText.TextColor3 = C.Text
-			setText(row.tagText, "BEST")
+			tag.root.Visible = true
+			tag.setColor(C.SectorRecord)
+			tag.setText("BEST")
 		else
-			row.tag.Visible = false
+			tag.root.Visible = false
 		end
 		-- the name takes the room the tag or chequer leave
 		local nameW = nameMax
-		if row.tag.Visible then
-			nameW -= TOWER_COL.TAG_W + 4
+		if tag.root.Visible then
+			nameW -= tag.root.Size.X.Offset + 4
 		elseif row.chequer.Visible then
 			nameW -= TOWER_COL.CHEQUER_W + 4
 		end
 		if row.nameW ~= nameW then
 			row.nameW = nameW
-			row.name.Size = UDim2.fromOffset(nameW, 22)
+			row.name.Size = UDim2.fromOffset(nameW, TOWER_ROW_H)
 		end
 		setText(row.name, towerName(str(car.name) or "?", nameW))
 		-- position change flash (green gained, red lost); steady highlight for the local player
@@ -2060,8 +2146,9 @@ local function onRaceUpdate(raw: any)
 			setTagOverride("FASTEST LAP", C.Purple, 4)
 			local u = ui
 			if u then
-				u.lap.delta.Text = "FASTEST LAP"
-				u.lap.delta.TextColor3 = C.Purple
+				u.lap.delta.setText("FASTEST LAP")
+				u.lap.delta.setColor(C.SectorRecord)
+				u.lap.delta.root.Visible = true
 			end
 		end
 		race.fastest = ft or race.fastest
@@ -2225,15 +2312,16 @@ local function showCard(u: Ui, awards: { { [string]: any } }, mine: { [string]: 
 		row.root.Visible = true
 		local isMine = a.id == MY_ID
 		row.root.BackgroundColor3 = if isMine then Paint.ROW_MINE elseif i % 2 == 0 then Paint.ROW_ALT else Paint.ROW_BG
-		row.pos.Text = tostring(num(a.pos) or i)
-		row.bar.BackgroundColor3 = teamColor(teamById[a.id])
+		row.plate.setPosition(num(a.pos) or i)
+		paintBand(row.band, row.band2, teamById[a.id])
 		row.name.Text = string.upper(a.name)
+		row.name.TextColor3 = if isMine then C.Ink else C.Text
 		local tText, tColor = resultTime(a, winnerTime, i == 1)
 		row.time.Text = tText
-		row.time.TextColor3 = tColor
+		row.time.TextColor3 = if isMine then C.Ink else tColor
 		local best = num(a.best)
 		row.best.Text = if best then Format.lapTime(best) else ""
-		row.best.TextColor3 = if a.fastestLap == true then C.Purple else C.SubText
+		row.best.TextColor3 = if a.fastestLap == true then (if isMine then C.Ink else C.SectorRecord) elseif isMine then C.Ink else C.SubText
 		if a.newRecord == true then
 			row.badge.Visible = true
 			row.badge.BackgroundColor3 = C.Gold
@@ -2288,8 +2376,9 @@ local function showToast(u: Ui, awards: { { [string]: any } }, eventKey: any)
 	local winnerTime = winner and num(winner.time)
 	for i = 1, 3 do
 		local a = awards[i]
+		t.plates[i].Visible = a ~= nil
 		if a then
-			t.names[i].Text = string.format("%d   %s", i, string.upper(a.name))
+			t.names[i].Text = string.upper(a.name)
 			local text, color = resultTime(a, winnerTime, i == 1)
 			t.times[i].Text = text
 			t.times[i].TextColor3 = if color == C.Text then C.SubText else color
@@ -2482,7 +2571,7 @@ local function paintCard(c: PickCard)
 	local look = c.look
 	local selected = look == "Selected"
 	local robux = look == "Robux"
-	c.root.BackgroundColor3 = if selected then Paint.PICK_SELECTED elseif c.hover then C.PanelDark else Paint.ROW_BG
+	c.root.BackgroundColor3 = if selected then Paint.PICK_SELECTED elseif c.hover then Paint.PICK_HOVER else Paint.ROW_BG
 	c.stroke.Color = if selected then C.Green elseif look == "Suggested" then C.Yellow elseif robux then C.Robux else C.Outline
 	c.tag.Visible = look ~= "None"
 	if selected then
@@ -2946,24 +3035,44 @@ local function refreshBanner(u: Ui, s: string, now: number)
 	end
 end
 
--- The pill's width: caption, a gap, then the value, capped at CHIP_MAX_W (the caption gives way).
--- The value is measured with its digits as zeros, so a ticking countdown never nudges the pill.
+-- The chip's width: the caption's plate (its rake just past the caption), the lamps (Idle), then
+-- the value, capped at CHIP_MAX_W (the caption gives way). The value is measured with its digits
+-- as zeros, so a ticking countdown never nudges the chip.
 local chipShape = ""
+local CHIP_FACE_IN = math.ceil((CHIP_H - CHIP_LIP) / 2 * math.tan(math.rad(Kit.RAKE))) + 4 -- the plate face stops this far left of the rake
+local CHIP_PAST_RAKE = 19 -- the rake's top, its outline and a gap: px from the plate width to what follows
 local function fitChip(chip: ChipUi)
 	local cap = chip.caption.Text
+	local lamps = chip.lamps.root.Visible
 	local shape = string.gsub(chip.value.Text, "%d", "0")
-	local sig = cap .. "|" .. shape
+	local sig = cap .. "|" .. shape .. "|" .. tostring(lamps)
 	if sig == chipShape then
 		return
 	end
 	chipShape = sig
-	local pad, gap = 14, 8
+	local pad, gap = 12, 10
 	local vw = textW(shape, CHIP_VALUE) + 2
-	local cw = math.max(0, math.min(textW(cap, CHIP_CAPTION) + 2, CHIP_MAX_W - 2 * pad - gap - vw))
-	chip.caption.Size = UDim2.fromOffset(cw, CHIP_H)
-	chip.value.Position = UDim2.fromOffset(pad + cw + gap, 0)
-	chip.value.Size = UDim2.fromOffset(vw, CHIP_H)
-	chip.holder.Size = UDim2.fromOffset(even(2 * pad + cw + gap + vw), CHIP_H)
+	local lampsW = if lamps then chip.lamps.root.Size.X.Offset + gap else 0
+	local rest = CHIP_PAST_RAKE + lampsW + vw + 14 -- right of the plate width
+	local cw = math.max(0, math.min(textW(cap, CHIP_CAPTION) + 2, CHIP_MAX_W - rest - pad - CHIP_FACE_IN - 2))
+	local plateW = pad + cw + CHIP_FACE_IN + 2
+	chip.plate.setWidth(plateW)
+	local x = plateW + CHIP_PAST_RAKE
+	chip.lamps.root.Position = UDim2.fromOffset(x, chip.lamps.root.Position.Y.Offset)
+	chip.value.Position = UDim2.fromOffset(x + lampsW, 0)
+	chip.value.Size = UDim2.fromOffset(vw, CHIP_H - CHIP_LIP)
+	chip.holder.Size = UDim2.fromOffset(even(plateW + rest), CHIP_H)
+end
+
+-- The chip's caption plate: yellow for NEXT RACE, red while a race is live (ink to match).
+local chipPlateColor: Color3? = nil
+local function setChipPlate(chip: ChipUi, color: Color3)
+	if chipPlateColor == color then
+		return
+	end
+	chipPlateColor = color
+	chip.plate.setColor(color)
+	chip.caption.TextColor3 = Kit.inkOn(color, CHIP_CAPTION)
 end
 
 local function refreshChip(u: Ui, s: string, now: number, mine: boolean)
@@ -2977,19 +3086,23 @@ local function refreshChip(u: Ui, s: string, now: number, mine: boolean)
 	end
 	if s == Races.States.Idle then
 		setText(chip.caption, "NEXT RACE")
-		chip.caption.TextColor3 = C.SubText
+		setChipPlate(chip, C.Yellow)
+		chip.lamps.root.Visible = true
 		local at = num(workspace:GetAttribute("RaceAt"))
 		local left = if at then math.max(0, at - now) else 0
 		local second = math.ceil(left)
 		if second ~= lastChipSecond then
 			lastChipSecond = second
 			chip.value.Text = clockText(left)
+			-- the start lamps: one a minute over the last five minutes, all five in the last
+			chip.lamps.setLit(Kit.lampsFor(second))
 		end
 	else
 		lastChipSecond = -1
 		local ev = eventOf(workspace:GetAttribute("RaceEvent"))
 		setText(chip.caption, "LIVE  ·  " .. string.upper(if ev then ev.name else "Grand Prix"))
-		chip.caption.TextColor3 = C.Red
+		setChipPlate(chip, C.Red)
+		chip.lamps.root.Visible = false
 		if isRacing(s) then
 			local st = standings
 			local total = math.max(1, num(workspace:GetAttribute("RaceLaps")) or (if st then num(st.laps) else nil) or 1)
@@ -3008,8 +3121,7 @@ local function refreshLights(u: Ui, s: string, mine: boolean)
 	local show = mine and (s == Races.States.Grid or s == Races.States.Lights or recentOut)
 	setShown(u.lights.root, show)
 	if show and not recentOut and litNow <= 0 then
-		setText(u.lights.caption, if s == Races.States.Grid then "FORMING THE GRID" else "START SEQUENCE")
-		u.lights.caption.TextColor3 = C.Text
+		setBeam(u.lights, if s == Races.States.Grid then "FORMING THE GRID" else "START SEQUENCE", C.Yellow)
 	end
 end
 

@@ -70,6 +70,14 @@ local MAX_HOLD = 12 * 60 -- an entrant's moments wait out the whole race (MAX_DU
 
 local BAND_H = 132 -- design px
 local RULE_H = 6 -- accent rules along the band's top and bottom edges
+-- Racing trim on the big band (2026-12-02): a pair of raked speed slashes at each end, the
+-- moment's colour and white, outlined. px from the band's end to each slash's left edge (its
+-- middle), and their widths; they show only while the title's margin keeps clear of them.
+local SLASHES: { { from: number, width: number, tint: boolean } } = {
+	{ from = 4, width = 12, tint = true },
+	{ from = 20, width = 6, tint = false },
+}
+local SLASH_MARGIN = 40 -- the smallest title margin (px) that clears the slashes
 local BAND_Y = 0.3 -- band centre, fraction of screen height
 local EXIT_TIME = 0.42
 
@@ -178,6 +186,8 @@ type Ui = {
 	sweepGradient: UIGradient,
 	ruleTop: Frame,
 	ruleBottom: Frame,
+	slashes: { Frame }, -- racing trim: raked speed slashes at the band's ends (big moments only)
+	slashTint: { Frame }, -- the ones in the moment's colour (the rest are white)
 	content: Frame,
 	eyebrow: TextLabel,
 	title: TextLabel,
@@ -310,6 +320,29 @@ local function build(): Ui
 	local ruleTop = rule("RuleTop", 0)
 	local ruleBottom = rule("RuleBottom", 1)
 
+	-- the speed slashes: the band is their clip (unrotated, ClipsDescendants); tall enough for
+	-- any band height, so their ends never show. The right pair mirrors the left.
+	local slashes: { Frame } = {}
+	local slashTint: { Frame } = {}
+	for _, right in { false, true } do
+		for i, spec in SLASHES do
+			local f = Kit.slash(band, 0, spec.width, if spec.tint then C.Gold else WHITE, {
+				Height = 220,
+				Stroke = 2,
+				ZIndex = 6,
+				Name = (if right then "SlashRight" else "SlashLeft") .. i,
+			})
+			local lean = f.Position.X.Offset -- the box's offset for a left edge at x = 0
+			local x = if right then -(spec.from + spec.width) else spec.from
+			f.Position = UDim2.new(if right then 1 else 0, lean + x, 0.5, f.Position.Y.Offset)
+			f.Visible = false
+			table.insert(slashes, f)
+			if spec.tint then
+				table.insert(slashTint, f)
+			end
+		end
+	end
+
 	-- laid out in screen px per moment (show): whole text sizes, no UIScale
 	local content = Instance.new("Frame")
 	content.Name = "Content"
@@ -379,6 +412,8 @@ local function build(): Ui
 		sweepGradient = sweepGradient,
 		ruleTop = ruleTop,
 		ruleBottom = ruleBottom,
+		slashes = slashes,
+		slashTint = slashTint,
 		content = content,
 		eyebrow = eyebrow,
 		title = title,
@@ -1190,6 +1225,13 @@ local function show(m: Moment)
 	u.sweep.BackgroundColor3 = look.color
 	u.ruleTop.BackgroundColor3 = look.color
 	u.ruleBottom.BackgroundColor3 = look.color
+	local slashesOn = not strip and margin >= SLASH_MARGIN
+	for _, f in u.slashes do
+		f.Visible = slashesOn
+	end
+	for _, f in u.slashTint do
+		f.BackgroundColor3 = look.color
+	end
 	-- the Kit's text strokes follow these fades
 	for _, lbl in { u.eyebrow, u.title, u.subtitle } do
 		lbl.TextTransparency = 1

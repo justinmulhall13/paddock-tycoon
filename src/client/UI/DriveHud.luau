@@ -175,6 +175,7 @@ type Ui = {
 	assistValue: TextLabel,
 	boxLetter: TextLabel,
 	sideStripe: Frame?,
+	sideKerb: Frame, -- the team kerb across the side panel's top edge
 	bike: BikeUi,
 	carHint: Frame, -- "E  GET OUT" over the tacho's top-right corner
 	carHintKey: TextLabel,
@@ -263,6 +264,23 @@ local function teamPrimary(): Color3
 	local id = Players.LocalPlayer:GetAttribute("TeamId")
 	local team = if type(id) == "string" then Teams.ById[id] else nil
 	return if team then Color3.fromHex(team.primary) else Kit.accent
+end
+
+-- The team kerb's bars: the team's mark on white (its primary, or for Silver its accent), red
+-- before a team is claimed.
+local function teamKerb(): Color3
+	local id = Players.LocalPlayer:GetAttribute("TeamId")
+	local team = if type(id) == "string" then Teams.ById[id] else nil
+	return if team then Kit.teamMark(team) else C.KerbRed
+end
+
+-- Repaint a kerb's bars (Kit.kerbTape names them "Bar"); only on a change.
+local function paintKerb(kerb: Frame, color: Color3)
+	for _, d in kerb:GetDescendants() do
+		if d:IsA("Frame") and d.Name == "Bar" and d.BackgroundColor3 ~= color then
+			d.BackgroundColor3 = color
+		end
+	end
 end
 
 local function circle(parent: Instance, name: string, size: UDim2, color: Color3, transparency: number, z: number): Frame
@@ -587,6 +605,8 @@ local function buildBike(gui: ScreenGui): BikeUi
 	Kit.bevel(fill, 3)
 
 	local hint, hintKey = buildHint(root, "GET OFF")
+	-- racing trim: a red and white kerb across the bottom edge
+	Kit.kerbTape(root, 14, BIKE_H, BIKE_W - 28, { Name = "Kerb" })
 
 	Kit.crisp(speed)
 	Kit.crisp(caption)
@@ -817,6 +837,8 @@ local function build(): Ui
 		Accent = teamPrimary(),
 		Parent = root,
 	})
+	-- racing trim: a kerb in the team's colour across the side panel's top edge
+	local sideKerb = Kit.kerbTape(root, 10, ROOT_H - SIDE_H - 4, SIDE_W - 20, { Name = "SideKerb", Bar = teamKerb(), ZIndex = 4 })
 	local throttleFill = pedalBar(side, "Throttle", "THROTTLE", 8, THROTTLE)
 	local brakeFill = pedalBar(side, "Brake", "BRAKE", 38, BRAKE)
 	local tcLamp, tcText = lamp(side, "TC", "TRACTION", 70)
@@ -895,6 +917,7 @@ local function build(): Ui
 		assistValue = assistValue,
 		boxLetter = boxLetter,
 		sideStripe = side:FindFirstChild("AccentStripe") :: Frame?,
+		sideKerb = sideKerb,
 		bike = bike,
 		carHint = carHint,
 		carHintKey = carHintKey,
@@ -1510,6 +1533,7 @@ local function refreshTeamColours()
 		return
 	end
 	u.bezelStroke.Color = teamAccent()
+	paintKerb(u.sideKerb, teamKerb())
 	if u.sideStripe then
 		u.sideStripe.BackgroundColor3 = teamPrimary()
 	end
