@@ -106,7 +106,7 @@ local TOWER_W = 272
 local TOWER_HEAD = 28
 local TOWER_ROW = 26 -- row pitch
 local TOWER_ROW_H = 24
-local TOWER_PLATE_W = 150 -- the header's raked team plate ("LAP 2/3")
+local TOWER_PLATE_W = 150 -- the header's raked team plate ("FINAL LAP")
 -- Tower row columns (design px): the position plate (gold, silver, bronze, white), the raked team
 -- band, the name, then the tag or chequer and the gap against the right edge. The name takes
 -- whatever the tag and chequer leave free.
@@ -235,7 +235,7 @@ end
 -- The thin slash on a row's raked team band: the team's secondary (white without a team).
 -- Racing-trim helpers in one table (this module sits near Luau's 200-register limit for
 -- top-level locals). chipPlateColor = the NEXT RACE plate's current colour.
-local Trim = { chipPlateColor = nil :: Color3? }
+local Trim = { chipPlateColor = nil :: Color3?, prevGap = 0 } -- prevGap: the last tower gap shown (renderTower)
 
 function Trim.teamSecondary(id: any): Color3
 	local t = teamOf(id)
@@ -597,7 +597,6 @@ type PickCard = {
 	stroke: UIStroke,
 	name: TextLabel,
 	class: TextLabel,
-	speedCaption: TextLabel,
 	speed: TextLabel,
 	tag: Frame,
 	tagText: TextLabel,
@@ -826,17 +825,18 @@ do
 		-- under the strip (y0 to the lip): the lap on the plate | timer over the delta pill | LAST
 		-- and BEST (a purple pill)
 		local y0 = LAP_HEAD_H + 3
-		local lapCaption = label(plate.face, "LapCaption", "LAP", 10, y0 + 3, 60, 16, Kit.Fonts.Body, 14)
+		local lapCaption = label(plate.face, "LapCaption", "LAP", 10, y0 + 2, 60, 18, Kit.Fonts.Title, 16)
 		inkFollows(plate.plate, lapCaption)
-		local lapValue = label(plate.face, "LapValue", "1", 10, y0 + 17, LAP_PLATE_W - 24, 26, Kit.Fonts.Number, 22)
+		local lapValue = label(plate.face, "LapValue", "1", 10, y0 + 19, LAP_PLATE_W - 24, 24, Kit.Fonts.Number, 22)
 		inkFollows(plate.plate, lapValue)
-		local timer = label(p, "Timer", "0:00.0", 116, y0 - 2, 118, 26, Kit.Fonts.Number, 26)
+		local timer = label(p, "Timer", "0:00.0", 116, y0 - 2, 108, 26, Kit.Fonts.Number, 26)
 		local delta = Kit.pill(p, "", C.SectorFaster, { Name = "Delta", Height = 18, TextSize = 14, Position = UDim2.fromOffset(116, y0 + 25), ZIndex = 3 })
 		delta.root.Visible = false
-		box(p, "Div2", 238, y0 + 4, 2, 36, C.Line).ZIndex = 3
-		label(p, "LastCaption", "LAST", 246, y0 + 2, 34, 18, Kit.Fonts.Body, 14, C.SubText)
+		box(p, "Div2", 228, y0 + 4, 2, 36, C.Line).ZIndex = 3
+		-- the captions in white FredokaOne, as the rest of the HUD (no small grey caps)
+		label(p, "LastCaption", "LAST", 236, y0 + 2, 42, 18, Kit.Fonts.Title, 15)
 		local lastValue = label(p, "LastValue", "--:--.---", 280, y0 + 2, 70, 18, Kit.Fonts.Number, 15, C.Text, Enum.TextXAlignment.Right)
-		label(p, "BestCaption", "BEST", 246, y0 + 23, 34, 18, Kit.Fonts.Body, 14, C.SubText)
+		label(p, "BestCaption", "BEST", 236, y0 + 23, 42, 18, Kit.Fonts.Title, 15)
 		local best = Kit.pill(p, "--:--.---", C.PanelDark, { -- purple once there is a best lap (setLastBest)
 			Name = "Best",
 			Height = 18,
@@ -935,7 +935,7 @@ do
 		local sub = label(root, "Sub", "", 14, 54, BANNER_TEXT_W, 18, Kit.Fonts.Body, 14, C.SubText)
 		sub.TextTruncate = Enum.TextTruncate.AtEnd
 		box(root, "Div", 228, 12, 2, 56, C.PanelDark).ZIndex = 3
-		local countCaption = label(root, "CountCaption", "CLOSES IN", 238, 12, 80, 16, Kit.Fonts.Body, 14, C.SubText)
+		local countCaption = label(root, "CountCaption", "CLOSES IN", 238, 10, 84, 18, Kit.Fonts.Title, 15)
 		local count = label(root, "Count", "0:00", 238, 28, 80, 40, Kit.Fonts.Number, 32)
 		local button = Kit.button({
 			Name = "Action",
@@ -978,6 +978,7 @@ do
 			Name = "Lamps",
 			Size = CHIP_LAMP,
 			Gap = CHIP_LAMP_GAP,
+			OffColor = C.LampDim, -- a lighter unlit red on the dark chip, so five dark lamps read as off
 			Position = UDim2.fromOffset(120, (faceH - CHIP_LAMP) // 2),
 			ZIndex = 3,
 		})
@@ -1008,9 +1009,9 @@ do
 		root.Parent = gui
 		local scale = Instance.new("UIScale")
 		scale.Parent = root
-		-- the header: the leader's lap ("LAP 2/3", "FINAL LAP") on a raked team plate with a yellow
-		-- slash, then a Carbon and twill end-cap holding a small chequered flag (the lap panel
-		-- already names the event)
+		-- the header: a raked team plate with a yellow slash (FINAL LAP or CHEQUERED FLAG on it when
+		-- they come; the lap panel beside it has the lap count), then a Carbon and twill end-cap
+		-- holding a small chequered flag
 		local header = hudPanel({ Name = "Header", Color = C.PanelDark, Radius = 8, Size = UDim2.fromOffset(TOWER_W, TOWER_HEAD), Parent = root })
 		Kit.flatLip(header, 0) -- a flat face under the cutter: no seam
 		local plate = Kit.rakedPlate(header, myTeamColor(), TOWER_PLATE_W, {
@@ -1105,11 +1106,11 @@ do
 		sub.Size = UDim2.new(1, -10, 1, 0)
 		sub.ZIndex = title.ZIndex
 		local hy = Body.RES_HEAD_Y
+		-- column heads only where a column needs one (the plates and names say place and driver),
+		-- white FredokaOne like the rest of the card, not small grey caps
 		local heads = {
-			label(root, "HPos", "PLACE", 24, hy, 46, 18, Kit.Fonts.Body, 14, C.SubText),
-			label(root, "HName", "DRIVER", 86, hy, 160, 18, Kit.Fonts.Body, 14, C.SubText),
-			label(root, "HTime", "TIME", 304, hy, 130, 18, Kit.Fonts.Body, 14, C.SubText, Enum.TextXAlignment.Right),
-			label(root, "HBest", "BEST LAP", 440, hy, 110, 18, Kit.Fonts.Body, 14, C.SubText, Enum.TextXAlignment.Right),
+			label(root, "HTime", "TIME", 304, hy, 130, 18, Kit.Fonts.Title, 15, C.Text, Enum.TextXAlignment.Right),
+			label(root, "HBest", "BEST LAP", 440, hy, 110, 18, Kit.Fonts.Title, 15, C.Text, Enum.TextXAlignment.Right),
 		}
 		local rows: { ResultRow } = {}
 		for i = 1, MAX_ROWS do
@@ -1130,9 +1131,9 @@ do
 		local footer = Kit.frame({ Name = "Footer", Color = C.PanelDark, Radius = 12, Position = UDim2.fromOffset(24, 0), Size = UDim2.fromOffset(RES_W - 48, RES_FOOT_H), ZIndex = 2, Parent = root })
 		edge(footer, 3)
 		footer.Visible = false
-		label(footer, "Caption", "PLACE", 16, 8, 100, 18, Kit.Fonts.Body, 14, C.SubText)
+		label(footer, "Caption", "PLACE", 16, 6, 100, 20, Kit.Fonts.Title, 16)
 		local myPos = label(footer, "MyPos", "", 16, 26, 100, 54, Kit.Fonts.Number, 44)
-		label(footer, "PrizeCaption", "PRIZE", 128, 8, 100, 18, Kit.Fonts.Body, 14, C.SubText)
+		label(footer, "PrizeCaption", "PRIZE", 128, 6, 100, 20, Kit.Fonts.Title, 16)
 		local prize = label(footer, "Prize", "", 128, 26, 200, 54, Kit.Fonts.Number, 40, C.Cash)
 		local flBadge = pill(footer, "FastestLap", 336, 12, 128, 28, "FASTEST LAP", C.Purple)
 		local recBadge = pill(footer, "Record", 336, 48, 128, 28, "LAP RECORD", C.Gold, C.Ink)
@@ -1254,7 +1255,7 @@ do
 		local count = label(root, "Count", "0:00", 0, 0, 84, PICK_INFO_H, Kit.Fonts.Number, 30, C.Text, Enum.TextXAlignment.Right)
 		count.AnchorPoint = Vector2.new(1, 0)
 		count.Position = UDim2.new(1, -PICK_SIDE, 0, Body.PICK_INFO_Y)
-		local countCaption = label(root, "CountCaption", "CLOSES IN", 0, 0, 100, PICK_INFO_H, Kit.Fonts.Body, 15, C.SubText, Enum.TextXAlignment.Right)
+		local countCaption = label(root, "CountCaption", "CLOSES IN", 0, 0, 100, PICK_INFO_H, Kit.Fonts.Title, 16, C.Text, Enum.TextXAlignment.Right)
 		countCaption.AnchorPoint = Vector2.new(1, 0)
 		countCaption.Position = UDim2.new(1, -(PICK_SIDE + 84 + 8), 0, Body.PICK_INFO_Y)
 
@@ -1929,7 +1930,7 @@ local function gapText(car: { [string]: any }, leader: { [string]: any }, length
 		return "OUT", Paint.DIM_TEXT -- retired (the column is too narrow for the word)
 	end
 	if car == leader then
-		-- the leader's lap is in the tower header
+		Trim.prevGap = 0
 		return if car.finished == true then "FINISH" else "LEADER", C.Text
 	end
 	local behind = (num(leader.distance) or 0) - (num(car.distance) or 0)
@@ -1939,6 +1940,11 @@ local function gapText(car: { [string]: any }, leader: { [string]: any }, length
 	end
 	local gap = num(car.gap)
 	if gap then
+		-- gaps are timed at the last line a car crossed while the order is by distance, so a car
+		-- can show a hair less than the one ahead of it (or +0.000): the tower never counts down
+		-- the order, each car is at least a thousandth behind the one in front
+		gap = math.max(gap, Trim.prevGap + 0.001)
+		Trim.prevGap = gap
 		return Format.delta(gap), C.Text
 	end
 	return "", C.Text
@@ -1974,15 +1980,16 @@ do
 	end
 end
 
--- The tower header: the leader's lap, as on a TV timing tower (the lap panel names the event).
+-- The tower header: a plain team plate (the lap panel right beside it already shows LAP n/n, so
+-- the tower does not repeat it); it calls out only FINAL LAP and the CHEQUERED FLAG.
 local function towerTitle(leader: { [string]: any }?, total: number): string
 	if not leader then
-		return "POSITIONS"
+		return ""
 	elseif leader.finished == true then
 		return "CHEQUERED FLAG"
 	end
 	local lap = math.min((num(leader.lap) or 0) + 1, total)
-	return if lap >= total and total > 1 then "FINAL LAP" else string.format("LAP %d/%d", lap, total)
+	return if lap >= total and total > 1 then "FINAL LAP" else ""
 end
 
 local function renderTower(st: { [string]: any })
@@ -1995,6 +2002,7 @@ local function renderTower(st: { [string]: any })
 	local leader = cars[1]
 	local total = math.max(1, num(st.laps) or 1)
 	setText(tower.title, towerTitle(leader, total))
+	Trim.prevGap = 0
 	local nameMax = TOWER_W - 6 - TOWER_COL.GAP_W - 4 - TOWER_COL.NAME_X
 	local path = circuitPath()
 	local length = if path then path.length else nil
@@ -2573,7 +2581,6 @@ local function fitPicker(u: Ui, s: number, area: Vector2, touch: boolean)
 		c.root.Size = UDim2.new(1, 0, 0, cardH)
 		floorText(c.name, scale, touch, 26)
 		floorText(c.class, scale, touch, 20)
-		floorText(c.speedCaption, scale, touch, 18)
 		floorText(c.speed, scale, touch, 26)
 		floorText(c.tagText, scale, touch, 26)
 	end
@@ -2638,15 +2645,13 @@ local function makePickCard(p: PickerUi, index: number): PickCard
 	name.Position = UDim2.new(0, 16, 0.5, -26)
 	name.Size = UDim2.new(1, -280, 0, 28)
 	name.TextTruncate = Enum.TextTruncate.AtEnd
-	local class = label(root, "Class", "", 16, 0, 200, 20, Kit.Fonts.Body, 15, C.SubText)
+	local class = label(root, "Class", "", 16, 0, 200, 20, Kit.Fonts.Body, 16, C.Text)
 	class.Position = UDim2.new(0, 16, 0.5, 4)
 	class.Size = UDim2.new(1, -280, 0, 20)
-	local speedCaption = label(root, "SpeedCaption", "TOP SPEED", 0, 0, 110, 18, Kit.Fonts.Body, 14, C.SubText, Enum.TextXAlignment.Right)
-	speedCaption.AnchorPoint = Vector2.new(1, 0)
-	speedCaption.Position = UDim2.new(1, -140, 0.5, -24)
-	local speed = label(root, "Speed", "", 0, 0, 120, 28, Kit.Fonts.Number, 20, C.Text, Enum.TextXAlignment.Right)
-	speed.AnchorPoint = Vector2.new(1, 0)
-	speed.Position = UDim2.new(1, -140, 0.5, -6)
+	-- the top speed alone, centred (km/h already says what it is: no TOP SPEED caption)
+	local speed = label(root, "Speed", "", 0, 0, 120, 28, Kit.Fonts.Number, 22, C.Text, Enum.TextXAlignment.Right)
+	speed.AnchorPoint = Vector2.new(1, 0.5)
+	speed.Position = UDim2.new(1, -140, 0.5, 0)
 	local tag, tagText = pill(root, "Tag", 0, 0, 116, 32, "", C.Green, C.Ink)
 	tag.AnchorPoint = Vector2.new(1, 0.5)
 	tag.Position = UDim2.new(1, -12, 0.5, 0)
@@ -2656,7 +2661,6 @@ local function makePickCard(p: PickerUi, index: number): PickCard
 		stroke = stroke,
 		name = name,
 		class = class,
-		speedCaption = speedCaption,
 		speed = speed,
 		tag = tag,
 		tagText = tagText,
@@ -2739,7 +2743,7 @@ local function paintPicker(u: Ui): (number, string?)
 		c.id = v.id
 		c.root.Visible = true
 		setText(c.name, v.name)
-		setText(c.class, string.upper(Vehicles.className(v)))
+		setText(c.class, Vehicles.className(v))
 		setText(c.speed, kmh(v.vmax) .. " km/h")
 		return c
 	end
@@ -3097,10 +3101,18 @@ function Trim.setChipPlate(chip: ChipUi, color: Color3)
 	chip.caption.TextColor3 = Kit.inkOn(color, CHIP_CAPTION)
 end
 
+-- The big windows that reach the top-right corner (Shop, HQ, Rewards): the chip steps out while one
+-- is open, so no cut-off caption or lamps peek out beside its red X.
+Trim.COVERING = { Shop = true, Tablet = true, Rewards = true } :: { [string]: boolean }
+function Trim.panelCovers(): boolean
+	local open = player:GetAttribute("OpenPanel")
+	return type(open) == "string" and Trim.COVERING[open] == true
+end
+
 local function refreshChip(u: Ui, s: string, now: number, mine: boolean)
 	local chip = u.chip
 	local live = s == Races.States.Grid or s == Races.States.Lights or isRacing(s)
-	local show = (s == Races.States.Idle) or (live and not mine)
+	local show = ((s == Races.States.Idle) or (live and not mine)) and not Trim.panelCovers()
 	setShown(chip.root, show)
 	if not show then
 		lastChipSecond = -1
@@ -3138,10 +3150,45 @@ local function refreshChip(u: Ui, s: string, now: number, mine: boolean)
 	fitChip(chip)
 end
 
+-- The rivals' in-world name tags (GhostCars: a BillboardGui "Tag" on each model's root) hide while
+-- they would draw right under the start-lights gantry, so no half-covered name pokes out below it.
+Trim.TAG_W, Trim.TAG_H, Trim.TAG_LIFT = 150, 22, 4.6 -- GhostCars.nameTag's size and offset
+Trim.hiddenTags = {} :: { [BillboardGui]: boolean }
+function Trim.tagsUnderGantry(panel: GuiObject?)
+	local cam = workspace.CurrentCamera
+	local folder = workspace:FindFirstChild("GhostCars")
+	if panel and panel.Visible and cam and folder then
+		local p0, size = panel.AbsolutePosition, panel.AbsoluteSize
+		for _, model in folder:GetChildren() do
+			local root = if model:IsA("Model") then model.PrimaryPart else nil
+			local tag = root and root:FindFirstChild("Tag")
+			if root and tag and tag:IsA("BillboardGui") then
+				-- screen point (gui space, as AbsolutePosition is), not the viewport point
+				local at, onScreen = cam:WorldToScreenPoint(root.Position + Vector3.new(0, Trim.TAG_LIFT, 0))
+				local under = onScreen
+					and at.X + Trim.TAG_W / 2 > p0.X
+					and at.X - Trim.TAG_W / 2 < p0.X + size.X
+					and at.Y + Trim.TAG_H / 2 > p0.Y
+					and at.Y - Trim.TAG_H / 2 < p0.Y + size.Y + 6
+				if under ~= (Trim.hiddenTags[tag] == true) then
+					tag.Enabled = not under
+					Trim.hiddenTags[tag] = if under then true else nil
+				end
+			end
+		end
+	elseif next(Trim.hiddenTags) ~= nil then
+		for tag in Trim.hiddenTags do
+			tag.Enabled = true
+		end
+		table.clear(Trim.hiddenTags)
+	end
+end
+
 local function refreshLights(u: Ui, s: string, mine: boolean)
 	local recentOut = os.clock() - lightsOutAt < LIGHTS_OUT_SHOW
 	local show = mine and (s == Races.States.Grid or s == Races.States.Lights or recentOut)
 	setShown(u.lights.root, show)
+	Trim.tagsUnderGantry(if show then u.lights.root else nil)
 	if show and not recentOut and litNow <= 0 then
 		Trim.setBeam(u.lights, if s == Races.States.Grid then "FORMING THE GRID" else "START SEQUENCE", C.Yellow)
 	end

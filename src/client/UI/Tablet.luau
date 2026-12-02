@@ -93,6 +93,7 @@ local L = {
 	TOUCH_SCALE = 0.84, -- preferred touch scale (TOUCH = 47 screen px)
 	TOUCH_MIN = 44 / 56, -- hard touch floor: TOUCH (56) design px never drop under 44 screen px
 	GUTTER = 12, -- screen px kept clear around the panel
+	MENU_CLEAR_W = 760, -- screen px right of the side menu that the panel needs to sit there
 	HEADER_H = 72,
 	HEADER_TRIM = 3 + Kit.KERB_H + 3, -- under the header: an outline, the red and white kerb, an outline
 	CAP_W = 56 + 16 + 22, -- the header's carbon end-cap: the close button (TOUCH), its 16 px margin, room for the rake
@@ -115,7 +116,8 @@ local L = {
 	PROMO_H = 68, -- the 2x Cash / VIP strip at the top of TEAM
 	STRIP_H = 64, -- the garage's Robux pass tiles (2X CASH, VIP, FLYING CAR)
 	STRIP_TILE_MIN = 320, -- narrower than this a tile drops off the row (lowest priority first)
-	RIBBON_ROOM = 14, -- a ribbon overhangs the top of its tile by this much
+	RIBBON_ROOM = 28, -- a ribbon perches on its tile's top edge, standing this far above it (its outline included)
+	RIBBON_DIP = 4, -- and reaching only this far down, clear of the price pill
 	SMALLEST_TEXT = 15, -- smallest design text: the desktop scale never draws it under 14 px
 	SHADE_ALPHA = 0.5,
 	SEATED_OPEN_SPEED = 5, -- studs/s (8 km/h): in a car the garage opens below this
@@ -1684,7 +1686,10 @@ do
 			local ribbon = spec.ribbon
 			if ribbon then
 				-- Robux tiles stay still: no pulse, hop or shine
-				Kit.ribbon(root, ribbon, spec.ribbonColor, { Corner = "TopRight", TextSize = 15, Attention = "none" })
+				local r = Kit.ribbon(root, ribbon, spec.ribbonColor, { Corner = "TopRight", TextSize = 15, Attention = "none" })
+				-- perched on the top edge and inside the right end, so it never covers the price pill
+				-- or runs past the card
+				r.Position = UDim2.new(1, -10, 0, -(r.Size.Y.Offset - L.RIBBON_DIP))
 			end
 			tiles[i] = { root = root, key = key, title = title, sub = sub, pill = pill }
 		end
@@ -1964,6 +1969,7 @@ do
 			Attention = "none",
 		})
 		local ribbon = Kit.ribbon(root, "BEST VALUE", C.Red, { Corner = "TopRight", TextSize = 16, Attention = "none" })
+		ribbon.Position = UDim2.new(1, -14, 0, -(ribbon.Size.Y.Offset - L.RIBBON_DIP)) -- perched, clear of the pill
 		local p: PromoUi = { root = root, icon = icon, title = title, sub = sub, pill = pill, ribbon = ribbon, key = nil }
 		ref.promo = p
 		return p
@@ -2117,13 +2123,13 @@ do
 
 	function layoutTeam(w: number, _h: number)
 		teamW = w
-		-- the pass strip on top (the ribbon above it needs 14 px of the scroller), then the cards
+		-- the pass strip on top (the ribbon perched above it needs L.RIBBON_ROOM of the scroller), then the cards
 		local y0 = 0
 		team.promo.root.Visible = team.promoShown
 		if team.promoShown then
-			team.promo.root.Position = UDim2.fromOffset(0, 14)
+			team.promo.root.Position = UDim2.fromOffset(0, L.RIBBON_ROOM)
 			team.promo.root.Size = UDim2.fromOffset(w, L.PROMO_H)
-			y0 = 14 + L.PROMO_H + GAP
+			y0 = L.RIBBON_ROOM + L.PROMO_H + GAP
 		end
 		local two = w >= 700
 		local colW = if two then math.floor((w - GAP) / 2) else w
@@ -2773,6 +2779,7 @@ end
 local placeUnderline: (boolean) -> ()
 local buildHeader: (Frame, (string) -> ()) -> HeaderUi
 local fit: () -> ()
+local topBarApi: any = nil -- the TopBar module once registerTopBar has it (fit reads its menu edge)
 local recolorTeam: () -> ()
 local refreshHeader: () -> ()
 local refreshBadges: () -> ()
@@ -2846,7 +2853,8 @@ do
 		Kit.frame({ Name = "HeaderEdge", Color = C.Outline, Radius = 0, Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 3), ZIndex = 2, Parent = root })
 		Kit.kerb(root, L.HEADER_H + 3, Kit.KERB_H, nil, { ZIndex = 2 })
 		Kit.frame({ Name = "KerbEdge", Color = C.Outline, Radius = 0, Position = UDim2.new(0, 0, 1, 3 + Kit.KERB_H), Size = UDim2.new(1, 0, 0, 3), ZIndex = 2, Parent = root })
-		local title = txt(root, "Title", MODE_TITLE.Garage, Kit.Fonts.Title, L.TITLE_SIZE, Kit.inkOn(color, L.TITLE_SIZE), UDim2.fromOffset(PAD, 0), UDim2.fromOffset(96, L.HEADER_H))
+		-- the title is white FredokaOne with its stroke on every team colour, as every window title
+		local title = txt(root, "Title", MODE_TITLE.Garage, Kit.Fonts.Title, L.TITLE_SIZE, C.Text, UDim2.fromOffset(PAD, 0), UDim2.fromOffset(96, L.HEADER_H))
 		title.ZIndex = 3
 		root:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
 			local c = root.BackgroundColor3
@@ -2854,7 +2862,6 @@ do
 			local a, b = headerSlashes(c)
 			rake.slashes[1].BackgroundColor3 = a
 			rake.slashes[2].BackgroundColor3 = b
-			title.TextColor3 = Kit.inkOn(c, title.TextSize)
 		end)
 
 		local tabs = Instance.new("Frame")
@@ -2973,7 +2980,6 @@ do
 			hd.title.Text = text
 		end
 		hd.title.TextSize = size
-		hd.title.TextColor3 = Kit.inkOn(hd.root.BackgroundColor3, size)
 		hd.title.Size = UDim2.fromOffset(titleW, L.HEADER_H)
 		-- the plate's rake sits just past the title; the cash pill stays left of the end-cap's rake
 		local pw = PAD + titleW + lean + 14
@@ -3062,7 +3068,20 @@ do
 		if touch then
 			s = math.max(s, L.TOUCH_SCALE)
 		end
-		local availW = area.X - 2 * L.GUTTER
+		-- right of the side menu when that leaves a roomy window (desktop), so the window never
+		-- slices through the menu's buttons; on a narrow screen it centres over the menu as before
+		local left = L.GUTTER
+		local api = topBarApi
+		if api and type(api.menuRight) == "function" then
+			local okRight, right = pcall(api.menuRight)
+			if okRight and type(right) == "number" then
+				local menuLeft = right - sh.gui.AbsolutePosition.X + L.GUTTER
+				if area.X - menuLeft - L.GUTTER >= L.MENU_CLEAR_W then
+					left = menuLeft
+				end
+			end
+		end
+		local availW = area.X - left - L.GUTTER
 		local availH = area.Y - 2 * L.GUTTER
 		if not touch then
 			-- desktop: the smallest text never renders under 14 px (Kit.safeScale), unless the
@@ -3086,7 +3105,7 @@ do
 		h -= h % 2
 		sh.fitScale.Scale = s
 		sh.holder.Size = UDim2.fromOffset(w, h)
-		sh.holder.Position = UDim2.fromOffset(math.floor((area.X - w * s) / 2), math.floor((area.Y - h * s) / 2))
+		sh.holder.Position = UDim2.fromOffset(left + math.floor((availW - w * s) / 2), math.floor((area.Y - h * s) / 2))
 		if w ~= panelW or h ~= panelH or not laidOut then
 			panelW, panelH = w, h
 			laidOut = true
@@ -3189,8 +3208,6 @@ end
 -- while the tablet is closed. Since the HQ button no longer leads to the New Season, a plot that
 -- is already complete when you join gets one toast that points at the Team Office (the purchase
 -- that completes a plot has the server's own toast, Purchases.buy).
-local topBarApi: any = nil
-
 local topBarCall: (string, any) -> ()
 local queueTopBadge: () -> ()
 local trackVehicles: () -> ()

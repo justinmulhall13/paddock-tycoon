@@ -846,9 +846,9 @@ local function build(): Ui
 	Kit.text({
 		Name = "AssistCaption",
 		Text = "ASSISTS",
-		Font = Kit.Fonts.SemiBold,
+		Font = Kit.Fonts.Black, -- white and heavy like the rows above it, not a small grey caption
 		TextSize = 14,
-		Color = C.SubText,
+		Color = C.Text,
 		Size = UDim2.fromOffset(SIDE_TEXT_W, 16),
 		Position = UDim2.fromOffset(SIDE_X, 138),
 		Parent = side,

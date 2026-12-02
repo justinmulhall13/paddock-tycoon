@@ -2,6 +2,31 @@
 
 Updated 2026-12-02. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Racing theme, round 2 fixes 2026-12-02 (same branch, local only, not pushed)
+From the critic's review of round 1:
+- Side menu: the green Robux price pills (2X CASH, VIP, FLY CAR) hang under the caption tag
+  instead of across the icon's top edge, which hid half of each icon.
+- HQ tablet: the BEST VALUE and EXCLUSIVE ribbons perch above the pass strip inside the card's
+  right end, clear of the price pills (the strip starts 28 px down for them).
+- The Shop, HQ and Rewards sit right of the side menu when there is room; the NEXT RACE chip
+  hides while one of them is open, so no cut-off caption, lamps or buttons peek out.
+- CHOOSE YOUR TEAM (and every window title) is white FredokaOne with its stroke again, as the
+  owner's own screenshot had it.
+- Small grey caps cut or brightened: no TOP SPEED caption on the car picker (km/h says it), the
+  class in white; the results card drops PLACE and DRIVER heads, TIME / BEST LAP / PLACE / PRIZE
+  are white FredokaOne; LAST, BEST, LAP, CLOSES IN and ASSISTS are white and heavy.
+- Race HUD: the tower header no longer repeats LAP n/n (the lap panel has it); it shows FINAL
+  LAP and CHEQUERED FLAG only. Tower gaps never count down the order and never read +0.000.
+- NEXT RACE chip: unlit lamps are a lighter dim red so five dark lamps read as off.
+- Start gantry: the rivals' in-world name tags hide while they would sit right under it.
+- Checked in Studio Play (1271 x 623, hudScale 1): screenshots in
+  `scratchpad/f1theme/studio-round-2` (claim, confirmation, tutorial, toast, shop, HQ, Rewards,
+  Daily celebration, banner, car picker, grid before and after the tag fix, race HUD on lap 1,
+  Pit HUD traction, results card with toasts, idle chip, plot lap panel). The results toasts stay
+  whole on screen (round 1's cut-off toast was mid-slide).
+- Not checked: the lap panel after a best lap (needs a full driven lap), phone width, hudScale 2,
+  a 0.88 fit scale and the narrow-screen shop (Studio's device emulator was not driven).
+
 ## Racing theme ("Pit Wall") 2026-12-02 (branch playtest/1202-f1-theme, local only, not pushed)
 The owner: "change the themes again to more of a racing vibe. Like still the same roblox vibe but
 more F1 tech." Built from the Pit Wall mock-ups in four lanes (lobby, topbar, shop, race), merged.

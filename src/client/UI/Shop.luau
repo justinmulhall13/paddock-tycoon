@@ -1564,6 +1564,23 @@ local function pedalCorner(u: Ui, size: Vector2): (number, number)
 	return size.X - PEDALS_RIGHT - PEDALS_W * k, size.Y * PEDALS_BOTTOM - PEDALS_H * k
 end
 
+local topBar: any = nil -- the TopBar module once registerTopBar has it
+
+-- The side menu's right edge (gui px), when the window can sit right of it and still be roomy.
+local MENU_CLEAR_W = 700 -- px right of the side menu the window needs to sit there
+local function menuLeft(u: Ui, width: number): number?
+	local tb = topBar
+	if not tb or type(tb.menuRight) ~= "function" then
+		return nil
+	end
+	local ok, right = pcall(tb.menuRight)
+	if not ok or type(right) ~= "number" then
+		return nil
+	end
+	local x = right - u.gui.AbsolutePosition.X + HUD_GAP
+	return if width - x - MARGIN >= MENU_CLEAR_W then x else nil
+end
+
 local function computeFit(u: Ui): Fit?
 	local size = u.gui.AbsoluteSize
 	if size.X < 50 or size.Y < 50 then
@@ -1571,6 +1588,8 @@ local function computeFit(u: Ui): Fit?
 	end
 	local origin = u.gui.AbsolutePosition
 	local left, top, right, bottom = MARGIN, TOP_RESERVE, size.X - MARGIN, size.Y - MARGIN
+	-- right of the side menu where there is room, so the window never covers its buttons
+	left = math.max(left, menuLeft(u, size.X) or left)
 	local clear = true
 	if towerShown() then
 		clear = false
@@ -1656,8 +1675,6 @@ end
 
 ------------------------------------------------------------------------------------------------
 -- Top bar (registered in the background; may stay nil)
-
-local topBar: any = nil
 
 -- Outlines the SHOP button while the shop is open (TopBar.setActive, as the HQ tablet does).
 local function setTopBarActive(on: boolean)

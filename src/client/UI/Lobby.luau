@@ -12,7 +12,7 @@
 --     HERE. Someone who walked in is already home, so for them it just closes.
 --   * Look: Kit.windows with the pit header (the title on a raked plate, speed slashes, a carbon
 --     end-cap with the chequered flag, the red X on the confirmation) and the red and white kerb
---     under it: a yellow plate with dark ink on the claim page, the team colour on the
+--     under it: a yellow plate with the white title on the claim page, the team colour on the
 --     confirmation. Team cards in their colours with two raked livery slashes in the team's
 --     secondary and accent colours (when the card is wide enough to keep the motto whole) and a
 --     white CLAIM pill with ">>>" in the team colour (grey for Silver); taken cards keep TAKEN and
@@ -692,7 +692,6 @@ local function build(): Ui
 		Parent = body,
 	})
 	claimWin.root.Active = true -- clicks on the window never reach the world behind it
-	claimWin.title.TextColor3 = C.Ink -- dark ink on the yellow plate (the header is never recoloured)
 	Kit.fitText(claimWin.title, 30) -- the plate is clamped on a narrow window: the title shrinks with it
 	local doneWin = Kit.window({
 		Name = "DoneWindow",

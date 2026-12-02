@@ -30,6 +30,7 @@
 --    to the box instead, Kit.fitText), no CanvasGroup or rotation on text, ever, whole-pixel
 --    positions (Kit.crisp; even sizes when AnchorPoint is 0.5).
 --  * Light fills (white, silver, pastel) take dark ink (Colors.Ink) and no stroke: Kit.inkOn.
+--    Window titles are the exception: white FredokaOne with the solid stroke on every plate colour.
 --  * Robux: Colors.Robux fill, glyph Kit.ROBUX (U+E002, drawn in BuilderSans), price digits in
 --    FredokaOne. Robux buttons and pills sit still (no pulse, shine or bounce: the default is
 --    "none") and may wear a still ribbon (Kit.ribbon with Attention = "none"). No chevrons,
@@ -138,6 +139,7 @@ Kit.Colors = {
 	PosBronze = rgb(224, 146, 74),
 	LampOn = rgb(255, 34, 34), -- start lights, lit and dark (the gantry and the NEXT RACE chip)
 	LampOff = rgb(48, 10, 12),
+	LampDim = rgb(122, 38, 44), -- a small unlit lamp on a dark chip: reads as off, not missing
 	LampGlint = rgb(255, 190, 180), -- the highlight dot on a lit lamp: toy bulbs, not LEDs
 	-- what a time colour means: Purple = race best or a record, Green = a personal best or
 	-- faster, Yellow = slower (and your own row on the timing tower)
@@ -2322,6 +2324,7 @@ export type LampProps = {
 	LayoutOrder: number?,
 	ZIndex: number?, -- default 2
 	Border: number?, -- outline px (default 2)
+	OffColor: Color3?, -- unlit fill (default LampOff; LampDim for small lamps on a dark chip)
 }
 
 export type Lamp = {
@@ -2335,9 +2338,10 @@ export type Lamp = {
 function Kit.lamp(parent: Instance?, d: number, on: boolean?, props: LampProps?): Lamp
 	local p: LampProps = props or {}
 	local size = even(d)
+	local off = p.OffColor or C.LampOff
 	local f = Kit.frame({
 		Name = p.Name or "Lamp",
-		Color = if on then C.LampOn else C.LampOff,
+		Color = if on then C.LampOn else off,
 		Size = UDim2.fromOffset(size, size),
 		Position = p.Position,
 		AnchorPoint = p.AnchorPoint,
@@ -2371,7 +2375,7 @@ function Kit.lamp(parent: Instance?, d: number, on: boolean?, props: LampProps?)
 		root = f,
 		glint = glint,
 		setOn = function(v: boolean)
-			f.BackgroundColor3 = if v then C.LampOn else C.LampOff
+			f.BackgroundColor3 = if v then C.LampOn else off
 			glint.Visible = v
 		end,
 	}
@@ -2382,6 +2386,7 @@ export type StartLampsProps = {
 	Size: number?, -- lamp px (default 12)
 	Gap: number?, -- px between lamps (default 5; the outlines sit in it)
 	Border: number?, -- lamp outline px (default 2)
+	OffColor: Color3?, -- unlit fill (Kit.lamp's OffColor)
 	Position: UDim2?,
 	AnchorPoint: Vector2?,
 	LayoutOrder: number?,
@@ -2409,7 +2414,7 @@ function Kit.startLamps(parent: Instance?, n: number?, props: StartLampsProps?):
 	layout.VerticalAlignment = Enum.VerticalAlignment.Center
 	local lamps: { Lamp } = {}
 	for i = 1, count do
-		lamps[i] = Kit.lamp(root, d, false, { Name = "Lamp" .. i, LayoutOrder = i, ZIndex = root.ZIndex + 1, Border = p.Border })
+		lamps[i] = Kit.lamp(root, d, false, { Name = "Lamp" .. i, LayoutOrder = i, ZIndex = root.ZIndex + 1, Border = p.Border, OffColor = p.OffColor })
 	end
 	local lit = 0
 	local function setLit(k: number)
@@ -2688,7 +2693,9 @@ local function buildWindow(f: Frame, props: PanelProps): Window
 		Text = props.Title or "",
 		Font = Kit.Fonts.Title,
 		TextSize = ts,
-		Color = Kit.inkOn(accent, ts),
+		-- window titles are white FredokaOne with the solid stroke on every plate colour (yellow
+		-- and silver too), as the owner's game had them: never dark ink
+		Color = C.Text,
 		Size = UDim2.new(1, -(18 + rightPad), 1, 0),
 		Position = UDim2.fromOffset(18, 0),
 		Outline = true,
@@ -2703,7 +2710,6 @@ local function buildWindow(f: Frame, props: PanelProps): Window
 		if sq then
 			sq.BackgroundColor3 = header.BackgroundColor3
 		end
-		title.TextColor3 = Kit.inkOn(header.BackgroundColor3, ts)
 	end)
 
 	local body = Instance.new("Frame")

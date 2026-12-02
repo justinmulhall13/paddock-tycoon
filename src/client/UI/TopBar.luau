@@ -11,7 +11,7 @@
 --     turns green and counts down. Clicking it always offers the boost (it stacks).
 --   * Side menu: two narrow columns of 44 px Kit.iconButtons with their captions in small dark
 --     tags. The free buttons first (PADDOCK, HQ, REWARDS), then SHOP and the Robux offers (2X CASH, VIP, FLY
---     CAR: a Robux price pill on top, hidden once owned), the buttons other modules register
+--     CAR: a small Robux price pill under the caption, hidden once owned), the buttons other modules register
 --     (PADDOCK, HQ, REWARDS) and Offers' timed STARTER button.
 --   * Drawn at whole-number scale (Kit.hudScale: crisp text, 14 px captions). The columns sit
 --     wide enough apart that neighbouring captions and pills never touch. Short screens get a
@@ -28,13 +28,14 @@
 --       icon: an asset id ("rbxassetid://..."), a built-in icon key (Tablet / HQ, Paddock / Garage,
 --       Shop / Bag / Cart, Rewards / Gift, Trophy, Flag / Race, Settings, Car), a 1-3 character
 --       glyph, or nil (drawn from the name)
---   TopBar.registerOffer(name, spec, callback): TextButton   a Robux offer with a price pill
+--   TopBar.registerOffer(name, spec, callback): TextButton   a Robux offer with a price pill under it
 --   TopBar.setBadge(name, value)   true / number / string shows a badge, false / 0 / nil hides it
 --   TopBar.setActive(name, on)     white outline while that button's panel is open
 --   TopBar.setVisible(name, on)    show or hide a side button
 --   TopBar.setLabel(name, text)    the caption under a side button (a countdown, say)
 --   TopBar.setPrice(name, price)   the Robux pill on an offer button
 --   TopBar.cashPanel(): GuiObject? the cash panel (anchor for cash nudges)
+--   TopBar.menuRight(): number?    the side menu's right edge (screen px), nil while hidden
 --   TopBar.button(name): GuiObject? a side button by caption (PADDOCK, HQ, SHOP...), nil while
 --                                  it or the menu is hidden (the how-to-play cards ring it)
 --   TopBar.team(): string?         the claimed team id
@@ -84,10 +85,11 @@ local L = {
 	PAIR_GAP = 4, -- clearance between neighbouring caption tags and price pills
 	PILL_H = 22,
 	TAG_H = 18, -- Kit.iconButton's caption tag at 14 px
-	ROW_GAP = 8, -- a row's price pill, bouncing up 7 px (Kit BOB_PX), stays clear of the tag above
+	ROW_GAP = 8, -- between a row's caption tags (or price pills) and the next row's buttons
+	PILL_GAP = 3, -- a price pill hangs under its button's caption tag, this far below it
 	PAD_L = 14, -- grid margins for halos, captions, badges and pills (the grid scrolls, so it clips)
 	PAD_R = 14,
-	PAD_T = 18, -- a price pill's overhang plus a bounce above the first row
+	PAD_T = 12, -- a count badge's overhang above the first row
 	PAD_B = 4,
 	MAX_COLS = 3,
 	STEER_GAP = 10,
@@ -102,8 +104,10 @@ local L = {
 }
 local LIVERY_SPACE = L.LIVERY_W + L.LIVERY_R
 local HEAD_H = L.CHIP_TOP + L.CASH_H + L.GAP + L.BOOST_H
-local PILL_HANG = L.PILL_H // 2 -- a price pill straddles its button's top edge
 local TAG_HANG = L.TAG_H // 2 -- a caption tag straddles its button's bottom edge
+-- A price pill hangs under the caption tag (2026-12-02: across the top edge it hid half the icon).
+local PILL_TOP = L.BTN + TAG_HANG + L.PILL_GAP
+local PILL_BELOW = L.PILL_GAP + L.PILL_H -- extra height a row with a price pill takes
 local DISPLAY_ORDER = 6 -- above DriveHud (4) and RaceHud (3), under every panel
 local TICK = 0.25
 
@@ -880,28 +884,31 @@ local function visibleEntries(): { Entry }
 end
 
 -- Row tops (grid px) for `list` laid out in `cols` columns, and the grid's content height. A
--- row with a Robux offer in it starts lower, so its price pills clear the captions above.
+-- row with a Robux offer in it is taller, so its price pills, under the captions, clear the next row.
 local function rowTops(list: { Entry }, cols: number): ({ number }, number)
 	local tops: { number } = {}
 	local n = #list
 	if n == 0 then
 		return tops, 0
 	end
-	local y = L.PAD_T
-	for r = 0, math.ceil(n / cols) - 1 do
-		if r > 0 then
-			local pill = false
-			for c = 1, cols do
-				local e = list[r * cols + c]
-				if e and e.pill then
-					pill = true
-				end
+	local function rowHasPill(r: number): boolean
+		for c = 1, cols do
+			local e = list[r * cols + c]
+			if e and e.pill then
+				return true
 			end
-			y += L.BTN + TAG_HANG + L.ROW_GAP + (if pill then PILL_HANG else 0)
+		end
+		return false
+	end
+	local rows = math.ceil(n / cols)
+	local y = L.PAD_T
+	for r = 0, rows - 1 do
+		if r > 0 then
+			y += L.BTN + TAG_HANG + L.ROW_GAP + (if rowHasPill(r - 1) then PILL_BELOW else 0)
 		end
 		tops[r + 1] = y
 	end
-	return tops, y + L.BTN + TAG_HANG + L.PAD_B
+	return tops, y + L.BTN + TAG_HANG + (if rowHasPill(rows - 1) then PILL_BELOW else 0) + L.PAD_B
 end
 
 -- Widest thing a button carries: itself, its caption tag or its price pill.
@@ -1290,7 +1297,7 @@ local function newEntry(key: string, label: string, color: Color3, icon: string?
 			Height = L.PILL_H,
 			TextSize = 14,
 			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, -PILL_HANG),
+			Position = UDim2.new(0.5, 0, 0, PILL_TOP),
 			ZIndex = ib.button.ZIndex + 4,
 			Attention = "none",
 		})
@@ -1330,7 +1337,7 @@ function TopBar.registerButton(name: string, icon: string?, callback: () -> ()):
 	return e.ib.button
 end
 
--- A Robux offer: price pill across the top edge, caption below. Re-registering updates it.
+-- A Robux offer: caption below the button, price pill under the caption. Re-registering updates it.
 function TopBar.registerOffer(name: string, spec: OfferSpec, callback: () -> ()): TextButton
 	assert(type(name) == "string" and #name > 0, "TopBar.registerOffer: name must be a non-empty string")
 	assert(type(callback) == "function", "TopBar.registerOffer: callback must be a function")
@@ -1416,6 +1423,17 @@ function TopBar.cashPanel(): GuiObject?
 		return nil
 	end
 	return u.cash
+end
+
+-- The side menu's right edge in absolute screen px (cash panel and buttons), nil while it is hidden: the
+-- HQ tablet and the shop sit right of it rather than slicing through the buttons.
+function TopBar.menuRight(): number?
+	local u = ui
+	if not u or not shown or hidden or not u.root.Visible then
+		return nil
+	end
+	local w = u.root.Size.X.Offset * u.scale.Scale
+	return math.ceil(u.gui.AbsolutePosition.X + L.EDGE_X + w) -- its resting place, even mid-slide
 end
 
 function TopBar.button(name: string): GuiObject?
