@@ -1,6 +1,28 @@
 # Development status
 
-Updated 2026-12-01. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-12-02. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## Motorbike mesh body 2026-12-02 (branch playtest/1201-moto-polish, local only, not pushed)
+The owner: "Try a mesh body". Mesh round 1.
+- What changed: `Shared/Vehicle/MeshKit` (lofts, lathes, extrusions, NACA wings, an EditableMesh
+  bake through `CreateDataModelContentAsync`, cached per server and cloned per bike) and
+  `Shared/Vehicle/MotoMesh` (the bike's fairing, tail, bubble, winglets, ducts, louvres, exhaust,
+  slicks, rims, discs and carriers). `BodyKit.moto` uses the mesh body when the bake works and the
+  round-7 part body otherwise, with one warning. Forks, clip-ons, swingarm, hub, sprocket and the
+  rider stay parts. Physics, wheel positions, wheelbase, seat, grips, pegs and footprint unchanged
+  (6.665 x 1.932 x 3.171 studs). 21 MeshParts plus 117 parts a bike (was 898 parts).
+- **Before publishing, the owner turns on Experience Settings > Security > Allow Mesh / Image APIs.**
+  Without it live servers build the part body (log: `[BodyKit] Moto mesh body unavailable`).
+- Checked in Studio Edit and Play: the camera set for red, black, white and the six teams plus
+  Gold, with and without the rider; in Play from the client data model: the parked bike on its
+  stand, a see-through ghost copy, the bike being ridden, a template clone in a ViewportFrame
+  (navy livery) and the five plot AI drivers on motorbikes with riders, all showing the meshes.
+  Screenshots in `scratchpad/motogp/mesh-round-1`.
+- Found and fixed in Studio: a baked MeshPart draws its mesh about the mesh's own origin, so the
+  vertices are now stored about their bounding-box centre (the first build drew every channel at
+  twice its offset).
+- Known: a fresh client clone in a ViewportFrame can draw its meshes a frame or so late (the
+  Shop's hero shows the Aero-Formula, not this bike). The shop has no motorbike preview.
 
 ## Motorbike polish 2026-12-01 (branch playtest/1201-moto-polish, local only, not pushed)
 Round 7, against the round-6 critic (still "a sci-fi or anime cyber-bike"), made bold.

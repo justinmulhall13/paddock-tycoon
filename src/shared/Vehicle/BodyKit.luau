@@ -3,6 +3,10 @@
 -- exact wheelbase / track / tyre size of its VehicleSpecs entry, and published as the template
 -- ReplicatedStorage.Assets.Vehicles.<asset> that VehicleService, GhostCars, the showroom and the
 -- shop all clone. Original designs only: no text, logos or brand marks anywhere on a car.
+-- One exception to "from parts": the Grand Prix Motorbike's bodywork and wheels are meshes made
+-- in code (MotoMesh, baked by MeshKit through an EditableMesh at server start, cached and cloned
+-- per bike). They need the experience's Allow Mesh / Image APIs setting; without it (or offline)
+-- moto() warns once and builds its round-7 part body.
 --
 -- Template contract (what VehicleService.findWheels / takeSeat / tint expect):
 --   * nose towards -Z, tyres standing on y = 0, centreline on x = 0, WorldPivot = identity
@@ -1581,6 +1585,8 @@ local MOTO_WHEEL_STYLES: { [string]: MeshKit.Style } = {
 	Carrier = MOTO.gold,
 }
 
+local meshWarned: { [string]: boolean } = {} -- moto(): the mesh-body warning, once per reason
+
 local function moto(model: Model, d: Dims)
 	local K = d.wb / 1.45 -- studs per metre
 	local function M(x: number, y: number, z: number): Vector3
@@ -1657,7 +1663,8 @@ local function moto(model: Model, d: Dims)
 				end
 			end
 		end
-		if not meshBody and why ~= "offline" then
+		if not meshBody and why ~= "offline" and not meshWarned[why] then
+			meshWarned[why] = true -- once per reason per server
 			warn("[BodyKit] Moto mesh body unavailable (" .. tostring(why) .. "): enable Allow Mesh / Image APIs (the part body is built instead)")
 		end
 	end

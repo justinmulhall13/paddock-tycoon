@@ -32,6 +32,15 @@ the centre, is `docs/specs/island.md`.
   triangle-wedge bodywork, separable wheels, driver figure) and published to
   `ReplicatedStorage.Assets.Vehicles` at server start. Parts carry a `Paint` attribute
   (Primary / Secondary / Accent) so the team livery paints the body exactly; no baked text or logos.
+  One exception (2026-12-02, the owner: "Try a mesh body"): the Grand Prix Motorbike's bodywork
+  and wheels are meshes, still made from code. `Shared/Vehicle/MeshKit` lofts, lathes and
+  extrudes triangle meshes (native `vector` maths, so the same code runs under plain `luau` for
+  the tests) and bakes each colour channel at server start into a MeshPart through an
+  EditableMesh and `AssetService:CreateDataModelContentAsync` (no asset upload, nothing stored in
+  the place); `Shared/Vehicle/MotoMesh` is the bike's shape. The baked parts carry the same
+  `Paint` tags, so liveries, garage ghosts and previews recolour them like parts. This needs the
+  experience's Allow Mesh / Image APIs setting (the owner turns it on before publishing); without
+  it, or offline, BodyKit builds the round-7 part body instead.
 - Testing: Studio MCP (`execute_luau`, `start_stop_play`, `screen_capture`, input simulation);
   plain `luau` for the economy sim, the physics test harness and the island checks (the island
   part count runs on a mocked Roblox runtime, `tools/lib/rbxmock.luau`).
@@ -544,6 +553,18 @@ the centre, is `docs/specs/island.md`.
   with a Secondary flash, three plain carbon "stegosaurus" fins along each lower flank, a blank
   race panel, three dark outlets, a camera pod, a dark GPS dome, an LED strip along its crease and
   a flush red light under the tip.
+  Mesh body (2026-12-02, owner: "Try a mesh body"): the shapes above are now smooth meshes
+  (`MotoMesh`, baked at server start, 11 body channels and 5 per wheel, about 32k body and 10k
+  wheel triangles): a Catmull-Rom loft for the fairing with crease lines at the chin, the widest
+  line and the beak ridge, shoulders flared to 0.23 m so the fork tops, top clamp and clip-ons sit
+  inside it; a lofted tail; a double-faced smoked bubble; three NACA winglets a side, staggered,
+  drooped 12 degrees and swept 20, tied to a leaning carbon end plate with an LED strip, on a
+  lofted root pod; raised Secondary flashes, a Trim pinline, carbon louvres, gills and outlets as
+  thin patches on the shell; a lathed titanium can with a burnt tip. The wheels are mesh slicks,
+  split seven-spoke rims with a "Light" pinline, steel discs and gold carriers; forks, calipers,
+  clip-ons, swingarm, shock, frame plates, hub and sprocket stay parts, and the rider is
+  unchanged. Grips, pegs, seat, axles and the footprint are round 7's (pinned by
+  `tools/test_moto_mesh.luau`). If the mesh APIs are off the part body below is built.
   Livery: a Primary body with a few deliberate Secondary graphics (the beak stripe, the side flash,
   the side pods, the tail flash) and no pinstripes (round 7: the yellow pinstripes and the frame
   and swingarm pins went). Every team reads on it through channels `BodyKit.paint` works out from
