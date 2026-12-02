@@ -18,8 +18,9 @@
 --     published as the LocalPlayer attribute "RewardsClaimable" (number).
 --   * The window fits the free part of the screen like the shop: never over the tachometer, the
 --     touch drive controls or the timing tower; race entrants cannot open it during their race.
---   * Look: the Kit's Roblox simulator style (blue window, team-colour header strip with the red X,
---     chunky outlined cards, yellow selected tab). Text is whole-size and never TextScaled; the
+--   * Look: the Kit's Roblox simulator style (blue window, chunky outlined cards, yellow selected
+--     tab) with its racing trim: the pit header (team-colour plate raked off, speed slashes, the
+--     red X) and kerb, and white ">>>" chevrons on a CLAIM button while it can be claimed. Text is whole-size and never TextScaled; the
 --     window sits on whole pixels with even design sizes, and the desktop scale keeps the smallest
 --     text at 14 px or more (Kit.safeScale). The Save My Streak offer is a shining Robux button.
 --
@@ -83,7 +84,7 @@ local PEDALS_W, PEDALS_H, PEDALS_RIGHT, PEDALS_BOTTOM = 350, 230, 24, 0.62
 local BLEED = 240 -- the backdrop reaches past the device safe area (notches) by this much
 local TOAST_DISPLAY_ORDER = 13 -- above every panel (Tablet is 12), below Celebrate (14)
 
-local HEADER_H = 64 -- the window's team-colour header strip (Kit.window)
+local HEADER_H = 56 -- the pit header (Kit.window); the body starts at Kit.windowBodyTop(56) = 72 (was 67 under 64)
 local PAD = 14 -- Kit.window's body padding
 local GAP = 12
 local BUTTON_H = 48
@@ -684,6 +685,16 @@ local function buildDayTile(parent: Instance, day: number): DayTile
 	return { root = root, value = value, extra = extra, foot = foot, footText = footText, pulsing = false }
 end
 
+-- White ">>>" chevrons at a CLAIM button's right end, centred on its face (Kit.button's lip
+-- padding keeps children above the lip). styleButton shows them only in the Claim state.
+local CHEVRONS = "Chevrons"
+local function claimChevrons(b: TextButton, size: number, right: number)
+	local chev = Kit.chevrons(b, 0, 0, 3, C.White, size, { Name = CHEVRONS, ZIndex = b.ZIndex + 2 })
+	chev.AnchorPoint = Vector2.new(1, 0.5)
+	chev.Position = UDim2.new(1, -right, 0.5, 0)
+	chev.Visible = false
+end
+
 local function buildGiftTile(parent: Instance, index: number, onClaim: () -> ()): GiftTile
 	local gift = RewardsConfig.Playtime[index]
 	local root = card(parent, "Gift" .. index, index)
@@ -719,6 +730,7 @@ local function buildGiftTile(parent: Instance, index: number, onClaim: () -> ())
 		OnClick = onClaim,
 		Parent = root,
 	})
+	claimChevrons(button, 8, 8)
 	return { root = root, title = title, value = value, boost = boost, fill = fill, button = button }
 end
 
@@ -858,6 +870,11 @@ local function styleButton(b: TextButton, mode: string, text: string)
 	end
 	b.TextTransparency = 0
 	b.Active = mode == "Claim" or mode == "Robux"
+	-- the ">>>" marks show only while it can be claimed (never on the Robux button)
+	local chev = b:FindFirstChild(CHEVRONS)
+	if chev and chev:IsA("GuiObject") then
+		chev.Visible = mode == "Claim"
+	end
 end
 
 local function refreshTrophies(u: Ui)
@@ -1581,7 +1598,7 @@ local function build(): Ui
 	fitScale.Name = "FitScale"
 	fitScale.Parent = holder
 
-	-- blue window, team-colour header strip with the title and the red X (Kit.window)
+	-- blue window, the pit header (team-colour plate, slashes, the red X) and kerb (Kit.window)
 	local win = Kit.window({
 		Name = "Window",
 		Size = UDim2.fromScale(1, 1),
@@ -1702,6 +1719,7 @@ local function build(): Ui
 		end,
 		Parent = claimRow,
 	})
+	claimChevrons(claimDailyButton, 10, 12)
 	local claimLimit = Instance.new("UISizeConstraint")
 	claimLimit.MaxSize = Vector2.new(360, math.huge)
 	claimLimit.Parent = claimDailyButton

@@ -9,6 +9,9 @@
 --     gamepad B. Opening it starts the offer's clock (Shop.startStarter): until it runs out, a
 --     STARTER button with the time left sits in the TopBar side menu and reopens it, and the shop
 --     shows the offer as a banner. When the clock runs out or the pack is bought, all of that goes.
+--     The window has Kit's pit header (pink plate raked off, speed slashes, the red X) and kerb;
+--     the title sits on the plate right of the still LIMITED ribbon. The buy button stays a
+--     plain, still green Robux button.
 --   * NOT ENOUGH CASH card: when a buy fails for cash (Notify's "Need $x more ..." toast fires
 --     Notify.Shortfall), a small white card (232 x 94) beside the cash display offers the smallest
 --     instant-cash pack that covers the gap, at most once every few minutes, and hides itself
@@ -27,6 +30,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
+local TextService = game:GetService("TextService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ShopConfig = require(Shared.Config.Shop)
@@ -56,10 +60,17 @@ local SUGGEST_SECONDS = 9 -- the suggestion hides itself after this
 local SUGGEST_FIRST = 20 -- no suggestion in the first seconds after joining
 local SUGGEST_GREEN = Color3.fromRGB(0, 140, 86) -- dark green: reads on the white card
 
--- Popup size in logical pixels; a UIScale fits it to the screen.
-local POP_W, POP_H = 480, 344
-local HEADER_H = 60
+-- Popup size in logical pixels; a UIScale fits it to the screen. The body content (kicker, tiles,
+-- timer, buy button) is 244 px tall with 9 px to spare under it, below the pit header and kerb
+-- (Kit.windowBodyTop: 72 px under a 56 px header).
+local HEADER_H = 56
 local BODY_PAD = 14 -- Kit.window's body padding
+local BODY_CONTENT = 244 + 9
+local POP_W, POP_H = 480, Kit.windowBodyTop(HEADER_H) + 2 * BODY_PAD + BODY_CONTENT
+local TITLE = "STARTER PACK"
+local TITLE_SIZE = 30 -- Kit.window's title size under a header of 52 px and up
+local RIBBON = "LIMITED"
+local RIBBON_SIZE = 18 -- Kit.ribbon's default text size
 local TILE_H = 96
 local BUY_H = 68
 local POP_MIN_TEXT = 18 -- the smallest text in the popup
@@ -217,6 +228,20 @@ local function rewardTile(parent: Instance, name: string, x: number, w: number, 
 	return value, caption
 end
 
+local function fredokaWidth(text: string, size: number): number
+	local ok, v = pcall(function()
+		return TextService:GetTextSize(text, size, Enum.Font.FredokaOne, Vector2.new(2000, 200))
+	end)
+	return math.ceil(if ok then v.X else #text * size * 0.62)
+end
+
+-- Where the title starts: the LIMITED ribbon's right end (Kit.ribbon: an even text width + 24,
+-- 8 px left of the window) plus 8 px.
+local function ribbonClear(): number
+	local w = fredokaWidth(RIBBON, RIBBON_SIZE) + 24
+	return w + w % 2
+end
+
 local function buildPopup(gui: ScreenGui): Popup
 	local backdrop = Instance.new("TextButton")
 	backdrop.Name = "Backdrop"
@@ -247,8 +272,10 @@ local function buildPopup(gui: ScreenGui): Popup
 		Name = "Window",
 		Size = UDim2.fromScale(1, 1),
 		Accent = C.Pink,
-		Title = "STARTER PACK",
+		Title = TITLE,
 		HeaderHeight = HEADER_H,
+		-- the plate holds the title right of the ribbon; Kit drops the chequer on this width
+		PlateW = ribbonClear() + fredokaWidth(TITLE, TITLE_SIZE) + 30,
 		ZIndex = 2,
 		OnClose = function()
 			Offers.closeStarter()
@@ -261,12 +288,11 @@ local function buildPopup(gui: ScreenGui): Popup
 	local pop = Instance.new("UIScale")
 	pop.Name = "PopScale"
 	pop.Parent = win.root
-	-- the title is centred between the ribbon and the close X
-	local side = (HEADER_H - 14) + 16
-	win.title.Position = UDim2.fromOffset(side, 0)
-	win.title.Size = UDim2.new(1, -2 * side, 1, 0)
-	win.title.TextXAlignment = Enum.TextXAlignment.Center
-	Kit.ribbon(win.root, "LIMITED", C.Red, { Corner = "TopLeft", Attention = "none" })
+	-- the title sits on the pink plate, just right of the LIMITED ribbon (Kit sizes it to the plate:
+	-- PlateW - 30 from here still fits it)
+	win.title.Position = UDim2.fromOffset(ribbonClear(), 0)
+	win.title.TextXAlignment = Enum.TextXAlignment.Left
+	Kit.ribbon(win.root, RIBBON, C.Red, { Corner = "TopLeft", TextSize = RIBBON_SIZE, Attention = "none" })
 
 	local body = win.body
 	local bodyW = POP_W - 2 * BODY_PAD
