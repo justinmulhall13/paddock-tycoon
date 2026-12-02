@@ -21,6 +21,8 @@
 --     standing still on it buys nothing, stepping off and back on buys it. This runs a second
 --     copy of the service through BuyPads.init (its own poll loop and refresh), with the pad
 --     drawing swapped for plain tables
+--   * the pad guide's data: the owner's client gets the pads up (spot and price) once per change
+--     and again on Ready, never someone else
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Vector3 = require("../lib/rbxshim").Vector3
@@ -434,12 +436,35 @@ do
 	local st2 = T2.states[plot2.index]
 	check(st2 and st2.pads[A.id] and not st2.pads[B.id], "chain: the cheaper item's pad is not the one up on the shared home")
 	check(st2 and st2.pads[A.id] and st2.pads[A.id].more == 1, "chain: the pad up does not say +1 MORE HERE")
+	-- the owner's client gets the pad up (spot and price) for the pad guide, once per change
+	local function lastSpots()
+		local sends = net2.of("PadSpots", owner2)
+		local last = sends[#sends]
+		return #sends, last and last.args[1], last and last.args[2]
+	end
+	local sent, idx, spots = lastSpots()
+	check(sent == 1 and idx == plot2.index, "pad spots: sent %d times (plot %s), wanted once for plot 1", sent, tostring(idx))
+	check(spots and #spots == 1 and spots[1].id == A.id and spots[1].price == A.price and spots[1].x == 0, "pad spots: wanted the one pad up, at its spot, with its price")
+	sched2.advance(1)
+	check((lastSpots()) == 1, "pad spots: sent again with nothing changed")
+	-- a client that starts again (Ready) gets them again
+	check(net2.handlers.Ready ~= nil, "pad spots: no Ready handler")
+	if net2.handlers.Ready then
+		net2.handlers.Ready(owner2)
+		check((lastSpots()) == 2, "pad spots: not sent again on Ready")
+		net2.handlers.Ready({ UserId = 99 })
+		check(#net2.of("PadSpots") == 2, "pad spots: sent on Ready to someone who doesn't own the plot")
+	end
 
 	-- walk on: buys the first item; the next one's pad comes up under the owner's feet
 	root2.Position = Vector3.new(0, 3, 0)
 	sched2.advance(0.5)
 	check(#buys2 == 1 and buys2[1] == A.id, "chain: walking on bought %d items, wanted the first one", #buys2)
 	check(st2.pads[B.id] ~= nil and st2.pads[A.id] == nil, "chain: the next item's pad did not take the bought one's place")
+	do
+		local _, _, spots = lastSpots()
+		check(spots and #spots == 1 and spots[1].id == B.id, "pad spots: the next item's pad was not sent after the buy")
+	end
 	-- standing still (and a hop) on the new pad: nothing more bought
 	sched2.advance(1)
 	root2.Position = Vector3.new(0.4, 8, 0)
@@ -455,6 +480,10 @@ do
 	check(#buys2 == 2 and buys2[2] == B.id, "chain: stepping off and back on did not buy the next item (%d buys)", #buys2)
 	sched2.advance(1)
 	check(#buys2 == 2 and next(st2.pads) == nil, "chain: bought again, or a pad left after both were bought")
+	do
+		local _, _, spots = lastSpots()
+		check(spots and #spots == 0, "pad spots: pads still sent after both were bought")
+	end
 	check(#sched2.errors == 0, "chain: %d task errors: %s", #sched2.errors, tostring(sched2.errors[1]))
 end
 

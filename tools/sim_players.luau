@@ -1,6 +1,7 @@
 --!strict
 -- Time to max for real players: a Monte Carlo over player archetypes.
--- Run: luau tools/sim_players.luau [-a SEEDS [COHORT_SEEDS]]   (from the repo root; defaults 200 / 1000)
+-- Run: luau tools/sim_players.luau [-a SEEDS [COHORT_SEEDS [guide]]]   (from the repo root; defaults 200 / 1000)
+--      (`guide`: the pad guide's assumed effect, notice + walk x GUIDE_FACTOR; see ARCHES below)
 --      luau tools/sim_players.luau -a sens [SEEDS]          (sensitivity: one input moved at a time; 60)
 --
 -- tools/sim.luau is one greedy, perfect player who laps without stopping. This plays the live
@@ -90,6 +91,7 @@ type Arch = {
 	exploreMean: number, -- seconds per spell
 	notice: number, -- seconds from affordable to heading for the pad (median; p90 = 3x)
 	walk: number, -- seconds to reach the pad and step on it (the next pad straight after: 40%)
+	-- (both set before the pad guide, client Controllers/PadGuide; GUIDE_FACTOR below)
 	cheapest: number, -- chance they buy the cheapest affordable pad (else a random affordable one)
 	fixate: number, -- chance, at each buy, that they save for the next car and ignore cheaper pads
 	raceJoin: number, -- races entered of those that open while they play
@@ -308,6 +310,22 @@ local ARCHES: { Arch } = {
 		quitAtSeason2 = 0.2,
 	},
 }
+
+-- The pad guide (client Controllers/PadGuide, 2026-12-02): the moment a pad becomes affordable a
+-- trail of lights leads from the player to it. Its effect is not measured yet (no play-test data):
+-- the assumption is half the time to notice and walk to a pad (docs/TIME_TO_MAX.md, fix 4, which
+-- modelled it so). The ARCHES numbers above stay as they were measured before it, so the default
+-- run is the game without the guide; `guide` as the third argument runs with it:
+--   luau tools/sim_players.luau -a 120 1000 guide
+-- (the sensitivity run, -a sens, has it as its own row)
+local GUIDE_FACTOR = 0.5
+local GUIDE = args[3] == "guide"
+if GUIDE then
+	for _, a in ARCHES do
+		a.notice *= GUIDE_FACTOR
+		a.walk *= GUIDE_FACTOR
+	end
+end
 
 -- The greedy sim's player run through this engine (validation): one endless session, 82%
 -- laps, x1.15 streak, half the races, positions spread evenly, 4 s per buy, no time off the plot.
@@ -988,6 +1006,10 @@ local SENS: { { any } } = {
 		a.notice *= 2
 		a.walk *= 2
 	end },
+	{ "pad guide (notice + walk x0.5)", function(a: Arch)
+		a.notice *= GUIDE_FACTOR
+		a.walk *= GUIDE_FACTOR
+	end },
 	{ "time off laps x2", function(a: Arch)
 		a.explore = math.min(0.6, a.explore * 2)
 	end },
@@ -1060,7 +1082,10 @@ if args[1] == "sens" then
 end
 
 print("Paddock Tycoon: time to max for real players (tools/sim_players.luau)")
-print(("%d seeds per archetype (habit), %d (cohort). Active = minutes in the game; day 1 = first day played.\n"):format(SEEDS, COHORT_SEEDS))
+print(("%d seeds per archetype (habit), %d (cohort). Active = minutes in the game; day 1 = first day played."):format(SEEDS, COHORT_SEEDS))
+print(if GUIDE
+	then ("With the pad guide: notice + walk to a pad x%g (an assumption, see GUIDE_FACTOR).\n"):format(GUIDE_FACTOR)
+	else "Without the pad guide (notice + walk as measured before it; `guide` as the third argument adds it).\n")
 
 do
 	print("GREEDY-PERFECT BASELINE (tools/sim.luau's player: cheapest first, 82% laps, nonstop, 4 s a buy, half the races)")
@@ -1173,7 +1198,7 @@ for _, arch in ARCHES do
 		table.insert(quiet3, P.quiet3)
 	end
 	print(("== %s =="):format(arch.name))
-	print(("  %d-min sessions (p90 %d), laps at %d%% of ideal, %d%% of time off the laps, %d s to notice + %d s to walk to a pad,"):format(
+	print(("  %d-min sessions (p90 %d), laps at %d%% of ideal, %d%% of time off the laps, %g s to notice + %g s to walk to a pad,"):format(
 		arch.sessionMed, arch.sessionP90, math.floor(arch.eff * 100 + 0.5), math.floor(arch.explore * 100 + 0.5), arch.notice, arch.walk))
 	print(("  joins %d%% of races, finishes ~P%d (%d%% DNF), group %d%%"):format(math.floor(arch.raceJoin * 100 + 0.5), arch.posMean,
 		math.floor(arch.dnf * 100 + 0.5), math.floor(arch.group * 100 + 0.5)))

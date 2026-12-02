@@ -45,6 +45,7 @@ Net.ServerEvents = {
 	"RaceUpdate", -- (standings: Races.Standings) ~4 Hz to everyone while a race runs
 	"RaceLights", -- (lit: number) 0..5 red lights; -1 = lights out (go)
 	"RaceResult", -- (result: Races.Result) final classification, to everyone
+	"PadSpots", -- (plotIndex: number, spots: { { id, x, y, z, price } }) the owner's unlocked item pads, plot-local (BuyPads -> PadGuide)
 }
 
 local FOLDER = "NetRemotes"

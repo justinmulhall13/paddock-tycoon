@@ -353,7 +353,7 @@ end
 -- A stand-in for Shared/Net/Net: every event records what it sent in `net.sent`
 -- ({ name, player, ... }); functions keep the OnServerInvoke the service sets.
 function SvcLoad.fakeNet()
-	local net = { sent = {}, events = {}, funcs = {} }
+	local net = { sent = {}, events = {}, funcs = {}, handlers = {} }
 	function net.event(name)
 		local e = net.events[name]
 		if not e then
@@ -364,6 +364,13 @@ function SvcLoad.fakeNet()
 				FireAllClients = function(_, ...)
 					table.insert(net.sent, { name = name, all = true, args = table.pack(...) })
 				end,
+				-- client -> server: handlers are kept, never fired (net.handlers[name])
+				OnServerEvent = {
+					Connect = function(_, fn)
+						net.handlers[name] = fn
+						return { Disconnect = function() end }
+					end,
+				},
 			}
 			net.events[name] = e
 		end
