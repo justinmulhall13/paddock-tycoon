@@ -3,6 +3,22 @@
 Updated 2026-12-01. Newest first. A new chat should read this, then `CLAUDE.md`.
 
 ## Motorbike polish 2026-12-01 (branch playtest/1201-moto-polish, local only, not pushed)
+Round 6, against the round-5 critic's ten points (7/10), made bold.
+- What changed: wings about a third narrower, swept, drooped and raked into a stacked cascade with
+  open gaps, no end plates and no LEDs (the glowing plates read as handles and eyes); a sharper,
+  forward-raked beak over a narrower carbon chin with a tall narrow mouth (the splitter and pitot,
+  the grey pin under the mouth, are gone; nothing sticks out ahead of the stand); the rider flatter
+  and lower (a box-section back, the helmet tucked behind the screen, satin not glossy); thin
+  bright steel disc rings and a big black brake duct on each fork foot; a body-colour swingarm
+  cover with carbon weave ribs, the spoon showing side-on and a brighter rear disc; the tail fins
+  lie along the lower flanks inside the outline from above; the gold wireframe lines (top-edge
+  piping, belly split lines, frame and seat-cover pins, fin pins, pod fins) are gone. 926 visible
+  parts (was 956; the rider 44 more). Physics, wheel positions, wheelbase, seat, grips, pegs and
+  footprint unchanged; the screen's crown raises the height to 3.42.
+- Checked in Studio Edit: the round-4 camera set (both sides, front, rear, top, three-quarters,
+  nose and tail close up, red and blue, with the rider, on its MotoStand), side by side with
+  round 4.
+
 Round 4, against the round-3 critic's list (6.2/10: "a sci-fi or Tron-style sport bike, not a
 MotoGP prototype").
 - What changed: a big dark ram-air mouth right under the screen (the head-on MotoGP cue); wing
