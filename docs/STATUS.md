@@ -2,6 +2,22 @@
 
 Updated 2026-12-02. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Pacing prices 2026-12-02 (branch pacing-prices, off playtest/1202-pacing, local only, not pushed)
+The owner said yes to `docs/TIME_TO_MAX.md`'s fixes; this branch is fixes 1, 2, 3 and 5 (prices).
+Fix 4 (a shorter walk to the buy pads) is a separate lane.
+- What changed: Rusty Roadster $90 to $25 (now the first buy of every season), East Lot $1,200 to
+  $600, Hand-Painted Sponsor Sign $1,500 to $800, Carbon Spikes $2,000 to $1,000, Rental Kart
+  $2,200 to $1,200, Kart Circuit $5,500 to $3,000, Reserve Driver $11,000 to $4,000 (same
+  requirements), Shifter Kart $20,000 to $12,000, Cigar Classic $60,000 to $35,000. Hand-set:
+  `tools/calibrate.luau` would undo them. `tools/test_progress.luau` now checks the Rusty Roadster
+  is the first buy in every season and the Reserve Driver costs less than the Shifter Kart.
+- Greedy sim (`tools/sim.luau`): first kart 7:31 (was 10:48), Kart Circuit 8:20 (12:14), first
+  driver 9:03 (19:32), GP-1 49:58 (61:28), season 1 70:34 (82:04), plot maxed 3.19 h (3.62 h).
+- Real players (`tools/sim_players.luau -a 120 1000`): casual kid first driver 0:26 / day 4 (was
+  0:45 / day 7), Season 4 complete 3:25 / day 30 (4:07 / day 37); 31% of casual kids hire a
+  driver (4.5%), 39% reach the Kart Circuit (25%), 72% get a vehicle (65%).
+- Not checked in Studio (the owner is playing): the cheaper pads only change numbers on the pads.
+
 ## Motorbike mesh body 2026-12-02 (branch playtest/1201-moto-polish, local only, not pushed)
 The owner: "Try a mesh body". Mesh round 1.
 - What changed: `Shared/Vehicle/MeshKit` (lofts, lathes, extrusions, NACA wings, an EditableMesh
@@ -238,7 +254,8 @@ synced to Studio or play-tested; needs a Studio screenshot review of the Team Of
   save from before them whose plot is complete once they are counted (any season, the final
   season's maxed plot too) is given them free on load (`SaveMigrate.grantDrivers`, after the
   motorbike grant, no cash), so its New Season stays open; a save still short of other items
-  hires them like anyone else. Prices 11K / 60K / 400K / 3M / 20M.
+  hires them like anyone else. Prices 11K / 60K / 400K / 3M / 20M (the first 4K since the
+  2026-12-02 pacing pass).
 - Five ghost cars per plot, a fifth of a lap apart on the same lap clock as the pay
   (`Economy.aiStagger`); closest pair over a lap 54 / 139 / 216 / 253 / 303 studs on tiers 0..4.
 - Team Office AI DRIVERS card: five rows ("0 / 5"), the card 338 px tall (was 222; the Grand Prix
