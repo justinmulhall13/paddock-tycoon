@@ -1849,8 +1849,7 @@ local function moto(model: Model, d: Dims)
 	strip(TL, 0.55, 2.0, 0.8, 2.0, 0.009, 0.008, MOTO.led)
 	strip(TL, 0.8, 2.0, 0.97, 2.0, 0.009, 0.008, MOTO.led)
 	strip(TL, 0.86, 0.55, 0.98, 0.55, 0.012, 0.006, ST.redLight)
-	-- the sensor fin on the tail's spine, the onboard camera pod and the GPS dome on the hump
-	wedgePart(model, M(0.007, 0.05, 0.14), CFrame.new(sp(TL, 0.86, 4) * K + M(0, 0.03, 0)), C)
+	-- the onboard camera pod and the GPS dome on the hump (Moto aero: no fin on the spine)
 	do
 		local cp = sp(TL, 0.36, 4)
 		box(model, M(0.045, 0.034, 0.075), CFrame.new(cp * K + M(0, 0.02, 0)) * CFrame.Angles(math.rad(-14), 0, 0), ST.matte, "CameraPod")
@@ -1858,14 +1857,26 @@ local function moto(model: Model, d: Dims)
 		local gp = sp(TL, 0.66, 4)
 		cyl(model, 0.016 * K, 0.06 * K, gp * K + M(0, 0.008, 0), Vector3.yAxis, ST.chrome, "GpsDome")
 	end
-	-- the "stegosaurus" fins: three swept carbon plates standing up off each shoulder of the tail
-	for i, z in { 0.42, 0.5, 0.58 } do
-		local h, len = 0.03 + i * 0.008, 0.07
+	-- Moto aero: the "stegosaurus" fins, three thin swept carbon plates standing out of each SIDE
+	-- face of the tail under its crease (the tail's top stays clean): each a triangle whose root
+	-- runs along the flank, raked up towards the tip like the top line, its swept leading edge
+	-- rising to the tallest point at the rear; they step back and grow towards the tip
+	for i, z in { 0.44, 0.58, 0.72 } do
+		local len, h, rake = 0.15 + i * 0.01, 0.052 + i * 0.008, math.rad(16 + i * 4)
 		pair(function(s: number)
-			local base = sp(TL, z, 3.2)
+			local f = 1.94
+			local base = sp(TL, z, f)
 			base = Vector3.new(s * base.X, base.Y, base.Z)
-			local cf = CFrame.new(base * K) * CFrame.Angles(math.rad(-9), 0, -s * math.rad(28)) * CFrame.new(M(0, h / 2 - 0.006, 0))
-			wedgePart(model, M(0.006, h, len), cf, C)
+			local zz = Vector3.new(0, math.sin(rake), math.cos(rake))
+			-- standing out and drooping 18 degrees: the side and high cameras see its top face and
+			-- none of it shows over the tail's top line from the far side
+			local out = Vector3.new(s * math.cos(math.rad(18)), -math.sin(math.rad(18)), 0)
+			local yy = (out - zz * out:Dot(zz)).Unit
+			local xx = yy:Cross(zz)
+			wedgePart(model, M(0.01, h, len), CFrame.fromMatrix((base + yy * (h / 2 - 0.006)) * K, xx, yy, zz), C)
+			-- an accent pin along the swept leading edge
+			local root, tip = base + zz * (-len / 2) - yy * 0.006, base + zz * (len / 2) + yy * (h - 0.006)
+			bar(model, root * K, tip * K, 0.008 * K, 0.01 * K, xx, MOTO.pin)
 		end)
 	end
 
@@ -1873,41 +1884,60 @@ local function moto(model: Model, d: Dims)
 	local saddleTop = M(0, 0.83, 0.13)
 	box(model, M(0.17, 0.03, 0.24), CFrame.new(saddleTop - M(0, 0.015, 0)), ST.matte, "Saddle")
 
-	-- the wing boxes, hugging the fairing's flanks: the main box either side of the nose (three
-	-- stacked carbon aerofoils, each pitched a little steeper than the one above) and a smaller
-	-- second box on the side fairing behind the front wheel (two elements), each closed by a carbon
-	-- end plate with a raked leading edge and an LED strip along its foot
-	local function wingBox(els: { { number } }, root: number, plateX: number, plate: { { number } })
+	-- Moto aero: the wing boxes, hugging the fairing's flanks: the main box either side of the nose
+	-- (three stacked carbon aerofoils) and a smaller box on the side fairing behind the front wheel
+	-- (two). Each element is a real section (a round leading edge, a slab, a tapered trailing edge)
+	-- pitched trailing edge up, and the stack cascades up and back, each element steeper than the
+	-- one under it, with open gaps between them. Their tips are tied by a narrow raked end plate in
+	-- the Secondary with an LED strip down its trailing edge: narrower than the elements' chord, so
+	-- side-on the sections and the gaps show ahead of and behind it (a staircase of wings, not a
+	-- flat dark panel), and from the three-quarter views it reads as a solid fence.
+	-- (each element's root is sunk 0.015 into the fairing wherever its flank lies, so the boxes stay
+	-- attached whatever shape the nose takes)
+	local function flankX(y: number, z: number): number
+		local p = prof(FF, z)
+		for i = 1, 4 do
+			local lo, hi = p[i], p[i + 1]
+			if (y - lo.Y) * (y - hi.Y) <= 0 and math.abs(hi.Y - lo.Y) > 1e-4 then
+				return lo.X + (hi.X - lo.X) * (y - lo.Y) / (hi.Y - lo.Y)
+			end
+		end
+		return p[3].X
+	end
+	local function wingBox(els: { { number } }, plateX: number, ext: number, chord: number)
+		local th = 0.03
 		for _, e in els do -- { y, z centre, chord, pitch (degrees) }
+			local root = math.min(flankX(e[1], e[2] - e[3] / 2), flankX(e[1], e[2]), flankX(e[1], e[2] + e[3] / 2)) - 0.015
 			local span = plateX - root
 			pair(function(s: number)
 				local cf = CFrame.new(M(s * (root + span / 2), e[1], e[2])) * CFrame.Angles(math.rad(-e[4]), 0, 0)
-				box(model, M(span, 0.018, e[3]), cf, C, "Winglet")
-				wedgePart(model, M(span, 0.018, 0.025), cf * CFrame.new(M(0, 0, -e[3] / 2 - 0.0125)), C)
+				local core = e[3] * 0.5
+				local tail = e[3] - th / 2 - core
+				cyl(model, span * K, th * K, (cf * CFrame.new(M(0, 0, -e[3] / 2 + th / 2))).Position, Vector3.xAxis, C, "WingletNose")
+				box(model, M(span, th, core), cf * CFrame.new(M(0, 0, -e[3] / 2 + th / 2 + core / 2)), C, "Winglet")
+				wedgePart(model, M(span, th, tail), cf * CFrame.new(M(0, 0, e[3] / 2 - tail / 2)) * CFrame.Angles(0, math.pi, 0), C)
+				-- a Gurney tab in the Accent along the trailing edge (a little proud of the element's
+				-- underside, no shared face), so each element shows on any body colour
+				box(model, M(span, 0.018, 0.008), cf * CFrame.new(M(0, -th / 2 + 0.006, e[3] / 2 - 0.004)), MOTO.pin, "Gurney")
 			end)
 		end
-		-- plate = { { y, z } bottom front, top front, top rear, bottom rear }
-		local function pt(i: number, x: number): Vector3
-			return M(x, plate[i][1], plate[i][2])
-		end
-		local outer = plateX + 0.012
-		quad2(pt(1, outer), pt(2, outer), pt(3, outer), pt(4, outer), M(0, 0.7, -0.7), 0.012 * K, C)
+		-- the end plate on the line through the first and last elements' centres, `ext` past each
+		local e0, e1 = els[1], els[#els]
+		local dir = Vector3.new(0, e1[1] - e0[1], e1[2] - e0[2]).Unit
+		local lo = Vector3.new(plateX + 0.006, e0[1], e0[2]) - dir * ext
+		local hi = Vector3.new(plateX + 0.006, e1[1], e1[2]) + dir * ext
+		local back = Vector3.new(0, -dir.Z, dir.Y) * (chord / 2 - 0.005) -- (towards the trailing edge)
 		pair(function(s: number)
-			bar(model, M(s * (outer + 0.002), plate[1][1] + 0.006, plate[1][2] + 0.012), M(s * (outer + 0.002), plate[4][1] + 0.006, plate[4][2] - 0.004), 0.009 * K, 0.006 * K, Vector3.new(s, 0, 0), MOTO.led)
+			local function at(v: Vector3): Vector3
+				return Vector3.new(s * v.X, v.Y, v.Z) * K
+			end
+			bar(model, at(lo), at(hi), chord * K, 0.012 * K, Vector3.new(s, 0, 0), Sx)
+			local led = Vector3.new(0.008, 0, 0) + back
+			bar(model, at(lo + led + dir * 0.01), at(hi + led - dir * 0.01), 0.008 * K, 0.008 * K, Vector3.new(s, 0, 0), MOTO.led)
 		end)
 	end
-	wingBox({ { 0.808, -0.735, 0.17, 4 }, { 0.757, -0.725, 0.17, 9 }, { 0.706, -0.715, 0.16, 14 } }, 0.15, 0.258, {
-		{ 0.688, -0.86 },
-		{ 0.826, -0.82 },
-		{ 0.826, -0.645 },
-		{ 0.688, -0.625 },
-	})
-	wingBox({ { 0.64, -0.46, 0.11, 6 }, { 0.585, -0.452, 0.11, 12 } }, 0.17, 0.248, {
-		{ 0.565, -0.535 },
-		{ 0.66, -0.51 },
-		{ 0.66, -0.395 },
-		{ 0.565, -0.38 },
-	})
+	wingBox({ { 0.702, -0.8, 0.165, 5 }, { 0.759, -0.765, 0.15, 11 }, { 0.816, -0.73, 0.135, 17 } }, 0.276, 0.036, 0.045)
+	wingBox({ { 0.588, -0.468, 0.125, 6 }, { 0.643, -0.443, 0.11, 14 } }, 0.264, 0.032, 0.04)
 
 	-- upside-down forks either side of the front tyre (24 degrees of rake): chunky gold outer tubes
 	-- up to the top clamp, black DLC sliders with alloy seals down to black axle clamps; a gold
