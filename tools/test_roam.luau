@@ -212,7 +212,7 @@ for i = 1, 6 do
 	local spot = World.Plots[i]
 	plotsList[i] = {
 		index = i,
-		team = { id = "T" .. i, primary = "#ff0000", secondary = "#00ff00", accent = "#0000ff" },
+		team = { id = "T" .. i, name = "Team" .. i, primary = "#ff0000", secondary = "#00ff00", accent = "#0000ff" },
 		origin = CFrame.new(spot.x, 0, spot.z) * CFrame.Angles(0, math.rad(spot.yaw), 0),
 	}
 end
@@ -311,6 +311,11 @@ local stubs: { [string]: any } = {
 		spawnCFrame = function(plot: any): any
 			return plot.origin * CFrame.new(0, 5, 0)
 		end,
+		-- the real rule (Services/Plots): just outside the owner door, on the promenade
+		doorOutsideCFrame = function(plot: any): any
+			return plot.origin * CFrame.new(World.DOOR_LOCAL_X, 4, -World.PLOT_SIZE_Z / 2 - 14)
+		end,
+		FLYOVER_HEIGHT = 120, -- (Services/Plots)
 	},
 }
 local function proxy(path: string): any
@@ -1558,6 +1563,82 @@ do
 		drop(fc)
 	end
 	closedDoors[2] = nil
+end
+
+-- p2. driving or flying low into another team's locked paddock (DESIGN Flight: lower than 120 over
+-- its ground "the door sends it out"): the guard puts the car on the promenade road outside the
+-- fence the way it moves every car (frozen and server-owned while it moves, ResetAt for the
+-- driver's client, the speed sample at the new spot, one toast, handed back after the delay)
+do
+	local pv2 = newPlayer("PV", 4) -- a south-row player
+	closedDoors[2] = true -- the north middle paddock, round (0, 680), its gate at world x -95
+	local DOOR_TEXT = "That's the Team2 team's paddock. Owners only!"
+	local function doorNotes(p: any): number
+		local n = 0
+		for _, e in notes do
+			if e.player == p and e.text == DOOR_TEXT then
+				n += 1
+			end
+		end
+		return n
+	end
+	-- a Roam F4 turning in through the gate at 90 studs/s
+	advance(1)
+	local gc = newCar(pv2, "F4", v3(-95, 1, 445), v3(0, 0, 1), 1, 1)
+	gc.chassis.AssemblyLinearVelocity = v3(0, 0, 90)
+	gc.lastPos, gc.lastCheck = v3(-95, 1, 422.5), clock - 0.25
+	T.guardCar(gc, clock)
+	local gp = gc.model.pivots[1]
+	check(#gc.model.pivots == 1 and gp ~= nil and near(gp.Position.Z, ROAD.z + ROAD.lane / 2, 1e-6) and near(gp.Position.X, -95, 1e-6) and near(gp.Position.Y, ROAD.y + 2, 1e-6), "a car into a locked paddock: onto the promenade road's lane outside the fence, 2 over it (%s)", tostring(gp and gp.Position))
+	check(gp ~= nil and math.abs(gp.LookVector.X) > 0.99, "a car sent out of a paddock faces along the road")
+	check(gc.chassis.Anchored == true and gc.chassis.owner == nil and gc.chassis.AssemblyLinearVelocity == Vector3.zero, "a car sent out of a paddock: frozen and server-owned while it moves")
+	check(gc.model:GetAttribute("ResetAt") == clock, "a car sent out of a paddock: ResetAt for the driver's client")
+	check(gp ~= nil and gc.lastPos == gp.Position and gc.lastCheck == clock and gc.strikes == 0, "a car sent out of a paddock: the speed sample is the new spot")
+	check(doorNotes(pv2) == 1, "a car sent out of a paddock: told once (%d)", doorNotes(pv2))
+	T.guardCar(gc, clock + 0.1) -- (anchored: the guard leaves it)
+	advance(0.3)
+	check(gc.chassis.Anchored == false and gc.chassis.owner == pv2 and doorNotes(pv2) == 1, "a car sent out of a paddock: handed back after the delay, still one toast")
+	T.guardCar(gc, clock)
+	check(#gc.model.pivots == 1, "on the road outside the fence: left alone")
+	drop(gc)
+	-- the Aero-Formula flying low over it (60): sent out at the height it was flying, still flying;
+	-- just over FLYOVER_HEIGHT: flying over, left alone
+	advance(1)
+	local fl = newCar(pv2, "AeroFormula", v3(0, 60, 680), v3(1, 0, 0), 1, 1)
+	fl.model:SetAttribute("Flying", true)
+	T.guardCar(fl, clock)
+	local fp = fl.model.pivots[1]
+	check(fp ~= nil and near(fp.Position.Y, 60, 1e-6) and near(math.abs(fp.Position.Z), ROAD.z + ROAD.lane / 2, 1e-6) and fl.model:GetAttribute("Flying") == true, "a flyer low (60) over a locked paddock: out over the promenade road at 60, still flying (%s)", tostring(fp and fp.Position))
+	advance(0.3)
+	fl.chassis.Position = v3(0, 125, 680)
+	local n0 = #fl.model.pivots
+	T.guardCar(fl, clock)
+	check(#fl.model.pivots == n0, "a flyer at 125 over a locked paddock: flying over it, left alone")
+	-- with its flight off high over it (coming down in it): sent out onto the road
+	fl.model:SetAttribute("Flying", false)
+	fl.chassis.Position = v3(0, 300, 680)
+	T.guardCar(fl, clock + 0.25)
+	fp = fl.model.pivots[n0 + 1]
+	check(fp ~= nil and near(fp.Position.Y, ROAD.y + 2, 1e-6), "flight off high over a locked paddock: onto the road (%s)", tostring(fp and fp.Position))
+	advance(0.3)
+	drop(fl)
+	-- free roam shut: a Plot-mode flyer low over a locked paddock is sent out the same way
+	workspaceMock:SetAttribute("IslandReady", false)
+	advance(1)
+	local pf2 = plotFlyer(pv2, v3(0, 60, 680))
+	T.guardCar(pf2, clock)
+	fp = pf2.model.pivots[1]
+	check(pf2.mode == "Plot" and fp ~= nil and near(math.abs(fp.Position.Z), ROAD.z + ROAD.lane / 2, 1e-6) and pf2.model:GetAttribute("ResetAt") == clock, "free roam shut: a Plot flyer low over a locked paddock is sent out (%s)", tostring(fp and fp.Position))
+	workspaceMock:SetAttribute("IslandReady", true)
+	advance(0.3)
+	drop(pf2)
+	-- the door open: nothing
+	closedDoors[2] = nil
+	advance(1)
+	local oc2 = newCar(pv2, "F4", v3(-95, 1, 445), v3(0, 0, 1), 1, 1)
+	T.guardCar(oc2, clock)
+	check(#oc2.model.pivots == 0, "an open paddock: driven into, left alone")
+	drop(oc2)
 end
 
 -- q. the open sea (isWater ground, the flight floor holds a flyer 10 over it): never landed on.

@@ -32,8 +32,9 @@
 --             causeway; no road within 600: the nearest depot pad); lifts a flying car off the
 --             circuit; keeps the flying car inside |x|, |z| <= 7000 under the 1200 ceiling (the
 --             one ceiling everywhere), at least 10 over the ground or the sea; and measures speed
---             on the horizontal only. Another team's paddock follows its door rule (Plots ejects a
---             visitor's car the door does not let in). A reset that moves a car more than
+--             on the horizontal only. Another team's paddock follows its door rule: the guard
+--             puts a car the door does not let in out on the promenade road (paddockEject; Plots
+--             only sends out walkers). A reset that moves a car more than
 --             Island.Streaming.farReset streams the target in first, in its own task. Roam earns
 --             no lap or race cash (Laps counts Mode "Plot" only).
 local Players = game:GetService("Players")
@@ -2078,6 +2079,33 @@ local function switchMode(car: Car, mode: Mode)
 	end
 end
 
+-- Another team's paddock whose door keeps the driver out (Plots' door rule): where the car goes
+-- and why, or nil. A flyer more than Plots.FLYOVER_HEIGHT over the plot's ground is flying over
+-- it and left alone; lower, or on its wheels, it is sent out onto the promenade road outside the
+-- fence (its right-hand lane, facing along the road), a flyer at the height it was flying. The
+-- guard moves it with resetCar (frozen and server-owned while it moves, ResetAt for the driver's
+-- client, the speed sample, the toast once), so Plots leaves a seated driver to this guard.
+local function paddockEject(car: Car, pos: Vector3, flying: boolean): (CFrame?, string?)
+	local plot = Plots.at(pos)
+	if plot == nil or Plots.isAllowed(plot, car.player) then
+		return nil, nil
+	end
+	if flying and pos.Y - plot.origin.Position.Y > Plots.FLYOVER_HEIGHT then
+		return nil, nil
+	end
+	local cf: CFrame
+	if Island then
+		local look = car.chassis.CFrame.LookVector
+		cf = Roam.hubTarget(pos.X, pos.Z, look.X, look.Z)
+	else
+		cf = Plots.doorOutsideCFrame(plot) + Vector3.new(0, ROAM_RESET_LIFT, 0)
+	end
+	if flying and pos.Y > cf.Position.Y then
+		cf += Vector3.new(0, pos.Y - cf.Position.Y, 0)
+	end
+	return cf, "That's the " .. plot.team.name .. " team's paddock. Owners only!"
+end
+
 -- 4 Hz for a Roam car (after the dead-driver check): home first, then the rules above, then speed
 -- and ownership.
 local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, occ: Humanoid?)
@@ -2123,6 +2151,11 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 			cf, reason = Roam.resetTarget(pos.X, pos.Z, hx, hz), "Back on the road!"
 		end
 		roamReset(car, cf, reason)
+		return
+	end
+	local ejectTo, ejectWhy = paddockEject(car, pos, flying)
+	if ejectTo and ejectWhy then
+		roamReset(car, ejectTo, ejectWhy)
 		return
 	end
 	if speedStrike(car, pos, now, flying, true) then
@@ -2237,6 +2270,15 @@ local function guardCar(car: Car, now: number)
 	if car.mode == "Plot" and seaDrift(car, flying) then
 		-- (entered in the Grand Prix, its owner's harbour behind the plot is still in its world box)
 		return
+	end
+	if car.mode == "Plot" then
+		-- (the flying car off its plot while free roam is shut: a ground car is already back on
+		-- its track by now)
+		local ejectTo, ejectWhy = paddockEject(car, pos, flying)
+		if ejectTo and ejectWhy then
+			resetCar(car, ejectTo, ejectWhy)
+			return
+		end
 	end
 	if flying then
 		-- flying over the Grand Prix circuit is allowed at any height (owner, 2026-11-24): the
