@@ -1,7 +1,14 @@
 --!strict
 -- The pad guide's choices (client Controllers/PadGuide), pure so tools/test_pad_guide.luau can run
--- them without Roblox: which buy pad to lead to, whether the guide shows, and where along the route
--- the trail's lights stand.
+-- them without Roblox: what the FIND NEXT button does, which buy pad to lead to, whether the guide
+-- shows, when a lead ends, and where along the route the trail's lights stand.
+--
+-- On demand (2026-12-03, the owner: the always-on trail was too much): nothing shows until the
+-- player presses FIND NEXT (press). A press leads to the pad choose picks; a second press stops it;
+-- with nothing affordable it says how much more cash the cheapest pad needs (pressText) and draws
+-- nothing. A lead ends (keep) once walking onto the pad bought it, when the pad is gone from the
+-- list (bought), when nothing on the plot is affordable any more, on entering a race, or after
+-- TIMEOUT seconds. Leaving the plot or opening a panel only hides it while the lead lasts.
 --
 -- Which pad (choose): only pads the player can pay for right now (a pad they can't afford would
 -- not buy when they reach it, and stepping off and back on is the only way to buy one that turns
@@ -11,7 +18,7 @@
 --   3. else the cheapest (the nearest of equal prices): cheapest first is what grows income fastest
 --      (tools/sim.luau's greedy player).
 --
--- Whether it shows (show): the profile has synced, the player owns a plot and stands on it, they
+-- Whether it shows (show): FIND NEXT asked for it, the profile has synced, the player owns a plot and stands on it, they
 -- are not entered in a race, no panel is open (the "OpenPanel" attribute), a pad is chosen, and
 -- they have not already bought it by walking on (onTarget).
 --
@@ -24,7 +31,10 @@
 -- lights stand every SPACING studs of route measured from its start, so they stay put while the
 -- player walks along it; the ones behind the player go and new ones come in ahead (crumbs).
 --
--- API: PadGuidePick.choose(pads, cash, px, py, pz, current) -> Pad?
+-- API: PadGuidePick.press(gate, pads, cash, px, py, pz, skip) -> (Press, Pad?) (what FIND NEXT does)
+--      PadGuidePick.pressText(press, pad, cash, money) -> string? (the toast, nil for none)
+--      PadGuidePick.keep(lead) -> boolean (whether a lead goes on)
+--      PadGuidePick.choose(pads, cash, px, py, pz, current) -> Pad?
 --      PadGuidePick.onPad(pad, px, py, pz) -> boolean
 --      PadGuidePick.over(pads, px, py, pz) -> Pad? (the pad the player stands on, the nearest)
 --      PadGuidePick.bought(prevId, prevBought, over, appeared, seated, cash) -> boolean
@@ -38,6 +48,7 @@ local PadGuidePick = {}
 
 export type Pad = { id: string, x: number, y: number, z: number, price: number }
 export type Gate = {
+	asked: boolean, -- FIND NEXT is leading (pressed, and the lead has not ended)
 	synced: boolean,
 	plot: boolean, -- owns a plot
 	onPlot: boolean, -- stands inside its fence
@@ -53,6 +64,35 @@ PadGuidePick.FLOOR = 6 -- a pad within this height of the player is on their flo
 PadGuidePick.NEAR = 16 -- an affordable pad this close (flat, same floor) is led to first
 PadGuidePick.HALF_X = 320 -- the plot fence, plot-local (Config/World PLOT_SIZE_X / 2, PLOT_SIZE_Z / 2)
 PadGuidePick.HALF_Z = 250
+PadGuidePick.TIMEOUT = 60 -- seconds a FIND NEXT lead lasts at most (any pad on a plot is well under
+-- that away on foot: about 600 studs of path at walking speed, half that sprinting)
+
+-- What a FIND NEXT press does:
+--   "stop"  a lead was on: it ends
+--   "lead"  leads to the pad returned
+--   "short" nothing affordable: the pad returned is the cheapest (the toast says how much more)
+--   "none"  no pads at all to buy right now (everything bought, or the vehicle pads still locked)
+--   "away"  not on their own plot (the guide only works there)
+--   "claim" no plot claimed yet
+--   "race"  entered in a Grand Prix
+--   "wait"  the profile or the pads have not arrived yet (nothing to say)
+export type Press = "stop" | "lead" | "short" | "none" | "away" | "claim" | "race" | "wait"
+export type PressGate = {
+	on: boolean, -- a lead is on now
+	synced: boolean,
+	claimed: boolean, -- the player has a plot (PlotIndex)
+	plot: boolean, -- and its pads have arrived (PadSpots)
+	onPlot: boolean, -- stands inside its fence
+	race: boolean, -- entered in a Grand Prix
+}
+export type Lead = {
+	now: number,
+	since: number, -- when FIND NEXT started it
+	race: boolean,
+	onTarget: boolean, -- walking onto the pad led to has bought it
+	gone: boolean, -- the pad led to is no longer in the list (bought, or the plot changed)
+	lost: boolean, -- on the plot with the pads in, and nothing affordable to lead to
+}
 
 local function flat(p: Pad, px: number, pz: number): number
 	local dx, dz = p.x - px, p.z - pz
@@ -89,6 +129,76 @@ function PadGuidePick.choose(pads: { Pad }, cash: number, px: number, py: number
 	return nearest or cur or cheapest
 end
 
+-- What a FIND NEXT press does (see Press). `skip`: a pad to leave out, the one the player has just
+-- bought by walking onto it (it is still in the list until the server's PadSpots come).
+function PadGuidePick.press(g: PressGate, pads: { Pad }, cash: number, px: number, py: number, pz: number, skip: string?): (Press, Pad?)
+	if g.on then
+		return "stop", nil
+	end
+	if not g.synced then
+		return "wait", nil
+	end
+	if g.race then
+		return "race", nil
+	end
+	if not g.claimed then
+		return "claim", nil
+	end
+	if not g.plot then
+		return "wait", nil
+	end
+	if not g.onPlot then
+		return "away", nil
+	end
+	local list = pads
+	if skip ~= nil then
+		list = {}
+		for _, p in pads do
+			if p.id ~= skip then
+				table.insert(list, p)
+			end
+		end
+	end
+	local pick = PadGuidePick.choose(list, cash, px, py, pz, nil)
+	if pick then
+		return "lead", pick
+	end
+	local cheapest: Pad? = nil
+	local cheapestD = math.huge
+	for _, p in list do
+		local d = dist(p, px, py, pz)
+		if cheapest == nil or p.price < cheapest.price or (p.price == cheapest.price and d < cheapestD) then
+			cheapest, cheapestD = p, d
+		end
+	end
+	if cheapest then
+		return "short", cheapest
+	end
+	return "none", nil
+end
+
+-- The toast for a press, plain words (no "Need $x more" start: that is the failed-buy wording
+-- UI/Notify turns into a cash-pack nudge). `money` formats cash (Shared/Util/Format.cash).
+function PadGuidePick.pressText(v: Press, p: Pad?, cash: number, money: (number) -> string): string?
+	if v == "short" and p then
+		return ("You need %s more for the next buy pad"):format(money(math.max(1, math.ceil(p.price - cash))))
+	elseif v == "none" then
+		return "No buy pads to find right now"
+	elseif v == "away" then
+		return "Go back to your paddock to find the next buy pad"
+	elseif v == "claim" then
+		return "Claim a paddock first"
+	elseif v == "race" then
+		return "Finish the race first"
+	end
+	return nil
+end
+
+-- Whether a FIND NEXT lead goes on.
+function PadGuidePick.keep(l: Lead): boolean
+	return l.now - l.since < PadGuidePick.TIMEOUT and not l.race and not l.onTarget and not l.gone and not l.lost
+end
+
 -- Whether the player (feet or root, any height within FLOOR) stands on the pad.
 function PadGuidePick.onPad(p: Pad, px: number, py: number, pz: number): boolean
 	return flat(p, px, pz) <= PadGuidePick.REACH and math.abs(py - p.y) < PadGuidePick.FLOOR
@@ -122,7 +232,7 @@ function PadGuidePick.bought(prevId: string?, prevBought: boolean, over: Pad?, a
 end
 
 function PadGuidePick.show(g: Gate): boolean
-	return g.synced and g.plot and g.onPlot and not g.race and not g.panel and g.target and not g.onTarget
+	return g.asked and g.synced and g.plot and g.onPlot and not g.race and not g.panel and g.target and not g.onTarget
 end
 
 function PadGuidePick.onPlot(lx: number, lz: number): boolean

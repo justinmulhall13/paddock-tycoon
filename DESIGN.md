@@ -133,10 +133,20 @@ the centre, is `docs/specs/island.md`.
    the client's `Buy` remote ("Walk onto its pad in your paddock to buy it"). Every purchase
    builds in with a staggered rise animation, sound and confetti.
    **Pad guide** (2026-12-02, `docs/TIME_TO_MAX.md` fix 4: cut the time to find and walk to the
-   next pad in half, keeping walk-over pads). The moment the player can pay for a pad, a trail of
+   next pad in half, keeping walk-over pads; on demand since 2026-12-03, the owner: the always-on
+   trail was too much). Nothing shows until the player presses **FIND NEXT** (a yellow side-menu
+   button with a down arrow, after REWARDS; DPadLeft on a gamepad, and the button is selectable
+   with the gamepad's menu navigation). A press leads to the next pad they can pay for: a trail of
    yellow lights on the ground leads from them to it, a chasing light running along it toward the
    pad, and the pad gets a pulsing yellow ring and a bouncing yellow arrow over its card (drawn
-   through walls, fixed pixel size, so it reads across the plot and on a phone). No words. Which
+   through walls, fixed pixel size, so it reads across the plot and on a phone), and the button
+   wears its white outline. The lead ends once walking onto that pad buys it (or the pad leaves
+   the server's list), on a second press, after 60 s, when nothing on the plot is affordable any
+   more, and on entering a race; the next pad never lights up by itself. With nothing affordable
+   a press draws nothing and one Info toast says "You need $x more for the next buy pad" (the
+   cheapest pad; never worded "Need $x more", which is the failed-buy toast that brings up a cash
+   pack). Off the plot it says to go back to the paddock; with no paddock, to claim one; in a race,
+   to finish it first. A press right after a walk-on buy leaves that pad out. Which
    pad (`Controllers/PadGuidePick`, tested by `tools/test_pad_guide.luau`): only one the player can
    afford now (a red pad would not buy when they got there), never a locked vehicle or a Robux pad;
    an affordable pad within 16 studs on their floor first, else the one already led to while it
@@ -157,13 +167,14 @@ the centre, is `docs/specs/island.md`.
    it). Like the pad labels, it hides while its box on screen would overlap the side menu, and
    while the pad is behind the camera. The server sends the owner's unlocked item pads (plot-local spot and
    price) as `PadSpots` on every change and on Ready (`Services/BuyPads`), so a pad streamed out
-   on the client is still found. Hidden in a Grand Prix, while a panel is open, off the player's
-   own plot, when nothing is affordable and once walking onto the pad has bought it; shown on foot
-   and in a vehicle. A pad buys only on the edge, walked onto on foot with the cash, so the guide
+   on the client is still found. While a lead is on it hides while a panel is open and off the
+   player's own plot (and comes back while the lead lasts); shown on foot and in a vehicle. A pad buys only on the edge, walked onto on foot with the cash, so the guide
    stays (its ring round the player's feet) after driving onto the pad and hopping out, when the
    pad turns affordable underfoot, and when the next pad of a chain comes up underfoot: each
    needs a step off and back on. "On it" is 3.2 studs, inside BuyPads' 3.4. Client-only parts, no
-   collisions or ray hits, a 0.1 s update and one `BulkMoveTo`.
+   collisions or ray hits, a 0.1 s update and one `BulkMoveTo` (with no lead on, only the pad
+   underfoot is checked). The how-to-play BUILD YOUR PADDOCK card names FIND NEXT and rings it.
+   Tested by `tools/test_pad_guide.luau` and `tools/services/pad_guide.luau` (the real controller).
    **HQ and Team Office.** The HQ button (or B) opens the garage only, titled HQ GARAGE with no
    tab strip: a Robux strip on top (2X CASH, VIP PASS, FLYING CAR, only the passes not owned yet,
    as many as fit one row; nothing in the garage sells for cash), then the vehicles you own with
@@ -991,7 +1002,8 @@ the centre, is `docs/specs/island.md`.
   is hired, their passive "+$x a second" under the cash (none before: the cash sits centred), a 30 px 2X
   BOOST pill (Robux), then up to 3 columns of 44 px square buttons with dark caption tags, count
   badges and small green Robux price pills that hang under the caption tag (2026-12-02: across
-  the button's top edge they hid half the icon): PADDOCK, HQ and REWARDS first, then SHOP, the STARTER
+  the button's top edge they hid half the icon): PADDOCK, HQ, REWARDS and FIND NEXT (the pad guide,
+  yellow, a down arrow) first, then SHOP, the STARTER
   countdown while the offer runs, 2X CASH / VIP / FLY CAR (each hides once owned). No
   pulsing or shine on the Robux buttons, and the Starter Pack popup waits 10 minutes, not 90 s
   (2026-11-19, the owner: the buttons were too big and the Robux too in your face). It keeps
@@ -1006,7 +1018,7 @@ the centre, is `docs/specs/island.md`.
   them; the gamepad's own Y and B pictures beside them after controller input). It sits beside what it talks about (right of the side menu, below the
   next-race pill), clear of RaceHud's top panels and the toasts, above the bottom 40% of a touch
   screen, and draws a 3 px yellow ring that softly fades in and out round the real element (the
-  cash panel, PADDOCK, NEXT RACE, HQ and SHOP); a target that is hidden gets no ring. No world
+  cash panel, PADDOCK, FIND NEXT, NEXT RACE, HQ and SHOP); a target that is hidden gets no ring. No world
   dim, no gamepad selection: you can walk, run and jump with a card up. While the cards are due
   or showing the LocalPlayer attribute `TutorialOpen` is true; the Starter Pack popup and the
   NOT ENOUGH CASH card wait for it.
@@ -1235,7 +1247,9 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   calendar days; never racing is slightly quicker in play time (races take session time and the
   cash is not needed). Only the grinder depends on races: never racing adds ~30 min to Season 4.
 - The pad guide's effect is an assumption until play-test data comes in: half the time to notice
-  and walk to a pad (`GUIDE_FACTOR`). The default run and the table above are without it (the
+  and walk to a pad (`GUIDE_FACTOR`). Since 2026-12-03 the guide only shows when FIND NEXT is
+  pressed, so that factor is a ceiling (every pad found with the guide); the default run without
+  it is the floor. The default run and the table above are without it (the
   ARCHES numbers were set before it); `luau tools/sim_players.luau -a 120 1000 guide` runs with it.
   With the pacing prices and the guide together: casual kid first driver 0:20 / day 3, Season 1
   complete 0:58 / day 9, Season 4 complete 2:58 / day 26, Season 10 5:56 / day 52; regular Season 4

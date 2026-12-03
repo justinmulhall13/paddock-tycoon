@@ -14,7 +14,7 @@ local TutorialSteps = {}
 
 -- What a card points its ring at: the cash panel, a side-menu button by caption, or RaceHud's
 -- NEXT RACE pill.
-export type Target = "cash" | "PADDOCK" | "HQ" | "SHOP" | "nextRace"
+export type Target = "cash" | "PADDOCK" | "HQ" | "SHOP" | "FIND NEXT" | "nextRace"
 export type Step = { title: string, body: string, targets: { Target } }
 export type Verdict = "show" | "wait" | "never"
 export type Gate = {
@@ -55,8 +55,8 @@ function TutorialSteps.steps(intervalSeconds: number): { Step }
 		},
 		{
 			title = "BUILD YOUR PADDOCK",
-			body = "Walk onto the glowing buy pads to build your paddock and unlock new vehicles. Every upgrade earns you more.",
-			targets = {},
+			body = "Walk onto the glowing buy pads to build your paddock and unlock new vehicles. Every upgrade earns you more. FIND NEXT shows the way.",
+			targets = { "FIND NEXT" },
 		},
 		{
 			title = "GET HOME FAST",
