@@ -161,6 +161,8 @@ type Car = {
 	strikes: number,
 	streamAt: number?, -- when streamAhead last asked (os.clock)
 	strikePos: Vector3?, -- where the current run of speed strikes began
+	-- the speed guard's last sample: where the car was and when (os.clock). Always written as a
+	-- pair (a guard tick that skips the sample leaves both, so the next one spans the real time)
 	lastPos: Vector3?,
 	lastCheck: number,
 	destroyed: boolean,
@@ -1326,6 +1328,7 @@ local function seatDriver(car: Car, hum: Humanoid): boolean
 	end
 	car.seat:Sit(hum)
 	car.lastPos = nil
+	car.lastCheck = os.clock()
 	car.strikes = 0
 	car.strikePos = nil
 	-- A parked car is anchored where it stopped. Let go at once, it falls onto its belly (the
@@ -1580,6 +1583,7 @@ local function resetCar(car: Car, cf: CFrame, reason: string, wasAnchored: boole
 	chassis.AssemblyLinearVelocity = Vector3.zero
 	chassis.AssemblyAngularVelocity = Vector3.zero
 	car.lastPos = cf.Position
+	car.lastCheck = os.clock()
 	car.strikes = 0
 	car.strikePos = nil
 	car.wetSince = nil
@@ -2049,6 +2053,7 @@ local function switchMode(car: Car, mode: Mode)
 	car.strikePos = nil
 	car.wetSince = nil
 	car.lastPos = car.chassis.Position
+	car.lastCheck = os.clock()
 	if mode == "Roam" then
 		local prompt = car.prompt
 		if prompt then
@@ -2077,17 +2082,14 @@ end
 -- and ownership.
 local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, occ: Humanoid?)
 	if car.resetting then
-		car.lastCheck = now
 		return
 	end
 	local plot = Plots.of(car.player)
 	if plot and Plots.contains(plot, pos, PLOT_ENTER) and pos.Y >= -20 then
 		switchMode(car, "Plot") -- the plot guard takes it from the next check
-		car.lastCheck = now
 		return
 	end
 	if seaDrift(car, flying) then
-		car.lastCheck = now
 		return
 	end
 	local look = car.chassis.CFrame.LookVector
@@ -2099,7 +2101,6 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 		if not canFly or overCircuit(pos) then
 			-- a flyer on its wheels or skids there: flight on in place, no teleport (liftOffCircuit)
 			liftOffCircuit(car, pos)
-			car.lastCheck = now
 			return
 		end
 		-- landed in the stadium off the circuit zone (the infield, a grandstand roof): allowed, the
@@ -2122,7 +2123,6 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 			cf, reason = Roam.resetTarget(pos.X, pos.Z, hx, hz), "Back on the road!"
 		end
 		roamReset(car, cf, reason)
-		car.lastCheck = now
 		return
 	end
 	if speedStrike(car, pos, now, flying, true) then
@@ -2223,7 +2223,6 @@ local function guardCar(car: Car, now: number)
 		local closed = inGrandPrix(car.player) or roamClosed()
 		if closed == nil then
 			switchMode(car, "Roam")
-			car.lastCheck = now
 			return
 		end
 		if not car.vehicle.flying then
@@ -2231,14 +2230,12 @@ local function guardCar(car: Car, now: number)
 			if cf then
 				resetCar(car, cf, closed)
 			end
-			car.lastCheck = now
 			return
 		end
 		closedWhy = closed
 	end
 	if car.mode == "Plot" and seaDrift(car, flying) then
 		-- (entered in the Grand Prix, its owner's harbour behind the plot is still in its world box)
-		car.lastCheck = now
 		return
 	end
 	if flying then
@@ -2251,7 +2248,6 @@ local function guardCar(car: Car, now: number)
 			inside = insideWorld(pos, true)
 			if inside and CircuitPath.contains(pos, CIRCUIT_KEEP_OUT) then
 				liftOffCircuit(car, pos)
-				car.lastCheck = now
 				return
 			end
 		else
@@ -2286,7 +2282,6 @@ local function guardCar(car: Car, now: number)
 				else closedWhy or "That's the edge of the flying zone"
 			resetCar(car, cf, reason)
 		end
-		car.lastCheck = now
 		return
 	end
 	if speedStrike(car, pos, now, flying, false) then

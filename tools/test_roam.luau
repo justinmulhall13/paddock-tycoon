@@ -907,6 +907,47 @@ check(lastNote(ph) == "Speed limit exceeded", "speed: message")
 advance(0.3)
 drop(car)
 
+-- h2. a guard tick that skips the speed sample (here the flight coming on over the circuit) leaves
+-- the last sample as it was, so the next one spans the real time: 160 studs/s reads 160, not 320
+do
+	local ph2 = newPlayer("H2", nil)
+	local fc = newCar(ph2, "AeroFormula", v3(0, 1, -385), v3(0, 0, 1), 1, 1)
+	fc.chassis.AssemblyLinearVelocity = v3(0, 0, 160)
+	t0 = clock + 1
+	local most = 0
+	for k, z in { -385, -345, -305, -265, -225 } do
+		fc.chassis.Position = v3(0, if fc.model:GetAttribute("Flying") == true then 20 else 1, z)
+		T.guardCar(fc, t0 + (k - 1) * 0.25)
+		most = math.max(most, fc.strikes)
+	end
+	check(fc.model:GetAttribute("Flying") == true and #fc.model.pivots == 0, "an Aero-Formula on its wheels onto the circuit at 160: flight on in place")
+	check(most == 0, "the sample after the flight came on reads the real 160 studs/s: no strike (most %d)", most)
+	drop(fc)
+	-- a Sky Shuttle drifting out over the sea with its rotors off (seaDrift) is the same
+	local hc = newCar(ph2, "Helicopter", v3(1600, 2, 1200), v3(1, 0, 0), 1, 1)
+	hc.chassis.AssemblyLinearVelocity = v3(100, 0, 0)
+	local savedRay = workspaceMock.Raycast
+	local deck = true -- the first tick over a deck on the water (a sample), then the open sea
+	workspaceMock.Raycast = function(_self: any, origin: any): any
+		if deck then
+			return { Position = v3(origin.X, 4, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "WoodPlanks" }
+		end
+		return nil
+	end
+	most = 0
+	t0 = clock + 1
+	for k = 0, 3 do
+		deck = k == 0
+		hc.chassis.Position = v3(1600 + k * 25, 6, 1200)
+		T.guardCar(hc, t0 + k * 0.25)
+		most = math.max(most, hc.strikes)
+	end
+	workspaceMock.Raycast = savedRay
+	check(hc.model:GetAttribute("Flying") == true and #hc.model.pivots == 0, "a Sky Shuttle drifting over the sea with its rotors off: rotors on, not moved")
+	check(most == 0, "the sample after its rotors came on reads the real 100 studs/s: no strike (most %d)", most)
+	drop(hc)
+end
+
 -- i. a parked (anchored) Roam car is left alone by the guard
 local pi = newPlayer("I", 2)
 car = newCar(pi, "F1", v3(1200, 5, 0), v3(1, 0, 0), 1, nil)
