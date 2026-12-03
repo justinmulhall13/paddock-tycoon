@@ -165,13 +165,19 @@ for _, it in Catalog.Items do
 end
 check(P.available({}, 0, "l_back") == true, "Back Field must be buyable from the start")
 
--- The 2026-12-02 pacing pass (docs/TIME_TO_MAX.md): the Rusty Roadster is the very first buy of
--- every season (on sale from the start and strictly cheaper than anything else then), and the
--- Reserve Driver comes before the Shifter Kart, so passive income starts right after the Kart Circuit.
+-- The 2026-12-02 pacing pass (docs/TIME_TO_MAX.md) with the owner's 2026-12-03 order: the Running
+-- Shoes are the very first buy of every season (on sale from the start and strictly cheaper than
+-- anything else then), the Rusty Roadster needs them and is the next buy (strictly cheaper than
+-- anything else on sale once the shoes are owned), and the Reserve Driver comes before the Shifter
+-- Kart, so passive income starts right after the Kart Circuit.
+check(closure("v_RustyBike").shoes1 == true, "the Rusty Roadster must require the Running Shoes")
 for r = 0, 9 do
 	local first = P.nextItems({}, r)
-	check(first[1] ~= nil and first[1].id == "v_RustyBike", ("season %d: the first buy is %s, not the Rusty Roadster"):format(r + 1, if first[1] then first[1].id else "nothing"))
-	check(first[2] == nil or first[2].price > first[1].price, ("season %d: %s costs no more than the Rusty Roadster"):format(r + 1, if first[2] then first[2].id else ""))
+	check(first[1] ~= nil and first[1].id == "shoes1", ("season %d: the first buy is %s, not the Running Shoes"):format(r + 1, if first[1] then first[1].id else "nothing"))
+	check(first[2] == nil or first[2].price > first[1].price, ("season %d: %s costs no more than the Running Shoes"):format(r + 1, if first[2] then first[2].id else ""))
+	local second = P.nextItems({ shoes1 = true }, r)
+	check(second[1] ~= nil and second[1].id == "v_RustyBike", ("season %d: after the shoes the next buy is %s, not the Rusty Roadster"):format(r + 1, if second[1] then second[1].id else "nothing"))
+	check(second[2] == nil or second[2].price > second[1].price, ("season %d: %s costs no more than the Rusty Roadster"):format(r + 1, if second[2] then second[2].id else ""))
 end
 check(Catalog.ById.a_driver1.price < Catalog.ById.v_RacingKart.price, "the Reserve Driver must cost less than the Shifter Kart")
 

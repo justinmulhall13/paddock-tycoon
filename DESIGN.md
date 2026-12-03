@@ -264,7 +264,7 @@ the centre, is `docs/specs/island.md`.
    annexes require their land (Kart Circuit needs the East Lot, Club the Old Farm, National the
    Hillside, Championship the Whole Estate). Land resets with the season; old saves get the land
    their tracks imply written in on load.
-4. Vehicle ladder: **on foot → Rusty Roadster → Carbon Sprint (bikes) → Rental Kart → Shifter Kart
+4. Vehicle ladder: **on foot (Running Shoes, the first buy) → Rusty Roadster → Carbon Sprint (bikes) → Rental Kart → Shifter Kart
    → Cigar Classic → Formula 3 → Formula 2 → Grand Prix Motorbike → GP-1**, then GP-1 Evo (S2),
    GP-1 Champion (S3),
    Heritage '76 (S4). Robux: Apex Hypercar, Aero-Formula (flying). Off the ladder: the Sky Shuttle
@@ -1128,7 +1128,7 @@ fails if a tier-0 lap drifts outside 0.97-1.08 of it. `Progress.incomeRate`,
 
 | Milestone | Time |
 |---|---|
-| First purchase, the Rusty Roadster ($25) | 0:12 |
+| First purchase, the Running Shoes ($25), then the Rusty Roadster ($40, needs the shoes) | 0:12 |
 | Back Field / West Lot / East Lot | 1:36 / 4:26 / 5:26 |
 | Carbon Sprint Bike | 4:58 |
 | First kart | 7:31 |
@@ -1149,7 +1149,8 @@ fails if a tier-0 lap drifts outside 0.97-1.08 of it. `Progress.incomeRate`,
 
 The 2026-12-02 pacing pass (`docs/TIME_TO_MAX.md` "What to change" 1, 2, 3 and 5) made the
 start cheaper so young players get a vehicle, the Kart Circuit and passive income sooner: Rusty
-Roadster $90 to $25 (now the very first buy, before Clear the Junk), East Lot $1,200 to $600,
+Roadster $90 to $25 (then the very first buy; since the owner's 2026-12-03 order the Running Shoes
+are first at $25 and the Roadster, which now requires them, second at $40), East Lot $1,200 to $600,
 Hand-Painted Sponsor Sign $1,500 to $800, Carbon Spikes $2,000 to $1,000, Rental Kart $2,200 to
 $1,200, Kart Circuit $5,500 to $3,000, Reserve Driver $11,000 to $4,000, Shifter Kart $20,000 to
 $12,000 and Cigar Classic $60,000 to $35,000. They are hand-set, so `tools/calibrate.luau` would
