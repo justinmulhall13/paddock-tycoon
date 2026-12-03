@@ -20,9 +20,10 @@
 --   <roadId>     every paved road in pieces <roadId>_<k> (stations 64 (k - 1) .. 64 k):
 --                asphalt slab, flush kerbs (white and grey in hairpins), skirt wedges, the dashed
 --                centre line; tee mouths (kerb gap filled with asphalt fans) and r 20 corner flares;
---                guard rails with their CarBarrier where the ground falls away, on hairpin and
---                tight-curve outsides (with chevron boards) and on both causeways, turned in to
---                the parapet where one runs on to a viaduct's abutment; crib walls
+--                a trail's mouth gets an apron up to the kerb; guard rails with their CarBarrier
+--                where the ground falls away, on hairpin and tight-curve outsides (with chevron
+--                boards) and on both causeways, and at both sides of every viaduct and arch end,
+--                turned in to the deck's own inner face (see RAIL_TURN); crib walls
 --                (IslandShape.wallAt); viaducts (deck, parapets, box girder, piers, abutments);
 --                Glasswater rock armour; the lava causeway lamps; direction, region and structure
 --                signs (a turnoff names where the branch ends, or its Island.SignDestinations name:
@@ -102,13 +103,21 @@ local PARAPET_W, PARAPET_H = 1, 2.5
 local PARAPET_LIP = 0.05 -- viaduct parapet bottoms reach this far under the deck slab's bottom
 local GIRDER_TOP, GIRDER_T = 2.9, 6.1 -- girder top 0.1 inside the slab, bottom at deck - 9
 local ABUT = 6 -- abutment length under each viaduct end
--- a guard rail that stops short of a viaduct's deck by this much or less runs on to the abutment
--- and overlaps the parapet along the road by RAIL_OVERLAP
+-- a guard rail that stops short of a viaduct's or the arch's deck by this much or less runs on to
+-- the abutment and overlaps the parapet along the road by RAIL_OVERLAP
 local ABUT_REACH, RAIL_OVERLAP = 64, 4
 -- ...and over its last RAIL_TURN before the abutment line turns in, beam and CarBarrier together,
--- until their inner faces stand 0.02 outside the parapet's outer face (PARAPET_W past the asphalt
--- edge; the parapet's own CarBarrier reaches 1.6 past it): no lane is left between rail and parapet
-local RAIL_TURN = 12
+-- until the CarBarrier's inner face lies on the deck's own: on a viaduct the parapet's inner face
+-- (the asphalt edge: the approach's kerb is squeezed out), on the arch the kerb edge (the pylons'
+-- and the deck collider's inner face), the beam 0.02 behind it inside the parapet. A car running
+-- the kerb or the verge into the deck end meets a 20 degree glancing face, never a square end
+-- (2026-12-02: the turn ended 1.02 outside the parapet's inner face, leaving its end square to
+-- the kerb lane). An end-side with no rail to run on gets a rail of its own, RAIL_LEAD straight
+-- before the turn.
+local RAIL_TURN, RAIL_LEAD = 16, 8
+-- ...shortened to no less than RAIL_TURN_MIN where a mouth comes close to the deck end (the trail
+-- beside the Cinder Lands Viaduct's north end), a rail stopping TRAIL_CLEAR short of a trail
+local RAIL_TURN_MIN, TRAIL_CLEAR = 10, 2
 local WALL_E0, WALL_E1 = 6, 14 -- crib wall band beyond the kerb edge
 local SIGN_PPS = 20
 local SIGN_CLEAR = 8 -- signs stand at least this far beyond the verge
@@ -196,6 +205,13 @@ local SHRUB: Props = {
 	CanTouch = false,
 	Name = "PlanterShrub",
 }
+-- the apron leading a trail up to the through road's kerb at its mouth (see segment)
+local TRAIL_APRON, TRAIL_APRON_SINK, TRAIL_APRON_T = 6, 0.15, 2
+local function trailApron(at: Vector3): Props
+	local name = IslandShape.material(IslandShape.Zone.Trail, at.Y, 0, at.X, at.Z, 0)
+	local c = Island.MaterialColors[name]
+	return { Color = rgb(c[1], c[2], c[3]), Material = (MAT :: any)[name], CastShadow = false, Name = "TrailApron" }
+end
 local DECK: Props = { Color = rgb(152, 112, 74), Material = MAT.WoodPlanks, Name = "FootbridgeDeck" }
 local STEEL: Props = { Color = rgb(118, 124, 132), Material = MAT.Metal, Name = "FootbridgeGirder" }
 local PILE: Props = { Color = rgb(160, 158, 152), Material = MAT.Concrete, Name = "Pile" }
@@ -712,7 +728,19 @@ type BranchEnd = { atEnd: boolean, flare: boolean, through: Path, side: number, 
 type Range = { s0: number, s1: number }
 -- tight: the 8-stud stations flagged tight; p0..p1 (default s0..s1): where its posts stand (a run
 -- that overlaps a viaduct's parapet keeps its posts off the span)
-type RailRun = { s0: number, s1: number, tight: { number }, p0: number?, p1: number? }
+-- e0/e1: where the inner face ends up at a deck end p0/p1 (beyond the kerb edge), t0/t1 the turn's
+-- length there (see RAIL_TURN)
+type RailRun = {
+	s0: number,
+	s1: number,
+	tight: { number },
+	p0: number?,
+	p1: number?,
+	e0: number?,
+	e1: number?,
+	t0: number?,
+	t1: number?,
+}
 -- a joint line: radial (u nil) or along u (plan unit, left) with lateral offsets scaled by lam; ov
 -- holds corners a neighbouring rectangle has squared ("a1", "k-1", "k1", "d-1", "d1": asphalt left
 -- edge, kerb outer edges, skirt outer edges), whose plan positions both segments share. A branch's
@@ -900,10 +928,11 @@ local function setup()
 end
 
 -- side features of the segment centred on s
-type SideMode = { kerb: string, skirt: boolean, mouth: Mouth? }
+-- trail: a trail's mouth on this side (the kerb stays; an apron leads the trail up to it)
+type SideMode = { kerb: string, skirt: boolean, mouth: Mouth?, trail: Mouth? }
 local function sideMode(info: Info, s: number, side: number): SideMode
 	local p = info.path
-	local mode: SideMode = { kerb = "kerb", skirt = true, mouth = nil }
+	local mode: SideMode = { kerb = "kerb", skirt = true, mouth = nil, trail = nil }
 	if info.plaza and info.plaza.side == side and s > info.plaza.s0 and s < info.plaza.s1 then
 		mode.kerb, mode.skirt = "none", false
 	end
@@ -911,7 +940,9 @@ local function sideMode(info: Info, s: number, side: number): SideMode
 		if mo.side == side then
 			if s > mo.lo and s < mo.hi then
 				mode.skirt = false
-				if not mo.trail then
+				if mo.trail then
+					mode.trail = mo
+				else
 					mode.kerb = "mouth"
 					mode.mouth = mo
 				end
@@ -1445,7 +1476,9 @@ local function excluded(info: Info, s: number, side: number): boolean
 		return true
 	end
 	for _, mo in info.mouths do
-		if mo.side == side and s >= mo.lo - FLARE_R - 6 and s <= mo.hi + FLARE_R + 6 then
+		-- a trail's mouth has no flare: a rail may stop TRAIL_CLEAR short of its edge
+		local reach = if mo.trail then TRAIL_CLEAR else FLARE_R + 6
+		if mo.side == side and s >= mo.lo - reach and s <= mo.hi + reach then
 			return true
 		end
 	end
@@ -1561,12 +1594,15 @@ local function runs(info: Info, yield: () -> ())
 				table.insert(out, { s0 = a, s1 = b, tight = r.tight })
 			end
 		end
-		-- at a viaduct's abutment, a run that stops short of the deck (by ABUT_REACH at most, with
-		-- nothing excluded between) runs on to the abutment line and RAIL_OVERLAP along the
-		-- parapet, its posts stopping at the line: no stretch beside the deck end is left with
-		-- neither the rail nor the parapet
+		-- at a viaduct's or the arch's abutment, a run that stops short of the deck (by ABUT_REACH at
+		-- most, with nothing excluded between) runs on to the abutment line and RAIL_OVERLAP along
+		-- the parapet, its posts stopping at the line; an end-side with no such run gets a short run
+		-- of its own (RAIL_LEAD + RAIL_TURN on the ground) unless that stretch is excluded (a mouth
+		-- or a road end): no deck end is left square to the kerb lane or the verge
 		for _, st in p.structures do
-			if st.kind == "viaduct" then
+			if st.kind == "viaduct" or st.kind == "arch" then
+				-- the CarBarrier's inner face at the deck end, beyond the kerb edge
+				local target = if st.kind == "viaduct" then -p.kerb else 0
 				for _, e in { { st.s0, -1 }, { st.s1, 1 } } do
 					local se, dir = e[1], e[2] -- dir: the side of se the ground is on
 					local function tipOf(r: RailRun): number -- the run's end nearer the deck
@@ -1580,24 +1616,41 @@ local function runs(info: Info, yield: () -> ())
 							best, bestGap = r, gap
 						end
 					end
-					if best ~= nil then
-						local r = best :: RailRun
-						local tip = tipOf(r)
-						local clear = true
+					local function clearTo(tip: number): boolean
 						local s = se + dir
 						while (tip - s) * dir > 0 do
 							if excluded(info, s, side) then
-								clear = false
-								break
+								return false
 							end
 							s += dir * 2
 						end
-						if clear then
-							if dir < 0 then
-								r.s1, r.p1 = math.min(L, se + RAIL_OVERLAP), se
-							else
-								r.s0, r.p0 = math.max(0, se - RAIL_OVERLAP), se
+						return not excluded(info, tip, side)
+					end
+					local r: RailRun? = nil
+					local turn = RAIL_TURN
+					if best ~= nil and clearTo(tipOf(best :: RailRun)) then
+						r = best
+						-- a short run turns in over its whole length (no square start beside the lane)
+						local far = if dir < 0 then (best :: RailRun).s0 else (best :: RailRun).s1
+						turn = math.min(RAIL_TURN, (far - se) * dir)
+					else
+						local len = RAIL_LEAD + RAIL_TURN
+						while len >= RAIL_TURN_MIN do
+							local reach = se + dir * len
+							if reach >= 0 and reach <= L and clearTo(reach) then
+								r = { s0 = math.min(se, reach), s1 = math.max(se, reach), tight = {} }
+								table.insert(out, r :: RailRun)
+								turn = math.min(RAIL_TURN, len)
+								break
 							end
+							len -= 1
+						end
+					end
+					if r ~= nil then
+						if dir < 0 then
+							r.s1, r.p1, r.e1, r.t1 = math.min(L, se + RAIL_OVERLAP), se, target, turn
+						else
+							r.s0, r.p0, r.e0, r.t0 = math.max(0, se - RAIL_OVERLAP), se, target, turn
 						end
 					end
 				end
@@ -1862,6 +1915,23 @@ local function segment(info: Info, index: number)
 			elseif mode.kerb == "mouth" then
 				local mo = mode.mouth :: Mouth
 				strip(m, ea, mouthEdge(mo, A.s), mouthEdge(mo, B.s), eb, SLAB, MOUTH, SURF_TOL, false)
+			end
+			if mode.trail and mode.kerb == "kerb" then
+				-- a trail's mouth is terrain, and the ground under the road and its kerb lies PAD_UNDER
+				-- under the top: 4-stud voxels cannot step at the kerb line, so the trail sagged into a
+				-- dip and met the kerb's outer face in a 0.5 to 1.3 lip (2026-12-02). An apron in the
+				-- trail's own material from under the kerb's outer edge (KERB_SINK + 0.01 under the
+				-- kerb's top) out TRAIL_APRON, down to TRAIL_APRON_SINK under the trail's ground there,
+				-- where the terrain takes over again; the kerb's top is the step onto the road.
+				local sink = UP * (KERB_SINK + 0.01)
+				local nA = V(-A.tz, 0, A.tx) * side
+				local nB = V(-B.tz, 0, B.tx) * side
+				local function far(o: Vector3, n: Vector3): Vector3
+					local x, z = o.X + n.X * TRAIL_APRON, o.Z + n.Z * TRAIL_APRON
+					return V(x, IslandShape.height(x, z) - TRAIL_APRON_SINK, z)
+				end
+				local ia, ib = oa - sink - nA * 0.1, ob - sink - nB * 0.1
+				buildStrip(m, ia, far(oa, nA), far(ob, nB), ib, false, TRAIL_APRON_T, trailApron(oa))
 			end
 			if mode.skirt then
 				local sr = plan.skirt[side]
@@ -2209,37 +2279,40 @@ end
 
 local function rails(info: Info, yield: () -> ())
 	local p = info.path
-	-- inner faces beyond the kerb edge: 4.5 along the road, and at a viaduct's abutment line just
-	-- outside the parapet (PARAPET_W past the asphalt edge, 0.02 clear)
+	-- inner faces beyond the kerb edge: 4.5 along the road, and at a deck's abutment line the run's
+	-- e0 / e1 (the CarBarrier's on the deck's own inner face; the beam 0.02 behind, out of sight in
+	-- the parapet or pylon)
 	local IN_ROAD = BEAM_E - BEAM_W / 2
-	local IN_END = PARAPET_W + 0.02 - p.kerb
 	for _, side in { -1, 1 } do
 		for _, r in info.rails[side] do
-			-- how far the rail has turned in toward a viaduct's parapet at station s (0 along the road,
-			-- 1 from the abutment line on along the parapet): a straight turn over RAIL_TURN
-			local function turned(s: number): number
-				local f = 0
+			-- the CarBarrier's inner face at station s: turned in toward a deck end over RAIL_TURN
+			-- before its abutment line (a straight turn), and held from the line on along the parapet;
+			-- the beam's lies `behind` further out where it has turned
+			local function inner(s: number, behind: number): number
+				local e = IN_ROAD
 				if r.p1 ~= nil then
-					local se = r.p1 :: number
-					f = math.max(f, math.clamp((s - (se - RAIL_TURN)) / RAIL_TURN, 0, 1))
+					local t = r.t1 :: number
+					local f = math.clamp((s - ((r.p1 :: number) - t)) / t, 0, 1)
+					e = math.min(e, IN_ROAD + ((r.e1 :: number) + behind - IN_ROAD) * f)
 				end
 				if r.p0 ~= nil then
-					local se = r.p0 :: number
-					f = math.max(f, math.clamp((se + RAIL_TURN - s) / RAIL_TURN, 0, 1))
+					local t = r.t0 :: number
+					local f = math.clamp(((r.p0 :: number) + t - s) / t, 0, 1)
+					e = math.min(e, IN_ROAD + ((r.e0 :: number) + behind - IN_ROAD) * f)
 				end
-				return f
+				return e
 			end
 			-- the beam follows the road's own joints (the kerb line's polyline), mitred at each, with
 			-- cuts where a turn in starts and at the abutment line
 			local cuts: { number } = { r.s0 }
 			local extra: { number } = {}
 			if r.p1 ~= nil then
-				table.insert(extra, math.max(r.s0, (r.p1 :: number) - RAIL_TURN))
+				table.insert(extra, math.max(r.s0, (r.p1 :: number) - (r.t1 :: number)))
 				table.insert(extra, r.p1 :: number)
 			end
 			if r.p0 ~= nil then
 				table.insert(extra, r.p0 :: number)
-				table.insert(extra, math.min(r.s1, (r.p0 :: number) + RAIL_TURN))
+				table.insert(extra, math.min(r.s1, (r.p0 :: number) + (r.t0 :: number)))
 			end
 			for _, s in info.joints do
 				if s > r.s0 + 0.5 and s < r.s1 - 0.5 then
@@ -2257,9 +2330,8 @@ local function rails(info: Info, yield: () -> ())
 			local bars: { Vector3 } = {}
 			for i, s in cuts do
 				local t = sta(p, s)
-				local inner = IN_ROAD + (IN_END - IN_ROAD) * turned(s)
-				pts[i] = railPoint(t, side, inner + BEAM_W / 2, BEAM_Y)
-				bars[i] = railPoint(t, side, inner + BAR_W / 2, BAR_Y)
+				pts[i] = railPoint(t, side, inner(s, 0.02) + BEAM_W / 2, BEAM_Y)
+				bars[i] = railPoint(t, side, inner(s, 0) + BAR_W / 2, BAR_Y)
 			end
 			local function ext(j: number): number
 				if j <= 1 or j >= #cuts then
@@ -2553,6 +2625,24 @@ local function abutment(info: Info, s0: number, dir: number, lifted: boolean, yi
 			Geometry.wedge(m, V(math.abs(a1 - a0), hi - base, q1 - q0), CFrame.fromMatrix(wc, UP:Cross(back), UP, back), ABUTMENT)
 		end
 	end
+	-- a wing wall's footprint (q0..q1 out on one side, a0..a1 along the road) reaches another road's
+	-- verge: that road's own ground and kerb hold there (2026-12-02: the Paddock Bay Viaduct's
+	-- far wing stood 0.5 proud of Ember Basin Road's kerb, in its run-off)
+	local function onOtherRoad(side: number, q0: number, q1: number, a0: number, a1: number): boolean
+		for _, q in { q0, (q0 + q1) / 2, q1 } do
+			for _, a in { a0, (a0 + a1) / 2, a1 } do
+				local x = T.x + tx * dir * a + nx * side * q
+				local z = T.z + tz * dir * a + nz * side * q
+				for _, id in RoadPath.piecesNear(x, z, 40) do
+					local o, _, d, _, _, half = RoadPath.pieceNearest(id, x, z)
+					if o ~= nil and o ~= p and d < half + o.verge + 1 then
+						return true
+					end
+				end
+			end
+		end
+		return false
+	end
 	-- under the deck footprint, then the kerb remnant and skirt zone, then wing walls
 	local deckHalf = hs + PARAPET_W
 	block(-deckHalf, deckHalf, deckBottom, span0, span1)
@@ -2576,13 +2666,16 @@ local function abutment(info: Info, s0: number, dir: number, lifted: boolean, yi
 				after = math.min(after, ground(frontOff, side * q))
 				lift = math.max(lift, g - (gA + (gB - gA) * (q - q0) / (q1 - q0)))
 			end
+			local a0 = span0 - (if lifted then 4 else 0)
+			if onOtherRoad(side, q0, q1, a0, span1) then
+				break
+			end
 			if before - after > 1 then
 				misses = 0
 				-- the top follows the ground behind from q0 to q1 (0.3 over it), capped under the deck
 				local cap = T.y - 0.45
 				local tInner = math.min(gA + lift + 0.3, cap)
 				local tOuter = math.min(gB + lift + 0.3, cap)
-				local a0 = span0 - (if lifted then 4 else 0)
 				if side > 0 then
 					block(q0, q1, tInner, a0, span1, tOuter)
 				else

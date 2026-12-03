@@ -27,12 +27,15 @@
 --     every board stands on its reader's right (the reader heads -LookVector; right = heading x Up);
 --   * a CarBarrier over every fall beside a road or a pad edge (the rail rule, RoadBuild.railFalls);
 --   * the steps in the drivable surface as built: across every joint line of every paved road and
---     over every flared tee mouth (see "steps in the drivable surface" below).
+--     over every flared tee mouth (see "steps in the drivable surface" below);
+--   * the ends of every viaduct and the arch: no face square to the kerb lane or the verge;
+--     no road's abutment in another road's run-off; every trail's mouth flush with the kerb.
 -- Fails (exit status 1) when a count is over its Island.Budget cap, when the part total comes within
 -- CAL.margin of the cap, when a left-out skirt wedge rises above the lower triangulation, when a
 -- road folds by more than FOLD_CAP times its class fold, on a wrong sign arrow or more than
 -- SIGN_LEFT_MAX boards on the left, on a fall with no CarBarrier, on a step in a joint or a tee
--- mouth over its limit, or when any count differs from
+-- mouth over its limit, on a square deck end, a stray abutment or a trail mouth's lip, or when any
+-- count differs from
 -- CAL.measured: a builder or Config/Island change moved it. Then refit the
 -- scales in tools/lib/island_cal.luau (CAL.measured.by lists the measured groups; check_island -a
 -- verbose prints the rule counts per road) and paste the block printed here as CAL.measured.
@@ -108,7 +111,7 @@ assert(root, "no workspace.Island after the build")
 -- counts
 -- ---------------------------------------------------------------------------------------------
 local GROUP: { [string]: string } = {}
-for _, n in { "Road", "Kerb", "Skirt", "Line", "RailPost", "Rail", "Collider", "Chevron", "ChevronBar", "Parapet", "Girder", "Pier", "Abutment" } do
+for _, n in { "Road", "Kerb", "Skirt", "Line", "RailPost", "Rail", "Collider", "Chevron", "ChevronBar", "Parapet", "Girder", "Pier", "Abutment", "TrailApron" } do
 	GROUP[n] = "segments"
 end
 for _, n in { "CribWall", "Coping", "Pilaster" } do
@@ -1142,6 +1145,222 @@ print(("tee mouths: %d tees; largest step %.3f at %s; %d tees with steps over %.
 ))
 if #teeLips > 0 then
 	fail("%d tee mouths have steps over SURF_TOL + KERB_SINK: listed above", #teeLips)
+end
+
+-- 3. Deck ends: at both ends of every viaduct and the arch, on both sides, lines along the road
+-- every 0.25 across from the deck's asphalt edge (a viaduct's: the approach kerb runs into it)
+-- out to 4.4 past the kerb edge (inside the guard rail's line), each from 40 before the abutment
+-- line to 6 onto the deck: where the first thing a car collides with (Default or CarBarrier) stands
+-- 0.5 to 2 over the road's plane. Each line one 0.25 further out must meet it at least 0.25
+-- earlier (a face at 45 degrees to the lane or gentler, like the rail's turn in): fails on a face
+-- square to the lane, like a parapet or pylon end with no rail turned in ahead of it.
+local cIdx = Surf.index(Surf.collect(root, function(d)
+	return d.CanCollide and (d.CollisionGroup == nil or d.CollisionGroup == "Default" or d.CollisionGroup == "CarBarrier")
+end))
+local blocks = function(_: any): boolean
+	return true
+end
+local blunt: { string } = {}
+local endSides, endLines = 0, 0
+for _, p in RoadPath.all() do
+	for _, st in p.structures do
+		if st.kind ~= "viaduct" and st.kind ~= "arch" then
+			continue
+		end
+		for _, e in { { st.s0, -1 }, { st.s1, 1 } } do
+			local se, dir = e[1], e[2]
+			for _, side in { -1, 1 } do
+				endSides += 1
+				local half = RoadPath.halfAt(p, se)
+				local qa = if st.kind == "viaduct" then half - p.kerb else half
+				local onset: { number | false } = {}
+				local qs: { number } = {}
+				local q = qa + 0.1
+				while q <= half + 4.4 do
+					table.insert(qs, q)
+					local function blocked(d: number): boolean
+						local s = se + dir * d
+						if s < 0 or s > p.length then
+							return false
+						end
+						local px, pz, tx, tz = RoadPath.planAt(p, s)
+						local x, z = px - tz * side * q, pz + tx * side * q
+						local y = RoadPath.surfaceY(p, s, side * math.min(q, half))
+						return #Surf.column(cIdx, x, z, y + 0.5, y + 2, blocks) > 0
+					end
+					-- every 0.5, then the last 0.5 again every 0.05 (nothing here is thinner than 0.3)
+					local hit: number | false = false
+					local d = 40
+					while d >= -6 do
+						if blocked(d) then
+							hit = d
+							local g = math.min(d + 0.5, 40)
+							while g >= d do
+								if blocked(g) then
+									hit = g
+									break
+								end
+								g -= 0.05
+							end
+							break
+						end
+						d -= 0.5
+					end
+					table.insert(onset, hit)
+					endLines += 1
+					q += 0.25
+				end
+				local worst, wq = math.huge, 0
+				for i = 1, #qs - 1 do
+					local a, b = onset[i], onset[i + 1]
+					if a and b and (a :: number) < 39.95 then
+						local g = ((b :: number) - (a :: number)) / (qs[i + 1] - qs[i])
+						if g < worst then
+							worst, wq = g, qs[i]
+						end
+					end
+				end
+				if worst < 1 then
+					table.insert(blunt, ("%s %s %s side %+d: lines %.2f and %.2f past the centre meet it %.2f and %.2f before the line"):format(
+						p.id, st.name or st.kind, if dir < 0 then "start" else "end", side, wq, wq + 0.25,
+						(onset[table.find(qs, wq) :: number] :: number), (onset[(table.find(qs, wq) :: number) + 1] :: number)))
+				end
+			end
+		end
+	end
+end
+print(("deck ends: %d end-sides, %d lines; %d square to the lane%s"):format(
+	endSides,
+	endLines,
+	#blunt,
+	if #blunt > 0 then " (" .. table.concat(blunt, "; ") .. ")" else ""
+))
+if #blunt > 0 then
+	fail("%d viaduct or arch end-sides stand square to the kerb lane or the verge: listed above", #blunt)
+end
+
+-- 4. Another road's abutments: no Abutment part (a viaduct's or the arch's footing and wing walls)
+-- of one road stands 0.4 to 5 over the ground within 8 past the kerb edge of another (its run-off),
+-- every 1 along every paved road off its bridges.
+local aIdx = Surf.index(Surf.collect(roadRoot, function(d)
+	return d.Name == "Abutment" and d.CanCollide
+end))
+local function roadOf(rec: any): string
+	local m = rec.part
+	while m.Parent and m.Parent ~= roadRoot do
+		m = m.Parent
+	end
+	return m.Name
+end
+local strayAbut: { string } = {}
+local strayAt: { [string]: boolean } = {}
+for _, p in RoadPath.all() do
+	if p.kind ~= "paved" then
+		continue
+	end
+	local s = 0
+	while s <= p.length do
+		local st = RoadPath.structureAt(p, s)
+		if st == nil or not st.lift then
+			local px, pz, tx, tz = RoadPath.planAt(p, s)
+			local half = RoadPath.halfAt(p, s)
+			for _, side in { -1, 1 } do
+				local q = half + 0.25
+				while q <= half + 8 do
+					local x, z = px - tz * side * q, pz + tx * side * q
+					local here = Surf.column(aIdx, x, z, -math.huge, math.huge)
+					local g = if #here > 0 then IslandShape.height(x, z) else 0
+					for _, hit in here do
+						if hit.hi < g + 0.4 or hit.lo > g + 5 then
+							continue
+						end
+						local owner = roadOf(hit.rec)
+						if owner ~= p.id then
+							local key = p.id .. hit.rec.part:GetFullName()
+							if not strayAt[key] then
+								strayAt[key] = true
+								table.insert(strayAbut, ("%s's %s at %s s %.0f side %+d, %.2f past the kerb edge (%.1f, %.1f), %.2f over the ground"):format(owner, hit.rec.name, p.id, s, side, q - half, x, z, hit.hi - g))
+							end
+						end
+					end
+					q += 0.5
+				end
+			end
+		end
+		s += 1
+	end
+end
+print(("abutments in another road's run-off: %d%s"):format(#strayAbut, if #strayAbut > 0 then " (" .. table.concat(strayAbut, "; ") .. ")" else ""))
+if #strayAbut > 0 then
+	fail("%d abutment parts stand in another road's run-off: listed above", #strayAbut)
+end
+
+-- 5. Trail mouths: a trail's mouth is terrain, which cannot step at the through road's kerb line
+-- (the ground under the road lies PAD_UNDER under its top). Across the trail's whole width, every
+-- 0.05 from 0.3 inside the kerb edge out 4.5 (where the voxels blend), the top a wheel cast meets
+-- among the parts must exist and lie from TRAIL_UNDER under to SURF_TOL over the line from the
+-- kerb's top to the trail's ground TRAIL_OUT out (the apron sinks under the trail's ground as it
+-- reaches it), with no step over TrackEdge.MAX_STEP between samples.
+local MAX_STEP = REQ("src/server/Build/TrackEdge").MAX_STEP
+local TRAIL_OUT, TRAIL_UNDER = 6, 0.2
+local trailBad: { string } = {}
+local trailLines = 0
+for _, j in IslandRoads.Junctions do
+	local branch = RoadPath.get(j.branch)
+	if j.kind ~= "tee" or branch == nil or branch.kind ~= "trail" then
+		continue
+	end
+	local through = RoadPath.get(j.road) :: any
+	local hb = branch.width / 2 + branch.kerb
+	local half = RoadPath.halfAt(through, j.s)
+	-- the mouth along the kerb: the trail's end edge corners, projected (as Roads does)
+	local bx, bz, btx, btz = RoadPath.planAt(branch, if j.at == "end" then branch.length else 0)
+	local lo = projectS(through, bx - btz * hb, bz + btx * hb, j.s)
+	local hi = projectS(through, bx + btz * hb, bz - btx * hb, j.s)
+	lo, hi = math.min(lo, hi), math.max(lo, hi)
+	local s = lo + 0.5
+	while s <= hi - 0.5 do
+		trailLines += 1
+		local px, pz, tx, tz = RoadPath.planAt(through, s)
+		local sd = j.side
+		local function point(q: number): (number, number)
+			return px - tz * sd * q, pz + tx * sd * q
+		end
+		local kx, kz = point(half - 0.3)
+		local kerbTop = Surf.surface(sIdx, kx, kz, RoadPath.surfaceY(through, s, sd * half) + 0.4)
+		local ox, oz = point(half + TRAIL_OUT)
+		local outY = IslandShape.height(ox, oz)
+		local prev: number? = nil
+		local bad: string? = nil
+		local q = half - 0.3
+		while q <= half + 4.5 do
+			local x, z = point(q)
+			local line = if q <= half or kerbTop == nil then kerbTop else (kerbTop :: number) + (outY - (kerbTop :: number)) * (q - half) / TRAIL_OUT
+			local y, rec = Surf.surface(sIdx, x, z, (line or outY) + 0.4)
+			if y == nil or line == nil then
+				bad = ("no part surface %.2f past the kerb edge"):format(q - half)
+				break
+			end
+			if y - line > SURF_TOL or line - y > TRAIL_UNDER then
+				bad = ("%.2f past the kerb edge the top (%s) lies %.3f off the line from the kerb's top to the trail"):format(q - half, rec.name, y - line)
+				break
+			end
+			if prev ~= nil and math.abs(y - (prev :: number)) > MAX_STEP then
+				bad = ("a %.3f step %.2f past the kerb edge"):format(y - (prev :: number), q - half)
+				break
+			end
+			prev = y
+			q += 0.05
+		end
+		if bad ~= nil then
+			table.insert(trailBad, ("%s on %s at s %.1f: %s"):format(branch.id, through.id, s, bad :: string))
+		end
+		s += 1
+	end
+end
+print(("trail mouths: %d lines; %d bad%s"):format(trailLines, #trailBad, if #trailBad > 0 then " (" .. table.concat(trailBad, "; ", 1, math.min(#trailBad, 12)) .. ")" else ""))
+if #trailBad > 0 then
+	fail("%d lines across trail mouths dip or step at the kerb: listed above", #trailBad)
 end
 
 -- ---------------------------------------------------------------------------------------------

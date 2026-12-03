@@ -29,11 +29,11 @@
 -- scatter, not a real server's.
 local CAL = {
 	-- segment parts (Road, Kerb, Skirt, Line, RailPost, Rail, Collider, Chevron, ChevronBar,
-	-- Parapet, Girder, Pier, Abutment) per rule count, by road and (for a new road) by class
+	-- Parapet, Girder, Pier, Abutment, TrailApron) per rule count, by road and (for a new road) by class
 	road = {
 		bayshore_w = 1.091,
 		bayshore_e = 1.094,
-		ember_basin = 1.104,
+		ember_basin = 1.119,
 		harebell = 1.232,
 		frostcrown = 1.282,
 		ladder = 1.487,
@@ -45,7 +45,7 @@ local CAL = {
 		crater = 1.220,
 		sunrise = 1.291,
 	} :: { [string]: number },
-	class = { ring = 1.092, basin = 1.133, mountain = 1.309, coast = 1.156, express = 1.055 } :: { [string]: number },
+	class = { ring = 1.092, basin = 1.145, mountain = 1.309, coast = 1.156, express = 1.055 } :: { [string]: number },
 	walls = 1.169, -- CribWall, Coping and Pilaster per rule count
 	pads = 1.810, -- pad parts outside the landmark rectangles per rule count (with the rails on falling edges)
 	plazas = 1.270, -- the two gate plazas per rule count (with the walkers' walls along their rails)
@@ -62,8 +62,8 @@ local CAL = {
 	-- what tools/measure_island.luau counted (circle: the densest 1024-stud circle of island parts,
 	-- the Persistent ones left out; gates: the island parts in the West and East Gate circles)
 	measured = {
-		total = 65336,
-		circle = 10404,
+		total = 65494,
+		circle = 10430,
 		circleX = -3584,
 		circleZ = 3328,
 		gates = { 2048, 1513 },
@@ -77,8 +77,8 @@ local CAL = {
 			other = 220,
 			pads = 400,
 			plazas = 650,
-			roads = 49104,
-			segments = 46647,
+			roads = 49262,
+			segments = 46805,
 			silhouettes = 885,
 			walls = 256,
 		} :: { [string]: number },
@@ -86,16 +86,16 @@ local CAL = {
 			CarBridges = 12,
 			anvil = 1621,
 			anvil_climb = 1597,
-			bayshore_e = 3087,
-			bayshore_w = 2965,
+			bayshore_e = 3095,
+			bayshore_w = 2995,
 			brightwater = 917,
-			coast = 7360,
+			coast = 7386,
 			crater = 6438,
-			ember_basin = 2794,
-			frostcrown = 6268,
+			ember_basin = 2830,
+			frostcrown = 6294,
 			harebell = 2168,
 			ladder = 7435,
-			sentinel = 3395,
+			sentinel = 3427,
 			sunrise = 590,
 		} :: { [string]: number },
 		bridges = { emberline = 2333, kestrel = 219, windward = 3048 } :: { [string]: number },
