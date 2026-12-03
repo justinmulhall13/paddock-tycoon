@@ -35,6 +35,8 @@
 #   flight_floor Controllers/DriveController: the flight floor holds over the open sea, never over a deck on the water
 #   hud_words    UI/RaceHud, DriveHud, Tablet, TopBar, Tutorial, TutorialSteps: no S1 sector labels, RPM,
 #                ABS or "/s" in shown text
+#   prompt_sight every ProximityPrompt in src: Roblox's camera line of sight off, the body's (client
+#                PromptSight) on; the rule against floors, walls, glass, the roof and the displays
 #   tutorial_flow UI/Tutorial: the how-to-play cards wait for the team claim and any panel, drive or race,
 #                come back on the same step, bind Y / Return / B only while shown, leave Y to a prompt on
 #                it (the bike's Ride, Take to track), finish once (TutorialDone), replay after an admin
@@ -68,4 +70,10 @@ luau tools/services/flight_floor.luau -a "$(cat src/client/Controllers/DriveCont
 U=src/client/UI
 luau tools/services/hud_words.luau -a "$(cat $U/RaceHud.luau)" "$(cat $U/DriveHud.luau)" "$(cat $U/Tablet.luau)" "$(cat $U/TopBar.luau)" "$(cat $U/Tutorial.luau)" "$(cat $U/TutorialSteps.luau)" < /dev/null
 luau tools/services/tutorial_flow.luau -a "$(cat $U/Tutorial.luau)" < /dev/null
+# every source that makes a prompt or starts PromptSight, as path / text pairs
+set --
+for f in $(grep -rlE 'Instance\.new\("ProximityPrompt"\)|"PromptSight"' src | sort); do
+	set -- "$@" "$f" "$(cat "$f")"
+done
+luau tools/services/prompt_sight.luau -a "$@" < /dev/null
 echo "service tests passed"

@@ -116,6 +116,7 @@ local GIFT_SPACING = 0.6 -- RewardService accepts one ClaimPlaytime per 0.5 s pe
 local TOAST_SECONDS = 2.8
 local BADGE_SCAN_DELAYS = { 1, 3, 8 }
 local KIOSK_TAG = "DailyKiosk" -- the plaza kiosk's counter (Build/WorldHub)
+local SIGHT_TAG = "PromptSight" -- Controllers/PromptSight: line of sight from the body, not the camera
 
 local POP_IN = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local POP_OUT = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
@@ -2062,7 +2063,10 @@ function Rewards.init()
 		prompt.KeyboardKeyCode = Enum.KeyCode.E
 		prompt.HoldDuration = 0
 		prompt.MaxActivationDistance = 8
+		-- line of sight from the body, not the camera (Controllers/PromptSight)
+		prompt.RequiresLineOfSight = false
 		prompt.Parent = att
+		CollectionService:AddTag(prompt, SIGHT_TAG)
 		prompt.Triggered:Connect(function()
 			Rewards.open("Daily")
 		end)

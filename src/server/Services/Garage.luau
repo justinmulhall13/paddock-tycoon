@@ -91,6 +91,7 @@ local Garage = {}
 local FOLDER_NAME = "Garage" -- under each plot model, beside Layers and BuyPads
 local PROMPT_TAG = "GarageDisplayPrompt" -- client GarageGate shows these to the owner only
 local CLICK_TAG = "GarageDisplayClick"
+local SIGHT_TAG = "PromptSight" -- client PromptSight: line of sight from the body, not the camera
 -- the card on a locked Robux car, by pass key
 local SHOWCASE_TEXT: { [string]: { string } } = {
 	FlyingCar = { "FLYING CAR", "FLY ANYWHERE" },
@@ -1071,10 +1072,11 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	box.Parent = model
 	model.PrimaryPart = box
 
-	-- line of sight stays on (the default), so the prompt never shows through the HQ's walls to
-	-- someone outside; the anchor hangs just over the box, or at the slot's promptY above the floor
-	-- when that is higher (the bike rack's sign stands between its bikes and the track side), and
-	-- the copy's own parts take no queries. The box centre is SEAT_LIFT + p.h / 2 over the floor.
+	-- the anchor hangs just over the box, or at the slot's promptY above the floor when that is
+	-- higher, and the copy's own parts take no queries. The box centre is SEAT_LIFT + p.h / 2 over
+	-- the floor. Roblox's line of sight is off: it casts from the camera, and a camera behind the
+	-- HQ lobby's glass hid the bike rack's prompts (2026-12-02); client PromptSight hides the prompt
+	-- instead while a floor, wall or glass wall stands between the character's body and it.
 	local promptUp = boxH / 2 + PROMPT_UP
 	local promptY = pl.slot.promptY
 	if promptY then
@@ -1093,8 +1095,10 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = math.max(PROMPT_REACH, p.l / 2 + 4)
+	prompt.RequiresLineOfSight = false
 	prompt.Parent = promptAt
 	CollectionService:AddTag(prompt, PROMPT_TAG)
+	CollectionService:AddTag(prompt, SIGHT_TAG)
 	d.anchor = promptAt
 	d.reach = prompt.MaxActivationDistance
 	local key = d.key

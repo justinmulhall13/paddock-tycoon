@@ -2,6 +2,20 @@
 
 Updated 2026-12-02. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Three minor fixes 2026-12-02 (branch playtest/1202-minors, local only, not pushed)
+From the Studio play check on 2026-12-02. The whole suite passes after each one.
+1. Garage prompts and glass: Roblox's prompt line of sight casts from the camera, so with the
+   camera behind the HQ lobby's glass the bike rack's prompts never showed. Every gameplay prompt
+   (garage displays, Team Office, Daily Reward kiosk) now has RequiresLineOfSight off and the
+   "PromptSight" tag; new client `Controllers/PromptSight` (rule in `PromptSightRule`) hides one
+   (MaxActivationDistance 0) while a ray from the character's head or waist to it meets a part the
+   character collides with (floors, walls, glass walls, the roof), ignoring vehicles and the plot's
+   displays. Chosen over making glass non-occluding (a CanCollide wall must keep CanQuery, and an
+   invisible collider blocks the same way) and over a plain height guard (it would still show a
+   car through a wall on the same floor). Enabled stays with GarageGate, Tablet and Rewards. The
+   parked-vehicle "Reenter" prompts already had line of sight off and are left as they were.
+   Test: `tools/services/prompt_sight.luau` (in test_services.sh).
+
 ## Drive chooser 2026-12-02 (branch playtest/1202-drive-choice, local only, not pushed)
 The owner: "when you click e on a car it should prompt take to track of take outside for a drive."
 - One prompt per owned display: "Drive" ("Ride" on a bike, "Fly" on the Sky Shuttle, "Buy with

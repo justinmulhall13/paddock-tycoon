@@ -175,7 +175,7 @@ the centre, is `docs/specs/island.md`.
    so you can swap cars without getting out (KEEP DRIVING closes it), and it closes again past 12
    studs/s; it never opens in a race. TEAM (the 2x Cash / VIP strip, owner door, LAP CASH, AI
    drivers, Grand Prix stats, lap records) and SEASON (the New Season) moved to the **Team Office**, a walk-up
-   kiosk inside the HQ with a "Team Office / Open" prompt (E, 8 studs, line of sight, your own
+   kiosk inside the HQ with a "Team Office / Open" prompt (E, 8 studs, line of sight from the body, your own
    plot only, hidden while seated; it closes once you walk 16 studs from the kiosk): a filing cabinet and old monitor on the trailer's back wall
    at stage 0, a steel pedestal with a wall screen between the workshop bays at stage 1, a white
    podium under the team banner in the factory hall from stage 2. Nothing in the office sells an
@@ -223,7 +223,13 @@ the centre, is `docs/specs/island.md`.
    bay). **The drive chooser** (2026-12-02, the owner: "when you click e on a car it should
    prompt take to track of take outside for a drive"): every vehicle you own on show has one
    prompt, "Drive" ("Ride" on a bike; E, the gamepad's prompt button or a tap) and a click does the
-   same. It takes nothing out: it opens a small card in the middle of the screen (`UI/DriveChoice`,
+   same. **Prompt line of sight** (2026-12-02): Roblox's own test casts from the camera, and a
+   camera behind the HQ lobby's glass hid the bike rack's prompts; every gameplay prompt (the
+   garage displays, the Team Office, the Daily Reward kiosk) turns it off and client
+   `Controllers/PromptSight` measures from the body instead: a prompt shows while a line from the
+   character's head or waist to it meets nothing the character collides with (floors, walls, glass
+   walls, the roof; not the vehicles or the plot's other displays), whichever way the camera
+   faces, so a bike upstairs never offers itself to the bay below. It takes nothing out: it opens a small card in the middle of the screen (`UI/DriveChoice`,
    a Kit window in the racing trim, titled with the vehicle's name, the red X) with two big
    buttons: **TAKE TO TRACK** (green, a chequered flag) puts you on your track's start line as
    before (`VehicleService.spawn`); **DRIVE OUTSIDE** (orange, ">>>"; RIDE OUTSIDE on a bike) puts

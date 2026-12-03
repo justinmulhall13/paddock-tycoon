@@ -1736,6 +1736,7 @@ end
 -- Each body stands 0.1 or more off its wall (brackets and sign plates touch it face to face), and
 -- the walk from the doorway to it stays clear of pads.
 local OFFICE_TAG = "TeamOffice"
+local SIGHT_TAG = "PromptSight" -- client PromptSight: line of sight from the body, not the camera
 local MONO = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold)
 
 -- Lines of text on the part's Front face, the first one larger. `glow` lights the text itself
@@ -1789,10 +1790,13 @@ local function officePrompt(ctx: Ctx, part: BasePart, at: Vector3)
 	prompt.ObjectText = "Team Office"
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 8
-	-- line of sight stays on (the default), so the prompt never shows through the HQ's walls to
-	-- someone outside; the attachment hangs clear of the kiosk, which never blocks it
+	-- Roblox's line of sight casts from the camera, which a glass wall behind the player blocks;
+	-- it is off, and client PromptSight hides the prompt while a floor or wall (glass too) stands
+	-- between the character's body and it. The attachment hangs clear of the kiosk.
+	prompt.RequiresLineOfSight = false
 	prompt.Parent = att
 	CollectionService:AddTag(prompt, OFFICE_TAG)
+	CollectionService:AddTag(prompt, SIGHT_TAG)
 end
 
 local SCREEN_TEXT = { "TEAM OFFICE", "TEAM · SEASON" }

@@ -16,6 +16,8 @@
 --
 -- The server never changes these two properties after building a display, so the local values
 -- stick; a display streamed back in (or rebuilt) is a new instance and is gated as it arrives.
+-- (Line of sight is Controllers/PromptSight's: it hides a display's prompt, through its
+-- MaxActivationDistance, while a floor or wall stands between the character and it.)
 --
 -- API: GarageGate.init()
 local CollectionService = game:GetService("CollectionService")

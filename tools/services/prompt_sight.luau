@@ -1,0 +1,257 @@
+--!nocheck
+-- Line of sight for the gameplay prompts (Studio play check, 2026-12-02: on the bike rack beside the
+-- HQ lobby the camera sat behind the LobbyGlass wall, Roblox's camera-based line of sight hid the
+-- Rusty Roadster's prompt and E did nothing until the camera was turned). From the repo root
+-- (tools/test_services.sh runs every service test, handing it every source that makes a
+-- ProximityPrompt or mentions PromptSight, as path / text pairs):
+--
+--   luau tools/services/prompt_sight.luau -a src/server/Services/Garage.luau "$(cat src/server/Services/Garage.luau)" ...
+--
+-- Checks:
+--   P1 every Instance.new("ProximityPrompt") in src turns Roblox's line of sight off
+--      (RequiresLineOfSight = false) and is either tagged for client PromptSight (the body's line
+--      of sight: SIGHT_TAG = "PromptSight") or is VehicleService's "Reenter" (a parked vehicle's
+--      own get-back-in prompt, standing in the open, whose reach DriveController owns); the four
+--      prompt makers are all found (Garage, Facility, Rewards, VehicleService), and the client
+--      starts PromptSight (Main.client.luau)
+--   P2 the rule (Controllers/PromptSightRule) against a small box world, with rays as the client
+--      casts them (only parts the character collides with; the character, vehicles and the
+--      plot's displays left out):
+--      the bike rack by the lobby with the camera behind the glass: the camera's ray is blocked
+--      (the old test hid it) and the body's is clear (it shows); a bike on the stands upstairs
+--      from the bay below, a car in a bay from the floor above, the Sky Shuttle on the roof from
+--      the top floor, a car behind a wall and one behind a glass wall: hidden; the back kart
+--      behind the front kart, a car barrier the character walks through and a sign plate that
+--      does not collide: shown; head blocked but waist clear: shown
+--   P3 hiding waits for HIDE_AFTER blocked checks, showing is at once, a first check decides
+--      alone; hidden means no reach; the watch zone reaches WATCH_MARGIN past the prompt's reach
+-- Errors (exit status 1) on any failure.
+local SvcLoad = require("../lib/svcload")
+local Rule = require("../../src/client/Controllers/PromptSightRule")
+
+local C = SvcLoad.checker("prompt_sight")
+local check = C.check
+
+local USAGE = 'luau tools/services/prompt_sight.luau -a <path> "$(cat <path>)" ... (see tools/test_services.sh)'
+local args = { ... }
+assert(#args >= 2 and #args % 2 == 0, "usage: " .. USAGE)
+local files: { [string]: string } = {}
+for i = 1, #args, 2 do
+	files[args[i]] = args[i + 1]
+end
+
+------------------------------------------------------------------------------------------------
+-- P1: every prompt maker
+
+local function lineOf(src, at)
+	return select(2, string.gsub(string.sub(src, 1, at), "\n", "")) + 1
+end
+
+local sites = 0
+local makers: { [string]: boolean } = {}
+for path, src in files do
+	local from = 1
+	while true do
+		local s, e, var = string.find(src, "local ([%w_]+)%s*=%s*Instance%.new%(\"ProximityPrompt\"%)", from)
+		if not s then
+			-- an Instance.new("ProximityPrompt") not assigned to a local would slip past the checks
+			local loose = string.find(src, "Instance.new(\"ProximityPrompt\")", from, true)
+			check(loose == nil, "P1 %s:%d: a ProximityPrompt not made into a local (the check cannot follow it)", path, if loose then lineOf(src, loose) else 0)
+			break
+		end
+		sites += 1
+		local name = string.match(path, "([%w_]+)%.luau$") or path
+		makers[name] = true
+		-- the prompt's setup: up to the end of the function that makes it (an `end` one tab left
+		-- of the line that makes the prompt)
+		local lineStart = s
+		while lineStart > 1 and string.sub(src, lineStart - 1, lineStart - 1) ~= "\n" do
+			lineStart -= 1
+		end
+		local tabs = #(string.match(src, "^\t*", lineStart) or "")
+		local close = "\n" .. string.rep("\t", math.max(tabs - 1, 0)) .. "end"
+		local body = string.sub(src, e, (string.find(src, close, e, true) or #src))
+		local where = ("%s:%d"):format(path, lineOf(src, s))
+		local esc = string.gsub(var, "%p", "%%%0")
+		check(string.find(body, esc .. "%.RequiresLineOfSight%s*=%s*false") ~= nil, "P1 %s: %s keeps Roblox's camera line of sight (glass behind the camera hides it)", where, var)
+		local tagged = string.find(body, "AddTag%(" .. esc .. ",%s*SIGHT_TAG%)") ~= nil
+			and string.find(src, "local SIGHT_TAG = \"PromptSight\"", 1, true) ~= nil
+		local reenter = name == "VehicleService" and string.find(body, esc .. '%.Name = "Reenter"') ~= nil
+		check(tagged or reenter, "P1 %s: %s is neither tagged for PromptSight (SIGHT_TAG) nor the Reenter prompt", where, var)
+		from = e + 1
+	end
+end
+for _, want in { "Garage", "Facility", "Rewards", "VehicleService" } do
+	check(makers[want] == true, "P1 no ProximityPrompt found in %s (were its sources passed?)", want)
+end
+check(sites == 4, "P1 %d prompt makers, wanted 4 (a new one needs this test's look)", sites)
+check(Rule.TAG == "PromptSight", "P1 PromptSightRule.TAG is %s", tostring(Rule.TAG))
+local main = files["src/client/Main.client.luau"]
+check(main ~= nil and string.find(main, '{ name = "PromptSight", path = { "Controllers", "PromptSight" } }', 1, true) ~= nil, "P1 Main.client.luau does not start Controllers/PromptSight")
+
+------------------------------------------------------------------------------------------------
+-- P2: the rule against a box world
+
+type Box = { name: string, lo: { number }, hi: { number }, collide: boolean, group: string?, display: boolean? }
+
+local function v(x, y, z)
+	return { x, y, z }
+end
+local function box(name, x0, y0, z0, x1, y1, z1, props): Box
+	local b = { name = name, lo = v(math.min(x0, x1), math.min(y0, y1), math.min(z0, z1)), hi = v(math.max(x0, x1), math.max(y0, y1), math.max(z0, z1)), collide = true }
+	for k, val in props or {} do
+		b[k] = val
+	end
+	return b
+end
+
+-- whether the segment a -> b passes through the box (slab test)
+local function hits(bx: Box, a, b): boolean
+	local t0, t1 = 0, 1
+	for i = 1, 3 do
+		local d = b[i] - a[i]
+		if math.abs(d) < 1e-9 then
+			if a[i] < bx.lo[i] or a[i] > bx.hi[i] then
+				return false
+			end
+		else
+			local u0, u1 = (bx.lo[i] - a[i]) / d, (bx.hi[i] - a[i]) / d
+			if u0 > u1 then
+				u0, u1 = u1, u0
+			end
+			t0, t1 = math.max(t0, u0), math.min(t1, u1)
+			if t0 > t1 then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+-- The client's ray (PromptSight): RespectCanCollide in the character's group ("Character", which
+-- walks through CarBarrier), the plot's displays left out. The camera's ray (Roblox's own test)
+-- stops at any part it meets, see-through or not.
+local WALKS_THROUGH = { CarBarrier = true }
+local function bodyRay(world: { Box })
+	return function(a, b): boolean
+		for _, bx in world do
+			if bx.collide and not bx.display and not WALKS_THROUGH[bx.group or ""] and hits(bx, a, b) then
+				return true
+			end
+		end
+		return false
+	end
+end
+local function cameraRay(world: { Box })
+	return function(a, b): boolean
+		for _, bx in world do
+			if not bx.display and hits(bx, a, b) then
+				return true
+			end
+		end
+		return false
+	end
+end
+
+-- a standing character: waist (HumanoidRootPart) 3 over the floor, head 4.5
+local function body(x, floor, z)
+	return { v(x, floor + 4.5, z), v(x, floor + 3, z) }
+end
+local function shows(world, origins, anchor): boolean
+	return Rule.visible(origins, anchor, bodyRay(world))
+end
+
+-- the HQ lobby (Build/Facility lobby): its glass front at Z -238 between X 5 and 18, 10 high,
+-- the bike rack outside it; the player by the rack, the camera behind them inside the glass
+do
+	local glass = box("LobbyGlass", 5, 0.4, -238.15, 18, 10.6, -237.85)
+	local floor = box("Ground", -60, -1, -280, 60, 0, -200)
+	local world = { glass, floor, box("Bike", 9, 0, -246, 11, 3, -244, { display = true }) }
+	local anchor = v(10, 3.3, -245) -- just over the bike's box
+	local player = body(10, 0, -240.5)
+	local camera = v(11, 9, -233) -- inside the lobby, behind the glass
+	check(cameraRay(world)(camera, anchor), "P2 lobby rack: the camera's ray should meet the glass (the old test)")
+	check(shows(world, player, anchor), "P2 lobby rack: the prompt should show with the camera behind the glass")
+end
+
+-- a bike on the stands upstairs (slab 7.5..8 over the bays), the player in the bay under it
+do
+	local slab = box("UpperFloor", -20, 7.5, -20, 20, 8, 20)
+	local world = { slab, box("Bike", -1, 8, -1, 1, 10.5, 1, { display = true }) }
+	local anchor = v(0, 10.8, 0)
+	local player = body(3, 0, 3)
+	check(not shows(world, player, anchor), "P2 stands: a bike upstairs shows its prompt to the bay below")
+	-- and the car in the bay below, seen from upstairs beside the bike
+	local car = v(2, 2.3, 2)
+	check(not shows(world, body(-2, 8, -2), car), "P2 stands: a car in the bay below shows its prompt upstairs")
+	-- upstairs, the bike itself shows
+	check(shows(world, body(3, 8, 3), anchor), "P2 stands: the bike upstairs hides from someone beside it")
+end
+
+-- the Sky Shuttle on the roof's helipad (roof 21..21.8), the player on the top floor under it
+do
+	local roof = box("Roof", -30, 21, -30, 30, 21.8, 30)
+	local world = { roof, box("SkyShuttle", -3, 21.8, -4, 3, 26, 4, { display = true }) }
+	local anchor = v(0, 26.3, 0)
+	check(not shows(world, body(2, 14, 1), anchor), "P2 roof: the Sky Shuttle shows its prompt through the roof")
+	check(shows(world, body(5, 21.8, 2), anchor), "P2 roof: the Sky Shuttle hides from someone on the helipad")
+end
+
+-- walls: a solid wall and a glass wall (it collides: the body cannot reach through it)
+do
+	local wall = box("Wall", -10, 0, -0.2, 10, 12, 0.2)
+	local glassWall = box("Glazing", -10, 0, -0.2, 10, 12, 0.2)
+	local anchor = v(0, 3.3, 3)
+	check(not shows({ wall }, body(0, 0, -4), anchor), "P2 wall: a car behind a wall shows its prompt")
+	check(not shows({ glassWall }, body(0, 0, -4), anchor), "P2 glass wall: a car behind a glass wall shows its prompt")
+end
+
+-- the stage-0 container: the back kart behind the front kart, both displays on the plot
+do
+	local sides = {
+		box("ContainerLeft", -3, 0, -10, -2.8, 8, 10),
+		box("ContainerRight", 2.8, 0, -10, 3, 8, 10),
+		box("ContainerRoof", -3, 8, -10, 3, 8.3, 10),
+		box("FrontKart", -1, 0, 4, 1, 2, 7, { display = true }),
+		box("BackKart", -1, 0, -2, 1, 2, 1, { display = true }),
+	}
+	check(shows(sides, body(0, 0, 13), v(0, 2.3, -0.5)), "P2 container: the front kart hides the back kart's prompt")
+end
+
+-- things the character walks through or that do not collide never hide a prompt
+do
+	local barrier = box("CarBarrier", -10, 0, -0.2, 10, 6, 0.2, { group = "CarBarrier" })
+	local plate = box("SignPlate", -10, 0, -0.2, 10, 6, 0.2, { collide = false })
+	local anchor = v(0, 3.3, 3)
+	check(shows({ barrier }, body(0, 0, -4), anchor), "P2 a car barrier the character walks through hides the prompt")
+	check(shows({ plate }, body(0, 0, -4), anchor), "P2 a sign plate that does not collide hides the prompt")
+	-- a beam at head height between: the waist still sees it
+	local beam = box("Beam", -10, 4, -0.2, 10, 5, 0.2)
+	check(shows({ beam }, body(0, 0, -4), v(0, 3, 3)), "P2 a beam in front of the head hides a prompt the waist sees")
+end
+
+------------------------------------------------------------------------------------------------
+-- P3: the steps, the reach, the watch zone
+
+do
+	local shown, misses = Rule.step(nil, 0, false)
+	check(shown == false, "P3 a first blocked check should hide at once")
+	shown, misses = Rule.step(nil, 0, true)
+	check(shown == true and misses == 0, "P3 a first clear check should show")
+	-- shown, then blocked: stays for HIDE_AFTER - 1 checks, then hides
+	for k = 1, Rule.HIDE_AFTER - 1 do
+		shown, misses = Rule.step(shown, misses, false)
+		check(shown == true, "P3 hid after %d blocked check(s), wanted %d", k, Rule.HIDE_AFTER)
+	end
+	shown, misses = Rule.step(shown, misses, false)
+	check(shown == false, "P3 still shown after %d blocked checks", Rule.HIDE_AFTER)
+	shown, misses = Rule.step(shown, misses, false)
+	check(shown == false, "P3 a hidden prompt came back while blocked")
+	shown, misses = Rule.step(shown, misses, true)
+	check(shown == true and misses == 0, "P3 a clear check should show it again at once")
+	check(Rule.reach(10, true) == 10 and Rule.reach(10, false) == 0, "P3 reach: shown keeps its own, hidden is 0")
+	check(Rule.watch(10 + Rule.WATCH_MARGIN, 10) and not Rule.watch(10 + Rule.WATCH_MARGIN + 0.1, 10), "P3 the watch zone is the reach plus WATCH_MARGIN")
+	check(Rule.WATCH_MARGIN >= 16 * Rule.POLL * Rule.HIDE_AFTER, "P3 a walker (16 studs/s) crosses the watch zone before a prompt is decided")
+end
+
+C.finish()
