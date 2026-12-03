@@ -2237,16 +2237,25 @@ local function guardWalker(player: Player)
 end
 
 -- A fast car streams the world ahead of it in, so the driver never reaches the edge of the
--- loaded area (2026-11-19, the owner: "rubber banding" at speed, the streaming pause).
+-- loaded area (2026-11-19, the owner: "rubber banding" at speed, the streaming pause). The server
+-- side is a backstop (the driver's own client can ask with no lag). The server sees a car the driver's client
+-- owns STREAM_VIEW_LAG plus the driver's ping behind where it really is (Breakables measured
+-- 0.3 s in Studio Play), so the lead is measured from where the car is now, not from where the
+-- server last saw it: STREAM_AHEAD_TIME of travel past that (the GP-1 Champion's 184 studs/s
+-- asks 515 ahead), at most STREAM_AHEAD_MAX.
 local STREAM_AHEAD_SPEED = 60 -- studs/s
-local STREAM_AHEAD_TIME = 2.5 -- s of travel ahead
+local STREAM_AHEAD_TIME = 2.5 -- s of travel ahead of where the car really is
+local STREAM_VIEW_LAG = 0.3 -- s the server's view of a driven car runs behind the driver's
+local STREAM_PING_MAX = 0.5 -- s of the driver's ping counted on top
+local STREAM_AHEAD_MAX = 1000 -- studs (StreamingTargetRadius is 1,024)
 local STREAM_AHEAD_EVERY = 0.75 -- s between requests per car
 local function streamAhead(car: Car, occ: Humanoid?)
 	if not occ or not workspace.StreamingEnabled then
 		return
 	end
 	local v = car.chassis.AssemblyLinearVelocity
-	if v.Magnitude < STREAM_AHEAD_SPEED then
+	local speed = v.Magnitude
+	if speed < STREAM_AHEAD_SPEED then
 		return
 	end
 	local t = os.clock()
@@ -2255,7 +2264,11 @@ local function streamAhead(car: Car, occ: Humanoid?)
 	end
 	car.streamAt = t
 	local player = car.player
-	local at = car.chassis.Position + v * STREAM_AHEAD_TIME
+	local okPing, ping = pcall(function()
+		return player:GetNetworkPing()
+	end)
+	local lag = STREAM_VIEW_LAG + (if okPing and type(ping) == "number" then math.clamp(ping, 0, STREAM_PING_MAX) else 0)
+	local at = car.chassis.Position + v * (math.min(STREAM_AHEAD_TIME + lag, STREAM_AHEAD_MAX / speed))
 	task.spawn(function()
 		pcall(function()
 			player:RequestStreamAroundAsync(at, 2)

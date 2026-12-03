@@ -1011,6 +1011,41 @@ do
 	drop(hc)
 end
 
+-- h3. a fast car streams the world ahead of where it really is: STREAM_AHEAD_TIME (2.5 s) of travel
+-- past the server's lagging view (0.3 s plus the driver's ping), so the GP-1 Champion flat out
+-- (184 studs/s) asks 515 ahead; no more than 1,000 ahead; not under 60 studs/s; every 0.75 s
+do
+	local ps = newPlayer("HS", nil)
+	local sc = newCar(ps, "F1Champion", v3(-600, 1.3, -413), v3(1, 0, 0), 1, 1)
+	sc.chassis.AssemblyLinearVelocity = v3(50, 0, 0)
+	T.guardCar(sc, clock)
+	check(#ps.streams == 0, "stream ahead: not at 50 studs/s")
+	advance(1)
+	sc.chassis.AssemblyLinearVelocity = v3(184, 0, 0)
+	T.guardCar(sc, clock)
+	local e = ps.streams[1]
+	local lead = if e then e.pos.X - sc.chassis.Position.X else 0
+	check(e ~= nil and near(lead, 184 * 2.8, 0.5) and near(e.pos.Z, -413, 1e-6), "stream ahead at 184: 515 ahead of the server's view (%.1f)", lead)
+	advance(0.25)
+	T.guardCar(sc, clock)
+	check(#ps.streams == 1, "stream ahead: once every 0.75 s")
+	advance(0.5)
+	ps.GetNetworkPing = function(): number
+		return 0.2
+	end
+	T.guardCar(sc, clock)
+	e = ps.streams[2]
+	lead = if e then e.pos.X - sc.chassis.Position.X else 0
+	check(e ~= nil and near(lead, 184 * 3.0, 0.5), "stream ahead with a 0.2 s ping: 0.2 s further (%.1f)", lead)
+	advance(1)
+	sc.chassis.AssemblyLinearVelocity = v3(600, 0, 0)
+	T.guardCar(sc, clock)
+	e = ps.streams[3]
+	lead = if e then e.pos.X - sc.chassis.Position.X else 0
+	check(e ~= nil and lead <= 1000 + 1e-6, "stream ahead: never more than 1,000 ahead (%.1f)", lead)
+	drop(sc)
+end
+
 -- i. a parked (anchored) Roam car is left alone by the guard
 local pi = newPlayer("I", 2)
 car = newCar(pi, "F1", v3(1200, 5, 0), v3(1, 0, 0), 1, nil)
