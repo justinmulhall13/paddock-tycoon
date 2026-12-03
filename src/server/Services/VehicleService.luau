@@ -1618,6 +1618,21 @@ local function speedLimit(car: Car, flying: boolean): number
 	return limit * 1.35 + 20
 end
 
+-- Why the Grand Prix circuit is closed to a car off a race: a race is on it (RaceService's
+-- RaceState from the grid to the winner's grace lap), or it is between races.
+local RACE_ON = {
+	[Races.States.Grid] = true,
+	[Races.States.Lights] = true,
+	[Races.States.Racing] = true,
+	[Races.States.Finishing] = true,
+}
+local function circuitClosed(): string
+	if RACE_ON[workspace:GetAttribute("RaceState")] then
+		return "The Grand Prix circuit is closed during the race"
+	end
+	return "The Grand Prix circuit is closed between races"
+end
+
 -- A flying vehicle on its wheels or skids on the closed GP circuit (off a race; nothing is driven
 -- there): when it can fly, its flight comes on where it is, with no teleport, and the client's
 -- flight floor (DriveController flightFloor) lifts it smoothly to CIRCUIT_FLOOR over the surface
@@ -1628,7 +1643,7 @@ local function liftOffCircuit(car: Car, pos: Vector3)
 	if car.vehicle.heli or (s and s.passes.FlyingCar) then
 		if car.model:GetAttribute("Flying") ~= true then
 			car.model:SetAttribute("Flying", true)
-			notify(car.player, "The Grand Prix circuit is closed between races: fly off it", "Info")
+			notify(car.player, circuitClosed() .. ": fly off it", "Info")
 		end
 		return
 	end
@@ -1636,7 +1651,7 @@ local function liftOffCircuit(car: Car, pos: Vector3)
 	local flat = Vector3.new(look.X, 0, look.Z)
 	flat = if flat.Magnitude < 0.1 then Vector3.new(0, 0, -1) else flat.Unit
 	local p = Vector3.new(pos.X, CircuitPath.SURFACE_Y + CIRCUIT_LIFT, pos.Z)
-	resetCar(car, CFrame.lookAt(p, p + flat), "The Grand Prix circuit is closed between races")
+	resetCar(car, CFrame.lookAt(p, p + flat), circuitClosed())
 end
 
 -- Over the Grand Prix circuit zone at any height (its surface-height test, CIRCUIT_KEEP_OUT wider):
@@ -1814,6 +1829,14 @@ function Roam.hubTarget(x: number, z: number, hx: number, _hz: number): CFrame
 	-- the right of a driver heading +x is +z
 	local pz = zc + dx * ROAD.lane / 2
 	return frame(px, paddockRoadY(math.abs(px)) + ROAM_RESET_LIFT, pz, dx, 0)
+end
+
+-- On the race lobby's terrace (World.Lobby, LOBBY_PAD wider): the opening in the south promenade
+-- wall onto it is level with the road, so a car can drive in, and the circuit rule sends it back.
+local LOBBY = World.Lobby
+local LOBBY_PAD = 4
+function Roam.inLobby(x: number, z: number): boolean
+	return x >= LOBBY.gapX0 - LOBBY_PAD and x <= LOBBY.gapX1 + LOBBY_PAD and z >= LOBBY.terraceZ0 - LOBBY_PAD and z <= LOBBY.terraceZ1 + LOBBY_PAD
 end
 
 -- What the guard does with a Roam car at (x, y, z) this tick (island spec §6.4, §6.5): nil (nothing),
@@ -2151,7 +2174,9 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 		local cf: CFrame
 		local reason: string
 		if rule == "circuit" then
-			cf, reason = Roam.hubTarget(pos.X, pos.Z, hx, hz), "The Grand Prix circuit is closed between races"
+			-- (driven in off the promenade road through the lobby's opening: the lobby, not the circuit)
+			cf = Roam.hubTarget(pos.X, pos.Z, hx, hz)
+			reason = if Roam.inLobby(pos.X, pos.Z) then "That's the race lobby: cars stay on the road" else circuitClosed()
 		elseif rule == "flight" then
 			cf, reason = Roam.flightClamp(pos.X, pos.Y, pos.Z, hx, hz), "That's the edge of the flying zone"
 		elseif rule == "lava" then

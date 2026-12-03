@@ -238,7 +238,7 @@ local stubs: { [string]: any } = {
 		end,
 	},
 	["Shared.Config.Teams"] = { ById = {} },
-	["Shared.Config.Races"] = { REENTER_SECONDS = 20 },
+	["Shared.Config.Races"] = { REENTER_SECONDS = 20, States = require("../src/shared/Config/Races").States },
 	["Shared.Vehicle.BodyKit"] = {
 		-- records each repaint (part 3: the Gold Livery on the car being driven)
 		paint = function(model: any, primary: any, secondary: any, accent: any)
@@ -689,9 +689,38 @@ car = newCar(pb, "F1", v3(200, 1, 300), v3(1, 0, 0), nil, nil)
 T.guardCar(car, clock)
 local pv = car.model.pivots[1]
 check(pv ~= nil and near(pv.Position.X, 200, 1e-6) and near(pv.Position.Z, 413, 1e-6), "circuit: onto the promenade road's right-hand lane (%s)", tostring(pv and pv.Position))
-check((lastNote(pb) or ""):find("circuit is closed") ~= nil, "circuit: message (%s)", tostring(lastNote(pb)))
+check(lastNote(pb) == "The Grand Prix circuit is closed between races", "circuit: message (%s)", tostring(lastNote(pb)))
 check(#pb.streams == 0, "circuit: a near reset does not stream")
 advance(0.3)
+-- while a race is on, the message says so (not "between races")
+for _, state in { "Grid", "Lights", "Racing", "Finishing" } do
+	workspaceMock:SetAttribute("RaceState", state)
+	car.chassis.Position = v3(200, 1, 300)
+	T.guardCar(car, clock)
+	check(lastNote(pb) == "The Grand Prix circuit is closed during the race", "circuit while the race is %s: message (%s)", state, tostring(lastNote(pb)))
+	advance(0.3)
+end
+workspaceMock:SetAttribute("RaceState", "Results")
+car.chassis.Position = v3(200, 1, 300)
+T.guardCar(car, clock)
+check(lastNote(pb) == "The Grand Prix circuit is closed between races", "circuit on the results: between races (%s)", tostring(lastNote(pb)))
+advance(0.3)
+workspaceMock:SetAttribute("RaceState", nil)
+-- b1. driven off the south promenade road through the lobby's opening onto its terrace: back on
+-- the road beside it, told it is the race lobby (not the circuit), a race on or not
+for _, state in { "Idle", "Racing" } do
+	workspaceMock:SetAttribute("RaceState", state)
+	car.chassis.Position = v3(-140, 1.3, -376)
+	car.chassis.CFrame = CFrame.lookAt(car.chassis.Position, car.chassis.Position + v3(0, 0, 1))
+	local n = #car.model.pivots
+	T.guardCar(car, clock)
+	pv = car.model.pivots[n + 1]
+	check(pv ~= nil and near(pv.Position.X, -140, 1e-6) and near(pv.Position.Z, -ROAD.z + ROAD.lane / 2, 1e-6), "lobby (%s): onto the south road beside it (%s)", state, tostring(pv and pv.Position))
+	check(lastNote(pb) == "That's the race lobby: cars stay on the road", "lobby (%s): message (%s)", state, tostring(lastNote(pb)))
+	advance(0.3)
+end
+workspaceMock:SetAttribute("RaceState", nil)
+check(R.inLobby(-140, -350) and R.inLobby(-170, -378) and not R.inLobby(-140, -300) and not R.inLobby(-200, -370) and not R.inLobby(140, -370), "the lobby terrace's box")
 check(car.chassis.Anchored == false and car.chassis.owner == pb, "circuit: handed back after the delay")
 drop(car)
 
