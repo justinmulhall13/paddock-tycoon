@@ -403,8 +403,10 @@ the centre, is `docs/specs/island.md`.
   car speed, entry order or skill (`Races.gridSlots`; owner, play-test 2026-11-23: "the player
   always starts first"; 2026-12-03: "make the starting position in the races random". Until then
   the AI filled the boxes left over from the front back, slowest car first). Fictional AI rivals
-  fill small grids up to 8 cars, on cars one rung either side of the entrants' on the cash ladder (never a Robux car; an
-  entrant in one counts as the top rung).
+  fill small grids up to 8 cars, on cars one rung either side of the entrants' on the cash ladder
+  (`Races.aiVehicle`). A Robux car counts as the rung above the top: a rival drawn round a Hypercar
+  entrant drives the GP-1 Champion or a Hypercar, so no rival ever drives a Robux car its entrant
+  is not in.
 - **AI rivals' pace** (owner, 2026-12-03: "make the other npcs better drivers"; `Races.AI_*`).
   An entrant's skill is the ideal lap of the car their circuit best was set in over that best
   (0.86 before they have one). Each rival draws a pace from 7% slower than the median entrant's
@@ -424,17 +426,20 @@ the centre, is `docs/specs/island.md`.
 
   | Player | GP-1 old | GP-1 new | Hypercar old | Hypercar new | Rental Kart old | Rental Kart new |
   |---|---|---|---|---|---|---|
-  | newcomer, no best, racing at 0.84 | 94% / 100% / 1.05 | 1% / 31% / 4.14 | 100% / 100% / 1.00 | 1% / 34% / 4.06 | 5% / 55% / 3.34 | 2% / 35% / 4.08 |
-  | decent, best 0.90, racing at 0.88 | 4% / 56% / 3.42 | 2% / 36% / 4.11 | 12% / 70% / 2.89 | 2% / 38% / 3.93 | 2% / 31% / 4.16 | 4% / 35% / 3.95 |
-  | decent on a good day, racing at 0.90 | 24% / 88% / 2.28 | 12% / 77% / 2.76 | 42% / 96% / 1.81 | 18% / 82% / 2.52 | 2% / 44% / 3.77 | 16% / 82% / 2.57 |
-  | fast, best 0.95, racing at 0.94 | 12% / 72% / 2.84 | 6% / 55% / 3.39 | 32% / 90% / 2.16 | 8% / 65% / 3.11 | 2% / 36% / 3.98 | 6% / 61% / 3.28 |
+  | newcomer, no best, racing at 0.84 | 94% / 100% / 1.05 | 1% / 31% / 4.14 | 100% / 100% / 1.00 | 6% / 66% / 3.10 | 5% / 55% / 3.34 | 2% / 35% / 4.08 |
+  | decent, best 0.90, racing at 0.88 | 4% / 56% / 3.42 | 2% / 36% / 4.11 | 16% / 79% / 2.62 | 10% / 68% / 3.01 | 2% / 31% / 4.16 | 4% / 35% / 3.95 |
+  | decent on a good day, racing at 0.90 | 24% / 88% / 2.28 | 12% / 77% / 2.76 | 42% / 96% / 1.81 | 33% / 92% / 2.10 | 2% / 44% / 3.77 | 16% / 82% / 2.57 |
+  | fast, best 0.95, racing at 0.94 | 12% / 72% / 2.84 | 6% / 55% / 3.39 | 34% / 90% / 2.11 | 18% / 84% / 2.49 | 2% / 36% / 3.98 | 6% / 61% / 3.28 |
 
   Every GP-1 and Hypercar row is harder than before, and every driver still wins some. The Rental
   Kart's old field put rivals in the Racing Kart (an ideal lap 17% quicker) out of reach whatever
   the player did (3.8-4.2th on average from 0.88 to 0.94); now the kart race turns on how you drive.
   A first cut (2026-12-03) topped the window at the median entrant's best, which left anyone with a
   circuit best a field no harder than before (a decent GP-1 driver on a good day won 80%); the
-  review raised the top to +2%. `tools/test_race_launch.luau` runs RaceService's own `prepareAI`
+  review raised the top to +2%. The Hypercar columns are the regenerated 320 km/h Hypercar
+  (integration, 2026-12-03); its rivals drive the GP-1 Champion or a Hypercar (`Races.aiVehicle`),
+  and in the old column every ground car including the Robux ones was on the ladder.
+  `tools/test_race_launch.luau` runs RaceService's own `prepareAI`
   and `pitStep` on the real circuit (reactions, launches and pit exits on `AI_LAUNCH`).
 - **Start.** Cars are held on the grid (engines can rev), then five red lights come on one per
   second, hold for a random moment and go out. Holding is only enforced by the driver's client,
@@ -670,9 +675,14 @@ the centre, is `docs/specs/island.md`.
     multiplier is that car's, scaled down by how much quicker it laps that track
     (`Progress.lapMult`), so per second it earns what your best car would (it used to earn up to
     17 % more a second on the Dirt Track for lapping faster at the same per-lap pay).
-  - AI rivals never race it: the Grand Prix AI ladder (`RaceService` ladder) holds the cash cars
-    only, so a Heritage '76 entrant never meets an AI Hypercar that would lap them, and a Hypercar
-    entrant's rivals come from the top of the cash ladder (GP-1 Champion, Heritage '76).
+  - AI rivals race it only against a Hypercar entrant: the Grand Prix AI ladder (`RaceService`
+    ladder) holds the cash cars only and a Robux car counts as the rung above its top
+    (`Races.aiVehicle`), so a Heritage '76 entrant never meets an AI Hypercar that would lap them,
+    and a Hypercar entrant's rivals drive the GP-1 Champion or a Hypercar at a pace drawn round
+    theirs (`Races.aiSkill`). Integration 2026-12-03: the Hypercar lane's first rule (the top of
+    the cash ladder only) left a Hypercar entrant's rivals capped at a GP-1 Champion's best lap,
+    slower than a decent Hypercar driver, which undid the race lane's harder field (a decent
+    driver on a good day won every race in `tools/test_race_ai.luau`).
   - The body is narrower where the centre tub runs between each pair of wheels (`BodyKit`
     hypercar: the tub's half-width there comes from the inside wheels' full-lock angles, 52 degrees
     front and 36 rear, plus 0.12 of air), so a full-lock U-turn shows no tyre in the tub;
@@ -1632,7 +1642,8 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   gamepad B closes them before it can start the hold-to-exit.
 - Robux vehicles earn like the owner's best earned car, never more per lap nor per second: fun,
   not pay-to-win (`Progress.lapMult`: a Robux car that laps quicker, the Apex Hypercar, has its
-  lap pay scaled down by the lap-time ratio on that track). AI rivals never drive them.
+  lap pay scaled down by the lap-time ratio on that track). AI rivals drive one only when drawn
+  round an entrant in that car (`Races.aiVehicle`).
 - **Pushing Robux.** Four Robux-green pads stand together in the Robux corner by the
   Aero-Formula's plinth (X 113, Z -241 to -208, `Land.ROBUX_CORNER`), with the Apex Hypercar's
   locked showcase west of the plinth, out of the walk in front of the garages (2X CASH, VIP,

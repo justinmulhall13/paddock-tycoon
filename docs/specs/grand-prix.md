@@ -11,7 +11,7 @@ deviate, keep the public names and shapes listed here, and record the deviation 
   layout than any plot track, and everybody shares it.
 - **Races run every 15 minutes.** GO TO RACE opens one minute before lights out and takes the
   player to the race lobby behind the grid, where they pick which of their own ground cars to
-  race. Grid order is reversed by top speed, so slow cars start at the front. AI rivals fill small
+  race. Every car, entrant or AI rival, starts from a random grid box. AI rivals fill small
   grids. Prizes are paid by finishing position; race cash replaces drop cash.
 - **The circuit is only driven in races.** There is no practice; the flying car is kept off it.
 - **Tyre traction wears as you race (round 3).** Low traction brings a BOX BOX call; stopping in
@@ -519,9 +519,10 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
 - **Grid** (state Grid):
   - Entrants exit any vehicle and get `VehicleService.spawnAt(p, picked car (fastestGround if it
     was lost since), CircuitPath.gridSlot(i), "Race")`
-    with `Hold = true`. Grid order is by ascending vmax, with ties broken randomly.
+    with `Hold = true`. Every car draws a random grid box (`Races.gridSlots`).
   - AI rivals fill to `AI_FILL_TO`, given the slots after the players. An AI's car is drawn from
-    the entrants' cars and their ladder neighbours. AI names are fictional (Races.AI_NAMES, ≥ 16)
+    the entrants' cars and their cash-ladder neighbours (`Races.aiVehicle`; a Robux car counts as
+    the rung above the top, so only a Hypercar entrant's rivals drive Hypercars). AI names are fictional (Races.AI_NAMES, ≥ 16)
     with rival Teams.
 - **Lights** (state Lights): RaceLights 1..5 every `LIGHT_INTERVAL`, a random hold, then −1, and
   `Hold = false` on every race car. A jump start (moved more than `JUMP_START_DISTANCE` before

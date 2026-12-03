@@ -181,19 +181,25 @@ local function first100(vehicle: string, profile: Profile, accel: number): numbe
 	return t
 end
 
--- ground cars in ladder order (RaceService.ladder)
-local lad = {}
-for _, v in Vehicles.List do
-	if not v.flying then
-		table.insert(lad, v)
+-- ground cars in ladder order: the old ladder had every ground car, Robux cars included; the new
+-- one is RaceService.ladder's cash ladder (no Robux car), and the rival's car is Races.aiVehicle's
+-- (an entrant in a Robux car counts as one rung above the top)
+type Ladder = { cars: { Vehicles.Vehicle }, rungOf: { [string]: number } }
+local function ladder(cashOnly: boolean): Ladder
+	local cars = {}
+	for _, v in Vehicles.List do
+		if not v.flying and not (cashOnly and v.pass) then
+			table.insert(cars, v)
+		end
 	end
-end
-table.sort(lad, function(a, b)
-	return a.order < b.order
-end)
-local rungOf: { [string]: number } = {}
-for i, v in lad do
-	rungOf[v.id] = i
+	table.sort(cars, function(a, b)
+		return a.order < b.order
+	end)
+	local rungOf: { [string]: number } = {}
+	for i, v in cars do
+		rungOf[v.id] = i
+	end
+	return { cars = cars, rungOf = rungOf }
 end
 
 type Rules = {
@@ -205,6 +211,7 @@ type Rules = {
 	launch: (skill: number) -> number,
 	profile: (vehicle: string, skill: number) -> Profile,
 	randomAI: boolean,
+	ladder: Ladder,
 	skill: (drawn: number, vehicle: string, base: string) -> number,
 }
 local OLD: Rules = {
@@ -218,6 +225,7 @@ local OLD: Rules = {
 	end,
 	profile = oldProfile,
 	randomAI = false,
+	ladder = ladder(false),
 	skill = function(drawn: number, _vehicle: string, _base: string): number
 		return math.floor(drawn / 0.005 + 0.5) * 0.005
 	end,
@@ -236,6 +244,7 @@ local NEW: Rules = {
 		return SpeedProfile.build(path, vehicle, skill)
 	end,
 	randomAI = true,
+	ladder = ladder(true),
 	skill = Races.aiSkill,
 }
 
@@ -250,8 +259,13 @@ local function race(rules: Rules, vehicle: string, pace: number, best: number?, 
 	type AI = { vehicle: string, vmax: number, skill: number, tie: number }
 	local ais: { AI } = {}
 	for _ = 1, total - 1 do
-		local rung = math.clamp(rungOf[vehicle] + pickInt(3) - 2, 1, #lad)
-		local v = lad[rung]
+		local lad = rules.ladder
+		local v
+		if rules.randomAI then
+			v = Vehicles.ById[Races.aiVehicle(lad.cars, vehicle, pickInt(3) - 2)]
+		else
+			v = lad.cars[math.clamp(lad.rungOf[vehicle] + pickInt(3) - 2, 1, #lad.cars)]
+		end
 		table.insert(ais, { vehicle = v.id, vmax = v.vmax, skill = rules.skill(between(lo, hi), v.id, vehicle), tie = unit() })
 	end
 	local mine, aiBoxes

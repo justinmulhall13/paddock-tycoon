@@ -147,10 +147,10 @@ Not yet checked in Studio (the main session does the Studio check below, then me
      tyre wear), player's win / podium / mean place, old then new:
      | Player | GP-1 old | GP-1 new | Hypercar old | Hypercar new | Rental Kart old | Rental Kart new |
      |---|---|---|---|---|---|---|
-     | newcomer, no best, racing at 0.84 | 94% / 100% / 1.05 | 1% / 31% / 4.14 | 100% / 100% / 1.00 | 1% / 34% / 4.06 | 5% / 55% / 3.34 | 2% / 35% / 4.08 |
-     | decent, best 0.90, racing at 0.88 | 4% / 56% / 3.42 | 2% / 36% / 4.11 | 12% / 70% / 2.89 | 2% / 38% / 3.93 | 2% / 31% / 4.16 | 4% / 35% / 3.95 |
-     | decent on a good day, racing at 0.90 | 24% / 88% / 2.28 | 12% / 77% / 2.76 | 42% / 96% / 1.81 | 18% / 82% / 2.52 | 2% / 44% / 3.77 | 16% / 82% / 2.57 |
-     | fast, best 0.95, racing at 0.94 | 12% / 72% / 2.84 | 6% / 55% / 3.39 | 32% / 90% / 2.16 | 8% / 65% / 3.11 | 2% / 36% / 3.98 | 6% / 61% / 3.28 |
+     | newcomer, no best, racing at 0.84 | 94% / 100% / 1.05 | 1% / 31% / 4.14 | 100% / 100% / 1.00 | 6% / 66% / 3.10 | 5% / 55% / 3.34 | 2% / 35% / 4.08 |
+     | decent, best 0.90, racing at 0.88 | 4% / 56% / 3.42 | 2% / 36% / 4.11 | 16% / 79% / 2.62 | 10% / 68% / 3.01 | 2% / 31% / 4.16 | 4% / 35% / 3.95 |
+     | decent on a good day, racing at 0.90 | 24% / 88% / 2.28 | 12% / 77% / 2.76 | 42% / 96% / 1.81 | 33% / 92% / 2.10 | 2% / 44% / 3.77 | 16% / 82% / 2.57 |
+     | fast, best 0.95, racing at 0.94 | 12% / 72% / 2.84 | 6% / 55% / 3.39 | 34% / 90% / 2.11 | 18% / 84% / 2.49 | 2% / 36% / 3.98 | 6% / 61% / 3.28 |
      Review fix: the first cut topped the window at the median entrant's best (`{ -0.06, 0.0 }`),
      which made the field easier for anyone with a circuit best (a decent GP-1 driver on a good day
      won 80%, was 24%). With `{ -0.07, 0.02 }` every GP-1 and Hypercar row with a best is harder

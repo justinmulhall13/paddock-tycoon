@@ -186,6 +186,28 @@ function Races.aiSkill(drawn: number, vehicle: string, base: string): number
 	return math.clamp(math.floor(s / 0.005 + 0.5) * 0.005, Races.AI_SKILL[1], Races.AI_SKILL[2])
 end
 
+-- The car an AI rival drives when drawn round an entrant's car `base`, `step` rungs (-1, 0 or 1)
+-- from it on the cash ladder `lad` (RaceService.ladder: ground cars in ladder order, no Robux
+-- car). An entrant in a car off that ladder (a Robux car: the Apex Hypercar, the Heritage '76)
+-- counts as the rung above its top, as on the top rung: a rival one rung down drives the fastest
+-- cash car, the rest the entrant's own car. So no AI rival ever drives a Robux car its entrant is
+-- not in (a Heritage '76 entrant is never lapped by an AI Hypercar), and a Hypercar entrant still
+-- meets rivals who can reach its pace (Races.aiSkill keeps a rival inside AI_SKILL of its own car's
+-- ideal lap, and a GP-1 Champion at its best is slower than a decent Hypercar driver; 2026-12-03
+-- integration of the Hypercar and race lanes).
+function Races.aiVehicle(lad: { Vehicles.Vehicle }, base: string, step: number): string
+	local n = #lad
+	for i, v in lad do
+		if v.id == base then
+			return lad[math.clamp(i + step, 1, n)].id
+		end
+	end
+	if step >= 0 or n == 0 then
+		return base
+	end
+	return lad[n].id
+end
+
 Races.Events = {
 	{ key = "Sprint", name = "Sprint Race", laps = 2, weight = 4, prizeMult = 1.0 },
 	{ key = "GrandPrix", name = "Grand Prix", laps = 3, weight = 5, prizeMult = 1.4 },

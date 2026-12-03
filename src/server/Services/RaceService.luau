@@ -1472,8 +1472,9 @@ local function shuffled<T>(list: { T }): { T }
 end
 
 -- Ground cash vehicles in ladder order (AI cars are drawn from the entrants' cars and their
--- neighbours). The Robux pass cars are off it: an AI rival never races a paid car, so a Heritage '76
--- entrant never draws an Apex Hypercar that would lap them (see aiRung).
+-- neighbours, Races.aiVehicle). The Robux pass cars are off it: an AI rival only drives a paid car
+-- when drawn round an entrant in that very car, so a Heritage '76 entrant never draws an Apex
+-- Hypercar that would lap them.
 local function ladder(): { Vehicles.Vehicle }
 	local list = {}
 	for _, v in Vehicles.List do
@@ -1485,13 +1486,6 @@ local function ladder(): { Vehicles.Vehicle }
 		return a.order < b.order
 	end)
 	return list
-end
-
--- The ladder rung an AI rival is drawn around for an entrant's car: its own rung, or for a car off
--- the ladder (a Robux pass car) the top of it, so a Hypercar entrant races the fastest cash cars,
--- not the bicycles.
-local function aiRung(lad: { Vehicles.Vehicle }, rungOf: { [string]: number }, base: string): number
-	return rungOf[base] or #lad
 end
 
 local function spawnRacer(car: Car): boolean
@@ -1672,20 +1666,15 @@ local function buildGrid(id: number, event: Races.Event): Race?
 		end
 		rivals = shuffled(rivals)
 		local lad = ladder()
-		local rungOf: { [string]: number } = {}
-		for i, v in lad do
-			rungOf[v.id] = i
-		end
 		type AI = { name: string, team: string, vehicle: string, base: string }
 		local ais: { AI } = {}
 		for k = 1, aiCount do
 			local base = list[rng:NextInteger(1, #list)].vehicle
-			local rung = math.clamp(aiRung(lad, rungOf, base) + rng:NextInteger(-1, 1), 1, #lad)
-			local v = lad[rung]
+			local vehicle = Races.aiVehicle(lad, base, rng:NextInteger(-1, 1))
 			table.insert(ais, {
 				name = names[((k - 1) % #names) + 1],
 				team = rivals[((k - 1) % #rivals) + 1],
-				vehicle = v.id,
+				vehicle = vehicle,
 				base = base,
 			})
 		end
