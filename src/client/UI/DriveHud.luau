@@ -9,7 +9,8 @@
 --   * Speed in km/h under the gear, an F1-style 15-LED rev strip above (5 green, 5 red, 5 blue,
 --     filled by telemetry.shiftLight, flashing at the limiter).
 --   * A side panel with throttle / brake bars, TRACTION and ANTI-LOCK lamps, the gearbox
---     (AUTOMATIC / MANUAL) and the assist level.
+--     (AUTOMATIC / MANUAL) and the assist level. Not in a race car (Mode "Race"): a racer gets the
+--     dial and the rev lights alone (owner, 2026-12-03: too much on the race screen).
 --   * Bicycles (telemetry.unit "CADENCE") get their own small panel instead: no tacho, no gears,
 --     no rev lights. A drawn bike icon, a big speed number, one PEDAL / COAST / BRAKE effort bar,
 --     the cadence in RPM (0 while coasting) and an "E  GET OFF" key hint over its corner (Y on a
@@ -174,6 +175,7 @@ type Ui = {
 	absText: TextLabel,
 	assistValue: TextLabel,
 	boxLetter: TextLabel,
+	side: Frame, -- pedals, lamps, gearbox and assists (hidden in a race car: raceTrim)
 	sideStripe: Frame?,
 	sideKerb: Frame, -- the team kerb across the side panel's top edge
 	bike: BikeUi,
@@ -200,6 +202,7 @@ local litSegments = 0
 local lastGear: string? = nil
 local lastSpeed = -1
 local lastThrottle = -1
+local sideShown = true -- the side panel is up (not in a race car)
 local lastBrake = -1
 local lastLedState = -1
 local lastTc: boolean? = nil
@@ -916,6 +919,7 @@ local function build(): Ui
 		absText = absText,
 		assistValue = assistValue,
 		boxLetter = boxLetter,
+		side = side,
 		sideStripe = side:FindFirstChild("AccentStripe") :: Frame?,
 		sideKerb = sideKerb,
 		bike = bike,
@@ -1197,14 +1201,26 @@ local function update(dt: number)
 		u.speed.Text = SPEED_TEXT[kmh + 1]
 	end
 
+	-- The side panel (THROTTLE, BRAKE, TRACTION, ANTI-LOCK, the gearbox, ASSISTS) stays off in a
+	-- race car (owner, 2026-12-03: too much on the race screen): a racer reads the gear and the
+	-- speed, and the tyre gauge (PitHud) is the race's one grip readout. Free roam keeps it. While
+	-- it is off nothing in it is written; the cached values still match what it last showed.
+	local car = DriveController.vehicle()
+	local side = not (car ~= nil and car:GetAttribute("Mode") == "Race")
+	if side ~= sideShown then
+		sideShown = side
+		u.side.Visible = side
+		u.sideKerb.Visible = side
+	end
+
 	-- pedals (quantised to 1/40 so the bars only redraw on a visible change)
 	local thr = math.floor(math.clamp(finite(tel.throttle), 0, 1) * 40 + 0.5)
-	if thr ~= lastThrottle then
+	if side and thr ~= lastThrottle then
 		lastThrottle = thr
 		u.throttleFill.Size = UDim2.fromScale(thr / 40, 1)
 	end
 	local brk = math.floor(math.clamp(finite(tel.brake), 0, 1) * 40 + 0.5)
-	if brk ~= lastBrake then
+	if side and brk ~= lastBrake then
 		lastBrake = brk
 		u.brakeFill.Size = UDim2.fromScale(brk / 40, 1)
 	end
@@ -1223,7 +1239,7 @@ local function update(dt: number)
 
 	-- assist lamps
 	local tc, abs = tel.tc == true, tel.abs == true
-	if tc ~= lastTc or abs ~= lastAbs then
+	if side and (tc ~= lastTc or abs ~= lastAbs) then
 		lastTc, lastAbs = tc, abs
 		local available = lastAssists ~= "Pro"
 		setLamp(u.tcLamp, u.tcText, tc, available)

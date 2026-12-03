@@ -220,12 +220,16 @@ local function throttled(player: Player, key: string, cooldown: number): boolean
 	return false
 end
 
-local function notify(player: Player, text: string, kind: string)
-	Net.event("Notify"):FireClient(player, text, kind)
+-- `tag` tells the client's calm race screen (UI/RaceCalm.toast) what a toast is: "Race" for news
+-- the racer needs mid-race (a jump start, a retirement, an abandoned pit stop: it always shows),
+-- "RaceNews" for news to everyone that a driver still running reads off the tower anyway (the
+-- chequered flag, a new circuit record: dropped on their screen). Untagged follows the kind.
+local function notify(player: Player, text: string, kind: string, tag: string?)
+	Net.event("Notify"):FireClient(player, text, kind, tag)
 end
 
-local function notifyAll(text: string, kind: string)
-	Net.event("Notify"):FireAllClients(text, kind)
+local function notifyAll(text: string, kind: string, tag: string?)
+	Net.event("Notify"):FireAllClients(text, kind, tag)
 end
 
 local function waitUntil(t: number)
@@ -481,7 +485,7 @@ local function playerLap(player: Player, seconds: number, vehicle: string): (boo
 	end
 	if isRecord then
 		Net.event("Celebrate"):FireClient(player, "Record", path.track.id)
-		notifyAll(("New circuit record: %s, %s in the %s"):format(player.DisplayName, Format.lapTime(seconds), vehicleName(vehicle)), "Gold")
+		notifyAll(("New circuit record: %s, %s in the %s"):format(player.DisplayName, Format.lapTime(seconds), vehicleName(vehicle)), "Gold", "RaceNews")
 	end
 	return isRecord, prev
 end
@@ -612,7 +616,7 @@ local function retire(car: Car, why: string?)
 	end
 	if p and p.Parent then
 		p:SetAttribute("LapStart", nil)
-		notify(p, why or "You retired from the race", "Bad")
+		notify(p, why or "You retired from the race", "Bad", "Race")
 		markDone(car) -- a retired driver can always get out (E), even if the car is still there
 		local model = VehicleService.active(p)
 		if not model or model:GetAttribute("Mode") ~= "Race" then
@@ -713,7 +717,7 @@ local function finish(r: Race, car: Car, tc: number)
 		else
 			r.finishBy = now() + Races.FINISH_GRACE
 			setState(States.Finishing)
-			notifyAll(("Chequered flag: %s crosses the line first"):format(car.name), "Gold")
+			notifyAll(("Chequered flag: %s crosses the line first"):format(car.name), "Gold", "RaceNews")
 		end
 	end
 end
@@ -861,7 +865,7 @@ local function playerPit(car: Car, p: Player, model: Model, chassis: BasePart, a
 			model:SetAttribute("Hold", false)
 			model:SetAttribute("PitServed", false) -- before PitState: PitHud reads it on the change
 			setPit(car, model, "Out")
-			notify(p, "Pit stop abandoned: no new tyres", "Bad")
+			notify(p, "Pit stop abandoned: no new tyres", "Bad", "Race")
 		elseif at - car.pitAt >= Tyres.STOP_TIME then
 			car.traction = Tyres.FULL
 			car.pits += 1
@@ -1459,7 +1463,7 @@ local function raceTick(r: Race, at: number)
 						if Vector3.new(d.X, 0, d.Z).Magnitude > Races.JUMP_START_DISTANCE then
 							car.jumped = true
 							car.penalty += Races.JUMP_START_PENALTY
-							notify(p, ("Jump start: %d second penalty"):format(Races.JUMP_START_PENALTY), "Bad")
+							notify(p, ("Jump start: %d second penalty"):format(Races.JUMP_START_PENALTY), "Bad", "Race")
 						end
 					end
 				end

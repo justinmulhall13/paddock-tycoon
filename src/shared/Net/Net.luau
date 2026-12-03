@@ -41,7 +41,7 @@ Net.ServerEvents = {
 	"Lap", -- (info: { time, cash, best, delta, streak, clean, sectors, record, vehicle }) a counted plot lap
 	"LapVoid", -- () a plot lap that went round was not counted (the clean streak is back to 0)
 	"Sector", -- (info: { index, time, delta, clean })
-	"Notify", -- (text: string, kind: "Info" | "Good" | "Bad" | "Gold")
+	"Notify", -- (text: string, kind: "Info" | "Good" | "Bad" | "Gold", tag: "Race" | "RaceNews" | nil; UI/RaceCalm.toast)
 	"Celebrate", -- (kind: string, id: string)
 	"RaceUpdate", -- (standings: Races.Standings) ~4 Hz to everyone while a race runs
 	"RaceLights", -- (lit: number) 0..5 red lights; -1 = lights out (go)

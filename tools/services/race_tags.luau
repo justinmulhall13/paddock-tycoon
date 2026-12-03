@@ -16,20 +16,26 @@
 --   T3 stacking works at the new size: with three cars' tags on the same screen spot the nearest
 --      keeps its row, the next steps up one row (its height and the 3 px gap: SizeOffset 25/22;
 --      the old step of exactly one height always came within the gap of the tag below, so the
---      second car's name hid instead), a third hides until it is clear; a tag RaceHud turned off
---      under the start lights takes no room
+--      second car's name hid instead), a third hides until it is clear; a tag switched off
+--      takes no room
 --   T5 every plate's name has the ink (white or dark) with more contrast, at least 4:1: the Pink and
 --      lifted Green plates take dark ink (about 5.2:1; white with no stroke at 14 px was 3.3:1)
 --   T4 another player's race car gets the same small tag and their own overhead name hides while
 --      they sit in it; it comes back when they get out, and the tag goes and the name comes back
 --      when the race is over (the car leaves race mode); no tag on your own car or a plot car
+--   T6 the racer's screen (UI/RaceCalm, owner 2026-12-03: "Get rid of name tags while racing"):
+--      while RaceCalm.view() says you race (grid to flag) every AI rival's tag is off, no player
+--      car has a tag, and every other player's overhead name is hidden, on foot or driving, your
+--      own left alone; a rival spawned mid-race and a character that respawns mid-race are caught
+--      too; when the race lets go every name comes back as it was and the tags come back; a
+--      spectator (not racing) keeps the tags and their names
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Shim = require("../lib/rbxshim")
 local Vector3 = Shim.Vector3
 
 local USAGE = 'luau tools/services/race_tags.luau -a "$(cat src/client/Controllers/GhostCars.luau)"'
-local HOOK = "GhostCars._test = { nameTag = nameTag, tagText = tagText, declutterTags = declutterTags, raceGhosts = raceGhosts, playerTags = playerTags, scanPlayerCars = scanPlayerCars, labelDistance = LABEL_DISTANCE }"
+local HOOK = "GhostCars._test = { nameTag = nameTag, tagText = tagText, declutterTags = declutterTags, raceGhosts = raceGhosts, playerTags = playerTags, scanPlayerCars = scanPlayerCars, calmStep = calmStep, labelDistance = LABEL_DISTANCE }"
 local source = SvcLoad.source((...), "GhostCars", USAGE, HOOK)
 local C = SvcLoad.checker("race_tags")
 local check = C.check
@@ -262,14 +268,15 @@ local workspaceMock = {
 }
 local me = { UserId = 1, DisplayName = "Me" }
 local rival = { UserId = 2, DisplayName = "Speedy" }
-local byId = { [1] = me, [2] = rival }
+local walker = { UserId = 4, DisplayName = "Watcher" } -- a spectator on foot on the plaza (T6)
+local byId = { [1] = me, [2] = rival, [4] = walker }
 local Players = {
 	LocalPlayer = me,
 	GetPlayerByUserId = function(_, id)
 		return byId[id]
 	end,
 	GetPlayers = function()
-		return { me, rival }
+		return { me, rival, walker }
 	end,
 }
 
@@ -290,6 +297,9 @@ local GhostCars = SvcLoad.load(source, "GhostCars", {
 		["Shared.Vehicle.BodyKit"] = {},
 		["Shared.Net.Net"] = {},
 		[".UI.Kit"] = Kit,
+		[".UI.RaceCalm"] = { view = function()
+			return false
+		end },
 	},
 	services = {
 		RunService = { PreRender = SvcLoad.signal(sched) },
@@ -393,7 +403,7 @@ T.raceGhosts.a = rig("Teo Ashcombe", 20)
 T.raceGhosts.b = rig("Ines Moreau", 30)
 T.raceGhosts.c = rig("Dario Venn", 40)
 T.raceGhosts.off = rig("Ren Okabe", 10)
-T.raceGhosts.off.rig.tag.Enabled = false -- RaceHud: under the start lights
+T.raceGhosts.off.rig.tag.Enabled = false -- switched off
 -- the ghost models sit in the Vehicles mock only to have a parent; keep them out of the player scan
 for _, g in T.raceGhosts do
 	g.rig.model.attrs.Mode = nil
@@ -407,7 +417,7 @@ check(rowOf(T.raceGhosts.a) == 0, "T3 the nearest tag keeps its row (row %s)", t
 local ROW = (22 + 3) / 22
 check(math.abs(rowOf(T.raceGhosts.b) - ROW) < 1e-9, "T3 the next tag steps up one row (SizeOffset %s, want %.3f)", tostring(rowOf(T.raceGhosts.b)), ROW)
 check(rowOf(T.raceGhosts.c) == -1, "T3 a third tag on the same spot hides (row %s)", tostring(rowOf(T.raceGhosts.c)))
-check(T.raceGhosts.off.rig.tag.SizeOffset.Y == 0 and T.raceGhosts.off.rig.tag:FindFirstChild("Plate").Visible == nil, "T3 a tag turned off under the gantry is left alone and takes no room")
+check(T.raceGhosts.off.rig.tag.SizeOffset.Y == 0 and T.raceGhosts.off.rig.tag:FindFirstChild("Plate").Visible == nil, "T3 a tag switched off is left alone and takes no room")
 for _, g in T.raceGhosts do
 	g.rig.model.Parent = nil
 end
@@ -480,6 +490,72 @@ T.scanPlayerCars()
 rivalCar.Parent = nil -- the car is removed
 T.scanPlayerCars()
 check(rivalHum.DisplayDistanceType == "Viewer" and next(T.playerTags) == nil, "T4 a removed car takes its tag and gives the name back")
+
+------------------------------------------------------------------------------------------------
+-- T6: the racer's screen
+
+-- the world: an AI rival on the grid, the rival player seated in their race car, a spectator on
+-- foot (their own overhead name), and you in your race car
+rivalCar.Parent = vehicles
+rivalHum.SeatPart = rivalSeat
+local walkerHum = character(walker)
+walkerHum.DisplayDistanceType = "Subject" -- not the default: it has to come back as it was
+local walkerChar = walker.Character
+vehicles.Parent = workspaceMock -- so "in the workspace" (IsDescendantOf) holds for what is in it
+local function inWorld(char)
+	char.Parent = vehicles -- any parent under the workspace mock's tree
+end
+inWorld(walkerChar)
+inWorld(rival.Character)
+inWorld(me.Character)
+T.raceGhosts.g1 = rig("Teo Ashcombe", 20)
+T.raceGhosts.g1.rig.model.attrs.Mode = nil
+local function tagsOn()
+	local n = 0
+	for _, g in T.raceGhosts do
+		if g.rig.tag.Enabled then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- a spectator (not racing): the scan tags the race car, the rival tag stays on
+T.calmStep(false, true)
+check(rivalCar.PrimaryPart:FindFirstChild("Tag") ~= nil, "T6 a spectator sees the player's race car tag")
+check(tagsOn() == 1, "T6 a spectator sees the AI rival's tag")
+check(walkerHum.DisplayDistanceType == "Subject", "T6 a spectator sees the walker's own name")
+
+-- the grid: you race
+T.calmStep(true, false)
+check(tagsOn() == 0, "T6 racing: the AI rival's tag is off")
+check(rivalCar.PrimaryPart:FindFirstChild("Tag") == nil and next(T.playerTags) == nil, "T6 racing: no tag on the player's race car")
+check(rivalHum.DisplayDistanceType == "None", "T6 racing: the rival driver's own name stays hidden (%s)", tostring(rivalHum.DisplayDistanceType))
+check(walkerHum.DisplayDistanceType == "None", "T6 racing: a spectator's name on foot is hidden (%s)", tostring(walkerHum.DisplayDistanceType))
+check(myHum.DisplayDistanceType == "Viewer", "T6 racing: your own humanoid is left alone")
+
+-- mid-race: a rival spawns, the scans run, the spectator respawns
+T.raceGhosts.g2 = rig("Ines Moreau", 30)
+T.raceGhosts.g2.rig.model.attrs.Mode = nil
+T.calmStep(true, true)
+check(tagsOn() == 0, "T6 racing: a rival spawned mid-race has its tag off too")
+check(next(T.playerTags) == nil, "T6 racing: the scan makes no player tag")
+walkerChar.Parent = nil -- died: the old character goes
+local walkerHum2 = character(walker)
+inWorld(walker.Character)
+T.calmStep(true, true)
+check(walkerHum2.DisplayDistanceType == "None", "T6 racing: a respawned character's name is hidden too (%s)", tostring(walkerHum2.DisplayDistanceType))
+
+-- the race lets go (the flag, QUIT RACE, the car gone): everything comes back
+T.calmStep(false, false)
+check(tagsOn() == 2, "T6 after the race: every AI rival's tag is back (%d of 2)", tagsOn())
+check(walkerHum2.DisplayDistanceType == "Viewer", "T6 after the race: the walker's name is back (%s)", tostring(walkerHum2.DisplayDistanceType))
+check(walkerHum.DisplayDistanceType == "Subject", "T6 the old character got its own setting back when it left (%s)", tostring(walkerHum.DisplayDistanceType))
+check(rivalCar.PrimaryPart:FindFirstChild("Tag") ~= nil, "T6 after the race: the player's race car tag is back")
+check(rivalHum.DisplayDistanceType == "None", "T6 after the race: a rival still driving keeps the tag, not their own name (%s)", tostring(rivalHum.DisplayDistanceType))
+rivalHum.SeatPart = nil
+T.calmStep(false, true)
+check(rivalHum.DisplayDistanceType == "Viewer", "T6 after the race: out of the car their own name is back as it was (%s)", tostring(rivalHum.DisplayDistanceType))
 
 check(#sched.errors == 0, "no task errors (%d)", #sched.errors)
 C.finish()

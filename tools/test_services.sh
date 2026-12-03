@@ -75,6 +75,10 @@
 #                surname; a car right behind another stacks its tag a row up; another player's race
 #                car gets the same tag and their own overhead name hides while they drive it; every
 #                plate's name takes the ink (white or dark) with more contrast (Pink and Green dark)
+#                ; on a racer's screen (UI/RaceCalm) no tag and no overhead name at all, all back after
+#   race_calm    (tools/test_race_calm.luau, plain) UI/RaceCalm: who gets the calm race screen, what a
+#                toast does on it, the compact tower's rows; the start lights a small lamp row (at
+#                most a quarter of the old panel), GhostCars, TopBar, Notify and DriveHud following it
 set -e
 cd "$(dirname "$0")/.."
 S=src/server/Services
@@ -114,6 +118,7 @@ luau tools/services/island_far_probes.luau -a "$(cat src/client/Controllers/Isla
 luau tools/services/ghost_plots.luau -a "$(cat src/client/Controllers/GhostCars.luau)" < /dev/null
 luau tools/services/race_tags.luau -a "$(cat src/client/Controllers/GhostCars.luau)" < /dev/null
 U=src/client/UI
+luau tools/test_race_calm.luau -a "$(cat $U/RaceHud.luau)" "$(cat src/client/Controllers/GhostCars.luau)" "$(cat $U/TopBar.luau)" "$(cat $U/Notify.luau)" "$(cat $U/DriveHud.luau)" < /dev/null
 luau tools/services/hud_words.luau -a "$(cat $U/RaceHud.luau)" "$(cat $U/DriveHud.luau)" "$(cat $U/Tablet.luau)" "$(cat $U/TopBar.luau)" "$(cat $U/Tutorial.luau)" "$(cat $U/TutorialSteps.luau)" < /dev/null
 luau tools/services/tutorial_flow.luau -a "$(cat $U/Tutorial.luau)" < /dev/null
 luau tools/services/race_colours.luau -a "$(cat $U/RaceHud.luau)" "$(cat $U/Kit.luau)" < /dev/null

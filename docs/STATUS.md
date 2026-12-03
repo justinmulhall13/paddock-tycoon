@@ -2,6 +2,48 @@
 
 Updated 2026-12-03. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Calm race screen: lane `playtest/1203-calm` (2026-12-03, not yet checked in Studio)
+Owner: "Theres too much going on on the screen during races like im getting face fucked. Get rid
+of name tags while racing and the start lights are way too OD." New `UI/RaceCalm` says who gets
+the calm screen: a racer is held by the race (entered, not yet let go at the leaderboards) in Grid,
+Lights, Racing or Finishing, or sits in a race car without `RaceDone`. Spectators keep everything.
+- **Before** (1080p, one screenshot): money panel, 2X BOOST and the whole side menu (PADDOCK, HQ,
+  REWARDS, FIND NEXT, SHOP, 2X CASH, VIP, FLY CAR with prices, ADMIN) on the grid and under the
+  lights; a 352 × 156 START SEQUENCE panel (yellow beam, kerb, five pods of two 40 px lamps) from
+  the grid to 1.6 s after lights out; name tags over every rival (AI and players) and Roblox names
+  over spectators; the 116 × 176 THROTTLE / BRAKE / TRACTION / ANTI-LOCK / AUTOMATIC / ASSISTS
+  panel; a 240 × 36 TRACTION tyre gauge; a 272 × 344 tower of 12 rows; a solid red 140 × 32 QUIT
+  RACE; up to 3 toasts, money and race news included.
+- **After** (racer only): no name tags and no overhead names at all (GhostCars: rivals' tags off,
+  no player-car tags, every other player's `DisplayDistanceType` None on this client, restored
+  after); the TopBar column (cash, 2X BOOST, menu, FIND NEXT, Robux) slides out from the grid;
+  start lights a 176 × 40 Carbon pill of five 24 px lamps (13 % of the old area), only while they
+  light in sequence, gone with the go (all dark, 0.14 s pop); no DriveHud side panel in a race car
+  (dial, gear, km/h and rev lights stay); TYRES gauge 180 × 28 (renamed: it is the grip left, and
+  TRACTION was also the traction-control lamp); tower 272 × 162, five rows (leader, two ahead, you,
+  one behind); QUIT RACE 120 × 28 Carbon with red outline and text (solid red once armed); one
+  toast at a time, Good and Gold held until the race lets go (max 8), the chequered flag and
+  circuit record notifies (tag `RaceNews`) dropped, jump start / retired / pit stop abandoned
+  (tag `Race`) and other Bad or Info toasts shown. Kept: lap panel, BOX BOX, pit lane status,
+  YOUR BAY, penalties, the world gantry and the beeps.
+- **Comes back:** the flag (RaceFinished at the leaderboards), QUIT RACE, disqualification or the
+  race car removed (off the entry list), the race closing; a respawn changes nothing (it is all
+  read from attributes; a new character's name is hidden on the next scan while racing and its own
+  value comes back after).
+- **Tests:** `tools/test_race_calm.luau` (in test_services.sh): who is a racer, the toast rule, the
+  tower rows for every field and place, the lights at most a quarter of the old area, and that
+  GhostCars, TopBar, Notify and DriveHud follow RaceCalm. `tools/services/race_tags.luau` T6 runs the
+  real GhostCars: racing hides every tag and name (a rival spawned mid-race and a respawned
+  spectator too), after the race all come back as they were; a spectator keeps them.
+- **Studio checks:** enter a race with a second player and an on-foot spectator: on the grid only
+  the car, the gantry and QUIT RACE top right; under the lights the small lamp row lights one a
+  second and vanishes at the go; while racing no names over any car or person, no menu or cash,
+  the tacho without its side panel, the TYRES chip under the lap panel, the five-row tower; a
+  purchase or AI earnings toast waits until after the flag; QUIT RACE mid-race brings the menu and
+  names back; the spectator's screen still has the tags and the menu throughout. Also check the
+  screenshot mismatch noted in the audit: 2X BOOST and the priced buttons showed under the lights
+  although the old quiet fold should have hidden them (moot now, the column is gone from the grid).
+
 ## One hub: spawn, race lobby and trophies in one spot (lane hub, branch playtest/1203-hub, 2026-12-03, not yet checked in Studio)
 Owner: "Wait bro the race lobby should be the same spot where u spawn in which should eb the same
 spot as the main place with all the trophies and leaderboards and shi."

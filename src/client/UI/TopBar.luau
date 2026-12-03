@@ -17,8 +17,8 @@
 --   * Drawn at whole-number scale (Kit.hudScale: crisp text, 14 px captions). The columns sit
 --     wide enough apart that neighbouring captions and pills never touch. Short screens get a
 --     third column, then the menu scrolls. It sits below the Roblox top bar (CoreUISafeInsets),
---     above the touch steering while driving, and slides out while the race timing tower (also
---     on the left) is up. While you are entered in a race or the results card shows, the Robux
+--     above the touch steering while driving, and slides out for the whole race on a racer's screen
+--     (UI/RaceCalm: grid to flag) and while the race timing tower (also on the left) is up. While you are entered in a race or the results card shows, the Robux
 --     (2X BOOST and the offer buttons) folds away and the free buttons close up (raceScreen).
 --   * Racing trim (2026-12-02, the owner: "more of a racing vibe"): the cash panel wears the
 --     team's livery slashes on its right end (yellow and white before a team is claimed) and a
@@ -56,6 +56,7 @@ local Races = require(Shared.Config.Races)
 local ShopConfig = require(Shared.Config.Shop)
 local Format = require(Shared.Util.Format)
 local Kit = require(script.Parent.Kit)
+local RaceCalm = require(script.Parent.RaceCalm)
 local State = require(script.Parent.Parent.State)
 
 local TopBar = {}
@@ -876,9 +877,16 @@ local function steeringTop(u: Ui): number?
 	return math.floor(u.gui.AbsoluteSize.Y * 0.6)
 end
 
--- RaceHud's timing tower sits on the left while you race: the column gives it the room. The tower
--- shows only to entrants, so someone else's race leaves your cash and menu where they are.
+-- The whole column (cash, 2X BOOST, the side menu with its Robux offers and FIND NEXT) slides out
+-- for a racer from the grid to the flag (UI/RaceCalm; owner, 2026-12-03: "Theres too much going
+-- on on the screen during races"), and while RaceHud's timing tower is up in that corner. It was
+-- only the tower until then, so the grid and the start lights had the full menu beside them.
+-- QUIT RACE, the flag and the leaderboards, the race car going, a respawn: RaceCalm says so and the
+-- column slides back. Someone else's race leaves your cash and menu where they are.
 local function towerUp(): boolean
+	if RaceCalm.view() then
+		return true
+	end
 	local pg = player:FindFirstChildOfClass("PlayerGui")
 	local hud = pg and pg:FindFirstChild("RaceHud")
 	if hud and hud:IsA("ScreenGui") then

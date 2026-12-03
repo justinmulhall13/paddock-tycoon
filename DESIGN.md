@@ -1094,7 +1094,8 @@ the centre, is `docs/specs/island.md`.
   a red zone (numbers every 2000 rpm when 1000 would need more than 11), a large gear numeral
   with x1000 under it, km/h, a 15-LED rev-light strip (green → red → blue, flashing at the
   limiter), throttle/brake bars and THROTTLE, BRAKE, TRACTION, ANTI-LOCK and AUTOMATIC / MANUAL
-  indicators (whole words, one a row). Windows shorter
+  indicators (whole words, one a row; that side panel is off in a race car, where the racer gets
+  the dial and the rev lights alone). Windows shorter
   than 600 px shrink it to fit. Bikes get their own 216 × 80 panel instead: a bike icon, a big
   km/h number, one PEDAL / COAST / BRAKE bar (held for 0.3 s through a gear change so it never
   flickers) and CADENCE, with an "E  GET OFF" key hint above its top-right corner (Y after
@@ -1148,17 +1149,28 @@ the centre, is `docs/specs/island.md`.
   another player's their display name; on a player's race car their own Roblox overhead name is
   hidden while they drive it, so every car in the race reads the same. Tags that would cross on
   screen sort themselves every frame, nearest first: a farther one steps up a row (its height and a
-  3 px gap), else hides until clear. The results toast
+  3 px gap), else hides until clear. These tags are for spectators: **the racer's own screen is
+  calm** (`UI/RaceCalm`; owner 2026-12-03: "Theres too much going on on the screen during races
+  ... Get rid of name tags while racing and the start lights are way too OD"). From the grid to
+  the flag (entered and not yet let go at the leaderboards, or sitting in a race car the race has
+  not let go of) there is no name tag over any car and no Roblox overhead name over any other
+  player; the cash panel, 2X BOOST and the whole side menu (Robux offers and FIND NEXT included)
+  slide out; one toast at a time, with money and celebration toasts (Good, Gold) held until the race
+  lets go, race news for everyone (the chequered flag, a new circuit record) dropped, and penalties,
+  retirements, abandoned stops and refusals shown. QUIT RACE, the flag and the leaderboards, the
+  race car going or a respawn bring it all back. The results toast
   says the place in words ("3rd place in the Grand Prix", never "P3"; the podium band reads
   "2ND PLACE"), and a driver who retired gets only the "You retired from the race" toast when it
   happens, not a second one with the results. The results card's Race Day strip is small and
-  right-aligned under CLOSE (292 × 42: TRIPLE NEXT PRIZE and a 96 × 32 blue Robux price). On the grid and in the race a small red QUIT RACE
-  (140 × 32) top right under the next-race pill (tap, then CONFIRM QUIT within 3 s) retires you,
+  right-aligned under CLOSE (292 × 42: TRIPLE NEXT PRIZE and a 96 × 32 blue Robux price). On the grid and in the race a small quiet QUIT RACE
+  (120 × 28, a Carbon button with a red outline and red text; solid red once armed) top right under the next-race pill (tap, then CONFIRM QUIT within 3 s) retires you,
   removes the race car and sends you home (`LeaveRace`). A driver whose race is over early (quit,
   disqualified, or the race car removed) is off the entry list at once, so free roam, the shop, the
   rewards, the HQ and the claim panel open again; the results still list and pay them. A driver who
-  quits on the grid is never put back in a race car by the grid retry and does not count as a start. Then the start lights (a yellow gantry beam with the caption over a kerb, five dark pods of two red toy bulbs each; the rivals' in-world name tags hide while they would sit right under it), the timing tower (top left,
-  level with the lap panel, 272 px wide with 24 px rows on a 26 px pitch: a raked team plate and
+  quits on the grid is never put back in a race car by the grid retry and does not count as a start. Then the start lights (a small Carbon pill of five 24 px lamps, 176 × 40, shown only while they light in sequence: not on the grid, and gone with the go when all five go dark; it was a 352 × 156 START SEQUENCE panel with a yellow beam, a kerb and five pods of two big bulbs, repeating the world gantry), the timing tower (top left,
+  level with the lap panel, 272 × 162, five rows: the leader, then the run around you, two ahead
+  and one behind (near the front simply the first five; it listed the whole grid, 344 px tall),
+  24 px rows on a 26 px pitch: a raked team plate and
   a small chequer on top, the plate blank but for FINAL LAP and CHEQUERED FLAG since the lap
   panel beside it has the lap count; gold, silver and bronze position plates, a raked
   team band per row, gaps that never count down the order (each car at least a thousandth behind
@@ -1169,14 +1181,14 @@ the centre, is `docs/specs/island.md`.
   screens the top panels stay at 0.75 scale where they fit, buttons keep a 44 px target and text
   12 px. While seated, the chip, podium toast and results card keep the normal scale so they stay
   clear of the touch pedals and toolbar.
-- **Pit HUD** (`UI/PitHud`, in a race): a TRACTION gauge (traction %, coloured as it falls)
-  right under the lap panel, and BOX BOX ("Pit this lap for new tyres") under it while the
+- **Pit HUD** (`UI/PitHud`, in a race): a compact TYRES gauge (180 × 28, 16 px text: tyre grip %,
+  coloured as it falls; it said TRACTION, the same word as the traction-control lamp) right under the lap panel, and BOX BOX ("Pit this lap for new tyres") under it while the
   team calls you in. From the last 320 studs before the pit entry on the lap you are called in,
   and on the pit lane, a bobbing arrow in team colours stands over your box, turned to face the camera, with a YOUR
   BAY board (within 400 studs) that fades out where it would sit under the HUD, and a YOUR BAY pointer at the screen edge shows where it is while it
   is off screen. On the lane: PIT LANE ("Stop in your box"), CREW BUSY, PIT STOP with the crew's
   progress, then GO GO GO ("Fresh tyres") only when the stop fitted new tyres (`PitServed`).
-  While you drive down the lane to your box and while you wait in it (CREW BUSY), the TRACTION
+  While you drive down the lane to your box and while you wait in it (CREW BUSY), the TYRES
   gauge is hidden, so PIT LANE or CREW BUSY sits right under the lap panel; the gauge comes back
   for PIT STOP and shows the new tyres. The arrow settles lower as you near the box and is kept
   below the HUD panels on screen: every frame its height is capped so the top of its shaft

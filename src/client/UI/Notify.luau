@@ -17,9 +17,15 @@
 --
 --   * A "Need $x more ..." Bad toast (a buy that failed for cash) also fires Notify.Shortfall, so
 --     Offers can suggest a cash pack.
+--   * On a racer's screen (UI/RaceCalm: grid to flag; owner, 2026-12-03: "Theres too much going on
+--     on the screen during races") one toast at a time; money and celebration toasts (Good, Gold)
+--     wait in `held` (MAX_QUEUE) and come once the race lets go (the flag and the leaderboards,
+--     QUIT RACE, the race car gone); race news everyone gets (tag "RaceNews": the chequered flag, a
+--     new circuit record) is dropped for a racer; anything the race sends on purpose (tag "Race")
+--     or that answers the driver ("Bad", "Info") shows. RaceCalm.toast has the rule.
 --
 --   Notify.init()
---   Notify.show(text, kind?)   local toast (same path as the remote)
+--   Notify.show(text, kind?, tag?)   local toast (same path as the remote; tag "Race" / "RaceNews")
 --   Notify.clear()             dismiss everything (queue included)
 --   Notify.Shortfall           RBXScriptSignal (amount: number?, text: string)
 local Players = game:GetService("Players")
@@ -29,6 +35,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net.Net)
 local Kit = require(script.Parent.Kit)
+local RaceCalm = require(script.Parent.RaceCalm)
 local Sfx = require(script.Parent.Sfx)
 
 local Notify = {}
@@ -108,6 +115,8 @@ local stack: Frame? = nil
 local scale: UIScale? = nil
 local toasts: { Toast } = {}
 local queue: { Msg } = {}
+local held: { Msg } = {} -- waiting for the race to let go (RaceCalm.toast "hold")
+local racing = false -- RaceCalm.view() when last looked at (show, and the 2 Hz loop)
 
 local shortfallEvent = Instance.new("BindableEvent")
 Notify.Shortfall = shortfallEvent.Event
@@ -482,7 +491,7 @@ local function place()
 	end
 	-- the last card needs its height and outline, not the gap after it
 	local room = math.floor((limit - top + (GAP - STROKE) * k) / (SLOT_H * k))
-	maxVisible = math.clamp(room, 1, MAX_VISIBLE)
+	maxVisible = math.clamp(room, 1, if racing then RaceCalm.TOAST_RACING else MAX_VISIBLE)
 end
 
 ------------------------------------------------------------------------------------------------
@@ -666,12 +675,52 @@ local function shortfallOf(text: string): (boolean, number?)
 	return true, if mult then n * mult else nil
 end
 
-function Notify.show(text: string, kind: string?)
+-- Off a racer's screen again: the held toasts join the queue, oldest first (pump shows them).
+local function release()
+	for _, m in held do
+		if #queue >= MAX_QUEUE then
+			break
+		end
+		table.insert(queue, m)
+	end
+	table.clear(held)
+end
+
+-- Whether this is a racer's screen now; on the way out the held toasts are let through.
+local function lookRacing(): boolean
+	local now = RaceCalm.view()
+	if now ~= racing then
+		racing = now
+		if not now then
+			release()
+		end
+		place()
+	end
+	return now
+end
+
+function Notify.show(text: string, kind: string?, tag: string?)
 	local s = clean(text)
 	if not s then
 		return
 	end
 	local k = if kind and KIND_COLOR[kind] then kind else "Info"
+	local fate = RaceCalm.toast(k, tag, lookRacing())
+	if fate == "drop" then
+		return
+	elseif fate == "hold" then
+		for _, m in held do
+			if m.text == s and m.kind == k then
+				m.count += 1
+				return
+			end
+		end
+		if #held >= MAX_QUEUE then
+			table.remove(held, 1)
+		end
+		table.insert(held, { text = s, kind = k, count = 1 })
+		return
+	end
 	if k == "Bad" then
 		local isShort, amount = shortfallOf(s)
 		if isShort then
@@ -714,6 +763,7 @@ end
 
 function Notify.clear()
 	table.clear(queue)
+	table.clear(held)
 	for _, t in toasts do
 		dismiss(t)
 	end
@@ -740,16 +790,18 @@ function Notify.init()
 		watchCamera()
 		fitScale()
 	end)
-	Net.event("Notify").OnClientEvent:Connect(function(text: any, kind: any)
+	Net.event("Notify").OnClientEvent:Connect(function(text: any, kind: any, tag: any)
 		local s = clean(text)
 		if s then
-			Notify.show(s, if type(kind) == "string" then kind else nil)
+			Notify.show(s, if type(kind) == "string" then kind else nil, if type(tag) == "string" then tag else nil)
 		end
 	end)
 	-- Re-measure the race chip area while toasts are up (cheap; 2 Hz, only when needed).
 	task.spawn(function()
 		while true do
 			task.wait(PLACE_RATE)
+			-- into a race: down to one toast (the extra leave early); out of it: the held ones come
+			lookRacing()
 			if liveCount() > 0 or #queue > 0 then
 				place()
 				pump()

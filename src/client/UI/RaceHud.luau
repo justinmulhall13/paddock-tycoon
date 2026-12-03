@@ -8,13 +8,14 @@
 --     switches to it), WITHDRAW leaves. GO TO RACE / CHANGE CAR open it; it closes with entries.
 --   * Next-race pill (top-right corner, Idle): one line, NEXT RACE and the countdown. Non-entrants
 --     see a LIVE pill while a race runs.
---   * Start lights: five red light pairs for entrants, and the world's RaceLight parts (tag
---     RaceLight, attribute Index) for everyone.
---   * Timing tower (left edge) for entrants during Racing / Finishing: the leader's lap on top,
---     then position, team swatch, name (the surname alone when the whole name is too long) and gap.
+--   * Start lights: a small row of five lamps for entrants while they light in sequence, and the
+--     world's RaceLight parts (tag RaceLight, attribute Index) for everyone.
+--   * Timing tower (left edge) for entrants during Racing / Finishing: five rows (UI/RaceCalm
+--     towerRows: the leader and the run around you), position, team swatch, name (the surname
+--     alone when the whole name is too long) and gap.
 --   * Lap panel (a compact strip, top centre): race laps and the owner's plot laps (Lap / Sector
 --     events), with sector boxes and a purple flash on a race-fastest lap. In a race the sector
---     slot under it is left free for PitHud's traction gauge.
+--     slot under it is left free for PitHud's tyre gauge.
 --   * Results card for entrants (count-up prize, fastest-lap and record badges) and a compact
 --     podium toast for everyone else.
 --   The play panels are small and sit against the screen edges so the track stays in view; the
@@ -45,6 +46,7 @@ local Format = require(Shared.Util.Format)
 local TrackPath = require(Shared.Track.TrackPath)
 local Net = require(Shared.Net.Net)
 local Kit = require(script.Parent.Kit)
+local RaceCalm = require(script.Parent.RaceCalm)
 local State = require(script.Parent.Parent.State)
 
 -- Soft dependency: registration, start lights, the tower and results keep working (on foot)
@@ -104,7 +106,6 @@ local LOST_MARGIN = 2.5 -- track widths off the centreline before the local cloc
 local MIN_PROGRESS = 0.9 -- fraction of the lap covered in order before a crossing completes it (Laps)
 local SAME_CROSSING = 2 -- seconds: a second report of a crossing this soon is the same crossing
 local SECTOR_HOLD = 3 -- seconds the last lap's sectors stay up after the line
-local LIGHTS_OUT_SHOW = 1.6
 local RESULT_SHOW = Races.RESULTS_SECONDS + 4
 -- Timing tower placement: top left, level with the lap panel (the TopBar side menu hides while
 -- the tower shows, so that corner is free). On touch screens it also shrinks so it ends above
@@ -125,7 +126,9 @@ local TOWER_COL = {
 	GAP_W = 60, -- "+12.345", "+2 LAPS", "LEADER", "OUT"
 	CHEQUER_W = 14,
 }
-local TOWER_H = TOWER_HEAD + 4 + Races.MAX_GRID * TOWER_ROW
+-- The tower lists RaceCalm.TOWER_ROWS cars, not the whole grid (owner, 2026-12-03: too much on
+-- the race screen): the leader and the run around you (RaceCalm.towerRows). 162 px tall, was 344.
+local TOWER_H = TOWER_HEAD + 4 + RaceCalm.TOWER_ROWS * TOWER_ROW
 local TOWER_TOP = 64
 local TOWER_TOP_TOUCH = 64
 local TOUCH_CONTROLS_TOP = 0.66
@@ -535,7 +538,7 @@ type LapUi = {
 	sectorText: { TextLabel },
 }
 
-type LightsUi = { root: Frame, beam: { Frame }, caption: TextLabel, lamps: { Kit.Lamp } }
+type LightsUi = { root: Frame, lamps: Kit.StartLamps }
 type BannerUi = {
 	root: Frame,
 	plate: Kit.RakedPlate, -- the caption's raked plate: yellow RACE OPEN, green YOU'RE IN
@@ -900,37 +903,25 @@ do
 		}
 	end
 
-	-- The start lights: a yellow gantry beam with the caption and a kerb under it, then five dark
-	-- pods of two toy-bulb lamps (Kit.lamp: lit, a glint dot). The pods stay dark so the lamps read.
+	-- The start lights: one small Carbon pill holding a row of five lamps (Kit.startLamps, as the
+	-- NEXT RACE chip), shown only under the lights. The owner's play-test (2026-12-03): "the start
+	-- lights are way too OD". It was a 352 x 156 panel (a yellow START SEQUENCE beam, a kerb, five
+	-- pods of two 40 px lamps), the biggest thing on the race screen, repeating the gantry in the
+	-- world. Now 176 x 40: a lamp per second, all dark is the go, as in F1.
 	function Build.lights(stack: Frame): LightsUi
-		local w = 352
-		local beamH, kerbH = 28, 8
-		local podW, podH, podGap, lampD = 52, 96, 12, 40
-		local podsY = beamH + 3 + kerbH + 3 + 8
-		local h = podsY + podH + 10
-		local root = hudPanel({ Name = "StartLights", Color = C.Panel, Radius = 14, Size = UDim2.fromOffset(w, h), LayoutOrder = 2, Parent = stack })
+		local lampD, gap, pad = 24, 8, 12
+		local w, h = 5 * lampD + 4 * gap + 2 * pad, lampD + 16
+		local root = hudPanel({ Name = "StartLights", Color = C.Carbon, Radius = 12, Size = UDim2.fromOffset(w, h), LayoutOrder = 2, Parent = stack })
 		root.Visible = false
-		local beam = Kit.frame({ Name = "Beam", Color = C.Yellow, Radius = 14, Size = UDim2.new(1, 0, 0, beamH), ZIndex = 2, Parent = root })
-		local square = Kit.frame({ Name = "Square", Color = C.Yellow, Radius = 0, Position = UDim2.new(0, 0, 1, -14), Size = UDim2.new(1, 0, 0, 14), ZIndex = 2, Parent = beam })
-		local caption = label(beam, "Caption", "", 0, 0, w, beamH, Kit.Fonts.Title, 18, C.Ink, Enum.TextXAlignment.Center)
-		box(root, "BeamEdge", 0, beamH, w, 3, C.Outline).ZIndex = 2
-		Kit.kerb(root, beamH + 3, kerbH, w, { Pitch = 24, BarWidth = 12, ZIndex = 2, Name = "Kerb" })
-		box(root, "KerbEdge", 0, beamH + 3 + kerbH, w, 3, C.Outline).ZIndex = 2
-		local lamps: { Kit.Lamp } = {}
-		local x0 = (w - (5 * podW + 4 * podGap)) // 2
-		for col = 1, 5 do
-			local pod = box(root, "Pod" .. col, x0 + (col - 1) * (podW + podGap), podsY, podW, podH, C.Carbon, 10)
-			edge(pod, 3)
-			for row = 1, 2 do
-				local lamp = Kit.lamp(pod, lampD, false, {
-					Name = "Lamp" .. row,
-					Position = UDim2.fromOffset((podW - lampD) // 2, 6 + (row - 1) * (lampD + 4)),
-					ZIndex = 3,
-				})
-				table.insert(lamps, lamp)
-			end
-		end
-		return { root = root, beam = { beam, square }, caption = caption, lamps = lamps }
+		local lamps = Kit.startLamps(root, 5, {
+			Name = "Lamps",
+			Size = lampD,
+			Gap = gap,
+			OffColor = C.LampDim, -- a lighter unlit red on the dark pill, so five dark lamps read as off
+			Position = UDim2.fromOffset(pad, (h - lampD) // 2),
+			ZIndex = 3,
+		})
+		return { root = root, lamps = lamps }
 	end
 
 	-- Registration: event and countdown on the left, the big green GO TO RACE on the right (it
@@ -1057,7 +1048,7 @@ do
 		-- chequer sit against the gap column; the name is resized round them as they come and go.
 		local gapX = TOWER_W - 6 - TOWER_COL.GAP_W
 		local rows: { TowerRow } = {}
-		for i = 1, MAX_ROWS do
+		for i = 1, RaceCalm.TOWER_ROWS do
 			local r = box(root, "Row" .. i, 0, TOWER_HEAD + 4 + (i - 1) * TOWER_ROW, TOWER_W, TOWER_ROW_H, Paint.ROW_BG, 7)
 			edge(r, 2)
 			r.Visible = false
@@ -1439,7 +1430,6 @@ local plotS3Best: { [string]: number } = {}
 local plotLast: { [string]: any } = {} -- last lap / best for the plot panel, per track
 local tagOverride: { text: string, color: Color3, untilAt: number }? = nil
 local litNow = 0
-local lightsOutAt = -math.huge
 local beep: Sound? = nil
 local lastBannerSecond = -1
 local lastChipSecond = -1
@@ -1909,28 +1899,6 @@ end
 ------------------------------------------------------------------------------------------------
 -- Start lights overlay
 
-local function setOverlayLamps(lit: number)
-	local u = ui
-	if not u then
-		return
-	end
-	for i, lamp in u.lights.lamps do
-		local col = (i + 1) // 2
-		lamp.setOn(lit > 0 and col <= lit)
-	end
-end
-
--- The gantry beam's caption and colour: yellow for the sequence, green at lights out (dark ink).
-function Trim.setBeam(lights: LightsUi, text: string, color: Color3)
-	setText(lights.caption, text)
-	for _, f in lights.beam do
-		if f.BackgroundColor3 ~= color then
-			f.BackgroundColor3 = color
-		end
-	end
-	lights.caption.TextColor3 = Kit.inkOn(color, lights.caption.TextSize)
-end
-
 local function playBeep(speed: number)
 	local s = beep
 	if s then
@@ -1950,15 +1918,14 @@ local function setLit(lit: number)
 		return
 	end
 	local mine = entered() or (race.me ~= nil and race.raceId == num(workspace:GetAttribute("RaceId")))
-	setOverlayLamps(lit)
+	-- all dark at lights out (lit -1): the go; refreshLights takes the pill away at once
+	u.lights.lamps.setLit(math.max(lit, 0))
 	if lit == -1 then
-		lightsOutAt = os.clock()
-		Trim.setBeam(u.lights, "LIGHTS OUT", C.Green)
 		if mine then
 			playBeep(1.5)
 		end
+		setShown(u.lights.root, false)
 	elseif lit > 0 then
-		Trim.setBeam(u.lights, "START SEQUENCE", C.Yellow)
 		if mine then
 			playBeep(1)
 		end
@@ -2051,9 +2018,18 @@ local function renderTower(st: { [string]: any })
 	local length = if path then path.length else nil
 	local fastest = st.fastest
 	local fastestId = if type(fastest) == "table" then str(fastest.id) else nil
-	for i, row in tower.rows do
-		local car = cars[i]
-		if not car then
+	local myPos: number? = nil
+	for i, car in cars do
+		if car.id == MY_ID then
+			myPos = i
+			break
+		end
+	end
+	local shown = RaceCalm.towerRows(#cars, myPos, #tower.rows)
+	for slot, row in tower.rows do
+		local i = shown[slot]
+		local car = if i then cars[i] else nil
+		if not i or not car then
 			row.root.Visible = false
 			row.id = nil
 			continue
@@ -3207,55 +3183,12 @@ local function refreshChip(u: Ui, s: string, now: number, mine: boolean)
 	fitChip(chip)
 end
 
--- The rivals' in-world name tags (GhostCars: a BillboardGui "Tag" on each model's root, the AI
--- rivals' in workspace.GhostCars and the other players' race cars' in workspace.Vehicles) hide
--- while they would draw right under the start-lights gantry, so no half-covered name pokes out
--- below it. GhostCars.nameTag sizes each tag to its name and may lift it a row (SizeOffset) off
--- another tag; every size here is read off the tag itself.
-local TAG_FOLDERS = { "GhostCars", "Vehicles" }
-Trim.hiddenTags = {} :: { [BillboardGui]: boolean }
-function Trim.tagsUnderGantry(panel: GuiObject?)
-	local cam = workspace.CurrentCamera
-	if panel and panel.Visible and cam then
-		local p0, size = panel.AbsolutePosition, panel.AbsoluteSize
-		for _, name in TAG_FOLDERS do
-			local folder = workspace:FindFirstChild(name)
-			for _, model in if folder then folder:GetChildren() else {} do
-				local root = if model:IsA("Model") then model.PrimaryPart else nil
-				local tag = root and root:FindFirstChild("Tag")
-				if root and tag and tag:IsA("BillboardGui") then
-					-- screen point (gui space, as AbsolutePosition is), not the viewport point
-					local at, onScreen = cam:WorldToScreenPoint(root.Position + tag.StudsOffsetWorldSpace)
-					local tw, th = tag.Size.X.Offset, tag.Size.Y.Offset
-					local cy = at.Y - tag.SizeOffset.Y * th
-					local under = onScreen
-						and at.X + tw / 2 > p0.X
-						and at.X - tw / 2 < p0.X + size.X
-						and cy + th / 2 > p0.Y
-						and cy - th / 2 < p0.Y + size.Y + 6
-					if under ~= (Trim.hiddenTags[tag] == true) then
-						tag.Enabled = not under
-						Trim.hiddenTags[tag] = if under then true else nil
-					end
-				end
-			end
-		end
-	elseif next(Trim.hiddenTags) ~= nil then
-		for tag in Trim.hiddenTags do
-			tag.Enabled = true
-		end
-		table.clear(Trim.hiddenTags)
-	end
-end
-
+-- The start lights show to an entrant only while they are lit in sequence (Lights, lit 0..5):
+-- not on the grid (the world gantry is there, and nothing needs reading yet) and not after lights
+-- out (lit -1): the five lamps going dark is the go, so the pill leaves with them. The racer's
+-- tags are GhostCars' business (UI/RaceCalm), not this panel's.
 local function refreshLights(u: Ui, s: string, mine: boolean)
-	local recentOut = os.clock() - lightsOutAt < LIGHTS_OUT_SHOW
-	local show = mine and (s == Races.States.Grid or s == Races.States.Lights or recentOut)
-	setShown(u.lights.root, show)
-	Trim.tagsUnderGantry(if show then u.lights.root else nil)
-	if show and not recentOut and litNow <= 0 then
-		Trim.setBeam(u.lights, if s == Races.States.Grid then "FORMING THE GRID" else "START SEQUENCE", C.Yellow)
-	end
+	setShown(u.lights.root, mine and s == Races.States.Lights and litNow >= 0)
 end
 
 -- Entrants only: the tower slides the TopBar menu out of that corner, so a player who sat the race
@@ -3303,7 +3236,10 @@ local function onQuit()
 		quitArmedUntil = now + QUIT_ARM
 		local u = ui
 		if u then
+			-- armed: the solid red of a real decision (refreshQuit puts the quiet look back)
 			u.quit.Text = "CONFIRM QUIT"
+			u.quit.BackgroundColor3 = C.Red
+			u.quit.TextColor3 = C.White
 		end
 		return
 	end
@@ -3323,7 +3259,7 @@ end
 -- screen (0.45 on a phone: a 63 x 14 px pill with 6 px text). On touch it is sized in screen px
 -- instead, and while your own race hides the chip it takes the chip's slot, so it ends above
 -- DriveInput's pedal cluster (GEAR + and GAS start about 100 px down a small phone).
-local QUIT_W, QUIT_H, QUIT_TEXT = 140, 32, 14 -- design size (desktop)
+local QUIT_W, QUIT_H, QUIT_TEXT = 120, 28, 14 -- design size (desktop; "CONFIRM QUIT" is 100 px at 14)
 local QUIT_TOUCH_W, QUIT_TOUCH_H, QUIT_TOUCH_TEXT = 140, 36, 16 -- screen px on touch
 local quitInSlot = false -- your race hides the chip: QUIT RACE sits in its slot (touch)
 
@@ -3370,6 +3306,8 @@ local function refreshQuit(u: Ui, s: string, mine: boolean)
 	end
 	if os.clock() > quitArmedUntil and u.quit.Text ~= "QUIT RACE" then
 		u.quit.Text = "QUIT RACE"
+		u.quit.BackgroundColor3 = C.Carbon
+		u.quit.TextColor3 = C.Red
 	end
 end
 
@@ -3621,19 +3559,26 @@ local function build(): Ui
 			onPickCar(first.id)
 		end
 	end)
-	-- top right, under the next-race pill (it rides the pill's holder and scale)
+	-- top right, under the next-race pill (it rides the pill's holder and scale). A quiet Carbon
+	-- button with a red outline and red text, not a solid red slab: it is there all race and
+	-- should not pull the eye (owner, 2026-12-03: too much on the race screen); placeQuit sizes it
 	local quit = Kit.button({
 		Name = "QuitRace",
 		Text = "QUIT RACE",
-		Size = UDim2.fromOffset(140, 32),
+		Size = UDim2.fromOffset(120, 28),
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, 0, 1, 10),
-		Color = C.Red,
+		Color = C.Carbon,
+		TextColor = C.Red,
 		TextSize = 14,
 		Radius = 8,
 		OnClick = onQuit,
 		Parent = chip.holder,
 	})
+	local quitEdge = quit:FindFirstChild("Edge")
+	if quitEdge and quitEdge:IsA("UIStroke") then
+		quitEdge.Color = C.Red
+	end
 	quit.Visible = false
 
 	gui.Parent = player:WaitForChild("PlayerGui")

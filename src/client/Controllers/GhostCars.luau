@@ -46,6 +46,7 @@ local VehicleSpecs = require(Shared.Vehicle.VehicleSpecs)
 local BodyKit = require(Shared.Vehicle.BodyKit)
 local Net = require(Shared.Net.Net)
 local Kit = require(script.Parent.Parent.UI.Kit)
+local RaceCalm = require(script.Parent.Parent.UI.RaceCalm)
 
 local GhostCars = {}
 
@@ -1314,11 +1315,84 @@ local function scanPlayerCars()
 	end
 end
 
+-- The racer's screen (UI/RaceCalm; owner's play-test 2026-12-03: "Get rid of name tags while
+-- racing"): from the grid to the flag the local driver sees no name over any car and no Roblox
+-- overhead name over any other player, on foot or driving (the tower has the order). The AI
+-- rivals' tags are switched off, the player tags are dropped, and every other player's humanoid
+-- has its DisplayDistanceType set to None on this client only, the old value kept here and put
+-- back when the race lets go (a respawned, departed or streamed-out character gets its own back
+-- and is forgotten; the next scan hides whatever replaced it).
+-- A spectator keeps all of it: the tags help someone on the plaza follow the race.
+local calmOn = false
+local hiddenNames: { [Humanoid]: Enum.HumanoidDisplayDistanceType } = {}
+
+local function hideNames()
+	local me = Players.LocalPlayer
+	for _, p in Players:GetPlayers() do
+		local char = if p ~= me then p.Character else nil
+		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+		if hum and hiddenNames[hum] == nil then
+			hiddenNames[hum] = hum.DisplayDistanceType
+			hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		end
+	end
+	for hum, display in hiddenNames do
+		if not hum:IsDescendantOf(workspace) then
+			-- respawned, left or streamed out: give the old humanoid its setting back (harmless if it
+			-- is gone; right if the same one streams back in) and forget it
+			hum.DisplayDistanceType = display
+			hiddenNames[hum] = nil
+		end
+	end
+end
+
+local function showNames()
+	for hum, display in hiddenNames do
+		hum.DisplayDistanceType = display
+	end
+	table.clear(hiddenNames)
+end
+
+local function setRivalTags(on: boolean)
+	for _, g in raceGhosts do
+		local tag = g.rig.tag
+		if tag and tag.Enabled ~= on then
+			tag.Enabled = on
+		end
+	end
+end
+
+-- Every frame with RaceCalm.view(); `scan` on the PLOT_SCAN beat (new characters, new cars).
+-- Turning calm drops the player tags first (that gives back the seated drivers' names), then hides
+-- every name; turning back gives the names back and lets scanPlayerCars tag the race cars again.
+local function calmStep(calm: boolean, scan: boolean)
+	if calm ~= calmOn then
+		calmOn = calm
+		if calm then
+			for model in playerTags do
+				dropPlayerTag(model)
+			end
+			hideNames()
+		else
+			showNames()
+			scan = true
+		end
+	end
+	setRivalTags(not calm) -- a rival spawned on the grid comes with its tag on
+	if scan then
+		if calm then
+			hideNames()
+		else
+			scanPlayerCars()
+		end
+	end
+end
+
 -- Rivals' name tags (the AI rivals' and other players') never pile into each other (the critic:
 -- "C|ASS" where two names crossed). Every frame, nearest first: a tag stays on its own row if that
 -- is clear of the tags already placed, else steps up one row (SizeOffset: its height and TAG_GAP),
--- else hides until it is clear. A tag RaceHud has turned off (under the start lights) is left
--- alone and takes no room.
+-- else hides until it is clear. A tag switched off (Enabled false) is left alone and takes no room.
+-- None of this runs on a racer's screen, where every tag is off (calmStep).
 type TagSlot = { x0: number, y0: number, x1: number, y1: number }
 local tagOrder: { { tag: BillboardGui, d: number, x: number, y: number } } = {}
 local tagPlaced: { TagSlot } = {}
@@ -1565,6 +1639,7 @@ local function step(dt: number)
 	end
 	local camPos = camera.CFrame.Position
 	local now = os.clock()
+	local scanned = false
 	scanClock -= dt
 	if scanClock <= 0 then
 		scanClock = PLOT_SCAN
@@ -1573,10 +1648,11 @@ local function step(dt: number)
 			clearRace()
 		end
 		cullRace(camPos)
-		scanPlayerCars()
+		scanned = true
 	end
+	calmStep(RaceCalm.view(), scanned)
 	stepRace(dt, now, camPos)
-	if next(raceGhosts) ~= nil or next(playerTags) ~= nil then
+	if not calmOn and (next(raceGhosts) ~= nil or next(playerTags) ~= nil) then
 		declutterTags(camera, camPos)
 	end
 	pumpPlots() -- before stepPlots: a car spawned this frame is posed this frame

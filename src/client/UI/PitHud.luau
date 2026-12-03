@@ -1,6 +1,6 @@
 --!strict
 -- Grand Prix tyres and pit stops on screen, for the local driver (Config/Tyres has the rules):
---   * the TRACTION gauge: tyre traction left, in a small chip right under RaceHud's top stack (its
+--   * the TYRES gauge: tyre grip left, in a small chip right under RaceHud's top stack (its
 --     visible panels are measured every frame, so it follows wherever RaceHud puts them); it steps
 --     aside while you drive down the pit lane and wait in your box, so PIT LANE sits right under
 --     the lap panel and the arrow over the box has room below the HUD. On a short screen (a phone)
@@ -37,13 +37,18 @@ local C = Kit.Colors
 local F = Kit.Fonts
 local player = Players.LocalPlayer
 
-local COL_W = 240 -- design px (TRACTION at 18 px is 96 px wide)
-local GAUGE_H = 36
-local GAUGE_LIP = 4
-local GAUGE_PLATE_W = 118 -- the TRACTION plate's rake (racing trim, as the NEXT RACE chip)
+local COL_W = 240 -- design px
+-- The tyre gauge, compact (owner, 2026-12-03: too much on the race screen): 180 x 28 with 16 px
+-- text, was 240 x 36 at 18 px. Its caption is TYRES, not TRACTION: it is the grip left in the
+-- tyres, and DriveHud's traction-control lamp had the same word for something else.
+local GAUGE_W = 180
+local GAUGE_H = 28
+local GAUGE_LIP = 3
+local GAUGE_TEXT = 16
+local GAUGE_PLATE_W = 74 -- the TYRES plate's rake (racing trim, as the NEXT RACE chip; TYRES at 16 px is 50 px)
 local CALL_H = 52
 local GAP = 6
-local BAR_W = 48
+local BAR_W = 40
 -- the edge pointer (design px): a pill with YOUR BAY and a chevron just outside it, the chevron
 -- this far in from the screen edge (further from the top, clear of the Roblox buttons)
 local POINTER_W, POINTER_H = 112, 32
@@ -145,10 +150,10 @@ end
 ------------------------------------------------------------------------------------------------
 -- Building
 
-local function chip(parent: Instance, name: string, h: number, color: Color3, order: number): Frame
+local function chip(parent: Instance, name: string, h: number, color: Color3, order: number, w: number?): Frame
 	local f = Kit.frame({
 		Name = name,
-		Size = UDim2.fromOffset(COL_W, h),
+		Size = UDim2.fromOffset(w or COL_W, h),
 		Color = color,
 		Radius = 10,
 		Stroke = true,
@@ -179,12 +184,11 @@ local function build(): Ui
 	scale.Parent = col
 	Kit.list(col, GAP, false, Enum.HorizontalAlignment.Center)
 
-	-- the tyre gauge: TRACTION on a raked yellow plate (like the NEXT RACE chip), a bar, the
-	-- traction left
-	local gauge = chip(col, "Tyres", GAUGE_H, C.Carbon, 1)
+	-- the tyre gauge: TYRES on a raked yellow plate (like the NEXT RACE chip), a bar, the grip left
+	local gauge = chip(col, "Tyres", GAUGE_H, C.Carbon, 1, GAUGE_W)
 	local plate = Kit.rakedPlate(gauge, C.Yellow, GAUGE_PLATE_W, {
 		Name = "Plate",
-		PanelWidth = COL_W,
+		PanelWidth = GAUGE_W,
 		PanelHeight = GAUGE_H,
 		Radius = 10,
 		Lip = GAUGE_LIP,
@@ -192,9 +196,9 @@ local function build(): Ui
 	})
 	Kit.text({
 		Name = "Title",
-		Text = "TRACTION",
+		Text = "TYRES",
 		Font = F.Title,
-		TextSize = 18,
+		TextSize = GAUGE_TEXT,
 		Color = C.Ink,
 		Size = UDim2.new(1, -10, 1, 0),
 		Position = UDim2.fromOffset(10, 0),
@@ -203,10 +207,10 @@ local function build(): Ui
 	})
 	local well = Kit.frame({
 		Name = "Well",
-		Size = UDim2.fromOffset(BAR_W, 14),
-		Position = UDim2.fromOffset(GAUGE_PLATE_W + 16, (GAUGE_H - GAUGE_LIP - 14) // 2),
+		Size = UDim2.fromOffset(BAR_W, 12),
+		Position = UDim2.fromOffset(GAUGE_PLATE_W + 14, (GAUGE_H - GAUGE_LIP - 12) // 2),
 		Color = C.PanelDark,
-		Radius = 7,
+		Radius = 6,
 		ZIndex = 2,
 		Parent = gauge,
 	})
@@ -214,16 +218,16 @@ local function build(): Ui
 		Name = "Fill",
 		Size = UDim2.fromScale(1, 1),
 		Color = C.Green,
-		Radius = 7,
+		Radius = 6,
 		Parent = well,
 	})
 	local pct = Kit.text({
 		Name = "Percent",
 		Text = "100%",
 		Font = F.Title,
-		TextSize = 18,
-		Size = UDim2.fromOffset(46, GAUGE_H - GAUGE_LIP),
-		Position = UDim2.fromOffset(COL_W - 54, 0),
+		TextSize = GAUGE_TEXT,
+		Size = UDim2.fromOffset(44, GAUGE_H - GAUGE_LIP),
+		Position = UDim2.fromOffset(GAUGE_W - 52, 0),
 		XAlign = Enum.TextXAlignment.Right,
 		Outline = true,
 		Parent = gauge,

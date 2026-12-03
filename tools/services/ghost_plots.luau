@@ -190,6 +190,10 @@ local GhostCars = SvcLoad.load(source, "GhostCars", {
 			end,
 		},
 		[".UI.Kit"] = { Colors = {} },
+		-- nobody racing: the plot ghosts are what this test is about
+		[".UI.RaceCalm"] = { view = function()
+			return false
+		end },
 	},
 	services = {
 		RunService = { PreRender = SvcLoad.signal(sched) },

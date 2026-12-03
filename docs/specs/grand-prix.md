@@ -434,7 +434,8 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
     and a large gear numeral (R/N/1..8) in the centre.
   - Speed in km/h (`kmh`) below, an F1-style 15-LED rev-light strip above (green → red → blue,
     filled by `shiftLight`, flashing at the limiter), and throttle/brake bars.
-  - TC/ABS/assist and A/M indicators.
+  - TC/ABS/assist and A/M indicators, in a side panel that is off in a race car (the calm race
+    screen below).
   - Bikes show CADENCE with a 0..140 scale, plus an "E  GET OFF" key hint (Y after gamepad input,
     hidden on touch). Hide it when on foot.
   - Use `Kit` fonts and colours; scale by `Kit.hudScale` (whole numbers: 1, or 2 from 2000 px
@@ -446,13 +447,15 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
   - **Car picker:** one card per owned ground car, fastest first; a tap calls JoinRace(vehicleId)
     (also to switch); WITHDRAW calls LeaveRace. Closes when entries close.
   - **Next-race chip** (top-right) when Idle: "Next race 12:31".
-  - **Start lights overlay:** 5 big red light pairs at top centre on RaceLights; also light the
-    world's `RaceLight` parts (Neon, red) for Index ≤ lit, and turn all off at −1.
-  - **Timing tower** (top left, level with the lap panel, 246 px wide) during Racing/Finishing:
-    position, team colour bar, name, and gap (leader shows lap).
+  - **Start lights:** a small Carbon pill of 5 lamps (24 px, 176 × 40) at top centre, to entrants
+    only while RaceState = "Lights" and lit is 0..5; it goes with the go (lit −1, all dark). Also
+    light the world's `RaceLight` parts (Neon, red) for Index ≤ lit, and turn all off at −1.
+  - **Timing tower** (top left, level with the lap panel, 272 × 162) during Racing/Finishing: five
+    rows (`RaceCalm.towerRows`: the leader, then two ahead of you, you and one behind; near the
+    front the first five): position, team colour bar, name, and gap.
   - **Lap panel** (top centre, 360 × 72): LAP x/y, current lap time, last lap delta and best lap,
     plus a purple flash on a race-fastest lap. Its sector strip is dropped in a race, so PitHud's
-    TRACTION gauge sits right under the timer.
+    TYRES gauge sits right under the timer.
   - **Results card** on RaceResult: position, time/gap, best lap, prize cash (count-up), fastest
     lap and record badges.
   - **Plot laps:** it also shows the plot-lap timing (Lap/Sector events) in the same lap panel
@@ -466,10 +469,18 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
   - Also renders the plot AI drivers (plot attributes AIDrivers/AIVehicle/AILapTime/AIEpoch/AITier)
     as ghost cars on their plot track using `SpeedProfile.build(TrackPath.get(origin, tier), vehicle)`
     scaled so the lap takes AILapTime. Only build these within 900 studs of the camera.
-- **`PitHud`** (in a race, from the car's attributes): a TRACTION gauge under RaceHud's top stack
+- **`PitHud`** (in a race, from the car's attributes): a compact TYRES gauge (180 × 28) under RaceHud's top stack
   (it measures the visible panels every frame), BOX BOX while `PitCall`, the bay arrow and the
   YOUR BAY edge pointer near the pit entry on the lap you are called in and on the lane, and
   PIT LANE / CREW BUSY / PIT STOP (progress) / GO GO GO (only when `PitServed`).
+- **The calm race screen (`UI/RaceCalm`):** the racer (held by the race in Grid, Lights, Racing
+  or Finishing, or seated in a race car without `RaceDone`) sees no name tags (GhostCars turns the
+  AI rivals' off, makes no player-car tags and sets every other player's
+  `DisplayDistanceType` to None on that client, restoring it after), no TopBar column (cash,
+  2X BOOST, side menu), one toast at a time (Notify: Good/Gold held until the race lets go,
+  `RaceNews`-tagged notifies dropped, `Race`-tagged, Bad and Info shown), no DriveHud side panel,
+  the small lamp row and the five-row tower. A spectator, or a finisher let go at the leaderboards,
+  keeps the tags and the menu.
 - **`PitCrew`:** draws and animates every team's six mechanics on every client from
   `ReplicatedStorage.PitStops` (see §10), and hides the car's own wheels locally while they are
   off (an AI rival's ghost is found by its `GhostId`). **`GhostCars`** drives AI rivals down the
