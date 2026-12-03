@@ -17,8 +17,9 @@
 -- tick. Players' cars carry it as attributes (TyreGrip, TyreWear, PitCall, PitState; the drive
 -- controller applies the grip). Stopping in your team's box on the pit lane starts a stop: the
 -- crew come out (PitService), the car is held and jacked up, and STOP_TIME later it goes on full
--- traction. AI rivals pace by their traction (TyrePace) and stop once in races of 3+ laps, driving
--- the pit lane at the limit and stopping at their own box, so the stop is a fair choice.
+-- traction. AI rivals pace by their traction (TyrePace) and stop once in any race where their
+-- tyres go under the BOX call with a lap still to go (Tyres.stopLap), driving the pit lane at the
+-- limit and stopping at their own box, so the stop is a fair choice.
 --
 -- Entry: while Open, a player presses GO TO RACE (teleported to the hub, the race lobby on the
 -- infield plaza: Services/Lobby), picks one of their own ground cars and is placed on the grid in
@@ -817,8 +818,10 @@ local function stopInfo(car: Car, cf: CFrame): PitService.Stop
 end
 
 -- The tyre attributes on a player's car: wear (to 0.1 %), the grip the drive controller applies,
--- and BOX BOX while traction is under the call, this isn't the final lap and nobody has taken
--- the flag yet (from then on every car finishes at the line).
+-- and BOX BOX while traction is under the call, a stop can still come before the final lap and
+-- nobody has taken the flag yet (from then on every car finishes at the line). The stop ends the
+-- lap it is made on: this lap if its pit entry is still ahead, else the next one, and neither may
+-- be the final lap (a call there would only send the car down the lane on its way to the flag).
 local function syncTyres(r: Race, car: Car, model: Model)
 	if car.bicycle then
 		return -- bicycles don't wear (Tyres.BIKE_WEAR): no gauge, no call
@@ -829,9 +832,13 @@ local function syncTyres(r: Race, car: Car, model: Model)
 		model:SetAttribute("TyreWear", wear)
 		model:SetAttribute("TyreGrip", Tyres.grip(Tyres.FULL - wear, car.bicycle, car.vehicle))
 	end
+	local t = car.t
+	local stopLap = car.lap + 1
+	if t.distance > t.nextLine * lapLength + pitWindow.entry then
+		stopLap += 1 -- past this lap's pit entry: the next chance ends the next lap
+	end
 	local call = car.traction < Tyres.BOX_CALL
-		and r.laps >= Tyres.AI_STOP_LAPS -- a stop pays in the 4-lap Feature (Tyres.AI_STOP_LAPS)
-		and car.lap + 1 < r.laps
+		and stopLap < r.laps
 		and r.state ~= States.Finishing
 		and car.pitState == nil
 	if call ~= car.sentCall then
@@ -1221,24 +1228,28 @@ local function prepareAI(car: Car)
 	car.wearPerLap = wear
 end
 
--- AI rivals stop once in races of Tyres.AI_STOP_LAPS laps or more: at the end of the lap on which
--- their traction falls through the BOX call or at half distance, whichever is first (sometimes a
--- lap early), never on the last lap, and team-mates on different laps where the race allows it.
--- AI bicycles run without a stop (their tyres don't wear, Config/Tyres); an AI motorbike stops like a car.
+-- AI rivals stop once in any race where their tyres go under the BOX call with a lap still to go
+-- (Tyres.stopLap: at the end of the first lap whose pit entry they reach under it, as a player is
+-- called in), 2026-12-03 (owner: "make other AI drivers pit as well"; until then only in races of
+-- 4 laps). For variety AI_EARLY of them go a lap early (not before lap 1) and AI_LATE a lap late,
+-- never at the end of the final lap; team-mates on different laps where the race allows it (one
+-- crew a team: startPit also waits a lap for a busy crew). AI bicycles run without a stop (their
+-- tyres don't wear, Config/Tyres); an AI motorbike stops like a car.
 local function planStops(r: Race)
-	if r.laps < Tyres.AI_STOP_LAPS then
-		return
-	end
+	local entryShare = (lapLength + pitWindow.entry) / lapLength
 	local taken: { [string]: { [number]: boolean } } = {}
 	for _, car in r.cars do
 		if not car.player and car.profile and not car.bicycle then
-			-- never later than half distance (a late stop on old tyres loses more than it saves)
-			local lap = math.ceil((Tyres.FULL - Tyres.BOX_CALL) / math.max(1, car.wearPerLap))
-			lap = math.min(lap, math.ceil(r.laps / 2))
-			if lap > 1 and rng:NextNumber() < Tyres.AI_EARLY then
-				lap -= 1
+			local lap = Tyres.stopLap(car.wearPerLap, r.laps, entryShare)
+			if not lap then
+				continue
 			end
-			lap = math.clamp(lap, 1, r.laps - 1)
+			local roll = rng:NextNumber()
+			if roll < Tyres.AI_EARLY then
+				lap = math.max(1, lap - 1)
+			elseif roll < Tyres.AI_EARLY + Tyres.AI_LATE then
+				lap = math.min(r.laps - 1, lap + 1)
+			end
 			local used = taken[car.team]
 			if not used then
 				used = {}

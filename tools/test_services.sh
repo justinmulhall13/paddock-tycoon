@@ -21,7 +21,11 @@
 #                newcomer, a decent and a fast player fare over a few hundred Grand Prix each in the
 #                Rental Kart, the GP-1 and the Hypercar (no row with a circuit best easier than before)
 #   race_launch  (tools/test_race_launch.luau, bundled) RaceService's own prepareAI and pitStep on the
-#                real circuit: reactions inside AI_REACTION, launches and pit exits on AI_LAUNCH
+#                real circuit: reactions inside AI_REACTION, launches and pit exits on AI_LAUNCH;
+#                tyres and stops: a stop pays from under 60 % with the final lap ahead and never on
+#                tyres that stay above it, whole races on the real aiDistance (the planned stop beats
+#                none in a Grand Prix and a Feature), planStops (AI stops in a Grand Prix, none in a
+#                Shootout or Sprint) and the BOX BOX call
 #   migrate      PlayerData's save migration: damaged saves, Owner Door, GP best, pruning
 #   daily        RewardService's daily streak, the Streak Save and the playtime gifts
 #   trophies     RewardService: a burst of trophies (even over several checks seconds apart) is one

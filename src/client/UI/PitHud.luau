@@ -526,12 +526,14 @@ local function layout(u: Ui)
 	u.col.Position = UDim2.fromOffset(math.floor(x - COL_W * scale / 2 + 0.5), math.floor(y + 0.5))
 end
 
+-- Green on fresh tyres, yellow and orange as they wear toward the knee (they still grip close to
+-- new), red under the BOX call where they go off (Config/Tyres: the knee and the call are 60 %).
 local function gaugeColor(traction: number): Color3
 	if traction >= 85 then
 		return C.Green
-	elseif traction >= Tyres.BOX_CALL then
+	elseif traction >= 72 then
 		return C.Yellow
-	elseif traction >= 60 then
+	elseif traction >= Tyres.BOX_CALL then
 		return C.Orange
 	end
 	return C.Red

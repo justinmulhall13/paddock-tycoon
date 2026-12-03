@@ -5,31 +5,42 @@
 --
 -- Traction is tyre life, FULL (100 %) down to FLOOR (PitHud's TRACTION gauge shows it). It wears with
 -- distance and with cornering load: every 1,000 studs cost BASE_WEAR, plus LOAD_WEAR for each g of
--- lateral load (speed^2 x path curvature at the 10 Hz race tick). Since 2026-11-19 (the owner: the
--- traction went down too fast) that is 0.4 of the old rate: driven at 0.85 of the ideal profile on
--- the Grand Prix circuit about 10 % a lap on the Rental Kart, 12 % on the Racing Kart and 12-13 % in
--- a single-seater (scaled from the old 25 %, 29 % and 30-31 %), so a 3-lap Grand Prix ends at about
--- 60-70 % and only the 4-lap Feature takes the tyres under BOX_CALL. Pedal bicycles don't wear
--- (BIKE_WEAR 0): a bicycle has to stay planted, and a stop never paid on one. The Grand Prix Motorbike
--- (2026-12-01) is no bicycle: it wears, loses grip and pits like a single-seater (RaceService keys
--- the rule on the Bicycle class, not the Bike seat), so a race on it is no faster than its lap says.
+-- lateral load (speed^2 x path curvature at the 10 Hz race tick). Pedal bicycles don't wear
+-- (BIKE_WEAR 0): a bicycle has to stay planted, and a stop never paid on one. The Grand Prix
+-- Motorbike (2026-12-01) is no bicycle: it wears, loses grip and pits like a single-seater
+-- (RaceService keys the rule on the Bicycle class, not the Bike seat).
 --
--- Grip follows traction on a curve (Tyres.grip): the tyres feel close to new down to KNEE, then
--- fall away to the grip floor: GRIP_AT_KNEE (90 %) at the knee, GRIP_FLOOR (60 %) at the floor, 55 %
--- on the Racing Kart and 50 % on the Rental Kart (karts lose less time per unit of grip).
---
--- A stop costs about 13 s in a kart and 15-18 s in a single-seater (the pit lane at PIT_LIMIT
--- between limitIn and limitOut, braking into the box, STOP_TIME and back up to speed). Estimated
--- gain of one stop against none at 0.85 skill was estimated for the old wear (the Grand Prix +4.5 to
--- +12 s, the Feature +13 to +21 s); at the slower wear only the Feature calls a stop
--- (AI_STOP_LAPS 4), and the gain there is not re-estimated.
+-- 2026-12-03 (owner: "theres not benefit to pitting right now make it more necessary once you get
+-- like under 60% traction and make other AI drivers pit as well"). Measured on the Grand Prix
+-- circuit with RaceService's own prepareAI and pitStep (tools/test_race_launch.luau): a stop
+-- costs 9-10 s in a kart and 13.5-15 s in a single-seater or the Hypercar (the lane at PIT_LIMIT,
+-- braking into the box, STOP_TIME and back up to speed), but the old curve lost only 1-3 s a lap
+-- in a kart and 6-12 s in a single-seater at 60-70 % and the old wear (9-18 % a lap) left a
+-- 3-lap Grand Prix at 55-75 %, so a stop lost 5-9 s there and never paid in a kart even in the
+-- Feature. Now:
+--   * wear is mostly distance (BASE_WEAR), so every class meets the same strategy: about 22 % a lap
+--     in a kart and 23-26 % in a single-seater or the Hypercar at 0.75-0.95 of the ideal profile
+--     (faster drivers still wear a little more through the cornering term). A One-Lap Shootout
+--     ends near 77 %; a Sprint crosses 60 % late on its final lap and ends at 48-56 % (no stop:
+--     the call never comes on the final lap, and the lap or so below the knee costs 1-3 s); a
+--     Grand Prix and a Feature cross it on lap 2, before its pit entry;
+--   * grip stays close to new down to KNEE (60 %: GRIP_AT_KNEE 0.95 there, a single-seater about
+--     2 s a lap slower), then falls away to the vehicle's floor grip at FLOOR (40 %). A car under
+--     60 % with a lap or more to go loses more than a stop costs over that lap (it keeps wearing
+--     into the floor), one whose tyres stay above 60 % to the flag loses a second or two a lap at
+--     most and a stop never pays;
+--   * BOX_CALL is the knee: the team calls BOX BOX under 60 % while a stop can still come before
+--     the final lap, and AI rivals plan their stop by the same rule (Tyres.stopLap) in any race.
+-- Karts lose little time a lap per unit of grip (low power, little speed to lose in the bends), so
+-- their floor grip is lower (GRIP_FLOOR_BY_VEHICLE) for a stop to pay on them too.
 --
 -- Race cars carry the state as model attributes (RaceService writes them, DriveController and
 -- PitHud read them):
 --   TyreGrip  tyre friction multiplier, Tyres.grip(traction)
 --   TyreWear  100 - traction (%)
 --   PitLimit  pit-lane speed limit (studs/s)
---   PitCall   true while the team calls the car in (traction under BOX_CALL, not on the final lap)
+--   PitCall   true while the team calls the car in (traction under BOX_CALL and a stop can still
+--             come before the final lap: this lap's pit entry is ahead, or the next lap is not the last)
 --   PitState  nil | "Lane" (on the pit lane) | "Wait" (in the box, crew busy) | "Service" | "Out"
 --   PitAt     server time the current stop started (PitState "Service")
 --   PitServed set as PitState turns "Out": true when the stop fitted new tyres, false when it was
@@ -39,20 +50,21 @@ local TyrePace = require("./TyrePace")
 local Tyres = {}
 
 Tyres.FULL = 100
-Tyres.FLOOR = 50 -- traction never falls below this
-Tyres.BASE_WEAR = 0.72 -- traction % per 1,000 studs
-Tyres.LOAD_WEAR = 5.5 -- traction % per 1,000 studs per g of lateral load
+Tyres.FLOOR = 40 -- traction never falls below this
+Tyres.BASE_WEAR = 4.3 -- traction % per 1,000 studs (21 % of a 4,916-stud Grand Prix lap)
+Tyres.LOAD_WEAR = 1.5 -- traction % per 1,000 studs per g of lateral load
 Tyres.LOAD_CAP = 5 -- g: a sample above this (a bad speed sample) counts as this
 Tyres.BIKE_WEAR = 0 -- pedal bicycles don't wear: a bicycle has to stay planted, and a stop never paid on one
-Tyres.KNEE = 75 -- traction where the tyres go off (Tyres.grip)
-Tyres.GRIP_AT_KNEE = 0.9 -- grip left at KNEE
-Tyres.GRIP_FLOOR = 0.6 -- grip left at FLOOR
--- Karts lose less time a lap per unit of grip (low power, little speed to lose in the bends), so
--- their tyres go further off for a stop to pay on them too.
-Tyres.GRIP_FLOOR_BY_VEHICLE = { RentalKart = 0.5, RacingKart = 0.55 } :: { [string]: number }
+Tyres.KNEE = 60 -- traction where the tyres go off (Tyres.grip)
+Tyres.GRIP_AT_KNEE = 0.95 -- grip left at KNEE
+Tyres.GRIP_FLOOR = 0.45 -- grip left at FLOOR
+-- Karts lose little time a lap per unit of grip (low power, little speed to lose in the bends), so
+-- their tyres go further off for a stop to pay on them too (TyrePace: a Rental Kart at 0.5 grip is
+-- only 5 % slower, at 0.2 grip 33 %).
+Tyres.GRIP_FLOOR_BY_VEHICLE = { RentalKart = 0.2, RacingKart = 0.25 } :: { [string]: number }
 Tyres.BIKE_GRIP_AT_KNEE = 0.95 -- pedal bicycles
 Tyres.BIKE_GRIP_FLOOR = 0.85
-Tyres.BOX_CALL = 75 -- traction under which the team calls BOX BOX (never on the final lap)
+Tyres.BOX_CALL = 60 -- traction under which the team calls BOX BOX (only while a stop can still come before the final lap)
 
 -- Pit lane and the stop
 Tyres.PIT_LIMIT = 100 / 1.6 -- studs/s between the PIT LIMIT and END LIMIT lines (100 km/h)
@@ -69,9 +81,9 @@ Tyres.SIGNAL = 4.55 -- the lollipop goes up; the car goes at STOP_TIME
 Tyres.JACK_LIFT = 0.45 -- studs a car is lifted
 Tyres.BIKE_LIFT = 0.3 -- studs a motorbike is lifted on its paddock stand
 
--- AI rivals
-Tyres.AI_STOP_LAPS = 4 -- AI rivals stop once (and players are called in) in races this long or longer
-Tyres.AI_EARLY = 0.3 -- chance an AI rival stops a lap earlier than its tyres ask (not before lap 1)
+-- AI rivals (one stop at most, planned by Tyres.stopLap, in any race long enough for it)
+Tyres.AI_EARLY = 0.25 -- chance an AI rival that stops goes in a lap earlier than its tyres ask (not before lap 1)
+Tyres.AI_LATE = 0.15 -- chance it goes a lap later (never at the end of the final lap)
 Tyres.AI_BRAKE = 0.55 -- share of its braking limit an AI rival uses into the pit lane and its box
 
 local G_STUDS = 9.81 / 0.448 -- 1 g in studs/s^2 (VehicleSpecs.METERS_PER_STUD)
@@ -99,6 +111,22 @@ function Tyres.grip(traction: number, bike: boolean?, vehicleId: string?): numbe
 		then Tyres.BIKE_GRIP_FLOOR
 		else (vehicleId and Tyres.GRIP_FLOOR_BY_VEHICLE[vehicleId]) or Tyres.GRIP_FLOOR
 	return knee - (knee - floor) * (Tyres.KNEE - t) / (Tyres.KNEE - Tyres.FLOOR)
+end
+
+-- The lap at whose end a car wearing `wearPerLap` traction % a lap stops in a race of `laps` laps:
+-- the first lap whose pit entry (`entryShare` of the way round it) it reaches under BOX_CALL,
+-- which is when the team calls it in. Nil when that is the final lap or later (no stop pays: the
+-- tyres stay above the knee to the pit entry of the last lap that can end in a stop).
+function Tyres.stopLap(wearPerLap: number, laps: number, entryShare: number): number?
+	if wearPerLap <= 0 then
+		return nil
+	end
+	for k = 1, laps - 1 do
+		if Tyres.FULL - wearPerLap * (k - 1 + entryShare) < Tyres.BOX_CALL then
+			return k
+		end
+	end
+	return nil
 end
 
 -- Lap time on tyres at `grip` over the fresh lap (TyrePace; an unknown vehicle takes the F4's).
