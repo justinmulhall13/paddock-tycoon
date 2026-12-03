@@ -73,7 +73,8 @@
 #   race_tags    Controllers/GhostCars: Grand Prix name tags are small (22 px tall, at most 104 px wide,
 #                pixel sized, out to 160 studs; were 36 x 176 out to 240), an AI rival's says its
 #                surname; a car right behind another stacks its tag a row up; another player's race
-#                car gets the same tag and their own overhead name hides while they drive it
+#                car gets the same tag and their own overhead name hides while they drive it; every
+#                plate's name takes the ink (white or dark) with more contrast (Pink and Green dark)
 set -e
 cd "$(dirname "$0")/.."
 S=src/server/Services

@@ -18,6 +18,8 @@
 --      the old step of exactly one height always came within the gap of the tag below, so the
 --      second car's name hid instead), a third hides until it is clear; a tag RaceHud turned off
 --      under the start lights takes no room
+--   T5 every plate's name has the ink (white or dark) with more contrast, at least 4:1: the Pink and
+--      lifted Green plates take dark ink (about 5.2:1; white with no stroke at 14 px was 3.3:1)
 --   T4 another player's race car gets the same small tag and their own overhead name hides while
 --      they sit in it; it comes back when they get out, and the tag goes and the name comes back
 --      when the race is over (the car leaves race mode); no tag on your own car or a plot car
@@ -152,8 +154,20 @@ local function color(r, g, b)
 		G = g,
 		B = b,
 		ToHSV = function(self)
-			local hi, lo = math.max(self.R, self.G, self.B), math.min(self.R, self.G, self.B)
-			return 0, (if hi > 0 then (hi - lo) / hi else 0), hi
+			local r, g, b = self.R, self.G, self.B
+			local hi, lo = math.max(r, g, b), math.min(r, g, b)
+			local d = hi - lo
+			local h = 0
+			if d > 0 then
+				if hi == r then
+					h = ((g - b) / d) % 6
+				elseif hi == g then
+					h = (b - r) / d + 2
+				else
+					h = (r - g) / d + 4
+				end
+			end
+			return h / 6, (if hi > 0 then d / hi else 0), hi
 		end,
 	}
 end
@@ -165,17 +179,25 @@ local Color3 = {
 		h = string.gsub(h, "#", "")
 		return color(tonumber(string.sub(h, 1, 2), 16) / 255, tonumber(string.sub(h, 3, 4), 16) / 255, tonumber(string.sub(h, 5, 6), 16) / 255)
 	end,
-	fromHSV = function(_h, _s, v)
-		return color(v, v, v)
+	fromHSV = function(h, sat, v)
+		local i = math.floor(h * 6) % 6
+		local f = h * 6 - math.floor(h * 6)
+		local p, q, t = v * (1 - sat), v * (1 - f * sat), v * (1 - (1 - f) * sat)
+		local rgb = ({ { v, t, p }, { q, v, p }, { p, v, t }, { p, q, v }, { t, p, v }, { v, p, q } })[i + 1]
+		return color(rgb[1], rgb[2], rgb[3])
 	end,
 	new = function(r, g, b)
 		return color(r, g, b)
 	end,
 }
 
-local INK, WHITE = { name = "Ink" }, { name = "Text" }
+-- Kit's real colours (UI/Kit: Ink rgb(24, 26, 40), Text white, Disabled rgb(118, 126, 150))
+local INK, WHITE = Color3.fromRGB(24, 26, 40), Color3.fromRGB(255, 255, 255)
+local function luma(c)
+	return 0.299 * c.R + 0.587 * c.G + 0.114 * c.B
+end
 local Kit = {
-	Colors = { Disabled = color(0.46, 0.49, 0.59), Outline = color(0.08, 0.08, 0.12), White = WHITE, Text = WHITE, Ink = INK },
+	Colors = { Disabled = Color3.fromRGB(118, 126, 150), Outline = Color3.fromRGB(20, 20, 30), White = WHITE, Text = WHITE, Ink = INK },
 	Fonts = { Title = "FredokaOne" },
 	corner = function() end,
 	stroke = function(parent, _c, thickness)
@@ -184,8 +206,15 @@ local Kit = {
 	flatLip = function(parent, lip)
 		parent.lip = lip
 	end,
-	inkOn = function(fill, _size)
-		return if fill.R + fill.G + fill.B > 2.2 then INK else WHITE
+	-- as the real Kit.inkOn: dark ink on a light fill, or under 18 px on a fill with luma over 0.55
+	inkOn = function(fill, size)
+		local hi, lo = math.max(fill.R, fill.G, fill.B), math.min(fill.R, fill.G, fill.B)
+		local sat = if hi > 0 then (hi - lo) / hi else 0
+		local l = luma(fill)
+		if l > 0.82 or (l > 0.62 and sat < 0.22) or (size and size < 18 and l > 0.55) then
+			return INK
+		end
+		return WHITE
 	end,
 	text = function(props)
 		local t = inst("TextLabel", { Name = props.Name, Text = props.Text, TextSize = props.TextSize, TextColor3 = props.Color, Size = props.Size })
@@ -196,8 +225,13 @@ local Kit = {
 
 local Teams = {
 	ById = {
+		-- every team's primary (Shared.Config.Teams)
 		Vesuvio = { id = "Vesuvio", primary = "#C1121F" },
+		Kestrel = { id = "Kestrel", primary = "#FF6F1F" },
 		Argent = { id = "Argent", primary = "#C7CCD1" },
+		Tempest = { id = "Tempest", primary = "#13203F" },
+		Ironbridge = { id = "Ironbridge", primary = "#0E4D3A" },
+		Flare = { id = "Flare", primary = "#FF3E9A" },
 	},
 }
 local AI_NAMES = { "Teo Ashcombe", "Rhea Lindqvist", "Dario Venn", "Ines Moreau", "Kofi Asante-Reid", "Bruno Castellan", "Aled Penhallow", "Noor Haddad", "Oskar Brekke", "Tomas Ferreiro", "Leon Achterberg", "Cass Delaney", "Priya Raman", "Felix Okoro", "Zara Quinlan", "Matteo Lunardi", "Elsa Norberg", "Diego Arancibia", "Ren Okabe", "Sacha Morel" }
@@ -311,10 +345,36 @@ for _, name in AI_NAMES do
 end
 print(("  widths %d to %d px, mean %.0f"):format(minW, maxW, sumW / #AI_NAMES))
 check(T.tagText("Cool Racer", false) == "Cool Racer", "T2 a player's display name is kept whole")
--- a light plate (Silver) gets dark ink: text this small has no stroke
-do
-	local bb = T.nameTag(part("Root"), "Moreau", "Argent")
-	check(bb:FindFirstChild("Plate"):FindFirstChild("Name").TextColor3 == INK, "T1 dark ink on the Silver plate")
+-- T5 the ink: 14 px text has no stroke in the Kit, so the ink alone has to stand out. Each plate
+-- takes whichever of white and dark ink has more WCAG contrast; the old Kit.inkOn left the mid-tone
+-- Pink and lifted Green plates plain white at about 3.3:1 (dark ink about 5.2:1).
+local function lin(x)
+	return if x <= 0.04045 then x / 12.92 else ((x + 0.055) / 1.055) ^ 2.4
+end
+local function lum(c)
+	return 0.2126 * lin(c.R) + 0.7152 * lin(c.G) + 0.0722 * lin(c.B)
+end
+local function ratio(a, b)
+	local la, lb = lum(a), lum(b)
+	return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05)
+end
+local MIN_CONTRAST = 4.0 -- the worst plate (the no-team grey) manages 4.3 with its better ink
+local WANT_INK = { Argent = INK, Kestrel = INK, Flare = INK, Ironbridge = INK, Vesuvio = WHITE, Tempest = WHITE }
+print("Tag ink by plate (contrast with white / dark ink):")
+for _, teamId in { "Vesuvio", "Kestrel", "Argent", "Tempest", "Ironbridge", "Flare", "none" } do
+	local bb = T.nameTag(part("Root"), "Moreau", if teamId == "none" then nil else teamId)
+	local plate = bb:FindFirstChild("Plate")
+	local fill = plate.BackgroundColor3
+	local ink = plate:FindFirstChild("Name").TextColor3
+	local w, d = ratio(fill, WHITE), ratio(fill, INK)
+	local got = ratio(fill, ink)
+	print(("  %-10s luma %.2f  white %.2f  dark %.2f  -> %s"):format(teamId, luma(fill), w, d, if ink == INK then "dark" else "white"))
+	check(ink == INK or ink == WHITE, "T5 %s: the ink is the Kit's white or dark ink", teamId)
+	check(got >= math.max(w, d) - 1e-9, "T5 %s: the ink with more contrast (%.2f, the other ink %.2f)", teamId, got, if ink == INK then w else d)
+	check(got >= MIN_CONTRAST, "T5 %s: name contrast %.2f (want at least %.1f)", teamId, got, MIN_CONTRAST)
+	if WANT_INK[teamId] then
+		check(ink == WANT_INK[teamId], "T5 %s: %s ink", teamId, if WANT_INK[teamId] == INK then "dark" else "white")
+	end
 end
 
 ------------------------------------------------------------------------------------------------

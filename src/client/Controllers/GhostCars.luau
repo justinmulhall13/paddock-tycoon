@@ -564,8 +564,8 @@ end
 -- A rival's name tag, in the chunky Kit look (not a broadcast caption): a small solid plate in the
 -- team colour (a dark primary, navy or racing green, is lifted to a brighter shade of itself), a
 -- solid 2 px dark outline and a hard lip, and the name in FredokaOne, white or dark ink by the
--- plate (Kit.inkOn). The owner's play-test (2026-12-03): "in the race the floating names were way
--- too big". They were 36 px tall and up to 176 px wide (18 px capitals, the full name), on every
+-- plate (tagInk: whichever stands out more). The owner's play-test (2026-12-03): "in the race
+-- the floating names were way too big". They were 36 px tall and up to 176 px wide (18 px capitals, the full name), on every
 -- rival out to 240 studs, so the grid was a wall of plates. Now the smallest crisp Kit text
 -- (Kit.MIN_TEXT), the surname only for an AI rival, as a broadcast does, in plain case: 22 px tall
 -- and 52 to 100 px wide, out to 160 studs. The size is in pixels (offsets), so it never grows as a
@@ -581,6 +581,29 @@ local TAG_PAD = 6 -- px either side of the name
 local TAG_MAX_W = 100 -- px, the plate at most (a longer name is cut with "...")
 local TAG_GAP = 3 -- px kept between two tags on screen
 local TAG_LIFT = 4.6 -- studs above the ground under the car (clear of a rider's helmet)
+
+-- WCAG relative luminance of a colour (sRGB, linearised): the contrast measure for the tag ink.
+local function luminance(c: Color3): number
+	local function lin(x: number): number
+		return if x <= 0.04045 then x / 12.92 else ((x + 0.055) / 1.055) ^ 2.4
+	end
+	return 0.2126 * lin(c.R) + 0.7152 * lin(c.G) + 0.0722 * lin(c.B)
+end
+
+local function contrast(a: Color3, b: Color3): number
+	local la, lb = luminance(a), luminance(b)
+	return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05)
+end
+
+-- The tag's ink: whichever of the Kit's white text and dark ink stands out more on the plate.
+-- Kit.inkOn only turns to dark ink on a light plate or one with luma over 0.55, and 14 px text gets
+-- no stroke, so the mid-tone plates were plain white at about 3.3:1: Pink (#FF3E9A, luma 0.51) and
+-- the lifted Green (#289E7A, luma 0.47). Dark ink there is about 5.2:1. The no-team grey goes to
+-- dark ink too (4.3 against 4.0); Red and the lifted Blue keep white (6.2 and 7.6).
+local function tagInk(fill: Color3): Color3
+	local white, ink = Kit.Colors.Text, Kit.Colors.Ink
+	return if contrast(fill, ink) > contrast(fill, white) then ink else white
+end
 
 local function tagFill(team: { primary: string }?): Color3
 	if not team then
@@ -634,8 +657,8 @@ local function nameTag(root: BasePart, text: string, teamId: string?, lift: numb
 		Text = text,
 		Font = Kit.Fonts.Title,
 		TextSize = TAG_TEXT,
-		-- dark ink on a light or bright plate: text this small gets no stroke in the Kit
-		Color = Kit.inkOn(fill, TAG_TEXT),
+		-- text this small gets no stroke in the Kit, so the ink alone has to stand out (tagInk)
+		Color = tagInk(fill),
 		XAlign = Enum.TextXAlignment.Center,
 		Position = UDim2.fromOffset(TAG_PAD / 2, 0),
 		Size = UDim2.new(1, -TAG_PAD, 1, -TAG_LIP),
