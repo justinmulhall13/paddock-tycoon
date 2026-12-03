@@ -2164,6 +2164,11 @@ local function lobby(ctx: Ctx, m: Model)
 	pl.Brightness = 1.5
 	pl.Color = Color3.fromRGB(255, 230, 190)
 	pl.Parent = glow
+	-- ceiling lights under the glow band (owner 2026-12-03: "theres also no lights currently in
+	-- the pavalion"): over the desk, the doorway and the cabinet
+	for _, lx in { -11, 0, 11.5 } do
+		ceilingLight(ctx, m, lx, 10.3, zc, 7, 16)
+	end
 	-- reception desk left of the doorway
 	box(ctx, m, Vector3.new(8, 3, 2), -11, LF + 1.5, zc + 1, { Color = ctx.colors.primary, Material = Enum.Material.SmoothPlastic, Name = "Desk" })
 	box(ctx, m, Vector3.new(8.4, 0.3, 2.4), -11, LF + 3.15, zc + 1, { Color = Palette.White, Material = Enum.Material.Marble, Name = "DeskTop" })

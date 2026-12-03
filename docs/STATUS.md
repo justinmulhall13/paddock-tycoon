@@ -44,6 +44,16 @@ Lights, Racing or Finishing, or sits in a race car without `RaceDone`. Spectator
   screenshot mismatch noted in the audit: 2X BOOST and the priced buttons showed under the lights
   although the old quiet fold should have hidden them (moot now, the column is gone from the grid).
 
+
+
+## Pavilion ceiling lights (branch playtest/1203-lights, 2026-12-03)
+Owner: "theres also no lights currently in the pavalion". The plaza's Robux Showroom (the glass
+pavilion beside the hub) had only two narrow turntable spots, and each team HQ's glass reception
+pavilion had only the trophy cabinet's light.
+- Showroom: two warm ceiling strips under the roof (either side of the turntables), three
+  PointLights each (range 26), always on like the spots.
+- HQ reception: three ceiling lights under the glow band (over the desk, the doorway and the cabinet).
+- Studio checks: walk into both at night and by day; nothing pokes through the roof or glass.
 ## One hub: spawn, race lobby and trophies in one spot (lane hub, branch playtest/1203-hub, 2026-12-03, not yet checked in Studio)
 Owner: "Wait bro the race lobby should be the same spot where u spawn in which should eb the same
 spot as the main place with all the trophies and leaderboards and shi."

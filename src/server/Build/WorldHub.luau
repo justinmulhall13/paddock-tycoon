@@ -828,6 +828,22 @@ local function showroom(m: Model)
 		-- these posts stand beyond the floor slab, so give them a foot block down to the plaza
 		P(m, Vector3.new(1.3, 1, 1.3), CFrame.new(rx1 - 0.9, PY + 0.5, sz * (rz - 0.9)), { Color = INK, Material = Enum.Material.Granite, Name = "ShowroomFoot" })
 	end
+	-- ceiling lights (owner 2026-12-03: "theres also no lights currently in the pavalion"): two
+	-- warm strips under the roof, one each side of the turntables' spots, lighting the whole
+	-- floor and the feature wall around the clock (display lighting, like the spots)
+	for _, lx in { gx + 9, postX1 - 6 } do
+		local strip = P(m, Vector3.new(1.2, 0.2, 2 * gz - 12), CFrame.new(lx, fy + H - 0.1, 0), { Color = Color3.fromRGB(255, 248, 230), Material = Enum.Material.Neon, CastShadow = false, CanCollide = false, Name = "ShowroomCeilingLight" })
+		for _, lz in { -24, 0, 24 } do
+			local a = Instance.new("Attachment")
+			a.Position = Vector3.new(0, -0.1, lz)
+			a.Parent = strip
+			local l = Instance.new("PointLight")
+			l.Range = 26
+			l.Brightness = 1.2
+			l.Color = Color3.fromRGB(255, 236, 206)
+			l.Parent = a
+		end
+	end
 	-- turntables; the Shop service parks the showcase vehicles on top (y = fy + 0.8)
 	for i, slot in { "AeroFormula", "Hypercar" } do
 		local z = if i == 1 then -18 else 18
