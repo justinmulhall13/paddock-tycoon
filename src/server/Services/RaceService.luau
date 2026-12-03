@@ -75,6 +75,10 @@ local AI_BOX_WAIT = 8 -- seconds an AI rival waits at its box for a busy crew be
 local ENV_STEP = 2 -- studs/s between samples of an AI rival's acceleration and braking envelope
 local RUN_OUT_YIELD = 200 -- race ticks of the AI run-out (runOutAI) between yields
 local BOARDS_STREAM_TIMEOUT = 4 -- seconds the finish arrival at the leaderboards may take to stream in
+local BOARDS_SEAT_WAIT = 0.5 -- seconds the finish arrival waits for the race seat to let go
+local BOARDS_MOVE_TRIES = 4 -- moves to the leaderboards before giving up (the client may undo one)
+local BOARDS_MOVE_GAP = 0.25 -- seconds between those checks
+local BOARDS_ARRIVED = 20 -- studs from the arrival point that count as there
 
 -- An AI rival's run through the pit lane, by race distance. Phases use the players' PitState
 -- names: "Lane" (in, braking for the limit and then its box), "Wait" (at the box, crew busy),
@@ -608,9 +612,39 @@ local function moveToBoards(p: Player, cf: CFrame)
 	if hum.SeatPart ~= nil then
 		hum.Sit = false
 	end
+	-- The driver's own client owns the character, still joined to the race seat on its side for a
+	-- moment after the car goes: a move made in that same frame is overwritten by the client's next
+	-- physics update, which left the driver standing where the car stopped (Studio drive
+	-- 2026-12-03). So wait until the seat has let go, move, then check and move again if the
+	-- character came back (BOARDS_MOVE_TRIES, BOARDS_MOVE_GAP apart).
+	local t0 = os.clock()
+	while hum.SeatPart ~= nil and os.clock() - t0 < BOARDS_SEAT_WAIT do
+		task.wait()
+	end
+	local function gone(): boolean
+		return not char.Parent or not root.Parent or hum.Health <= 0 or hum.SeatPart ~= nil
+	end
+	if gone() then
+		return -- died, left, or still seated: left alone
+	end
 	char:PivotTo(cf)
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.AssemblyAngularVelocity = Vector3.zero
+	-- the checks run on their own so the driver is let go at once (sendToBoards goes on)
+	task.spawn(function()
+		for _ = 1, BOARDS_MOVE_TRIES - 1 do
+			task.wait(BOARDS_MOVE_GAP)
+			if gone() or p.Character ~= char then
+				return -- died, left, respawned or got into a vehicle meanwhile: left alone
+			end
+			if (root.Position - cf.Position).Magnitude <= BOARDS_ARRIVED then
+				return
+			end
+			char:PivotTo(cf)
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+		end
+	end)
 end
 
 local function sendToBoards(car: Car)

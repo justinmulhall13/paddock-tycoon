@@ -39,6 +39,7 @@
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Vector3 = require("../lib/rbxshim").Vector3
+local CFrame = require("../lib/rbxshim").CFrame
 local Races = require("../../src/shared/Config/Races")
 local Vehicles = require("../../src/shared/Config/Vehicles")
 local Catalog = require("../../src/shared/Config/Catalog")
@@ -119,7 +120,7 @@ local plotList = {}
 for i, t in Teams.List do
 	plotList[i] = { index = i, team = t, owner = nil }
 end
-local HOME, LOBBY, BOARDS = "home", "lobby", "boards"
+local HOME, LOBBY, BOARDS = CFrame.new(400, 3, 0), CFrame.new(0, 3, -400), CFrame.new(76, 3, 0)
 
 local players = {
 	GetPlayers = function()
@@ -290,12 +291,18 @@ local function newPlayer(name)
 	p.pivots = {}
 	-- on foot, standing (sendToBoards checks the humanoid and clears the root's velocity)
 	local hum = { Health = 100, SeatPart = nil, Sit = false }
-	local root = { Position = Vector3.new(0, 3, 0), AssemblyLinearVelocity = "moving", AssemblyAngularVelocity = "spinning" }
+	local root = { Parent = true, Position = Vector3.new(0, 3, 0), AssemblyLinearVelocity = "moving", AssemblyAngularVelocity = "spinning" }
 	p.hum, p.root = hum, root
 	p.Character = {
 		Parent = true,
 		PivotTo = function(_, cf)
 			table.insert(p.pivots, cf)
+			-- p.undo > 0: the driver's client puts the character back that many times (it owns it)
+			if (p.undo or 0) > 0 then
+				p.undo -= 1
+			else
+				root.Position = cf.Position
+			end
 		end,
 		FindFirstChild = function(_, name)
 			return if name == "HumanoidRootPart" then root else nil
@@ -528,6 +535,9 @@ do
 	local cash0 = PD.sessions[W].data.cash
 	-- W crosses the line for the last time (raceCrossing calls finish at the flag)
 	wCar.lap = r.laps
+	-- the driver's client undoes the first move (it still owns the character, joined to the race
+	-- seat on its side for a moment: Studio drive 2026-12-03 left the finisher where the car stopped)
+	W.undo = 1
 	T.finish(r, wCar, sched.now)
 	check(state() == Races.States.Finishing, "slot 4: %s after the flag, wanted Finishing", tostring(state()))
 	sched.advance(0.1)
@@ -535,6 +545,11 @@ do
 	check(#W.pivots == before + 1 and W.pivots[#W.pivots] == BOARDS, "slot 4: the finisher was not put at the leaderboards (%s)", tostring(W.pivots[#W.pivots]))
 	check(#W.streamed == 1, "slot 4: the leaderboards were not streamed in first (%d requests)", #W.streamed)
 	check(W.root.AssemblyLinearVelocity ~= "moving" and W.root.AssemblyAngularVelocity ~= "spinning", "slot 4: the finisher's velocity was not cleared")
+	check(W:GetAttribute("RaceFinished") ~= nil, "slot 4: the finisher was not let go at once (waited on the move checks)")
+	sched.advance(0.3)
+	check(#W.pivots == before + 2 and (W.root.Position - BOARDS.Position).Magnitude < 1, "slot 4: the move the client undid was not made again (%d moves, at %s)", #W.pivots - before, tostring(W.root.Position))
+	sched.advance(1)
+	check(#W.pivots == before + 2, "slot 4: the finisher was moved again once at the leaderboards (%d moves)", #W.pivots - before)
 	check(W:GetAttribute("RaceEntered") ~= nil and T.entered[W] ~= nil, "slot 4: the finisher left the entry list at the flag (the results card and the held finish moments need it)")
 	-- let go at the boards (2026-12-03 review): RaceFinished = the race, so Races.held is false and
 	-- the menus, the shop, PADDOCK and free roam (VehicleService inGrandPrix) open again
@@ -568,7 +583,7 @@ do
 	check(them ~= nil and not them.finished and not them.dnf, "slot 4: the driver still running is not listed running")
 	check(models[R] == nil and R.pivots[#R.pivots] == BOARDS, "slot 4: the driver still running was not sent to the leaderboards at the results")
 	check(R:GetAttribute("RaceFinished") == R:GetAttribute("RaceEntered") and R:GetAttribute("RaceEntered") ~= nil, "slot 4: the driver taken to the boards at the results was not let go")
-	check(#W.pivots == before + 1, "slot 4: the finisher was moved again at the results")
+	check(#W.pivots == before + 2, "slot 4: the finisher was moved again at the results")
 	local wp, rp, qp = #W.pivots, #R.pivots, #Q.pivots
 	to(sched.now + Races.RESULTS_SECONDS + 1)
 	check(#W.pivots == wp and #R.pivots == rp, "slot 4: cleanup sent a driver at the leaderboards home (%s, %s)", tostring(W.pivots[#W.pivots]), tostring(R.pivots[#R.pivots]))
