@@ -32,8 +32,9 @@
 --             causeway; no road within 600: the nearest depot pad); lifts a flying car off the
 --             circuit; keeps the flying car inside |x|, |z| <= 7000 under the 1200 ceiling (the
 --             one ceiling everywhere), at least 10 over the ground or the sea; and measures speed
---             on the horizontal only. Another team's paddock follows its door rule (Plots ejects a
---             visitor's car the door does not let in). A reset that moves a car more than
+--             on the horizontal only. Another team's paddock follows its door rule: the guard
+--             puts a car the door does not let in out on the promenade road (paddockEject; Plots
+--             only sends out walkers). A reset that moves a car more than
 --             Island.Streaming.farReset streams the target in first, in its own task. Roam earns
 --             no lap or race cash (Laps counts Mode "Plot" only).
 local Players = game:GetService("Players")
@@ -124,6 +125,7 @@ local ROAM_WATER_UNDER = 4 -- ... or under WATER_Y - this anywhere outside the h
 local ROAM_ROAD_REACH = 600 -- resets look for a road this close, else the nearest depot pad
 local ROAM_RESET_LIFT = 2 -- reset targets: this far over the road or pad top (like the circuit)
 local ROAM_FLIGHT_SLACK = 20 -- flying: above FLIGHT_CEILING + this is out of the flight box
+local ROAM_FLIGHT_EDGE_SLACK = 50 -- flying: past FLIGHT_HALF + this on a side is out of the flight box
 local ROAM_FLIGHT_FLOOR = 10 -- a clamped flying car stays this high over the ground or the sea
 local ROAM_CAUSEWAY_END = 20 -- lava resets land at least this far inside the causeway ends
 local ROAM_PARK_SECONDS = 120 -- a parked Roam car is removed after its owner is away this long
@@ -161,6 +163,8 @@ type Car = {
 	strikes: number,
 	streamAt: number?, -- when streamAhead last asked (os.clock)
 	strikePos: Vector3?, -- where the current run of speed strikes began
+	-- the speed guard's last sample: where the car was and when (os.clock). Always written as a
+	-- pair (a guard tick that skips the sample leaves both, so the next one spans the real time)
 	lastPos: Vector3?,
 	lastCheck: number,
 	destroyed: boolean,
@@ -1326,6 +1330,7 @@ local function seatDriver(car: Car, hum: Humanoid): boolean
 	end
 	car.seat:Sit(hum)
 	car.lastPos = nil
+	car.lastCheck = os.clock()
 	car.strikes = 0
 	car.strikePos = nil
 	-- A parked car is anchored where it stopped. Let go at once, it falls onto its belly (the
@@ -1559,20 +1564,22 @@ local function freeze(chassis: BasePart)
 	chassis.AssemblyAngularVelocity = Vector3.zero
 end
 
--- `wasAnchored`: whether the car was anchored before this reset began (default: now). A far Roam
--- reset freezes the car while it streams the target, so it passes the state from before that.
-local function resetCar(car: Car, cf: CFrame, reason: string, wasAnchored: boolean?)
+-- `before`: the car as it was when this reset began (default: now). A far Roam reset freezes the
+-- car while it streams the target, so it passes whether it was anchored and how fast it was going
+-- from before that, and says it already told the driver (roamReset tells them at the freeze).
+type ResetBefore = { anchored: boolean, speed: number, notified: boolean }
+local function resetCar(car: Car, cf: CFrame, reason: string, before: ResetBefore?)
 	local chassis = car.chassis
 	-- held anchored while the server owns it: server-side the car has no downforce or suspension
 	-- forces, so an unanchored car would drop from the reset height at full gravity
-	local anchoredBefore = if wasAnchored == nil then chassis.Anchored else wasAnchored
+	local anchoredBefore = if before then before.anchored else chassis.Anchored
 	-- in the output, so a "rubber banding" report can be matched to the server moving the car
 	print(("[VehicleService] reset %s (%s, %s%s) at %.0f studs/s: %s"):format(
 		car.player.Name,
 		car.vehicle.id,
 		car.mode,
 		if car.model:GetAttribute("Flying") == true then ", flying" else "",
-		chassis.AssemblyLinearVelocity.Magnitude,
+		if before then before.speed else chassis.AssemblyLinearVelocity.Magnitude,
 		reason
 	))
 	freeze(chassis)
@@ -1580,11 +1587,14 @@ local function resetCar(car: Car, cf: CFrame, reason: string, wasAnchored: boole
 	chassis.AssemblyLinearVelocity = Vector3.zero
 	chassis.AssemblyAngularVelocity = Vector3.zero
 	car.lastPos = cf.Position
+	car.lastCheck = os.clock()
 	car.strikes = 0
 	car.strikePos = nil
 	car.wetSince = nil
 	car.model:SetAttribute("ResetAt", workspace:GetServerTimeNow())
-	notify(car.player, reason, "Bad")
+	if not (before and before.notified) then
+		notify(car.player, reason, "Bad")
+	end
 	task.delay(OWNER_RETURN_DELAY, function()
 		-- a parked vehicle (driver out) stays anchored, as onVacant left it
 		if car.destroyed or anchoredBefore or car.vacantSince ~= nil then
@@ -1609,6 +1619,21 @@ local function speedLimit(car: Car, flying: boolean): number
 	return limit * 1.35 + 20
 end
 
+-- Why the Grand Prix circuit is closed to a car off a race: a race is on it (RaceService's
+-- RaceState from the grid to the winner's grace lap), or it is between races.
+local RACE_ON = {
+	[Races.States.Grid] = true,
+	[Races.States.Lights] = true,
+	[Races.States.Racing] = true,
+	[Races.States.Finishing] = true,
+}
+local function circuitClosed(): string
+	if RACE_ON[workspace:GetAttribute("RaceState")] then
+		return "The Grand Prix circuit is closed during the race"
+	end
+	return "The Grand Prix circuit is closed between races"
+end
+
 -- A flying vehicle on its wheels or skids on the closed GP circuit (off a race; nothing is driven
 -- there): when it can fly, its flight comes on where it is, with no teleport, and the client's
 -- flight floor (DriveController flightFloor) lifts it smoothly to CIRCUIT_FLOOR over the surface
@@ -1619,7 +1644,7 @@ local function liftOffCircuit(car: Car, pos: Vector3)
 	if car.vehicle.heli or (s and s.passes.FlyingCar) then
 		if car.model:GetAttribute("Flying") ~= true then
 			car.model:SetAttribute("Flying", true)
-			notify(car.player, "The Grand Prix circuit is closed between races: fly off it", "Info")
+			notify(car.player, circuitClosed() .. ": fly off it", "Info")
 		end
 		return
 	end
@@ -1627,7 +1652,7 @@ local function liftOffCircuit(car: Car, pos: Vector3)
 	local flat = Vector3.new(look.X, 0, look.Z)
 	flat = if flat.Magnitude < 0.1 then Vector3.new(0, 0, -1) else flat.Unit
 	local p = Vector3.new(pos.X, CircuitPath.SURFACE_Y + CIRCUIT_LIFT, pos.Z)
-	resetCar(car, CFrame.lookAt(p, p + flat), "The Grand Prix circuit is closed between races")
+	resetCar(car, CFrame.lookAt(p, p + flat), circuitClosed())
 end
 
 -- Over the Grand Prix circuit zone at any height (its surface-height test, CIRCUIT_KEEP_OUT wider):
@@ -1807,6 +1832,14 @@ function Roam.hubTarget(x: number, z: number, hx: number, _hz: number): CFrame
 	return frame(px, paddockRoadY(math.abs(px)) + ROAM_RESET_LIFT, pz, dx, 0)
 end
 
+-- On the race lobby's terrace (World.Lobby, LOBBY_PAD wider): the opening in the south promenade
+-- wall onto it is level with the road, so a car can drive in, and the circuit rule sends it back.
+local LOBBY = World.Lobby
+local LOBBY_PAD = 4
+function Roam.inLobby(x: number, z: number): boolean
+	return x >= LOBBY.gapX0 - LOBBY_PAD and x <= LOBBY.gapX1 + LOBBY_PAD and z >= LOBBY.terraceZ0 - LOBBY_PAD and z <= LOBBY.terraceZ1 + LOBBY_PAD
+end
+
 -- What the guard does with a Roam car at (x, y, z) this tick (island spec §6.4, §6.5): nil (nothing),
 -- "circuit" (a ground car on the Grand Prix circuit zone, inside the promenade walls: back on the
 -- promenade road), "flight" (a flying car clamped back into the flight box), "bounds" (off the map,
@@ -1817,7 +1850,9 @@ function Roam.rule(state: RoamState, x: number, y: number, z: number, flying: bo
 	local W = Island.WATER_Y
 	if flying then
 		state.wetSince = nil
-		local half = Island.FLIGHT_HALF
+		-- (the client eases a flyer to a stop 20 inside the sides: past them plus this slack only
+		-- when the client's soft wall did not run)
+		local half = Island.FLIGHT_HALF + ROAM_FLIGHT_EDGE_SLACK
 		if math.abs(x) > half or math.abs(z) > half or y > Island.FLIGHT_CEILING + ROAM_FLIGHT_SLACK or y < W - ROAM_WATER_UNDER then
 			return "flight"
 		end
@@ -1965,7 +2000,8 @@ end
 
 -- A flying car back inside the flight box (terrain-aware): |x|, |z| <= FLIGHT_HALF - 10, y no higher
 -- than FLIGHT_CEILING and at least ROAM_FLIGHT_FLOOR over the ground or the sea surface. Pulled in
--- from a side it faces inward, else it keeps its heading.
+-- from a side it faces straight back in across that side (both sides at a corner), else it keeps
+-- its heading.
 function Roam.flightClamp(x: number, y: number, z: number, hx: number, hz: number): CFrame
 	local h = Island.FLIGHT_HALF - 10
 	local cx, cz = math.clamp(x, -h, h), math.clamp(z, -h, h)
@@ -1973,7 +2009,7 @@ function Roam.flightClamp(x: number, y: number, z: number, hx: number, hz: numbe
 	local cy = math.max(ground + ROAM_FLIGHT_FLOOR, math.min(y, Island.FLIGHT_CEILING))
 	local dx, dz
 	if cx ~= x or cz ~= z then
-		dx, dz = flatUnit(-cx, -cz)
+		dx, dz = flatUnit(if cx ~= x then -math.sign(x) else 0, if cz ~= z then -math.sign(z) else 0)
 	else
 		dx, dz = flatUnit(hx, hz)
 	end
@@ -1981,8 +2017,11 @@ function Roam.flightClamp(x: number, y: number, z: number, hx: number, hz: numbe
 end
 
 -- Roam resets: a near one at once; a far one (over Island.Streaming.farReset) freezes the car,
--- streams the target in for the driver in its own task, then moves it. The guard skips the car
--- meanwhile (car.resetting).
+-- tells the driver why at once (not after the wait: a car stopped dead with no word reads as a
+-- bug), streams the target in for the driver in its own task for at most ROAM_RESET_STREAM_WAIT,
+-- then moves it. The guard skips the car meanwhile (car.resetting). The wait is shorter than a
+-- spawn's: PauseOutsideLoadedArea holds the driver if the car lands before the ground has loaded.
+local ROAM_RESET_STREAM_WAIT = 3
 local function roamReset(car: Car, cf: CFrame, reason: string)
 	if car.resetting then
 		return
@@ -1993,17 +2032,22 @@ local function roamReset(car: Car, cf: CFrame, reason: string)
 		return
 	end
 	car.resetting = true
-	local wasAnchored = car.chassis.Anchored
+	local before: ResetBefore = {
+		anchored = car.chassis.Anchored,
+		speed = car.chassis.AssemblyLinearVelocity.Magnitude,
+		notified = true,
+	}
 	freeze(car.chassis)
+	notify(car.player, reason, "Bad")
 	task.spawn(function()
 		pcall(function()
-			car.player:RequestStreamAroundAsync(cf.Position, Island.Streaming.requestTimeout)
+			car.player:RequestStreamAroundAsync(cf.Position, math.min(ROAM_RESET_STREAM_WAIT, Island.Streaming.requestTimeout))
 		end)
 		car.resetting = false
 		if car.destroyed or active[car.player] ~= car then
 			return
 		end
-		resetCar(car, cf, reason, wasAnchored)
+		resetCar(car, cf, reason, before)
 	end)
 end
 
@@ -2049,6 +2093,7 @@ local function switchMode(car: Car, mode: Mode)
 	car.strikePos = nil
 	car.wetSince = nil
 	car.lastPos = car.chassis.Position
+	car.lastCheck = os.clock()
 	if mode == "Roam" then
 		local prompt = car.prompt
 		if prompt then
@@ -2073,21 +2118,45 @@ local function switchMode(car: Car, mode: Mode)
 	end
 end
 
+-- Another team's paddock whose door keeps the driver out (Plots' door rule): where the car goes
+-- and why, or nil. A flyer more than Plots.FLYOVER_HEIGHT over the plot's ground is flying over
+-- it and left alone; lower, or on its wheels, it is sent out onto the promenade road outside the
+-- fence (its right-hand lane, facing along the road), a flyer at the height it was flying. The
+-- guard moves it with resetCar (frozen and server-owned while it moves, ResetAt for the driver's
+-- client, the speed sample, the toast once), so Plots leaves a seated driver to this guard.
+local function paddockEject(car: Car, pos: Vector3, flying: boolean): (CFrame?, string?)
+	local plot = Plots.at(pos)
+	if plot == nil or Plots.isAllowed(plot, car.player) then
+		return nil, nil
+	end
+	if flying and pos.Y - plot.origin.Position.Y > Plots.FLYOVER_HEIGHT then
+		return nil, nil
+	end
+	local cf: CFrame
+	if Island then
+		local look = car.chassis.CFrame.LookVector
+		cf = Roam.hubTarget(pos.X, pos.Z, look.X, look.Z)
+	else
+		cf = Plots.doorOutsideCFrame(plot) + Vector3.new(0, ROAM_RESET_LIFT, 0)
+	end
+	if flying and pos.Y > cf.Position.Y then
+		cf += Vector3.new(0, pos.Y - cf.Position.Y, 0)
+	end
+	return cf, "That's the " .. plot.team.name .. " team's paddock. Owners only!"
+end
+
 -- 4 Hz for a Roam car (after the dead-driver check): home first, then the rules above, then speed
 -- and ownership.
 local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, occ: Humanoid?)
 	if car.resetting then
-		car.lastCheck = now
 		return
 	end
 	local plot = Plots.of(car.player)
 	if plot and Plots.contains(plot, pos, PLOT_ENTER) and pos.Y >= -20 then
 		switchMode(car, "Plot") -- the plot guard takes it from the next check
-		car.lastCheck = now
 		return
 	end
 	if seaDrift(car, flying) then
-		car.lastCheck = now
 		return
 	end
 	local look = car.chassis.CFrame.LookVector
@@ -2099,7 +2168,6 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 		if not canFly or overCircuit(pos) then
 			-- a flyer on its wheels or skids there: flight on in place, no teleport (liftOffCircuit)
 			liftOffCircuit(car, pos)
-			car.lastCheck = now
 			return
 		end
 		-- landed in the stadium off the circuit zone (the infield, a grandstand roof): allowed, the
@@ -2110,7 +2178,9 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 		local cf: CFrame
 		local reason: string
 		if rule == "circuit" then
-			cf, reason = Roam.hubTarget(pos.X, pos.Z, hx, hz), "The Grand Prix circuit is closed between races"
+			-- (driven in off the promenade road through the lobby's opening: the lobby, not the circuit)
+			cf = Roam.hubTarget(pos.X, pos.Z, hx, hz)
+			reason = if Roam.inLobby(pos.X, pos.Z) then "That's the race lobby: cars stay on the road" else circuitClosed()
 		elseif rule == "flight" then
 			cf, reason = Roam.flightClamp(pos.X, pos.Y, pos.Z, hx, hz), "That's the edge of the flying zone"
 		elseif rule == "lava" then
@@ -2122,7 +2192,11 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 			cf, reason = Roam.resetTarget(pos.X, pos.Z, hx, hz), "Back on the road!"
 		end
 		roamReset(car, cf, reason)
-		car.lastCheck = now
+		return
+	end
+	local ejectTo, ejectWhy = paddockEject(car, pos, flying)
+	if ejectTo and ejectWhy then
+		roamReset(car, ejectTo, ejectWhy)
 		return
 	end
 	if speedStrike(car, pos, now, flying, true) then
@@ -2167,16 +2241,25 @@ local function guardWalker(player: Player)
 end
 
 -- A fast car streams the world ahead of it in, so the driver never reaches the edge of the
--- loaded area (2026-11-19, the owner: "rubber banding" at speed, the streaming pause).
+-- loaded area (2026-11-19, the owner: "rubber banding" at speed, the streaming pause). The server
+-- side is a backstop (the driver's own client can ask with no lag). The server sees a car the driver's client
+-- owns STREAM_VIEW_LAG plus the driver's ping behind where it really is (Breakables measured
+-- 0.3 s in Studio Play), so the lead is measured from where the car is now, not from where the
+-- server last saw it: STREAM_AHEAD_TIME of travel past that (the GP-1 Champion's 184 studs/s
+-- asks 515 ahead), at most STREAM_AHEAD_MAX.
 local STREAM_AHEAD_SPEED = 60 -- studs/s
-local STREAM_AHEAD_TIME = 2.5 -- s of travel ahead
+local STREAM_AHEAD_TIME = 2.5 -- s of travel ahead of where the car really is
+local STREAM_VIEW_LAG = 0.3 -- s the server's view of a driven car runs behind the driver's
+local STREAM_PING_MAX = 0.5 -- s of the driver's ping counted on top
+local STREAM_AHEAD_MAX = 1000 -- studs (StreamingTargetRadius is 1,024)
 local STREAM_AHEAD_EVERY = 0.75 -- s between requests per car
 local function streamAhead(car: Car, occ: Humanoid?)
 	if not occ or not workspace.StreamingEnabled then
 		return
 	end
 	local v = car.chassis.AssemblyLinearVelocity
-	if v.Magnitude < STREAM_AHEAD_SPEED then
+	local speed = v.Magnitude
+	if speed < STREAM_AHEAD_SPEED then
 		return
 	end
 	local t = os.clock()
@@ -2185,7 +2268,11 @@ local function streamAhead(car: Car, occ: Humanoid?)
 	end
 	car.streamAt = t
 	local player = car.player
-	local at = car.chassis.Position + v * STREAM_AHEAD_TIME
+	local okPing, ping = pcall(function()
+		return player:GetNetworkPing()
+	end)
+	local lag = STREAM_VIEW_LAG + (if okPing and type(ping) == "number" then math.clamp(ping, 0, STREAM_PING_MAX) else 0)
+	local at = car.chassis.Position + v * (math.min(STREAM_AHEAD_TIME + lag, STREAM_AHEAD_MAX / speed))
 	task.spawn(function()
 		pcall(function()
 			player:RequestStreamAroundAsync(at, 2)
@@ -2223,7 +2310,6 @@ local function guardCar(car: Car, now: number)
 		local closed = inGrandPrix(car.player) or roamClosed()
 		if closed == nil then
 			switchMode(car, "Roam")
-			car.lastCheck = now
 			return
 		end
 		if not car.vehicle.flying then
@@ -2231,15 +2317,22 @@ local function guardCar(car: Car, now: number)
 			if cf then
 				resetCar(car, cf, closed)
 			end
-			car.lastCheck = now
 			return
 		end
 		closedWhy = closed
 	end
 	if car.mode == "Plot" and seaDrift(car, flying) then
 		-- (entered in the Grand Prix, its owner's harbour behind the plot is still in its world box)
-		car.lastCheck = now
 		return
+	end
+	if car.mode == "Plot" then
+		-- (the flying car off its plot while free roam is shut: a ground car is already back on
+		-- its track by now)
+		local ejectTo, ejectWhy = paddockEject(car, pos, flying)
+		if ejectTo and ejectWhy then
+			resetCar(car, ejectTo, ejectWhy)
+			return
+		end
 	end
 	if flying then
 		-- flying over the Grand Prix circuit is allowed at any height (owner, 2026-11-24): the
@@ -2251,7 +2344,6 @@ local function guardCar(car: Car, now: number)
 			inside = insideWorld(pos, true)
 			if inside and CircuitPath.contains(pos, CIRCUIT_KEEP_OUT) then
 				liftOffCircuit(car, pos)
-				car.lastCheck = now
 				return
 			end
 		else
@@ -2286,7 +2378,6 @@ local function guardCar(car: Car, now: number)
 				else closedWhy or "That's the edge of the flying zone"
 			resetCar(car, cf, reason)
 		end
-		car.lastCheck = now
 		return
 	end
 	if speedStrike(car, pos, now, flying, false) then

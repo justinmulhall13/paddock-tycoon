@@ -18,7 +18,8 @@
 #   trophies     RewardService: a burst of trophies (even over several checks seconds apart) is one
 #                Celebrate with its count after it settles, no toast; each still saved at once; a
 #                race entrant's go out at once, so a won first race shows one strip on the results
-#   door         Plots' owner door: on foot, flying over a locked paddock, flying low, an open door
+#   door         Plots' owner door: on foot (told once every 3 s), a seated driver left to
+#                VehicleService's guard at any height, an open door
 #   admin_boards admin and DevHook test progress stays off MOST SEASONS / TOP EARNERS; DevHook patches owned
 #   ai_offline   AI drivers' offline pay: waits for the pass check, quick leave, boost, five drivers, cap
 #   ai_online    AI drivers' lap clock: staggered laps, five a fifth of a lap apart, the five-driver cap, clearing
@@ -36,6 +37,10 @@
 #   sprint_hint  Controllers/Sprint: buying Running Shoes says how to sprint on the input in use, once
 #   drive_input  Controllers/DriveInput: B tap toast, helicopter touch pad, tilt centre, touch controls by input
 #   flight_floor Controllers/DriveController: the flight floor holds over the open sea, never over a deck on the water
+#   drive_client Controllers/DriveController at speed: the safety net and a snap keep the speed and resync
+#                the sim, a streaming pause holds the forces, the client streams ahead, the flight zone's sides
+#   drive_camera Controllers/DriveCamera: the chase views trail the car the same at every frame rate, no
+#                shimmer on uneven frames, no jump after a hitch
 #   hud_words    UI/RaceHud, DriveHud, Tablet, TopBar, Tutorial, TutorialSteps: no S1 sector labels, RPM,
 #                ABS or "/s" in shown text
 #   race_colours UI/RaceHud: the Race Day buttons and Robux car cards are never ENTER RACE's colour or green
@@ -46,6 +51,13 @@
 #                come back on the same step, bind Y / Return / B only while shown, leave Y to a prompt on
 #                it (the bike's Ride, Take to track), finish once (TutorialDone), replay after an admin
 #                reset or the owner's SHOW TUTORIAL
+#   island_far_probes Controllers/IslandFar: a terrain probe pass reads at most about 130 one-column
+#                voxel regions out to the streamed radius plus two cells, 40 a frame, with no
+#                closure or ExpandToGrid a probe, and hides the same far cells as a full read, on
+#                flat ground and on hillsides falling away from each vertex across its column
+#   ghost_plots  Controllers/GhostCars: driving the promenade past the plots does at most one piece
+#                of plot work a frame (lap path, speed profile or one car clone); cars past 1000
+#                studs leave the scene and come back without a new clone; destroyed past 1800
 set -e
 cd "$(dirname "$0")/.."
 S=src/server/Services
@@ -73,6 +85,10 @@ luau tools/services/breakables_client.luau -a "$(cat src/client/Controllers/Brea
 luau tools/services/sprint_hint.luau -a "$(cat src/client/Controllers/Sprint.luau)" < /dev/null
 luau tools/services/drive_input.luau -a "$(cat src/client/Controllers/DriveInput.luau)" < /dev/null
 luau tools/services/flight_floor.luau -a "$(cat src/client/Controllers/DriveController.luau)" < /dev/null
+luau tools/services/drive_client.luau -a "$(cat src/client/Controllers/DriveController.luau)" < /dev/null
+luau tools/services/drive_camera.luau -a "$(cat src/client/Controllers/DriveCamera.luau)" < /dev/null
+luau tools/services/island_far_probes.luau -a "$(cat src/client/Controllers/IslandFar.luau)" < /dev/null
+luau tools/services/ghost_plots.luau -a "$(cat src/client/Controllers/GhostCars.luau)" < /dev/null
 U=src/client/UI
 luau tools/services/hud_words.luau -a "$(cat $U/RaceHud.luau)" "$(cat $U/DriveHud.luau)" "$(cat $U/Tablet.luau)" "$(cat $U/TopBar.luau)" "$(cat $U/Tutorial.luau)" "$(cat $U/TutorialSteps.luau)" < /dev/null
 luau tools/services/tutorial_flow.luau -a "$(cat $U/Tutorial.luau)" < /dev/null

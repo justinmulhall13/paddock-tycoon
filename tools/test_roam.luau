@@ -212,7 +212,7 @@ for i = 1, 6 do
 	local spot = World.Plots[i]
 	plotsList[i] = {
 		index = i,
-		team = { id = "T" .. i, primary = "#ff0000", secondary = "#00ff00", accent = "#0000ff" },
+		team = { id = "T" .. i, name = "Team" .. i, primary = "#ff0000", secondary = "#00ff00", accent = "#0000ff" },
 		origin = CFrame.new(spot.x, 0, spot.z) * CFrame.Angles(0, math.rad(spot.yaw), 0),
 	}
 end
@@ -238,7 +238,7 @@ local stubs: { [string]: any } = {
 		end,
 	},
 	["Shared.Config.Teams"] = { ById = {} },
-	["Shared.Config.Races"] = { REENTER_SECONDS = 20 },
+	["Shared.Config.Races"] = { REENTER_SECONDS = 20, States = require("../src/shared/Config/Races").States },
 	["Shared.Vehicle.BodyKit"] = {
 		-- records each repaint (part 3: the Gold Livery on the car being driven)
 		paint = function(model: any, primary: any, secondary: any, accent: any)
@@ -311,6 +311,11 @@ local stubs: { [string]: any } = {
 		spawnCFrame = function(plot: any): any
 			return plot.origin * CFrame.new(0, 5, 0)
 		end,
+		-- the real rule (Services/Plots): just outside the owner door, on the promenade
+		doorOutsideCFrame = function(plot: any): any
+			return plot.origin * CFrame.new(World.DOOR_LOCAL_X, 4, -World.PLOT_SIZE_Z / 2 - 14)
+		end,
+		FLYOVER_HEIGHT = 120, -- (Services/Plots)
 	},
 }
 local function proxy(path: string): any
@@ -437,6 +442,9 @@ check(R.rule(st, 0, 10, -7401, false, 0) == "bounds", "past -MAP_HALF in z: boun
 check(R.rule(st, -2300, -61, 2600, false, 0) == "bounds", "under MAP_FLOOR: bounds")
 check(R.rule(st, 7100, 300, 0, true, 0) == "flight", "flying past FLIGHT_HALF: flight")
 check(R.rule(st, 6999, 300, 0, true, 0) == nil, "flying inside FLIGHT_HALF: nothing")
+-- the client's soft wall eases a flyer to a stop 20 inside the side; the server acts only 50 past it
+check(R.rule(st, 7040, 300, 0, true, 0) == nil and R.rule(st, 0, 300, -7040, true, 0) == nil, "flying just past FLIGHT_HALF (the client's soft wall's slack): nothing")
+check(R.rule(st, 0, 300, -7060, true, 0) == "flight", "flying 60 past FLIGHT_HALF: flight")
 check(R.rule(st, 0, 1221, 3000, true, 0) == "flight", "flying over the ceiling + slack: flight")
 check(R.rule(st, 0, 1219, 3000, true, 0) == nil, "flying at the ceiling: nothing")
 check(R.rule(st, 0, -8, 1800, true, 0) == "flight", "flying under the sea: flight")
@@ -547,6 +555,11 @@ end
 local fc = R.flightClamp(7100, 300, 100, 1, 0)
 check(near(fc.Position.X, 6990, 1e-6) and near(fc.Position.Y, 300, 1e-6) and near(fc.Position.Z, 100, 1e-6), "flight clamp at the east edge (%s)", tostring(fc.Position))
 check(fc.LookVector.X < -0.9, "pulled in from a side faces inward")
+-- off the south tip: straight back in across the side, not toward the map's centre
+fc = R.flightClamp(-1704, 300, -7100, 0, -1)
+check(near(fc.Position.Z, -6990, 1e-6) and fc.LookVector.Z > 0.999, "pulled in from the south side faces straight north (%s)", tostring(fc.LookVector))
+fc = R.flightClamp(7100, 300, 7100, 1, 1)
+check(fc.LookVector.X < -0.7 and fc.LookVector.Z < -0.7, "pulled in at a corner faces back across both sides (%s)", tostring(fc.LookVector))
 fc = R.flightClamp(0, 1300, 3000, 0, 1)
 check(near(fc.Position.Y, 1200, 1e-6) and fc.LookVector.Z > 0.99, "ceiling clamp keeps the heading (%s)", tostring(fc.Position))
 fc = R.flightClamp(-3117.67, 700, 3052.25, 1, 0)
@@ -684,9 +697,38 @@ car = newCar(pb, "F1", v3(200, 1, 300), v3(1, 0, 0), nil, nil)
 T.guardCar(car, clock)
 local pv = car.model.pivots[1]
 check(pv ~= nil and near(pv.Position.X, 200, 1e-6) and near(pv.Position.Z, 413, 1e-6), "circuit: onto the promenade road's right-hand lane (%s)", tostring(pv and pv.Position))
-check((lastNote(pb) or ""):find("circuit is closed") ~= nil, "circuit: message (%s)", tostring(lastNote(pb)))
+check(lastNote(pb) == "The Grand Prix circuit is closed between races", "circuit: message (%s)", tostring(lastNote(pb)))
 check(#pb.streams == 0, "circuit: a near reset does not stream")
 advance(0.3)
+-- while a race is on, the message says so (not "between races")
+for _, state in { "Grid", "Lights", "Racing", "Finishing" } do
+	workspaceMock:SetAttribute("RaceState", state)
+	car.chassis.Position = v3(200, 1, 300)
+	T.guardCar(car, clock)
+	check(lastNote(pb) == "The Grand Prix circuit is closed during the race", "circuit while the race is %s: message (%s)", state, tostring(lastNote(pb)))
+	advance(0.3)
+end
+workspaceMock:SetAttribute("RaceState", "Results")
+car.chassis.Position = v3(200, 1, 300)
+T.guardCar(car, clock)
+check(lastNote(pb) == "The Grand Prix circuit is closed between races", "circuit on the results: between races (%s)", tostring(lastNote(pb)))
+advance(0.3)
+workspaceMock:SetAttribute("RaceState", nil)
+-- b1. driven off the south promenade road through the lobby's opening onto its terrace: back on
+-- the road beside it, told it is the race lobby (not the circuit), a race on or not
+for _, state in { "Idle", "Racing" } do
+	workspaceMock:SetAttribute("RaceState", state)
+	car.chassis.Position = v3(-140, 1.3, -376)
+	car.chassis.CFrame = CFrame.lookAt(car.chassis.Position, car.chassis.Position + v3(0, 0, 1))
+	local n = #car.model.pivots
+	T.guardCar(car, clock)
+	pv = car.model.pivots[n + 1]
+	check(pv ~= nil and near(pv.Position.X, -140, 1e-6) and near(pv.Position.Z, -ROAD.z + ROAD.lane / 2, 1e-6), "lobby (%s): onto the south road beside it (%s)", state, tostring(pv and pv.Position))
+	check(lastNote(pb) == "That's the race lobby: cars stay on the road", "lobby (%s): message (%s)", state, tostring(lastNote(pb)))
+	advance(0.3)
+end
+workspaceMock:SetAttribute("RaceState", nil)
+check(R.inLobby(-140, -350) and R.inLobby(-170, -378) and not R.inLobby(-140, -300) and not R.inLobby(-200, -370) and not R.inLobby(140, -370), "the lobby terrace's box")
 check(car.chassis.Anchored == false and car.chassis.owner == pb, "circuit: handed back after the delay")
 drop(car)
 
@@ -851,21 +893,51 @@ do
 	check(near(pg.root.Position.X, -1450, 1e-9) and lastNote(pg) == nil, "on foot on a plot: left alone")
 end
 
--- f. out of the map (ground): nearest depot pad, streamed
+-- f. out of the map (ground): nearest depot pad, streamed. The driver is told why the moment the
+-- car stops (not after the stream wait), once; the wait is short; the log has the real speed.
 local pf = newPlayer("F", 6)
 pf.streamYield = true
 car = newCar(pf, "F2", v3(7450, 10, 0), v3(1, 0, 0), 2, nil)
+car.chassis.AssemblyLinearVelocity = v3(120, 0, 0)
+local printed: { string } = {}
+env.print = function(...: any)
+	local parts = table.pack(...)
+	for i = 1, parts.n do
+		parts[i] = tostring(parts[i])
+	end
+	table.insert(printed, table.concat(parts, " ", 1, parts.n))
+end
+local notesF = #notes
 T.guardCar(car, clock)
+check(car.resetting == true and car.chassis.Anchored == true and #car.model.pivots == 0, "bounds: a far reset holds the car while the target streams in")
+check(#notes == notesF + 1 and lastNote(pf) == "Back on the road!", "bounds: told why at once, before the stream wait (%s)", tostring(lastNote(pf)))
+-- (at 120 studs/s the car also streamed the road ahead of it: streamAhead)
+local function padStreams(): { any }
+	local found = {}
+	for _, e in pf.streams do
+		if near(e.pos.X, 2640, 1e-6) and near(e.pos.Y, 400, 1e-6) then
+			table.insert(found, e)
+		end
+	end
+	return found
+end
+local padF = padStreams()
+check(#padF == 1 and padF[1].timeout <= 3, "bounds: the stream wait is at most 3 s (%s)", tostring(padF[1] and padF[1].timeout))
 advance(0.6)
+env.print = nil
 pv = car.model.pivots[1]
 check(pv ~= nil and near(pv.Position.X, 2640, 1e-6) and near(pv.Position.Y, 400, 1e-6), "bounds: nearest depot pad (BRINK) (%s)", tostring(pv and pv.Position))
-check(#pf.streams == 1, "bounds: far reset streamed")
+check(#padStreams() == 1, "bounds: far reset streamed once")
+check(#notes == notesF + 1, "bounds: told once, not again when the car moves (%d)", #notes - notesF)
+local resetLine = printed[#printed] or ""
+check(resetLine:find("at 120 studs/s", 1, true) ~= nil, "bounds: the reset log has the speed before the freeze (%s)", resetLine)
 advance(0.3)
 drop(car)
 
--- g. flight box: clamped, still flying
+-- g. flight box: clamped, still flying (past the side's 50-stud slack: the client's soft wall
+-- stops a flyer 20 inside it)
 local pg = newPlayer("G", 1)
-car = newCar(pg, "AeroFormula", v3(7050, 400, 0), v3(1, 0, 0), 1, nil)
+car = newCar(pg, "AeroFormula", v3(7060, 400, 0), v3(1, 0, 0), 1, nil)
 car.model:SetAttribute("Flying", true)
 T.guardCar(car, clock)
 pv = car.model.pivots[1]
@@ -906,6 +978,82 @@ end
 check(lastNote(ph) == "Speed limit exceeded", "speed: message")
 advance(0.3)
 drop(car)
+
+-- h2. a guard tick that skips the speed sample (here the flight coming on over the circuit) leaves
+-- the last sample as it was, so the next one spans the real time: 160 studs/s reads 160, not 320
+do
+	local ph2 = newPlayer("H2", nil)
+	local fc = newCar(ph2, "AeroFormula", v3(0, 1, -385), v3(0, 0, 1), 1, 1)
+	fc.chassis.AssemblyLinearVelocity = v3(0, 0, 160)
+	t0 = clock + 1
+	local most = 0
+	for k, z in { -385, -345, -305, -265, -225 } do
+		fc.chassis.Position = v3(0, if fc.model:GetAttribute("Flying") == true then 20 else 1, z)
+		T.guardCar(fc, t0 + (k - 1) * 0.25)
+		most = math.max(most, fc.strikes)
+	end
+	check(fc.model:GetAttribute("Flying") == true and #fc.model.pivots == 0, "an Aero-Formula on its wheels onto the circuit at 160: flight on in place")
+	check(most == 0, "the sample after the flight came on reads the real 160 studs/s: no strike (most %d)", most)
+	drop(fc)
+	-- a Sky Shuttle drifting out over the sea with its rotors off (seaDrift) is the same
+	local hc = newCar(ph2, "Helicopter", v3(1600, 2, 1200), v3(1, 0, 0), 1, 1)
+	hc.chassis.AssemblyLinearVelocity = v3(100, 0, 0)
+	local savedRay = workspaceMock.Raycast
+	local deck = true -- the first tick over a deck on the water (a sample), then the open sea
+	workspaceMock.Raycast = function(_self: any, origin: any): any
+		if deck then
+			return { Position = v3(origin.X, 4, origin.Z), Instance = {}, Normal = v3(0, 1, 0), Material = "WoodPlanks" }
+		end
+		return nil
+	end
+	most = 0
+	t0 = clock + 1
+	for k = 0, 3 do
+		deck = k == 0
+		hc.chassis.Position = v3(1600 + k * 25, 6, 1200)
+		T.guardCar(hc, t0 + k * 0.25)
+		most = math.max(most, hc.strikes)
+	end
+	workspaceMock.Raycast = savedRay
+	check(hc.model:GetAttribute("Flying") == true and #hc.model.pivots == 0, "a Sky Shuttle drifting over the sea with its rotors off: rotors on, not moved")
+	check(most == 0, "the sample after its rotors came on reads the real 100 studs/s: no strike (most %d)", most)
+	drop(hc)
+end
+
+-- h3. a fast car streams the world ahead of where it really is: STREAM_AHEAD_TIME (2.5 s) of travel
+-- past the server's lagging view (0.3 s plus the driver's ping), so the GP-1 Champion flat out
+-- (184 studs/s) asks 515 ahead; no more than 1,000 ahead; not under 60 studs/s; every 0.75 s
+do
+	local ps = newPlayer("HS", nil)
+	local sc = newCar(ps, "F1Champion", v3(-600, 1.3, -413), v3(1, 0, 0), 1, 1)
+	sc.chassis.AssemblyLinearVelocity = v3(50, 0, 0)
+	T.guardCar(sc, clock)
+	check(#ps.streams == 0, "stream ahead: not at 50 studs/s")
+	advance(1)
+	sc.chassis.AssemblyLinearVelocity = v3(184, 0, 0)
+	T.guardCar(sc, clock)
+	local e = ps.streams[1]
+	local lead = if e then e.pos.X - sc.chassis.Position.X else 0
+	check(e ~= nil and near(lead, 184 * 2.8, 0.5) and near(e.pos.Z, -413, 1e-6), "stream ahead at 184: 515 ahead of the server's view (%.1f)", lead)
+	advance(0.25)
+	T.guardCar(sc, clock)
+	check(#ps.streams == 1, "stream ahead: once every 0.75 s")
+	advance(0.5)
+	ps.GetNetworkPing = function(): number
+		return 0.2
+	end
+	T.guardCar(sc, clock)
+	e = ps.streams[2]
+	lead = if e then e.pos.X - sc.chassis.Position.X else 0
+	check(e ~= nil and near(lead, 184 * 3.0, 0.5), "stream ahead with a 0.2 s ping: 0.2 s further (%.1f)", lead)
+	advance(1)
+	sc.chassis.AssemblyLinearVelocity = v3(600, 0, 0)
+	T.guardCar(sc, clock)
+	e = ps.streams[3]
+	lead = if e then e.pos.X - sc.chassis.Position.X else 0
+	check(e ~= nil and lead <= 1000 + 1e-6, "stream ahead: never more than 1,000 ahead (%.1f)", lead)
+	drop(sc)
+end
 
 -- i. a parked (anchored) Roam car is left alone by the guard
 local pi = newPlayer("I", 2)
@@ -1517,6 +1665,82 @@ do
 		drop(fc)
 	end
 	closedDoors[2] = nil
+end
+
+-- p2. driving or flying low into another team's locked paddock (DESIGN Flight: lower than 120 over
+-- its ground "the door sends it out"): the guard puts the car on the promenade road outside the
+-- fence the way it moves every car (frozen and server-owned while it moves, ResetAt for the
+-- driver's client, the speed sample at the new spot, one toast, handed back after the delay)
+do
+	local pv2 = newPlayer("PV", 4) -- a south-row player
+	closedDoors[2] = true -- the north middle paddock, round (0, 680), its gate at world x -95
+	local DOOR_TEXT = "That's the Team2 team's paddock. Owners only!"
+	local function doorNotes(p: any): number
+		local n = 0
+		for _, e in notes do
+			if e.player == p and e.text == DOOR_TEXT then
+				n += 1
+			end
+		end
+		return n
+	end
+	-- a Roam F4 turning in through the gate at 90 studs/s
+	advance(1)
+	local gc = newCar(pv2, "F4", v3(-95, 1, 445), v3(0, 0, 1), 1, 1)
+	gc.chassis.AssemblyLinearVelocity = v3(0, 0, 90)
+	gc.lastPos, gc.lastCheck = v3(-95, 1, 422.5), clock - 0.25
+	T.guardCar(gc, clock)
+	local gp = gc.model.pivots[1]
+	check(#gc.model.pivots == 1 and gp ~= nil and near(gp.Position.Z, ROAD.z + ROAD.lane / 2, 1e-6) and near(gp.Position.X, -95, 1e-6) and near(gp.Position.Y, ROAD.y + 2, 1e-6), "a car into a locked paddock: onto the promenade road's lane outside the fence, 2 over it (%s)", tostring(gp and gp.Position))
+	check(gp ~= nil and math.abs(gp.LookVector.X) > 0.99, "a car sent out of a paddock faces along the road")
+	check(gc.chassis.Anchored == true and gc.chassis.owner == nil and gc.chassis.AssemblyLinearVelocity == Vector3.zero, "a car sent out of a paddock: frozen and server-owned while it moves")
+	check(gc.model:GetAttribute("ResetAt") == clock, "a car sent out of a paddock: ResetAt for the driver's client")
+	check(gp ~= nil and gc.lastPos == gp.Position and gc.lastCheck == clock and gc.strikes == 0, "a car sent out of a paddock: the speed sample is the new spot")
+	check(doorNotes(pv2) == 1, "a car sent out of a paddock: told once (%d)", doorNotes(pv2))
+	T.guardCar(gc, clock + 0.1) -- (anchored: the guard leaves it)
+	advance(0.3)
+	check(gc.chassis.Anchored == false and gc.chassis.owner == pv2 and doorNotes(pv2) == 1, "a car sent out of a paddock: handed back after the delay, still one toast")
+	T.guardCar(gc, clock)
+	check(#gc.model.pivots == 1, "on the road outside the fence: left alone")
+	drop(gc)
+	-- the Aero-Formula flying low over it (60): sent out at the height it was flying, still flying;
+	-- just over FLYOVER_HEIGHT: flying over, left alone
+	advance(1)
+	local fl = newCar(pv2, "AeroFormula", v3(0, 60, 680), v3(1, 0, 0), 1, 1)
+	fl.model:SetAttribute("Flying", true)
+	T.guardCar(fl, clock)
+	local fp = fl.model.pivots[1]
+	check(fp ~= nil and near(fp.Position.Y, 60, 1e-6) and near(math.abs(fp.Position.Z), ROAD.z + ROAD.lane / 2, 1e-6) and fl.model:GetAttribute("Flying") == true, "a flyer low (60) over a locked paddock: out over the promenade road at 60, still flying (%s)", tostring(fp and fp.Position))
+	advance(0.3)
+	fl.chassis.Position = v3(0, 125, 680)
+	local n0 = #fl.model.pivots
+	T.guardCar(fl, clock)
+	check(#fl.model.pivots == n0, "a flyer at 125 over a locked paddock: flying over it, left alone")
+	-- with its flight off high over it (coming down in it): sent out onto the road
+	fl.model:SetAttribute("Flying", false)
+	fl.chassis.Position = v3(0, 300, 680)
+	T.guardCar(fl, clock + 0.25)
+	fp = fl.model.pivots[n0 + 1]
+	check(fp ~= nil and near(fp.Position.Y, ROAD.y + 2, 1e-6), "flight off high over a locked paddock: onto the road (%s)", tostring(fp and fp.Position))
+	advance(0.3)
+	drop(fl)
+	-- free roam shut: a Plot-mode flyer low over a locked paddock is sent out the same way
+	workspaceMock:SetAttribute("IslandReady", false)
+	advance(1)
+	local pf2 = plotFlyer(pv2, v3(0, 60, 680))
+	T.guardCar(pf2, clock)
+	fp = pf2.model.pivots[1]
+	check(pf2.mode == "Plot" and fp ~= nil and near(math.abs(fp.Position.Z), ROAD.z + ROAD.lane / 2, 1e-6) and pf2.model:GetAttribute("ResetAt") == clock, "free roam shut: a Plot flyer low over a locked paddock is sent out (%s)", tostring(fp and fp.Position))
+	workspaceMock:SetAttribute("IslandReady", true)
+	advance(0.3)
+	drop(pf2)
+	-- the door open: nothing
+	closedDoors[2] = nil
+	advance(1)
+	local oc2 = newCar(pv2, "F4", v3(-95, 1, 445), v3(0, 0, 1), 1, 1)
+	T.guardCar(oc2, clock)
+	check(#oc2.model.pivots == 0, "an open paddock: driven into, left alone")
+	drop(oc2)
 end
 
 -- q. the open sea (isWater ground, the flight floor holds a flyer 10 over it): never landed on.

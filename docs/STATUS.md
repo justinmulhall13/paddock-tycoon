@@ -1,6 +1,306 @@
 # Development status
 
-Updated 2026-12-02. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-12-03. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## Open-world pass: Studio drive 2026-12-03 (merged into master)
+The main session stopped the owner's Play session (owner's yes), synced `outdoor/1202-pass` plus a
+road-following mode for the Studio autopilot (README, "Studio autopilot") and drove the GP-1 with
+client and server drive logs (`tools/dev/drive_log.luau` blocks, plus a pause counter, a 1 s track
+and a camera probe). Network shaping was set with `settings().Network` and put back to 0 after.
+- Rubber banding did not show under any condition. Every jump, ownership change and pause in the
+  logs was a test teleport. No speed strike, no server reset at speed, no loss of ownership:
+  | Run | Network | Frame rate | Distance at 158-161 studs/s | Pauses / jumps while driving |
+  |---|---|---|---|---|
+  | Windward Bridge | none | 60 | 3.4 km | 0 / 0 |
+  | Bayshore Road East | none | 60 | 6.7 km | 0 / 0 |
+  | Bayshore Road West | 4G (125 ms ping) | 60 | 6.6 km | 0 / 0 |
+  | Coast Road | 3G (408 ms ping, 0.5% loss) | 60 | 13 km | 0 / 0 |
+  | Brightwater Road | 4G | about 25 (CPU burn) | 3.7 km | 0 / 0; car moves at most 2.8 px a frame on screen |
+- Far reset: a car coasting into the sea off Brightwater Road's end at 61 studs/s got "Splash! Back
+  on the road" and was handed back in 0.23 s; the reset log shows 61 studs/s.
+- Paddock gate, Plot_1 west gate outbound: GP-1 at 42 studs/s lifts 0.1 studs, at most 1.4 deg pitch
+  and 0.8 studs/s up; Grand Prix Motorbike at 45 studs/s at most 2.2 deg and 1.4 studs/s up. No launch.
+- Race lobby: the motorbike driven onto the terrace is put back on the paddock road facing along it
+  with "That's the race lobby: cars stay on the road".
+- Paddock Bay Viaduct end: screenshot review, both guard rails sweep in to the parapet faces.
+- Not checked in Studio (still owner checks): locked-paddock eject (needs a second player), Aero-Formula
+  and Sky Shuttle edges, plot AI cars, the other viaduct ends, a real phone. The owner's own
+  rubber-banding report could not be reproduced, so if it comes back, run the drive logs during it.
+- Test-only gaps seen: the GP-1 Champion, GP-1 Evo and Apex Hypercar are not granted by DevHook
+  `grant` (season-1 only), so the fastest car tested was the GP-1 at 160 studs/s.
+
+## Open-world pass 2026-12-02 (branch outdoor/1202-pass, merged into master 2026-12-03)
+The outdoor audit's four lanes merged on `master` 5d2615a, one merge commit each:
+`outdoor/1202-server`, `outdoor/1202-drive`, `outdoor/1202-roads`, `outdoor/1202-perf` (each lane
+was built, reviewed and review-fixed on its own; the server, drive and roads lane entries below have
+the detail, the perf lane is described here). The merges only conflicted in docs and in
+`tools/test_services.sh` (both lanes' new tests kept). The whole suite passes on the merged tree,
+plus `check_island`, `measure_island` and the island harnesses. Not yet checked in Studio: the main
+session does the Studio drive, then merges into `master`.
+
+**What a player notices**
+- Server (VehicleService, Plots):
+  1. Driving or flying low (under 120) into another team's locked paddock puts the car on the
+     promenade road outside their fence in one clean move: right-hand lane, facing along the road,
+     a flyer kept at its height and still flying, one "Owners only!" toast. Walking back in on foot
+     again and again shows the toast at most once every 3 s.
+  2. A long reset (off the map edge, into the sea far from a road) shows its reason the moment the
+     car stops, and the car moves within 3 s instead of standing silent for up to 6.
+  3. Driving onto the race lobby terrace says "That's the race lobby: cars stay on the road"; while
+     a race is on, the circuit message says "closed during the race".
+  4. No false "Speed limit exceeded" when the game switches an Aero-Formula's flight on over the
+     circuit, or a Sky Shuttle's rotors on over the sea.
+  5. The world ahead of a fast car loads from where the car really is (GP-1 Champion flat out: about
+     515 studs ahead instead of 460 from 55 behind).
+- Driving (VehiclePhysics, DriveController, DriveCamera):
+  6. On a phone (15 to 30 fps) karts no longer hop, the Motorbike no longer porpoises and loses a
+     fifth of its top speed, and the Grand Prix cars no longer scrape their floor flat out: every
+     car reaches its 60 fps top speed at 15 fps.
+  7. Driving off a 3 to 20-stud ledge settles the car on its springs at any frame rate from 15 to
+     60 fps (it was thrown back up as much as 5 studs, and a Formula 4 could tip).
+  8. Lifted out of a hole in the world, snapped while moving, or resumed after a streaming pause,
+     the car keeps rolling in the right gear instead of dropping to first.
+  9. While Roblox pauses the car for the world to load, it builds up no drive and carries on
+     smoothly; the driver's own client also asks for the road ahead to load, so the pause comes less
+     often at top speed.
+  10. The Aero-Formula and the Sky Shuttle ease to a stop 20 studs inside the flying zone's edge and
+      can fly along it; the snap back with "That's the edge of the flying zone" only comes 50 past
+      the edge, and then faces the flyer straight back in.
+  11. The chase camera follows the car exactly across the ground: no shimmer at full speed, the same
+      distance at any frame rate, no jump after a frame hitch.
+- Roads (Base, WorldHub, Roads):
+  12. Driving out of (or into) the paddock gate at full speed no longer launches or flips a bike or
+      kart: a gentle sill up to the promenade paving with sloping sides, and a flush, non-colliding
+      apron outside the gate.
+  13. No jolt where road pieces meet or at the flared corners where a side road joins (Ember Basin to
+      Crater, frostcrown to harebell, Coast Road to Brightwater, the frostcrown hairpin).
+  14. Running the kerb or verge into a bridge end no longer stops the car dead: at all 32 viaduct and
+      Kestrel Gorge Arch end-sides the rail sweeps in to the parapet's (or pylon's) inner face.
+  15. The Paddock Bay Viaduct's wing wall is out of Ember Basin Road's run-off, and both Lava Track
+      mouths meet the kerb flush on a basalt apron, with no rail end in the trail's verge.
+- Performance (IslandFar, GhostCars):
+  16. No twice-a-second stutter on slower devices from the far view's terrain check (about 110 small
+      reads a pass, 40 a frame, instead of about 400 big ones, 120 a frame); the far sea and the
+      silhouettes still start at the edge of the loaded ground, hillsides included.
+  17. No hitch as each plot's AI cars appear along the promenade: lap and pace are worked out a step
+      a frame from 1,400 studs, the cars come in one a frame within 900, and are put away past 1,000
+      and brought back as they were.
+
+**Integration notes.** The server and client stream-ahead both run: the server's request (lead 2.5 s +
+0.3 s + ping, at most 1,000 studs, every 0.75 s) is the backstop to the client's own (1.5 to 3 s ahead,
+every 0.3 s). Both stay inside the far view's 1,536-stud probe range. A car the server moves (door
+eject, far reset, flight clamp) still gets `ResetAt`, so the client does a full reset, not a resync.
+`Config/Island` FarView.probeRange's comment now says IslandFar caps it at 1,536. DESIGN.md and README
+follow the merged code (Streaming and far view, Phone frame rates, Resync, Chase camera follow, the
+guard table's Circuit, Lobby and Door rows, the far reset, Flight, guard rails, junctions, the gate
+sill, the far-view probe, plot AI cars).
+
+**Declined, and why**
+- Bollards or a collider across the race lobby opening (R5 physical): a build change that needs the
+  owner's screenshot review; an invisible wall alone would read as a glitch. Until then a car gets a
+  few studs onto the terrace (up to about 25 at 100 studs/s, the 4 Hz guard) before it is sent back.
+- A "Resetting the car. One moment." toast, or a toast when R is pressed while the car is held
+  (RB-4 client part), and making far water resets rarer with shore points (a design change to reset
+  targets nobody asked for).
+- A server-side ReplicationFocus lead part (RB-1): the client and server stream-ahead cover it; the
+  root cause of a pause above 160 studs/s is not proven offline, so this pass is hardening.
+- Auto upshift while sliding (H4 option): resync already picks the gear; it would change the
+  owner-locked handling (super grip, no skid unless handbrake).
+- Keeping a flyer's sideways speed on the server clamp, or pulling land further from the flight
+  edge (R3): the clamp is now only a backstop 50 past an edge the client stops flyers 20 inside;
+  the island layout was out of scope.
+- The 120-stud flyover rule is kept as DESIGN decided; a low flyer is still sent out, now at its height.
+- The far view's "+4" voxel offset and ring sweep (PERF-3 finding's own fix): the offset read above
+  the ground and reported missing terrain; the sweep only adds staleness once the range is capped.
+- Splitting one plot's SpeedProfile.build across frames (PERF-5): it is one 3 to 12 ms piece once per
+  plot per session, never in a frame with the car clones, and lives in shared code.
+- An IslandShape terrain fix for the Lava Track mouths: a part apron does it without a VERSION bump
+  and re-bake.
+
+**Studio checks** (Play with StreamingEnabled; watch the Output for `[VehicleService] reset`,
+`[DriveController] gameplay paused` lines)
+1. Locked paddock (2 players: Test > Clients and Servers; A owns a paddock with the Owner Door Locked):
+   B drives a fast Roam car through A's gate (car out on the promenade's near lane facing along the
+   road, still a moment, then drives on; one toast, one reset line); B flies the Aero-Formula about
+   60 over it (out over the road at the same height, still flying; at 125 and above left alone);
+   B walks in repeatedly (out each time, toast at most every 3 s); door Open: B drives in freely.
+2. Far reset: drive off the map edge or into the sea far from a road: the message shows the moment
+   the car stops, it moves within about 3 s onto loaded ground (must not fall through), the reset
+   line shows the real speed.
+3. Race lobby: from the south promenade near x -140 turn through the GRAND PRIX arch onto the lobby
+   terrace: back on the road with the lobby message. Onto the circuit between races: "between
+   races"; during a race (/race GrandPrix 0) with another player roaming: "during the race".
+4. Speed strikes: an Aero-Formula on its wheels onto the circuit at full speed: flight comes on in
+   place, no "Speed limit exceeded", no reset.
+5. Streaming at speed: GP-1 Champion or Hypercar flat out on the Express and Coast roads (Incoming
+   Replication Lag set if possible): no or fewer `GameplayPaused` lines; if one comes, the car holds
+   still and carries on with no lurch and no lost gear.
+6. Phone frame rates (Maximum Frame Rate 30, or the phone emulator, or capped at 15 to 24 fps): the
+   Shifter Kart, Rental Kart and Motorbike flat out (no hop or porpoise, Motorbike about 150
+   studs/s), a GP-1 flat out (no floor scraping, about 184 studs/s); handling still super grip with
+   no skid unless handbrake. Drive an F4, a kart and the Motorbike off a 10 to 20-stud ledge (settles,
+   no throw back up, no tip). A hard kerb strike at speed: the car must not drop onto its floor.
+7. Safety net: fall into a hole in the world at speed: back rolling in the right gear.
+8. Flight zone: fly the Aero-Formula and the Sky Shuttle at a side and at the south tip (z near
+   -7000): ease to a stop about 20 inside, no message, can fly along the edge; forced 50 past the
+   edge it snaps back facing in.
+9. Chase camera: Chase and Far views at top speed (no shimmer), drop a frame by opening a menu (no
+   jump), switch cockpit or bumper back to chase (smooth); corner look-ahead and height easing feel
+   as before. The horizontal no longer lags the car: an owner look at the feel.
+10. Paddock gate: on a north-row and a south-row plot, rusty gate and Owner Door, a bike and a kart
+    at tier 0 (dirt) and tier 1+ (asphalt): out and back in at full speed, along the fence across the
+    throat, and diagonally from the yard into each half of the gate: no hop or flip. Look at the sill
+    wings (z-fighting with the yard ground, clipping with fence feet) and the flush apron.
+11. Road joints and tee mouths: the kerb line through Ember Basin into Crater near (-415, -3441),
+    frostcrown into harebell near (-3880, 27), Coast Road into Brightwater near (5292, -438), the
+    frostcrown hairpin near (-3030, 3585): no thump, no ridge.
+12. Bridge ends: drive the kerb and the verge into the ends of Paddock Bay, Sentinel Coast,
+    Frostcrown Highlands, Stormhorn Ridge, Cinder Lands (both ends), the Frostcrown Summit and East
+    Face viaducts and the Kestrel Gorge Arch (x 5310 and 5349, z 1938 and 2155): the rail sweeps in
+    and the car glances off. Screenshot-review the rail ends from all angles (beam poking out of the
+    parapet, z-fighting in the 4-stud overlap, posts on the kerb).
+13. Ember Basin Road near (-1533, -2389): no concrete wedge at the kerb, the Paddock Bay embankment
+    still looks finished. Lava Track mouths at (-2100, -3134) and (-3040, -4535): a flush basalt
+    apron (no terrain poking through, no ugly side faces), drive across the full trail width; come
+    down the Lava Track wide and turn early toward the Cinder Lands Viaduct: no rail end to hit.
+14. Far view: from the hub out to (2500, 0), the Windward Ladder summit (-3584, 3328) and Driftwood
+    Cove (-5480, -900), and on hillsides around (-4800, 800): distant hills and far sea look as
+    before, no far mesh through loaded ground, no gap at the streamed edge, the far sea never close
+    by, silhouettes not over loaded bridges (`IslandFar.hideRadius()` about 900 to 1,400 on
+    desktop, never 0 on loaded ground). Script profiler: IslandFar a small blip on about 3 frames
+    every 0.5 s. Fly high: the far view still fills in.
+15. Plot AI cars: on a plot with AI drivers, cars appear within a few frames on their staggered lap;
+    drive past 1,000 and back (no hitch, same cars in the right places, none at the world origin),
+    past 1,800 and back (rebuilt one a frame), hire a driver (the set is rebuilt); no ghost engine
+    sound from a plot out of range.
+
+**Risks**
+- Plots no longer moves seated drivers; VehicleService's 4 Hz guard does. A seated vehicle not in
+  VehicleService's active table would not be sent out. A low flyer at the back of a deep paddock
+  can be over 512 from the road target and get a far reset (held up to 3 s).
+- The far-reset wait is 3 s, not 6: it relies on PauseOutsideLoadedArea if the ground has not
+  loaded. Watch for a car dropping through unloaded ground.
+- `streamAhead` assumes `GetNetworkPing()` is in seconds (pcall'd, clamped to 0.5).
+- Suspension: `STAB_K` 1.6 to 1.0, the contact-normal compression rate, the downforce feed (assumes
+  an even split per axle by aero balance; long high-g corners at 15 fps not measured for chassis
+  contact) and the `LAND_RETURN` hard stop (a big kerb or fold strike at a low frame rate can give a
+  brief floor touch). Handling tables are unchanged offline, but feel needs the owner.
+- The flight-zone soft wall tuning (260 / 0.6 / 4 g / 40) and the client stream-ahead were tuned or
+  checked offline only; RequestStreamAroundAsync behaviour can only be checked live.
+- The chase camera's horizontal no longer lags the car: a small change in feel.
+- Rails changed island-wide (`RAIL_TURN` 12 to 16, every end-side railed, the Cinder Lands deck-end
+  rail turns at about 38 degrees, the steepest); about 150 more parts (island 65,484 of 75,000).
+  Wing walls now stop at another road's verge (only Paddock Bay known affected).
+- The Lava Track apron against the baked voxels can only be judged in Studio. No Island.VERSION bump.
+- The Driveway layer signature is v4: every plot rebuilds that layer once (no save data touched).
+  The gate sill wings collide and take queries near the fence; garage placement rays there not checked.
+- The far view probe range is capped at 1,536 on the assumption that StreamOutBehavior stays
+  Opportunistic and `Island.Streaming.targetRadius` matches StreamingTargetRadius (1,024); the hide
+  radius now tops out at about 1,400. `PROBE_DEPTH` 9 covers hillsides that fall up to about 8.6
+  across a column (the island's worst is 3.8).
+- Plot AI cars arrive over about 5 frames instead of 1; up to 5 hidden models per nearby plot stay
+  in memory between 1,000 and 1,800; a plot whose path or profile fails stays empty until its AI
+  attributes change.
+
+## Outdoor server fixes 2026-12-02/03 (branch outdoor/1202-server, local only, not pushed)
+Five server fixes from the outdoor audit, on top of `master` 5d2615a (`VehicleService`, `Plots`).
+DESIGN.md (Free roam's guard table and far reset, the owner door, the race lobby, Streaming and
+far view, the speed sample) and README's test_roam line follow the code. The whole suite passes.
+1. Speed sample: `lastPos` and `lastCheck` are always written as a pair (a guard tick that skips
+   the check leaves both; a reset, a seat and a mode switch start a new sample), so a skipped
+   tick never reads as double the speed. Before, a fast Aero-Formula whose flight came on over
+   the circuit, or a Sky Shuttle whose rotors came back on over the sea, took a false strike.
+2. Door rule for cars: `Plots` no longer moves a seated driver's car (it pivoted a car the
+   driver's client owned 6 studs up, turned across the road, still rolling, and toasted every
+   quarter second). VehicleService's guard (`paddockEject`, Roam and a Plot flyer while free roam
+   is shut) sends a car in a paddock whose door refuses it, or a flyer no more than 120 over it,
+   to the promenade road's right-hand lane facing along it (a flyer at its height) through
+   `resetCar`: frozen and server-owned while it moves, one toast. A walker is still sent out by
+   `Plots`, told at most once every 3 s.
+3. Far reset: the reason shows at the freeze, not after the stream wait; the wait is at most 3 s
+   (`ROAM_RESET_STREAM_WAIT`, was `Island.Streaming.requestTimeout`, 6); the reset log line has
+   the speed from before the freeze (it printed 0).
+4. Circuit and lobby: a car driven through the opening onto the race lobby terrace is told
+   "That's the race lobby: cars stay on the road"; while a race is on (Grid to Finishing) the
+   circuit message says "closed during the race" (between races otherwise, results included).
+5. Stream ahead: the lead is 2.5 s + 0.3 s + the driver's ping (up to 0.5 s) from the server's
+   view of the car, at most 1,000 studs (GP-1 Champion at 184 studs/s: about 515 ahead).
+- Tests: `tools/test_roam.luau` (circuit and lobby messages by race state, far reset told once at
+  the freeze with a wait of at most 3 s and the speed in the log, no false strike after flight
+  comes on, stream-ahead lead and cap, cars and flyers out of a locked paddock, an open one left
+  alone), `tools/services/door.luau` (walker toast once every 3 s, a seated driver left to the
+  guard at any height, an open door).
+- Not checked in Studio. What to look at in Play (another player, or a test plot, with its Owner
+  Door Locked):
+  1. Drive a car into the locked paddock through its door: one "Owners only!" toast, the car
+     stops on the promenade road's right-hand lane outside the fence, facing along the road, and
+     drives off normally after the hand-back. Fly an Aero-Formula in low (under 120): out over the
+     road at the same height, still flying. At 125 and above: left alone.
+  2. Walk into the locked paddock on foot again and again: put out each time, the toast at most
+     once every 3 s.
+  3. Drive off the south promenade road through the GRAND PRIX arch onto the lobby terrace:
+     back on the road beside it with "That's the race lobby: cars stay on the road". During a
+     race, a car onto the circuit is told "closed during the race".
+  4. Drive off the map edge or into the sea far from a road: the car stops and the message shows
+     at once, the move comes within 3 s, no second toast; the output's reset line shows the
+     speed.
+  5. Flat out on the long island roads in the GP-1 Champion: no streaming pause; an Aero-Formula
+     onto the circuit at speed (flight comes on in place) gets no speeding reset.
+
+## Driving outdoors 2026-12-02 (branch outdoor/1202-drive, local only, not pushed)
+From the outdoor audit (harnesses in /tmp/claude-501/outdoor-audit/). The whole suite passes.
+1. Phone frame rates (`VehiclePhysics`, DESIGN **Phone frame rates**): the dt cap rises toward
+   1/15 s only while a low frame rate lasts, `STAB_K` 1.0, the compression rate along the contact
+   normal, the 12 x cap before the damper, a bump stop that gives back 10 %. The karts no longer
+   hop at 20 to 24 fps and the Motorbike no longer porpoises at 15 fps.
+2. Review fixes to (1): the downforce the stability cap leaves the springs short of is fed
+   straight in (`aeroShare`), so a Grand Prix car no longer sinks onto its chassis box flat out at
+   15 to 30 fps (a GP-1 at 20 fps scraped 79 % of the time and lost about 2 % of its top speed;
+   now 0.35 studs of clearance and 184 studs/s at every frame rate). A wheel that goes past its
+   travel between frames lifts its corner out at no more than 1 m/s (`LAND_RETURN`), so a 10 to
+   20-stud drop at 15 to 24 fps no longer rebounds 1.2 to 5.3 studs (now under 0.25 everywhere).
+   `test_physics` now checks chassis contact and clearance flat out at 30 to 15 fps, a folded road
+   and drops at 60, 30, 24, 20 and 15 fps; the new checks fail on the code before the fix.
+3. `Sim.resync` (DESIGN **Resync**): the safety net, a moving snap and a resume after a streaming
+   pause keep the speed and the right gear instead of first gear with the wheels stopped.
+4. Streaming (DESIGN **Streaming and far view**): the client streams ahead of the car itself and
+   holds the forces while `GameplayPaused`, resyncing on resume.
+5. Flight zone sides (DESIGN **Flight**): the flyers ease to a stop 20 studs inside; the server
+   backstop acts only past 7,050 and faces the flyer straight back in.
+6. Chase camera (DESIGN **Chase camera follow**): exact horizontal follow, the look target as an
+   offset from the car.
+- Not checked in Studio. In Play on a phone (or with the Maximum Frame Rate setting at 30): drive a
+  GP-1 flat out on the Express road (no scraping sound or sparks, full top speed); drive off a
+  10 to 20-stud ledge (it settles, no throw back up); fly the Aero-Formula at a side of the
+  flight zone (it eases to a stop, no message); the chase camera at full speed (the car still in
+  the picture).
+
+## Outdoor roads lane 2026-12-03 (branch outdoor/1202-roads, local only, not pushed)
+From the outdoor driving audit. Four commits; the whole suite and `measure_island` pass.
+1. Gate sill (`Build/Base` driveway, signature v4): the throat rises from the driveway's 0.08 to
+   the promenade paving's 0.3 over its last 8 studs, with a sloping wing 4 wide over the yard on
+   each side (review fix: the sill's bare sides stood 0.11 to 0.29 over the yard); the door apron
+   outside every gate (`WorldHub`) is laid on like paint, no collision. Test:
+   `tools/test_gate_threshold.luau` (lines out through every gate, and lines across the throat
+   along the fence, every tier, stage, land level and door).
+2. Road joints and tee mouths (`Island/Roads`): strips on straight joint edges; a flared tee's
+   branch end and mouth corners take the through road's surface heights (lips of 0.06 to 0.11
+   gone). `measure_island` walks every joint line and tee mouth.
+3. Deck ends: every viaduct and arch end-side (32) has a rail turned in over 16 to the deck's own
+   inner face; end-sides with no rail get one of their own. The Cinder Lands Viaduct's end beside
+   the Lava Track's mouth gets a 7.25 rail (review fix: the first version let every rail stop 2
+   short of a trail's mouth, leaving two rail ends in the Lava Track's verge; ordinary rails are
+   back to 26 short, and only that deck-end rail comes nearer, its end held 16.25 from the trail's
+   centre). The Paddock Bay Viaduct's far wing wall no longer stands in Ember Basin Road's run-off;
+   both Lava Track mouths get a `TrailApron` up to the kerb. `measure_island` checks deck ends,
+   stray abutments, trail mouths, and (new) no CarBarrier in a trail's verge by its mouth.
+4. Docs: DESIGN guard rails, junctions, abutments, the yard's gate sill and the budgets
+   (65,484 island parts, Roads 49,252); README tool lines. No terrain change (no
+   Island.VERSION bump, no re-bake).
+- Not checked in Studio (offline harnesses only). What to look at in Play: drive out of the gate
+  at full speed and along the fence across the throat on a bike and a kart (no hop); drive the
+  kerb into each viaduct end (the rail steers you off); come down the Lava Track onto Ember Basin
+  Road wide of the edge and turn early toward the Cinder Lands Viaduct (no rail end to hit).
 
 ## Review fixes 2026-12-02 (branch playtest/1202-minors, local only, not pushed)
 Two regressions the review found in the three minor fixes below. The whole suite passes.

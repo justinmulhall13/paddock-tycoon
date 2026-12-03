@@ -426,7 +426,7 @@ end
 local function promenades(m: Model, rng: Random)
 	local paver = { Color = PAVER, Material = Enum.Material.Pavement, Name = "Promenade" }
 	local band = { Color = STONE_DARK, Material = Enum.Material.Slate, Name = "PaverBand" }
-	local apron = { Color = PLAZA_STONE, Material = Enum.Material.Pavement, Name = "DoorApron" }
+	local apron = { Color = PLAZA_STONE, Material = Enum.Material.Pavement, CanCollide = false, CanQuery = false, CastShadow = false, Name = "DoorApron" }
 	local hedge = { Color = Color3.fromRGB(52, 98, 44), Material = Enum.Material.Grass, Name = "Hedge" }
 	local wallProps = { Color = Color3.fromRGB(214, 212, 206), Material = Enum.Material.Concrete, Name = "PromenadeWall" }
 	local coping = { Color = STONE_DARK, Material = Enum.Material.Slate, Name = "PromenadeCoping" }
@@ -482,10 +482,12 @@ local function promenades(m: Model, rng: Random)
 				P(m, Vector3.new(6, 0.04, 0.4), CFrame.new(x + 3, WALK_Y + 0.02, sz * ROAD.z), PAINT)
 			end
 		end
-		-- a paved apron in front of every paddock gate on the fence-side sidewalk, 0.1 proud of the
-		-- paving and inset 0.2 from its edges
+		-- a paler apron in front of every paddock gate on the fence-side sidewalk, inset 0.2 from
+		-- its edges: laid on like the road paint (0.04, no collision, no queries), so a car leaving
+		-- the gate rolls straight from the gate sill onto the paving and the road (2026-12-02: it
+		-- was a 0.1 step proud of the paving)
 		for _, dx in doors do
-			P(m, Vector3.new(36, 0.2, fenceDepth - 0.4), CFrame.new(dx, WALK_Y, sz * fenceMid), apron)
+			P(m, Vector3.new(36, 0.04, fenceDepth - 0.4), CFrame.new(dx, WALK_Y + 0.02, sz * fenceMid), apron)
 		end
 		-- low wall along the circuit edge; it opens for the footbridge stairs and, on the south
 		-- side, onto the race lobby terrace (the cut ends are buried in two low piers)

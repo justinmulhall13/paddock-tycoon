@@ -7,10 +7,10 @@
 --
 -- Checks the door rule (DESIGN Flight: "It can fly over any paddock but cannot land in a closed
 -- one"):
---   * someone on foot inside a locked paddock is sent out to the promenade, the owner is not
---   * an Aero-Formula or a Sky Shuttle flying high over a locked paddock (800 up) is left alone
---   * one flying low over it (under Plots.FLYOVER_HEIGHT, among the roofs) is sent out
---   * one high up with its flight off (falling in) is sent out
+--   * someone on foot inside a locked paddock is sent out to the promenade, the owner is not; walked
+--     back in again and again, they are told once every 3 s, not on every 0.25 s check
+--   * a seated driver is never moved or told by Plots, at any height, flying or not: VehicleService's
+--     guard sends the car out (frozen and server-owned while it moves; tools/test_roam.luau part 2 p)
 --   * an open door lets everyone in
 --   * a player with no paddock flying high over a free one is not given it; landing in it is
 -- Errors (exit status 1) on any failure.
@@ -158,25 +158,33 @@ visitor.root.Position = centre + Vector3.new(-20, 4, 0)
 sched.advance(0.5)
 check(owner.Character.pivots == 0, "the owner on foot in their own paddock: left alone")
 check(visitor.Character.pivots >= 1 and not Plots.contains(Plots.list[2], visitor.root.Position), "the visitor on foot in a locked paddock: sent out")
-check(doorNotes(visitor) >= 1, "the visitor is told it is the team's paddock")
+check(doorNotes(visitor) == 1, "the visitor is told it is the team's paddock (%d)", doorNotes(visitor))
+-- walked straight back in, three times in a second: sent out each time, told once
+do
+	local pivots0 = visitor.Character.pivots
+	for _ = 1, 3 do
+		visitor.root.Position = centre + Vector3.new(-20, 4, 0)
+		sched.advance(0.3)
+	end
+	check(visitor.Character.pivots == pivots0 + 3, "walked back in three times: sent out three times (%d)", visitor.Character.pivots - pivots0)
+	check(doorNotes(visitor) == 1, "walked back in within 3 s: no second toast (%d)", doorNotes(visitor))
+	sched.advance(3)
+	visitor.root.Position = centre + Vector3.new(-20, 4, 0)
+	sched.advance(0.3)
+	check(doorNotes(visitor) == 2, "back in after 3 s: told again (%d)", doorNotes(visitor))
+end
 
--- flying over it
-for _, id in { "AeroFormula", "Helicopter" } do
+-- seated in a vehicle: VehicleService's guard, never Plots (flying high, low, or with its flight off)
+for _, id in { "AeroFormula", "Helicopter", "F1" } do
 	local notes0 = doorNotes(visitor)
-	local v = sit(visitor, id, true)
-	visitor.root.Position = centre + Vector3.new(0, 800, 0)
-	sched.advance(1)
-	check(v.pivots == 0 and doorNotes(visitor) == notes0, "%s flying 800 over a locked paddock: left alone (%d pivots)", id, v.pivots)
-	visitor.root.Position = centre + Vector3.new(0, Plots.FLYOVER_HEIGHT + 5, 0)
-	sched.advance(1)
-	check(v.pivots == 0, "%s flying just over the roofs' band: left alone (%d pivots)", id, v.pivots)
-	visitor.root.Position = centre + Vector3.new(0, 60, 0)
-	sched.advance(0.5)
-	check(v.pivots >= 1 and not Plots.contains(Plots.list[2], visitor.root.Position), "%s flying low (60) over a locked paddock: sent out", id)
-	local v2 = sit(visitor, id, false)
-	visitor.root.Position = centre + Vector3.new(0, 800, 0)
-	sched.advance(0.5)
-	check(v2.pivots >= 1, "%s high over a locked paddock with its flight off: sent out", id)
+	local charPivots0 = visitor.Character.pivots
+	for _, case in { { 800, true }, { Plots.FLYOVER_HEIGHT + 5, true }, { 60, true }, { 800, false }, { 2, false } } do
+		local v = sit(visitor, id, case[2])
+		visitor.root.Position = centre + Vector3.new(0, case[1], 0)
+		sched.advance(0.5)
+		check(v.pivots == 0, "%s at %d (flying %s) over a locked paddock: Plots does not move the car (%d pivots)", id, case[1], tostring(case[2]), v.pivots)
+	end
+	check(visitor.Character.pivots == charPivots0 and doorNotes(visitor) == notes0, "%s seated: no character move, no toast from Plots", id)
 	visitor.hum.SeatPart = nil
 end
 

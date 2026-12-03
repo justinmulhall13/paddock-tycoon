@@ -40,7 +40,15 @@
 --     and the player is not in a Grand Prix; else World.FLIGHT_CEILING. Checked at 10 Hz.
 --   * Safety net (10 Hz, once IslandShape.ready()): every wheel cast missing and the chassis under
 --     the island ground (a streaming hole) lifts the car to the ground or the nearest road
---     (RoadPath.nearest within NET_ROAD_REACH), whichever is higher, plus its rest height.
+--     (RoadPath.nearest within NET_ROAD_REACH), whichever is higher, plus its rest height. It
+--     keeps its speed, so the sim is resynced to it (Sim.resync: the wheels rolling, the gear for
+--     the road speed), not reset to first gear with the wheels stopped.
+--   * Flight zone: the flyers ease to a stop 20 studs inside Island.FLIGHT_HALF (VehiclePhysics
+--     edge); the server's clamp past it is the backstop.
+--   * Streaming: over STREAM_AHEAD_SPEED the client asks for the world ahead of the car itself
+--     (RequestStreamAroundAsync, one request at a time, at most every STREAM_AHEAD_EVERY). While
+--     Roblox pauses the player's physics for the world to load (GameplayPaused) no force is
+--     written and the sim is not stepped; on resume it is resynced to the car's real velocity.
 -- Hill-hold (every mode, ground vehicles): a car stopped on a slope with no throttle holds on its
 -- brakes through input.hold. A brake held since the car was moving keeps the hold (no reverse);
 -- a fresh press at a standstill goes through, so VehiclePhysics selects reverse as it always has.
@@ -170,6 +178,17 @@ local function flightFloor(model: Model, pos: Vector3): number
 	return -math.huge
 end
 
+-- The flight zone's sides (Island.FLIGHT_HALF, VehicleService Roam.rule): a free-roam flyer eases
+-- to a stop just inside them (VehiclePhysics edge) instead of flying on until the server's guard
+-- moves it back and stops it dead. math.huge (no sides) off free roam or before the island is up.
+local function flightEdge(model: Model): number
+	if model:GetAttribute("Mode") ~= "Roam" or workspace:GetAttribute("IslandReady") ~= true then
+		return math.huge
+	end
+	local m = island()
+	return if m then m.config.FLIGHT_HALF else math.huge
+end
+
 local DriveController = {}
 
 local player = Players.LocalPlayer
@@ -198,6 +217,12 @@ local NET_PERIOD = 0.1 -- seconds (10 Hz): the safety net and the flight ceiling
 local NET_BELOW = 2 -- the chassis this far under the island ground counts as fallen through
 local NET_ROAD_REACH = 40
 local NET_LIFT = 0.5 -- extra studs over the rest height, so the wheel casts start above the ground
+-- Streaming ahead (Roam): the server's own request (VehicleService streamAhead) sees the car about
+-- 0.3 s late and asks at most every 0.75 s, so the client asks too, from where the car really is
+local STREAM_AHEAD_SPEED = 60 -- studs/s over the ground
+local STREAM_AHEAD_EVERY = 0.3 -- s between requests (one at a time)
+local STREAM_AHEAD_TIMEOUT = 2 -- s a request may wait
+local STREAM_MIN_RADIUS = 256 -- Island.Streaming.minRadius when the island config is not loaded
 -- Hill-hold
 local HILL_ON_SPEED = 1 -- studs/s: below this, on a slope, with no throttle, the car holds
 local HILL_OFF_SPEED = 6 -- a held car sliding faster than this (a slope too steep to hold) lets go
@@ -218,6 +243,7 @@ type Sim = {
 	setFlight: (self: Sim, on: boolean) -> (),
 	setGripScale: (self: Sim, k: number) -> (),
 	reset: (self: Sim) -> (),
+	resync: (self: Sim, body: VehiclePhysics.Body) -> (),
 }
 
 type Session = {
@@ -248,6 +274,9 @@ type Session = {
 	ceilAge: number, -- seconds since the flight ceiling was last checked
 	resetting: boolean, -- a far reset waits for its target to stream in
 	resetToken: number,
+	paused: boolean, -- GameplayPaused: Roblox holds the car while the world loads
+	streamAt: number, -- os.clock of the last stream-ahead request
+	streaming: boolean, -- a stream-ahead request is on its way
 }
 
 local changedEvent = Instance.new("BindableEvent")
@@ -398,6 +427,22 @@ local body: VehiclePhysics.Body = {
 	mass = 1,
 	worldGravity = 196.2,
 }
+
+local function readBody(chassis: BasePart)
+	body.cframe = chassis.CFrame
+	body.com = chassis.AssemblyCenterOfMass
+	body.velocity = chassis.AssemblyLinearVelocity
+	body.angularVelocity = chassis.AssemblyAngularVelocity
+	body.mass = chassis.AssemblyMass
+	body.worldGravity = workspace.Gravity
+end
+
+-- The car keeps moving through a change the sim did not see (lifted out of a hole, a resume after
+-- a streaming pause): fresh tyres and springs, the wheels and the gearbox matched to its speed.
+local function resyncSim(s: Session)
+	readBody(s.chassis)
+	s.sim:resync(body)
+end
 
 local function validLevel(v: any): string?
 	if v == "Full" or v == "Standard" or v == "Pro" then
@@ -862,7 +907,38 @@ local function safetyNet(s: Session)
 	local v = chassis.AssemblyLinearVelocity
 	chassis.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z)
 	s.lastPos = chassis.Position
-	s.sim:reset()
+	-- it keeps its speed: the wheels and the gearbox follow it (reset() left it in first with the
+	-- wheels stopped, dragged down on the limiter: a Motorbike stuck in first for 3 s)
+	resyncSim(s)
+end
+
+-- Free roam at speed: ask for the world ahead of the car, from where it really is (the server's
+-- request runs on its view of the car, about 0.3 s behind), far enough ahead to cover the
+-- high-priority streaming radius with half a second to spare.
+local function streamAhead(s: Session, pos: Vector3, vel: Vector3)
+	if s.streaming or not workspace.StreamingEnabled then
+		return
+	end
+	local flat = Vector3.new(vel.X, 0, vel.Z)
+	local speed = flat.Magnitude
+	if speed < STREAM_AHEAD_SPEED then
+		return
+	end
+	local now = os.clock()
+	if now - s.streamAt < STREAM_AHEAD_EVERY then
+		return
+	end
+	s.streamAt = now
+	s.streaming = true
+	local m = island()
+	local radius = if m then m.config.Streaming.minRadius else STREAM_MIN_RADIUS
+	local at = pos + flat * math.clamp(radius / speed + 0.5, 1.5, 3)
+	task.spawn(function()
+		pcall(function()
+			player:RequestStreamAroundAsync(at, STREAM_AHEAD_TIMEOUT)
+		end)
+		s.streaming = false
+	end)
 end
 
 local function onStep(dt: number)
@@ -874,6 +950,20 @@ local function onStep(dt: number)
 	if not chassis.Parent or chassis.Anchored then
 		return
 	end
+	-- Roblox holds the car while the world around it loads: no force builds up meanwhile, and the
+	-- sim (wheel spin, gear, traction control) is not stepped against a car that is not moving
+	if player.GameplayPaused then
+		if not s.paused then
+			s.paused = true
+			zeroForces(s)
+		end
+		return
+	end
+	if s.paused then
+		s.paused = false
+		s.lastPos = chassis.Position
+		resyncSim(s)
+	end
 	cacheAge += dt
 	if cacheAge > 2 then
 		cacheAge = 0
@@ -882,18 +972,18 @@ local function onStep(dt: number)
 	end
 
 	local cf = chassis.CFrame
-	-- teleported (server reset, door bounce): start the tyres and springs fresh
+	readBody(chassis)
+	-- teleported (server reset, door bounce): start the tyres and springs fresh; a car moved while
+	-- it keeps its speed gets its wheels and gear matched to it (every server move stops the car)
 	local moved = (cf.Position - s.lastPos).Magnitude
 	s.lastPos = cf.Position
-	if moved > 40 + chassis.AssemblyLinearVelocity.Magnitude * dt * 3 then
-		s.sim:reset()
+	if moved > 40 + body.velocity.Magnitude * dt * 3 then
+		if body.velocity.Magnitude > SETTLE_SPEED then
+			s.sim:resync(body)
+		else
+			s.sim:reset()
+		end
 	end
-	body.cframe = cf
-	body.com = chassis.AssemblyCenterOfMass
-	body.velocity = chassis.AssemblyLinearVelocity
-	body.angularVelocity = chassis.AssemblyAngularVelocity
-	body.mass = chassis.AssemblyMass
-	body.worldGravity = workspace.Gravity
 
 	local speed = body.velocity:Dot(cf.LookVector)
 	settleAge += dt
@@ -954,7 +1044,10 @@ local function onStep(dt: number)
 	local torque = t :: Vector3
 	-- never hand the solver a NaN
 	if force ~= force or torque ~= torque then
+		-- (a fresh start: stopped, so reset()'s first gear and still wheels match the car)
 		zeroForces(s)
+		chassis.AssemblyLinearVelocity = Vector3.zero
+		chassis.AssemblyAngularVelocity = Vector3.zero
 		s.sim:reset()
 		return
 	end
@@ -979,7 +1072,11 @@ local function onStep(dt: number)
 			local sd = s.sim :: any
 			sd.ceiling = flightCeiling(s.model)
 			sd.floor = flightFloor(s.model, cf.Position)
+			sd.edge = flightEdge(s.model)
 		end
+	end
+	if s.roam then
+		streamAhead(s, cf.Position, body.velocity)
 	end
 	if s.roam and not s.flying then
 		s.netAge += dt
@@ -1228,6 +1325,9 @@ local function start(model: Model, seat: BasePart, chassis: BasePart, force: Vec
 		ceilAge = 0,
 		resetting = false,
 		resetToken = 0,
+		paused = false,
+		streamAt = -math.huge,
+		streaming = false,
 	}
 	local function applyFlying()
 		local on = s.canFly and model:GetAttribute("Flying") == true
@@ -1483,6 +1583,7 @@ function DriveController.init()
 	VehicleFX.init()
 	-- streaming holds the player's own physics while the area around them loads: in the output,
 	-- with the vehicle and its speed, so a "rubber banding" report can be matched to a pause
+	-- (onStep holds the forces and resyncs the sim on resume)
 	player:GetPropertyChangedSignal("GameplayPaused"):Connect(function()
 		local s = current
 		local speed = if s then s.chassis.AssemblyLinearVelocity.Magnitude else 0

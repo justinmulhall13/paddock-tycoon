@@ -305,7 +305,13 @@ the centre, is `docs/specs/island.md`.
    is one spot in the HQ (Land ROLE `driver`, a strict chain). They are spread evenly round the
    lap, driver k `Economy.aiStagger(k, n)` = (k-1)/n of a lap ahead (`Services/AIDrivers` pays
    and `Controllers/GhostCars` draws on that one clock; `tools/check_tracks.luau` keeps five
-   ghost cars at least 40 studs apart on every tier). Prices are hand-tuned with `tools/sim.luau`
+   ghost cars at least 40 studs apart on every tier). On another player's plot the client works
+   out the lap path and speed profile from 1,400 studs, then brings the cars in one a frame within
+   900 (each posed the frame it appears, staggered by the final driver count); past 1,000 they
+   leave the scene (no engine voice) and come back as they were, and only past 1,800, a changed
+   driver count or a removed plot are they destroyed. At most one piece of this work runs a frame
+   (2026-12-02, outdoor audit PERF-5: the lap, the pace and all five cars came in one frame, a
+   hitch for each plot along the promenade). Prices are hand-tuned with `tools/sim.luau`
    so early drivers help without collapsing the season (the plot maxes 14% sooner than with two).
    The Reserve Driver is $4,000 (was $11,000 until the 2026-12-02 pacing pass, `docs/TIME_TO_MAX.md`
    fix 1): passive income is what brings young players back, so it comes right after the Kart
@@ -501,6 +507,48 @@ the centre, is `docs/specs/island.md`.
   `test_physics` checks every vehicle through such a hitch at 75 % of vmax. In Studio (GP-1 at
   146 studs/s, four 70 ms frames injected) the old code bounced at 2.48 studs/s and 0.56 rad/s, the
   new code 0.77 and 0.05.
+- **Phone frame rates** (2026-12-02; phones sit at 15 to 24 fps in the open world). The sim's
+  frame time is capped at 1/20 s (`MAX_DT`), raised toward 1/15 s (`MAX_HELD_DT`) only while a low
+  frame rate lasts (`dtSus`, the frame time tracked over 1 s, `DT_SUS_TAU`): Roblox holds a frame's
+  force for up to 1/15 s, and a 1/20 s sim under-predicted it, so the Motorbike porpoised 2.9
+  studs and lost a fifth of its top speed at 15 fps. A short hitch keeps the 1/20 s cap.
+  The rest of the suspension rules:
+  - The stability cap is `STAB_K` 1.0 (was 1.6, which let the karts' short stiff suspension go
+    unstable under drive torque at 20 to 24 fps: all four wheels left the road on a cycle).
+  - A wheel's compression rate is its patch's velocity into the contact plane over up's share of
+    the contact normal, not the velocity along the car's up: along up, a car pitched at speed read
+    its forward speed as the wheels moving, and the damper put load on or took it off.
+  - The 12 x static load cap holds the spring and bump stop part only, and the damper acts on top.
+  - The bump stop gives back only 10 % of its force while the wheel extends again
+    (`BUMP_RETURN`, faded in over 0.5 m/s of extension speed, `BUMP_FADE`, so a car that downforce
+    holds in the stop never chatters).
+  - The downforce the cap leaves the spring short of is fed straight in, like the preload
+    (`aeroShare`: each wheel's share of its axle's downforce). At a lasting low frame rate the
+    static part takes the cap too, which is far under 1 once the bump stop's stiffness counts, and
+    a Grand Prix car's downforce (about 3 x its weight at top speed) sank it through its travel
+    onto its chassis box: a GP-1 at 20 fps scraped its floor along the road 79 % of the time and
+    lost about 2 % of its top speed to the box's friction. Now every car stays close to its 60 fps
+    ride height at 15 to 30 fps (GP-1: 0.40 studs of chassis clearance at 60 fps, 0.31 at 15) and
+    keeps its full top speed.
+  - A hard landing: a wheel that goes past its whole travel between two frames, or will pass it
+    within this frame even at the 12 x cap, is on its hard stop, which Roblox's collision of the
+    chassis box takes mid-frame. Until it is back inside its travel it lifts its corner out at no
+    more than 1 m/s a frame (`LAND_RETURN`; a closing speed counts as stopped by the chassis).
+    The spring held for a whole 1/24 s frame after the chassis had stopped the fall threw a car
+    dropped 10 to 20 studs back up 1.2 to 5.3 studs at 15 to 24 fps.
+  `test_physics` checks every vehicle flat out at a steady 30, 24, 20, 17 and 15 fps on the
+  asset-length chassis box (no hop, no wheel off the road, top speed within 1 % of 60 fps', the
+  chassis box never on the road and at least 0.1 studs off it), on a folded road (the slope turns
+  by 0.015 every 27 studs, like the open-world road) at 30, 20 and 15 fps (the box never under the
+  road), and dropped 3 to 20 studs at 60, 30, 24, 20 and 15 fps (under 0.35 studs of rebound, no
+  tipping).
+- **Resync** (`Sim.resync`): when the car keeps its speed through a change the sim did not see
+  (the client's safety net lifting it out of a streaming hole, a snap it did not stop for, play
+  resuming after a streaming pause), the tyres and springs start fresh but the wheels roll at the
+  road speed and the automatic box takes the gear that suits it, with the engine at the matching
+  speed (the manual box keeps the driver's gear). `reset()` left it in first with the wheels
+  stopped, so a Motorbike at full speed sat in first for 3 s. A server move stops the car, so it
+  still resets.
 - **Specs** are real-world-plausible (an F1-class car is ~800 kg, ~1000 hp, 8 gears, 4–5 g in
   fast corners; karts ~1.5–2 g; bikes ~1.5 g, the Rental Kart ~1.77 g), tuned so every car's top speed matches the ladder.
 - **Assists.** Full (traction control, ABS, stability, steering help, auto gearbox), Standard
@@ -745,6 +793,14 @@ the centre, is `docs/specs/island.md`.
   state, which deferred signals can leave reading Change or End for a quick tap. Losing window
   focus or opening the Roblox menu releases held buttons. `tools/test_touch_look.luau` checks
   all of this offline with mocked input, including deferred delivery.
+- **Chase camera follow** (2026-12-02). The chase views follow the car's horizontal position
+  exactly and smooth only what is relative to it: the heading, the height (a soft spring, so
+  suspension bumps don't shake the view) and the look target, held as an offset from the car in
+  the camera's heading frame (ahead, the lean into corners, up). A spring on world positions
+  lagged the car's speed x its time constant behind it, and that lag changed with every change in
+  frame time: at full speed the car shimmered on screen and the view lurched after a hitch. Now
+  the car sits still in the picture at any speed and the same distance away at any frame rate.
+  `tools/services/drive_camera.luau` (in test_services.sh) checks it on the real source.
 - **The rider** sits on the saddle with feet on the pedals and hands on the grips, leans with
   the bike and pedals with the crank: `RiderRig` poses R15 (pelvis, torso and head with the
   lean, two-bone IK legs on the pedals and arms on the grips) and R6 (a simpler pose) avatars
@@ -760,7 +816,9 @@ the centre, is `docs/specs/island.md`.
   built-in explosion sample sped up ~2x and faded out after 0.14 s).
 - **Server guard** at 4 Hz: plot cars stay on their plot, circuit cars stay on the circuit,
   free-roam cars stay on the island (their rules are under **Emberfrost Island**), and
-  repeated over-speed resets the car. Speed strikes decay one per clean sample (bursts split by
+  repeated over-speed resets the car. Each speed sample is the distance over the time since the
+  last sample (a tick that skips the check, or a reset or mode switch that starts a new sample,
+  never reads as double the real speed). Speed strikes decay one per clean sample (bursts split by
   a slow sample still add up), and a circuit speed reset puts the car back where the run began
   (never forward, at most a quarter lap). A reset holds the car anchored while the server owns
   it, then hands it back to the driver. Getting out (or off a bike) puts the driver upright
@@ -1201,7 +1259,8 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
 - The **race lobby** (`World.Lobby`) is the spawn: a RACE LOBBY pad on the south promenade, a
   GRAND PRIX arch with a team-colour band over the opening in the promenade wall, and a paved
   viewing terrace with benches in the gap between the main grandstands, looking over the back of
-  the grid.
+  the grid. The opening is level with the road, so a free-roam car can drive onto the terrace;
+  the guard puts it back on the road beside it ("That's the race lobby: cars stay on the road").
 - The **infield plaza** holds the trophy monument, the Robux showroom (Aero-Formula and
   Hypercar on turntables), the daily kiosk (a "Daily Reward / Open" prompt at its counter, E, 8 studs, on foot, opens
   the DAILY tab of the rewards panel) and the three leaderboards. Two footbridges link the
@@ -1354,8 +1413,10 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
 - The **owner door** (plot-local X -95, 28 wide) is the only way in. It is a purchase (2026-11-20,
   the owner): the catalog's **Owner Door** (Facility, $400, prestige 3). Until it is bought the gap
   holds a rusty farm gate swung open, with a plywood team board, and anyone may walk or drive in.
-  The Owner Door brings the laser curtain in team colour, and a visitor who isn't allowed (on foot
-  or in a car) is put back on the promenade facing away from the plot. Owner can set it
+  The Owner Door brings the laser curtain in team colour, and a visitor who isn't allowed is put
+  back on the promenade: on foot facing away from the plot (`Plots`, the message at most once
+  every 3 s); in a car on the promenade road's right-hand lane facing along it, a low flyer at its
+  height (VehicleService's guard, the Door rule under **Free roam**). Owner can set it
   Locked / Friends / Open (the Tablet's TEAM page; before the purchase it says the gate is open
   and SetDoor answers "Buy the Owner Door first"). Saves from before (data version 3) that own
   anything get the Owner Door free, so no one loses a lock. On Friends, a visitor is let in while the friend check is still
@@ -1803,20 +1864,41 @@ and the yachts still float.
   radius-20 kerb-return flare (26 corners). Every tee sits on a straight or on a through curve of
   radius 250 or more, so no mouth needs an edge fan along a curved kerb. Round each flare the
   terrain verge widens by up to 6 (in full within 12 of the flare's middle, fading out by 30), so
-  the ground never comes up through a flare or buries its skirt.
+  the ground never comes up through a flare or buries its skirt. At a flared tee the branch's end
+  edge and the mouth's corners take their heights from the through road's surface (the branch's
+  own crossfall there is not the through road's: they met in 0.08 to 0.11 lips at the mouth's
+  corners), and every strip's points lie on the straight joint edges between the exact corners, so
+  asphalt and kerb meet the next piece flush (`measure_island` walks every joint line and every
+  flared tee mouth: no step over 0.05, or 0.065 where asphalt meets kerb). A trail's mouth (the Lava Track's two) keeps the through
+  road's kerb, and a basalt apron in the trail's own material (`TrailApron`) runs from under the
+  kerb's outer edge 6 out, sinking to 0.15 under the trail's ground there, so the terrain (4-stud
+  voxels cannot step at the kerb line) no longer sags into a dip and meets the kerb in a 0.5 to 1.3
+  lip; `measure_island` checks the line from the kerb's top out across both mouths.
 - **Guard rails.** A steel rail with an invisible CarBarrier collider behind it (characters walk
   through) stands wherever the ground 6 or 10 studs out drops more than 4, or further out falls
   steeply (more than 25 at 40 out) or a long way (more than 80 at 100 out) (`RoadBuild.railFalls`:
   a fill cone hides such a drop near the road), on every hairpin outside, and on the outside of
   every curve too tight for the design speed, with chevron boards every 24. 26,359 studs in all
-  (6,275 of them on tight-curve and hairpin outsides). A rail that stops short of a viaduct's deck
-  (by 64 or less, with no tee mouth or pad between) runs on to the abutment, turning in over its
-  last 12 so that at the abutment line its beam and CarBarrier stand against the parapet's outer
-  face, and runs 4 along the parapet, its posts stopping at the abutment line: a railed approach
-  leaves no lane between rail and parapet onto the abutment's shoulder (13 railed viaduct ends;
-  the Cinder Lands Viaduct's east end on the right opens into the Lava Track's mouth). The
-  Kestrel Gorge Arch, built by the bridges builder, is not covered: its rails stop 8 short at the
-  south end and 24 at the north end, where the ground 10 out falls less than 4. A pad edge the
+  (6,275 of them on tight-curve and hairpin outsides). A rail stops 26 short of a tee or trail
+  mouth (the flare radius + 6). Both sides of both ends of every viaduct and of the Kestrel Gorge
+  Arch carry a rail turned in to the deck (all 32 end-sides; `Roads` RAIL_TURN): a rail that stops
+  short of the deck (by 64 or less, with no mouth, pad or road end between) runs on to the abutment
+  line, turning in over its last 16 (a straight turn, about 20 degrees) until its CarBarrier's
+  inner face lies on the deck's own inner face (on a viaduct the parapet's, the approach's kerb
+  squeezed out; on the arch the kerb edge, the pylons' face), the beam 0.02 behind it out of sight
+  in the parapet or pylon, and runs 4 along the parapet, its posts stopping at the abutment line.
+  An end-side with no rail to run on (the Paddock Bay, Sentinel Coast, Frostcrown Highlands and
+  Frostcrown Summit viaducts among them) gets a short rail of its own, 8 straight then the 16 turn.
+  Only where a trail's mouth comes close is it shorter (no less than 7, about 40 degrees): the
+  Cinder Lands Viaduct's end beside the Lava Track's mouth on Ember Basin Road gets a 7.25 rail
+  that turns over its whole length, the one rail allowed nearer a trail's mouth than 26, its far
+  end held 16.25 from the trail's centre line (the trail's half 10 + verge 4 + 2.25), so a kart
+  cutting in early or running the trail's edge never meets a rail's end or back. A car running the
+  kerb or the verge into a deck end meets a glancing face, never a square end (2026-12-02: the
+  old 12-stud turn ended outside the parapet's outer face, its end square to the kerb lane, and
+  several end-sides had no rail). `measure_island` checks every deck end for a face steeper than 45
+  degrees to the kerb lane or the verge, and that no CarBarrier stands within a trail's half +
+  verge + 2 of its centre line over the trail's first 40 from a mouth. A pad edge the
   ground falls away from by the same rule gets the same rail round its outside corners, except
   across a mouth or where a landmarks rectangle holds the edge: the Frostcrown Summit's south and
   east edges (with the corners into its west and north edges, 261 studs) and Anvil Brink's south
@@ -1886,7 +1968,11 @@ and the yachts still float.
   reported). Box-girder decks, piers every 64, parapets and CarBarriers.
   Where an abutment's wing walls stand on sloping ground, each wall's top follows the ground behind
   it, 0.3 over it and capped under the deck (a block up to the lower end with a wedge on it);
-  they were flat-topped 8-stud steps, a staircase standing up to 12 over the ground in front.
+  they were flat-topped 8-stud steps, a staircase standing up to 12 over the ground in front. A
+  wing wall stops where its footprint would reach within 1 of another road's verge: that road's
+  own ground and kerb hold there (2026-12-02: the Paddock Bay Viaduct's far wing stood 0.5 proud in
+  Ember Basin Road's run-off). `measure_island` fails any abutment part standing 0.4 to 5 over the
+  ground within 8 past another road's kerb edge.
 - **Glasswater Causeway:** the Coast Road crosses the lagoon at y 6 on an embankment with rock
   armour (1,264).
 - **Footbridges:** four bridges for walkers only, 286 long, from the hub quays (between the
@@ -1950,6 +2036,19 @@ and the yachts still float.
   the pit lane at the two east boxes (X 17 and 51), stepped out toward each box's outer end, off
   the link's end and the spawn (`Land.PIT_CREW`). A car in its garage bay drives out onto the lane,
   every other vehicle in the throat behind the gate (the garage's DRIVE OUTSIDE, above).
+  **The gate sill**: over the throat's last 8 studs (X -113 to -77) the driveway rises on a sill
+  from its own 0.08 to the promenade paving's 0.3 at the fence line (1.6 degrees), where the paving
+  starts, so a car crosses the fence line with no step either way; the gate's posts, leaf and laser
+  stand on it. Each side of the sill has a wing 4 wide over the yard ground, sloping from the
+  sill's edge to just under the ground (at most 4.6 degrees), so a car running along the fence or
+  cutting in diagonally from the yard meets no step at the sill's sides either; the wings' edge
+  toward the yard is the driveway's own 0.08 side at most. The paler door apron outside every gate
+  on the fence-side sidewalk is laid on like road paint (0.04, no collision, no queries). Before
+  2026-12-02 the driveway stopped 1 short of the fence in a square 0.22 step under the paving, the
+  apron stood 0.1 proud of the paving, and bikes and karts leaving at speed were launched or
+  flipped. `tools/test_gate_threshold.luau` walks lines out through every gate and across the
+  throat along the fence at every tier, HQ stage and land level, rusty gate and Owner Door: no
+  step over 0.06, no slope over 9.5 degrees, nothing to drive into in the opening.
 - **Calling a car away from home** (the Tablet's garage, anywhere off your plot): a ground car is
   built on the nearest road within 200 (the promenade and paddock roads included, on the
   right-hand lane), else "Walk to a road to call your car". The flying car takes off where you
@@ -1981,19 +2080,36 @@ and the yachts still float.
   | Rule | Trigger | What happens |
   |---|---|---|
   | Home | back on its owner's plot (4 inside the fence) | a plot car again, not moved |
-  | Circuit | a ground car inside the promenade walls (\|x\| ≤ 960, \|z\| < 378) | the promenade road: "The Grand Prix circuit is closed between races" |
+  | Circuit | a ground car inside the promenade walls (\|x\| ≤ 960, \|z\| < 378) | the promenade road: "The Grand Prix circuit is closed during the race" while a race is on it (`RaceState` Grid, Lights, Racing or Finishing), else "The Grand Prix circuit is closed between races" (the results and the wait for the next race count as between) |
+  | Lobby | the same, on the race lobby's terrace (`World.Lobby`: x -168 to -112, z -378 to -344, 4 studs wider): a car driven in off the south promenade road through the opening in its wall, which is level with the road | the south promenade road beside it, its right-hand lane: "That's the race lobby: cars stay on the road" (`Roam.inLobby`) |
   | Water | a ground car's chassis under +1 (4 over the surface: a car afloat rides about 2 over it) over water, off the paddock roads, for 1 s (backup: under -7 anywhere) | the nearest road (in the hub: the paddock road): "Splash! Back on the road" |
   | Lava | in the lake and under 463 | the causeway at once: "Lava! Back on the causeway" |
-  | Map edge | \|x\| or \|z\| over 7,400, or under -60 | the nearest road, else the nearest pad |
-  | Speed | over 1.35 × top speed + 20, with strikes | measured on horizontal speed only, so long falls never strike |
+  | Map edge | \|x\| or \|z\| over 7,400, or under -60 | the nearest road, else the nearest pad: "Back on the road!" |
+  | Door | in another team's paddock whose owner door does not let the driver in, on its wheels or flying no more than 120 (`Plots.FLYOVER_HEIGHT`) over the plot's ground; checked after the rules above | the promenade road outside that fence, its right-hand lane, facing along the road (`paddockEject`, `Roam.hubTarget`); a flyer is kept at the height it was flying and stays in flight. Moved by the same reset as every rule (frozen and server-owned while it moves, `ResetAt` for the driver's client, the speed sample at the new spot), told once: "That's the (team) team's paddock. Owners only!". Over 120 it is flying over and left alone. The same applies to a flying car off its plot while free roam is shut (a Plot car). `Plots` itself only sends out walkers, told at most once every 3 s |
+  | Speed | over 1.35 × top speed + 20, with strikes | measured on horizontal speed only, so long falls never strike: "Speed limit exceeded" |
+
+  A guard reset that moves the car more than 512 (`Island.Streaming.farReset`) stops the car dead
+  and shows the reason at once (a car frozen with no word reads as a bug), streams the target in
+  for at most 3 s (`ROAM_RESET_STREAM_WAIT`, under the 6 s `Island.Streaming.requestTimeout` a
+  spawn and the driver's own far reset wait), then moves it without a second message. If the
+  ground has not loaded by then, PauseOutsideLoadedArea holds the driver. The server's reset log
+  line gives the speed the car had before the freeze.
 
 - **Flight.** One ceiling everywhere: 1,200 (absolute), over the island and over your own plot
-  alike, while free roam is open to you; the highest ground is 986. A Roam Aero-Formula flies
-  inside |x|, |z| ≤ 7,000, at least 10 over the ground or the sea ("That's the edge of the flying
-  zone"; the client's flight floor stops a descent 10 over the open sea, the same easing as over
-  the circuit, so only the server's backstop teleports). It can fly over any paddock but cannot
+  alike, while free roam is open to you; the highest ground is 986. A Roam Aero-Formula or Sky
+  Shuttle flies inside |x|, |z| ≤ 7,000 (`Island.FLIGHT_HALF`), at least 10 over the ground or
+  the sea. The sides are a soft wall (2026-12-02): the client (`DriveController` flightEdge sets
+  `VehiclePhysics` `edge`) eases a flyer to a stop 20 studs inside a side; from 260 studs out its
+  outward speed is held under 0.6 studs/s per stud of room left, pulled down at up to 4 g when it
+  is faster, and its own outward push fades over the last 40 studs. Inward and along the side it
+  flies as ever, so it can fly along the edge. The client's flight floor stops a descent 10 over
+  the open sea, the same easing as over the circuit. The server's guard is only the backstop:
+  past 7,050 on a side (`FLIGHT_HALF` + 50, `ROAM_FLIGHT_EDGE_SLACK`) or over the ceiling + 20 it
+  moves the flyer 10 inside the box, facing straight back in across the side it crossed (both at
+  a corner), and says "That's the edge of the flying zone". It can fly over any paddock but cannot
   land in a closed one (the door rule: a flyer more than 120 over the plot's ground, above every
-  roof, is flying over it; lower than that the door sends it out). Landing, rotors off and
+  roof, is flying over it; lower than that the guard sends it out over the promenade road at the
+  height it was flying, the Door rule above). Landing, rotors off and
   getting out over a paddock whose door keeps you out are refused at any height ("You can't land
   in that paddock"), so the door never drops a flyer from high up onto the promenade.
   **The Grand Prix circuit is flown over, never landed or driven on** (owner, 2026-11-24), for the
@@ -2102,8 +2218,19 @@ and the yachts still float.
   StreamingMinRadius 256, StreamingTargetRadius 1,024, StreamOutBehavior Opportunistic,
   StreamingIntegrityMode PauseOutsideLoadedArea (it was MinimumRadiusPause, which froze a fast
   car at the edge of the loaded area: the owner's "rubber banding"; VehicleService also asks to
-  stream 2.5 s of travel ahead of any car over 60 studs/s, `streamAhead`; measured 2026-11-20: no
-  pauses at 160 studs/s, see **Hitch-safe suspension**). Road pieces (64 studs each), bridge deck sections,
+  stream the world ahead of any car over 60 studs/s, `streamAhead`, at most every 0.75 s: the
+  server sees a car its driver's client owns about 0.3 s plus the driver's ping behind where it
+  really is, so the lead is 2.5 s + 0.3 s + the ping (counted up to 0.5 s) of travel from the
+  server's view, at most 1,000 studs (the target radius is 1,024): the GP-1 Champion at 184
+  studs/s asks about 515 ahead; measured 2026-11-20 with the old 2.5 s lead: no pauses at 160
+  studs/s, see **Hitch-safe suspension**). The server's request is the backstop: the driver's own
+  client asks too (2026-12-02, `DriveController` streamAhead): in free roam over 60 studs/s
+  across the ground, from where the car really is, `RequestStreamAroundAsync` at the point the
+  car reaches in (StreamingMinRadius / speed + 0.5) s, 1.5 to 3 s ahead, one request at a time,
+  at most every 0.3 s. While Roblox still pauses the player's physics for the world to load
+  (`GameplayPaused`), the client writes no force and does not step the sim (no wheel spin, gear
+  or traction control built up against a car that is not moving), and on resume it resyncs the
+  sim to the car's real velocity (**Resync**). Road pieces (64 studs each), bridge deck sections,
   towers, landmarks and dressing cells stream as Atomic models; the player's own car stays
   PersistentPerPlayer.
 - **Silhouettes:** 857 Persistent low-part shapes (the four massifs, the bridge towers, cables
@@ -2119,8 +2246,17 @@ and the yachts still float.
   27,617-character StringValue. The client (`Controllers/IslandFar`) builds it locally as wedges in
   the terrain colours, with far sea tiles 5 under the water and a stand-in slab for the hub, and
   shows each cell only where its own terrain has streamed out (it probes with
-  `Terrain:ReadVoxels` every 0.5 s within 3,000). The mesh lies under the real ground and sea
+  `Terrain:ReadVoxels` every 0.5 s). The mesh lies under the real ground and sea
   everywhere, so it never z-fights. That is about 5,000 local parts with no collision or shadows.
+  The probe (2026-12-02, outdoor audit PERF-3: the old pass read up to eight voxels at about 400
+  points out to 3,000, 120 a frame, and stuttered slower devices twice a second): each mesh vertex
+  within `FarView.probeRange` capped at the streaming target radius plus two cells (1,536; the
+  place streams out Opportunistic, so terrain past that is gone) is read as the one 4-stud voxel
+  column at the vertex, from 9 under it to 1 over (`PROBE_DEPTH`: deep enough that a hillside
+  falling away across the column still reads as loaded, so the far sea and the silhouettes never
+  pull in over loaded ground), about 110 reads a pass, 40 a frame, with no closure or table per
+  read. The hide radius therefore tops out at about 1,400. The server's stream-ahead reaches at
+  most 1,000 + the 256 minimum radius ahead of a car, inside the probe range.
   Each far triangle takes the colour of its band: Snow where it stands over 660 (60 under the snow
   line), and where it is steeper than 34 degrees Rock (Basalt on Basalt and Ground), so the far
   peaks keep their snow caps and cliffs; sand, lava and water keep their own colours.
@@ -2146,20 +2282,20 @@ holds a part model calibrated to the same counts (`tools/lib/island_cal.luau`).
 
 | Budget | Cap | Measured |
 |---|---|---|
-| Island parts | 75,000 | 65,309: Roads 49,077, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 885 |
-| Island parts in any 1,024-stud circle | 14,000 | 11,274: 10,417 at the Windward Ladder's windings under the summit (-3,584, 3,328), plus the 857 Persistent |
-| Gate circles, hub parts included | 14,000 | West Gate 6,371, East Gate 5,327 |
-| Persistent parts | 900 | 857 |
+| Island parts | 75,000 | 65,484: Roads 49,252, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 885 |
+| Island parts in any 1,024-stud circle | 14,000 | 11,315: 10,430 at the Windward Ladder's windings under the summit (-3,584, 3,328), plus the 885 Persistent |
+| Gate circles, hub parts and Persistent included | 14,000 | West Gate 9,180, East Gate 7,819 |
+| Persistent parts | 900 | 885 |
 | Lights | 170, 40 per circle | 110, 26 |
 | SurfaceGuis | 140, 30 per circle | 127, 13 |
-| Dressing | 9,000, 1,500 per circle | 9,000, 1,012 (the offline scatter) |
+| Dressing | 9,000, 1,500 per circle | 9,000, 1,048 (the offline scatter) |
 | Height function | 10 µs per column with native code | 3.8 µs island average, 4.8 on land chunks (check_island on a quiet machine; it is load-sensitive, and master measured 8.9 at load 6) |
 
 The hub and circuit add 11,580 parts. The terrain is about 311 million solid voxels. The part
-total has 10,019 to spare: the winding roads need 9,068 fewer road parts than master's switchback
+total has 9,516 to spare: the winding roads need 8,593 fewer road parts than master's switchback
 stacks (57,845), with the split strips, the shorter joints in vertical curves and across tee
 warps, the rails over steep falls and on the falling pad edges, and the rails turned in at the
-viaduct ends.
+viaduct and arch ends.
 
 ### Code
 | Where | What |
