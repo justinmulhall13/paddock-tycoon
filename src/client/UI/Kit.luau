@@ -32,7 +32,8 @@
 --  * Light fills (white, silver, pastel) take dark ink (Colors.Ink) and no stroke: Kit.inkOn.
 --    Window titles are the exception: white FredokaOne with the solid stroke on every plate colour.
 --  * Robux: Colors.Robux fill, glyph Kit.ROBUX (U+E002, drawn in BuilderSans), price digits in
---    FredokaOne. Robux buttons and pills sit still (no pulse, shine or bounce: the default is
+--    FredokaOne. On the race screens, where green is the free action (ENTER RACE, READY), Robux
+--    buttons take the neutral blue instead (RaceHud Paint.ROBUX_BUTTON). Robux buttons and pills sit still (no pulse, shine or bounce: the default is
 --    "none") and may wear a still ribbon (Kit.ribbon with Attention = "none"). No chevrons,
 --    slashes, kerbs or rakes on a Robux surface: the racing pieces refuse one (a warning).
 --

@@ -957,8 +957,9 @@ the centre, is `docs/specs/island.md`.
   fastest first (name, class in white, the top speed alone in km/h; SELECTED or SUGGESTED), a tap enters or switches car.
   Its footer's big button, bottom right, is the free one: ENTER RACE (your fastest car), then
   READY (closes the picker); WITHDRAW (red, smaller) takes the left once entered, and before that
-  the Race Day offer is a small green Robux button on the left (x3 PRIZE, 136 × 34, never where
-  enter belongs). It closes when entries close. While you are entered in a race (picker, grid,
+  the Race Day offer is a small blue Robux button on the left (x3 PRIZE and the price, 136 × 34,
+  never where enter belongs; never green, which on the race screens means the free action: a
+  Robux car's card has the plain outline and a small Carbon price tag, not the SELECTED green). It closes when entries close. While you are entered in a race (picker, grid,
   lights, racing) or the results card is up, the side menu folds its Robux away: the 2X BOOST pill
   and the 2X CASH, VIP, FLY CAR and STARTER buttons hide and the free buttons close up under the
   cash. Rivals' name tags are chunky Kit plates: a solid plate in the team colour (navy and racing
@@ -968,7 +969,7 @@ the centre, is `docs/specs/island.md`.
   says the place in words ("3rd place in the Grand Prix", never "P3"; the podium band reads
   "2ND PLACE"), and a driver who retired gets only the "You retired from the race" toast when it
   happens, not a second one with the results. The results card's Race Day strip is small and
-  right-aligned under CLOSE (292 × 42: TRIPLE NEXT PRIZE and a 96 × 32 Robux price). On the grid and in the race a small red QUIT RACE
+  right-aligned under CLOSE (292 × 42: TRIPLE NEXT PRIZE and a 96 × 32 blue Robux price). On the grid and in the race a small red QUIT RACE
   (140 × 32) top right under the next-race pill (tap, then CONFIRM QUIT within 3 s) retires you,
   removes the race car and sends you home (`LeaveRace`). A driver whose race is over early (quit,
   disqualified, or the race car removed) is off the entry list at once, so free roam, the shop, the

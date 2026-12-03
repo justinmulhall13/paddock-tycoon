@@ -15,6 +15,11 @@ From the Studio play check on 2026-12-02. The whole suite passes after each one.
    car through a wall on the same floor). Enabled stays with GarageGate, Tablet and Rewards. The
    parked-vehicle "Reenter" prompts already had line of sight off and are left as they were.
    Test: `tools/services/prompt_sight.luau` (in test_services.sh).
+2. Race Day button: on the car picker it was the same green as ENTER RACE. Every Robux button
+   on the race screens (the picker's Race Day, the results card's Race Day buy) is now the neutral
+   blue of a secondary Kit button (`Paint.ROBUX_BUTTON` in `UI/RaceHud`), still with the glyph and
+   price; a Robux car's card lost its green outline (it read as SELECTED) and its price tag is a
+   small Carbon well. Test: `tools/services/race_colours.luau`.
 
 ## Drive chooser 2026-12-02 (branch playtest/1202-drive-choice, local only, not pushed)
 The owner: "when you click e on a car it should prompt take to track of take outside for a drive."

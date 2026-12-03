@@ -86,6 +86,13 @@ local Paint = {
 	ROW_MINE = C.SectorSlower, -- the local player's row: yellow, dark ink
 	PICK_HOVER = C.Blue, -- a picker card under the mouse
 	PICK_SELECTED = Color3.fromRGB(32, 142, 78), -- the entered car's card
+	-- Robux on the race screens (2026-12-02 play check: the Race Day button was the same green as
+	-- ENTER RACE and read as the main action). Green here means the free action (ENTER RACE,
+	-- READY, SELECTED), so every Robux button on these screens is the neutral blue of a secondary
+	-- button (the Tablet's, CHANGE CAR) carrying the glyph and price, and a Robux car's price tag a
+	-- small Carbon well; neither is ever the free button's colour (tools/services/race_colours.luau)
+	ROBUX_BUTTON = C.Blue,
+	ROBUX_TAG = C.Carbon,
 	GAIN = Color3.fromRGB(30, 150, 70),
 	LOSS = Color3.fromRGB(170, 34, 34),
 	DIM_TEXT = Color3.fromRGB(178, 192, 228), -- a retired car on a blue row
@@ -1177,6 +1184,7 @@ do
 			Size = UDim2.fromOffset(96, 32),
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.new(1, -5, 0.5, 0),
+			Color = Paint.ROBUX_BUTTON,
 			TextSize = 16,
 			Radius = 10,
 			ZIndex = 3,
@@ -1302,9 +1310,9 @@ do
 		footer.Position = UDim2.fromOffset(PICK_SIDE, Body.PICK_LIST_Y + PICK_CARD_H + PICK_FOOT_GAP)
 		footer.Size = UDim2.fromOffset(PICK_W - 2 * PICK_SIDE, PICK_FOOT_H)
 		footer.Parent = root
-		-- The free action is the big button, bottom right: ENTER RACE, then READY once entered.
-		-- Robux stays small and secondary on the left (only before you enter: WITHDRAW takes the
-		-- left once you are in).
+		-- The free action is the big green button, bottom right: ENTER RACE, then READY once
+		-- entered. Robux stays small, blue and secondary on the left (only before you enter:
+		-- WITHDRAW takes the left once you are in).
 		local enter = Kit.button({
 			Name = "Enter",
 			Text = "ENTER RACE",
@@ -1338,6 +1346,7 @@ do
 			Size = UDim2.fromOffset(136, 34),
 			AnchorPoint = Vector2.new(0, 0.5),
 			Position = UDim2.fromScale(0, 0.5),
+			Color = Paint.ROBUX_BUTTON,
 			TextSize = 16,
 			Radius = 10,
 			ZIndex = 3,
@@ -2638,7 +2647,8 @@ local function paintCard(c: PickCard)
 	local selected = look == "Selected"
 	local robux = look == "Robux"
 	c.root.BackgroundColor3 = if selected then Paint.PICK_SELECTED elseif c.hover then Paint.PICK_HOVER else Paint.ROW_BG
-	c.stroke.Color = if selected then C.Green elseif look == "Suggested" then C.Yellow elseif robux then C.Robux else C.Outline
+	-- a Robux car keeps the plain outline: a green one read like the SELECTED card
+	c.stroke.Color = if selected then C.Green elseif look == "Suggested" then C.Yellow else C.Outline
 	c.tag.Visible = look ~= "None"
 	if selected then
 		c.tag.BackgroundColor3 = C.Green
@@ -2653,7 +2663,7 @@ local function paintCard(c: PickCard)
 		c.tagText.TextColor3 = C.Text
 		setText(c.tagText, "...")
 	elseif robux then
-		c.tag.BackgroundColor3 = C.Robux
+		c.tag.BackgroundColor3 = Paint.ROBUX_TAG
 		c.tagText.TextColor3 = C.Text
 		setText(c.tagText, Kit.robuxRich(c.price))
 	end
