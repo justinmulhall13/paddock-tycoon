@@ -374,6 +374,12 @@ The owner said yes to fixes 1-5. Branch `playtest/1202-pacing` merges two lanes:
   on the ground leads to it, with a ring and an arrow on the pad. Walk-over pads stay. Its effect
   is still the report's assumption, half the time to notice and walk to a pad
   (`tools/sim_players.luau ... guide`, `GUIDE_FACTOR = 0.5`); nobody has measured it yet.
+  **2026-12-03: on demand.** The owner found the always-on trail too much, so it now only shows
+  when the player presses FIND NEXT (side menu, or DPadLeft), and ends once that pad is bought.
+  The assumption above modelled an always-on guide, so the `guide` runs below are now a ceiling:
+  they hold only for a player who presses FIND NEXT before every pad. A player who never presses
+  it is the run without the guide (`-a 120 1000`); real players land in between, by how often
+  they press it. Play-test data on presses per pad is what would settle it.
 
 Rerun on the merged tree (`luau tools/sim_players.luau -a 120 1000 guide`, `luau tools/sim.luau`):
 

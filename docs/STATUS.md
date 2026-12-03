@@ -2,6 +2,54 @@
 
 Updated 2026-12-03. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Pad guide on demand: lane `playtest/1203-guide` (2026-12-03, not yet checked in Studio)
+The owner: the trail leading to the next affordable buy pad was too much; it should only come up
+once a button is pressed. Branched from `playtest/1203-shoes-first`.
+- **Review fixes (second commit).**
+  - Pressing FIND NEXT right after buying a pad by walking onto it (before the server's updated
+    pad list arrived) flickered the button and showed nothing: the first tick of the lead picked
+    the just-bought pad under the player's feet again and ended the lead. The pad a press leaves
+    out now stays out of every pick for that lead (`PadGuidePick.without`), so the trail leads on
+    to the next pad, also after stepping off the bought pad.
+  - DPadLeft no longer fires FIND NEXT while a panel (OpenPanel), the how-to-play cards
+    (TutorialOpen) or the gamepad's menu selection (GuiService.SelectedObject) is up: it passes
+    on, so it moves the selection as before and never starts a hidden lead or toasts over the
+    shop (`PadGuidePick.padKey`). The button itself still works with the selection on it.
+  - Tests: `tools/test_pad_guide.luau` (`without`, `padKey`) and `tools/services/pad_guide.luau`
+    cases 11 (DPadLeft with a panel, the cards or a menu selection: Pass, no lead, no toast; works
+    again once closed) and 12 (press on the pad just bought, before PadSpots: leads to the
+    Roadster and stays on it). Both fail on the old code (23 failures in the service test).
+  - Extra Studio checks: with a gamepad, open the Shop, Tablet and the race picker and press
+    DPadLeft: the selection moves left, no toast, and the FIND NEXT outline stays off after closing;
+    with no panel open and no selection, DPadLeft still starts the trail. Walk onto the Running
+    Shoes with $65 or more, press FIND NEXT at once: the trail goes to the Rusty Roadster.
+- **What a player notices.** No yellow trail, ring or arrow on their own any more. A new yellow
+  **FIND NEXT** button (down arrow) sits on the side menu after REWARDS. Pressing it (click, tap,
+  DPadLeft on a gamepad, or selecting it with the gamepad's menu navigation) lights the trail, ring
+  and arrow to the next pad they can afford at once (same pick rules: a pad right beside them,
+  else the cheapest) and gives the button its white outline. The lead ends once they walk onto
+  that pad and it buys, on a second press, after 60 s, when nothing is affordable any more, or on
+  entering a race; the next pad does not light up by itself. With nothing affordable a press
+  draws nothing and one toast says "You need $15 more for the next buy pad" (Info, not the
+  failed-buy wording, so no cash-pack nudge). Off the plot: "Go back to your paddock to find the
+  next buy pad". The how-to-play BUILD YOUR PADDOCK card now ends "FIND NEXT shows the way." and
+  rings the button.
+- Code: `Controllers/PadGuide` (`PadGuide.find`, the button and the DPadLeft binding),
+  `Controllers/PadGuidePick` (`press`, `pressText`, `keep`, `TIMEOUT`, `Gate.asked`), `UI/TopBar`
+  (FIND NEXT's place, colour and arrow icon), `UI/TutorialSteps`.
+- Tests: `tools/test_pad_guide.luau` (press, toasts, lead end, off by default) and the new
+  `tools/services/pad_guide.luau`, which runs the real controller: no trail before a press, a press
+  shows it at once, a second press, buying, the pad leaving the list, the timeout and a race end
+  it, a panel hides it until closed, the short toast, DPadLeft. Both fail on the old code.
+- `docs/TIME_TO_MAX.md`: the guide's assumed effect (`GUIDE_FACTOR`) was modelled always-on; it is
+  now a ceiling (a press before every pad), the run without the guide the floor.
+- Studio checks still to do: the button's look and place in the side menu (caption tag, yellow,
+  the arrow icon reads, no overlap with the 2X BOOST pill or the column next to it, phone layout);
+  a press shows the trail and ring at once and the button outline; a second press clears them;
+  buying the pad clears them and the next pad stays dark; the toast with too little cash; DPadLeft
+  on a gamepad on foot and seated (no clash with Roblox's own gamepad keys); the tutorial ring on
+  FIND NEXT.
+
 ## Open-world pass: Studio drive 2026-12-03 (merged into master)
 The main session stopped the owner's Play session (owner's yes), synced `outdoor/1202-pass` plus a
 road-following mode for the Studio autopilot (README, "Studio autopilot") and drove the GP-1 with

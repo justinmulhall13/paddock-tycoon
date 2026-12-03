@@ -1,6 +1,8 @@
 --!strict
--- The pad guide's choices (src/client/Controllers/PadGuidePick.luau): which buy pad it leads to,
--- when it shows, and where the trail's lights stand along the route.
+-- The pad guide's choices (src/client/Controllers/PadGuidePick.luau): what FIND NEXT does (the
+-- guide is off until it is pressed, 2026-12-03), which buy pad it leads to, when it shows, when a
+-- lead ends, and where the trail's lights stand along the route. (tools/services/pad_guide.luau
+-- runs the real controller.)
 -- Run: luau tools/test_pad_guide.luau   (from the repo root). Errors when a check fails.
 local Pick = require("../src/client/Controllers/PadGuidePick")
 
@@ -72,9 +74,9 @@ do
 	check(not Pick.onPad(p, 15, 3, 10), "5 studs from the centre: on it")
 	check(not Pick.onPad(p, 10, 15, 10), "on the floor above: on it")
 
-	local g: Pick.Gate = { synced = true, plot = true, onPlot = true, race = false, panel = false, target = true, onTarget = false }
+	local g: Pick.Gate = { asked = true, synced = true, plot = true, onPlot = true, race = false, panel = false, target = true, onTarget = false }
 	check(Pick.show(g), "everything clear: guide hidden")
-	for _, k in { "synced", "plot", "onPlot", "target" } do
+	for _, k in { "asked", "synced", "plot", "onPlot", "target" } do
 		local h = table.clone(g) :: any
 		h[k] = false
 		check(not Pick.show(h), k .. " false: guide shown")
@@ -87,6 +89,96 @@ do
 
 	check(Pick.onPlot(0, 0) and Pick.onPlot(319, -249) and Pick.onPlot(-320, 250), "inside the fence: off the plot")
 	check(not Pick.onPlot(321, 0) and not Pick.onPlot(0, -251), "outside the fence: on the plot")
+end
+
+------------------------------------------------------------------------------------------------
+-- FIND NEXT: off by default, a press leads, a second press stops, nothing affordable says how much
+-- more the cheapest pad needs
+
+do
+	local g: Pick.Gate = { asked = false, synced = true, plot = true, onPlot = true, race = false, panel = false, target = true, onTarget = false }
+	check(not Pick.show(g), "never pressed: the trail shows on its own (it is on demand now)")
+
+	local shoes = pad("shoes", 40, 0, 50)
+	local sign = pad("sign", -60, 0, 30)
+	local car = pad("car", 100, 0, 90)
+	local pads = { shoes, sign, car }
+	local pg: Pick.PressGate = { on = false, synced = true, claimed = true, plot = true, onPlot = true, race = false }
+	local function press(over: { [string]: any }?, cash: number, list: { Pad }?, skip: string?): (Pick.Press, Pad?)
+		local h = table.clone(pg) :: any
+		for k, v in over or {} do
+			h[k] = v
+		end
+		return Pick.press(h, list or pads, cash, 0, 0, 0, skip)
+	end
+
+	local v, p = press(nil, 60)
+	check(v == "lead" and p == sign, "press with $60: wanted a lead to the cheapest affordable pad (sign), got %s", v)
+	v, p = press(nil, 1000)
+	check(v == "lead" and p == sign, "press with plenty: the same pick rules (cheapest)")
+	v, p = press({ on = true }, 1000)
+	check(v == "stop" and p == nil, "press while leading: wanted it to stop")
+	v, p = press(nil, 10)
+	check(v == "short" and p == sign, "nothing affordable: wanted 'short' with the cheapest pad (sign $30)")
+	v = press(nil, 1000, {})
+	check(v == "none", "no pads at all: wanted 'none'")
+	check(press({ onPlot = false }, 1000) == "away", "off the plot: wanted 'away'")
+	check(press({ claimed = false, plot = false, onPlot = false }, 1000) == "claim", "no plot: wanted 'claim'")
+	check(press({ race = true }, 1000) == "race", "in a race: wanted 'race'")
+	check(press({ synced = false }, 1000) == "wait", "not synced: wanted 'wait'")
+	check(press({ plot = false, onPlot = false }, 1000) == "wait", "pads not in yet: wanted 'wait'")
+	-- the pad just bought by walking on is still listed until PadSpots comes: left out
+	v, p = press(nil, 1000, nil, "sign")
+	check(v == "lead" and p == shoes, "just bought the sign: wanted the next one (shoes), got %s %s", v, p and p.id or "nil")
+	v, p = press(nil, 40, { sign, car }, "sign")
+	check(v == "short" and p == car, "just bought the only affordable pad: wanted 'short' for the car")
+	-- the skipped pad stays out of every later choice of that lead (step uses without too): standing
+	-- on it, choose's rule 1 (a pad within NEAR) would pick it again
+	local kept = Pick.without(pads, "sign")
+	check(#kept == #pads - 1 and table.find(kept, sign) == nil, "without: the skipped pad is still in the list")
+	check(Pick.without(pads, nil) == pads and #pads == 3, "without nothing to skip: not the list as it was")
+	check(Pick.choose(pads, 1000, -60, 0, 0, "shoes") == sign, "standing on the sign: rule 1 no longer picks it")
+	check(Pick.choose(Pick.without(pads, "sign"), 1000, -60, 0, 0, "shoes") == shoes, "standing on the skipped pad: led back to it")
+
+	-- DPadLeft works FIND NEXT only when no panel, no how-to-play cards and no menu selection has it
+	check(Pick.padKey({ selected = false, panel = false, tutorial = false }), "DPadLeft with nothing open: does nothing")
+	for _, k in { "selected", "panel", "tutorial" } do
+		local key: { [string]: any } = { selected = false, panel = false, tutorial = false }
+		key[k] = true
+		check(not Pick.padKey(key :: any), k .. ": DPadLeft taken from the menu")
+	end
+
+	-- the toasts: plain words, how much more cash, never the failed-buy wording ("Need $x more")
+	local function money(n: number): string
+		return "$" .. tostring(n)
+	end
+	local t = Pick.pressText("short", sign, 10, money)
+	check(t == "You need $20 more for the next buy pad", "short toast reads %s", tostring(t))
+	check(Pick.pressText("short", sign, 29.5, money) == "You need $1 more for the next buy pad", "a part-dollar shortfall rounds up")
+	for _, k in { "short", "none", "away", "claim", "race" } do
+		local text = Pick.pressText(k :: Pick.Press, sign, 10, money)
+		check(text ~= nil and #text <= 60, "%s: no toast, or one too long for two lines", k)
+		check(text == nil or string.find(text, "^Need") == nil, "%s: reads like a failed buy (Notify's cash nudge)", k)
+		check(text == nil or string.find(text, "[^%w%s%$%.,!']") == nil, "%s: not plain words: %s", k, tostring(text))
+	end
+	for _, k in { "lead", "stop", "wait" } do
+		check(Pick.pressText(k :: Pick.Press, sign, 10, money) == nil, "%s: a toast where the trail (or nothing) answers", k)
+	end
+
+	-- a lead ends: bought (walked on, or gone from the list), nothing affordable, a race, the timeout
+	local l: Pick.Lead = { now = 10, since = 0, race = false, onTarget = false, gone = false, lost = false }
+	check(Pick.keep(l), "a fresh lead ended")
+	for _, k in { "race", "onTarget", "gone", "lost" } do
+		local h = table.clone(l) :: any
+		h[k] = true
+		check(not Pick.keep(h), "%s: the lead went on", k)
+	end
+	local late = table.clone(l)
+	late.now = Pick.TIMEOUT
+	check(not Pick.keep(late), "the lead outlived its timeout")
+	late.now = Pick.TIMEOUT - 0.1
+	check(Pick.keep(late), "the lead ended before its timeout")
+	check(Pick.TIMEOUT >= 30 and Pick.TIMEOUT <= 120, "timeout %d s: not a sensible walk", Pick.TIMEOUT)
 end
 
 ------------------------------------------------------------------------------------------------
