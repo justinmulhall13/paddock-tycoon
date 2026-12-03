@@ -9,15 +9,16 @@ race distance from the grid box; faked laps never reach the boards. The six team
 named for their colour (Red, Orange, Silver, Blue, Green, Pink); drivers and sponsors are
 fictional.
 
-Every session starts in the race lobby right behind the Grand Prix grid: pick a team colour to
-claim your paddock, then TELEPORT TO MY PADDOCK or STAY HERE (the PADDOCK button in the side menu
-takes you home any time you're not in a race). The circuit is only driven in the server-wide race; GO TO RACE opens one minute before
-the start and brings you back to the lobby to pick which of your cars to race. Every car, yours
-and the AI rivals', starts from a random grid box, and the rivals race round your own pace (from
-7% slower than your best lap to 2% quicker, launching cleanly and carrying speed down the
-straights). The moment you take the chequered flag you are out of the car and on foot on the
-infield plaza in front of the leaderboards, free to open the menus, go to your paddock or take a
-car out while the others finish; the results card follows when the race ends.
+Every session starts at the hub on the infield plaza, on the RACE LOBBY pad between the giant
+trophy monument and the leaderboards: pick a team colour to claim your paddock, then TELEPORT TO
+MY PADDOCK or STAY HERE (the PADDOCK button in the side menu takes you home any time you're not in
+a race; the footbridges walk you there too). The circuit is only driven in the server-wide race;
+GO TO RACE opens one minute before the start and brings you back to the hub to pick which of your
+cars to race. Every car, yours and the AI rivals', starts from a random grid box, and the rivals
+race round your own pace (from 7% slower than your best lap to 2% quicker, launching cleanly and
+carrying speed down the straights). The moment you take the chequered flag you are out of the car
+and on foot at the hub again, in front of the leaderboards, free to open the menus, go to your
+paddock or take a car out while the others finish; the results card follows when the race ends.
 
 Your paddock starts small and scruffy: a fenced starter yard with a worn dirt oval (the
 300-stud Dirt Track, like an old running track: a homemade start gate, half-rubbed-out chalk
@@ -235,7 +236,7 @@ luau tools/test_engine_sound.luau # engine voices: every profile in range, each 
 luau tools/test_heli.luau        # the helicopter: spool-up, climb, hover, descent, touchdown, autoland, top speed, turning, never flipping (four frame rates), stopping at the flight zone's sides, its price rules
 luau tools/test_sprint.luau      # holding Shift round the Dirt Track oval sprints steadily under the cornering cap
 luau tools/check_tracks.luau     # plot layouts (self-overlap, radii), the Dirt Track pace (bikes beat every sprint) and every track edge (no step over 0.06, no slope over 9.5 degrees, the pit lane's paddock edge included) and the pads beside the pit lane (clear of its verge), the pit lane's entry and exit (the tapers fit both main straights, edge 12 degrees at most, a car's line out of the fast lane keeps 3 studs of asphalt outboard), and five AI driver ghost cars spread round every tier
-luau tools/check_circuit.luau    # Grand Prix layout (length, radii, clearances, pit lane, sectors) and its track and pit lane edges (same limits)
+luau tools/check_circuit.luau    # Grand Prix layout (length, radii, clearances, pit lane, sectors), its track and pit lane edges (same limits), and the hub pad on the infield plaza clear of the plaza props
 luau tools/test_touch_look.luau  # drive free-look: touch drag-look, mouse ease-back and touch button routing (mocked input)
 luau tools/test_pad_guide.luau   # the pad guide: what FIND NEXT does (off until pressed, stop, the not-enough-cash toast), which pad it leads to, when it shows and when a lead ends, the trail's lights along the route
 luau tools/test_breakables.luau  # breakable props: speed lost by prop and car weight, the server's hit checks, the agreed timings
@@ -256,7 +257,7 @@ The luau CLI cannot read files, so the two gameplay tests take the module's sour
 luau --codegen tools/check_island.luau     # acceptance check: road geometry (radii, tangency, grades, a GP-1 round the hairpins, level ends on the mountain roads), junctions and tee curves, clearance between roads, terrain under the roads, fill without a viaduct, made-ground cliffs beside the verges, hub seam, bridges, walls, POIs, part and timing budgets (-a verbose for per-road tables and the calibration fits)
 luau --codegen tools/island_fit.luau > src/shared/Config/IslandRoads.luau   # refit the roads after editing Config/Island (bump Island.VERSION first)
 luau --codegen tools/dump_island.luau -a grid final 16 > grid.txt          # ground for map previews (also: -a grid natural 20, -a roads, -a meta)
-luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"   # free roam rules (the circuit and lobby messages, a car sent out of a locked paddock onto the promenade road, a far reset told at the freeze and waiting at most 3 s, the speed sample, the stream-ahead lead), the Plot / Roam handover at the plot box, paddock-road resets, spawns, getting out on island terrain, and getting out of a car (parks; refused in flight and in a race before the flag)
+luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"   # free roam rules (the circuit and viewing terrace messages, a car sent out of a locked paddock onto the promenade road, a far reset told at the freeze and waiting at most 3 s, the speed sample, the stream-ahead lead), the Plot / Roam handover at the plot box, paddock-road resets, spawns, getting out on island terrain, and getting out of a car (parks; refused in flight and in a race before the flag)
 luau tools/test_island_build.luau -a "$(cat src/server/Island/IslandBuild.luau)" # the island boot task: slices, failures, IslandReady / IslandError
 python3 tools/lib/islandbundle.py tools/measure_island.luau && luau --codegen build/measure_island.luau   # builds every island part offline (mocked Roblox, about 12 s), counts them against the budgets and tools/lib/island_cal.luau, measures the asphalt folds as built (fails where a road folds by more than twice its class fold), checks a CarBarrier over every fall beside a road or pad edge, checks every direction sign's arrows and every road sign's side of the road from the boards as built, walks every joint line and flared tee mouth for steps, checks every viaduct and arch end for a face square to the kerb lane or the verge, every road's run-off for another road's abutment, both Lava Track mouths for a dip or lip at the kerb, and that no CarBarrier stands in a trail's verge by its mouth
 ```

@@ -2,6 +2,51 @@
 
 Updated 2026-12-03. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## One hub: spawn, race lobby and trophies in one spot (lane hub, branch playtest/1203-hub, 2026-12-03, not yet checked in Studio)
+Owner: "Wait bro the race lobby should be the same spot where u spawn in which should eb the same
+spot as the main place with all the trophies and leaderboards and shi."
+- **Before:** three places. The spawn and race lobby (GO TO RACE) on a RACE LOBBY pad on the south
+  viewing terrace at (-140, -365) behind the grid; the trophy monument and the three leaderboards
+  on the infield plaza; the finish arrival (`Circuit.BoardsArrival`, (76, 0)) on that plaza.
+- **After:** one hub, `Circuit.Hub` = (76, 0) on the infield plaza, between the monument's team
+  flags and the leaderboards. The RACE LOBBY pad (22 across, the same rim, ring and chequered
+  paint, turned with the hub's facing) and the SpawnLocation (`HubSpawn`, 12 by 12, invisible,
+  on the pad) moved there. `Lobby.spawnCFrame` is the hub: a random point within 6 studs of the
+  pad's centre, standing on it, facing TOP EARNERS (MOST SEASONS and FASTEST LAP either side, the
+  monument 76 behind). First spawn, respawns before a paddock is claimed (after that respawns go
+  home, unchanged in `Plots`), GO TO RACE, the chequered flag (`RaceService` sendToBoards now
+  calls `Lobby.spawnCFrame`; `Lobby.boardsCFrame` is gone) and QUIT RACE without a paddock all land
+  there. `Lobby.contains` (GO TO RACE's "already there") is the whole plaza (`Circuit.Plaza`, under
+  y 60).
+- **Removed:** the pad and the spawn on the terrace, and the "RACE LOBBY" lettering on the
+  terrace beam's promenade face (it now reads GRAND PRIX on both faces). `World.Lobby` became
+  `World.Terrace` (only the terrace box: no spawn z, no lobby box). The terrace itself (paving,
+  benches, beam, team band, promenade wall opening, piers, zebra crossing) stays, renamed in the
+  build (`ViewingTerrace`, `TerraceBeam`, `TerraceSign`, `TerraceBand`, `TerracePier`). Free roam
+  still sends a car driven onto it back to the road, now with "That's the viewing terrace: cars
+  stay on the road" (`Roam.onTerrace`, was `Roam.inLobby`); floodlight masts still keep off it.
+- **Facing:** no spot on the plaza frames the monument and all three boards together (the boards
+  face the monument, so standing in front of them puts it behind you; from the plaza's north or
+  south edge both fit only at the screen's edges, with the boards 60 to 120 studs off and edge
+  on). The hub keeps the finish arrival's view of the boards, close enough to read (25 to 50 studs).
+- **Streaming:** the hub is the SpawnLocation, so the join streams in round it as before; GO TO
+  RACE (`Lobby.teleport`) and the finish (sendToBoards) still stream the target in first. The grid
+  spawn already streams the grid in when it is far from the character (it is about 270 studs from
+  the hub, was about 100 from the terrace).
+- **Checks:** `tools/check_circuit.luau` keeps the hub pad on the paving (10 in from its edge) and
+  3 studs clear of the dais, the six team flags, the four planters, the daily kiosk, the corner
+  lamps, the showroom and the three boards' frames; the spawn square inside the pad's dark centre;
+  every arrival point 25 to 50 from each board and in front of its screen; the facing on TOP
+  EARNERS. Service tests (race_entry, race_exit, race_cycle, race_payout, race_track) use one hub
+  stub; test_roam checks the terrace message.
+- **Studio checks:** join fresh: you stand on the RACE LOBBY pad on the plaza facing the boards,
+  the chequered paint reads the right way up from where you stand, nothing streams in late round
+  you; respawn (reset) before claiming comes back to the pad, after claiming goes home; GO TO RACE
+  from a paddock and from the island lands on the pad, and from the plaza does nothing; finish a
+  race and land on the pad; walk from the pad to a north and a south paddock over the footbridges;
+  the south terrace has no pad and no RACE LOBBY sign, and a motorbike driven onto it is sent
+  back with the terrace message; the race grid, the pit lane and the car picker work as before.
+
 ## Race name tags much smaller: lane `playtest/1203-tags` (2026-12-03, not yet checked in Studio)
 Owner: "in the race the floating names were way too big". `Controllers/GhostCars` nameTag:
 - **Before:** 36 px tall (30 px plate, 3 px outline), 130 to 176 px wide (18 px capitals of the

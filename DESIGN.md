@@ -46,8 +46,9 @@ the centre, is `docs/specs/island.md`.
   part count runs on a mocked Roblox runtime, `tools/lib/rbxmock.luau`).
 
 ## Core loop
-1. Join in the **race lobby** on the south promenade, right behind the starting grid. A claim
-   screen offers the six team colours (taken ones show their owner; QUICK PICK takes the first
+1. Join at the **hub** on the infield plaza: the RACE LOBBY pad between the trophy monument and
+   the three leaderboards, facing them (owner, 2026-12-03: the spawn, the race lobby and the place
+   with the trophies and leaderboards are one spot; `Circuit.Hub`). A claim screen offers the six team colours (taken ones show their owner; QUICK PICK takes the first
    free one); walking into a free paddock claims it too (or landing in one: flying high over it does not). Once claimed, TELEPORT TO MY PADDOCK
    (or the PADDOCK button in the side menu, any time off a race) puts you on the spawn mat 9
    studs off the Dirt Track's edge by the start line, facing along the main straight with the camera behind
@@ -384,10 +385,10 @@ the centre, is `docs/specs/island.md`.
 
 ## Grand Prix
 - **Schedule.** The first race starts 4 min after a server boots, then one every 15 min.
-  **GO TO RACE** opens one minute before lights out (`Races.ENTRY_LEAD`): it takes you to the race
-  lobby (a plot car is put away) and opens the car picker, where you choose which of your own
-  ground cars to race; you can change it until the grid forms 17 s before the start (43 s of
-  entries). The grid uses the picked car (or your fastest if it was lost since). The event is
+  **GO TO RACE** opens one minute before lights out (`Races.ENTRY_LEAD`): it takes you to the hub,
+  the race lobby on the infield plaza (a plot car is put away; already on the plaza, nothing
+  moves) and opens the car picker, where you choose which of your own ground cars to race; you
+  can change it until the grid forms 17 s before the start (43 s of entries). The grid uses the picked car (or your fastest if it was lost since). The event is
   drawn by weight:
 
   | Event | Laps | Prize mult |
@@ -469,11 +470,12 @@ the centre, is `docs/specs/island.md`.
   AI lap in it can beat the retired player's fastest lap and so take the fastest-lap bonus from
   them. **Back to the hub at the flag** (owner, 2026-12-03: "as soon as I finish race boot me
   back to the hub. Like where the leaderboards are"): the moment a driver takes the chequered
-  flag the server streams in the infield plaza in front of the three leaderboards
-  (`Circuit.BoardsArrival`: a random point within 6 studs of (76, 0), facing TOP EARNERS, clear of
-  the monument's flags and the planters, checked by `tools/check_circuit.luau`), removes the race
-  car (the client's drive camera lets go), and puts them there on foot with no velocity
-  (`RaceService` sendToBoards, `Lobby.boardsCFrame`). They stay entered until the race ends, so
+  flag the server streams in the hub on the infield plaza, in front of the three leaderboards
+  (`Circuit.Hub`: a random point within 6 studs of (76, 0) on the RACE LOBBY pad, facing TOP
+  EARNERS, clear of the monument's flags and the planters, checked by `tools/check_circuit.luau`;
+  the same spot as the spawn and the race lobby), removes the race car (the client's drive camera
+  lets go), and puts them there on foot with no velocity (`RaceService` sendToBoards,
+  `Lobby.spawnCFrame`). They stay entered until the race ends, so
   the held finish moments (UI/Celebrate) and the results card work as before;
   place, prize, trophies and stats are paid at the results exactly as before. Once they stand at
   the boards the race lets them go (the player attribute `RaceFinished` = the race's id;
@@ -974,7 +976,7 @@ the centre, is `docs/specs/island.md`.
   chassis corner and spin the car (owner, 2026-11-20). Cones never collide: a slow car rolls through them, a fast one still scatters them (Breakable props).
 - **Streaming.** The place uses StreamingEnabled. A car is `PersistentPerPlayer` for its driver,
   and a spawn far from the character (the race grid) streams the area in first, so the driver
-  never lands on track that hasn't loaded; the lobby and paddock teleports do the same. A spawn
+  never lands on track that hasn't loaded; the hub and paddock teleports do the same. A spawn
   that pulls the driver out of another car (the race grid from a plot car) keeps asking the
   seat for 1.5 s, because a humanoid still leaving its old seat ignores the first Sit. A vehicle
   can also reach a client in pieces (a first spawn just after joining), so the server stamps the
@@ -1366,7 +1368,7 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   `docs/TIME_TO_MAX.md`'s fix-6 prediction. The greedy sim does not change (it buys in 4 s).
 
 ## World
-- The central complex (plots, circuit, hub, lobby and promenades) stands on its quays at Y = 0,
+- The central complex (plots, circuit, hub, terrace and promenades) stands on its quays at Y = 0,
   inside |x| 1,040 and |z| 932, in **Paddock Bay** at the middle of **Emberfrost Island**, with
   water all round. The island is described under **Emberfrost Island** at the end.
 - Two rows of three 640×500 plots face each other across the **Grand Prix circuit**. Each row's
@@ -1378,15 +1380,25 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   stop at the barriers' colliders; an invisible FootBarrier wall from the ground to each fence's
   rail stops walkers: owner, play-test 2026-11-23, "the track fences are not solid"). It is
   dressed as a sponsored Grand Prix stadium (see **Grand Prix stadium** at the end).
-- The **race lobby** (`World.Lobby`) is the spawn: a RACE LOBBY pad on the south promenade, a
-  GRAND PRIX arch with a team-colour band over the opening in the promenade wall, and a paved
-  viewing terrace with benches in the gap between the main grandstands, looking over the back of
-  the grid. The opening is level with the road, so a free-roam car can drive onto the terrace;
-  the guard puts it back on the road beside it ("That's the race lobby: cars stay on the road").
-- The **infield plaza** holds the trophy monument, the Robux showroom (Aero-Formula and
-  Hypercar on turntables), the daily kiosk (a "Daily Reward / Open" prompt at its counter, E, 8 studs, on foot, opens
-  the DAILY tab of the rewards panel) and the three leaderboards. Two footbridges link the
-  promenades to the infield over the track.
+- The **south viewing terrace** (`World.Terrace`): a GRAND PRIX sign beam with a team-colour
+  band over the opening in the south promenade wall, and a paved terrace with benches in the gap
+  between the main grandstands, looking over the back of the grid. It was the race lobby and the
+  spawn until 2026-12-03; now it is only a place to watch from. The opening is level with the
+  road, so a free-roam car can drive onto the terrace; the guard puts it back on the road beside
+  it ("That's the viewing terrace: cars stay on the road").
+- The **infield plaza** is the **hub** (owner, 2026-12-03: "the race lobby should be the same spot
+  where u spawn in which should eb the same spot as the main place with all the trophies and
+  leaderboards"). It holds the trophy monument, the Robux showroom (Aero-Formula and Hypercar on
+  turntables), the daily kiosk (a "Daily Reward / Open" prompt at its counter, E, 8 studs, on
+  foot, opens the DAILY tab of the rewards panel), the three leaderboards and, between the
+  monument's team flags and the boards, the RACE LOBBY pad (`Circuit.Hub`: centre (76, 0), 22
+  across). The SpawnLocation is on the pad: every session starts there, and so does every respawn
+  until a paddock is claimed (after that, respawns are at home). GO TO RACE, the chequered flag
+  and QUIT RACE without a paddock all land on the pad too (`Lobby.spawnCFrame`: within 6 studs of
+  its centre, facing TOP EARNERS with the other two boards either side and the monument behind),
+  and anywhere on the plaza counts as already being there (`Lobby.contains`). Two footbridges
+  link it to the promenades and the paddocks over the track (north bridge straight up the north
+  path, south bridge from the plaza's east side).
 - Each plot: a team fence round the land you own (9 studs to the rail; its parts are car
   barriers, and an invisible FootBarrier wall to the post tops stops walkers too, past any jump:
   owner, play-test 2026-11-23), wasteland beyond it, team HQ at the promenade
@@ -1580,7 +1592,7 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
 
   | Kind | Where | What happens | Weight (kg) |
   |---|---|---|---|
-  | Bench | promenades, lobby terrace, island lookouts and pads | splinters: seat and back split into planks, the iron legs fly | 9 |
+  | Bench | promenades, viewing terrace, island lookouts and pads | splinters: seat and back split into planks, the iron legs fly | 9 |
   | Crate | empty Dirt Track crates | splinters | 5 |
   | Cafe | quay strip cafe sets | the table, stools and parasol tip over and scatter | 5 |
   | Chair | empty folding chairs, the cool box | scatter | 2 |
@@ -1877,7 +1889,7 @@ review; the fixes from that review are not yet seen in Studio. VERSION 6 (the wi
 roads below) is checked offline only: it has not been baked, seen or driven in Studio, and no one
 has driven the island by keyboard (`docs/STATUS.md`).
 
-**Hard rule: the centre does not change.** The plots, circuit, hub, lobby and promenades stay on
+**Hard rule: the centre does not change.** The plots, circuit, hub, terrace and promenades stay on
 their quays at Y = 0. No terrain is ever written inside |x| < 1,040 and |z| < 932. The harbour bed
 is exactly -14 at every quay face, so the hub walls and the plot harbour quays sink 1 into sand
 and the yachts still float.
@@ -2144,7 +2156,7 @@ and the yachts still float.
 - **The way out.** Each paddock's gate (plot-local X -95, 28 wide) opens onto the **promenade
   road**: a two-lane asphalt road down the middle of each promenade (|z| 393 to 421, centre line
   407, lanes 12, `World.PaddockRoad`), flush with the paving, with edge lines, a dashed centre line
-  and zebra crossings at the footbridge stairs and the lobby. Sidewalks stay either side: the
+  and zebra crossings at the footbridge stairs and the viewing terrace. Sidewalks stay either side: the
   circuit side (|z| 380 to 393, benches) and the fence side (|z| 421 to 430, lamps, hedges, door
   aprons). At each end the road runs on over a **car bridge** (`Island.CarBridges`, 4 in all, 34
   wide with a 28 road, glass rails, three girders and five pile bents) across the channel, rising
@@ -2152,7 +2164,8 @@ and the yachts still float.
   across the plaza (lane paint to the Bayshore) onto the island roads. The plaza rail is open
   across each car bridge mouth (no bollards); the footbridges keep theirs. The palms and food
   trucks moved off the promenade onto the quay strips beside the plots (|x| 1,012 to 1,030), and
-  the lobby spawn pad moved onto the viewing terrace (z -365).
+  the lobby spawn pad moved onto the viewing terrace (z -365; on 2026-12-03 it moved again, to the
+  hub on the infield plaza).
 - **Inside the yard** a paddock road (`Land.driveway`, dirt at the Starter Yard, asphalt after,
   0.16 thick so its top is 0.08 over the ground) runs from the gate north to the garage apron:
   between the old vault spot (empty, kept clear so no pad moves) and the garage row at the camp and the workshop (x -96 to -71), or west of
@@ -2215,7 +2228,7 @@ and the yachts still float.
   |---|---|---|
   | Home | back on its owner's plot (4 inside the fence) | a plot car again, not moved |
   | Circuit | a ground car inside the promenade walls (\|x\| ≤ 960, \|z\| < 378) | the promenade road: "The Grand Prix circuit is closed during the race" while a race is on it (`RaceState` Grid, Lights, Racing or Finishing), else "The Grand Prix circuit is closed between races" (the results and the wait for the next race count as between) |
-  | Lobby | the same, on the race lobby's terrace (`World.Lobby`: x -168 to -112, z -378 to -344, 4 studs wider): a car driven in off the south promenade road through the opening in its wall, which is level with the road | the south promenade road beside it, its right-hand lane: "That's the race lobby: cars stay on the road" (`Roam.inLobby`) |
+  | Terrace | the same, on the south viewing terrace (`World.Terrace`: x -168 to -112, z -378 to -344, 4 studs wider): a car driven in off the south promenade road through the opening in its wall, which is level with the road | the south promenade road beside it, its right-hand lane: "That's the viewing terrace: cars stay on the road" (`Roam.onTerrace`) |
   | Water | a ground car's chassis under +1 (4 over the surface: a car afloat rides about 2 over it) over water, off the paddock roads, for 1 s (backup: under -7 anywhere) | the nearest road (in the hub: the paddock road): "Splash! Back on the road" |
   | Lava | in the lake and under 463 | the causeway at once: "Lava! Back on the causeway" |
   | Map edge | \|x\| or \|z\| over 7,400, or under -60 | the nearest road, else the nearest pad: "Back on the road!" |

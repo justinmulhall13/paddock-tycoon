@@ -109,7 +109,9 @@ These are already done and are binding:
   - the daily kiosk
   - flagpoles and planters
   - 3 leaderboards (see §9)
-  - (the spawn moved to the race lobby on the south promenade: `LobbySpawn`, `World.Lobby`)
+  - (the spawn moved to the race lobby on the south promenade: `LobbySpawn`, `World.Lobby`; on
+    2026-12-03 it came back here as the hub, the spawn and race lobby in one: the RACE LOBBY pad
+    and `HubSpawn` at `Circuit.Hub`, in front of the leaderboards)
 
   Keep the existing designs and their tags (DailyKiosk, ShowroomTurntable/ShowroomPlaque,
   NightLight/NightNeon, BigScreen, FireworkSpot, Leaderboard). Reposition them; don't redesign
