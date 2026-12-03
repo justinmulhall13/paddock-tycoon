@@ -38,10 +38,12 @@
 -- RoadPath.surfaceY; a strip's near corners are exact and its far corners move vertically by at most
 -- SURF_TOL to keep it one plane (past that it is two exact triangles; where those two would fold by
 -- more than the class fold, as on a graded curve's twist or a tee warp, the strip is split across
--- the road into up to RoadBuild.maxSplit strips, every corner exact), so no joint steps more than
--- SURF_TOL and no two strips overlap. Inside a vertical curve the chord is fold * R, at least
--- RoadBuild.minVChord. The terrain (IslandShape.sample) sits 1.5 under every slab top
--- and 0.3 under every skirt.
+-- the road into up to RoadBuild.maxSplit strips, their corners on the straight joint edges between
+-- the exact corners), so every joint edge is straight on both sides, no joint steps more than
+-- SURF_TOL and no two strips overlap. A branch's end edge at a flared tee and its mouth's corners
+-- lie on the through road's surface, and the corner flares follow the kerb lines' bends. Inside a
+-- vertical curve the chord is fold * R, at least RoadBuild.minVChord. The terrain
+-- (IslandShape.sample) sits 1.5 under every slab top and 0.3 under every skirt.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -657,6 +659,15 @@ local function project(p: Path, x: number, z: number, guess: number): number
 	return s
 end
 
+-- The exact surface height above a plan point (at lateral qh if given: the skirt hangs from the
+-- kerb edge's height).
+local function surfY(p: Path, x: number, z: number, guess: number, qh: number?): number
+	local s = project(p, x, z, guess)
+	local px, pz, tx, tz = RoadPath.planAt(p, s)
+	local q = (x - px) * -tz + (z - pz) * tx
+	return RoadPath.heightAt(p, s) + RoadPath.warpSlope(p, s) * (if qh ~= nil then qh else q)
+end
+
 local function nearestStation(p: Path, x: number, z: number): number
 	local best, bs = math.huge, 0
 	for i = 1, p.n do
@@ -697,15 +708,18 @@ type Mouth = {
 	x: number, -- the tee point (spec table)
 	z: number,
 }
-type BranchEnd = { atEnd: boolean, flare: boolean, through: Path, side: number }
+type BranchEnd = { atEnd: boolean, flare: boolean, through: Path, side: number, s: number }
 type Range = { s0: number, s1: number }
 -- tight: the 8-stud stations flagged tight; p0..p1 (default s0..s1): where its posts stand (a run
 -- that overlaps a viaduct's parapet keeps its posts off the span)
 type RailRun = { s0: number, s1: number, tight: { number }, p0: number?, p1: number? }
 -- a joint line: radial (u nil) or along u (plan unit, left) with lateral offsets scaled by lam; ov
 -- holds corners a neighbouring rectangle has squared ("a1", "k-1", "k1", "d-1", "d1": asphalt left
--- edge, kerb outer edges, skirt outer edges), whose plan positions both segments share
-type Joint = { t: Sta, u: Vector3?, lam: number, ov: { [string]: Vector3 } }
+-- edge, kerb outer edges, skirt outer edges), whose plan positions both segments share. A branch's
+-- end joint at a flared tee takes its corner heights from the through road's surface (tee, near
+-- station teeS), as the mouth beside it does: the branch's own crossfall there is not the through
+-- road's, and the two met in 0.08 to 0.11 lips at the mouth's corners (2026-12-02)
+type Joint = { t: Sta, u: Vector3?, lam: number, ov: { [string]: Vector3 }, tee: Path?, teeS: number? }
 -- a segment's plan: its asphalt as built (corners and whether it is one plane), and for a rectangle
 -- the strips it builds as single Parts (corner lists in loop order)
 type SegPlan = {
@@ -813,6 +827,10 @@ local function setup()
 			for _, q in { -hb, hb } do
 				local c = at(bt, q, 0)
 				local s = project(through, c.X, c.Z, j.s)
+				if not trail then
+					-- on the through road's surface (see Joint): flush with its kerb line
+					c = V(c.X, surfY(through, c.X, c.Z, j.s), c.Z)
+				end
 				table.insert(cs, { s, c })
 			end
 			if cs[1][1] > cs[2][1] then
@@ -830,7 +848,7 @@ local function setup()
 				x = j.x,
 				z = j.z,
 			})
-			table.insert(infos[branch.id].ends, { atEnd = atEnd, flare = not trail, through = through, side = j.side })
+			table.insert(infos[branch.id].ends, { atEnd = atEnd, flare = not trail, through = through, side = j.side, s = j.s })
 			table.insert(mouthCircles, { j.x, j.z, hb + FLARE_R + 8 })
 		else
 			-- a pad mouth: the road's end edge on the pad edge
@@ -1212,29 +1230,34 @@ local function joints(info: Info, yieldFn: (() -> ())?)
 	info.jrot = jrot
 end
 
--- Corners on joint lines. The exact surface height above a plan point (at lateral qh if given: the
--- skirt hangs from the kerb edge's height).
-local function surfY(p: Path, x: number, z: number, guess: number, qh: number?): number
-	local s = project(p, x, z, guess)
-	local px, pz, tx, tz = RoadPath.planAt(p, s)
-	local q = (x - px) * -tz + (z - pz) * tx
-	return RoadPath.heightAt(p, s) + RoadPath.warpSlope(p, s) * (if qh ~= nil then qh else q)
-end
-
 -- corner `key` of joint J (a squared corner if a rectangle set one) at lateral q, on the surface
 -- (at lateral qh if given) raised dy
 local function corner(p: Path, J: Joint, key: string?, q: number, qh: number?, dy: number): Vector3
 	local o = if key ~= nil then J.ov[key] else nil
 	local u = J.u
-	if o == nil and u == nil then
+	local tee = J.tee
+	if o == nil and u == nil and tee == nil then
 		return if qh ~= nil then atH(J.t, q, qh, dy) else at(J.t, q, dy)
+	end
+	local function onLine(l: number): (number, number)
+		if u ~= nil then
+			return J.t.x + u.X * l * J.lam, J.t.z + u.Z * l * J.lam
+		end
+		return J.t.x - J.t.tz * l, J.t.z + J.t.tx * l
 	end
 	local x, z
 	if o ~= nil then
 		x, z = o.X, o.Z
 	else
-		local uu = u :: Vector3
-		x, z = J.t.x + uu.X * q * J.lam, J.t.z + uu.Z * q * J.lam
+		x, z = onLine(q)
+	end
+	if tee ~= nil then
+		-- a tee end: the through road's surface (at lateral qh along this joint line, if given)
+		local hx, hz = x, z
+		if qh ~= nil then
+			hx, hz = onLine(qh)
+		end
+		return V(x, surfY(tee, hx, hz, J.teeS or 0) + dy, z)
 	end
 	return V(x, surfY(p, x, z, J.t.s, qh) + dy, z)
 end
@@ -1292,6 +1315,12 @@ local function layout(info: Info, yieldFn: (() -> ())?)
 		local r = info.jrot[k]
 		J[k] = { t = sta(p, s), u = if r then r.u else nil, lam = if r then r.lam else 1, ov = {} }
 		yield()
+	end
+	for _, e in info.ends do
+		local k = if e.atEnd then #J else 1
+		if e.flare and #J > 1 and math.abs(J[k].t.s - (if e.atEnd then p.length else 0)) < 1e-6 then
+			J[k].tee, J[k].teeS = e.through, e.s
+		end
 	end
 	local segs: { SegPlan } = {}
 	local zero = V(0, 0, 0)
@@ -1766,16 +1795,17 @@ local function segment(info: Info, index: number)
 		if n <= 1 then
 			buildStrip(m, aR, aL, bL, bR, false, SLAB, ASPHALT)
 		else
-			-- n strips between points on the joint lines, every corner exact on the surface
+			-- n strips between points on the joint lines, on the straight edges between the corners:
+			-- every joint edge is then straight, as the strips beside build it, so no joint steps
+			-- more than its corners do (2026-12-02: points on the exact surface stood up to 0.054
+			-- off the planar strip beside, on a slanted joint in a hairpin)
 			local pa, pb = aR, bR
 			for i = 1, n do
 				local qa, qb = aL, bL
 				if i < n then
 					local t = i / n
-					local xa, za = aR.X + (aL.X - aR.X) * t, aR.Z + (aL.Z - aR.Z) * t
-					local xb, zb = bR.X + (bL.X - bR.X) * t, bR.Z + (bL.Z - bR.Z) * t
-					qa = V(xa, surfY(p, xa, za, A.s), za)
-					qb = V(xb, surfY(p, xb, zb, B.s), zb)
+					qa = aR:Lerp(aL, t)
+					qb = bR:Lerp(bL, t)
 				end
 				buildStrip(m, pa, qa, qb, pb, false, SLAB, ASPHALT)
 				pa, pb = qa, qb
@@ -1897,6 +1927,15 @@ local function pointInTri(p: Vector3, a: Vector3, b: Vector3, c: Vector3): boole
 	return not (neg and pos)
 end
 
+-- How far b's height is off the line a -> c at b's plan position along it.
+local FLAT_DEV = 0.005
+local function offHeight(a: Vector3, b: Vector3, c: Vector3): number
+	local ac = V(c.X - a.X, 0, c.Z - a.Z)
+	local l2 = ac:Dot(ac)
+	local t = if l2 > 1e-12 then math.clamp(V(b.X - a.X, 0, b.Z - a.Z):Dot(ac) / l2, 0, 1) else 0
+	return math.abs(b.Y - (a.Y + (c.Y - a.Y) * t))
+end
+
 local function earClip(pts: { Vector3 }): { { Vector3 } }
 	local idx: { number } = {}
 	for i = 1, #pts do
@@ -1920,9 +1959,14 @@ local function earClip(pts: { Vector3 }): { { Vector3 } }
 			local cr = (b.X - a.X) * (c.Z - a.Z) - (b.Z - a.Z) * (c.X - a.X)
 			local scale = flatLen(b - a) * flatLen(c - a) + 1e-9
 			if math.abs(cr) < 1e-4 * scale then
-				table.remove(idx, k) -- collinear: drop the middle vertex
-				found = true
-				break
+				if offHeight(a, b, c) <= FLAT_DEV then
+					table.remove(idx, k) -- collinear: drop the middle vertex
+					found = true
+					break
+				end
+				-- collinear in plan but not in height (a kerb joint where the grade bends): it
+				-- stays, never an ear itself, a corner of the ears beside it
+				continue
 			end
 			if (cr > 0) == ccw then
 				local inside = false
@@ -2065,9 +2109,17 @@ local function flares(info: Info)
 					local ac = V(c.X - a.X, 0, c.Z - a.Z)
 					local l = flatLen(ac)
 					local off = if l > 1e-6 then math.abs((b.X - a.X) * ac.Z - (b.Z - a.Z) * ac.X) / l else 0
-					if off < 0.03 then
+					-- (a point on the line in plan whose height is off it is kept: the through road's
+					-- kerb bends there, at a joint, and a fan straight past it stood up to 0.09 off
+					-- the kerb beside, 2026-12-02)
+					if off < 0.03 and offHeight(a, b, c) <= FLAT_DEV then
 						table.remove(clean, k)
 					else
+						if off < 0.03 and l > 1e-6 then
+							-- onto the line in plan: earClip keeps it as a corner of the ears beside
+							local tt = V(b.X - a.X, 0, b.Z - a.Z):Dot(ac) / (l * l)
+							clean[k] = V(a.X + ac.X * tt, b.Y, a.Z + ac.Z * tt)
+						end
 						k += 1
 					end
 				end
@@ -3818,6 +3870,19 @@ function Roads.build(parent: Instance, sliceMs: number): Model
 		root:SetAttribute("FailedSteps", failed)
 	end
 	return root
+end
+
+-- For the offline checks (tools/measure_island): a paved road's joint lines from the last build,
+-- each its station and, off the radial, its plan direction u (left) and lateral scale lam.
+function Roads.jointLines(id: string): { { s: number, u: Vector3?, lam: number } }
+	local info = infos[id]
+	local out = {}
+	if info then
+		for _, J in info.J do
+			table.insert(out, { s = J.t.s, u = J.u, lam = J.lam })
+		end
+	end
+	return out
 end
 
 return Roads

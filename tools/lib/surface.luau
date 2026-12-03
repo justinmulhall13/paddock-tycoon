@@ -13,6 +13,10 @@
 -- Blocks, wedges, cylinders and balls are exact; anything else counts as its oriented box.
 local S = {}
 local CELL = 8
+-- Grown by this across (local X and Z, not the top): set it (1e-4 does) to close the seams where
+-- two parts share a face exactly, which a cast meets only on a set of measure zero (the two right
+-- wedges of one triangle meet on such a face).
+S.EPS = 0
 
 local CYL = Enum.PartType.Cylinder
 local BALL = Enum.PartType.Ball
@@ -85,7 +89,8 @@ end
 
 -- The vertical line at (x, z) through a record: its [lo, hi] in world y, or nil.
 function S.interval(rec, x: number, z: number): (number?, number?)
-	if x < rec.x0 or x > rec.x1 or z < rec.z0 or z > rec.z1 then
+	local e = S.EPS
+	if x < rec.x0 - e or x > rec.x1 + e or z < rec.z0 - e or z > rec.z1 + e then
 		return nil, nil
 	end
 	local r = rec.r
@@ -95,7 +100,7 @@ function S.interval(rec, x: number, z: number): (number?, number?)
 	local oy = r[2] * dx + r[5] * dy + r[8] * dz
 	local oz = r[3] * dx + r[6] * dy + r[9] * dz
 	local vx, vy, vz = r[4], r[5], r[6]
-	local hx, hy, hz = rec.hx, rec.hy, rec.hz
+	local hx, hy, hz = rec.hx + S.EPS, rec.hy, rec.hz + S.EPS
 	if rec.shape == BALL then
 		local rr = math.min(hx, hy, hz)
 		local b = ox * vx + oy * vy + oz * vz
