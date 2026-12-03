@@ -298,10 +298,13 @@ the centre, is `docs/specs/island.md`.
    its own paddock stand in front of the HQ at every tier (see **Grand Prix Motorbike** under
    Driving physics). The leaderboards' lap codes are a fixed table (`Vehicles.LAP_CODE`), so the
    new ladder order never re-labels a stored lap.
-   The two Robux cars drive on every plot track but the Kart Circuit (`Vehicles.offTracks`,
-   `Vehicles.allowedOn`; owner, 2026-11-20): its r12-r18 hairpins are too tight for their GP-size
-   bodies even at a crawl, so they sit that tier out ("Too big for the Kart Circuit" on the
-   Tablet) and come back with the Club Circuit. They still race the Grand Prix and roam the island.
+   The Aero-Formula drives on every plot track but the Kart Circuit (`Vehicles.offTracks`,
+   `Vehicles.allowedOn`; owner, 2026-11-20): its r12-r18 hairpins are too tight for its GP-size
+   body even at a crawl, so it sits that tier out ("Too big for the Kart Circuit" on the
+   Tablet) and comes back with the Club Circuit. It still races the Grand Prix and roams the island.
+   The Apex Hypercar sat the Kart Circuit out too until its four-wheel steering (2026-12-03, see
+   Driving physics) gave it a tighter circle than the Rental Kart's: it drives every plot track
+   now, and the 6-DOF bot laps the Kart Circuit in 23.2 s at most 1.2 studs off the centreline.
    The Cigar Classic is on sale with the Kart Circuit and the Shifter Kart and laps the Kart
    Circuit (owner, play-test 2026-12-01: "let the cigar car be available on the cart track";
    `minTrackTier = 1`). Its 14-stud body turns a 16.5-stud full-lock circle, inside the r21 outer
@@ -399,7 +402,7 @@ the centre, is `docs/specs/island.md`.
   (`Races.gridSlots`; owner, play-test 2026-11-23: "the player always starts first"); the AI fill
   the boxes left over from the front back, slowest car first. Fictional AI rivals fill small
   grids up to 8 cars, on cars one rung either side of the
-  entrants'. Their pace adapts to the field: an entrant's skill is the ideal lap of the car
+  entrants' on the cash ladder (never a Robux car; an entrant in one counts as the top rung). Their pace adapts to the field: an entrant's skill is the ideal lap of the car
   their circuit best was set in over that best (0.8 before they have one), and the AI spread
   runs from 9% slower to 2% faster than the median entrant, inside 0.62-0.985 of the ideal
   profile. A driver who matches their best lap fights for the win; a newcomer is not lapped.
@@ -589,6 +592,41 @@ the centre, is `docs/specs/island.md`.
   `tools/test_physics.luau` holds full lock at 35/55/75 % of top speed, at a steady speed and flat
   out on W: no spin, the GP-1 family at least 1.7 g (measured 2.3-4.0 g) keeping 85 % of its speed,
   a steady yaw rate, and no skid (at most 0.15). Pro is unchanged.
+- **Apex Hypercar** (2026-12-03; the owner: it turns too wide, and "they are paying for that car,
+  it should be ridiculously over powered"). Why it turned badly: 26 degrees of front lock on a
+  10.9-stud wheelbase (the GP cars' length) gave a 24.7-stud circle at a crawl, 2.6 times the
+  Rental Kart's 9.5, and at speed it was the heaviest top car (1250 kg) on the least grippy tyres
+  (mu 1.5, and its CoG height capped the assisted grip at 1.3) with the least downforce for its
+  weight, so it cornered like a Formula 2 (2.06 g on the 60-stud pad, 2.66 g in fast bends). Now:
+  - **Four-wheel steering** (`spec.steering.rear`, `VehicleSpecs.rearSteer` / `wheelSteer`): the
+    rear wheels turn against the front by 0.65 of the front angle up to 20 studs/s, easing to
+    straight at 55 (so a fast bend is the front wheels' alone, as before), 40 degrees of front lock,
+    and every wheel points round the one turning centre (Ackermann; parallel wheels at that lock
+    scrubbed and stalled it). Full-lock circle (CoM path, Standard, keys) 8.6 / 8.8 / 9.1 studs at
+    6 / 10 / 16 studs/s against the Rental Kart's 9.5 / 9.6 / 9.7 (was 24.7 / 25.1 / 25.8). The
+    yaw-rate assists take the front angle less the rear as the kinematic steering. VehicleFX turns
+    the rear wheels too (on other players' screens from the car's yaw rate). No other car changes.
+  - **Grip, power, brakes:** 1050 kg, 1100 kW through all four wheels, tyre mu 2.1, CoG 0.27 m
+    (the assisted grip back to the full 1.3), downforce clA 6.0 on stiffer springs (3.3 / 3.5 Hz,
+    so it keeps the GP cars' ride height at 15 fps), brakes 6.5 g, steering 40 degrees at rest to
+    10 at top speed. Top speed 200 studs/s (320 km/h), past the GP-1 Champion's 185.
+  - Measured (`tools/test_physics.luau`, against its old numbers and the GP-1 Champion): 0-100 in
+    1.50 s (was 2.25; Champion 2.52), 100-0 in 16.8 m (24.6; 19.4), the 60-stud pad 3.00 g at 63
+    studs/s (2.06 at 52; 2.47 at 57), the old fast radius (246 studs) 7.2 g at 196 studs/s (2.66 at
+    121; 5.1 at 165), held full lock at 75 % of top speed 4.8 g (2.9). Every stability check (held
+    lock flat out, slalom, hitch, 15-30 fps, drops) passes: no spin, no skid, no wobble.
+  - It laps every track quickest (`Config/LapTimes`, regenerated): Grand Prix circuit 48.3 s
+    against the Champion's 53.0. It earns like your best earned car, never more: per lap its
+    multiplier is that car's, scaled down by how much quicker it laps that track
+    (`Progress.lapMult`), so per second it earns what your best car would (it used to earn up to
+    17 % more a second on the Dirt Track for lapping faster at the same per-lap pay).
+  - AI rivals never race it: the Grand Prix AI ladder (`RaceService` ladder) holds the cash cars
+    only, so a Heritage '76 entrant never meets an AI Hypercar that would lap them, and a Hypercar
+    entrant's rivals come from the top of the cash ladder (GP-1 Champion, Heritage '76).
+  - The body is narrower where the centre tub runs between each pair of wheels (`BodyKit`
+    hypercar: the tub's half-width there comes from the inside wheels' full-lock angles, 52 degrees
+    front and 36 rear, plus 0.12 of air), so a full-lock U-turn shows no tyre in the tub;
+    `tools/test_wheel_clearance.luau` turns every wheel to full lock and checks it.
 - **Hill-hold** (`DriveController`, every mode, ground vehicles; added for the island's 10 %
   climbs). A car stopped on a slope (under 1 stud/s, ground more than 0.5 % off level, so an idle
   car holds on the 1.55 % gate plazas too) with no throttle holds on its brakes through the existing `hold` input; it lets go if it still slides
@@ -1339,7 +1377,7 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   is short and simple, and the tracks get funkier tier by tier). 300 studs at width 14: two
   56-stud straights and two r30 semicircles (`Config/Tracks`, four fillet vertices). r30 is the
   tightest bend every car allowed on tier 0 can take, the Hypercar and the Aero-Formula pass cars
-  included (6-DOF, at full pace: the Hypercar runs 2 studs wide, the Aero-Formula 6). The start
+  included (6-DOF, at full pace: the Hypercar runs 1.1 studs wide, the Aero-Formula 6). The start
   straight runs along z -125 past a plywood start gate; the spawn is at (-8, -141), beside the
   start line. The racing line is flat. The dirt meets the lawn on a 4-stud sloped verge (about
   8.5 degrees, trampled dirt then dead grass), not a step, so a bike riding back on is never
@@ -1542,7 +1580,9 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   bought ahead of time lasts until a missed day uses it; the shop shows STREAK SAVED while one
   is held. Shop and Rewards scroll on short phone screens instead of refusing to open, and
   gamepad B closes them before it can start the hold-to-exit.
-- Robux vehicles earn the same per lap as the owner's best earned car: fun, not pay-to-win.
+- Robux vehicles earn like the owner's best earned car, never more per lap nor per second: fun,
+  not pay-to-win (`Progress.lapMult`: a Robux car that laps quicker, the Apex Hypercar, has its
+  lap pay scaled down by the lap-time ratio on that track). AI rivals never drive them.
 - **Pushing Robux.** Four Robux-green pads stand together in the Robux corner by the
   Aero-Formula's plinth (X 113, Z -241 to -208, `Land.ROBUX_CORNER`), with the Apex Hypercar's
   locked showcase west of the plinth, out of the walk in front of the garages (2X CASH, VIP,

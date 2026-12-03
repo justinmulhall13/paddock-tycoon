@@ -37,7 +37,8 @@ REST POSE AND WHEEL GEOMETRY (contract with VehicleService and DriveController)
 		Joint.Transform = CFrame.new(0, w.offset, 0) * CFrame.Angles(0, w.steer, 0) * CFrame.Angles(w.angle, 0, 0)
 	  with the joint frame X = axle (car right), Y = up, Z = backwards (spec §5).
 	  w.steer is the road-wheel angle as a rotation about the joint's +Y (Roblox sense: + = toward
-	  the car's LEFT), so a right turn gives a negative w.steer.
+	  the car's LEFT), so a right turn gives a negative w.steer. On a four-wheel-steered car (the
+	  Apex Hypercar, spec.steering.rear) every wheel has its own angle, the rear ones included.
 	  w.angle is the accumulated rolling angle about the joint's +X, wrapped to [0, 2π); it
 	  DECREASES when rolling forward. w.spin is the visual angular speed (rad/s, + = forward) at
 	  Mount.radius, so the tread never appears to slip unless the tyre really does.
@@ -55,6 +56,11 @@ REST POSE AND WHEEL GEOMETRY (contract with VehicleService and DriveController)
 	(lock = lockDeg * (1 - speedReduction * |v| / vmax); Pro steers the full lock at any speed,
 	except a bike, whose rider keeps that lock and the grip-limited one at every level), so
 	DriveInput should only smooth the keyboard steer, not scale it by speed again.
+	Four-wheel steering (spec.steering.rear, the Apex Hypercar): the rear wheels turn against the
+	front ones at low speed (VehicleSpecs.rearSteer: a share of the front angle, fading out with
+	speed) and every wheel points round the one turning centre (Ackermann, VehicleSpecs.wheelSteer),
+	so a long car turns a kart's circle without its tyres scrubbing; the yaw-rate assists take the
+	front angle less the rear one as the kinematic steering.
 
 MODEL (per step; wheel spin, tyre and drivetrain states are substepped at ~480 Hz, 4..16 per frame)
 	* Suspension: spring + damper per corner (corner frequency and damping ratio from the spec),
@@ -343,6 +349,7 @@ type Wheel = {
 	front: boolean,
 	steers: boolean,
 	driven: boolean,
+	steerNow: number, -- rad, + = right: this wheel's own angle on a four-wheel-steered car
 	partner: number,
 	travel: number, -- studs
 	castUp: number,
@@ -495,6 +502,7 @@ type SimData = {
 	lockRad: number,
 	speedReduction: number,
 	steerSlack: number, -- Standard's grip-limited lock: slip allowed past the peak, in peak slips
+	rearSteer: boolean, -- four-wheel steering (spec.steering.rear, VehicleSpecs.rearSteer)
 	vmax: number,
 	maxLean: number,
 	-- state
@@ -727,6 +735,7 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 			front = m.front,
 			steers = m.steer,
 			driven = m.drive,
+			steerNow = 0,
 			partner = 0,
 			travel = travel,
 			castUp = travel + CAST_MARGIN * r,
@@ -957,6 +966,7 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		lockRad = math.rad(spec.steering.lockDeg),
 		speedReduction = spec.steering.speedReduction,
 		steerSlack = spec.steering.slack,
+		rearSteer = spec.steering.rear ~= nil,
 		vmax = spec.vmax,
 		maxLean = math.rad(if spec.bike then spec.bike.maxLeanDeg else 0),
 		gear = 1,
@@ -1770,6 +1780,22 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 	local steerAngle = self.steerAngle + math.clamp(target - self.steerAngle, -maxStep, maxStep)
 	self.steerAngle = steerAngle
 	local cosd, sind = cos(steerAngle), sin(steerAngle)
+	-- four-wheel steering: the rear wheels turn against the front ones at low speed (the turning
+	-- circle of a much shorter car), straightening as the speed rises (VehicleSpecs.rearSteer)
+	local rearSteer = self.rearSteer
+	local rearAngle = if rearSteer then VehicleSpecs.rearSteer(self.spec, steerAngle, fwd) else 0
+	-- tan of the kinematic steering: front angle less rear angle (the yaw-rate assists' reference)
+	local tanSteer = math.tan(steerAngle) - math.tan(rearAngle)
+	if rearSteer then
+		-- every wheel of a four-wheel-steered car points round the one turning centre (true
+		-- Ackermann): at full lock the circle is tighter than the track is wide, so parallel wheels
+		-- would scrub and stall the car (VehicleSpecs.wheelSteer)
+		local k = tanSteer / self.wheelbaseM * S -- 1/studs: the turning centre's curvature
+		for i = 1, nW do
+			local w = wheels[i]
+			w.steerNow = if w.front then VehicleSpecs.wheelSteer(steerAngle, w.ox, k) else VehicleSpecs.wheelSteer(rearAngle, w.ox, k)
+		end
+	end
 
 	-- gear selection
 	local stopped = abs(vF) < 0.7
@@ -1925,7 +1951,13 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 				w.dpx, w.dpy, w.dpz = dpx, dpy, dpz
 				-- tyre axes in the contact plane
 				local hx, hy, hz = lx, ly, lz
-				if w.steers then
+				if rearSteer then
+					local a = w.steerNow
+					local ca, sa = cos(a), sin(a)
+					hx = lx * ca + rx * sa
+					hy = ly * ca + ry * sa
+					hz = lz * ca + rz * sa
+				elseif w.steers then
 					hx = lx * cosd + rx * sind
 					hy = ly * cosd + ry * sind
 					hz = lz * cosd + rz * sind
@@ -2721,7 +2753,7 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 		t.spin = spin
 		w.angle = (w.angle - spin * dt) % TAU
 		t.angle = w.angle
-		t.steer = if w.steers then -steerAngle else 0
+		t.steer = if rearSteer then -w.steerNow elseif w.steers then -steerAngle else 0
 	end
 	self.rearSlip = if rearN > 0 then rearSlipSum / rearN else 0
 	self.frontSlip = if frontN > 0 then frontSlipSum / frontN else 0
@@ -2767,7 +2799,7 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 	-- 5. stability assist: yaw-rate damping toward the kinematic yaw rate. Bikes have it at every
 	-- level as the rider's balance (firmer, up to the tyres' friction); cars only in Full.
 	if bike and grounded >= 2 and vF > 1 then
-		local rk = -vF * math.tan(steerAngle) / self.wheelbaseM
+		local rk = -vF * tanSteer / self.wheelbaseM
 		local rmax = BIKE_YAW_GRIP * self.bikeMu * (G + 0.5 * RHO * self.clA * vF * vF / self.mass) / vF
 		rk = math.clamp(rk, -rmax, rmax)
 		local alphaCmd = math.clamp((rk - yawRate) * BIKE_YAW_GAIN, -BIKE_YAW_ACCEL, BIKE_YAW_ACCEL)
@@ -2776,7 +2808,7 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 		Ty += uy * tq
 		Tz += uz * tq
 	elseif assists == "Full" and grounded >= 2 and vF > 4 and not bike then
-		local rk = -vF * math.tan(steerAngle) / self.wheelbaseM
+		local rk = -vF * tanSteer / self.wheelbaseM
 		local rmax = 0.85 * latGrip(self, vF) / vF
 		rk = math.clamp(rk, -rmax, rmax)
 		local alphaCmd = math.clamp((rk - yawRate) * 3, -4, 4)
@@ -2789,7 +2821,7 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 		-- wheel straightens) is damped, so the car turns as hard as its tyres let it but the rear
 		-- never swings it round. Karts go without (their solid axle slides a little, and the
 		-- lower cars' larger slack lets them run wide a little)
-		local rk = -vF * math.tan(steerAngle) / self.wheelbaseM
+		local rk = -vF * tanSteer / self.wheelbaseM
 		local rmax = latGrip(self, vF) / vF
 		rk = math.clamp(rk, -rmax, rmax)
 		local over = yawRate - rk

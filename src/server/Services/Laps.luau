@@ -280,7 +280,7 @@ local function completeLap(player: Player, st: State, path: TrackPath.Path, now:
 	end
 	st.streak = if st.clean then st.streak + 1 else 0
 	local streakMult = Economy.streakMult(st.streak)
-	local cash = Economy.lapCash(path.track.lapBase, Progress.lapMult(st.mode, s.derived), s.derived.bonusPct, PlayerData.globalMult(player), streakMult)
+	local cash = Economy.lapCash(path.track.lapBase, Progress.lapMult(st.mode, s.derived, path.tier), s.derived.bonusPct, PlayerData.globalMult(player), streakMult)
 	PlayerData.addCash(player, cash)
 	local d = s.data
 	d.stats.laps += 1
