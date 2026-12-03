@@ -102,6 +102,7 @@ local FALLBACK_DELAY = 1.5 -- an ownership change with no rebuild after it relay
 local USE_GAP = 0.6 -- seconds between uses per player (the prompt and the click can both fire)
 local CHOICE_GAP = 0.6 -- seconds between drive chooser picks per player
 local REACH_SLACK = 6 -- a pick counts this far past the prompt's reach (the chooser closes at the reach)
+local CLICK_SLACK = 4 -- a clicked chooser's reach: this far past where the player clicked from
 local PROMPT_GAP = 3 -- seconds between Robux prompts from the showcase, per player
 local SOLID_RETRY = 1 -- a box that would trap a player or a vehicle stays walk-through, checked again after this
 local CLICK_DISTANCE = 32 -- client GarageGate restores this for the owner
@@ -216,6 +217,7 @@ local prepared: { [string]: Prepared } = {}
 local layouts: { [string]: Land.Layout } = {}
 local lastUse: { [Player]: number } = {}
 local lastChoice: { [Player]: number } = {}
+local offered: { [Player]: { model: Model, reach: number } } = {} -- the last chooser sent (GarageOffer)
 local lastPrompt: { [Player]: number } = {}
 local vehicleQuery = OverlapParams.new() -- workspace.Vehicles only, for boxes going solid
 vehicleQuery.FilterType = Enum.RaycastFilterType.Include
@@ -900,10 +902,29 @@ local function go(ps: PlotState, d: Display, who: Player, choice: Choice)
 	end)
 end
 
+-- Where the display's prompt hangs (world), or the middle of its slot before it has one.
+local function promptPoint(ps: PlotState, d: Display): Vector3
+	local anchor = d.anchor
+	if anchor and anchor.Parent then
+		return anchor.WorldPosition
+	end
+	local pl = d.placement
+	return ps.plot.origin * Vector3.new(pl.x, pl.floorY + 1, pl.z)
+end
+
+-- The player's HumanoidRootPart, if they have one.
+local function rootOf(who: Player): BasePart?
+	local char = who.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	return if root and root:IsA("BasePart") then root else nil
+end
+
 -- The prompt and the click both land here: a locked Robux car opens its pass, the Sky Shuttle
 -- flies from its helipad, every other vehicle opens the drive chooser on the owner's screen. The
 -- old actions never run from here for a ground vehicle: only the chooser's pick (onChoice) does.
-local function onUse(ps: PlotState, key: string, who: Player)
+-- `clicked`: the click (or a tap on the car), which reaches CLICK_DISTANCE, much further than the
+-- prompt: the chooser then stays open (and its pick counts) out to where the player clicked from.
+local function onUse(ps: PlotState, key: string, who: Player, clicked: boolean?)
 	local d = ps.displays[key]
 	local model = d and d.model
 	if not d or not model then
@@ -931,27 +952,25 @@ local function onUse(ps: PlotState, key: string, who: Player)
 	if VehicleService.occupied(who) then
 		return
 	end
+	local reach = d.reach or PROMPT_REACH
+	local root = rootOf(who)
+	if clicked and root then
+		local far = (root.Position - promptPoint(ps, d)).Magnitude + CLICK_SLACK
+		reach = math.max(reach, math.min(far, CLICK_DISTANCE + reach))
+	end
+	offered[who] = { model = model, reach = reach }
 	Net.event("GarageOffer"):FireClient(who, model, {
 		name = d.vehicle.name,
 		ride = d.vehicle.seat == "Bike",
-		reach = d.reach or PROMPT_REACH,
+		reach = reach,
 	})
-end
-
--- Where the display's prompt hangs (world), or the middle of its slot before it has one.
-local function promptPoint(ps: PlotState, d: Display): Vector3
-	local anchor = d.anchor
-	if anchor and anchor.Parent then
-		return anchor.WorldPosition
-	end
-	local pl = d.placement
-	return ps.plot.origin * Vector3.new(pl.x, pl.floorY + 1, pl.z)
 end
 
 -- Remote GarageDrive: the drive chooser's pick. Everything is checked again: a known choice, the
 -- player's own plot, a display of theirs that still stands there unlocked (not the Sky Shuttle,
--- which has no chooser), the character within the prompt's reach (and a little: the chooser
--- closes at the reach), not seated and not in a race; one pick per CHOICE_GAP.
+-- which has no chooser), the character within the prompt's reach, or the reach of the click that
+-- offered this display's chooser (and a little: the chooser closes at the reach), not seated and
+-- not in a race; one pick per CHOICE_GAP.
 local function onChoice(who: Player, display: any, choice: any)
 	if choice ~= "Track" and choice ~= "Outside" then
 		return
@@ -980,12 +999,16 @@ local function onChoice(who: Player, display: any, choice: any)
 	if not d or d.locked or d.vehicle.heli then
 		return
 	end
-	local char = who.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not root or not root:IsA("BasePart") then
+	local root = rootOf(who)
+	if not root then
 		return
 	end
-	if (root.Position - promptPoint(ps, d)).Magnitude > (d.reach or PROMPT_REACH) + REACH_SLACK then
+	local reach = d.reach or PROMPT_REACH
+	local o = offered[who]
+	if o and o.model == d.model then
+		reach = math.max(reach, o.reach) -- a click's chooser reaches as far as the click came from
+	end
+	if (root.Position - promptPoint(ps, d)).Magnitude > reach + REACH_SLACK then
 		notify(who, ("Walk back to the %s"):format(d.vehicle.name), "Info")
 		return
 	end
@@ -1084,7 +1107,7 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 		onUse(ps, key, who)
 	end)
 	click.MouseClick:Connect(function(who: Player)
-		onUse(ps, key, who)
+		onUse(ps, key, who, true)
 	end)
 
 	local labelAt = Instance.new("Attachment")
@@ -1642,6 +1665,7 @@ function Garage.init()
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastUse[player] = nil
 		lastChoice[player] = nil
+		offered[player] = nil
 		lastPrompt[player] = nil
 		parkWatch[player] = nil
 	end)

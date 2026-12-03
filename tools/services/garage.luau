@@ -677,6 +677,34 @@ do
 	vs.seated = false
 	check(#vs.calls == before, "S5: a refused pick still took a vehicle out (%d calls)", #vs.calls - before)
 
+	-- a click reaches further than the prompt: the chooser it opens (and its pick) reaches as far
+	-- as the click came from, capped; E afterwards brings it back to the prompt's reach
+	later()
+	root.Position = Vector3.new(car.placement.x + 22, car.placement.floorY + 1, car.placement.z)
+	local nc = offers()
+	T.onUse(ps(), "F1", owner, true)
+	local co = net.of("GarageOffer", owner)[offers()]
+	check(offers() == nc + 1 and co and co.args[2].reach >= 22, "S5: a click from 22 studs offered a reach of %s", tostring(co and co.args[2].reach))
+	later()
+	pick(owner, car.model, "Track")
+	c = lastCall()
+	check(#vs.calls == before + 1 and c and c.kind == "spawn", "S5: the pick after a click from 22 studs was refused")
+	before = #vs.calls
+	later()
+	T.onUse(ps(), "F1", owner)
+	later()
+	pick(owner, car.model, "Track")
+	check(#vs.calls == before, "S5: after E the pick still counted from 22 studs")
+	later()
+	root.Position = Vector3.new(car.placement.x + 500, car.placement.floorY + 1, car.placement.z)
+	T.onUse(ps(), "F1", owner, true)
+	co = net.of("GarageOffer", owner)[offers()]
+	check(co and co.args[2].reach <= 32 + 20, "S5: a click from 500 studs offered a reach of %s", tostring(co and co.args[2].reach))
+	later()
+	pick(owner, car.model, "Track")
+	check(#vs.calls == before, "S5: a pick from 500 studs counted")
+	standBy("F1")
+
 	-- a bike on its stand: "Ride", and Drive outside starts at the first gate spot, nose to the gate
 	local bikeId = nil
 	for key, d in ps().displays do

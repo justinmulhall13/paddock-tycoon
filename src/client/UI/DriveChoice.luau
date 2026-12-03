@@ -14,7 +14,7 @@
 -- use). Gamepad: the first button is selected, the D-pad moves, A picks, B closes.
 --
 -- It closes on a pick, the X, Escape (or the Roblox menu opening), gamepad B, walking out of the
--- prompt's reach, the display going (taken out, moved, streamed away), the character dying or
+-- reach the server sent (the prompt's, or as far as the click came from), the display going (taken out, moved, streamed away), the character dying or
 -- respawning, getting into any vehicle (a race grid included), entering a race, and another panel
 -- opening. While open it holds the shared LocalPlayer attribute OpenPanel ("DriveChoice"), so an
 -- open panel closes for it and the how-to-play cards wait. DisplayOrder 7: Notify's toasts (8)
@@ -285,8 +285,14 @@ local function watch(model: Model)
 			closeIfMine()
 		end
 	end))
-	table.insert(conns, UserInputService.LastInputTypeChanged:Connect(function()
+	table.insert(conns, UserInputService.LastInputTypeChanged:Connect(function(kind: Enum.UserInputType)
 		showFocus()
+		-- picked up a gamepad while the card is up: select a button so A works straight away
+		local u = ui
+		local sel = GuiService.SelectedObject
+		if u and InputDevice.kind(kind.Name) == "gamepad" and not (sel and sel:IsDescendantOf(u.gui)) then
+			GuiService.SelectedObject = u.buttons[focus]
+		end
 	end))
 	local waited = 0
 	table.insert(conns, RunService.Heartbeat:Connect(function(dt: number)
@@ -306,11 +312,14 @@ local function open(model: Model, offer: Offer)
 	if not u then
 		return
 	end
-	if player:GetAttribute("Vehicle") ~= nil or not inReach(model, offer.reach) then
+	if display == model then
+		-- E again (or a click) while it is open: it stays, with the reach the server now counts
+		-- (the reach check closes it if that is shorter than where the player stands)
+		reach = offer.reach
 		return
 	end
-	if display == model then
-		return -- E again while it is open: it stays as it is
+	if player:GetAttribute("Vehicle") ~= nil or not inReach(model, offer.reach) then
+		return
 	end
 	if display then
 		close()
