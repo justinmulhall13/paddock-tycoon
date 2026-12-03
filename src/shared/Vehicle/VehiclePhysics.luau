@@ -201,13 +201,22 @@ local RAD_TO_RPM = 30 / math.pi
 local RPM_TO_RAD = math.pi / 30
 local TAU = 2 * math.pi
 
+-- The sim's frame time is capped at MAX_DT, raised toward MAX_HELD_DT only while a low frame rate
+-- lasts (dtSus, tracked over DT_SUS_TAU). Roblox holds a frame's force for up to 1/15 s of physics:
+-- at a steady 15 fps a 1/20 s sim under-predicted the springs and the tyres for the time the force
+-- really acted, and the Motorbike porpoised 2.9 studs and lost a fifth of its top speed. A short
+-- hitch (a few 1/15 s frames) keeps the 1/20 s cap, which damps it best.
 local MAX_DT = 1 / 20
+local MAX_HELD_DT = 1 / 15
+local DT_SUS_TAU = 1.0 -- s
 local SUB_H = 1 / 480 -- target substep for wheel/tyre states
 local MIN_SUB, MAX_SUB = 4, 16
 local V_LO = 1.5 -- m/s floor for slip denominators (low-speed blend)
 local V_RELAX = 2 -- m/s floor for the relaxation speed
 local CAST_MARGIN = 0.5 -- cast starts this many wheel radii above full bump
-local STAB_K = 1.6 -- (omega dt)^2 limit for the stiffest suspension mode
+-- (omega dt)^2 limit for the stiffest suspension mode. 1.6 still let the karts' short, stiff
+-- suspension go unstable under drive torque at 20-24 fps: all four wheels left the road on a cycle.
+local STAB_K = 1.0
 local STAB_C = 1.3 -- damping limit, in units of modal mass / dt
 -- The stiffness cap scales only the spring's swing about XREF: a compression tracked over this
 -- time constant. Scaling the whole spring dropped the static support on a long frame (a 1/15 s
@@ -217,7 +226,24 @@ local STAB_C = 1.3 -- damping limit, in units of modal mass / dt
 local XREF_TAU = 0.25 -- s
 local DT_SLOW_TAU = 1.0 -- s
 local BUMP_START = 0.75 -- fraction of travel where the bump stop begins
+-- The bump stop gives back only this share of its force while the wheel extends again (faded in
+-- over BUMP_FADE m/s of extension speed, so a car that downforce holds in the stop never chatters):
+-- a stop that returned all of it threw a car dropped 5 studs or more straight back up.
+local BUMP_RETURN = 0.1
+local BUMP_FADE = 0.5 -- m/s
 local DEFAULT_CEILING = 420
+-- The flight zone's sides (edge, |x| and |z| <= edge; DriveController sets it in free roam): a
+-- flyer eases to a stop EDGE_STOP inside it. From EDGE_EASE out the outward speed is held under
+-- EDGE_GAIN per stud of room left (studs/s): faster than that, the edge alone sets the force on
+-- that axis and pulls the speed down at EDGE_PULL per second (at most EDGE_MAX_G); slower, the
+-- flyer's own outward push fades over the last EDGE_FADE studs. Inward and along the edge it flies
+-- as ever. The server's clamp past the edge stays the backstop.
+local EDGE_STOP = 20
+local EDGE_EASE = 260
+local EDGE_GAIN = 0.6
+local EDGE_PULL = 6
+local EDGE_MAX_G = 4
+local EDGE_FADE = 40
 local FLIGHT_SIDE_GAIN = 2.5 -- 1/s: horizontal sideslip damping while flying
 local FLIGHT_SIDE_G = 3.5 -- cap on that side force, in g
 -- helicopters (heliStep)
@@ -391,6 +417,8 @@ type SimData = {
 	ceiling: number,
 	floor: number, -- absolute Y a flying vehicle eases to a stop at (and climbs back to): over the
 	-- Grand Prix circuit, which is flown over but never landed or driven on (DriveController sets it)
+	edge: number, -- the flight zone's half size (|x|, |z|), eased to a stop EDGE_STOP inside it
+	-- (DriveController sets it in free roam; math.huge = no sides)
 	-- constants
 	bike: boolean,
 	kartJack: boolean,
@@ -469,6 +497,7 @@ type SimData = {
 	we: number,
 	limiterCut: boolean,
 	dtSlow: number, -- frame time tracked over DT_SLOW_TAU (0 = no frame yet): sets the static spring's cap
+	dtSus: number, -- the raw frame time tracked over DT_SUS_TAU: a lasting low frame rate raises the dt cap
 	revTimer: number,
 	steerAngle: number,
 	tcMod: number,
@@ -847,6 +876,7 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		flying = false,
 		ceiling = opts.flightCeiling or DEFAULT_CEILING,
 		floor = -math.huge,
+		edge = math.huge,
 		bike = bike,
 		kartJack = spec.kind == "Kart" and spec.diff == "Locked",
 		rider = eng.rider == true,
@@ -925,6 +955,7 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 		we = eng.idleRpm * RPM_TO_RAD,
 		limiterCut = false,
 		dtSlow = 0,
+		dtSus = 1 / 60,
 		revTimer = 0,
 		steerAngle = 0,
 		tcMod = 1,
@@ -1011,6 +1042,63 @@ function Sim.reset(self: Sim)
 	self.heliInit = false
 end
 
+local function overallRatio(self: Sim, gear: number): number
+	if gear > 0 then
+		return self.ratios[gear] * self.final
+	elseif gear == -1 then
+		return self.reverseRatio * self.final
+	end
+	return 0
+end
+
+-- A fresh contact for a car that keeps its speed (the client's safety net lifting it out of a
+-- streaming hole, a snap it did not stop for, play resuming after a streaming pause): the tyres
+-- and springs start fresh, but the wheels roll at the road speed and the automatic box takes the
+-- gear that suits it, with the engine at the matching speed. reset() left it in first with the
+-- wheels stopped: the car was dragged down on the limiter, and the Motorbike sat in first for 3 s.
+-- The manual box keeps the driver's gear. Flight and the helicopter keep their state.
+function Sim.resync(self: Sim, body: Body)
+	local vel = body.velocity
+	local vF = vel:Dot(body.cframe.LookVector) * S -- m/s
+	for _, w in self.wheels do
+		w.omega = vF / w.radius
+		w.alpha = 0
+		w.absMod = 1
+		w.offset = 0
+		w.fxAcc = 0
+		w.fyAcc = 0
+		w.contact = false
+		w.refLive = false
+	end
+	local auto = self.bike or self.assists == "Full" or self.gearboxPref == "Auto"
+	local wRoad = abs(vF) / self.driveRadius -- carrier speed, rad/s
+	if auto then
+		local g = 1
+		if vF < -0.7 then
+			g = -1
+		else
+			local n = self.nGears
+			local base = wRoad * self.final * RAD_TO_RPM
+			while g < n and base * self.ratios[g] > self.upRpm * 0.92 do
+				g += 1
+			end
+		end
+		self.gear = g
+	end
+	local we = wRoad * abs(overallRatio(self, self.gear))
+	self.we = math.clamp(we, self.idleW, self.redW)
+	self.clutchLocked = not self.rider and self.gear ~= 0 and we >= self.idleW
+	self.shiftTimer = 0
+	self.upGuard = 0
+	self.downGuard = 0
+	self.limiterCut = false
+	self.revTimer = 0
+	self.tcMod = 1
+	self.sliding = false
+	self.rearSlip = 0
+	self.frontSlip = 0
+end
+
 -- Full-throttle crank torque at engine speed w (rad/s), from the dense table.
 -- Lateral acceleration (m/s²) the tyres hold at forward speed vF (m/s) on asphalt: tyre mu, wear and
 -- the downforce at that speed, with the tyres' load sensitivity. The grip-limited steering lock and
@@ -1060,13 +1148,23 @@ local function shiftTo(self: Sim, gear: number)
 	end
 end
 
-local function overallRatio(self: Sim, gear: number): number
-	if gear > 0 then
-		return self.ratios[gear] * self.final
-	elseif gear == -1 then
-		return self.reverseRatio * self.final
+-- The flight zone's soft sides on one horizontal axis: p the position (studs), v the velocity
+-- (studs/s), f the flyer's own force on that axis (SI, N). Returns the force to use instead.
+local function edgeAxis(self: Sim, p: number, v: number, f: number, mass: number): number
+	local room = self.edge - EDGE_STOP - abs(p)
+	if room >= EDGE_EASE then
+		return f
 	end
-	return 0
+	local sgn = if p >= 0 then 1 else -1
+	local over = sgn * v - max(room, 0) * EDGE_GAIN
+	if over > 0 then
+		-- faster out than the room allows: the edge takes over this axis and slows it
+		return -sgn * mass * min(over * S * EDGE_PULL, EDGE_MAX_G * G)
+	end
+	if sgn * f > 0 then
+		f *= math.clamp(room / EDGE_FADE, 0, 1)
+	end
+	return f
 end
 
 local function flightStep(self: Sim, dt: number, input: Input, body: Body): (Vector3, Vector3)
@@ -1138,6 +1236,11 @@ local function flightStep(self: Sim, dt: number, input: Input, body: Body): (Vec
 	local side = math.clamp(-vSide * FLIGHT_SIDE_GAIN, -FLIGHT_SIDE_G * G, FLIGHT_SIDE_G * G) * mass
 	fx += -hz * side
 	fz += hx * side
+	if self.edge < math.huge then
+		local p = cf.Position
+		fx = edgeAxis(self, p.X, vel.X, fx, mass)
+		fz = edgeAxis(self, p.Z, vel.Z, fz, mass)
+	end
 	local climb = 0.2 * fl.maxSpeed
 	local alt = cf.Position.Y
 	local aMax = fl.lift / mass
@@ -1494,6 +1597,10 @@ local function heliStep(self: Sim, dt: number, input: Input, body: Body, cast: C
 		fx += rx * side
 		fz += rz * side
 		fy -= vys * HELI_VERT_DRAG * mass
+		if self.edge < math.huge then
+			fx = edgeAxis(self, cf.Position.X, vel.X, fx, mass)
+			fz = edgeAxis(self, cf.Position.Z, vel.Z, fz, mass)
+		end
 	end
 	Fx += fx * scale
 	Fy += fy * scale
@@ -1532,8 +1639,15 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 	local dt = dtIn
 	if not (dt > 0) then
 		dt = 1 / 60
-	elseif dt > MAX_DT then
-		dt = MAX_DT
+	elseif dt > MAX_HELD_DT then
+		dt = MAX_HELD_DT
+	end
+	local dtSus = self.dtSus
+	dtSus += (dt - dtSus) * min(1, dt / DT_SUS_TAU)
+	self.dtSus = dtSus
+	local dtCap = math.clamp(dtSus, MAX_DT, MAX_HELD_DT)
+	if dt > dtCap then
+		dt = dtCap
 	end
 	if self.spec.heli then
 		return heliStep(self, dt, input, body, cast)
@@ -1779,7 +1893,10 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 				nrx += nx
 				nry += ny
 				nrz += nz
-				-- wheel centre relative to the CoM and its velocity along up
+				-- wheel centre relative to the CoM and the rate its offset changes (the cast runs
+				-- along -up to the contact plane: the velocity into the plane over up's share of the
+				-- normal). Along up alone, a car pitched nose down at speed read its forward speed
+				-- as the wheels extending, and the damper took the load off the springs.
 				local dcx = mount.X + ux * off - cx
 				local dcy = mount.Y + uy * off - cy
 				local dcz = mount.Z + uz * off - cz
@@ -1787,7 +1904,7 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 				local pvx = vx + (wy * dcz - wz * dcy)
 				local pvy = vy + (wz * dcx - wx * dcz)
 				local pvz = vz + (wx * dcy - wy * dcx)
-				w.compRate = -(pvx * ux + pvy * uy + pvz * uz) * S
+				w.compRate = -(pvx * nx + pvy * ny + pvz * nz) / nu * S
 				-- contact patch
 				local p = hit.position
 				local dpx, dpy, dpz = p.X - cx, p.Y - cy, p.Z - cz
@@ -1874,6 +1991,10 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 				local e = x - xb
 				bumpF = w.kBump * e * e
 				bumpK = 2 * w.kBump * e
+				if xd < 0 then
+					-- extending out of the stop: it gives back little of what it took
+					bumpF *= math.clamp(1 + xd / BUMP_FADE, BUMP_RETURN, 1)
+				end
 			end
 			local kTot = k + bumpK + 2 * karb
 			local sK = 1
@@ -1901,16 +2022,24 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 			local xRef = w.xRef
 			-- sKs * k * xRef + sK * k * (x - xRef): the static support at the slow frame time's cap,
 			-- the swing about it at this frame's
-			local f = w.fz0 + (sKs - sK) * k * xRef + sK * (k * x + bumpF + (k + bumpK) * xd * dt * 0.5) + c * xd
+			local spring = w.fz0 + (sKs - sK) * k * xRef + sK * (k * x + bumpF + (k + bumpK) * xd * dt * 0.5)
 			w.xRef = xRef + (x - xRef) * min(1, dt / XREF_TAU)
 			if partner and partner.contact then
 				local px = partner.offset * S
-				f += sK * karb * ((x - px) + (xd - partner.compRate) * dt * 0.5)
+				spring += sK * karb * ((x - px) + (xd - partner.compRate) * dt * 0.5)
 			end
+			-- the cap holds the spring (and bump stop) part only, then the damper acts on top: capped
+			-- after the damper, a wheel deep in the stop pushed at the cap all the way back out
+			-- with no damping and a hard landing bounced straight back up
+			local fCap = 12 * w.fz0
+			if spring > fCap then
+				spring = fCap
+			end
+			local f = spring + c * xd
 			if f < 0 then
 				f = 0
-			elseif f > 12 * w.fz0 then
-				f = 12 * w.fz0
+			elseif f > fCap then
+				f = fCap
 			end
 			w.fz = f
 		end

@@ -22,7 +22,10 @@
 -- then Hold, reverse, manual box, neutral -> auto, rpm on downshifts, steering sign, a gravel
 -- trap, and slalom/brake stress at 30, 144 and jittery frame rates plus 20 fps on VehicleService's
 -- chassis box (bikes: the chassis must stay upright), a hitch at 75 % vmax (four 1/15 s frames: no
--- bounce or pitch after it); AeroFormula also flies. The helicopter is tools/test_heli.luau's. The script errors
+-- bounce or pitch after it), flat out at a steady 24, 20, 17 and 15 fps on the asset-length chassis
+-- box (no hop, no wheel off the road, top speed kept), drops of 3 to 20 studs at 60 and 30 fps (no
+-- bounce back up, no tipping) and Sim:resync at top speed (no slowdown, no drop to first gear);
+-- AeroFormula also flies. The helicopter is tools/test_heli.luau's. The script errors
 -- (non-zero exit) when any check fails.
 local Shim = require("./lib/rbxshim")
 local VehicleSpecs = require("../src/shared/Vehicle/VehicleSpecs")
@@ -83,6 +86,16 @@ local function serviceBox(spec: VehicleSpecs.Spec): any
 	local length = math.max(v.length * 0.8, L + rF + rR)
 	local cog = math.max(0.3, spec.cogHeight / S)
 	return Vector3.new(math.max(0.6, width * 0.9), math.clamp(2 * (cog - 0.15), 0.2, 0.7), math.max(2, length * 0.9))
+end
+
+-- The chassis box as VehicleService builds it round a real body: 0.9 x the asset's length (about
+-- Vehicles length), not serviceBox's 0.8. The longer box is what let a Shifter Kart hop at 24 fps.
+local function assetBox(spec: VehicleSpecs.Spec): any
+	local box = serviceBox(spec)
+	local v = Vehicles.ById[spec.id]
+	local L = spec.wheelbase / S
+	local length = math.max(v.length, L + (spec.wheelRadiusFront + spec.wheelRadiusRear) / S)
+	return Vector3.new(box.X, box.Y, math.max(2, length * 0.9))
 end
 
 local function makeRig(id: string, assists: VehiclePhysics.Assist?, gearbox: VehiclePhysics.GearboxMode?, cast: VehiclePhysics.Cast?, box: any?): Rig
@@ -507,6 +520,115 @@ local function hitchRun(id: string): (number, number, string?)
 		end
 	end
 	return peakVy, peakW, rig.bad
+end
+
+-- Flat out on a straight at a steady frame rate (from 85 % vmax, 10 s), on the asset-length chassis
+-- box. Returns the worst |vy| after 4 s, frames with a wheel off the road after 4 s, the ride-height
+-- swing over the last 3 s (about its straight-line trend: downforce still settles the car as it
+-- gathers speed) and the top speed. Phones sit at 15-24 fps in the open world: the karts hopped
+-- off the road there (the springs' stability cap) and the Motorbike porpoised and lost a fifth of
+-- its top speed at 15 fps (the 1/20 s dt cap against Roblox's 1/15 s held force).
+local function lowFpsStraight(id: string, fps: number): (number, number, number, number, string?)
+	local spec = VehicleSpecs.get(id)
+	local rig = makeRig(id, nil, nil, nil, assetBox(spec))
+	place(rig, 0, rig.cog, 0, 0, spec.vmax * 0.85)
+	local vy, off, top = 0, 0, 0
+	local ts, ys = {}, {}
+	local nW = #rig.mounts
+	while rig.time < 10 and not rig.bad do
+		setInput(rig, 1, 0, 0)
+		frame(rig, 1 / fps)
+		top = math.max(top, forwardSpeed(rig))
+		if rig.time > 4 then
+			vy = math.max(vy, math.abs(rig.body.vy))
+			if rig.sim.telemetry.grounded < nW then
+				off += 1
+			end
+		end
+		if rig.time > 7 then
+			table.insert(ts, rig.time)
+			table.insert(ys, rig.body.py)
+		end
+	end
+	-- least-squares line through the ride height, then the spread about it
+	local n = #ts
+	local mt, my = 0, 0
+	for i = 1, n do
+		mt += ts[i] / n
+		my += ys[i] / n
+	end
+	local stt, sty = 0, 0
+	for i = 1, n do
+		stt += (ts[i] - mt) ^ 2
+		sty += (ts[i] - mt) * (ys[i] - my)
+	end
+	local slope = if stt > 0 then sty / stt else 0
+	local lo, hi = math.huge, -math.huge
+	for i = 1, n do
+		local r = ys[i] - my - slope * (ts[i] - mt)
+		lo = math.min(lo, r)
+		hi = math.max(hi, r)
+	end
+	return vy, off, if n > 0 then hi - lo else math.huge, top, rig.bad
+end
+
+-- A drop of h studs onto flat ground, standing still, on the asset-length chassis box. Returns the
+-- highest the CoM goes over its rest height after the first wheel touches, and the lowest up.Y.
+-- A hard landing deep in the bump stop used to throw the car most of the way back up.
+local function dropRun(id: string, h: number, fps: number): (number, number, string?)
+	local spec = VehicleSpecs.get(id)
+	local rig = makeRig(id, nil, nil, nil, assetBox(spec))
+	place(rig, 0, rig.cog + h, 0, 0)
+	local landed, peak, minUp = false, -math.huge, 1
+	while rig.time < 4 and not rig.bad do
+		setInput(rig, 0, 0, 0)
+		frame(rig, 1 / fps)
+		if rig.sim.telemetry.grounded > 0 then
+			landed = true
+		end
+		if landed then
+			peak = math.max(peak, rig.body.py - rig.cog)
+		end
+		minUp = math.min(minUp, rig.body.r[5])
+	end
+	return peak, minUp, rig.bad
+end
+
+-- Flat out at top speed, then Sim:resync (the client's safety net lifting the car out of a streaming
+-- hole, play resuming after a streaming pause) with the throttle held for 1.5 s. Returns the speed
+-- before, the lowest speed after, and the gears before and after. reset() there left the car in
+-- first with the wheels stopped: the Motorbike dropped from 151 to 77 studs/s stuck in first.
+local function resyncRun(id: string): (number, number, number, number)
+	local spec = VehicleSpecs.get(id)
+	local rig = makeRig(id)
+	place(rig, 0, rig.cog, 0, 0, spec.vmax * 0.9)
+	while rig.time < 8 do
+		setInput(rig, 1, 0, 0)
+		frame(rig, 1 / 60)
+	end
+	local v0, g0 = forwardSpeed(rig), rig.sim.telemetry.gear
+	local b = rig.body
+	local cf = Shim.cframeOf(b)
+	if (rig.sim :: any).resync == nil then
+		return v0, 0, g0, 0 -- (no Sim.resync: fails the checks)
+	end
+	rig.sim:resync({
+		cframe = cf,
+		com = cf.Position,
+		velocity = Vector3.new(b.vx, b.vy, b.vz),
+		angularVelocity = Vector3.new(b.wx, b.wy, b.wz),
+		mass = rig.snap.mass,
+		worldGravity = WORLD_G,
+	})
+	local vMin, gMin = math.huge, math.huge
+	local t0 = rig.time
+	while rig.time - t0 < 1.5 do
+		setInput(rig, 1, 0, 0)
+		frame(rig, 1 / 60)
+		vMin = math.min(vMin, forwardSpeed(rig))
+		gMin = math.min(gMin, rig.sim.telemetry.gear)
+	end
+	return v0, vMin, g0, gMin
 end
 
 -- Skidpad: pure-pursuit steering on a right-hand circle of radius R, speed ramped slowly until
@@ -1200,6 +1322,29 @@ local function behaviour(id: string): { string }
 	return notes
 end
 
+-- The flight zone's sides (sim.edge, DriveController in free roam): flying flat out at a side,
+-- the craft eases to a stop EDGE_STOP (20) inside it and never reaches it (the server's clamp
+-- past it stopped it dead and moved it back up to 48 studs). Starting `z0` along z, heading `yaw`,
+-- full throttle for `secs`. Returns the closest it came to a side, how far inside one it ended,
+-- and its final speed along x.
+local function edgeRun(id: string, yaw: number, edge: number, z0: number, secs: number): (number, number, number, string?)
+	local rig = makeRig(id)
+	local fl = rig.spec.flight
+	assert(fl, "flight spec")
+	place(rig, 0, 80, z0, yaw, fl.maxSpeed / S * 0.95)
+	rig.sim:setFlight(true)
+	;(rig.sim :: any).edge = edge
+	local closest = math.huge
+	while rig.time < secs and not rig.bad do
+		setInput(rig, 1, 0, 0)
+		frame(rig, 1 / 60)
+		local b = rig.body
+		closest = math.min(closest, edge - math.max(math.abs(b.px), math.abs(b.pz)))
+	end
+	local b = rig.body
+	return closest, edge - math.max(math.abs(b.px), math.abs(b.pz)), math.abs(b.vx), rig.bad
+end
+
 -- Flight: take off, climb, hold altitude, cruise at the cap, respect the ceiling.
 local function flightTest(id: string): string
 	local rig = makeRig(id)
@@ -1407,6 +1552,7 @@ local BIKE_CIRCLE_SAME = 1.01
 local totalStep, totalSteps, worstStep = 0, 0, 0
 local behaviourNotes: { string } = {}
 local hitchNotes: { string } = {} -- id |vy|/pitch-roll after four 1/15 s frames
+local rideNotes: { string } = {} -- low frame rates, drops and resync per vehicle
 
 for _, v in Vehicles.List do
 	local id = v.id
@@ -1692,13 +1838,59 @@ for _, v in Vehicles.List do
 		table.insert(hitchNotes, string.format("%s %.2f/%.3f", id, vy, w))
 	end
 
-	-- 7. behaviour checks and stress at 30/144 fps
+	-- 7. ride: flat out at steady low frame rates, hard landings, and a resync at top speed
+	if mode ~= "quick" then
+		local lowNotes = {}
+		local _, _, _, top60 = lowFpsStraight(id, 60)
+		for _, fps in { 24, 20, 17, 15 } do
+			local vy, off, swing, top, bad = lowFpsStraight(id, fps)
+			check(id, bad == nil, string.format("flat out at %d fps: %s", fps, tostring(bad)))
+			check(id, off == 0, string.format("flat out at %d fps: a wheel left the road in %d frames", fps, off))
+			check(id, vy < 1.0, string.format("flat out at %d fps: hopping at %.2f studs/s", fps, vy))
+			check(id, swing < 0.1, string.format("flat out at %d fps: ride height swings %.2f studs", fps, swing))
+			check(id, top >= top60 * 0.97, string.format("flat out at %d fps: top speed %.1f, %.1f at 60 fps", fps, top, top60))
+			table.insert(lowNotes, string.format("%d fps %.2f/%.2f/%.0f", fps, vy, swing, top))
+		end
+		local dropNotes = {}
+		for _, case in { { 5, 60 }, { 10, 60 }, { 20, 60 }, { 3, 30 }, { 5, 30 }, { 10, 30 }, { 20, 30 } } do
+			local h, fps = case[1], case[2]
+			local peak, minUp, bad = dropRun(id, h, fps)
+			-- (at 30 fps a car falling 10 studs or more meets the road between two frames, so its
+			-- chassis lands first; the springs then lift it off its belly in one frame)
+			local limit = if fps >= 60 or h <= 5 then 0.35 else 1.1
+			check(id, bad == nil, string.format("drop %d studs at %d fps: %s", h, fps, tostring(bad)))
+			check(id, peak < limit, string.format("drop %d studs at %d fps: bounced %.2f studs over its rest height", h, fps, peak))
+			check(id, minUp > 0.8, string.format("drop %d studs at %d fps: tipped to up.Y %.2f", h, fps, minUp))
+			table.insert(dropNotes, string.format("%d@%d %.2f", h, fps, peak))
+		end
+		local v0, vMin, g0, gMin = resyncRun(id)
+		check(id, vMin >= v0 * 0.97, string.format("resync at %.0f studs/s: slowed to %.0f", v0, vMin))
+		check(id, gMin >= g0 - 1, string.format("resync in gear %d: dropped to gear %d", g0, gMin))
+		table.insert(rideNotes, string.format("%s: flat out |vy|/swing/top %s; drop rebound %s; resync %.0f -> min %.0f (gear %d -> %d)", id, table.concat(lowNotes, ", "), table.concat(dropNotes, ", "), v0, vMin, g0, gMin))
+	end
+
+	-- 8. behaviour checks and stress at 30/144 fps
 	if mode ~= "quick" then
 		for _, n in behaviour(id) do
 			table.insert(behaviourNotes, id .. ": " .. n)
 		end
 		if spec.flight then
 			table.insert(behaviourNotes, id .. ": " .. flightTest(id))
+			local edgeNotes = {}
+			-- straight at the -z side, straight at the +x side
+			for _, case in { { 0, "-z" }, { -math.pi / 2, "+x" } } do
+				local closest, stop, _, bad = edgeRun(id, case[1], 900, 0, 15)
+				check(id, bad == nil, string.format("flight zone side (%s): %s", case[2], tostring(bad)))
+				check(id, closest >= 5, string.format("flight zone side (%s): came within %.1f studs of it", case[2], closest))
+				check(id, stop >= 5 and stop <= 40, string.format("flight zone side (%s): stopped %.1f studs inside it, want about 20", case[2], stop))
+				table.insert(edgeNotes, string.format("%s closest %.1f, stopped %.1f in", case[2], closest, stop))
+			end
+			-- along the -z side, 60 studs inside it: flies on at full speed
+			local fl = spec.flight :: any
+			local _, _, along, bad = edgeRun(id, math.pi / 2, 900, -840, 4)
+			check(id, bad == nil and along >= fl.maxSpeed / S * 0.9, string.format("flight zone side: along it at %.0f studs/s (%s)", along, tostring(bad)))
+			table.insert(edgeNotes, string.format("along it %.0f studs/s", along))
+			table.insert(behaviourNotes, id .. ": flight zone sides: " .. table.concat(edgeNotes, "; "))
 		end
 	end
 
@@ -1827,6 +2019,9 @@ for id, t in dirtLaps do
 	end
 end
 for _, n in behaviourNotes do
+	print(n)
+end
+for _, n in rideNotes do
 	print(n)
 end
 if #hitchNotes > 0 then
