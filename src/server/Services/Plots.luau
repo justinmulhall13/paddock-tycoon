@@ -149,6 +149,12 @@ local function flyingOver(plot: Plot, player: Player, root: BasePart): boolean
 	return root.Position.Y - plot.origin.Position.Y > Plots.FLYOVER_HEIGHT
 end
 
+-- A walker the door does not let in is sent out to the promenade, told at most once every
+-- EJECT_TOAST_GAP seconds. A seated driver is VehicleService's: its guard moves the car the way
+-- it moves every car (frozen and server-owned while it moves, the driver's client told to reset),
+-- which a PivotTo here on a car the driver's client owns does not.
+local EJECT_TOAST_GAP = 3
+local lastEjectToast: { [Player]: number } = {}
 local function eject(plot: Plot, player: Player)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -156,24 +162,22 @@ local function eject(plot: Plot, player: Player)
 	if not char or not hum or not root then
 		return
 	end
-	local target = Plots.doorOutsideCFrame(plot)
 	local seat = hum.SeatPart
 	if seat then
 		local vehicle = seat:FindFirstAncestorWhichIsA("Model")
 		if vehicle and vehicle:GetAttribute("IsVehicle") then
-			vehicle:PivotTo(target + Vector3.new(0, 6, 0))
-			for _, p in vehicle:GetDescendants() do
-				if p:IsA("BasePart") then
-					p.AssemblyLinearVelocity = Vector3.zero
-				end
-			end
-			Net.event("Notify"):FireClient(player, "That's the " .. plot.team.name .. " team's paddock. Owners only!", "Bad")
 			return
 		end
 	end
+	local target = Plots.doorOutsideCFrame(plot)
 	char:PivotTo(target)
 	root.AssemblyLinearVelocity = target.LookVector * 30 + Vector3.new(0, 20, 0)
-	Net.event("Notify"):FireClient(player, "That's the " .. plot.team.name .. " team's paddock. Owners only!", "Bad")
+	local now = os.clock()
+	local last = lastEjectToast[player]
+	if last == nil or now - last >= EJECT_TOAST_GAP then
+		lastEjectToast[player] = now
+		Net.event("Notify"):FireClient(player, "That's the " .. plot.team.name .. " team's paddock. Owners only!", "Bad")
+	end
 end
 
 -- Give `plot` (a free one) to a loaded player who has none yet.
@@ -279,6 +283,7 @@ function Plots.init(contentFolder: Folder)
 	Players.PlayerRemoving:Connect(function(player)
 		release(player)
 		lastClaim[player] = nil
+		lastEjectToast[player] = nil
 	end)
 	Net.func("ClaimPlot").OnServerInvoke = claimRemote
 	-- buying the Owner Door (or a season reset selling it) switches the plot's door rule

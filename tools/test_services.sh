@@ -18,7 +18,8 @@
 #   trophies     RewardService: a burst of trophies (even over several checks seconds apart) is one
 #                Celebrate with its count after it settles, no toast; each still saved at once; a
 #                race entrant's go out at once, so a won first race shows one strip on the results
-#   door         Plots' owner door: on foot, flying over a locked paddock, flying low, an open door
+#   door         Plots' owner door: on foot (told once every 3 s), a seated driver left to
+#                VehicleService's guard at any height, an open door
 #   admin_boards admin and DevHook test progress stays off MOST SEASONS / TOP EARNERS; DevHook patches owned
 #   ai_offline   AI drivers' offline pay: waits for the pass check, quick leave, boost, five drivers, cap
 #   ai_online    AI drivers' lap clock: staggered laps, five a fifth of a lap apart, the five-driver cap, clearing
