@@ -882,7 +882,7 @@ end
 -- on on the screen during races"), and while RaceHud's timing tower is up in that corner. It was
 -- only the tower until then, so the grid and the start lights had the full menu beside them.
 -- QUIT RACE, the flag and the leaderboards, the race car going, a respawn: RaceCalm says so and the
--- column slides back. Someone else's race leaves your cash and menu where they are.
+-- column slides back (a quitter's or a disqualified driver's too, though the tower stays up). Someone else's race leaves your cash and menu where they are.
 local function towerUp(): boolean
 	if RaceCalm.view() then
 		return true
@@ -892,7 +892,9 @@ local function towerUp(): boolean
 	if hud and hud:IsA("ScreenGui") then
 		local tower = hud:FindFirstChild("TimingTower")
 		if tower and tower:IsA("GuiObject") then
-			return hud.Enabled and tower.Visible
+			-- the tower stays up for a driver who quit or was disqualified (they are still in the
+			-- standings as out), but they are off the entry list and home: their column comes back
+			return hud.Enabled and tower.Visible and player:GetAttribute("RaceEntered") ~= nil
 		end
 	end
 	local s = workspace:GetAttribute("RaceState")
