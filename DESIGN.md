@@ -1858,20 +1858,41 @@ and the yachts still float.
   radius-20 kerb-return flare (26 corners). Every tee sits on a straight or on a through curve of
   radius 250 or more, so no mouth needs an edge fan along a curved kerb. Round each flare the
   terrain verge widens by up to 6 (in full within 12 of the flare's middle, fading out by 30), so
-  the ground never comes up through a flare or buries its skirt.
+  the ground never comes up through a flare or buries its skirt. At a flared tee the branch's end
+  edge and the mouth's corners take their heights from the through road's surface (the branch's
+  own crossfall there is not the through road's: they met in 0.08 to 0.11 lips at the mouth's
+  corners), and every strip's points lie on the straight joint edges between the exact corners, so
+  asphalt and kerb meet the next piece flush (`measure_island` walks every joint line and every
+  flared tee mouth: no step over 0.05, or 0.065 where asphalt meets kerb). A trail's mouth (the Lava Track's two) keeps the through
+  road's kerb, and a basalt apron in the trail's own material (`TrailApron`) runs from under the
+  kerb's outer edge 6 out, sinking to 0.15 under the trail's ground there, so the terrain (4-stud
+  voxels cannot step at the kerb line) no longer sags into a dip and meets the kerb in a 0.5 to 1.3
+  lip; `measure_island` checks the line from the kerb's top out across both mouths.
 - **Guard rails.** A steel rail with an invisible CarBarrier collider behind it (characters walk
   through) stands wherever the ground 6 or 10 studs out drops more than 4, or further out falls
   steeply (more than 25 at 40 out) or a long way (more than 80 at 100 out) (`RoadBuild.railFalls`:
   a fill cone hides such a drop near the road), on every hairpin outside, and on the outside of
   every curve too tight for the design speed, with chevron boards every 24. 26,359 studs in all
-  (6,275 of them on tight-curve and hairpin outsides). A rail that stops short of a viaduct's deck
-  (by 64 or less, with no tee mouth or pad between) runs on to the abutment, turning in over its
-  last 12 so that at the abutment line its beam and CarBarrier stand against the parapet's outer
-  face, and runs 4 along the parapet, its posts stopping at the abutment line: a railed approach
-  leaves no lane between rail and parapet onto the abutment's shoulder (13 railed viaduct ends;
-  the Cinder Lands Viaduct's east end on the right opens into the Lava Track's mouth). The
-  Kestrel Gorge Arch, built by the bridges builder, is not covered: its rails stop 8 short at the
-  south end and 24 at the north end, where the ground 10 out falls less than 4. A pad edge the
+  (6,275 of them on tight-curve and hairpin outsides). A rail stops 26 short of a tee or trail
+  mouth (the flare radius + 6). Both sides of both ends of every viaduct and of the Kestrel Gorge
+  Arch carry a rail turned in to the deck (all 32 end-sides; `Roads` RAIL_TURN): a rail that stops
+  short of the deck (by 64 or less, with no mouth, pad or road end between) runs on to the abutment
+  line, turning in over its last 16 (a straight turn, about 20 degrees) until its CarBarrier's
+  inner face lies on the deck's own inner face (on a viaduct the parapet's, the approach's kerb
+  squeezed out; on the arch the kerb edge, the pylons' face), the beam 0.02 behind it out of sight
+  in the parapet or pylon, and runs 4 along the parapet, its posts stopping at the abutment line.
+  An end-side with no rail to run on (the Paddock Bay, Sentinel Coast, Frostcrown Highlands and
+  Frostcrown Summit viaducts among them) gets a short rail of its own, 8 straight then the 16 turn.
+  Only where a trail's mouth comes close is it shorter (no less than 7, about 40 degrees): the
+  Cinder Lands Viaduct's end beside the Lava Track's mouth on Ember Basin Road gets a 7.25 rail
+  that turns over its whole length, the one rail allowed nearer a trail's mouth than 26, its far
+  end held 16.25 from the trail's centre line (the trail's half 10 + verge 4 + 2.25), so a kart
+  cutting in early or running the trail's edge never meets a rail's end or back. A car running the
+  kerb or the verge into a deck end meets a glancing face, never a square end (2026-12-02: the
+  old 12-stud turn ended outside the parapet's outer face, its end square to the kerb lane, and
+  several end-sides had no rail). `measure_island` checks every deck end for a face steeper than 45
+  degrees to the kerb lane or the verge, and that no CarBarrier stands within a trail's half +
+  verge + 2 of its centre line over the trail's first 40 from a mouth. A pad edge the
   ground falls away from by the same rule gets the same rail round its outside corners, except
   across a mouth or where a landmarks rectangle holds the edge: the Frostcrown Summit's south and
   east edges (with the corners into its west and north edges, 261 studs) and Anvil Brink's south
@@ -1941,7 +1962,11 @@ and the yachts still float.
   reported). Box-girder decks, piers every 64, parapets and CarBarriers.
   Where an abutment's wing walls stand on sloping ground, each wall's top follows the ground behind
   it, 0.3 over it and capped under the deck (a block up to the lower end with a wedge on it);
-  they were flat-topped 8-stud steps, a staircase standing up to 12 over the ground in front.
+  they were flat-topped 8-stud steps, a staircase standing up to 12 over the ground in front. A
+  wing wall stops where its footprint would reach within 1 of another road's verge: that road's
+  own ground and kerb hold there (2026-12-02: the Paddock Bay Viaduct's far wing stood 0.5 proud in
+  Ember Basin Road's run-off). `measure_island` fails any abutment part standing 0.4 to 5 over the
+  ground within 8 past another road's kerb edge.
 - **Glasswater Causeway:** the Coast Road crosses the lagoon at y 6 on an embankment with rock
   armour (1,264).
 - **Footbridges:** four bridges for walkers only, 286 long, from the hub quays (between the
@@ -2005,6 +2030,19 @@ and the yachts still float.
   the pit lane at the two east boxes (X 17 and 51), stepped out toward each box's outer end, off
   the link's end and the spawn (`Land.PIT_CREW`). A car in its garage bay drives out onto the lane,
   every other vehicle in the throat behind the gate (the garage's DRIVE OUTSIDE, above).
+  **The gate sill**: over the throat's last 8 studs (X -113 to -77) the driveway rises on a sill
+  from its own 0.08 to the promenade paving's 0.3 at the fence line (1.6 degrees), where the paving
+  starts, so a car crosses the fence line with no step either way; the gate's posts, leaf and laser
+  stand on it. Each side of the sill has a wing 4 wide over the yard ground, sloping from the
+  sill's edge to just under the ground (at most 4.6 degrees), so a car running along the fence or
+  cutting in diagonally from the yard meets no step at the sill's sides either; the wings' edge
+  toward the yard is the driveway's own 0.08 side at most. The paler door apron outside every gate
+  on the fence-side sidewalk is laid on like road paint (0.04, no collision, no queries). Before
+  2026-12-02 the driveway stopped 1 short of the fence in a square 0.22 step under the paving, the
+  apron stood 0.1 proud of the paving, and bikes and karts leaving at speed were launched or
+  flipped. `tools/test_gate_threshold.luau` walks lines out through every gate and across the
+  throat along the fence at every tier, HQ stage and land level, rusty gate and Owner Door: no
+  step over 0.06, no slope over 9.5 degrees, nothing to drive into in the opening.
 - **Calling a car away from home** (the Tablet's garage, anywhere off your plot): a ground car is
   built on the nearest road within 200 (the promenade and paddock roads included, on the
   right-hand lane), else "Walk to a road to call your car". The flying car takes off where you
@@ -2229,20 +2267,20 @@ holds a part model calibrated to the same counts (`tools/lib/island_cal.luau`).
 
 | Budget | Cap | Measured |
 |---|---|---|
-| Island parts | 75,000 | 65,309: Roads 49,077, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 885 |
-| Island parts in any 1,024-stud circle | 14,000 | 11,274: 10,417 at the Windward Ladder's windings under the summit (-3,584, 3,328), plus the 857 Persistent |
-| Gate circles, hub parts included | 14,000 | West Gate 6,371, East Gate 5,327 |
-| Persistent parts | 900 | 857 |
+| Island parts | 75,000 | 65,484: Roads 49,252, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 885 |
+| Island parts in any 1,024-stud circle | 14,000 | 11,315: 10,430 at the Windward Ladder's windings under the summit (-3,584, 3,328), plus the 885 Persistent |
+| Gate circles, hub parts and Persistent included | 14,000 | West Gate 9,180, East Gate 7,819 |
+| Persistent parts | 900 | 885 |
 | Lights | 170, 40 per circle | 110, 26 |
 | SurfaceGuis | 140, 30 per circle | 127, 13 |
-| Dressing | 9,000, 1,500 per circle | 9,000, 1,012 (the offline scatter) |
+| Dressing | 9,000, 1,500 per circle | 9,000, 1,048 (the offline scatter) |
 | Height function | 10 µs per column with native code | 3.8 µs island average, 4.8 on land chunks (check_island on a quiet machine; it is load-sensitive, and master measured 8.9 at load 6) |
 
 The hub and circuit add 11,580 parts. The terrain is about 311 million solid voxels. The part
-total has 10,019 to spare: the winding roads need 9,068 fewer road parts than master's switchback
+total has 9,516 to spare: the winding roads need 8,593 fewer road parts than master's switchback
 stacks (57,845), with the split strips, the shorter joints in vertical curves and across tee
 warps, the rails over steep falls and on the falling pad edges, and the rails turned in at the
-viaduct ends.
+viaduct and arch ends.
 
 ### Code
 | Where | What |

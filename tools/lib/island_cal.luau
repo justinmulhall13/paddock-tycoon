@@ -29,11 +29,11 @@
 -- scatter, not a real server's.
 local CAL = {
 	-- segment parts (Road, Kerb, Skirt, Line, RailPost, Rail, Collider, Chevron, ChevronBar,
-	-- Parapet, Girder, Pier, Abutment) per rule count, by road and (for a new road) by class
+	-- Parapet, Girder, Pier, Abutment, TrailApron) per rule count, by road and (for a new road) by class
 	road = {
 		bayshore_w = 1.091,
 		bayshore_e = 1.094,
-		ember_basin = 1.104,
+		ember_basin = 1.115,
 		harebell = 1.232,
 		frostcrown = 1.282,
 		ladder = 1.487,
@@ -45,11 +45,11 @@ local CAL = {
 		crater = 1.220,
 		sunrise = 1.291,
 	} :: { [string]: number },
-	class = { ring = 1.092, basin = 1.133, mountain = 1.309, coast = 1.156, express = 1.055 } :: { [string]: number },
+	class = { ring = 1.092, basin = 1.142, mountain = 1.309, coast = 1.156, express = 1.055 } :: { [string]: number },
 	walls = 1.169, -- CribWall, Coping and Pilaster per rule count
 	pads = 1.810, -- pad parts outside the landmark rectangles per rule count (with the rails on falling edges)
 	plazas = 1.270, -- the two gate plazas per rule count (with the walkers' walls along their rails)
-	flare = 7.577, -- Flare and Mouth parts per tee mouth corner flare
+	flare = 7.962, -- Flare and Mouth parts per tee mouth corner flare
 	armour = 16.600, -- Armour rocks per 64 studs of causeway (6 to 10 a side)
 	signs = 284, -- direction, region and structure signs and plaques beside the roads (SignPost, SignBoard, Plaque)
 	bridge = { windward = 1.085, emberline = 1.168, kestrel = 0.842 } :: { [string]: number },
@@ -62,23 +62,23 @@ local CAL = {
 	-- what tools/measure_island.luau counted (circle: the densest 1024-stud circle of island parts,
 	-- the Persistent ones left out; gates: the island parts in the West and East Gate circles)
 	measured = {
-		total = 65323,
-		circle = 10404,
+		total = 65484,
+		circle = 10430,
 		circleX = -3584,
 		circleZ = 3328,
-		gates = { 2048, 1509 },
+		gates = { 2048, 1513 },
 		by = {
 			armour = 332,
 			bridges = 5600,
 			dressing = 9000,
-			flares = 197,
+			flares = 207,
 			footbridges = 108,
 			landmarks = 9747,
 			other = 220,
 			pads = 400,
 			plazas = 650,
-			roads = 49091,
-			segments = 46644,
+			roads = 49252,
+			segments = 46795,
 			silhouettes = 885,
 			walls = 256,
 		} :: { [string]: number },
@@ -86,16 +86,16 @@ local CAL = {
 			CarBridges = 12,
 			anvil = 1621,
 			anvil_climb = 1597,
-			bayshore_e = 3087,
-			bayshore_w = 2965,
-			brightwater = 915,
-			coast = 7360,
+			bayshore_e = 3095,
+			bayshore_w = 2995,
+			brightwater = 917,
+			coast = 7386,
 			crater = 6438,
-			ember_basin = 2793,
-			frostcrown = 6268,
+			ember_basin = 2820,
+			frostcrown = 6294,
 			harebell = 2168,
 			ladder = 7435,
-			sentinel = 3395,
+			sentinel = 3427,
 			sunrise = 590,
 		} :: { [string]: number },
 		bridges = { emberline = 2333, kestrel = 219, windward = 3048 } :: { [string]: number },
