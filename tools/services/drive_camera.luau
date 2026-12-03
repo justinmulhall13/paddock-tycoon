@@ -1,6 +1,7 @@
 --!nocheck
 -- The chase camera at speed (Controllers/DriveCamera): the REAL camera, its render step driven by
--- hand with a GP-1 Champion running straight at 185 studs/s on flat ground. From the repo root
+-- hand with a GP-1 Champion running straight at 185 studs/s on flat ground, then the Apex
+-- Hypercar (the fastest car since 2026-12-03) at its 200. From the repo root
 -- (tools/test_services.sh runs every service test):
 --
 --   luau tools/services/drive_camera.luau -a "$(cat src/client/Controllers/DriveCamera.luau)"
@@ -13,7 +14,7 @@
 --   2. Frame times alternating 1/60 and 1/40 s: the car holds still on screen (it shimmered).
 --   3. One 0.25 s hitch: the car does not jump on screen afterwards (the view popped about 3
 --      degrees and settled over five frames).
---   4. Both chase views (Chase and Far).
+--   4. Both chase views (Chase and Far), for both cars.
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Shim = require("../lib/rbxshim")
@@ -91,7 +92,8 @@ local DriveCamera = SvcLoad.load(source, "DriveCamera", {
 })
 
 local SPEED = 185
--- the GP-1 Champion's chassis (17 long x 0.9), running along -z at SPEED
+local VEHICLE = "F1Champion"
+-- the car's chassis (17 long x 0.9, the GP-1 Champion's and the Hypercar's), running along -z at SPEED
 local chassis = {
 	Parent = true,
 	Size = V3.new(2.2, 0.7, 17 * 0.9),
@@ -106,7 +108,7 @@ end
 placeCar()
 local model = {
 	GetAttribute = function(_, k)
-		return if k == "VehicleId" then "F1Champion" else nil
+		return if k == "VehicleId" then VEHICLE else nil
 	end,
 }
 
@@ -131,7 +133,8 @@ local function run(mode)
 	carZ = 0
 	placeCar()
 	cam.CFrame = CF.new(0, 6, 30)
-	DriveCamera.start(model, chassis, nil, 184, false)
+	chassis.AssemblyLinearVelocity = V3.new(0, 0, -SPEED)
+	DriveCamera.start(model, chassis, nil, SPEED - 1, false)
 	check(bound ~= nil, "%s: bound its render step", mode)
 	if not bound then
 		return
@@ -176,10 +179,13 @@ local function run(mode)
 		worst = math.max(worst, math.abs(onScreen() - a0))
 	end
 	check(worst < 0.05, "%s: after a 0.25 s hitch the car jumps %.2f degrees on screen", mode, worst)
-	print(string.format("%s: trail %.2f / %.2f / %.2f studs at 30 / 60 / 144 fps, uneven frames %.3f degrees, hitch %.2f degrees", mode, trail[30], trail[60], trail[144], hi - lo, worst))
+	print(string.format("%s %s at %d: trail %.2f / %.2f / %.2f studs at 30 / 60 / 144 fps, uneven frames %.3f degrees, hitch %.2f degrees", VEHICLE, mode, SPEED, trail[30], trail[60], trail[144], hi - lo, worst))
 	DriveCamera.stop()
 end
 
+run("Chase")
+run("Far")
+SPEED, VEHICLE = 200, "Hypercar"
 run("Chase")
 run("Far")
 

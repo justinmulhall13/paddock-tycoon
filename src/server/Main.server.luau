@@ -96,7 +96,7 @@ call(Services, "VehicleService", "init")
 call(Services, "AIDrivers", "init")
 call(Services, "Leaderboards", "init")
 call(Services, "RaceService", "init")
-call(Services, "Lobby", "init") -- race lobby teleports (GoToPlot); GoToRace lives in RaceService
+call(Services, "Lobby", "init") -- the hub (spawn, race lobby, finish) and its teleports (GoToPlot); GoToRace lives in RaceService
 call(Services, "Monetization", "init")
 call(Services, "Trails", "init") -- Neon Trails pass visuals
 call(Services, "Breakables", "init") -- breakable street furniture: hit checks and respawns

@@ -11,7 +11,7 @@ deviate, keep the public names and shapes listed here, and record the deviation 
   layout than any plot track, and everybody shares it.
 - **Races run every 15 minutes.** GO TO RACE opens one minute before lights out and takes the
   player to the race lobby behind the grid, where they pick which of their own ground cars to
-  race. Grid order is reversed by top speed, so slow cars start at the front. AI rivals fill small
+  race. Every car, entrant or AI rival, starts from a random grid box. AI rivals fill small
   grids. Prizes are paid by finishing position; race cash replaces drop cash.
 - **The circuit is only driven in races.** There is no practice; the flying car is kept off it.
 - **Tyre traction wears as you race (round 3).** Low traction brings a BOX BOX call; stopping in
@@ -109,7 +109,9 @@ These are already done and are binding:
   - the daily kiosk
   - flagpoles and planters
   - 3 leaderboards (see §9)
-  - (the spawn moved to the race lobby on the south promenade: `LobbySpawn`, `World.Lobby`)
+  - (the spawn moved to the race lobby on the south promenade: `LobbySpawn`, `World.Lobby`; on
+    2026-12-03 it came back here as the hub, the spawn and race lobby in one: the RACE LOBBY pad
+    and `HubSpawn` at `Circuit.Hub`, in front of the leaderboards)
 
   Keep the existing designs and their tags (DailyKiosk, ShowroomTurntable/ShowroomPlaque,
   NightLight/NightNeon, BigScreen, FireworkSpot, Leaderboard). Reposition them; don't redesign
@@ -267,7 +269,8 @@ VehicleSpecs.topSpeed(id: string): number   -- studs/s, from the drag/power/gear
   - RentalKart, RacingKart: Kart, no suspension travel to speak of, no differential.
   - F4, F3, F2, F1, F1Evo, F1Champion: open-wheel.
   - Heritage76: 1970s, low downforce, manual H-pattern feel.
-  - Hypercar: AWD, closed cockpit.
+  - Hypercar: AWD, open-top prototype, four-wheel steering (the rear wheels turn against the
+    front ones at low speed, Ackermann on every wheel), the fastest car at 200 studs/s.
   - AeroFormula: ground spec like F1 plus `flight`.
 - **Real-world-plausible numbers, scaled to hit the vmax ladder.** For example, the F1Champion is
   around 798 kg, ~1000 hp, 8 gears, ~4–5 g peak lateral with downforce, braking ~5 g from top
@@ -518,9 +521,10 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
 - **Grid** (state Grid):
   - Entrants exit any vehicle and get `VehicleService.spawnAt(p, picked car (fastestGround if it
     was lost since), CircuitPath.gridSlot(i), "Race")`
-    with `Hold = true`. Grid order is by ascending vmax, with ties broken randomly.
+    with `Hold = true`. Every car draws a random grid box (`Races.gridSlots`).
   - AI rivals fill to `AI_FILL_TO`, given the slots after the players. An AI's car is drawn from
-    the entrants' cars and their ladder neighbours. AI names are fictional (Races.AI_NAMES, ≥ 16)
+    the entrants' cars and their cash-ladder neighbours (`Races.aiVehicle`; a Robux car counts as
+    the rung above the top, so only a Hypercar entrant's rivals drive Hypercars). AI names are fictional (Races.AI_NAMES, ≥ 16)
     with rival Teams.
 - **Lights** (state Lights): RaceLights 1..5 every `LIGHT_INTERVAL`, a random hold, then −1, and
   `Hold = false` on every race car. A jump start (moved more than `JUMP_START_DISTANCE` before
@@ -536,6 +540,16 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
 - **Finish:**
   - When the leader completes `laps`, the state is Finishing. Each other car finishes on its next
     line crossing.
+  - At their own flag a player goes to the leaderboards (`sendToBoards`, owner 2026-12-03: "as soon
+    as I finish race boot me back to the hub. Like where the leaderboards are"): the server streams
+    in `Lobby.boardsCFrame()` (a spot within `Circuit.BoardsArrival.spread` of (76, 0) on the
+    infield plaza, facing TOP EARNERS), removes the race car, moves the character there on foot and
+    clears its velocity. They stay entered (`RaceEntered`) for the held finish moments and the
+    results card, and the player attribute `RaceFinished` is set to the race's id: `Races.held` is
+    then false, so the side menu, the shop, PADDOCK and getting a car out work again while the
+    others finish (RaceHud drops their timing tower and FINISHED lap panel for the LIVE lap chip,
+    so the side menu has the top-left corner back). Place, prize, stats and trophies are paid at the results as before.
+    A driver still running when the race closes is sent there too.
   - After `FINISH_GRACE` (or `MAX_DURATION`), unfinished cars are classified by distance and marked
     not finished.
   - Results:
@@ -544,8 +558,11 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
       `raceBoosts`). The fastest-lap bonus and the record bonus are added on top.
     - Stats: `data.race.*`.
     - RewardService.check. Celebrate "RaceWin" / "Podium". RaceResult goes to everyone.
-- **Results** (state Results): after `RESULTS_SECONDS` (10), despawn race cars, send entrants home
-  (`Plots.spawnCFrame`), and go back to Idle.
+- **Results** (state Results): after `RESULTS_SECONDS` (10), despawn race cars, clear `RaceEntered`
+  and `RaceFinished`, and go back to Idle. Drivers at the leaderboards stay there (or wherever
+  they have walked or driven since); only a driver still in a race car, on foot at the circuit, or
+  classified and on foot away from their plot without having been sent to the boards goes home
+  (`Plots.spawnCFrame`). QUIT RACE, retiring and a disqualification send the driver home at once.
 - **Race laps** go to `Leaderboards.submitLap` when valid and update
   `data.race.gpBest/gpBestVehicle`.
 - **Disconnects:** an entrant who leaves is removed; their standing shows "DNF" until results.
@@ -595,6 +612,8 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
 ```lua
 SpeedProfile.build(path: TrackPath.Path, vehicleId: string, skill: number?): Profile
 	-- forward/backward pass over curvature using VehicleSpecs.envelope; cached per path+vehicle+skill.
+	-- skill < 1 (2026-12-03): the ideal lap / this lap; the time is lost mostly in the corners and
+	-- braking (straights near top speed), the shape solved so the lap is exactly ideal / skill.
 	-- A bend's speed is the lowest of the tyres' limit, the bike rider's steering-lock reach and the
 	-- speed the drive can hold against the bend's tyre drag (VehicleSpecs.bendDrag); the forward
 	-- pass runs twice round the lap; a dirt (Ground) track adds its rolling drag

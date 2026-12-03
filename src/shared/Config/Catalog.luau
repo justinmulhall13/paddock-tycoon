@@ -61,12 +61,13 @@ end
 Catalog.Items = {
 	-- ───────────── Season start: on foot on the dirt loop ─────────────
 	item("t_junk", "Clear the Junk", "Track", 50, {}, { prestige = 4 }, "Haul the scrap tyres and rubbish off the infield."),
-	item("shoes1", "Running Shoes", "Team", 60, {}, { walkSpeed = 19 }, "Proper trainers. Run laps faster and unlock sprinting."),
+	item("shoes1", "Running Shoes", "Team", 25, {}, { walkSpeed = 19 }, "Proper trainers. Run laps faster and unlock sprinting."),
 	item("t_cones", "Cone Markers", "Track", 70, { "t_junk" }, { prestige = 4 }, "Orange cones mark the racing line."),
 	item("f_chair", "Plastic-Chair Pit Wall", "Facility", 75, {}, { prestige = 4 }, "Two chairs, one umbrella, zero budget."),
 	item("shoes2", "Trail Runners", "Team", 80, { "shoes1" }, { walkSpeed = 22 }, "Grippy, light, quick."),
 	item("t_hay", "Hay Bale Barriers", "Track", 85, { "t_cones" }, { prestige = 6 }, "Straw bales soften the corners."),
-	item("v_RustyBike", "Rusty Roadster", "Team", 25, {}, { vehicle = "RustyBike" }, "A squeaky old bicycle. Faster than running!"),
+	-- owner, 2026-12-03: the Running Shoes come before the bike (first buy $25, then the Rusty Roadster)
+	item("v_RustyBike", "Rusty Roadster", "Team", 40, { "shoes1" }, { vehicle = "RustyBike" }, "A squeaky old bicycle. Faster than running!"),
 	item("f_door", "Owner Door", "Facility", 400, {}, { prestige = 3 }, "A laser door in team colours on the gate. Lock your paddock or let only friends in."),
 	item("t_yardlights", "Yard Lights", "Track", 120, { "t_junk" }, { prestige = 4 }, "Work lights on wooden poles and a string of bulbs, run off an old generator. Lap the yard after dark."),
 	item("l_back", "Back Field", "Track", 150, {}, { land = 1, prestige = 3 }, "The weedy field behind the loop. Room to grow."),
@@ -92,10 +93,11 @@ Catalog.Items = {
 	-- (Land ROLE "driver"). Prices are hand-tuned with tools/sim.luau like land (ladder 4K / 60K /
 	-- 400K / 3M / 20M; the first was 11K until the 2026-12-02 pacing pass), so check the diff after
 	-- tools/apply_prices.py. a_driver5 must stay before t_crew (calibrate's last anchor).
-	-- 2026-12-02 pacing pass (docs/TIME_TO_MAX.md "What to change" 1, 2, 3, 5): Rusty Roadster 25,
+	-- 2026-12-02 pacing pass (docs/TIME_TO_MAX.md "What to change" 1, 2, 3, 5), with the owner's
+	-- 2026-12-03 order (Running Shoes 25 first, then the Rusty Roadster 40, which requires them):
 	-- East Lot 600, Sponsor Sign 800, Carbon Spikes 1K, Rental Kart 1.2K, Kart Circuit 3K, Reserve
 	-- Driver 4K, Shifter Kart 12K and Cigar Classic 35K are hand-set from tools/sim_players.luau, so
-	-- the Rusty Roadster is the first buy and passive income comes early; tools/calibrate.luau would
+	-- the shoes then the Rusty Roadster are the first buys and passive income comes early; tools/calibrate.luau would
 	-- undo them, so put them back after tools/apply_prices.py.
 	item("a_driver1", "Hire Reserve Driver", "Team", 4_000, { "v_RentalKart", "t_kart" }, { aiDrivers = 1 }, "A driver who laps your track on their own. Their winnings go straight into your cash."),
 	item("f_emblem", "Team Emblem Sign", "Facility", 18_000, { "f_workshop" }, { prestige = 8 }, "Your team crest, lit up on the workshop."),

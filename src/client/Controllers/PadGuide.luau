@@ -1,9 +1,14 @@
 --!strict
--- The pad guide: when the player can pay for a buy pad, a trail of yellow lights on the ground
--- leads from them to it, a chasing light running along the trail toward the pad, and the pad gets
--- a pulsing yellow ring and a bouncing arrow over its card. No words: a young player follows the
--- lights. Walk-over pads are unchanged (Services/BuyPads still buys when you step on one); the
--- guide only cuts the time to find the next one and the walk to it (docs/TIME_TO_MAX.md, fix 4).
+-- The pad guide: on demand, when the player presses FIND NEXT (a side-menu button, UI/TopBar; or
+-- the gamepad's DPadLeft, when no panel or menu selection has it), a trail of yellow lights on the ground leads from them to the next buy
+-- pad they can pay for, a chasing light running along the trail toward the pad, and the pad gets a
+-- pulsing yellow ring and a bouncing arrow over its card. Nothing shows until then (2026-12-03, the
+-- owner: the always-on trail was too much). The lead ends once walking onto that pad buys it, on a
+-- second press, after PadGuidePick.TIMEOUT seconds, when nothing is affordable any more, or on
+-- entering a race; the button wears its white outline while a lead is on. With nothing affordable a
+-- press draws nothing and a short toast says how much more cash the cheapest pad needs.
+-- Walk-over pads are unchanged (Services/BuyPads still buys when you step on one); the guide only
+-- cuts the time to find the next one and the walk to it (docs/TIME_TO_MAX.md, fix 4).
 --
 -- Which pad: Controllers/PadGuidePick.choose (an affordable pad right beside you first, else the
 -- one already led to, else the cheapest affordable one). Never a pad you can't afford (it would not
@@ -21,29 +26,35 @@
 -- ahead (SPACING studs apart); the arrow over the pad shows through walls, so a pad far off or
 -- upstairs can be seen from anywhere on the plot.
 --
--- Hidden in a Grand Prix (RaceEntered), while a panel is open (OpenPanel), off the player's own
--- plot, when nothing is affordable, and once they have walked onto the pad (it buys). On foot and
+-- While a lead is on it hides in a Grand Prix (RaceEntered, which also ends it, until let go at the
+-- leaderboards past the flag: RaceFinished), while a panel is open (OpenPanel) and off the player's
+-- own plot, and goes once they have walked onto the pad (it buys). On foot and
 -- in a vehicle alike: a pad buys only when walked onto (Services/BuyPads), so a driver who parks on
 -- it, or a player on a pad that turns affordable or comes up under them, still sees the ring round
 -- their feet until they step off and back on (PadGuidePick.bought).
 --
--- Cost: one 0.1 s loop (choose, project onto the route, one BulkMoveTo of at most MAX_LIGHTS
+-- Cost: one 0.1 s loop (with no lead on, only the pad underfoot is checked; while leading: choose, project onto the route, one BulkMoveTo of at most MAX_LIGHTS
 -- parts), one path at most every REPATH_MIN s, two looping tweens. Every part is client-only,
 -- CanCollide / CanQuery / CanTouch off (rays, PadFX's label sight checks and the cars pass
 -- through them).
 --
 -- API: PadGuide.init()
+--      PadGuide.find()   what FIND NEXT does (the button and DPadLeft call it)
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PathfindingService = game:GetService("PathfindingService")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
+local ContextActionService = game:GetService("ContextActionService")
+local GuiService = game:GetService("GuiService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net.Net)
 local World = require(Shared.Config.World)
+local Format = require(Shared.Util.Format)
 local State = require(script.Parent.Parent.State)
 local Pick = require(script.Parent.PadGuidePick)
+local Notify = require(script.Parent.Parent.UI.Notify)
 
 local PadGuide = {}
 
@@ -65,6 +76,10 @@ local GUIDE = Color3.fromRGB(255, 212, 46) -- UI/Kit Colors.Yellow: reads on gra
 local INK = Color3.fromRGB(20, 20, 30) -- UI/Kit Colors.Outline
 local UP = CFrame.Angles(0, 0, math.pi / 2) -- a cylinder's axis (X) pointing up
 local MENU_MARGIN = 6 -- screen px kept between the arrow and the side menu (Controllers/PadFX's rule)
+local BUTTON = "FIND NEXT" -- the side-menu button (UI/TopBar: its icon, colour and place)
+local BUTTON_ICON = "Find"
+local PAD_KEY = Enum.KeyCode.DPadLeft -- free on foot and in every vehicle (DriveInput binds Up and Down)
+local ACTION = "PadGuideFind"
 
 local player = Players.LocalPlayer
 
@@ -77,6 +92,14 @@ local padsPlot: number? = nil -- the plot `pads` were placed on
 local origin: CFrame? = nil -- the player's plot's frame
 
 local targetId: string? = nil
+-- FIND NEXT's lead: on, since when, and the pad led to (its id, to see it go when bought)
+local asked = false
+local askedAt = 0
+local ledId: string? = nil
+-- the pad the press left out (just bought by walking onto it, still listed until PadSpots come):
+-- kept out of every choice while this lead lasts, or step's choose would pick it under the feet
+local skipId: string? = nil
+local topBar: any = nil -- UI/TopBar, once the button is on it
 local ringAt: Vector3? = nil -- where the ring stands now
 
 -- the pad under the player (PadGuidePick.over / bought)
@@ -129,6 +152,12 @@ local path = PathfindingService:CreatePath({
 })
 
 -- ─────────────────────────────── building ───────────────────────────────
+
+-- entered in a Grand Prix and not yet let go at the leaderboards past the flag (as Races.held)
+local function raceHeld(): boolean
+	local entry = player:GetAttribute("RaceEntered")
+	return entry ~= nil and player:GetAttribute("RaceFinished") ~= entry
+end
 
 local function plain(p: BasePart)
 	p.Anchored = true
@@ -494,6 +523,35 @@ local function drawTrail(root: Vector3, spot: Vector3)
 	end
 end
 
+local function hasPad(id: string?): boolean
+	if id == nil then
+		return false
+	end
+	for _, p in pads do
+		if p.id == id then
+			return true
+		end
+	end
+	return false
+end
+
+local function setButton(on: boolean)
+	local tb = topBar
+	if tb then
+		pcall(tb.setActive, BUTTON, on)
+	end
+end
+
+-- Ends a FIND NEXT lead: the trail, the ring and the arrow go.
+local function stopLead()
+	asked = false
+	ledId = nil
+	skipId = nil
+	targetId = nil
+	setShown(false)
+	setButton(false)
+end
+
 local function step()
 	local idx = player:GetAttribute("PlotIndex")
 	local root = rootPart()
@@ -506,7 +564,8 @@ local function step()
 	end
 	local pos = if root then root.Position else Vector3.zero
 	local cash = tonumber(State.get("cash")) or 0
-	-- the pad underfoot, and whether walking onto it bought it
+	-- the pad underfoot, and whether walking onto it bought it (kept up with no lead on too, so a
+	-- press right after a buy leaves that pad out)
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local seated = hum ~= nil and hum.SeatPart ~= nil
@@ -514,19 +573,44 @@ local function step()
 	overBought = Pick.bought(overId, overBought, over, over ~= nil and appeared[over.id] == true, seated, cash)
 	overId = if over then over.id else nil
 	table.clear(appeared)
+	if not asked then
+		setShown(false)
+		return
+	end
+	if skipId ~= nil and plot and not hasPad(skipId) then
+		skipId = nil -- PadSpots came without it: nothing left to skip
+	end
 	local pick: Pick.Pad? = nil
 	if root and plot and onPlot then
-		pick = Pick.choose(pads, cash, pos.X, pos.Y, pos.Z, targetId)
+		pick = Pick.choose(Pick.without(pads, skipId), cash, pos.X, pos.Y, pos.Z, targetId)
 	end
-	targetId = if pick then pick.id else nil
+	local race = raceHeld()
+	local onTarget = pick ~= nil and over == pick and overBought
+	local keep = Pick.keep({
+		now = os.clock(),
+		since = askedAt,
+		race = race,
+		onTarget = onTarget,
+		gone = plot and not hasPad(ledId),
+		lost = plot and onPlot and root ~= nil and pick == nil,
+	})
+	if not keep then
+		stopLead()
+		return
+	end
+	if pick then
+		targetId = pick.id
+		ledId = pick.id
+	end
 	local visible = Pick.show({
+		asked = asked,
 		synced = State.synced,
 		plot = plot,
 		onPlot = onPlot,
-		race = player:GetAttribute("RaceEntered") ~= nil,
+		race = race,
 		panel = player:GetAttribute("OpenPanel") ~= nil,
 		target = pick ~= nil,
-		onTarget = pick ~= nil and over == pick and overBought,
+		onTarget = onTarget,
 	})
 	setShown(visible)
 	if not visible or not pick then
@@ -557,8 +641,90 @@ local function step()
 	drawTrail(pos, spot)
 end
 
+-- FIND NEXT: start a lead to the next pad the player can pay for, stop the one on, or say why
+-- there is nothing to lead to.
+function PadGuide.find()
+	local idx = player:GetAttribute("PlotIndex")
+	local root = rootPart()
+	local o = origin
+	local plot = type(idx) == "number" and padsPlot == idx and o ~= nil
+	local onPlot = false
+	if root and o and plot then
+		local l = o:PointToObjectSpace(root.Position)
+		onPlot = Pick.onPlot(l.X, l.Z)
+	end
+	local pos = if root then root.Position else Vector3.zero
+	local cash = tonumber(State.get("cash")) or 0
+	local skip = if overBought then overId else nil
+	local verdict, pad = Pick.press({
+		on = asked,
+		synced = State.synced == true,
+		claimed = type(idx) == "number",
+		plot = plot and root ~= nil,
+		onPlot = onPlot,
+		race = raceHeld(),
+	}, pads, cash, pos.X, pos.Y, pos.Z, skip)
+	if verdict == "stop" then
+		stopLead()
+		return
+	end
+	if verdict == "lead" and pad then
+		asked = true
+		askedAt = os.clock()
+		targetId = pad.id
+		ledId = pad.id
+		skipId = skip
+		setButton(true)
+		local ok, err = pcall(step) -- show it now, not on the next tick
+		if not ok then
+			warn("[PadGuide] " .. tostring(err))
+		end
+		return
+	end
+	local text = Pick.pressText(verdict, pad, cash, Format.cash)
+	if text then
+		Notify.show(text, "Info")
+	end
+end
+
+-- The FIND NEXT button on the side menu (UI/TopBar starts first) and DPadLeft on a gamepad (the
+-- button is also selectable with the gamepad's menu navigation). DPadLeft passes on while a panel
+-- or the how-to-play cards are open or the menu selection is on a button (PadGuidePick.padKey).
+local function hookButton()
+	-- a TopBar that failed to load leaves the gamepad key (and no button), not a dead guide
+	local okRequire, api = pcall(function(): any
+		return require(script.Parent.Parent.UI.TopBar) :: any
+	end)
+	if okRequire and type(api) == "table" and type(api.registerButton) == "function" then
+		local ok, err = pcall(api.registerButton, BUTTON, BUTTON_ICON, PadGuide.find)
+		if ok then
+			topBar = api
+		else
+			warn("[PadGuide] TopBar.registerButton failed: " .. tostring(err))
+		end
+	else
+		warn("[PadGuide] TopBar.registerButton is not available: " .. tostring(api))
+	end
+	ContextActionService:BindAction(ACTION, function(_, inputState: Enum.UserInputState): Enum.ContextActionResult
+		if inputState ~= Enum.UserInputState.Begin then
+			return Enum.ContextActionResult.Pass
+		end
+		-- a panel or the gamepad's menu selection owns DPadLeft (it moves the selection there)
+		if not Pick.padKey({
+			selected = GuiService.SelectedObject ~= nil,
+			panel = player:GetAttribute("OpenPanel") ~= nil,
+			tutorial = player:GetAttribute("TutorialOpen") == true,
+		}) then
+			return Enum.ContextActionResult.Pass
+		end
+		task.spawn(PadGuide.find)
+		return Enum.ContextActionResult.Sink
+	end, false, PAD_KEY)
+end
+
 function PadGuide.init()
 	build()
+	hookButton()
 	Net.event("PadSpots").OnClientEvent:Connect(onSpots)
 	player:GetAttributeChangedSignal("PlotIndex"):Connect(placePads)
 	placePads()

@@ -157,6 +157,29 @@ Circuit.BRIDGE_WIDTH = 10
 -- The infield plaza (WorldHub builds it) and the paths to the bridges.
 Circuit.Plaza = { x0 = -130, z0 = -90, x1 = 130, z1 = 90 }
 
+-- The three leaderboards on the plaza's east side (WorldHub): each stands at `at` (x, z) with its
+-- screen facing `face`, toward the trophy monument at the plaza's centre.
+export type PlazaBoard = { title: string, stat: string, at: { number }, face: { number } }
+Circuit.PlazaBoards = {
+	{ title = "MOST SEASONS", stat = "Seasons", at = { 100, -36 }, face = { 20, -10 } },
+	{ title = "TOP EARNERS", stat = "Money", at = { 108, 0 }, face = { 0, 0 } },
+	{ title = "FASTEST LAP", stat = "GPLap", at = { 100, 36 }, face = { 20, 10 } },
+} :: { PlazaBoard }
+
+-- The hub: one spot on the infield plaza that is every session's first spawn (Build/WorldHub's
+-- SpawnLocation on the RACE LOBBY pad), the race lobby GO TO RACE brings players to, and where a
+-- driver lands on foot the moment they take the chequered flag. Owner, 2026-12-03: "the race lobby
+-- should be the same spot where u spawn in which should eb the same spot as the main place with all
+-- the trophies and leaderboards" (and before that, of the finish: "boot me back to the hub. Like
+-- where the leaderboards are"). Open paving between the monument's team flags (36 from the centre)
+-- and the boards: arrivals land at a random point within `spread` of (x, z), on the pad
+-- (`padRadius`, its rim), facing (lookX, lookZ), TOP EARNERS, with MOST SEASONS and FASTEST LAP
+-- either side and the trophy monument 76 behind. No spot on the plaza frames the monument and the
+-- boards together (the boards face the monument), so the facing favours the boards.
+-- tools/check_circuit.luau keeps the pad clear of the plaza props and on the paving. Services/Lobby
+-- counts the whole plaza (Circuit.Plaza) as "already in the lobby".
+Circuit.Hub = { x = 76, z = 0, spread = 6, lookX = 108, lookZ = 0, padRadius = 11 }
+
 -- LAP RECORD board beside the start/finish straight (behind the pit lane, facing the stands).
 Circuit.RecordBoard = { x = -330, z = -249, width = 44, height = 26, legs = 13 }
 

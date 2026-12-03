@@ -77,7 +77,7 @@ function VS.spawnAt(p, vehicle, _cf, mode)
 	return m
 end
 
-local HOME, LOBBY = "home", "lobby"
+local HOME, HUB = "home", "hub" -- HUB: the spawn, the race lobby and the finish arrival in one
 local stubs = {
 	["Shared.Config.Races"] = Races,
 	["Shared.Config.Vehicles"] = Vehicles,
@@ -102,7 +102,7 @@ local stubs = {
 	},
 	["Services.Lobby"] = {
 		spawnCFrame = function()
-			return LOBBY
+			return HUB
 		end,
 	},
 	["Services.PitService"] = {
@@ -146,6 +146,13 @@ local function newDriver(opts)
 		Parent = true,
 		PivotTo = function(_, cf)
 			table.insert(where, cf)
+		end,
+		-- no humanoid or root here: sendHome's safe move just moves the model
+		FindFirstChild = function()
+			return nil
+		end,
+		FindFirstChildOfClass = function()
+			return nil
 		end,
 	}
 	local p = attrs({ UserId = n, Name = "P" .. n, Parent = true, Character = char, plot = if opts.noPlot then nil else {} })
@@ -232,12 +239,12 @@ do
 	check(again == false and why == "You're not entered", "quit twice: answered %s", tostring(why))
 end
 
--- QUIT RACE with no paddock: the lobby, and off the list (the claim panel shows again)
+-- QUIT RACE with no paddock: the hub, and off the list (the claim panel shows again)
 do
 	local p, car = newDriver({ inCar = true, noPlot = true })
 	newRace(Races.States.Racing, { car })
 	leave(p)
-	wentHome(p, LOBBY, "quit without a paddock")
+	wentHome(p, HUB, "quit without a paddock")
 	offList(p, "quit without a paddock")
 end
 

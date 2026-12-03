@@ -1,36 +1,43 @@
 --!strict
--- The race lobby (World.Lobby): every session's first spawn (WorldHub builds the SpawnLocation
--- there), where GO TO RACE brings players, and the safe teleport both directions use. Owns the
--- GoToPlot remote: the claim screen's "teleport to my paddock" and the top bar's PADDOCK button.
+-- The hub (Config/Circuit Hub) on the infield plaza, by the trophy monument and the three
+-- leaderboards: it is the race lobby. Every session's first spawn (WorldHub builds the
+-- SpawnLocation there), where GO TO RACE brings players, where a driver lands on foot at the
+-- chequered flag (RaceService sendToBoards) and where a player with no paddock goes home to; and the
+-- safe teleport all of them use. Owns the GoToPlot remote: the claim screen's "teleport to my
+-- paddock" and the top bar's PADDOCK button.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local World = require(Shared.Config.World)
+local Circuit = require(Shared.Config.Circuit)
 local Net = require(Shared.Net.Net)
 local Plots = require(script.Parent.Plots)
 local VehicleService = require(script.Parent.VehicleService)
 
 local Lobby = {}
 
-local L = World.Lobby
-local WALK_Y = 0.3 -- promenade paving top
+local HUB = Circuit.Hub
+local PLAZA = Circuit.Plaza
+local PAD_TOP = 0.8 -- the RACE LOBBY pad's top (WorldHub: plaza paving 0.5, the pad 0.3 proud)
 local STREAM_TIMEOUT = 6
 local TELEPORT_COOLDOWN = 2
-local SPREAD = 9 -- studs: arrivals land on a ring this wide around the pad so they never stack
+local PLAZA_CEILING = 60 -- "on the plaza" stops here (the trophy's rim is at about 35)
 
 local lastTeleport: { [Player]: number } = {}
 
--- Arrival spot: on the pad (random point within SPREAD), facing the circuit (+Z).
+-- A hub arrival: a random point within HUB.spread of the pad's centre (arrivals never stack),
+-- standing on the pad, facing the leaderboards. First spawn, GO TO RACE, the finish and a
+-- paddock-less trip home all land here.
 function Lobby.spawnCFrame(): CFrame
 	local a = math.random() * math.pi * 2
-	local r = math.random() * SPREAD
-	local p = Vector3.new(L.x + math.cos(a) * r, WALK_Y + 3, L.spawnZ + math.sin(a) * r)
-	return CFrame.lookAt(p, p + Vector3.zAxis)
+	local r = math.random() * HUB.spread
+	local p = Vector3.new(HUB.x + math.cos(a) * r, PAD_TOP + 3, HUB.z + math.sin(a) * r)
+	return CFrame.lookAt(p, Vector3.new(HUB.lookX, p.Y, HUB.lookZ))
 end
 
+-- Already at the hub: anywhere on the infield plaza (GO TO RACE then has nothing to move).
 function Lobby.contains(pos: Vector3): boolean
-	return pos.X >= L.boxX0 and pos.X <= L.boxX1 and pos.Z >= L.boxZ0 and pos.Z <= L.boxZ1 and pos.Y < 60
+	return pos.X >= PLAZA.x0 and pos.X <= PLAZA.x1 and pos.Z >= PLAZA.z0 and pos.Z <= PLAZA.z1 and pos.Y < PLAZA_CEILING
 end
 
 -- Move a player's character on foot to `cf`. A plot car they are driving is put away first, and

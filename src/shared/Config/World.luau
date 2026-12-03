@@ -44,21 +44,18 @@ World.WORLD_HALF_X = 1.5 * World.PLOT_SIZE_X + World.PLOT_GAP + 160
 World.WORLD_HALF_Z = World.ROW_EDGE + World.PLOT_SIZE_Z + 160
 World.FLIGHT_CEILING = 420 -- flying car height limit above ground
 
--- Race lobby: every session's first spawn, and where GO TO RACE brings players. On the south
--- promenade in the gap between the two main grandstands, right behind the starting grid; the
--- spawn faces the circuit (+Z). The paved viewing terrace in the gap reaches the catch fence.
-World.Lobby = {
+-- The south viewing terrace: the paved gap between the MainWest and MainEast stands, right behind
+-- the starting grid, open to the south promenade through a gap in its wall under the GRAND PRIX
+-- sign beam (Build/WorldHub). Spectators watch the grid from it; it is not the race lobby (the
+-- race lobby, the spawn and the finish arrival are one hub on the infield plaza: Config/Circuit
+-- Hub). Floodlight masts keep off it (Build/Circuit) and free roam sends a car driven in through
+-- the opening back to the road (Services/VehicleService Roam.onTerrace).
+World.Terrace = {
 	x = -140, -- centre line of the gap between the MainWest and MainEast stands
-	spawnZ = -365, -- spawn pad centre: on the viewing terrace, off the promenade road
-	gapX0 = -168, -- terrace / arch span between the stand end walls
+	gapX0 = -168, -- terrace / beam span between the stand end walls
 	gapX1 = -112,
 	terraceZ0 = -378, -- terrace: from the promenade wall opening ...
 	terraceZ1 = -344, -- ... to the catch fence
-	-- "in the lobby" box (GO TO RACE skips the teleport when the player is already here)
-	boxX0 = -200,
-	boxX1 = -80,
-	boxZ0 = -430,
-	boxZ1 = -344,
 }
 
 -- The promenade roads (Build/WorldHub): a two-lane road down each promenade, |z| ROAD_IN..ROAD_OUT,

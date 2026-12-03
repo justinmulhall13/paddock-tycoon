@@ -1,9 +1,10 @@
 --!strict
 -- Plot ownership, the owner door and spawn-at-home. Each plot is one team, named by its colour.
 --
--- Nobody owns a plot on joining: the first spawn of a session is the race lobby, where the claim
--- screen (ClaimPlot) picks a free team colour. Walking into a free paddock claims it too. Once a
--- player owns a plot, every respawn puts them by its start line (Config/Land.spawn), ready to run.
+-- Nobody owns a plot on joining: the first spawn of a session is the hub on the infield plaza (the
+-- race lobby, Services/Lobby), where the claim screen (ClaimPlot) picks a free team colour. Walking
+-- into a free paddock claims it too. Once a player owns a plot, every respawn puts them by its
+-- start line (Config/Land.spawn), ready to run; before that they respawn at the hub.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -268,7 +269,7 @@ function Plots.init(contentFolder: Folder)
 			player:Kick("This server is full. Please join another one!")
 			return
 		end
-		-- the character already here is the session's first spawn (the race lobby); every later
+		-- the character already here is the session's first spawn (the hub); every later
 		-- one goes home once the player owns a plot
 		player.CharacterAdded:Connect(function(char: Model)
 			task.defer(function()

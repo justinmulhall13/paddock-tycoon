@@ -10,7 +10,8 @@
 --   * 2X BOOST pill under it: sells the 15-minute 2x boost (Robux pill); while a boost runs it
 --     turns green and counts down. Clicking it always offers the boost (it stacks).
 --   * Side menu: two narrow columns of 44 px Kit.iconButtons with their captions in small dark
---     tags. The free buttons first (PADDOCK, HQ, REWARDS), then SHOP and the Robux offers (2X CASH, VIP, FLY
+--     tags. The free buttons first (PADDOCK, HQ, REWARDS, FIND NEXT: Controllers/PadGuide's yellow
+--     button with a down arrow, white-outlined while it leads to a pad), then SHOP and the Robux offers (2X CASH, VIP, FLY
 --     CAR: a small Robux price pill under the caption, hidden once owned), the buttons other modules register
 --     (PADDOCK, HQ, REWARDS) and Offers' timed STARTER button.
 --   * Drawn at whole-number scale (Kit.hudScale: crisp text, 14 px captions). The columns sit
@@ -27,7 +28,7 @@
 --   TopBar.init()
 --   TopBar.registerButton(name, icon?, callback): TextButton
 --       icon: an asset id ("rbxassetid://..."), a built-in icon key (Tablet / HQ, Paddock / Garage,
---       Shop / Bag / Cart, Rewards / Gift, Trophy, Flag / Race, Settings, Car), a 1-3 character
+--       Shop / Bag / Cart, Rewards / Gift, Trophy, Flag / Race, Settings, Car, Find / Arrow), a 1-3 character
 --       glyph, or nil (drawn from the name)
 --   TopBar.registerOffer(name, spec, callback): TextButton   a Robux offer with a price pill under it
 --   TopBar.setBadge(name, value)   true / number / string shows a badge, false / 0 / nil hides it
@@ -118,6 +119,7 @@ local ORDER: { [string]: number } = {
 	PADDOCK = 0,
 	HQ = 1,
 	REWARDS = 2,
+	["FIND NEXT"] = 3,
 	SHOP = 10,
 	STARTER = 11,
 	["2X CASH"] = 12,
@@ -131,6 +133,7 @@ local NAV_COLOR: { [string]: Color3 } = {
 	PADDOCK = C.Blue,
 	HQ = C.Orange,
 	REWARDS = C.Green,
+	["FIND NEXT"] = C.Yellow, -- the pad guide's own yellow (its trail, ring and arrow)
 }
 
 type Builtin = { name: string, item: string, icon: string, color: Color3 }
@@ -379,6 +382,9 @@ local ICON_ALIAS: { [string]: string } = {
 	["2x cash"] = "x2",
 	vip = "vip",
 	crown = "vip",
+	find = "arrow",
+	["find next"] = "arrow",
+	arrow = "arrow",
 }
 
 local W = Color3.new(1, 1, 1)
@@ -479,6 +485,20 @@ local function drawKind(holder: Frame, kind: string, size: number)
 			local y = 2 + (i - 1) * 7
 			piece(holder, k, 1, y + 1, 18, 3, 1, W, true, 0)
 			piece(holder, k, x, y - 1, 6, 7, 3, W, true, 1)
+		end
+	elseif kind == "arrow" then
+		-- the pad guide's down arrow (Controllers/PadGuide draws the same one over the pad): a shaft
+		-- and a V, white over one dark outline (drawn as a bigger dark copy underneath, so the
+		-- pieces show no seams where they overlap)
+		local back = (5 - 2) * math.sqrt(0.5) -- an arm's centre, half an arm back from the tip (10, 17)
+		for layer = 1, 2 do
+			local g = if layer == 1 then 1.5 else 0
+			local color = if layer == 1 then C.Outline else W
+			piece(holder, k, 8 - g, 0.5 - g, 4 + 2 * g, 13 + 2 * g, 1, color, false, layer * 2 - 2)
+			local l = piece(holder, k, 10 - back - 5 - g, 17 - back - 2 - g, 10 + 2 * g, 4 + 2 * g, 1, color, false, layer * 2 - 1)
+			l.Rotation = 45
+			local r = piece(holder, k, 10 + back - 5 - g, 17 - back - 2 - g, 10 + 2 * g, 4 + 2 * g, 1, color, false, layer * 2 - 1)
+			r.Rotation = -45
 		end
 	elseif kind == "car" then
 		-- an open-wheel race car side-on: rear wing, cockpit, body, front wing, two big wheels
@@ -869,7 +889,8 @@ local function towerUp(): boolean
 	end
 	local s = workspace:GetAttribute("RaceState")
 	local id = workspace:GetAttribute("RaceId")
-	return (s == Races.States.Racing or s == Races.States.Finishing) and id ~= nil and player:GetAttribute("RaceEntered") == id
+	return (s == Races.States.Racing or s == Races.States.Finishing)
+		and Races.held(id, player:GetAttribute("RaceEntered"), player:GetAttribute("RaceFinished"))
 end
 
 -- A side button on show now: wanted, and not a Robux offer folded away for a race.
@@ -884,10 +905,11 @@ local function headH(): number
 end
 
 -- Whether a race screen is up for you: entered in the current race (from the car picker to the
--- flag), or RaceHud's car picker or results card on screen.
+-- flag and the walk-on at the leaderboards: Races.held), or RaceHud's car picker or results card
+-- on screen.
 local function raceScreen(): boolean
 	local id = workspace:GetAttribute("RaceId")
-	if id ~= nil and player:GetAttribute("RaceEntered") == id then
+	if Races.held(id, player:GetAttribute("RaceEntered"), player:GetAttribute("RaceFinished")) then
 		return true
 	end
 	local pg = player:FindFirstChildOfClass("PlayerGui")

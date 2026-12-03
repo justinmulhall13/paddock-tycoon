@@ -26,6 +26,7 @@
 -- clone ReplicatedStorage.Assets.Vehicles[asset] when it exists, else a tidy placeholder.
 -- Updates are throttled by distance from the camera.
 -- Their sounds are stripped; VehicleFX gives the nearest ones an engine voice (GhostCars.forEach).
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TextService = game:GetService("TextService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -67,7 +68,7 @@ local CORRECT = 2.2 -- 1/s, soft correction toward the server distance
 local COOLDOWN = 0.55 -- pace after the flag
 local LANE_RATE = 0.45 -- 1/s, drift from the grid box to the rival's racing lane
 local STALE = 20 -- seconds without a RaceUpdate before rivals are cleared
-local LABEL_DISTANCE = 240
+local LABEL_DISTANCE = 160 -- studs: race name tags draw out to this (was 240; an F1 car side on is still about 80 px long there on a 1080p screen)
 local ACCEL_STEP = 2 -- studs/s between samples of a rival's full-throttle acceleration
 local MIN_ACCEL = 2 -- studs/s^2 floor, so a rival with a broken spec still pulls away
 local EASE_DECEL = 30 -- studs/s^2 a rival eases off at after the flag
@@ -560,18 +561,49 @@ local function tint(model: Model, teamId: string?)
 	BodyKit.paint(model, primary, secondary, accent)
 end
 
--- A rival's name tag, in the chunky Kit look (not a broadcast caption): a solid plate in the team
--- colour (a dark primary, navy or racing green, is lifted to a brighter shade of itself), the
--- solid 3 px dark outline and a hard lip, and the name in white FredokaOne with its dark stroke.
--- As wide as the name. Tags that would pile into each other on screen are sorted out every frame
--- (declutterTags): the nearest car's tag stays put, a farther one steps up one row, and one that
--- still overlaps hides until it is clear.
-local TAG_TEXT = 18 -- px: the size the Kit gives light text its solid dark stroke
-local TAG_PLATE_H = 30 -- px, the plate (its lip included)
-local TAG_LIP = 4
-local TAG_PAD = 10 -- px either side of the name
-local TAG_MAX_W = 170 -- px, the plate at most (a longer name is cut with "...")
-local TAG_GAP = 4 -- px kept between two tags on screen
+-- A rival's name tag, in the chunky Kit look (not a broadcast caption): a small solid plate in the
+-- team colour (a dark primary, navy or racing green, is lifted to a brighter shade of itself), a
+-- solid 2 px dark outline and a hard lip, and the name in FredokaOne, white or dark ink by the
+-- plate (tagInk: whichever stands out more). The owner's play-test (2026-12-03): "in the race
+-- the floating names were way too big". They were 36 px tall and up to 176 px wide (18 px capitals, the full name), on every
+-- rival out to 240 studs, so the grid was a wall of plates. Now the smallest crisp Kit text
+-- (Kit.MIN_TEXT), the surname only for an AI rival, as a broadcast does, in plain case: 22 px tall
+-- and 52 to 100 px wide, out to 160 studs. The size is in pixels (offsets), so it never grows as a
+-- car comes close and never shrinks into mush far away. As wide as the name. Tags that would pile
+-- into each other on screen are sorted out every frame (declutterTags): the nearest car's tag
+-- stays put, a farther one steps up one row, and one that still overlaps hides until it is clear.
+local TAG_TEXT = 14 -- px: Kit.MIN_TEXT, the smallest text the Kit draws
+local TAG_PLATE_H = 18 -- px, the plate (its lip included)
+local TAG_LIP = 2 -- the Kit's lip under 30 px
+local TAG_EDGE = 2 -- px, the dark outline all round
+local TAG_RADIUS = 6
+local TAG_PAD = 6 -- px either side of the name
+local TAG_MAX_W = 100 -- px, the plate at most (a longer name is cut with "...")
+local TAG_GAP = 3 -- px kept between two tags on screen
+local TAG_LIFT = 4.6 -- studs above the ground under the car (clear of a rider's helmet)
+
+-- WCAG relative luminance of a colour (sRGB, linearised): the contrast measure for the tag ink.
+local function luminance(c: Color3): number
+	local function lin(x: number): number
+		return if x <= 0.04045 then x / 12.92 else ((x + 0.055) / 1.055) ^ 2.4
+	end
+	return 0.2126 * lin(c.R) + 0.7152 * lin(c.G) + 0.0722 * lin(c.B)
+end
+
+local function contrast(a: Color3, b: Color3): number
+	local la, lb = luminance(a), luminance(b)
+	return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05)
+end
+
+-- The tag's ink: whichever of the Kit's white text and dark ink stands out more on the plate.
+-- Kit.inkOn only turns to dark ink on a light plate or one with luma over 0.55, and 14 px text gets
+-- no stroke, so the mid-tone plates were plain white at about 3.3:1: Pink (#FF3E9A, luma 0.51) and
+-- the lifted Green (#289E7A, luma 0.47). Dark ink there is about 5.2:1. The no-team grey goes to
+-- dark ink too (4.3 against 4.0); Red and the lifted Blue keep white (6.2 and 7.6).
+local function tagInk(fill: Color3): Color3
+	local white, ink = Kit.Colors.Text, Kit.Colors.Ink
+	return if contrast(fill, ink) > contrast(fill, white) then ink else white
+end
 
 local function tagFill(team: { primary: string }?): Color3
 	if not team then
@@ -585,28 +617,39 @@ local function tagFill(team: { primary: string }?): Color3
 	return c
 end
 
-local function nameTag(rigRoot: BasePart, name: string, teamId: string?): BillboardGui
+-- What a tag says: an AI rival's surname (its last word), a player's display name as it is.
+local function tagText(name: string, surname: boolean): string
+	if surname then
+		local last = string.match(name, "(%S+)%s*$")
+		if last then
+			return last
+		end
+	end
+	return name
+end
+
+local function nameTag(root: BasePart, text: string, teamId: string?, lift: number?): BillboardGui
 	local team = if teamId then Teams.ById[teamId] else nil
-	local text = string.upper(name)
 	local textW = math.ceil(TextService:GetTextSize(text, TAG_TEXT, Enum.Font.FredokaOne, Vector2.new(4096, 4096)).X)
 	local w = math.min(TAG_MAX_W, textW + TAG_PAD * 2)
 	w += w % 2 -- even, under a centre anchor
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "Tag"
-	bb.Size = UDim2.fromOffset(w + 6, TAG_PLATE_H + 6) -- the 3 px outline all round
-	bb.StudsOffsetWorldSpace = Vector3.new(0, 4.6, 0)
+	bb.Size = UDim2.fromOffset(w + TAG_EDGE * 2, TAG_PLATE_H + TAG_EDGE * 2)
+	bb.StudsOffsetWorldSpace = Vector3.new(0, lift or TAG_LIFT, 0)
 	bb.MaxDistance = LABEL_DISTANCE
 	bb.LightInfluence = 0
 	bb.ResetOnSpawn = false
+	local fill = tagFill(team)
 	local f = Instance.new("Frame")
 	f.Name = "Plate"
-	f.Position = UDim2.fromOffset(3, 3)
+	f.Position = UDim2.fromOffset(TAG_EDGE, TAG_EDGE)
 	f.Size = UDim2.fromOffset(w, TAG_PLATE_H)
-	f.BackgroundColor3 = tagFill(team)
+	f.BackgroundColor3 = fill
 	f.BackgroundTransparency = 0
 	f.BorderSizePixel = 0
-	Kit.corner(f, 8)
-	Kit.stroke(f, Kit.Colors.Outline, 3, 0)
+	Kit.corner(f, TAG_RADIUS)
+	Kit.stroke(f, Kit.Colors.Outline, TAG_EDGE, 0)
 	Kit.flatLip(f, TAG_LIP)
 	f.Parent = bb
 	local label = Kit.text({
@@ -614,16 +657,16 @@ local function nameTag(rigRoot: BasePart, name: string, teamId: string?): Billbo
 		Text = text,
 		Font = Kit.Fonts.Title,
 		TextSize = TAG_TEXT,
-		Color = Kit.Colors.White,
+		-- text this small gets no stroke in the Kit, so the ink alone has to stand out (tagInk)
+		Color = tagInk(fill),
 		XAlign = Enum.TextXAlignment.Center,
 		Position = UDim2.fromOffset(TAG_PAD / 2, 0),
 		Size = UDim2.new(1, -TAG_PAD, 1, -TAG_LIP),
-		Outline = true,
 		Parent = f,
 	})
 	label.TextTruncate = Enum.TextTruncate.AtEnd
-	bb.Adornee = rigRoot
-	bb.Parent = rigRoot
+	bb.Adornee = root
+	bb.Parent = root
 	return bb
 end
 
@@ -650,7 +693,7 @@ local function spawnRig(vehicleId: string, teamId: string?, label: string?, hidd
 			zMin, zMax = math.min(zMin, z), math.max(zMax, z)
 		end
 	end
-	local tag = if label then nameTag(root, label, teamId) else nil
+	local tag = if label then nameTag(root, tagText(label, true), teamId) else nil
 	model.Parent = if hidden then nil else ghostFolder()
 	local r: Rig = {
 		model = model,
@@ -1197,10 +1240,85 @@ type PlotGhost = {
 local plotGhosts: { [Instance]: PlotGhost } = {}
 local scanClock = 0
 
--- Rivals' name tags never pile into each other (the critic: "C|ASS" where two names crossed).
--- Every frame, nearest first: a tag stays on its own row if that is clear of the tags already
--- placed, else steps up one row (SizeOffset), else hides until it is clear. A tag RaceHud has
--- turned off (under the start lights) is left alone and takes no room.
+-- Other players in a Grand Prix drive real cars (workspace.Vehicles, Mode "Race"), so no ghost tag
+-- names them: over them floated Roblox's own overhead name instead, in another look and size. On
+-- this screen only, a player's race car gets the same small tag as the AI rivals (their display
+-- name, their team's plate) and the seated driver's own overhead name is hidden while they sit in
+-- it; it comes back when they get out, the car goes or the race ends. Checked every PLOT_SCAN.
+type PlayerTag = { tag: BillboardGui, root: BasePart, hum: Humanoid?, display: Enum.HumanoidDisplayDistanceType? }
+local playerTags: { [Model]: PlayerTag } = {}
+
+local function showName(e: PlayerTag)
+	local hum, display = e.hum, e.display
+	if hum and display then
+		hum.DisplayDistanceType = display
+	end
+	e.hum, e.display = nil, nil
+end
+
+local function dropPlayerTag(model: Model)
+	local e = playerTags[model]
+	if e then
+		playerTags[model] = nil
+		showName(e)
+		e.tag:Destroy()
+	end
+end
+
+local function scanPlayerCars()
+	local folder = workspace:FindFirstChild("Vehicles")
+	local me = Players.LocalPlayer
+	local seen: { [Model]: boolean } = {}
+	if folder then
+		for _, model in folder:GetChildren() do
+			if not model:IsA("Model") or model:GetAttribute("Mode") ~= "Race" then
+				continue
+			end
+			local userId = num(model:GetAttribute("OwnerUserId"))
+			local owner = if userId then Players:GetPlayerByUserId(userId) else nil
+			local root = model.PrimaryPart
+			if not owner or owner == me or not root then
+				continue
+			end
+			seen[model] = true
+			local e = playerTags[model]
+			if e and e.root ~= root then
+				dropPlayerTag(model)
+				e = nil
+			end
+			if not e then
+				-- the chassis sits at the car's centre of mass; its pivot is the ground under the car
+				local lift = TAG_LIFT + root.PivotOffset.Position.Y
+				e = { tag = nameTag(root, tagText(owner.DisplayName, false), str(model:GetAttribute("TeamId")), lift), root = root, hum = nil, display = nil }
+				playerTags[model] = e
+			end
+			local char = owner.Character
+			local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+			local seat = if hum then hum.SeatPart else nil
+			local seated = hum ~= nil and seat ~= nil and seat:IsDescendantOf(model)
+			if e.hum and e.hum ~= hum then
+				showName(e) -- respawned: the old character's setting goes with it
+			end
+			if seated and hum and not e.hum then
+				e.hum, e.display = hum, hum.DisplayDistanceType
+				hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+			elseif not seated and e.hum then
+				showName(e)
+			end
+		end
+	end
+	for model in playerTags do
+		if not seen[model] then
+			dropPlayerTag(model)
+		end
+	end
+end
+
+-- Rivals' name tags (the AI rivals' and other players') never pile into each other (the critic:
+-- "C|ASS" where two names crossed). Every frame, nearest first: a tag stays on its own row if that
+-- is clear of the tags already placed, else steps up one row (SizeOffset: its height and TAG_GAP),
+-- else hides until it is clear. A tag RaceHud has turned off (under the start lights) is left
+-- alone and takes no room.
 type TagSlot = { x0: number, y0: number, x1: number, y1: number }
 local tagOrder: { { tag: BillboardGui, d: number, x: number, y: number } } = {}
 local tagPlaced: { TagSlot } = {}
@@ -1228,6 +1346,17 @@ local function declutterTags(camera: Camera, camPos: Vector3)
 			end
 		end
 	end
+	for _, e in playerTags do
+		local tag = e.tag
+		if tag.Enabled and e.root.Parent ~= nil then
+			local at = e.root.Position + tag.StudsOffsetWorldSpace
+			local d = (at - camPos).Magnitude
+			local sp = camera:WorldToScreenPoint(at)
+			if d <= LABEL_DISTANCE and sp.Z > 0 then
+				table.insert(tagOrder, { tag = tag, d = d, x = sp.X, y = sp.Y })
+			end
+		end
+	end
 	table.sort(tagOrder, function(a, b)
 		return a.d < b.d
 	end)
@@ -1237,8 +1366,12 @@ local function declutterTags(camera: Camera, camPos: Vector3)
 		local w, h = tag.Size.X.Offset, tag.Size.Y.Offset
 		local x0, x1 = e.x - w / 2, e.x + w / 2
 		local row = -1
+		-- a row up is the tag's height plus the gap: one exactly a tag's height up always came
+		-- within TAG_GAP of the tag below, so a car right behind another hid its name instead of
+		-- stacking (SizeOffset counts in tag heights, so the lift is a fraction over 1)
+		local step = h + TAG_GAP
 		for k = 0, 1 do
-			local y0 = e.y - h / 2 - k * h
+			local y0 = e.y - h / 2 - k * step
 			if not overlapsPlaced(x0, y0, x1, y0 + h, n) then
 				row = k
 				break
@@ -1249,11 +1382,12 @@ local function declutterTags(camera: Camera, camPos: Vector3)
 			plate.Visible = row >= 0
 		end
 		if row >= 0 then
-			if tag.SizeOffset.Y ~= row then
-				tag.SizeOffset = Vector2.new(0, row)
+			local lift = row * step / h
+			if tag.SizeOffset.Y ~= lift then
+				tag.SizeOffset = Vector2.new(0, lift)
 			end
 			n += 1
-			local y0 = e.y - h / 2 - row * h
+			local y0 = e.y - h / 2 - row * step
 			local slot = tagPlaced[n]
 			if slot then
 				slot.x0, slot.y0, slot.x1, slot.y1 = x0, y0, x1, y0 + h
@@ -1439,9 +1573,10 @@ local function step(dt: number)
 			clearRace()
 		end
 		cullRace(camPos)
+		scanPlayerCars()
 	end
 	stepRace(dt, now, camPos)
-	if next(raceGhosts) ~= nil then
+	if next(raceGhosts) ~= nil or next(playerTags) ~= nil then
 		declutterTags(camera, camPos)
 	end
 	pumpPlots() -- before stepPlots: a car spawned this frame is posed this frame

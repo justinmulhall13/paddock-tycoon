@@ -116,7 +116,16 @@ local function drive(speed: number, seconds: number): (number, number)
 	end
 	return ok, refused
 end
-for _, speed in { 67, 100, 120, 185 } do
+-- up to the fastest car in the game (Config/Vehicles: the Apex Hypercar, 200 studs/s since
+-- 2026-12-03), and a little over it (the server lets a car run a few percent past its vmax)
+local fastest = 0
+for _, v in require("../src/shared/Config/Vehicles").List do
+	if not v.flying then
+		fastest = math.max(fastest, v.vmax)
+	end
+end
+check(fastest >= 200, ("the fastest ground car is %d studs/s"):format(fastest))
+for _, speed in { 67, 100, 120, 185, fastest, math.ceil(fastest * 1.05) } do
 	local ok, refused = drive(speed, 10)
 	check(refused == 0, ("hedge row at %d studs/s: %d refused of %d"):format(speed, refused, ok + refused))
 end

@@ -18,6 +18,10 @@
 --   * the grid's teams (entrantTeams): a paddock owner races for their own team; an entrant with no
 --     paddock yet takes a team no paddock owner holds and no other entrant races for, never the
 --     Red owner's colour, crew and box
+--   * the AI rivals' cars (ladder, Races.aiVehicle): the ladder holds no Robux pass car or flyer;
+--     a rival drives a Robux car only when drawn round an entrant in that very car, so a Heritage
+--     '76 entrant is never lapped by an AI Apex Hypercar in a Feature Race; a Hypercar entrant
+--     races the top of the cash ladder or Hypercars, not the bicycles
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Vector3 = require("../lib/rbxshim").Vector3
@@ -35,6 +39,7 @@ local HOOK = [[RaceService.__t = {
 	entrantTeams = entrantTeams,
 	count = function() return enteredCount end,
 	lastCall = lastCall,
+	ladder = ladder,
 }]]
 local source = SvcLoad.source((...), "RaceService", USAGE, HOOK)
 local C = SvcLoad.checker("race_entry")
@@ -115,7 +120,7 @@ local stubs = {
 	},
 	["Services.Lobby"] = {
 		spawnCFrame = function()
-			return "lobby"
+			return "hub"
 		end,
 	},
 	["Services.PitService"] = {
@@ -327,6 +332,51 @@ do
 	table.clear(plotOf)
 	local t3 = T.entrantTeams({ fresh1 })
 	check(t3[fresh1] ~= nil, "no paddock, nobody holds one: still a team (%s)", tostring(t3[fresh1]))
+end
+
+-- the AI rivals' cars: drawn one rung either side of an entrant's car on the cash ladder, a Robux
+-- car counting as the rung above its top (Races.aiVehicle)
+do
+	check(type(T.ladder) == "function", "RaceService test hook: ladder missing")
+	check(type(Races.aiVehicle) == "function", "Races.aiVehicle missing")
+	if type(T.ladder) == "function" and type(Races.aiVehicle) == "function" then
+		local lad = T.ladder()
+		for _, v in lad do
+			check(not v.pass, "AI ladder holds the Robux pass car %s", v.id)
+			check(not v.flying, "AI ladder holds the flyer %s", v.id)
+		end
+		local function rivals(base)
+			local out = {}
+			for d = -1, 1 do
+				table.insert(out, Vehicles.ById[Races.aiVehicle(lad, base, d)])
+			end
+			return out
+		end
+		local feature = 0
+		for _, e in Races.Events do
+			feature = math.max(feature, e.laps)
+		end
+		-- a cash car's rivals are its ladder neighbours, never a Robux car
+		for i, car in lad do
+			for d, v in rivals(car.id) do
+				local want = lad[math.clamp(i + d - 2, 1, #lad)]
+				check(v == want, "%s entrant, step %d: AI rival %s, wanted %s", car.id, d - 2, v and v.id or "nil", want.id)
+			end
+		end
+		-- a Heritage '76 entrant (cheap, from the Kart Circuit) is never lapped at equal skill: its
+		-- rivals are the top cash car or the Heritage '76 itself, never an Apex Hypercar
+		local mine = LapTimes.GP.Heritage76
+		for _, v in rivals("Heritage76") do
+			check(v.id ~= "Hypercar" and (not v.pass or v.id == "Heritage76"), "Heritage '76 entrant drew the AI rival %s", v.id)
+			local t = LapTimes.GP[v.id]
+			check(t and feature * (mine - t) < t, "Heritage '76 entrant lapped by an AI %s in a %d-lap race (%.2f vs %.2f s a lap)", v.id, feature, mine, t or -1)
+		end
+		-- a Hypercar entrant races the fastest cash car or Hypercars (Races.aiSkill: rivals that can
+		-- reach its pace), not the bicycles
+		local hyper = rivals("Hypercar")
+		check(hyper[1] == lad[#lad], "Hypercar entrant, one rung down: AI rival %s, wanted the top cash car %s", hyper[1].id, lad[#lad].id)
+		check(hyper[2].id == "Hypercar" and hyper[3].id == "Hypercar", "Hypercar entrant: AI rivals %s and %s, wanted the Hypercar", hyper[2].id, hyper[3].id)
+	end
 end
 
 check(sched.now < 170, "the test ran into the race cycle's own registration (%.1f s)", sched.now)

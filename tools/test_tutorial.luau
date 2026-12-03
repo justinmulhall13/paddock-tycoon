@@ -46,7 +46,7 @@ end
 -- (c) whole words. An all-capitals run of 2 or more letters is an abbreviation (as
 -- test_vehicle_words), unless it is the caption of something real on the screen that the words
 -- name: the side buttons, the NEXT RACE pill, the GO TO RACE button and this card's own buttons.
-local CAPTIONS = { PADDOCK = true, HQ = true, SHOP = true, NEXT = true, RACE = true, GO = true, TO = true, LET = true, S = true }
+local CAPTIONS = { PADDOCK = true, HQ = true, SHOP = true, FIND = true, NEXT = true, RACE = true, GO = true, TO = true, LET = true, S = true }
 -- titles and the counter are all capitals by style: plain words only
 local TITLE_WORDS = {
 	EARN = true,
@@ -163,7 +163,11 @@ check(stepWith("cash") ~= nil, "no step rings the cash panel")
 local all = string.lower(joined(steps))
 check(string.find(all, "lap", 1, true) ~= nil and string.find(all, "cash", 1, true) ~= nil, "no step says laps pay cash")
 check(string.find(all, "pads", 1, true) ~= nil and string.find(all, "vehicles", 1, true) ~= nil, "no step says the pads build and unlock vehicles")
-local VALID: { [string]: boolean } = { cash = true, PADDOCK = true, HQ = true, SHOP = true, nextRace = true }
+local VALID: { [string]: boolean } = { cash = true, PADDOCK = true, HQ = true, SHOP = true, ["FIND NEXT"] = true, nextRace = true }
+-- the pad guide is off until FIND NEXT is pressed (Controllers/PadGuide, 2026-12-03): the pads step
+-- names the button and rings it
+local padsStep = stepWith("FIND NEXT")
+check(padsStep ~= nil and string.find(padsStep.body, "FIND NEXT", 1, true) ~= nil and string.find(string.lower(padsStep.body), "pads", 1, true) ~= nil, "the buy pads step does not name and ring FIND NEXT")
 for i, s in steps do
 	check(#s.targets <= 2, "step %d rings %d targets (the card draws 2 at most)", i, #s.targets)
 	for _, t in s.targets do

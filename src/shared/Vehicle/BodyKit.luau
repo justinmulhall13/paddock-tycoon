@@ -329,6 +329,13 @@ local function mirrorRing(r: Ring): Ring
 	return out
 end
 
+-- The driver's Seat part VehicleService puts at the Seat attachment (centred on it, unrotated).
+-- Roblox's SeatWeld holds the sitter's HumanoidRootPart at Seat * (0, Size.Y / 2, 0) * C1:Inverse(),
+-- where C1 only carries a height (the root above its thighs' underside) and the same -90 degree
+-- pitch as C0, so the avatar sits straight above the attachment, facing the car's nose: an
+-- attachment on x = 0 is a driver on the centreline (tools/test_seat_fit.luau).
+BodyKit.SEAT_SIZE = Vector3.new(1.4, 0.4, 1.4)
+
 local function seat(parent: BasePart, cf: CFrame)
 	local a = Instance.new("Attachment")
 	a.Name = "Seat"
@@ -995,6 +1002,30 @@ local function hypercar(model: Model, d: Dims)
 	local outer = hw + d.ww / 2
 	-- centre tub between the wheels, clear of the narrower (rear) track's rims and lugs
 	local bodyHw = math.min(hw, d.tr / 2) - d.ww / 2 - 0.42
+	-- where the tub runs between a pair of wheels it is narrower still: it steers all four wheels
+	-- (VehicleSpecs.rearSteer, Ackermann on each), so at full lock at a crawl the inside front wheel
+	-- turns about 52 degrees and the inside rear about 36, and a turned tyre reaches r * sin(a) +
+	-- (width / 2) * cos(a) in towards the tub (its rim and lugs less). 0.12 of air on top
+	-- (tools/test_wheel_clearance turns every wheel to full lock and checks nothing clips)
+	local wellF, wellR = bodyHw, bodyHw
+	do
+		local spec = VehicleSpecs.get("Hypercar")
+		local lock = math.rad(spec.steering.lockDeg)
+		local rear = VehicleSpecs.rearSteer(spec, lock, 0)
+		local k = (math.tan(lock) - math.tan(rear)) / d.wb
+		local function reach(a: number, rr: number): number
+			a = math.abs(a)
+			local rimR = rr * 0.72 -- carWheel: rimScale 0.72, rim 0.2 and lugs 0.3 wider than the tyre each side
+			local tyre = rr * math.sin(a) + d.ww / 2 * math.cos(a)
+			local rim = rimR * math.sin(a) + (d.ww / 2 + 0.2) * math.cos(a)
+			local lug = rimR * 0.74 * math.sin(a) + (d.ww / 2 + 0.3) * math.cos(a) -- 0.6 out, 0.14 across
+			return math.max(tyre, rim, lug)
+		end
+		local aF = VehicleSpecs.wheelSteer(lock, hw, k) -- the inside front wheel (right lock, right wheel)
+		local aR = VehicleSpecs.wheelSteer(rear, d.tr / 2, k)
+		wellF = math.min(bodyHw, hw - reach(aF, r) - 0.12)
+		wellR = math.min(bodyHw, d.tr / 2 - reach(aR, d.rr) - 0.12)
+	end
 	local W = outer - 0.05 -- full-width body ahead of / behind the wheels
 	local fFront, fBack = zF - r - 0.42, zF + r + 0.42 -- front wheel well
 	local rFront, rBack = zR - d.rr - 0.42, zR + d.rr + 0.42
@@ -1018,8 +1049,8 @@ local function hypercar(model: Model, d: Dims)
 	-- centre tub: between the front wheels, cockpit, rear deck between the rear wheels
 	local tubFront = fFront + 0.05
 	loft(model, {
-		ring(tubFront, 0, bodyHw, bodyHw, bodyHw - 0.5, 0.34, 0.95, 1.42),
-		ring(fBack, 0, bodyHw, bodyHw, bodyHw - 0.4, 0.34, 1.1, 1.75),
+		ring(tubFront, 0, wellF, wellF, wellF - 0.5, 0.34, 0.95, 1.42),
+		ring(fBack, 0, wellF, wellF, wellF - 0.4, 0.34, 1.1, 1.75),
 		ring(-1.7, 0, bodyHw, bodyHw, bodyHw - 0.35, 0.34, 1.15, 1.9),
 	}, ST.primary, nil, ST.primary)
 	local wall: Ring = {
@@ -1041,10 +1072,11 @@ local function hypercar(model: Model, d: Dims)
 	box(model, Vector3.new(2.4, 0.26, 3.5), CFrame.new(0, 0.49, 0.1), ST.matte, "CockpitFloor")
 	loft(model, {
 		ring(1.9, 0, bodyHw, bodyHw, bodyHw - 0.35, 0.34, 1.15, 1.9),
-		ring(rFront, 0, bodyHw, bodyHw, bodyHw - 0.4, 0.34, 1.12, 1.82),
-		ring(rBack - 0.05, 0, bodyHw, bodyHw, bodyHw - 0.45, 0.42, 1.1, 1.62),
+		ring(rFront, 0, wellR, wellR, wellR - 0.4, 0.34, 1.12, 1.82),
+		ring(rBack - 0.05, 0, wellR, wellR, wellR - 0.45, 0.42, 1.1, 1.62),
 	}, ST.primary, ST.primary, nil)
-	-- headrest fairings behind the seats
+	-- twin headrest fairings, one behind each of the driver's shoulders (the driver sits in the
+	-- middle, between them; the roll bar joining them runs behind their back)
 	for _, s in { -1, 1 } do
 		loft(model, {
 			ring(1.95, s * 0.62, 0.42, 0.45, 0.3, 1.8, 2.3, 2.62),
@@ -1102,7 +1134,9 @@ local function hypercar(model: Model, d: Dims)
 	carWheel(model, "Wheel_FR", Vector3.new(hw, r, zF), r, d.ww, opts)
 	carWheel(model, "Wheel_RL", Vector3.new(-d.tr / 2, d.rr, zR), d.rr, d.ww, opts)
 	carWheel(model, "Wheel_RR", Vector3.new(d.tr / 2, d.rr, zR), d.rr, d.ww, opts)
-	seat(floor, CFrame.new(-0.55, 0.72, 0.4))
+	-- one seat on the centreline: the player drives alone, and a seat on the left (a two-seater's
+	-- driver side, x = -0.55 until 2026-12-03) put them visibly off centre in the cockpit
+	seat(floor, CFrame.new(0, 0.72, 0.4))
 end
 
 ------------------------------------------------------------------------------------------------

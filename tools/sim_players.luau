@@ -311,8 +311,10 @@ local ARCHES: { Arch } = {
 	},
 }
 
--- The pad guide (client Controllers/PadGuide, 2026-12-02): the moment a pad becomes affordable a
--- trail of lights leads from the player to it. Its effect is not measured yet (no play-test data):
+-- The pad guide (client Controllers/PadGuide, 2026-12-02): a trail of lights leads from the player
+-- to the next pad they can afford; since 2026-12-03 only when they press FIND NEXT, so the `guide`
+-- run is a ceiling (a press before every pad) and the default run the floor (never pressed).
+-- Its effect is not measured yet (no play-test data):
 -- the assumption is half the time to notice and walk to a pad (docs/TIME_TO_MAX.md, fix 4, which
 -- modelled it so). The ARCHES numbers above stay as they were measured before it, so the default
 -- run is the game without the guide; `guide` as the third argument runs with it:

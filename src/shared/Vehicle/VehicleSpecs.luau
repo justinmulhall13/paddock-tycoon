@@ -98,6 +98,8 @@ export type Heli = {
 	hullZ: number, -- studs: its centre along the template (nose -Z)
 }
 
+export type RearSteer = { share: number, from: number, to: number }
+
 export type Spec = {
 	id: string,
 	kind: Kind,
@@ -129,7 +131,10 @@ export type Spec = {
 	},
 	-- lock at 0 km/h; fraction removed at vmax; slack: slip the Standard assist's grip-limited lock lets
 	-- the front tyres run past their peak, in peak slips (1.2 planted GP-1 Champion to 2 on the karts)
-	steering: { lockDeg: number, speedReduction: number, slack: number },
+	-- rear: four-wheel steering (the Apex Hypercar only; nil = the rear wheels never steer). The rear
+	-- wheels turn against the front ones by `share` of the front angle up to `from` studs/s, fading
+	-- to nothing at `to` studs/s (VehicleSpecs.rearSteer), and every wheel follows Ackermann
+	steering: { lockDeg: number, speedReduction: number, slack: number, rear: RearSteer? },
 	bike: { maxLeanDeg: number }?,
 	flight: { thrust: number, lift: number, maxSpeed: number, turnRate: number }?, -- N, N, m/s, rad/s
 	heli: Heli?, -- a helicopter (the Sky Shuttle): VehiclePhysics flies it on its rotor
@@ -384,6 +389,7 @@ type Params = {
 	balance: number,
 	suspension: { freqFront: number, freqRear: number, damping: number, travel: number, antiRoll: number },
 	maxLeanDeg: number?,
+	rearSteer: RearSteer?, -- four-wheel steering (Spec.steering.rear)
 	flight: { thrustG: number, liftG: number, speedFrac: number, turnRate: number }?,
 	heli: Heli?,
 	sound: EngineVoice.ProfileIn, -- engine voice (Vehicle/EngineVoice), filled with its defaults
@@ -549,6 +555,7 @@ local function build(p: Params): Spec
 			lockDeg = lockLow,
 			speedReduction = round(1 - lockHigh / lockLow, 3),
 			slack = STEER_SLACK,
+			rear = p.rearSteer,
 		},
 		bike = if p.maxLeanDeg then { maxLeanDeg = p.maxLeanDeg } else nil,
 		flight = if p.flight
@@ -1164,7 +1171,14 @@ do
 	}
 	table.insert(PARAMS, h76)
 
-	local hyper = formula("Hypercar", 500000, 1.5, 0.95, 4.4, 4.0)
+	-- Apex Hypercar, the Robux car (owner, 2026-12-03: "they are paying for that car, it should be
+	-- ridiculously over powered"): the most overpowered car in the game. It turned a 24.7-stud
+	-- circle at a crawl (26 degrees of front lock on a GP-length wheelbase) and cornered like a
+	-- Formula 2 (1250 kg on mu 1.5 tyres, its CoG capping the assisted grip). Now four-wheel steering
+	-- (rearSteer, Ackermann on every wheel: an 8.6-stud circle, under the Rental Kart's 9.5), 1050 kg,
+	-- 1100 kW to all four wheels, mu 2.1 slicks with the CoG low enough for the full assisted grip,
+	-- clA 6.0 on stiffer springs, 6.5 g brakes and 200 studs/s (tools/test_physics HYPER_WAS)
+	local hyper = formula("Hypercar", 1100000, 2.1, 1.1, 6.0, 6.5)
 	hyper.real = {
 		length = 4.9,
 		wheelbase = 3.15,
@@ -1173,14 +1187,14 @@ do
 		rFront = 0.36,
 		rRear = 0.36,
 		width = 0.33,
-		cog = 0.34,
+		cog = 0.27,
 		wheelInertia = 1.3,
 	}
-	hyper.massKg = 1250
+	hyper.massKg = 1050
 	hyper.weightFront = 0.47
 	hyper.engine = {
 		family = "HybridV8",
-		powerW = 500000,
+		powerW = 1100000,
 		idle = 2000,
 		redline = 8500,
 		limiter = 8800,
@@ -1191,10 +1205,11 @@ do
 	hyper.gears = { count = 7, first = 0.32, final = 3.2, shiftTime = 0.06, up = 0.955, down = 0.6, reverse = 0.12 }
 	hyper.drive = "AWD"
 	hyper.frontShare = 0.35
-	hyper.tyre = { mu = 1.5, loadSensitivity = 0.1, lat = SLICK_LAT, long = SLICK_LONG, rolling = 0.013, relax = 0.3 }
+	hyper.tyre = { mu = 2.1, loadSensitivity = 0.1, lat = SLICK_LAT, long = SLICK_LONG, rolling = 0.013, relax = 0.3 }
 	hyper.bias = 0.55
 	hyper.balance = 0.45
-	hyper.suspension = { freqFront = 2.8, freqRear = 3.0, damping = 0.5, travel = 0.07, antiRoll = 0.55 }
+	hyper.rearSteer = { share = 0.65, from = 20, to = 55 }
+	hyper.suspension = { freqFront = 3.3, freqRear = 3.5, damping = 0.5, travel = 0.07, antiRoll = 0.55 }
 	-- Hypercar: deep and big. Played slow and pitch-shifted down, the lows pushed up, and its edge
 	-- an octave DOWN (a sub rumble under the engine), loudest of the road-going ladder
 	hyper.sound = {
@@ -1681,6 +1696,29 @@ function VehicleSpecs.bendDrag(b: Bend, aLat: number, limit: number): number
 		end
 	end
 	return aLat * math.tan((lo + hi) * 0.5) * (if b.bike then VehicleSpecs.BEND_DRAG_BIKE else VehicleSpecs.BEND_DRAG)
+end
+
+-- The rear road-wheel angle (rad, + = right, like the front's) of a four-wheel-steered car for a
+-- front angle `front` (rad) at `speed` studs/s: against the front at low speed (the turning circle of
+-- a car with a much shorter wheelbase), easing linearly to straight from Spec.steering.rear.from to
+-- .to, so a fast bend is the front wheels' alone. 0 for every car without rear steering.
+-- VehiclePhysics steers the rear tyres with it and VehicleFX turns the rear wheels on other
+-- players' cars.
+function VehicleSpecs.rearSteer(spec: Spec, front: number, speed: number): number
+	local r = spec.steering.rear
+	if r == nil then
+		return 0
+	end
+	local fade = math.clamp((r.to - math.abs(speed)) / (r.to - r.from), 0, 1)
+	return -front * r.share * fade
+end
+
+-- One wheel's angle (rad, + = right) on a four-wheel-steered car: its axle's centre angle `axle`
+-- turned so the wheel points round the same turning centre as the rest of the car (Ackermann).
+-- `x` is the wheel's lateral offset (studs, + = right) and `k` the turning centre's curvature
+-- (1/studs: (tan front - tan rear) / wheelbase, + = a right turn), so the inside wheels turn more.
+function VehicleSpecs.wheelSteer(axle: number, x: number, k: number): number
+	return math.atan(math.tan(axle) / math.max(1 - x * k, 0.2))
 end
 
 -- Flat-ground top speed (studs/s) from the power, drag and gearing model.

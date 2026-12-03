@@ -354,6 +354,13 @@ cp -R tools $W/ && cp -R src/shared $W/src/
 Player types, their sources and every assumption are in the `ARCHES` table at the top of
 `tools/sim_players.luau`.
 
+## Owner change 2026-12-03
+The Running Shoes come before the bike: Running Shoes $60 to $25 (the first buy of every season),
+Rusty Roadster $25 to $40 and it now requires the Running Shoes (the second buy).
+`tools/test_progress.luau` checks both. `luau tools/sim_players.luau -a 100`: the casual kid's
+first vehicle moves from 0:03 to 0:04 active (p90 0:04 to 0:05); Kart Circuit and the first AI
+driver are unchanged within noise.
+
 ## Applied 2026-12-02
 
 The owner said yes to fixes 1-5. Branch `playtest/1202-pacing` merges two lanes:
@@ -367,6 +374,12 @@ The owner said yes to fixes 1-5. Branch `playtest/1202-pacing` merges two lanes:
   on the ground leads to it, with a ring and an arrow on the pad. Walk-over pads stay. Its effect
   is still the report's assumption, half the time to notice and walk to a pad
   (`tools/sim_players.luau ... guide`, `GUIDE_FACTOR = 0.5`); nobody has measured it yet.
+  **2026-12-03: on demand.** The owner found the always-on trail too much, so it now only shows
+  when the player presses FIND NEXT (side menu, or DPadLeft), and ends once that pad is bought.
+  The assumption above modelled an always-on guide, so the `guide` runs below are now a ceiling:
+  they hold only for a player who presses FIND NEXT before every pad. A player who never presses
+  it is the run without the guide (`-a 120 1000`); real players land in between, by how often
+  they press it. Play-test data on presses per pad is what would settle it.
 
 Rerun on the merged tree (`luau tools/sim_players.luau -a 120 1000 guide`, `luau tools/sim.luau`):
 

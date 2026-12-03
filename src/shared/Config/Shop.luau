@@ -32,7 +32,7 @@ Shop.Passes = {
 	{ key = "FlyingCar", id = 0, name = "Aero-Formula", price = 999, icon = "Wing", desc = "A Grand Prix car that flies. Lift off anywhere on the map, fly over the Grand Prix circuit and land on your own track. Earns like your best car." },
 	{ key = "CashX2", id = 0, name = "2X Cash", price = 299, icon = "X2", desc = "Double cash from every lap, race and AI driver. Forever." },
 	{ key = "VIP", id = 0, name = "VIP Paddock Pass", price = 399, icon = "Crown", desc = "+20% cash from every lap, race and AI driver. Forever." },
-	{ key = "Hypercar", id = 0, name = "Apex Hypercar", price = 499, icon = "Car", desc = "An exclusive closed-cockpit hypercar. Earns like your best car." },
+	{ key = "Hypercar", id = 0, name = "Apex Hypercar", price = 499, icon = "Car", desc = "The fastest car in the game: 320 km/h, the most grip and four-wheel steering that turns it like a kart. Earns like your best car." },
 	-- (Auto-Collect Vault was retired with the Team Vault on 2026-11-22: AI drivers pay straight
 	-- into cash now. It was never published, so no one owns it.)
 	{ key = "PitWall", id = 0, name = "Pit Wall Pass", price = 149, icon = "Flag", desc = "+50% cash from every Grand Prix you race." },

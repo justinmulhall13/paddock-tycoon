@@ -3011,8 +3011,8 @@ local function onWithdraw()
 	end)
 end
 
--- The banner's button: GO TO RACE (the server takes you to the race lobby, then the picker
--- opens) or, once entered, CHANGE CAR (straight to the picker).
+-- The banner's button: GO TO RACE (the server takes you to the hub, the race lobby on the infield
+-- plaza, then the picker opens) or, once entered, CHANGE CAR (straight to the picker).
 local function onBannerButton()
 	local now = os.clock()
 	if now < buttonReadyAt then
@@ -3207,31 +3207,36 @@ local function refreshChip(u: Ui, s: string, now: number, mine: boolean)
 	fitChip(chip)
 end
 
--- The rivals' in-world name tags (GhostCars: a BillboardGui "Tag" on each model's root) hide while
--- they would draw right under the start-lights gantry, so no half-covered name pokes out below it.
--- GhostCars.nameTag sizes each tag to its name and may lift it a row (SizeOffset) off another tag.
+-- The rivals' in-world name tags (GhostCars: a BillboardGui "Tag" on each model's root, the AI
+-- rivals' in workspace.GhostCars and the other players' race cars' in workspace.Vehicles) hide
+-- while they would draw right under the start-lights gantry, so no half-covered name pokes out
+-- below it. GhostCars.nameTag sizes each tag to its name and may lift it a row (SizeOffset) off
+-- another tag; every size here is read off the tag itself.
+local TAG_FOLDERS = { "GhostCars", "Vehicles" }
 Trim.hiddenTags = {} :: { [BillboardGui]: boolean }
 function Trim.tagsUnderGantry(panel: GuiObject?)
 	local cam = workspace.CurrentCamera
-	local folder = workspace:FindFirstChild("GhostCars")
-	if panel and panel.Visible and cam and folder then
+	if panel and panel.Visible and cam then
 		local p0, size = panel.AbsolutePosition, panel.AbsoluteSize
-		for _, model in folder:GetChildren() do
-			local root = if model:IsA("Model") then model.PrimaryPart else nil
-			local tag = root and root:FindFirstChild("Tag")
-			if root and tag and tag:IsA("BillboardGui") then
-				-- screen point (gui space, as AbsolutePosition is), not the viewport point
-				local at, onScreen = cam:WorldToScreenPoint(root.Position + tag.StudsOffsetWorldSpace)
-				local tw, th = tag.Size.X.Offset, tag.Size.Y.Offset
-				local cy = at.Y - tag.SizeOffset.Y * th
-				local under = onScreen
-					and at.X + tw / 2 > p0.X
-					and at.X - tw / 2 < p0.X + size.X
-					and cy + th / 2 > p0.Y
-					and cy - th / 2 < p0.Y + size.Y + 6
-				if under ~= (Trim.hiddenTags[tag] == true) then
-					tag.Enabled = not under
-					Trim.hiddenTags[tag] = if under then true else nil
+		for _, name in TAG_FOLDERS do
+			local folder = workspace:FindFirstChild(name)
+			for _, model in if folder then folder:GetChildren() else {} do
+				local root = if model:IsA("Model") then model.PrimaryPart else nil
+				local tag = root and root:FindFirstChild("Tag")
+				if root and tag and tag:IsA("BillboardGui") then
+					-- screen point (gui space, as AbsolutePosition is), not the viewport point
+					local at, onScreen = cam:WorldToScreenPoint(root.Position + tag.StudsOffsetWorldSpace)
+					local tw, th = tag.Size.X.Offset, tag.Size.Y.Offset
+					local cy = at.Y - tag.SizeOffset.Y * th
+					local under = onScreen
+						and at.X + tw / 2 > p0.X
+						and at.X - tw / 2 < p0.X + size.X
+						and cy + th / 2 > p0.Y
+						and cy - th / 2 < p0.Y + size.Y + 6
+					if under ~= (Trim.hiddenTags[tag] == true) then
+						tag.Enabled = not under
+						Trim.hiddenTags[tag] = if under then true else nil
+					end
 				end
 			end
 		end
@@ -3269,9 +3274,11 @@ local function decideLapMode(s: string): string?
 	local current = num(workspace:GetAttribute("RaceId"))
 	local me = race.me
 	-- a driver whose race is over (retired, quit, disqualified, or took the flag) and back on their
-	-- own plot gets the plot lap panel, not RETIRED / FINISHED until the results
+	-- own plot gets the plot lap panel, not RETIRED / FINISHED until the results; one let go at the
+	-- leaderboards past the flag (RaceFinished) gets neither: the side menu has that corner back
 	local done = me ~= nil and (me.dnf == true or me.finished == true)
-	if me and isRacing(s) and (current == nil or race.raceId == current) and not (done and clock.mode == "Plot") then
+	local letGo = current ~= nil and player:GetAttribute("RaceFinished") == current
+	if me and isRacing(s) and (current == nil or race.raceId == current) and not (done and (clock.mode == "Plot" or letGo)) then
 		return "Race"
 	end
 	if clock.mode == "Plot" and clock.timing then
@@ -3374,7 +3381,11 @@ local function refresh()
 	local s = raceState()
 	local now = serverNow()
 	local current = num(workspace:GetAttribute("RaceId"))
-	local mine = entered() or (race.me ~= nil and current ~= nil and race.raceId == current)
+	-- past the flag and let go at the leaderboards (RaceFinished, Races.held): watched like anyone
+	-- else's race (the LIVE lap chip, no tower), so the side menu comes back in that corner; the
+	-- results card still comes (it follows the awards, not this)
+	local letGo = current ~= nil and player:GetAttribute("RaceFinished") == current
+	local mine = not letGo and (entered() or (race.me ~= nil and current ~= nil and race.raceId == current))
 	renderPicker(u, s, now) -- first: entries closing closes it before the banner looks
 	refreshBanner(u, s, now)
 	refreshChip(u, s, now, mine)
@@ -3708,6 +3719,7 @@ function RaceHud.init()
 		workspace:GetAttributeChangedSignal(attr):Connect(refresh)
 	end
 	player:GetAttributeChangedSignal("RaceEntered"):Connect(refresh)
+	player:GetAttributeChangedSignal("RaceFinished"):Connect(refresh)
 	player:GetAttributeChangedSignal("RaceVehicle"):Connect(refresh) -- the picker's SELECTED card
 	player:GetAttributeChangedSignal("OpenPanel"):Connect(function()
 		local open = player:GetAttribute("OpenPanel")

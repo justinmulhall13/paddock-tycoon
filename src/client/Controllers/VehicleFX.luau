@@ -1203,13 +1203,27 @@ local function stepRemote(car: Car, dt: number)
 	local accel = (vf - car.prevSpeed) / math.max(dt, 1e-3)
 	car.prevSpeed = vf
 
-	-- front steer from the turn radius the car is actually following (+ = left, like telemetry)
+	-- front steer from the turn radius the car is actually following (+ = left, like telemetry); a
+	-- four-wheel-steered car (the Apex Hypercar) shares that turn with its rear wheels, which point
+	-- the other way at low speed (VehicleSpecs.rearSteer), every wheel round the one centre
+	local sp4 = car.spec
+	local rear4 = sp4 ~= nil and sp4.steering.rear ~= nil
 	local steerTarget = 0
 	if math.abs(vf) > 1.5 then
-		steerTarget = math.clamp(math.atan(yawRate * car.wheelbase / vf), -car.lock, car.lock)
+		local k = yawRate * car.wheelbase / vf
+		if sp4 and rear4 then
+			k /= 1 - VehicleSpecs.rearSteer(sp4, 1, vf)
+		end
+		steerTarget = math.clamp(math.atan(k), -car.lock, car.lock)
 	end
 	local steer = approach(car.steerEst, steerTarget, 10, dt)
 	car.steerEst = steer
+	-- the right-positive angles VehicleSpecs works in: front, rear and the turning centre's curvature
+	local front4, rearA4, k4 = -steer, 0, 0
+	if sp4 and rear4 then
+		rearA4 = VehicleSpecs.rearSteer(sp4, front4, vf)
+		k4 = (math.tan(front4) - math.tan(rearA4)) / car.wheelbase
+	end
 
 	if car.bike then
 		local lat = -vf * yawRate -- lateral acceleration, + = right
@@ -1221,7 +1235,11 @@ local function stepRemote(car: Car, dt: number)
 	local maxSkid = 0
 	for _, w in car.wheels do
 		w.angle = wrap(w.angle - vf / math.max(w.radius, 0.1) * dt)
-		w.steer = if w.steers then steer else 0
+		if rear4 then
+			w.steer = -VehicleSpecs.wheelSteer(if w.front then front4 else rearA4, w.offset.X, k4)
+		else
+			w.steer = if w.steers then steer else 0
+		end
 		if car.full then
 			local mount = cf:PointToWorldSpace(w.offset)
 			local reach = car.travel * 2 + w.radius + 0.5
@@ -1284,7 +1302,8 @@ local function stepLocal(car: Car, tel: VehiclePhysics.Telemetry)
 		local wt = wheelsTel[w.name]
 		if wt then
 			w.susp = wt.offset
-			w.steer = if w.steers then wt.steer else 0
+			-- (VehiclePhysics: 0 on a wheel that never steers; a four-wheel-steered car's rear wheels too)
+			w.steer = wt.steer
 			w.angle = wt.angle
 			w.contact = wt.contact
 			w.skid = math.clamp(wt.skid, 0, 1)

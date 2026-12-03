@@ -186,7 +186,7 @@ local function towerShown(): boolean
 		return false
 	end
 	local id = workspace:GetAttribute("RaceId")
-	if id ~= nil and player:GetAttribute("RaceEntered") == id then
+	if Races.held(id, player:GetAttribute("RaceEntered"), player:GetAttribute("RaceFinished")) then
 		return true
 	end
 	local pg = player:FindFirstChildOfClass("PlayerGui")
@@ -200,10 +200,11 @@ local function towerShown(): boolean
 	return false
 end
 
+-- An entrant the race still holds (past the flag at the leaderboards it lets go: Races.held).
 local function raceLocked(): boolean
 	local id = workspace:GetAttribute("RaceId")
-	local mine = player:GetAttribute("RaceEntered")
-	return id ~= nil and mine == id and LOCKED_STATES[raceState()] == true
+	return Races.held(id, player:GetAttribute("RaceEntered"), player:GetAttribute("RaceFinished"))
+		and LOCKED_STATES[raceState()] == true
 end
 
 local function touchDevice(): boolean
@@ -1998,6 +1999,7 @@ function Rewards.init()
 	workspace:GetAttributeChangedSignal("RaceState"):Connect(refit)
 	workspace:GetAttributeChangedSignal("RaceId"):Connect(refit)
 	player:GetAttributeChangedSignal("RaceEntered"):Connect(refit)
+	player:GetAttributeChangedSignal("RaceFinished"):Connect(refit)
 	player:GetAttributeChangedSignal("TeamId"):Connect(refreshAccents)
 	player:GetAttributeChangedSignal("OpenPanel"):Connect(function()
 		local open = player:GetAttribute("OpenPanel")

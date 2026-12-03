@@ -158,7 +158,7 @@ local SHORT: { [string]: string } = {
 	FlyingCar = "Fly anywhere. Land on your own track.",
 	CashX2 = "Double cash from everything. Forever.",
 	VIP = "+20% cash from everything. Forever.",
-	Hypercar = "An exclusive closed-cockpit hypercar.",
+	Hypercar = "The fastest car. Turns like a kart.",
 	PitWall = "+50% cash from every Grand Prix.",
 	GoldLivery = "Chrome-gold paint on every car.",
 	NeonTrails = "Team-colour light trails.",
@@ -268,7 +268,7 @@ local function towerShown(): boolean
 		return false
 	end
 	local id = workspace:GetAttribute("RaceId")
-	if id ~= nil and player:GetAttribute("RaceEntered") == id then
+	if Races.held(id, player:GetAttribute("RaceEntered"), player:GetAttribute("RaceFinished")) then
 		return true
 	end
 	local pg = player:FindFirstChildOfClass("PlayerGui")
@@ -282,11 +282,12 @@ local function towerShown(): boolean
 	return false
 end
 
--- An entrant between the grid and the end of the results: the race owns the screen.
+-- An entrant between the grid and the end of the results: the race owns the screen, until they
+-- stand at the leaderboards past the flag (Races.held).
 local function raceLocked(): boolean
 	local id = workspace:GetAttribute("RaceId")
-	local mine = player:GetAttribute("RaceEntered")
-	return id ~= nil and mine == id and LOCKED_STATES[raceState()] == true
+	return Races.held(id, player:GetAttribute("RaceEntered"), player:GetAttribute("RaceFinished"))
+		and LOCKED_STATES[raceState()] == true
 end
 
 local function touchDevice(): boolean
@@ -2213,6 +2214,7 @@ function Shop.init()
 	workspace:GetAttributeChangedSignal("RaceState"):Connect(refit)
 	workspace:GetAttributeChangedSignal("RaceId"):Connect(refit)
 	player:GetAttributeChangedSignal("RaceEntered"):Connect(refit)
+	player:GetAttributeChangedSignal("RaceFinished"):Connect(refit)
 	player:GetAttributeChangedSignal("OpenPanel"):Connect(function()
 		local open = player:GetAttribute("OpenPanel")
 		if isOpen and open ~= nil and open ~= PANEL_NAME then

@@ -63,9 +63,15 @@ local stubs = {
 		end,
 	},
 }
-for _, name in { "Shared.Config.Circuit", "Shared.Config.Vehicles", "Shared.Config.Catalog", "Shared.Config.Teams", "Shared.Config.LapTimes", "Shared.Config.Tyres", "Shared.Vehicle.VehicleSpecs", "Shared.Track.PitLane", "Shared.Track.SpeedProfile", "Services.Plots", "Services.Leaderboards", "Services.Lobby", "Services.PitService", "Services.RewardService", "Services.VehicleService" } do
+for _, name in { "Shared.Config.Circuit", "Shared.Config.Vehicles", "Shared.Config.Catalog", "Shared.Config.Teams", "Shared.Config.LapTimes", "Shared.Config.Tyres", "Shared.Vehicle.VehicleSpecs", "Shared.Track.PitLane", "Shared.Track.SpeedProfile", "Services.Plots", "Services.Leaderboards", "Services.PitService", "Services.RewardService", "Services.VehicleService" } do
 	stubs[name] = {}
 end
+-- the finish arrival at the hub, in front of the leaderboards (RaceService sendToBoards)
+stubs["Services.Lobby"] = {
+	spawnCFrame = function()
+		return "hub"
+	end,
+}
 local RaceService = SvcLoad.load(source, "RaceService", { sched = sched, stubs = stubs })
 local T = RaceService.__t
 assert(T and T.newTracker and T.startTracker and T.advance and T.setTrack, "RaceService test hook missing")

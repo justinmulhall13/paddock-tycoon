@@ -238,7 +238,28 @@ local stubs: { [string]: any } = {
 		end,
 	},
 	["Shared.Config.Teams"] = { ById = {} },
-	["Shared.Config.Races"] = { REENTER_SECONDS = 20, States = require("../src/shared/Config/Races").States },
+	["Shared.Config.Races"] = {
+		REENTER_SECONDS = 20,
+		States = require("../src/shared/Config/Races").States,
+		held = require("../src/shared/Config/Races").held,
+	},
+	-- the driver's helmet (tools/test_helmet.luau tests it): none here, free roam is the subject
+	["Shared.Vehicle.Helmet"] = {
+		wears = function()
+			return false
+		end,
+		put = function()
+			return false
+		end,
+		remove = function() end,
+		hide = function() end,
+		onHead = function()
+			return false
+		end,
+		find = function()
+			return nil
+		end,
+	},
 	["Shared.Vehicle.BodyKit"] = {
 		-- records each repaint (part 3: the Gold Livery on the car being driven)
 		paint = function(model: any, primary: any, secondary: any, accent: any)
@@ -714,8 +735,8 @@ T.guardCar(car, clock)
 check(lastNote(pb) == "The Grand Prix circuit is closed between races", "circuit on the results: between races (%s)", tostring(lastNote(pb)))
 advance(0.3)
 workspaceMock:SetAttribute("RaceState", nil)
--- b1. driven off the south promenade road through the lobby's opening onto its terrace: back on
--- the road beside it, told it is the race lobby (not the circuit), a race on or not
+-- b1. driven off the south promenade road through the opening onto the viewing terrace: back on
+-- the road beside it, told it is the viewing terrace (not the circuit), a race on or not
 for _, state in { "Idle", "Racing" } do
 	workspaceMock:SetAttribute("RaceState", state)
 	car.chassis.Position = v3(-140, 1.3, -376)
@@ -723,12 +744,12 @@ for _, state in { "Idle", "Racing" } do
 	local n = #car.model.pivots
 	T.guardCar(car, clock)
 	pv = car.model.pivots[n + 1]
-	check(pv ~= nil and near(pv.Position.X, -140, 1e-6) and near(pv.Position.Z, -ROAD.z + ROAD.lane / 2, 1e-6), "lobby (%s): onto the south road beside it (%s)", state, tostring(pv and pv.Position))
-	check(lastNote(pb) == "That's the race lobby: cars stay on the road", "lobby (%s): message (%s)", state, tostring(lastNote(pb)))
+	check(pv ~= nil and near(pv.Position.X, -140, 1e-6) and near(pv.Position.Z, -ROAD.z + ROAD.lane / 2, 1e-6), "terrace (%s): onto the south road beside it (%s)", state, tostring(pv and pv.Position))
+	check(lastNote(pb) == "That's the viewing terrace: cars stay on the road", "terrace (%s): message (%s)", state, tostring(lastNote(pb)))
 	advance(0.3)
 end
 workspaceMock:SetAttribute("RaceState", nil)
-check(R.inLobby(-140, -350) and R.inLobby(-170, -378) and not R.inLobby(-140, -300) and not R.inLobby(-200, -370) and not R.inLobby(140, -370), "the lobby terrace's box")
+check(R.onTerrace(-140, -350) and R.onTerrace(-170, -378) and not R.onTerrace(-140, -300) and not R.onTerrace(-200, -370) and not R.onTerrace(140, -370), "the viewing terrace's box")
 check(car.chassis.Anchored == false and car.chassis.owner == pb, "circuit: handed back after the delay")
 drop(car)
 
@@ -1087,6 +1108,17 @@ advance(2)
 pj:SetAttribute("RaceEntered", 7)
 ok, msg = VS.spawn(pj, "F1")
 check(not ok and (msg or ""):find("Grand Prix") ~= nil, "entered in the Grand Prix: %s", tostring(msg))
+-- past the flag at the leaderboards the race lets go (RaceFinished, 2026-12-03 review): no refusal
+-- for the Grand Prix; a finisher of an older race is still held by the newer entry
+advance(2)
+pj:SetAttribute("RaceFinished", 7)
+ok, msg = VS.spawn(pj, "F1")
+check((msg or ""):find("Grand Prix") == nil and (msg or ""):find("in a race") == nil, "let go at the leaderboards: still refused (%s)", tostring(msg))
+advance(2)
+pj:SetAttribute("RaceEntered", 8)
+ok, msg = VS.spawn(pj, "F1")
+check(not ok and (msg or ""):find("Grand Prix") ~= nil, "entered in a newer Grand Prix: %s", tostring(msg))
+pj:SetAttribute("RaceFinished", nil)
 pj:SetAttribute("RaceEntered", nil)
 ok, msg = VS.spawn(pj, "F1")
 check(not ok and msg == "One moment", "throttle: %s", tostring(msg))

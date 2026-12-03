@@ -12,7 +12,16 @@
 #   race_track   the Grand Prix progress tracker: steady driving, a network stall, a cut, off the track
 #   race_exit    leaving a Grand Prix early: QUIT RACE, disqualified, car removed, quit on the grid
 #   race_entry   entering a Grand Prix: enter, switch car, withdraw, refused cars, full grid, leaving
-#   race_cycle   whole race slots: no entries, quit on the grid, never placed, AI run-out, cleanup
+#   race_cycle   whole race slots: no entries, quit on the grid, never placed, AI run-out, cleanup;
+#                a driver at the flag goes to the leaderboards at once (the race closing takes the
+#                ones still running there too), paid and listed as before; 3,000 grid draws by the
+#                real buildGrid: every car's box at random, not by car speed
+#   race_ai      (tools/test_race_ai.luau, bundled with the real shared modules) the AI rivals' pace
+#                on the real circuit, old rules against new: shaped profiles, launches, and how a
+#                newcomer, a decent and a fast player fare over a few hundred Grand Prix each in the
+#                Rental Kart, the GP-1 and the Hypercar (no row with a circuit best easier than before)
+#   race_launch  (tools/test_race_launch.luau, bundled) RaceService's own prepareAI and pitStep on the
+#                real circuit: reactions inside AI_REACTION, launches and pit exits on AI_LAUNCH
 #   migrate      PlayerData's save migration: damaged saves, Owner Door, GP best, pruning
 #   daily        RewardService's daily streak, the Streak Save and the playtime gifts
 #   trophies     RewardService: a burst of trophies (even over several checks seconds apart) is one
@@ -34,6 +43,9 @@
 #                saw the car cover (not a written velocity) and in height; a hedge row at full speed;
 #                the remote's guards; respawn waits for a clear spot
 #   breakables_client  the client's broken props (Controllers/Breakables): a bulb string streaming in late hides
+#   pad_guide    Controllers/PadGuide: no trail until FIND NEXT (button or DPadLeft) is pressed; a press
+#                leads at once, a second press, buying the pad, the timeout or a race end it; nothing
+#                affordable says how much more cash in one toast
 #   sprint_hint  Controllers/Sprint: buying Running Shoes says how to sprint on the input in use, once
 #   drive_input  Controllers/DriveInput: B tap toast, helicopter touch pad, tilt centre, touch controls by input
 #   flight_floor Controllers/DriveController: the flight floor holds over the open sea, never over a deck on the water
@@ -58,6 +70,11 @@
 #   ghost_plots  Controllers/GhostCars: driving the promenade past the plots does at most one piece
 #                of plot work a frame (lap path, speed profile or one car clone); cars past 1000
 #                studs leave the scene and come back without a new clone; destroyed past 1800
+#   race_tags    Controllers/GhostCars: Grand Prix name tags are small (22 px tall, at most 104 px wide,
+#                pixel sized, out to 160 studs; were 36 x 176 out to 240), an AI rival's says its
+#                surname; a car right behind another stacks its tag a row up; another player's race
+#                car gets the same tag and their own overhead name hides while they drive it; every
+#                plate's name takes the ink (white or dark) with more contrast (Pink and Green dark)
 set -e
 cd "$(dirname "$0")/.."
 S=src/server/Services
@@ -70,6 +87,11 @@ luau tools/services/race_track.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/race_exit.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/race_entry.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/race_cycle.luau -a "$(cat $S/RaceService.luau)" < /dev/null
+mkdir -p build
+python3 tools/lib/clibundle.py . tools/test_race_ai.luau build/test_race_ai.luau
+luau build/test_race_ai.luau < /dev/null
+python3 tools/lib/clibundle.py . tools/test_race_launch.luau build/test_race_launch.luau
+luau build/test_race_launch.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/migrate.luau -a "$(cat $S/PlayerData.luau)" < /dev/null
 luau tools/services/daily.luau -a "$(cat $S/RewardService.luau)" < /dev/null
 luau tools/services/trophies.luau -a "$(cat $S/RewardService.luau)" < /dev/null
@@ -82,6 +104,7 @@ luau tools/services/garage.luau -a "$(cat $S/Garage.luau)" < /dev/null
 luau tools/services/collision.luau -a "$(cat $S/Physics.luau)" < /dev/null
 luau tools/services/breakables.luau -a "$(cat $S/Breakables.luau)" < /dev/null
 luau tools/services/breakables_client.luau -a "$(cat src/client/Controllers/Breakables.luau)" < /dev/null
+luau tools/services/pad_guide.luau -a "$(cat src/client/Controllers/PadGuide.luau)" < /dev/null
 luau tools/services/sprint_hint.luau -a "$(cat src/client/Controllers/Sprint.luau)" < /dev/null
 luau tools/services/drive_input.luau -a "$(cat src/client/Controllers/DriveInput.luau)" < /dev/null
 luau tools/services/flight_floor.luau -a "$(cat src/client/Controllers/DriveController.luau)" < /dev/null
@@ -89,6 +112,7 @@ luau tools/services/drive_client.luau -a "$(cat src/client/Controllers/DriveCont
 luau tools/services/drive_camera.luau -a "$(cat src/client/Controllers/DriveCamera.luau)" < /dev/null
 luau tools/services/island_far_probes.luau -a "$(cat src/client/Controllers/IslandFar.luau)" < /dev/null
 luau tools/services/ghost_plots.luau -a "$(cat src/client/Controllers/GhostCars.luau)" < /dev/null
+luau tools/services/race_tags.luau -a "$(cat src/client/Controllers/GhostCars.luau)" < /dev/null
 U=src/client/UI
 luau tools/services/hud_words.luau -a "$(cat $U/RaceHud.luau)" "$(cat $U/DriveHud.luau)" "$(cat $U/Tablet.luau)" "$(cat $U/TopBar.luau)" "$(cat $U/Tutorial.luau)" "$(cat $U/TutorialSteps.luau)" < /dev/null
 luau tools/services/tutorial_flow.luau -a "$(cat $U/Tutorial.luau)" < /dev/null

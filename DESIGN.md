@@ -46,8 +46,9 @@ the centre, is `docs/specs/island.md`.
   part count runs on a mocked Roblox runtime, `tools/lib/rbxmock.luau`).
 
 ## Core loop
-1. Join in the **race lobby** on the south promenade, right behind the starting grid. A claim
-   screen offers the six team colours (taken ones show their owner; QUICK PICK takes the first
+1. Join at the **hub** on the infield plaza: the RACE LOBBY pad between the trophy monument and
+   the three leaderboards, facing them (owner, 2026-12-03: the spawn, the race lobby and the place
+   with the trophies and leaderboards are one spot; `Circuit.Hub`). A claim screen offers the six team colours (taken ones show their owner; QUICK PICK takes the first
    free one); walking into a free paddock claims it too (or landing in one: flying high over it does not). Once claimed, TELEPORT TO MY PADDOCK
    (or the PADDOCK button in the side menu, any time off a race) puts you on the spawn mat 9
    studs off the Dirt Track's edge by the start line, facing along the main straight with the camera behind
@@ -133,10 +134,24 @@ the centre, is `docs/specs/island.md`.
    the client's `Buy` remote ("Walk onto its pad in your paddock to buy it"). Every purchase
    builds in with a staggered rise animation, sound and confetti.
    **Pad guide** (2026-12-02, `docs/TIME_TO_MAX.md` fix 4: cut the time to find and walk to the
-   next pad in half, keeping walk-over pads). The moment the player can pay for a pad, a trail of
+   next pad in half, keeping walk-over pads; on demand since 2026-12-03, the owner: the always-on
+   trail was too much). Nothing shows until the player presses **FIND NEXT** (a yellow side-menu
+   button with a down arrow, after REWARDS; DPadLeft on a gamepad, and the button is selectable
+   with the gamepad's menu navigation; DPadLeft passes on to the menu while a panel or the
+   how-to-play cards are open or the gamepad's menu selection is on a button, where it moves the
+   selection, so it never starts a lead hidden behind a panel or toasts over the shop). A press leads to the next pad they can pay for: a trail of
    yellow lights on the ground leads from them to it, a chasing light running along it toward the
    pad, and the pad gets a pulsing yellow ring and a bouncing yellow arrow over its card (drawn
-   through walls, fixed pixel size, so it reads across the plot and on a phone). No words. Which
+   through walls, fixed pixel size, so it reads across the plot and on a phone), and the button
+   wears its white outline. The lead ends once walking onto that pad buys it (or the pad leaves
+   the server's list), on a second press, after 60 s, when nothing on the plot is affordable any
+   more, and on entering a race; the next pad never lights up by itself. With nothing affordable
+   a press draws nothing and one Info toast says "You need $x more for the next buy pad" (the
+   cheapest pad; never worded "Need $x more", which is the failed-buy toast that brings up a cash
+   pack). Off the plot it says to go back to the paddock; with no paddock, to claim one; in a race,
+   to finish it first. A press right after a walk-on buy (before the server's updated pad list
+   arrives) leaves that pad out of the whole lead, so it leads on to the next pad instead of
+   back to the one underfoot (`PadGuidePick.without`). Which
    pad (`Controllers/PadGuidePick`, tested by `tools/test_pad_guide.luau`): only one the player can
    afford now (a red pad would not buy when they got there), never a locked vehicle or a Robux pad;
    an affordable pad within 16 studs on their floor first, else the one already led to while it
@@ -157,13 +172,14 @@ the centre, is `docs/specs/island.md`.
    it). Like the pad labels, it hides while its box on screen would overlap the side menu, and
    while the pad is behind the camera. The server sends the owner's unlocked item pads (plot-local spot and
    price) as `PadSpots` on every change and on Ready (`Services/BuyPads`), so a pad streamed out
-   on the client is still found. Hidden in a Grand Prix, while a panel is open, off the player's
-   own plot, when nothing is affordable and once walking onto the pad has bought it; shown on foot
-   and in a vehicle. A pad buys only on the edge, walked onto on foot with the cash, so the guide
+   on the client is still found. While a lead is on it hides while a panel is open and off the
+   player's own plot (and comes back while the lead lasts); shown on foot and in a vehicle. A pad buys only on the edge, walked onto on foot with the cash, so the guide
    stays (its ring round the player's feet) after driving onto the pad and hopping out, when the
    pad turns affordable underfoot, and when the next pad of a chain comes up underfoot: each
    needs a step off and back on. "On it" is 3.2 studs, inside BuyPads' 3.4. Client-only parts, no
-   collisions or ray hits, a 0.1 s update and one `BulkMoveTo`.
+   collisions or ray hits, a 0.1 s update and one `BulkMoveTo` (with no lead on, only the pad
+   underfoot is checked). The how-to-play BUILD YOUR PADDOCK card names FIND NEXT and rings it.
+   Tested by `tools/test_pad_guide.luau` and `tools/services/pad_guide.luau` (the real controller).
    **HQ and Team Office.** The HQ button (or B) opens the garage only, titled HQ GARAGE with no
    tab strip: a Robux strip on top (2X CASH, VIP PASS, FLYING CAR, only the passes not owned yet,
    as many as fit one row; nothing in the garage sells for cash), then the vehicles you own with
@@ -264,7 +280,7 @@ the centre, is `docs/specs/island.md`.
    annexes require their land (Kart Circuit needs the East Lot, Club the Old Farm, National the
    Hillside, Championship the Whole Estate). Land resets with the season; old saves get the land
    their tracks imply written in on load.
-4. Vehicle ladder: **on foot → Rusty Roadster → Carbon Sprint (bikes) → Rental Kart → Shifter Kart
+4. Vehicle ladder: **on foot (Running Shoes, the first buy) → Rusty Roadster → Carbon Sprint (bikes) → Rental Kart → Shifter Kart
    → Cigar Classic → Formula 3 → Formula 2 → Grand Prix Motorbike → GP-1**, then GP-1 Evo (S2),
    GP-1 Champion (S3),
    Heritage '76 (S4). Robux: Apex Hypercar, Aero-Formula (flying). Off the ladder: the Sky Shuttle
@@ -283,10 +299,13 @@ the centre, is `docs/specs/island.md`.
    its own paddock stand in front of the HQ at every tier (see **Grand Prix Motorbike** under
    Driving physics). The leaderboards' lap codes are a fixed table (`Vehicles.LAP_CODE`), so the
    new ladder order never re-labels a stored lap.
-   The two Robux cars drive on every plot track but the Kart Circuit (`Vehicles.offTracks`,
-   `Vehicles.allowedOn`; owner, 2026-11-20): its r12-r18 hairpins are too tight for their GP-size
-   bodies even at a crawl, so they sit that tier out ("Too big for the Kart Circuit" on the
-   Tablet) and come back with the Club Circuit. They still race the Grand Prix and roam the island.
+   The Aero-Formula drives on every plot track but the Kart Circuit (`Vehicles.offTracks`,
+   `Vehicles.allowedOn`; owner, 2026-11-20): its r12-r18 hairpins are too tight for its GP-size
+   body even at a crawl, so it sits that tier out ("Too big for the Kart Circuit" on the
+   Tablet) and comes back with the Club Circuit. It still races the Grand Prix and roams the island.
+   The Apex Hypercar sat the Kart Circuit out too until its four-wheel steering (2026-12-03, see
+   Driving physics) gave it a tighter circle than the Rental Kart's: it drives every plot track
+   now, and the 6-DOF bot laps the Kart Circuit in 23.2 s at most 1.2 studs off the centreline.
    The Cigar Classic is on sale with the Kart Circuit and the Shifter Kart and laps the Kart
    Circuit (owner, play-test 2026-12-01: "let the cigar car be available on the cart track";
    `minTrackTier = 1`). Its 14-stud body turns a 16.5-stud full-lock circle, inside the r21 outer
@@ -366,10 +385,10 @@ the centre, is `docs/specs/island.md`.
 
 ## Grand Prix
 - **Schedule.** The first race starts 4 min after a server boots, then one every 15 min.
-  **GO TO RACE** opens one minute before lights out (`Races.ENTRY_LEAD`): it takes you to the race
-  lobby (a plot car is put away) and opens the car picker, where you choose which of your own
-  ground cars to race; you can change it until the grid forms 17 s before the start (43 s of
-  entries). The grid uses the picked car (or your fastest if it was lost since). The event is
+  **GO TO RACE** opens one minute before lights out (`Races.ENTRY_LEAD`): it takes you to the hub,
+  the race lobby on the infield plaza (a plot car is put away; already on the plaza, nothing
+  moves) and opens the car picker, where you choose which of your own ground cars to race; you
+  can change it until the grid forms 17 s before the start (43 s of entries). The grid uses the picked car (or your fastest if it was lost since). The event is
   drawn by weight:
 
   | Event | Laps | Prize mult |
@@ -380,14 +399,49 @@ the centre, is `docs/specs/island.md`.
   | One-Lap Shootout | 1 | x0.8 |
 
 - **Grid.** Up to 12 cars. Each entrant brings their fastest owned ground vehicle (bikes count;
-  on foot cannot enter). Every entrant draws a random grid box, anywhere from pole to the back
-  (`Races.gridSlots`; owner, play-test 2026-11-23: "the player always starts first"); the AI fill
-  the boxes left over from the front back, slowest car first. Fictional AI rivals fill small
-  grids up to 8 cars, on cars one rung either side of the
-  entrants'. Their pace adapts to the field: an entrant's skill is the ideal lap of the car
-  their circuit best was set in over that best (0.8 before they have one), and the AI spread
-  runs from 9% slower to 2% faster than the median entrant, inside 0.62-0.985 of the ideal
-  profile. A driver who matches their best lap fights for the win; a newcomer is not lapped.
+  on foot cannot enter). The whole starting order is drawn at random every race, in every event:
+  every entrant and every AI rival draws a box anywhere from pole to the back, with no order by
+  car speed, entry order or skill (`Races.gridSlots`; owner, play-test 2026-11-23: "the player
+  always starts first"; 2026-12-03: "make the starting position in the races random". Until then
+  the AI filled the boxes left over from the front back, slowest car first). Fictional AI rivals
+  fill small grids up to 8 cars, on cars one rung either side of the entrants' on the cash ladder
+  (`Races.aiVehicle`). A Robux car counts as the rung above the top: a rival drawn round a Hypercar
+  entrant drives the GP-1 Champion or a Hypercar, so no rival ever drives a Robux car its entrant
+  is not in.
+- **AI rivals' pace** (owner, 2026-12-03: "make the other npcs better drivers"; `Races.AI_*`).
+  An entrant's skill is the ideal lap of the car their circuit best was set in over that best
+  (0.86 before they have one). Each rival draws a pace from 7% slower than the median entrant's
+  skill to 2% quicker than it (`AI_SKILL_SPREAD`), as a share of the ideal lap of the entrant's car
+  it was drawn round, and drives that lap time in its own car (`Races.aiSkill`, inside 0.62-0.985
+  of its own ideal), so a rival a rung up is not out of reach and one a rung down is no pushover.
+  Its speed profile loses the time where a driver does: in the corners and the braking for them,
+  a little everywhere, with the straights close to the car's top speed (`SpeedProfile.build` with
+  a skill under 1: at 0.85, 91-94% of the ideal's top speed and 68-81% of its slowest corner
+  speed). It reacts to the lights in 0.12-0.3 s and launches (and leaves its pit box) on 97% of
+  the car's acceleration. Until 2026-12-03 the spread was 9% slower to 2% faster in whatever car
+  it drew (a rival a rung up was out of reach), 0.8 for a newcomer, every profile frame was
+  scaled (a rival on 0.8 drove the straights at 80% of its top speed), the reaction 0.18-0.45 s and
+  the launch at the skill's share of the acceleration. `tools/test_race_ai.luau` races both rules
+  on the real circuit (3-lap Grand Prix, 8 cars, 400 races a row, no tyre wear); the player's win /
+  podium share and mean place, old then new:
+
+  | Player | GP-1 old | GP-1 new | Hypercar old | Hypercar new | Rental Kart old | Rental Kart new |
+  |---|---|---|---|---|---|---|
+  | newcomer, no best, racing at 0.84 | 94% / 100% / 1.05 | 1% / 31% / 4.14 | 100% / 100% / 1.00 | 6% / 66% / 3.10 | 5% / 55% / 3.34 | 2% / 35% / 4.08 |
+  | decent, best 0.90, racing at 0.88 | 4% / 56% / 3.42 | 2% / 36% / 4.11 | 16% / 79% / 2.62 | 10% / 68% / 3.01 | 2% / 31% / 4.16 | 4% / 35% / 3.95 |
+  | decent on a good day, racing at 0.90 | 24% / 88% / 2.28 | 12% / 77% / 2.76 | 42% / 96% / 1.81 | 33% / 92% / 2.10 | 2% / 44% / 3.77 | 16% / 82% / 2.57 |
+  | fast, best 0.95, racing at 0.94 | 12% / 72% / 2.84 | 6% / 55% / 3.39 | 34% / 90% / 2.11 | 18% / 84% / 2.49 | 2% / 36% / 3.98 | 6% / 61% / 3.28 |
+
+  Every GP-1 and Hypercar row is harder than before, and every driver still wins some. The Rental
+  Kart's old field put rivals in the Racing Kart (an ideal lap 17% quicker) out of reach whatever
+  the player did (3.8-4.2th on average from 0.88 to 0.94); now the kart race turns on how you drive.
+  A first cut (2026-12-03) topped the window at the median entrant's best, which left anyone with a
+  circuit best a field no harder than before (a decent GP-1 driver on a good day won 80%); the
+  review raised the top to +2%. The Hypercar columns are the regenerated 320 km/h Hypercar
+  (integration, 2026-12-03); its rivals drive the GP-1 Champion or a Hypercar (`Races.aiVehicle`),
+  and in the old column every ground car including the Robux ones was on the ladder.
+  `tools/test_race_launch.luau` runs RaceService's own `prepareAI`
+  and `pitStep` on the real circuit (reactions, launches and pit exits on `AI_LAUNCH`).
 - **Start.** Cars are held on the grid (engines can rev), then five red lights come on one per
   second, hold for a random moment and go out. Holding is only enforced by the driver's client,
   so the server watches each car from its grid box through the whole 12-second grid wait and the
@@ -414,10 +468,31 @@ the centre, is `docs/specs/island.md`.
   the AI would have run rather than a field frozen part-way. That run-out is silent (no toasts,
   no standings updates), every AI stop in it goes ahead without waiting for a busy crew, and an
   AI lap in it can beat the retired player's fastest lap and so take the fastest-lap bonus from
-  them. The results show for 10 s (`Races.RESULTS_SECONDS`), then every entrant is sent home to
-  their paddock: anyone in their race car, on foot at the circuit or in the pits, and every
-  classified driver on foot anywhere away from their plot (the stands, the podium, the plaza);
-  a driver who already left in another vehicle is left alone (owner, play-test 2026-11-23).
+  them. **Back to the hub at the flag** (owner, 2026-12-03: "as soon as I finish race boot me
+  back to the hub. Like where the leaderboards are"): the moment a driver takes the chequered
+  flag the server streams in the hub on the infield plaza, in front of the three leaderboards
+  (`Circuit.Hub`: a random point within 6 studs of (76, 0) on the RACE LOBBY pad, facing TOP
+  EARNERS, clear of the monument's flags and the planters, checked by `tools/check_circuit.luau`;
+  the same spot as the spawn and the race lobby), removes the race car (the client's drive camera
+  lets go), and puts them there on foot with no velocity (`RaceService` sendToBoards,
+  `Lobby.spawnCFrame`). They stay entered until the race ends, so
+  the held finish moments (UI/Celebrate) and the results card work as before;
+  place, prize, trophies and stats are paid at the results exactly as before. Once they stand at
+  the boards the race lets them go (the player attribute `RaceFinished` = the race's id;
+  `Races.held` is false): the side menu, the shop, the rewards panel, PADDOCK, the tablet and getting
+  a car out (VehicleService's free-roam refusal) work again while the others finish, instead of up
+  to a minute (the 50 s grace and the 10 s results) standing locked at the plaza (2026-12-03
+  review). The timing tower and the FINISHED lap panel give that corner back to the side menu
+  (RaceHud shows the LIVE lap chip, as for anyone watching); the held finish moments and the
+  results card still come. A car taken out then is the player's own and cleanup leaves it alone. When the race closes
+  (the grace runs out, the cap, or the last runner finishes), anyone still running in their race
+  car goes to the leaderboards the same way. The results show for 10 s (`Races.RESULTS_SECONDS`),
+  then cleanup sends home to their paddock anyone still in a race car, on foot at the circuit or
+  in the pits, and every classified driver on foot away from their plot who was not sent to the
+  leaderboards (until 2026-12-03 this sent every finisher home from the plaza too); a driver at the
+  leaderboards stays there. A driver who quits, retires or is disqualified goes home to their
+  paddock as before, and one who already left in another vehicle is left alone (owner, play-test
+  2026-11-23).
 - **Tyres and traction** (`Config/Tyres`). Every race car's traction starts at 100% and wears
   at the 10 Hz race tick, from distance and cornering load: 0.72% per 1,000 studs plus 5.5% per
   1,000 studs per g of lateral load (capped at 5 g; 0.4 of the old rate since 2026-11-19, the
@@ -574,6 +649,46 @@ the centre, is `docs/specs/island.md`.
   `tools/test_physics.luau` holds full lock at 35/55/75 % of top speed, at a steady speed and flat
   out on W: no spin, the GP-1 family at least 1.7 g (measured 2.3-4.0 g) keeping 85 % of its speed,
   a steady yaw rate, and no skid (at most 0.15). Pro is unchanged.
+- **Apex Hypercar** (2026-12-03; the owner: it turns too wide, and "they are paying for that car,
+  it should be ridiculously over powered"). Why it turned badly: 26 degrees of front lock on a
+  10.9-stud wheelbase (the GP cars' length) gave a 24.7-stud circle at a crawl, 2.6 times the
+  Rental Kart's 9.5, and at speed it was the heaviest top car (1250 kg) on the least grippy tyres
+  (mu 1.5, and its CoG height capped the assisted grip at 1.3) with the least downforce for its
+  weight, so it cornered like a Formula 2 (2.06 g on the 60-stud pad, 2.66 g in fast bends). Now:
+  - **Four-wheel steering** (`spec.steering.rear`, `VehicleSpecs.rearSteer` / `wheelSteer`): the
+    rear wheels turn against the front by 0.65 of the front angle up to 20 studs/s, easing to
+    straight at 55 (so a fast bend is the front wheels' alone, as before), 40 degrees of front lock,
+    and every wheel points round the one turning centre (Ackermann; parallel wheels at that lock
+    scrubbed and stalled it). Full-lock circle (CoM path, Standard, keys) 8.6 / 8.8 / 9.1 studs at
+    6 / 10 / 16 studs/s against the Rental Kart's 9.5 / 9.6 / 9.7 (was 24.7 / 25.1 / 25.8). The
+    yaw-rate assists take the front angle less the rear as the kinematic steering. VehicleFX turns
+    the rear wheels too (on other players' screens from the car's yaw rate). No other car changes.
+  - **Grip, power, brakes:** 1050 kg, 1100 kW through all four wheels, tyre mu 2.1, CoG 0.27 m
+    (the assisted grip back to the full 1.3), downforce clA 6.0 on stiffer springs (3.3 / 3.5 Hz,
+    so it keeps the GP cars' ride height at 15 fps), brakes 6.5 g, steering 40 degrees at rest to
+    10 at top speed. Top speed 200 studs/s (320 km/h), past the GP-1 Champion's 185.
+  - Measured (`tools/test_physics.luau`, against its old numbers and the GP-1 Champion): 0-100 in
+    1.50 s (was 2.25; Champion 2.52), 100-0 in 16.8 m (24.6; 19.4), the 60-stud pad 3.00 g at 63
+    studs/s (2.06 at 52; 2.47 at 57), the old fast radius (246 studs) 7.2 g at 196 studs/s (2.66 at
+    121; 5.1 at 165), held full lock at 75 % of top speed 4.8 g (2.9). Every stability check (held
+    lock flat out, slalom, hitch, 15-30 fps, drops) passes: no spin, no skid, no wobble.
+  - It laps every track quickest (`Config/LapTimes`, regenerated): Grand Prix circuit 48.3 s
+    against the Champion's 53.0. It earns like your best earned car, never more: per lap its
+    multiplier is that car's, scaled down by how much quicker it laps that track
+    (`Progress.lapMult`), so per second it earns what your best car would (it used to earn up to
+    17 % more a second on the Dirt Track for lapping faster at the same per-lap pay).
+  - AI rivals race it only against a Hypercar entrant: the Grand Prix AI ladder (`RaceService`
+    ladder) holds the cash cars only and a Robux car counts as the rung above its top
+    (`Races.aiVehicle`), so a Heritage '76 entrant never meets an AI Hypercar that would lap them,
+    and a Hypercar entrant's rivals drive the GP-1 Champion or a Hypercar at a pace drawn round
+    theirs (`Races.aiSkill`). Integration 2026-12-03: the Hypercar lane's first rule (the top of
+    the cash ladder only) left a Hypercar entrant's rivals capped at a GP-1 Champion's best lap,
+    slower than a decent Hypercar driver, which undid the race lane's harder field (a decent
+    driver on a good day won every race in `tools/test_race_ai.luau`).
+  - The body is narrower where the centre tub runs between each pair of wheels (`BodyKit`
+    hypercar: the tub's half-width there comes from the inside wheels' full-lock angles, 52 degrees
+    front and 36 rear, plus 0.12 of air), so a full-lock U-turn shows no tyre in the tub;
+    `tools/test_wheel_clearance.luau` turns every wheel to full lock and checks it.
 - **Hill-hold** (`DriveController`, every mode, ground vehicles; added for the island's 10 %
   climbs). A car stopped on a slope (under 1 stud/s, ground more than 0.5 % off level, so an idle
   car holds on the 1.55 % gate plazas too) with no throttle holds on its brakes through the existing `hold` input; it lets go if it still slides
@@ -861,7 +976,7 @@ the centre, is `docs/specs/island.md`.
   chassis corner and spin the car (owner, 2026-11-20). Cones never collide: a slow car rolls through them, a fast one still scatters them (Breakable props).
 - **Streaming.** The place uses StreamingEnabled. A car is `PersistentPerPlayer` for its driver,
   and a spawn far from the character (the race grid) streams the area in first, so the driver
-  never lands on track that hasn't loaded; the lobby and paddock teleports do the same. A spawn
+  never lands on track that hasn't loaded; the hub and paddock teleports do the same. A spawn
   that pulls the driver out of another car (the race grid from a plot car) keeps asking the
   seat for 1.5 s, because a humanoid still leaving its old seat ignores the first Sit. A vehicle
   can also reach a client in pieces (a first spawn just after joining), so the server stamps the
@@ -991,7 +1106,8 @@ the centre, is `docs/specs/island.md`.
   is hired, their passive "+$x a second" under the cash (none before: the cash sits centred), a 30 px 2X
   BOOST pill (Robux), then up to 3 columns of 44 px square buttons with dark caption tags, count
   badges and small green Robux price pills that hang under the caption tag (2026-12-02: across
-  the button's top edge they hid half the icon): PADDOCK, HQ and REWARDS first, then SHOP, the STARTER
+  the button's top edge they hid half the icon): PADDOCK, HQ, REWARDS and FIND NEXT (the pad guide,
+  yellow, a down arrow) first, then SHOP, the STARTER
   countdown while the offer runs, 2X CASH / VIP / FLY CAR (each hides once owned). No
   pulsing or shine on the Robux buttons, and the Starter Pack popup waits 10 minutes, not 90 s
   (2026-11-19, the owner: the buttons were too big and the Robux too in your face). It keeps
@@ -1006,7 +1122,7 @@ the centre, is `docs/specs/island.md`.
   them; the gamepad's own Y and B pictures beside them after controller input). It sits beside what it talks about (right of the side menu, below the
   next-race pill), clear of RaceHud's top panels and the toasts, above the bottom 40% of a touch
   screen, and draws a 3 px yellow ring that softly fades in and out round the real element (the
-  cash panel, PADDOCK, NEXT RACE, HQ and SHOP); a target that is hidden gets no ring. No world
+  cash panel, PADDOCK, FIND NEXT, NEXT RACE, HQ and SHOP); a target that is hidden gets no ring. No world
   dim, no gamepad selection: you can walk, run and jump with a card up. While the cards are due
   or showing the LocalPlayer attribute `TutorialOpen` is true; the Starter Pack popup and the
   NOT ENOUGH CASH card wait for it.
@@ -1024,10 +1140,15 @@ the centre, is `docs/specs/island.md`.
   Robux car's card has the plain outline and a small Carbon price tag, not the SELECTED green). It closes when entries close. While you are entered in a race (picker, grid,
   lights, racing) or the results card is up, the side menu folds its Robux away: the 2X BOOST pill
   and the 2X CASH, VIP, FLY CAR and STARTER buttons hide and the free buttons close up under the
-  cash. Rivals' name tags are chunky Kit plates: a solid plate in the team colour (navy and racing
-  green lifted to a brighter shade), the 3 px dark outline and a lip, the name in white FredokaOne
-  with its stroke, as wide as the name; tags that would cross on screen sort themselves every
-  frame, nearest first: a farther one steps up a row, else hides until clear. The results toast
+  cash. Rivals' name tags are small chunky Kit plates (owner 2026-12-03: "the floating names were way
+  too big"): a solid plate in the team colour (navy and racing green lifted to a brighter shade),
+  the 2 px dark outline and a 2 px lip, the name in 14 px FredokaOne, white or dark ink by the
+  plate, as wide as the name: 22 px tall and 52 to 104 px wide, sized in pixels so it never grows
+  as a car comes close, drawn out to 160 studs. An AI rival's tag says its surname ("Ashcombe"),
+  another player's their display name; on a player's race car their own Roblox overhead name is
+  hidden while they drive it, so every car in the race reads the same. Tags that would cross on
+  screen sort themselves every frame, nearest first: a farther one steps up a row (its height and a
+  3 px gap), else hides until clear. The results toast
   says the place in words ("3rd place in the Grand Prix", never "P3"; the podium band reads
   "2ND PLACE"), and a driver who retired gets only the "You retired from the race" toast when it
   happens, not a second one with the results. The results card's Race Day strip is small and
@@ -1128,7 +1249,7 @@ fails if a tier-0 lap drifts outside 0.97-1.08 of it. `Progress.incomeRate`,
 
 | Milestone | Time |
 |---|---|
-| First purchase, the Rusty Roadster ($25) | 0:12 |
+| First purchase, the Running Shoes ($25), then the Rusty Roadster ($40, needs the shoes) | 0:12 |
 | Back Field / West Lot / East Lot | 1:36 / 4:26 / 5:26 |
 | Carbon Sprint Bike | 4:58 |
 | First kart | 7:31 |
@@ -1149,7 +1270,8 @@ fails if a tier-0 lap drifts outside 0.97-1.08 of it. `Progress.incomeRate`,
 
 The 2026-12-02 pacing pass (`docs/TIME_TO_MAX.md` "What to change" 1, 2, 3 and 5) made the
 start cheaper so young players get a vehicle, the Kart Circuit and passive income sooner: Rusty
-Roadster $90 to $25 (now the very first buy, before Clear the Junk), East Lot $1,200 to $600,
+Roadster $90 to $25 (then the very first buy; since the owner's 2026-12-03 order the Running Shoes
+are first at $25 and the Roadster, which now requires them, second at $40), East Lot $1,200 to $600,
 Hand-Painted Sponsor Sign $1,500 to $800, Carbon Spikes $2,000 to $1,000, Rental Kart $2,200 to
 $1,200, Kart Circuit $5,500 to $3,000, Reserve Driver $11,000 to $4,000, Shifter Kart $20,000 to
 $12,000 and Cigar Classic $60,000 to $35,000. They are hand-set, so `tools/calibrate.luau` would
@@ -1234,7 +1356,9 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   calendar days; never racing is slightly quicker in play time (races take session time and the
   cash is not needed). Only the grinder depends on races: never racing adds ~30 min to Season 4.
 - The pad guide's effect is an assumption until play-test data comes in: half the time to notice
-  and walk to a pad (`GUIDE_FACTOR`). The default run and the table above are without it (the
+  and walk to a pad (`GUIDE_FACTOR`). Since 2026-12-03 the guide only shows when FIND NEXT is
+  pressed, so that factor is a ceiling (every pad found with the guide); the default run without
+  it is the floor. The default run and the table above are without it (the
   ARCHES numbers were set before it); `luau tools/sim_players.luau -a 120 1000 guide` runs with it.
   With the pacing prices and the guide together: casual kid first driver 0:20 / day 3, Season 1
   complete 0:58 / day 9, Season 4 complete 2:58 / day 26, Season 10 5:56 / day 52; regular Season 4
@@ -1244,7 +1368,7 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   `docs/TIME_TO_MAX.md`'s fix-6 prediction. The greedy sim does not change (it buys in 4 s).
 
 ## World
-- The central complex (plots, circuit, hub, lobby and promenades) stands on its quays at Y = 0,
+- The central complex (plots, circuit, hub, terrace and promenades) stands on its quays at Y = 0,
   inside |x| 1,040 and |z| 932, in **Paddock Bay** at the middle of **Emberfrost Island**, with
   water all round. The island is described under **Emberfrost Island** at the end.
 - Two rows of three 640×500 plots face each other across the **Grand Prix circuit**. Each row's
@@ -1256,15 +1380,25 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   stop at the barriers' colliders; an invisible FootBarrier wall from the ground to each fence's
   rail stops walkers: owner, play-test 2026-11-23, "the track fences are not solid"). It is
   dressed as a sponsored Grand Prix stadium (see **Grand Prix stadium** at the end).
-- The **race lobby** (`World.Lobby`) is the spawn: a RACE LOBBY pad on the south promenade, a
-  GRAND PRIX arch with a team-colour band over the opening in the promenade wall, and a paved
-  viewing terrace with benches in the gap between the main grandstands, looking over the back of
-  the grid. The opening is level with the road, so a free-roam car can drive onto the terrace;
-  the guard puts it back on the road beside it ("That's the race lobby: cars stay on the road").
-- The **infield plaza** holds the trophy monument, the Robux showroom (Aero-Formula and
-  Hypercar on turntables), the daily kiosk (a "Daily Reward / Open" prompt at its counter, E, 8 studs, on foot, opens
-  the DAILY tab of the rewards panel) and the three leaderboards. Two footbridges link the
-  promenades to the infield over the track.
+- The **south viewing terrace** (`World.Terrace`): a GRAND PRIX sign beam with a team-colour
+  band over the opening in the south promenade wall, and a paved terrace with benches in the gap
+  between the main grandstands, looking over the back of the grid. It was the race lobby and the
+  spawn until 2026-12-03; now it is only a place to watch from. The opening is level with the
+  road, so a free-roam car can drive onto the terrace; the guard puts it back on the road beside
+  it ("That's the viewing terrace: cars stay on the road").
+- The **infield plaza** is the **hub** (owner, 2026-12-03: "the race lobby should be the same spot
+  where u spawn in which should eb the same spot as the main place with all the trophies and
+  leaderboards"). It holds the trophy monument, the Robux showroom (Aero-Formula and Hypercar on
+  turntables), the daily kiosk (a "Daily Reward / Open" prompt at its counter, E, 8 studs, on
+  foot, opens the DAILY tab of the rewards panel), the three leaderboards and, between the
+  monument's team flags and the boards, the RACE LOBBY pad (`Circuit.Hub`: centre (76, 0), 22
+  across). The SpawnLocation is on the pad: every session starts there, and so does every respawn
+  until a paddock is claimed (after that, respawns are at home). GO TO RACE, the chequered flag
+  and QUIT RACE without a paddock all land on the pad too (`Lobby.spawnCFrame`: within 6 studs of
+  its centre, facing TOP EARNERS with the other two boards either side and the monument behind),
+  and anywhere on the plaza counts as already being there (`Lobby.contains`). Two footbridges
+  link it to the promenades and the paddocks over the track (north bridge straight up the north
+  path, south bridge from the plaza's east side).
 - Each plot: a team fence round the land you own (9 studs to the rail; its parts are car
   barriers, and an invisible FootBarrier wall to the post tops stops walkers too, past any jump:
   owner, play-test 2026-11-23), wasteland beyond it, team HQ at the promenade
@@ -1320,7 +1454,7 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   is short and simple, and the tracks get funkier tier by tier). 300 studs at width 14: two
   56-stud straights and two r30 semicircles (`Config/Tracks`, four fillet vertices). r30 is the
   tightest bend every car allowed on tier 0 can take, the Hypercar and the Aero-Formula pass cars
-  included (6-DOF, at full pace: the Hypercar runs 2 studs wide, the Aero-Formula 6). The start
+  included (6-DOF, at full pace: the Hypercar runs 1.1 studs wide, the Aero-Formula 6). The start
   straight runs along z -125 past a plywood start gate; the spawn is at (-8, -141), beside the
   start line. The racing line is flat. The dirt meets the lawn on a 4-stud sloped verge (about
   8.5 degrees, trampled dirt then dead grass), not a step, so a bike riding back on is never
@@ -1458,7 +1592,7 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
 
   | Kind | Where | What happens | Weight (kg) |
   |---|---|---|---|
-  | Bench | promenades, lobby terrace, island lookouts and pads | splinters: seat and back split into planks, the iron legs fly | 9 |
+  | Bench | promenades, viewing terrace, island lookouts and pads | splinters: seat and back split into planks, the iron legs fly | 9 |
   | Crate | empty Dirt Track crates | splinters | 5 |
   | Cafe | quay strip cafe sets | the table, stools and parasol tip over and scatter | 5 |
   | Chair | empty folding chairs, the cool box | scatter | 2 |
@@ -1523,7 +1657,10 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   bought ahead of time lasts until a missed day uses it; the shop shows STREAK SAVED while one
   is held. Shop and Rewards scroll on short phone screens instead of refusing to open, and
   gamepad B closes them before it can start the hold-to-exit.
-- Robux vehicles earn the same per lap as the owner's best earned car: fun, not pay-to-win.
+- Robux vehicles earn like the owner's best earned car, never more per lap nor per second: fun,
+  not pay-to-win (`Progress.lapMult`: a Robux car that laps quicker, the Apex Hypercar, has its
+  lap pay scaled down by the lap-time ratio on that track). AI rivals drive one only when drawn
+  round an entrant in that car (`Races.aiVehicle`).
 - **Pushing Robux.** Four Robux-green pads stand together in the Robux corner by the
   Aero-Formula's plinth (X 113, Z -241 to -208, `Land.ROBUX_CORNER`), with the Apex Hypercar's
   locked showcase west of the plinth, out of the walk in front of the garages (2X CASH, VIP,
@@ -1570,6 +1707,15 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   best, green faster, yellow slower; no tyre-compound colours. No racing trim and no idle motion
   on Robux surfaces.
 - Vehicles are procedural (`BodyKit`); everything else procedural from `Util/Geometry`.
+- **Drivers** (2026-12-03, the owner: "the way I sat in the car was awful like off center. Also
+  slap a helmet on me"). The player's own avatar sits in every car on its centreline: a template's
+  Seat attachment is on x = 0, unrotated, and Roblox's SeatWeld only lifts the avatar straight up
+  from it (`tools/test_seat_fit.luau`; the Apex Hypercar is a centre-seat car between twin headrest
+  fairings). While seated in anything but a bicycle or the Sky Shuttle the player wears a racing
+  helmet (`Shared/Vehicle/Helmet`, built by VehicleService on the server so everyone sees it): a
+  shell in the car's Primary paint, a Secondary crown stripe and a dark visor band, sized from the
+  head (R15, R6, scaled), hats, hair and glasses hidden under it and put back when it comes off
+  (out of the seat, a death, a respawn, the car removed).
 - **Every model and build is screenshot-reviewed from all angles** (front, rear, both sides,
   top, low three-quarters, underside where visible) for z-fighting, gaps, floating parts and
   texture stretching before it ships. `tools/dev/zscan2.luau` finds coplanar faces that differ in
@@ -1743,7 +1889,7 @@ review; the fixes from that review are not yet seen in Studio. VERSION 6 (the wi
 roads below) is checked offline only: it has not been baked, seen or driven in Studio, and no one
 has driven the island by keyboard (`docs/STATUS.md`).
 
-**Hard rule: the centre does not change.** The plots, circuit, hub, lobby and promenades stay on
+**Hard rule: the centre does not change.** The plots, circuit, hub, terrace and promenades stay on
 their quays at Y = 0. No terrain is ever written inside |x| < 1,040 and |z| < 932. The harbour bed
 is exactly -14 at every quay face, so the hub walls and the plot harbour quays sink 1 into sand
 and the yachts still float.
@@ -2010,7 +2156,7 @@ and the yachts still float.
 - **The way out.** Each paddock's gate (plot-local X -95, 28 wide) opens onto the **promenade
   road**: a two-lane asphalt road down the middle of each promenade (|z| 393 to 421, centre line
   407, lanes 12, `World.PaddockRoad`), flush with the paving, with edge lines, a dashed centre line
-  and zebra crossings at the footbridge stairs and the lobby. Sidewalks stay either side: the
+  and zebra crossings at the footbridge stairs and the viewing terrace. Sidewalks stay either side: the
   circuit side (|z| 380 to 393, benches) and the fence side (|z| 421 to 430, lamps, hedges, door
   aprons). At each end the road runs on over a **car bridge** (`Island.CarBridges`, 4 in all, 34
   wide with a 28 road, glass rails, three girders and five pile bents) across the channel, rising
@@ -2018,7 +2164,8 @@ and the yachts still float.
   across the plaza (lane paint to the Bayshore) onto the island roads. The plaza rail is open
   across each car bridge mouth (no bollards); the footbridges keep theirs. The palms and food
   trucks moved off the promenade onto the quay strips beside the plots (|x| 1,012 to 1,030), and
-  the lobby spawn pad moved onto the viewing terrace (z -365).
+  the lobby spawn pad moved onto the viewing terrace (z -365; on 2026-12-03 it moved again, to the
+  hub on the infield plaza).
 - **Inside the yard** a paddock road (`Land.driveway`, dirt at the Starter Yard, asphalt after,
   0.16 thick so its top is 0.08 over the ground) runs from the gate north to the garage apron:
   between the old vault spot (empty, kept clear so no pad moves) and the garage row at the camp and the workshop (x -96 to -71), or west of
@@ -2081,7 +2228,7 @@ and the yachts still float.
   |---|---|---|
   | Home | back on its owner's plot (4 inside the fence) | a plot car again, not moved |
   | Circuit | a ground car inside the promenade walls (\|x\| ≤ 960, \|z\| < 378) | the promenade road: "The Grand Prix circuit is closed during the race" while a race is on it (`RaceState` Grid, Lights, Racing or Finishing), else "The Grand Prix circuit is closed between races" (the results and the wait for the next race count as between) |
-  | Lobby | the same, on the race lobby's terrace (`World.Lobby`: x -168 to -112, z -378 to -344, 4 studs wider): a car driven in off the south promenade road through the opening in its wall, which is level with the road | the south promenade road beside it, its right-hand lane: "That's the race lobby: cars stay on the road" (`Roam.inLobby`) |
+  | Terrace | the same, on the south viewing terrace (`World.Terrace`: x -168 to -112, z -378 to -344, 4 studs wider): a car driven in off the south promenade road through the opening in its wall, which is level with the road | the south promenade road beside it, its right-hand lane: "That's the viewing terrace: cars stay on the road" (`Roam.onTerrace`) |
   | Water | a ground car's chassis under +1 (4 over the surface: a car afloat rides about 2 over it) over water, off the paddock roads, for 1 s (backup: under -7 anywhere) | the nearest road (in the hub: the paddock road): "Splash! Back on the road" |
   | Lava | in the lake and under 463 | the causeway at once: "Lava! Back on the causeway" |
   | Map edge | \|x\| or \|z\| over 7,400, or under -60 | the nearest road, else the nearest pad: "Back on the road!" |

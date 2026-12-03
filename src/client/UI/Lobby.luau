@@ -1,12 +1,13 @@
 --!strict
 -- Paddock claim screen and the PADDOCK top bar button.
 --
---   * Nobody owns a plot on joining: every session starts in the race lobby, right behind the
---     Grand Prix grid. Until the player owns one (player attribute PlotIndex) a CHOOSE YOUR TEAM
---     panel shows the six teams (Teams.List order) as cards in their colours. A free card claims
---     that paddock (ClaimPlot); a taken one shows TAKEN and its owner's display name (plot model
---     attribute OwnerName) and can't be pressed. QUICK PICK takes the first free one. The cards
---     follow the plot models' OwnerUserId live.
+--   * Nobody owns a plot on joining: every session starts at the hub (the race lobby) on the
+--     infield plaza, by the trophy monument and the leaderboards. Until the player owns one
+--     (player attribute PlotIndex) a CHOOSE YOUR TEAM panel shows the six teams (Teams.List
+--     order) as cards in their colours. A free card claims that paddock (ClaimPlot); a taken one
+--     shows TAKEN and its owner's display name (plot model attribute OwnerName) and can't be
+--     pressed. QUICK PICK takes the first free one. The cards follow the plot models'
+--     OwnerUserId live.
 --   * When PlotIndex appears (a claim here, or walking into a free paddock) the panel turns into
 --     a confirmation, TEAM <COLOUR> IS YOURS, with TELEPORT TO MY PADDOCK (GoToPlot) and STAY
 --     HERE. Someone who walked in is already home, so for them it just closes.
@@ -354,9 +355,11 @@ local function raceState(): string
 	return if type(s) == "string" then s else Races.States.Idle
 end
 
+-- an entrant the race still holds (past the flag at the leaderboards it lets go: Races.held)
 local function raceLocked(): boolean
 	local id = workspace:GetAttribute("RaceId")
-	return id ~= nil and player:GetAttribute("RaceEntered") == id and RACE_LOCKED[raceState()] == true
+	return Races.held(id, player:GetAttribute("RaceEntered"), player:GetAttribute("RaceFinished"))
+		and RACE_LOCKED[raceState()] == true
 end
 
 local function driving(): boolean
@@ -1679,6 +1682,7 @@ function Lobby.init()
 		update()
 	end)
 	player:GetAttributeChangedSignal("RaceEntered"):Connect(update)
+	player:GetAttributeChangedSignal("RaceFinished"):Connect(update)
 	workspace:GetAttributeChangedSignal("RaceId"):Connect(update)
 	workspace:GetAttributeChangedSignal("RaceState"):Connect(function()
 		update()

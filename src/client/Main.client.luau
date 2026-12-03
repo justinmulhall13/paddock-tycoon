@@ -41,7 +41,7 @@ local LATER: { Entry } = {
 	{ name = "Shop", path = { "UI", "Shop" } },
 	{ name = "Offers", path = { "UI", "Offers" } }, -- after Shop and TopBar: timed Robux offers and cash nudges
 	{ name = "PadFX", path = { "Controllers", "PadFX" } }, -- bobs the Robux pad labels the server tags
-	{ name = "PadGuide", path = { "Controllers", "PadGuide" } }, -- the trail of lights to the next pad you can afford
+	{ name = "PadGuide", path = { "Controllers", "PadGuide" } }, -- FIND NEXT (after TopBar): the trail of lights to the next pad you can afford, on demand
 	{ name = "GarageGate", path = { "Controllers", "GarageGate" } }, -- the parked vehicles' prompts: owner only, off while seated
 	{ name = "PromptSight", path = { "Controllers", "PromptSight" } }, -- garage, office and kiosk prompts: line of sight from the body, not the camera
 	{ name = "DriveChoice", path = { "UI", "DriveChoice" } }, -- the garage's drive chooser: Take to track or Drive outside

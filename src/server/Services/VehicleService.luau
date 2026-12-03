@@ -49,6 +49,7 @@ local Teams = require(Shared.Config.Teams)
 local Races = require(Shared.Config.Races)
 local VehicleSpecs = require(Shared.Vehicle.VehicleSpecs)
 local BodyKit = require(Shared.Vehicle.BodyKit)
+local Helmet = require(Shared.Vehicle.Helmet)
 local TrackPath = require(Shared.Track.TrackPath)
 local CircuitPath = require(Shared.Track.CircuitPath)
 local Net = require(Shared.Net.Net)
@@ -159,6 +160,8 @@ type Car = {
 	connections: { RBXScriptConnection },
 	massless: { [BasePart]: boolean }, -- seated character parts -> original Massless
 	charConn: RBXScriptConnection?,
+	helmetChar: Model?, -- the character wearing this car's helmet (Helmet), while seated
+	helmetConn: RBXScriptConnection?, -- hides a head accessory that arrives while it is on
 	vacantSince: number?,
 	strikes: number,
 	streamAt: number?, -- when streamAhead last asked (os.clock)
@@ -988,7 +991,7 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode, raceTeam: 
 
 	local seat = Instance.new("Seat")
 	seat.Name = "DriverSeat"
-	seat.Size = Vector3.new(1.4, 0.4, 1.4)
+	seat.Size = BodyKit.SEAT_SIZE
 	seat.CFrame = seatCF
 	seat.Transparency = 1
 	visual(seat)
@@ -1018,7 +1021,62 @@ end
 
 -- ─────────────────────────────── seating ───────────────────────────────
 
+-- The helmet comes off with everything else restoreCharacter undoes: the seat emptied (getting
+-- out, a death, a respawn), the car removed, or a new sit (which puts it back on).
+local function takeHelmet(car: Car)
+	local conn = car.helmetConn
+	if conn then
+		conn:Disconnect()
+		car.helmetConn = nil
+	end
+	local char = car.helmetChar
+	if char then
+		car.helmetChar = nil
+		Helmet.remove(char)
+	end
+end
+
+-- The driver's helmet in the car's own paint (the team livery or the Gold Livery as painted, so
+-- the driver matches the car), the BodyKit defaults on a placeholder body.
+local function helmetColours(car: Car): Helmet.Colours
+	local found: { [string]: Color3 } = {}
+	local body = car.model:FindFirstChild("Body")
+	if body then
+		for _, d in body:GetDescendants() do
+			if d:IsA("BasePart") then
+				local paint = d:GetAttribute("Paint")
+				if type(paint) == "string" and found[paint] == nil then
+					found[paint] = d.Color
+				end
+			end
+		end
+	end
+	return {
+		primary = found.Primary or BodyKit.DEFAULT_PRIMARY,
+		secondary = found.Secondary or BodyKit.DEFAULT_SECONDARY,
+		accent = found.Accent or BodyKit.DEFAULT_ACCENT,
+	}
+end
+
+local function giveHelmet(car: Car, char: Model)
+	takeHelmet(car)
+	if not Helmet.wears(car.vehicle.class) or not Helmet.put(char, helmetColours(car)) then
+		return
+	end
+	car.helmetChar = char
+	car.helmetConn = char.ChildAdded:Connect(function(d: Instance)
+		-- an accessory's Handle and weld can arrive a moment after it
+		task.defer(function()
+			local head = char:FindFirstChild("Head")
+			if car.helmetChar == char and head and head:IsA("BasePart") and Helmet.onHead(d, head) then
+				Helmet.hide(d)
+			end
+		end)
+	end)
+end
+
 local function restoreCharacter(car: Car)
+	takeHelmet(car)
 	local conn = car.charConn
 	if conn then
 		conn:Disconnect()
@@ -1301,6 +1359,9 @@ local function onOccupant(car: Car)
 			return
 		end
 		makeMassless(car, char :: Instance)
+		if char and char:IsA("Model") then
+			giveHelmet(car, char)
+		end
 		car.vacantSince = nil
 		car.model:SetAttribute("Parked", nil)
 		local prompt = car.prompt
@@ -1423,6 +1484,8 @@ local function place(player: Player, v: Vehicles.Vehicle, cf: CFrame, mode: Mode
 			connections = {},
 			massless = {},
 			charConn = nil,
+			helmetChar = nil,
+			helmetConn = nil,
 			vacantSince = nil,
 			strikes = 0,
 			strikePos = nil,
@@ -1832,12 +1895,13 @@ function Roam.hubTarget(x: number, z: number, hx: number, _hz: number): CFrame
 	return frame(px, paddockRoadY(math.abs(px)) + ROAM_RESET_LIFT, pz, dx, 0)
 end
 
--- On the race lobby's terrace (World.Lobby, LOBBY_PAD wider): the opening in the south promenade
--- wall onto it is level with the road, so a car can drive in, and the circuit rule sends it back.
-local LOBBY = World.Lobby
-local LOBBY_PAD = 4
-function Roam.inLobby(x: number, z: number): boolean
-	return x >= LOBBY.gapX0 - LOBBY_PAD and x <= LOBBY.gapX1 + LOBBY_PAD and z >= LOBBY.terraceZ0 - LOBBY_PAD and z <= LOBBY.terraceZ1 + LOBBY_PAD
+-- On the south viewing terrace (World.Terrace, TERRACE_PAD wider): the opening in the south
+-- promenade wall onto it is level with the road, so a car can drive in, and the circuit rule sends
+-- it back.
+local TERRACE = World.Terrace
+local TERRACE_PAD = 4
+function Roam.onTerrace(x: number, z: number): boolean
+	return x >= TERRACE.gapX0 - TERRACE_PAD and x <= TERRACE.gapX1 + TERRACE_PAD and z >= TERRACE.terraceZ0 - TERRACE_PAD and z <= TERRACE.terraceZ1 + TERRACE_PAD
 end
 
 -- What the guard does with a Roam car at (x, y, z) this tick (island spec §6.4, §6.5): nil (nothing),
@@ -2069,13 +2133,16 @@ local function roamClosed(): string?
 	return nil
 end
 
--- Registered in, or driving, a Grand Prix: why free roam is refused (nil = free to roam).
+-- Registered in, or driving, a Grand Prix: why free roam is refused (nil = free to roam). A
+-- driver past the flag (RaceFinished, set at the leaderboards: Races.held) is free again while the
+-- race finishes (owner, 2026-12-03: "as soon as I finish race boot me back to the hub").
 local function inGrandPrix(player: Player): string?
 	local current = active[player]
 	if current and not current.destroyed and current.mode == "Race" then
 		return "You're in a race"
 	end
-	if player:GetAttribute("RaceEntered") ~= nil then
+	local entry = player:GetAttribute("RaceEntered")
+	if Races.held(entry, entry, player:GetAttribute("RaceFinished")) then
 		return "You're entered in the Grand Prix. Leave the race to roam the island"
 	end
 	return nil
@@ -2178,9 +2245,10 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 		local cf: CFrame
 		local reason: string
 		if rule == "circuit" then
-			-- (driven in off the promenade road through the lobby's opening: the lobby, not the circuit)
+			-- (driven in off the promenade road through the terrace's opening: the terrace, not the
+			-- circuit)
 			cf = Roam.hubTarget(pos.X, pos.Z, hx, hz)
-			reason = if Roam.inLobby(pos.X, pos.Z) then "That's the race lobby: cars stay on the road" else circuitClosed()
+			reason = if Roam.onTerrace(pos.X, pos.Z) then "That's the viewing terrace: cars stay on the road" else circuitClosed()
 		elseif rule == "flight" then
 			cf, reason = Roam.flightClamp(pos.X, pos.Y, pos.Z, hx, hz), "That's the edge of the flying zone"
 		elseif rule == "lava" then
