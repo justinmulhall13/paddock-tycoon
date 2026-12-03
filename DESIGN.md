@@ -305,7 +305,13 @@ the centre, is `docs/specs/island.md`.
    is one spot in the HQ (Land ROLE `driver`, a strict chain). They are spread evenly round the
    lap, driver k `Economy.aiStagger(k, n)` = (k-1)/n of a lap ahead (`Services/AIDrivers` pays
    and `Controllers/GhostCars` draws on that one clock; `tools/check_tracks.luau` keeps five
-   ghost cars at least 40 studs apart on every tier). Prices are hand-tuned with `tools/sim.luau`
+   ghost cars at least 40 studs apart on every tier). On another player's plot the client works
+   out the lap path and speed profile from 1,400 studs, then brings the cars in one a frame within
+   900 (each posed the frame it appears, staggered by the final driver count); past 1,000 they
+   leave the scene (no engine voice) and come back as they were, and only past 1,800, a changed
+   driver count or a removed plot are they destroyed. At most one piece of this work runs a frame
+   (2026-12-02, outdoor audit PERF-5: the lap, the pace and all five cars came in one frame, a
+   hitch for each plot along the promenade). Prices are hand-tuned with `tools/sim.luau`
    so early drivers help without collapsing the season (the plot maxes 14% sooner than with two).
    The Reserve Driver is $4,000 (was $11,000 until the 2026-12-02 pacing pass, `docs/TIME_TO_MAX.md`
    fix 1): passive income is what brings young players back, so it comes right after the Kart
@@ -2240,8 +2246,17 @@ and the yachts still float.
   27,617-character StringValue. The client (`Controllers/IslandFar`) builds it locally as wedges in
   the terrain colours, with far sea tiles 5 under the water and a stand-in slab for the hub, and
   shows each cell only where its own terrain has streamed out (it probes with
-  `Terrain:ReadVoxels` every 0.5 s within 3,000). The mesh lies under the real ground and sea
+  `Terrain:ReadVoxels` every 0.5 s). The mesh lies under the real ground and sea
   everywhere, so it never z-fights. That is about 5,000 local parts with no collision or shadows.
+  The probe (2026-12-02, outdoor audit PERF-3: the old pass read up to eight voxels at about 400
+  points out to 3,000, 120 a frame, and stuttered slower devices twice a second): each mesh vertex
+  within `FarView.probeRange` capped at the streaming target radius plus two cells (1,536; the
+  place streams out Opportunistic, so terrain past that is gone) is read as the one 4-stud voxel
+  column at the vertex, from 9 under it to 1 over (`PROBE_DEPTH`: deep enough that a hillside
+  falling away across the column still reads as loaded, so the far sea and the silhouettes never
+  pull in over loaded ground), about 110 reads a pass, 40 a frame, with no closure or table per
+  read. The hide radius therefore tops out at about 1,400. The server's stream-ahead reaches at
+  most 1,000 + the 256 minimum radius ahead of a car, inside the probe range.
   Each far triangle takes the colour of its band: Snow where it stands over 660 (60 under the snow
   line), and where it is steeper than 34 degrees Rock (Basalt on Basalt and Ground), so the far
   peaks keep their snow caps and cliffs; sand, lava and water keep their own colours.

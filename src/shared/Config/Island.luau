@@ -666,7 +666,7 @@ Island.MaterialColors = table.freeze({
 Island.FarView = {
 	seaColor = { 30, 112, 134 }, -- the far sea plane (5 under the water surface)
 	hubColor = { 96, 128, 74 }, -- the hub stand-in slab inside WorldHub's base slab (the plots' grass)
-	probeRange = 3000, -- vertices this close to the player are probed for streamed terrain
+	probeRange = 3000, -- vertices this close to the player are probed for streamed terrain (IslandFar caps it at Streaming.targetRadius + 2 cells, 1536)
 	probeRate = 0.5, -- seconds between probe passes
 	minTile = 128, -- the smallest far sea tile (at the edge of the streamed disk)
 }
