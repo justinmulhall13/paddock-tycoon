@@ -1563,20 +1563,22 @@ local function freeze(chassis: BasePart)
 	chassis.AssemblyAngularVelocity = Vector3.zero
 end
 
--- `wasAnchored`: whether the car was anchored before this reset began (default: now). A far Roam
--- reset freezes the car while it streams the target, so it passes the state from before that.
-local function resetCar(car: Car, cf: CFrame, reason: string, wasAnchored: boolean?)
+-- `before`: the car as it was when this reset began (default: now). A far Roam reset freezes the
+-- car while it streams the target, so it passes whether it was anchored and how fast it was going
+-- from before that, and says it already told the driver (roamReset tells them at the freeze).
+type ResetBefore = { anchored: boolean, speed: number, notified: boolean }
+local function resetCar(car: Car, cf: CFrame, reason: string, before: ResetBefore?)
 	local chassis = car.chassis
 	-- held anchored while the server owns it: server-side the car has no downforce or suspension
 	-- forces, so an unanchored car would drop from the reset height at full gravity
-	local anchoredBefore = if wasAnchored == nil then chassis.Anchored else wasAnchored
+	local anchoredBefore = if before then before.anchored else chassis.Anchored
 	-- in the output, so a "rubber banding" report can be matched to the server moving the car
 	print(("[VehicleService] reset %s (%s, %s%s) at %.0f studs/s: %s"):format(
 		car.player.Name,
 		car.vehicle.id,
 		car.mode,
 		if car.model:GetAttribute("Flying") == true then ", flying" else "",
-		chassis.AssemblyLinearVelocity.Magnitude,
+		if before then before.speed else chassis.AssemblyLinearVelocity.Magnitude,
 		reason
 	))
 	freeze(chassis)
@@ -1589,7 +1591,9 @@ local function resetCar(car: Car, cf: CFrame, reason: string, wasAnchored: boole
 	car.strikePos = nil
 	car.wetSince = nil
 	car.model:SetAttribute("ResetAt", workspace:GetServerTimeNow())
-	notify(car.player, reason, "Bad")
+	if not (before and before.notified) then
+		notify(car.player, reason, "Bad")
+	end
 	task.delay(OWNER_RETURN_DELAY, function()
 		-- a parked vehicle (driver out) stays anchored, as onVacant left it
 		if car.destroyed or anchoredBefore or car.vacantSince ~= nil then
@@ -1986,8 +1990,11 @@ function Roam.flightClamp(x: number, y: number, z: number, hx: number, hz: numbe
 end
 
 -- Roam resets: a near one at once; a far one (over Island.Streaming.farReset) freezes the car,
--- streams the target in for the driver in its own task, then moves it. The guard skips the car
--- meanwhile (car.resetting).
+-- tells the driver why at once (not after the wait: a car stopped dead with no word reads as a
+-- bug), streams the target in for the driver in its own task for at most ROAM_RESET_STREAM_WAIT,
+-- then moves it. The guard skips the car meanwhile (car.resetting). The wait is shorter than a
+-- spawn's: PauseOutsideLoadedArea holds the driver if the car lands before the ground has loaded.
+local ROAM_RESET_STREAM_WAIT = 3
 local function roamReset(car: Car, cf: CFrame, reason: string)
 	if car.resetting then
 		return
@@ -1998,17 +2005,22 @@ local function roamReset(car: Car, cf: CFrame, reason: string)
 		return
 	end
 	car.resetting = true
-	local wasAnchored = car.chassis.Anchored
+	local before: ResetBefore = {
+		anchored = car.chassis.Anchored,
+		speed = car.chassis.AssemblyLinearVelocity.Magnitude,
+		notified = true,
+	}
 	freeze(car.chassis)
+	notify(car.player, reason, "Bad")
 	task.spawn(function()
 		pcall(function()
-			car.player:RequestStreamAroundAsync(cf.Position, Island.Streaming.requestTimeout)
+			car.player:RequestStreamAroundAsync(cf.Position, math.min(ROAM_RESET_STREAM_WAIT, Island.Streaming.requestTimeout))
 		end)
 		car.resetting = false
 		if car.destroyed or active[car.player] ~= car then
 			return
 		end
-		resetCar(car, cf, reason, wasAnchored)
+		resetCar(car, cf, reason, before)
 	end)
 end
 

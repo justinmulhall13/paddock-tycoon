@@ -856,15 +856,44 @@ do
 	check(near(pg.root.Position.X, -1450, 1e-9) and lastNote(pg) == nil, "on foot on a plot: left alone")
 end
 
--- f. out of the map (ground): nearest depot pad, streamed
+-- f. out of the map (ground): nearest depot pad, streamed. The driver is told why the moment the
+-- car stops (not after the stream wait), once; the wait is short; the log has the real speed.
 local pf = newPlayer("F", 6)
 pf.streamYield = true
 car = newCar(pf, "F2", v3(7450, 10, 0), v3(1, 0, 0), 2, nil)
+car.chassis.AssemblyLinearVelocity = v3(120, 0, 0)
+local printed: { string } = {}
+env.print = function(...: any)
+	local parts = table.pack(...)
+	for i = 1, parts.n do
+		parts[i] = tostring(parts[i])
+	end
+	table.insert(printed, table.concat(parts, " ", 1, parts.n))
+end
+local notesF = #notes
 T.guardCar(car, clock)
+check(car.resetting == true and car.chassis.Anchored == true and #car.model.pivots == 0, "bounds: a far reset holds the car while the target streams in")
+check(#notes == notesF + 1 and lastNote(pf) == "Back on the road!", "bounds: told why at once, before the stream wait (%s)", tostring(lastNote(pf)))
+-- (at 120 studs/s the car also streamed the road ahead of it: streamAhead)
+local function padStreams(): { any }
+	local found = {}
+	for _, e in pf.streams do
+		if near(e.pos.X, 2640, 1e-6) and near(e.pos.Y, 400, 1e-6) then
+			table.insert(found, e)
+		end
+	end
+	return found
+end
+local padF = padStreams()
+check(#padF == 1 and padF[1].timeout <= 3, "bounds: the stream wait is at most 3 s (%s)", tostring(padF[1] and padF[1].timeout))
 advance(0.6)
+env.print = nil
 pv = car.model.pivots[1]
 check(pv ~= nil and near(pv.Position.X, 2640, 1e-6) and near(pv.Position.Y, 400, 1e-6), "bounds: nearest depot pad (BRINK) (%s)", tostring(pv and pv.Position))
-check(#pf.streams == 1, "bounds: far reset streamed")
+check(#padStreams() == 1, "bounds: far reset streamed once")
+check(#notes == notesF + 1, "bounds: told once, not again when the car moves (%d)", #notes - notesF)
+local resetLine = printed[#printed] or ""
+check(resetLine:find("at 120 studs/s", 1, true) ~= nil, "bounds: the reset log has the speed before the freeze (%s)", resetLine)
 advance(0.3)
 drop(car)
 
