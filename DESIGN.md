@@ -672,8 +672,8 @@ the centre, is `docs/specs/island.md`.
     studs/s (2.06 at 52; 2.47 at 57), the old fast radius (246 studs) 7.2 g at 196 studs/s (2.66 at
     121; 5.1 at 165), held full lock at 75 % of top speed 4.8 g (2.9). Every stability check (held
     lock flat out, slalom, hitch, 15-30 fps, drops) passes: no spin, no skid, no wobble.
-  - It laps every track quickest (`Config/LapTimes`, regenerated): Grand Prix circuit 48.3 s
-    against the Champion's 53.0. It earns like your best earned car, never more: per lap its
+  - It laps every track quickest (`Config/LapTimes`, regenerated): Grand Prix circuit 46.5 s
+    against the Champion's 50.9 (48.3 and 53.0 before the corners were eased, 2026-12-03). It earns like your best earned car, never more: per lap its
     multiplier is that car's, scaled down by how much quicker it laps that track
     (`Progress.lapMult`), so per second it earns what your best car would (it used to earn up to
     17 % more a second on the Dirt Track for lapping faster at the same per-lap pay).
@@ -1380,6 +1380,19 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   stop at the barriers' colliders; an invisible FootBarrier wall from the ground to each fence's
   rail stops walkers: owner, play-test 2026-11-23, "the track fences are not solid"). It is
   dressed as a sponsored Grand Prix stadium (see **Grand Prix stadium** at the end).
+- **No corner tighter than r 52** (owner, 2026-12-03: "the race course I feel like had too many
+  super sharp turns ease up the turns slightly"). The sharp corners were opened about 30%, radii
+  only (no vertex moved): T1 r 59 (was 45), the bus-stop chicane T6-T9 r 52 (was 40), the hairpin
+  T11-T12 r 52 (was 40; its two arcs now meet) and the tight left at the top of the "V", T13, r 59
+  (was 45); T2-T5, T10 and T14 (r 70-150) are unchanged. The lap is 4,869 studs (was 4,915). The
+  GP-1 takes the eased corners 11-12 km/h faster (T1 and T13 86 km/h, the chicane and the hairpin
+  80) and its ideal lap is 54.1 s (was 56.3). The straights, the overtaking spots (the T1 stop, the
+  chicane, the hairpin) and every building are where they were; the lap-distance dressing (sponsor
+  zones, camera towers, hoardings, marshal posts, the Turn One floodlight extras) moved with the
+  track, and `Build/Circuit` still gives these corners inside masts and straight inside barriers.
+  Not wider: the Grand Prix Motorbike gains on the Formula 2 in slow corners and must stay quicker
+  than it here (0.06 s a lap now, 0.34 before). `tools/check_circuit.luau` fails any corner under
+  r 52.
 - The **south viewing terrace** (`World.Terrace`): a GRAND PRIX sign beam with a team-colour
   band over the opening in the south promenade wall, and a paved terrace with benches in the gap
   between the main grandstands, looking over the back of the grid. It was the race lobby and the

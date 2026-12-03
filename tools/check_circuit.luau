@@ -1,8 +1,9 @@
 --!strict
 -- Validates the Grand Prix circuit layout (src/shared/Config/Circuit.luau) the way the builders
--- expand it: lap length, corner radii, zone bounds, self-clearance (track never closer to itself
--- than width + 2 x runoff except at the intended hairpins), plaza/stand/board clearance, the pit
--- lane and the footbridges, and the sector fractions. Run: luau tools/check_circuit.luau
+-- expand it: lap length, corner radii (none under r 52), zone bounds, self-clearance (track never
+-- closer to itself than width + 2 x runoff except at the intended hairpins), plaza/stand/board
+-- clearance, the pit lane and the footbridges, and the sector fractions.
+-- Run: luau tools/check_circuit.luau
 local Tracks = require("../src/shared/Config/Tracks")
 local Circuit = require("../src/shared/Config/Circuit")
 local World = require("../src/shared/Config/World")
@@ -46,12 +47,22 @@ if math.abs(total - T.approxLength) > 25 then
 	fail(("approxLength is stale: set it to %d"):format(math.floor(total + 0.5)))
 end
 
--- radii
+-- radii: owner, 2026-12-03, "too many super sharp turns ease up the turns slightly". T1, the
+-- bus-stop chicane, the hairpin and the top of the V went from r 40-45 to r 52-59; no corner may
+-- tighten back past r 52, or the slow, fiddly corners he asked to lose come back.
+local MIN_CORNER_RADIUS = 52
+local sharpest, sharpestAt = math.huge, 0
 for i, v in T.points do
-	if (v[3] or 0) < 35 then
-		fail(("vertex %d radius %d < 35"):format(i, v[3] or 0))
+	local r = v[3] or 0
+	if r < sharpest then
+		sharpest, sharpestAt = r, i
+	end
+	if r < MIN_CORNER_RADIUS then
+		local info = Circuit.Corners[i]
+		fail(("vertex %d (%s) radius %d is tighter than the r %d floor"):format(i, if info then info.name else "?", r, MIN_CORNER_RADIUS))
 	end
 end
+print(("corners: sharpest r %d at vertex %d (floor r %d)"):format(sharpest, sharpestAt, MIN_CORNER_RADIUS))
 
 -- zone bounds (track edge + barrier must stay inside the circuit zone)
 local HX, HZ = World.CIRCUIT_HALF_X, World.CIRCUIT_HALF_Z

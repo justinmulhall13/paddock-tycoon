@@ -13,21 +13,21 @@ LapTimes.Plot = {
 	[4] = { RustyBike = 51.78, RoadBike = 48.66, RentalKart = 48.46, RacingKart = 44.65, F4 = 38.76, F3 = 37.64, F2 = 36.63, Moto = 36.41, F1 = 35.91, F1Evo = 35.10, F1Champion = 34.17, Heritage76 = 39.89, Hypercar = 31.07 },
 } :: { [number]: Table }
 
--- GP[vehicleId]: one flying lap of the Grand Prix circuit (4915 studs).
+-- GP[vehicleId]: one flying lap of the Grand Prix circuit (4869 studs).
 LapTimes.GP = {
-	RustyBike = 123.32,
-	RoadBike = 109.33,
-	RentalKart = 104.72,
-	RacingKart = 86.84,
-	F4 = 69.21,
-	F3 = 62.30,
-	F2 = 58.69,
-	Moto = 58.35,
-	F1 = 56.29,
-	F1Evo = 54.64,
-	F1Champion = 53.01,
-	Heritage76 = 63.62,
-	Hypercar = 48.28,
+	RustyBike = 120.63,
+	RoadBike = 106.30,
+	RentalKart = 101.49,
+	RacingKart = 83.96,
+	F4 = 66.64,
+	F3 = 59.92,
+	F2 = 56.46,
+	Moto = 56.40,
+	F1 = 54.10,
+	F1Evo = 52.49,
+	F1Champion = 50.90,
+	Heritage76 = 61.28,
+	Hypercar = 46.50,
 } :: Table
 
 -- Foot[tier]: { run speed (studs/s), seconds } pairs for one flying lap on foot along the
