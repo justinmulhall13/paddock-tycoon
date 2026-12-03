@@ -29,7 +29,8 @@
 -- the band laid out in whole screen pixels with even sizes (no UIScale on the text).
 --
 --   Celebrate.init()
---   Celebrate.play(kind, id?)   local trigger (same path as the remote)
+--   Celebrate.play(kind, id?, count?)   local trigger (same path as the remote; count: how many
+--   moments it stands for, as Services/RewardService sends a burst of trophies as one)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -62,6 +63,7 @@ local rng = Random.new()
 
 local POOL = 140 -- confetti pieces, built once
 local MAX_QUEUE = 6
+local MAX_COUNT = 99 -- most moments one message stands for (the server's trophy bursts)
 local STALE = 14 -- seconds before a queued low-priority moment is skipped
 local BETWEEN = 0.18
 local RESULT_WAIT = 0.6 -- how long a race moment waits for RaceResult to arrive
@@ -1394,18 +1396,19 @@ local function pump()
 	task.spawn(worker)
 end
 
--- Merge into a pending moment of the same kind (rapid purchases, trophies).
-local function merge(kind: string, id: string): boolean
+-- Merge into a pending moment of the same kind (rapid purchases, trophies); `count` is how many
+-- this one stands for (the server sends a burst of trophies as one, with its count).
+local function merge(kind: string, id: string, count: number): boolean
 	for _, q in queue do
 		if q.kind == kind then
 			if kind == "Purchase" then
-				q.count += 1
+				q.count += count
 				if isBigItem(id) or not isBigItem(q.id) then
 					q.id = id
 				end
 				return true
 			elseif kind == "Trophy" then
-				q.count += 1
+				q.count += count
 				if trophyRank(id) >= trophyRank(q.id) then
 					q.id = id
 				end
@@ -1416,13 +1419,14 @@ local function merge(kind: string, id: string): boolean
 	return false
 end
 
-function Celebrate.play(kind: string, id: string?)
+function Celebrate.play(kind: string, id: string?, count: number?)
 	local priority = PRIORITY[kind]
 	if not priority then
 		return
 	end
 	local key = if type(id) == "string" then string.sub(id, 1, 64) else ""
-	if merge(kind, key) then
+	local n = if type(count) == "number" and count == count then math.clamp(math.floor(count), 1, MAX_COUNT) else 1
+	if merge(kind, key, n) then
 		return
 	end
 	if #queue >= MAX_QUEUE then
@@ -1441,7 +1445,7 @@ function Celebrate.play(kind: string, id: string?)
 	table.insert(queue, {
 		kind = kind,
 		id = key,
-		count = 1,
+		count = n,
 		priority = priority,
 		queuedAt = os.clock(),
 	})
@@ -1456,11 +1460,11 @@ function Celebrate.init()
 	local u = build()
 	buildPieces(u.layer)
 	ui = u
-	Net.event("Celebrate").OnClientEvent:Connect(function(kind: any, id: any)
+	Net.event("Celebrate").OnClientEvent:Connect(function(kind: any, id: any, count: any)
 		if type(kind) ~= "string" then
 			return
 		end
-		Celebrate.play(kind, if type(id) == "string" then id elseif type(id) == "number" then tostring(id) else nil)
+		Celebrate.play(kind, if type(id) == "string" then id elseif type(id) == "number" then tostring(id) else nil, if type(count) == "number" then count else nil)
 	end)
 	Net.event("RaceResult").OnClientEvent:Connect(function(result: any)
 		if type(result) ~= "table" or type(result.awards) ~= "table" then

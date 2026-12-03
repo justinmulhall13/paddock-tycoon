@@ -57,6 +57,58 @@ local function statValue(s: PlayerData.Session, stat: string): number
 	return 0
 end
 
+-- One message per burst of trophies (Studio play check, 2026-12-02: three "Trophy unlocked"
+-- toasts stacked up on a race's first lap, one per trophy, as check ran again with each stat that
+-- ticked). The trophy is written and its bonus counted at once; the player hears about it once
+-- the burst settles: TROPHY_QUIET seconds with no new trophy, or TROPHY_MAX_WAIT after its first,
+-- as ONE Celebrate("Trophy", best, count) (UI/Celebrate draws one strip, "+2 MORE"; an entrant's
+-- waits for the results). There is no toast beside it: the strip names the trophy, and the
+-- Rewards window lists it.
+local TROPHY_QUIET = 4
+local TROPHY_MAX_WAIT = 10
+local TIER_RANK: { [string]: number } = { Bronze = 1, Silver = 2, Gold = 3 }
+
+type Burst = { best: string, count: number, first: number, last: number }
+local bursts: { [Player]: Burst } = {}
+
+local function trophyRank(id: string): number
+	local t = Rewards.TrophyById[id]
+	return if t then TIER_RANK[t.tier] or 0 else 0
+end
+
+local function settle(player: Player, b: Burst)
+	if bursts[player] ~= b then
+		return -- the player left
+	end
+	local now = os.clock()
+	local due = math.min(b.last + TROPHY_QUIET, b.first + TROPHY_MAX_WAIT)
+	if now < due then
+		task.delay(due - now, settle, player, b)
+		return
+	end
+	bursts[player] = nil
+	if player.Parent then
+		Net.event("Celebrate"):FireClient(player, "Trophy", b.best, b.count)
+	end
+end
+
+-- Adds a trophy to the player's burst (the highest tier leads it, the latest of equals).
+local function announce(player: Player, id: string)
+	local now = os.clock()
+	local b = bursts[player]
+	if b then
+		b.count += 1
+		b.last = now
+		if trophyRank(id) >= trophyRank(b.best) then
+			b.best = id
+		end
+	else
+		b = { best = id, count = 1, first = now, last = now }
+		bursts[player] = b
+		task.delay(TROPHY_QUIET, settle, player, b)
+	end
+end
+
 -- Award any trophies whose goal is now met.
 function RewardService.check(player: Player)
 	local s = PlayerData.get(player)
@@ -68,8 +120,7 @@ function RewardService.check(player: Player)
 		if not s.data.trophies[t.id] and statValue(s, t.stat) >= t.goal then
 			s.data.trophies[t.id] = os.time()
 			gained = true
-			Net.event("Celebrate"):FireClient(player, "Trophy", t.id)
-			Net.event("Notify"):FireClient(player, ("Trophy unlocked: %s"):format(t.name), "Gold")
+			announce(player, t.id)
 		end
 	end
 	if gained then
@@ -173,6 +224,7 @@ function RewardService.init()
 		for _, times in lastClaim do
 			times[player] = nil
 		end
+		bursts[player] = nil -- the trophies are saved; nobody is left to tell
 	end)
 end
 

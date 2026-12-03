@@ -15,6 +15,8 @@
 #   race_cycle   whole race slots: no entries, quit on the grid, never placed, AI run-out, cleanup
 #   migrate      PlayerData's save migration: damaged saves, Owner Door, GP best, pruning
 #   daily        RewardService's daily streak, the Streak Save and the playtime gifts
+#   trophies     RewardService: a burst of trophies (even over several checks seconds apart) is one
+#                Celebrate with its count after it settles, no toast; each still saved at once
 #   door         Plots' owner door: on foot, flying over a locked paddock, flying low, an open door
 #   admin_boards admin and DevHook test progress stays off MOST SEASONS / TOP EARNERS; DevHook patches owned
 #   ai_offline   AI drivers' offline pay: waits for the pass check, quick leave, boost, five drivers, cap
@@ -56,6 +58,7 @@ luau tools/services/race_entry.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/race_cycle.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/migrate.luau -a "$(cat $S/PlayerData.luau)" < /dev/null
 luau tools/services/daily.luau -a "$(cat $S/RewardService.luau)" < /dev/null
+luau tools/services/trophies.luau -a "$(cat $S/RewardService.luau)" < /dev/null
 luau tools/services/door.luau -a "$(cat $S/Plots.luau)" < /dev/null
 luau tools/services/admin_boards.luau -a "$(cat $S/Leaderboards.luau)" "$(cat $S/AdminService.luau)" "$(cat $S/DevHook.luau)" < /dev/null
 luau tools/services/ai_offline.luau -a "$(cat $S/AIDrivers.luau)" < /dev/null

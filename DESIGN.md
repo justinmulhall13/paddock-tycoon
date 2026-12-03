@@ -1016,7 +1016,11 @@ the centre, is `docs/specs/island.md`.
   a window is open, OpenPanel, and plays when it closes, so it never sits over a window header); a new lap
   record (plot track or Grand Prix circuit) is a purple strip with no confetti and a quiet chime
   (owner, 2026-11-22: the full-screen record band was too much). Season, RaceWin and Podium keep
-  the full-width band. The not-enough-cash card (`UI/Offers`) is 232 × 94 beside
+  the full-width band. Trophies are saved the moment they are earned, but the player hears about a
+  burst of them once (2026-12-02: three "Trophy unlocked" toasts stacked up on a race's first lap):
+  `RewardService` waits until 4 s pass with no new trophy (at most 10 s after the first) and sends
+  one Trophy moment with its count (the highest tier names the strip, "+2 MORE"); there is no
+  trophy toast, and an entrant's strip waits for the results like every moment. The not-enough-cash card (`UI/Offers`) is 232 × 94 beside
   the cash panel; when that would cover the registration banner it sits under the banner, right
   of the side menu. Pad labels are 160 × 72 (vehicle pads 172 × 102, 132 while locked; Robux
   pads 154 × 84) and hide while they would draw under the side menu.

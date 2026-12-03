@@ -20,6 +20,31 @@ From the Studio play check on 2026-12-02. The whole suite passes after each one.
    blue of a secondary Kit button (`Paint.ROBUX_BUTTON` in `UI/RaceHud`), still with the glyph and
    price; a Robux car's card lost its green outline (it read as SELECTED) and its price tag is a
    small Carbon well. Test: `tools/services/race_colours.luau`.
+3. Trophy pile-up: `RewardService.check` sent a Celebrate and a "Trophy unlocked" toast per
+   trophy, and ran again as each stat ticked. Trophies are still written, patched and their bonus
+   refreshed at once, but each player's burst is told once it settles (4 s with no new trophy, at
+   most 10 s after the first): ONE `Celebrate("Trophy", best, count)`, the highest tier leading;
+   `UI/Celebrate.play` takes the count (merges add it). The toast is gone: the strip names the
+   trophy, an entrant's strip plays on the results (Celebrate holds it through the race, where it
+   also merges with later bursts), and the Rewards window lists it. Test:
+   `tools/services/trophies.luau` (fails on the old code: 3 messages, 3 toasts).
+- Not checked in Studio (code only). What to look at in Play:
+  1. Stand at the bike rack beside the HQ lobby with your back to the glass (camera behind it):
+     the Rusty Roadster's "Ride" prompt shows and E opens the drive chooser. Turn the camera all
+     the way round: it stays. Also its neighbours on the rack, and the Team Office kiosk with the
+     camera behind the hall glazing.
+  2. Stand in a bay under the HQ bike stands: no Ride prompt from the bikes above; upstairs by the
+     stands, no Drive prompt from the cars below. On the top floor under the helipad, no Fly.
+     Walk round the outside of a garage wall with a car right behind it: no prompt.
+  3. The Rental Kart and Shifter Kart in the stage-0 container from its open end: both prompts
+     work (the nearer one wins). The Daily Reward kiosk on the plaza still opens with E.
+  4. Open the race car picker: the small Race Day button on the left is blue with the Robux price,
+     ENTER RACE stays the big green one; a Robux car's card has a dark price tag and a plain
+     outline. After a race, the results card's Race Day buy button is blue.
+  5. Enter a race with a fresh save (or `/reset`): on the first lap no "Trophy unlocked" toasts;
+     on the results one trophy strip ("BRONZE TROPHY UNLOCKED", "+1 MORE" when more than one).
+     Outside a race, buying the first bike shows the purchase strip and then, about 4 s later,
+     one trophy strip.
 
 ## Drive chooser 2026-12-02 (branch playtest/1202-drive-choice, local only, not pushed)
 The owner: "when you click e on a car it should prompt take to track of take outside for a drive."
