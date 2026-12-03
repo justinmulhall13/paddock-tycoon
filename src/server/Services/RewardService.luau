@@ -61,12 +61,20 @@ end
 -- toasts stacked up on a race's first lap, one per trophy, as check ran again with each stat that
 -- ticked). The trophy is written and its bonus counted at once; the player hears about it once
 -- the burst settles: TROPHY_QUIET seconds with no new trophy, or TROPHY_MAX_WAIT after its first,
--- as ONE Celebrate("Trophy", best, count) (UI/Celebrate draws one strip, "+2 MORE"; an entrant's
--- waits for the results). There is no toast beside it: the strip names the trophy, and the
--- Rewards window lists it.
+-- as ONE Celebrate("Trophy", best, count) (UI/Celebrate draws one strip, "+2 MORE"). There is
+-- no toast beside it: the strip names the trophy, and the Rewards window lists it.
+--
+-- A race entrant's trophies go out at once instead, with any burst still waiting (review,
+-- 2026-12-02): UI/Celebrate holds an entrant's moments from the grid to the flag and merges every
+-- trophy into the one held strip, and the finish trophies (Podium, Race Winner, written by the
+-- payout in the same frame as RaceWin) must reach that strip before it plays on the results.
+-- Held back TROPHY_QUIET seconds they came after it, a second strip. The test is the client's own
+-- (UI/Celebrate entered()): RaceEntered is this race's RaceId and the race is on the grid, racing
+-- or on its results. A retired driver is off the entry list and back to the quiet window.
 local TROPHY_QUIET = 4
 local TROPHY_MAX_WAIT = 10
 local TIER_RANK: { [string]: number } = { Bronze = 1, Silver = 2, Gold = 3 }
+local RACE_HELD: { [string]: boolean } = { Grid = true, Lights = true, Racing = true, Finishing = true, Results = true }
 
 type Burst = { best: string, count: number, first: number, last: number }
 local bursts: { [Player]: Burst } = {}
@@ -92,6 +100,13 @@ local function settle(player: Player, b: Burst)
 	end
 end
 
+-- Whether the player's screen belongs to a race (UI/Celebrate holds and merges their trophies).
+local function inRace(player: Player): boolean
+	local id = workspace:GetAttribute("RaceId")
+	local state = workspace:GetAttribute("RaceState")
+	return id ~= nil and type(state) == "string" and RACE_HELD[state] == true and player:GetAttribute("RaceEntered") == id
+end
+
 -- Adds a trophy to the player's burst (the highest tier leads it, the latest of equals).
 local function announce(player: Player, id: string)
 	local now = os.clock()
@@ -106,6 +121,16 @@ local function announce(player: Player, id: string)
 		b = { best = id, count = 1, first = now, last = now }
 		bursts[player] = b
 		task.delay(TROPHY_QUIET, settle, player, b)
+	end
+end
+
+-- A race entrant hears about the burst now (the client holds and merges it); the pending settle
+-- finds the burst gone and stops.
+local function flushForRace(player: Player)
+	local b = bursts[player]
+	if b and player.Parent and inRace(player) then
+		bursts[player] = nil
+		Net.event("Celebrate"):FireClient(player, "Trophy", b.best, b.count)
 	end
 end
 
@@ -126,6 +151,7 @@ function RewardService.check(player: Player)
 	if gained then
 		PlayerData.patch(player, "trophies")
 		PlayerData.refresh(player) -- trophies add bonus %
+		flushForRace(player)
 	end
 end
 

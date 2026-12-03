@@ -8,14 +8,22 @@
 -- Studio play check, 2026-12-02: three "Trophy unlocked" messages stacked up on a race's first
 -- lap (check fired a Celebrate and a Notify toast per trophy, and ran again as each stat ticked).
 -- Checks:
---   T1 a race's first lap: three trophies from three check calls 1.5 s apart (Lights Out, First
---      Lap, a Silver one) are each written and patched and the bonus refreshed at once, but the
---      player gets ONE Celebrate("Trophy", <the Silver one>, 3) after the burst settles, none
---      before it, and no "Trophy" toast at all
+--   T1 outside a race (nobody entered): three trophies from three check calls 1.5 s apart (Lights
+--      Out, First Lap, a Silver one) are each written and patched and the bonus refreshed at once,
+--      but the player gets ONE Celebrate("Trophy", <the Silver one>, 3) after the burst settles,
+--      none before it, and no "Trophy" toast at all
 --   T2 a check with nothing new sends nothing; a trophy long after the burst is its own message
 --   T3 a steady trickle (one every 3 s, never quiet) is still told within TROPHY_MAX_WAIT of its
 --      first trophy, every trophy is counted once across the messages
 --   T4 a player who leaves mid-burst: the trophies are saved, nothing is sent, nothing errors
+--   T5 a race entrant's first Grand Prix, won (review, 2026-12-02), against a model of UI/Celebrate
+--      (holds an entrant's moments from the grid to the flag, merges a Trophy into a queued one,
+--      plays one moment at a time): Lights Out at lights out, First Lap a minute later, then on
+--      the results RaceWin and the payout's Podium and Race Winner in the same frame. ONE trophy
+--      strip plays, counting all four, leading with Race Winner (the old 4 s quiet window sent the
+--      finish trophies after the held strip had played: two strips). Every send is in the frame of
+--      its check; a burst pending from the paddock goes out with the first trophy in the race
+--   T6 a driver who retired (off the entry list) is back to the quiet window
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Rewards = require("../../src/shared/Config/Rewards")
@@ -44,8 +52,10 @@ function PD.refresh(_player)
 	refreshes += 1
 end
 local removing = SvcLoad.signal(sched)
+local wsAttrs = {} -- workspace attributes: RaceId, RaceState
 local RewardService = SvcLoad.load(source, "RewardService", {
 	sched = sched,
+	attrs = wsAttrs,
 	stubs = {
 		["Shared.Config.Rewards"] = Rewards,
 		["Shared.Config.Vehicles"] = Vehicles,
@@ -68,7 +78,10 @@ RewardService.init()
 local n = 0
 local function newPlayer()
 	n += 1
-	local p = { UserId = n, Name = "P" .. n, Parent = true }
+	local p = { UserId = n, Name = "P" .. n, Parent = true, attrs = {} }
+	function p.GetAttribute(self, k)
+		return self.attrs[k]
+	end
 	PD.join(p, {
 		trophies = {},
 		rebirths = 0,
@@ -109,7 +122,7 @@ local function count(send)
 	return if type(c) == "number" then c else 1
 end
 
--- T1: a race's first lap
+-- T1: a burst outside a race
 do
 	local p = newPlayer()
 	local s = PD.get(p)
@@ -217,6 +230,135 @@ do
 	p.Parent = nil
 	sched.advance(30)
 	check(#trophySends(p) == 0, "T4 a message went to a player who left")
+end
+
+-- A model of UI/Celebrate's queue for one player: a moment arriving merges into a queued Trophy,
+-- else queues; while the player's race holds the screen (an entrant, the grid to the flag) nothing
+-- plays; otherwise the head plays, one at a time (a strip or band up to 3 s, BETWEEN after it).
+local function clientModel(p)
+	local m = { queue = {}, busyUntil = -math.huge, strips = {}, seen = 0 }
+	local HELD = { Grid = true, Lights = true, Racing = true, Finishing = true }
+	local RANK = { Bronze = 1, Silver = 2, Gold = 3 }
+	local function rank(id)
+		local t = Rewards.TrophyById[id or ""]
+		return if t then RANK[t.tier] else 0
+	end
+	function m.receive(kind, id, c)
+		if kind == "Trophy" then
+			for _, q in m.queue do
+				if q.kind == "Trophy" then
+					q.count += c or 1
+					if rank(id) >= rank(q.id) then
+						q.id = id
+					end
+					return
+				end
+			end
+		end
+		table.insert(m.queue, { kind = kind, id = id, count = c or 1 })
+	end
+	-- every Celebrate the server has sent since the last look, then the worker
+	function m.tick()
+		local sends = net.of("Celebrate", p)
+		for i = m.seen + 1, #sends do
+			m.receive(sends[i].args[1], sends[i].args[2], sends[i].args[3])
+		end
+		m.seen = #sends
+		if sched.now < m.busyUntil or #m.queue == 0 then
+			return
+		end
+		local held = wsAttrs.RaceId ~= nil and p.attrs.RaceEntered == wsAttrs.RaceId and HELD[wsAttrs.RaceState] == true
+		if held then
+			return
+		end
+		local q = table.remove(m.queue, 1)
+		if q.kind == "Trophy" then
+			table.insert(m.strips, q)
+		end
+		m.busyUntil = sched.now + 3 + 0.35
+	end
+	return m
+end
+local function run(m, seconds)
+	for _ = 1, math.floor(seconds * 10 + 0.5) do
+		sched.advance(0.1)
+		m.tick()
+	end
+end
+
+-- T5: a race entrant's first Grand Prix, won
+do
+	local p = newPlayer()
+	local s = PD.get(p)
+	local m = clientModel(p)
+	wsAttrs.RaceId = 7
+	wsAttrs.RaceState = "Grid"
+	p.attrs.RaceEntered = 7
+	run(m, 5)
+	wsAttrs.RaceState = "Racing" -- lights out
+	s.data.race.started = 1
+	local before = #trophySends(p)
+	RewardService.check(p)
+	check(#trophySends(p) == before + 1, "T5 Lights Out in a race was not sent in the frame of its check")
+	run(m, 60)
+	s.data.stats.laps = 1 -- the first lap
+	RewardService.check(p)
+	run(m, 60)
+	check(#m.strips == 0, "T5 a trophy strip played during the race (%d)", #m.strips)
+	-- the flag: results, RaceWin, then the payout's trophies, all in one frame
+	wsAttrs.RaceState = "Results"
+	m.receive("RaceWin", "GrandPrix")
+	s.data.race.podiums = 1
+	s.data.race.wins = 1
+	RewardService.check(p)
+	m.tick()
+	run(m, 30)
+	check(#m.strips == 1, "T5 the results played %d trophy strips, wanted 1", #m.strips)
+	local strip = m.strips[1]
+	if strip then
+		check(strip.count == 4, "T5 the strip counts %d trophies, wanted 4 (Lights Out, First Lap, Podium, Race Winner)", strip.count)
+		check(strip.id == "win1", "T5 the strip leads with %s, wanted Race Winner", tostring(strip.id))
+	end
+	local total = 0
+	for _, x in trophySends(p) do
+		total += count(x)
+	end
+	check(total == 4, "T5 the sends count %d trophies, wanted 4", total)
+	check(trophyToasts(p) == 0, "T5 %d trophy toasts, wanted none", trophyToasts(p))
+
+	-- a burst from the paddock still pending when the race starts goes out with the first trophy
+	local q = newPlayer()
+	local qs = PD.get(q)
+	wsAttrs.RaceId = 8
+	wsAttrs.RaceState = "Open"
+	q.attrs.RaceEntered = 8
+	qs.data.rebirths = 1 -- Second Season, bought in the paddock
+	RewardService.check(q)
+	check(#trophySends(q) == 0, "T5 a paddock trophy went out before its burst settled")
+	sched.advance(1)
+	wsAttrs.RaceState = "Racing"
+	qs.data.race.started = 1
+	RewardService.check(q)
+	local qsends = trophySends(q)
+	check(#qsends == 1 and count(qsends[1]) == 2, "T5 the pending paddock burst did not go out with Lights Out as one (sends %d)", #qsends)
+	sched.advance(20)
+	check(#trophySends(q) == 1, "T5 the flushed burst was sent again when its timer ran out")
+	wsAttrs.RaceId, wsAttrs.RaceState = nil, nil
+end
+
+-- T6: a retired driver (off the entry list) is back to the quiet window
+do
+	local p = newPlayer()
+	local s = PD.get(p)
+	wsAttrs.RaceId = 9
+	wsAttrs.RaceState = "Racing"
+	p.attrs.RaceEntered = nil
+	s.data.stats.laps = 1
+	RewardService.check(p)
+	check(#trophySends(p) == 0, "T6 a driver off the entry list was sent a trophy before the quiet window")
+	sched.advance(20)
+	check(#trophySends(p) == 1, "T6 the trophy was never sent (%d)", #trophySends(p))
+	wsAttrs.RaceId, wsAttrs.RaceState = nil, nil
 end
 
 check(#sched.errors == 0, "a task errored: %s", tostring(sched.errors[1]))

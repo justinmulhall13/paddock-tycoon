@@ -2,6 +2,29 @@
 
 Updated 2026-12-02. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Review fixes 2026-12-02 (branch playtest/1202-minors, local only, not pushed)
+Two regressions the review found in the three minor fixes below. The whole suite passes.
+1. Prompts through the team fence: the fence's visible parts are car barriers the character walks
+   through and its FootWall takes no queries, so PromptSight's body rays never met it and the Apex
+   Hypercar's "Buy with Robux" (and the plinth, the fence-side overflow rows) showed to an owner on
+   the promenade sidewalk. PromptSight now also hides a prompt on a plot at once while the
+   character's waist is outside that plot's fence (`PromptSightRule.insideFence`, plot-local, the
+   owned land's `Land.rect` from `derived.land` on your own plot, the whole estate on another;
+   the promenade line is the same at every level). Chosen over turning on CanQuery for FootWall,
+   which would change Garage placement rays, mouse targets and the camera. Test:
+   `tools/services/prompt_sight.luau` P4 (a CarBarrier mesh plus a FootWall with no queries).
+2. Two trophy strips on a won first race: the 4 s quiet window sent the payout's Podium and Race
+   Winner after the held strip had already played. `RewardService` now sends a race entrant's
+   trophies at once (with any burst still waiting) while RaceEntered is this race's RaceId and the
+   race is on the grid, racing or on its results, the client's own test: Celebrate holds and
+   merges them, so the finish trophies join the held strip in the frame of RaceWin. Outside a
+   race (and once retired) the quiet window stays. Test: `tools/services/trophies.luau` T5 (a model
+   of Celebrate's hold and merge: one strip counting four, fails on the old code with two) and T6.
+   `tools/lib/svcload.luau` takes `attrs` for workspace attributes.
+- Not checked in Studio. In Play: stand on the promenade sidewalk against your fence opposite the
+  Robux corner: no Hypercar or Aero-Formula prompt; step through the gate and walk up: it shows.
+  Win a race on a fresh save: one trophy strip on the results ("RACE WINNER", "+3 MORE").
+
 ## Three minor fixes 2026-12-02 (branch playtest/1202-minors, local only, not pushed)
 From the Studio play check on 2026-12-02. The whole suite passes after each one.
 1. Garage prompts and glass: Roblox's prompt line of sight casts from the camera, so with the

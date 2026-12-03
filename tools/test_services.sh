@@ -16,7 +16,8 @@
 #   migrate      PlayerData's save migration: damaged saves, Owner Door, GP best, pruning
 #   daily        RewardService's daily streak, the Streak Save and the playtime gifts
 #   trophies     RewardService: a burst of trophies (even over several checks seconds apart) is one
-#                Celebrate with its count after it settles, no toast; each still saved at once
+#                Celebrate with its count after it settles, no toast; each still saved at once; a
+#                race entrant's go out at once, so a won first race shows one strip on the results
 #   door         Plots' owner door: on foot, flying over a locked paddock, flying low, an open door
 #   admin_boards admin and DevHook test progress stays off MOST SEASONS / TOP EARNERS; DevHook patches owned
 #   ai_offline   AI drivers' offline pay: waits for the pass check, quick leave, boost, five drivers, cap
@@ -39,7 +40,8 @@
 #                ABS or "/s" in shown text
 #   race_colours UI/RaceHud: the Race Day buttons and Robux car cards are never ENTER RACE's colour or green
 #   prompt_sight every ProximityPrompt in src: Roblox's camera line of sight off, the body's (client
-#                PromptSight) on; the rule against floors, walls, glass, the roof and the displays
+#                PromptSight) on; the rule against floors, walls, glass, the roof and the displays;
+#                nothing shows through the team fence (it takes no rays) to the promenade
 #   tutorial_flow UI/Tutorial: the how-to-play cards wait for the team claim and any panel, drive or race,
 #                come back on the same step, bind Y / Return / B only while shown, leave Y to a prompt on
 #                it (the bike's Ride, Take to track), finish once (TutorialDone), replay after an admin
@@ -80,5 +82,6 @@ set --
 for f in $(grep -rlE 'Instance\.new\("ProximityPrompt"\)|"PromptSight"' src | sort); do
 	set -- "$@" "$f" "$(cat "$f")"
 done
+set -- "$@" src/client/Controllers/PromptSight.luau "$(cat src/client/Controllers/PromptSight.luau)"
 luau tools/services/prompt_sight.luau -a "$@" < /dev/null
 echo "service tests passed"

@@ -15,6 +15,14 @@
 -- The vehicles, the character and the prompt's own display (every display on that plot: one
 -- parked in front of another never hides it) are not in the way.
 --
+-- The team fence is the one wall the rays cannot see (review, 2026-12-02): its Post, Wrap, Mesh
+-- and Rail are car barriers the character walks through, and the invisible FootWall that stops
+-- walkers takes no queries (Build/Base fence). So a prompt on a plot shows only while the
+-- character's waist is inside that plot's fence (insideFence, in plot-local studs): the Robux
+-- corner's showcase, the plinth and the overflow rows by the promenade never offer themselves
+-- (or a Robux pass) through the fence to someone on the promenade sidewalk. The fence runs
+-- FENCE_INSET inside the owned land's edges (Land.rect), the promenade side included.
+--
 -- A prompt hides only after HIDE_AFTER blocked checks in a row (one ray grazing a door frame does
 -- not flicker it) and shows again on the first clear one; a prompt seen for the first time is
 -- decided by its first check. Only prompts within WATCH_MARGIN studs past their reach are checked
@@ -24,12 +32,24 @@
 --      PromptSightRule.visible(origins, target, blocked) -> boolean (any origin with a clear line)
 --      PromptSightRule.step(shown, misses, clear) -> (shown, misses)
 --      PromptSightRule.reach(original, shown) -> number (the prompt's MaxActivationDistance now)
+--      PromptSightRule.insideFence(rect, x, z) -> boolean (plot-local x, z inside the team fence)
 local PromptSightRule = {}
+
+export type Rect = { x0: number, x1: number, z0: number, z1: number }
 
 PromptSightRule.TAG = "PromptSight" -- CollectionService tag on every prompt this governs
 PromptSightRule.POLL = 0.1 -- seconds between checks
 PromptSightRule.WATCH_MARGIN = 6 -- studs past a prompt's reach where it is checked
 PromptSightRule.HIDE_AFTER = 2 -- blocked checks in a row before a shown prompt hides
+PromptSightRule.FENCE_INSET = 0.5 -- the team fence's line inside the owned land's edges (Build/Base fence)
+
+-- Whether a plot-local point (the character's waist) is inside the team fence round `rect` (the
+-- owned land, Land.rect). The fence's wall is 0.6 thick on its line, so a character pressed
+-- against it stands about a stud clear on either side.
+function PromptSightRule.insideFence(rect: Rect, x: number, z: number): boolean
+	local m = PromptSightRule.FENCE_INSET
+	return x >= rect.x0 + m and x <= rect.x1 - m and z >= rect.z0 + m and z <= rect.z1 - m
+end
 
 -- Whether a prompt `distance` studs away with this reach is checked now.
 function PromptSightRule.watch(distance: number, reach: number): boolean

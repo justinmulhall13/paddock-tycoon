@@ -222,7 +222,7 @@ SvcLoad.Enum = Enum
 
 -- Loads the module. opts: sched, stubs ({ [path] = module }), services ({ [name] = service }),
 -- game (fields added to the mock game), globals (extra or replaced globals), warnings (a list
--- that collects warn() text).
+-- that collects warn() text), attrs (the table behind workspace:Get/SetAttribute, for a test to set).
 function SvcLoad.load(text, name, opts)
 	local sched = opts.sched
 	local stubs = opts.stubs or {}
@@ -268,7 +268,7 @@ function SvcLoad.load(text, name, opts)
 	for k, v in opts.game or {} do
 		game[k] = v
 	end
-	local attrs = {}
+	local attrs = opts.attrs or {} -- workspace attributes (a test may hand its own table to set them)
 	local warnings = opts.warnings
 	local env = {
 		game = game,

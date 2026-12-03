@@ -13,10 +13,19 @@
 -- leaving out the character, workspace.Vehicles, the prompt's own part and, for a garage display,
 -- every display on that plot.
 --
+-- The team fence takes no rays (its parts are car barriers, its walker wall takes no queries), so
+-- a prompt on a plot (an ancestor with the plot's Origin) also hides at once while the waist is
+-- outside that plot's fence: the owned land (derived.land) on the player's own plot, the whole
+-- estate on another (its promenade side is the same line at every land level).
+--
 -- API: PromptSight.init()
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Land = require(Shared.Config.Land)
+local State = require(script.Parent.Parent.State)
 local Rule = require(script.Parent.PromptSightRule)
 
 local PromptSight = {}
@@ -58,12 +67,54 @@ local function hostOf(prompt: ProximityPrompt): (BasePart?, Vector3?)
 	return nil, nil
 end
 
+-- The plot a prompt stands on (the nearest ancestor carrying the plot's Origin), or nil.
+local function plotOf(prompt: ProximityPrompt): (Instance?, CFrame?)
+	local p = prompt.Parent
+	while p and p ~= workspace do
+		local origin = p:GetAttribute("Origin")
+		if typeof(origin) == "CFrame" then
+			return p, origin
+		end
+		p = p.Parent
+	end
+	return nil, nil
+end
+
+-- Whether the waist is inside the team fence of the plot the prompt stands on (true off a plot).
+local function insideFence(prompt: ProximityPrompt, root: BasePart): boolean
+	local plot, origin = plotOf(prompt)
+	if not plot or not origin then
+		return true
+	end
+	local level = Land.MAX_LEVEL
+	local idx = player:GetAttribute("PlotIndex")
+	local derived = State.get("derived")
+	if idx ~= nil and plot:GetAttribute("Index") == idx and type(derived) == "table" and type(derived.land) == "number" then
+		level = derived.land
+	end
+	local l = origin:PointToObjectSpace(root.Position)
+	return Rule.insideFence(Land.rect(level), l.X, l.Z)
+end
+
+local function apply(prompt: ProximityPrompt, e: Entry, shown: boolean, misses: number)
+	e.shown, e.misses = shown, misses
+	local reach = Rule.reach(e.reach, shown)
+	if prompt.MaxActivationDistance ~= reach then
+		prompt.MaxActivationDistance = reach
+	end
+end
+
 local function check(prompt: ProximityPrompt, e: Entry, char: Model, origins: { Vector3 }, root: BasePart)
 	local part, at = hostOf(prompt)
 	if not at then
 		return
 	end
 	if not Rule.watch((at - root.Position).Magnitude, e.reach) then
+		return
+	end
+	if not insideFence(prompt, root) then
+		-- through the fence: hidden at once, no rays
+		apply(prompt, e, false, Rule.HIDE_AFTER)
 		return
 	end
 	local ignore: { Instance } = { char }
@@ -86,11 +137,7 @@ local function check(prompt: ProximityPrompt, e: Entry, char: Model, origins: { 
 		return workspace:Raycast(from, to - from, params) ~= nil
 	end)
 	local shown, misses = Rule.step(e.shown, e.misses, clear)
-	e.shown, e.misses = shown, misses
-	local reach = Rule.reach(e.reach, shown)
-	if prompt.MaxActivationDistance ~= reach then
-		prompt.MaxActivationDistance = reach
-	end
+	apply(prompt, e, shown, misses)
 end
 
 local function poll()

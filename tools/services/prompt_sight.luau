@@ -23,11 +23,21 @@
 --      the top floor, a car behind a wall and one behind a glass wall: hidden; the back kart
 --      behind the front kart, a car barrier the character walks through and a sign plate that
 --      does not collide: shown; head blocked but waist clear: shown
+--   P4 the team fence (review, 2026-12-02): its Post, Wrap, Mesh and Rail are car barriers the
+--      character walks through and its FootWall takes no queries, so no body ray can see it. From
+--      the promenade sidewalk against the fence, within reach of the Apex Hypercar's locked
+--      showcase in the Robux corner (GarageSlots.HYPER_CORNER), the rays are clear (the camera's
+--      met the fence's mesh): the fence guard (PromptSightRule.insideFence, the plot-local waist
+--      against Land.rect) must hide it; the Aero-Formula's plinth and every overflow row slot
+--      near the promenade likewise; a step inside the fence shows them. Every land level's fence
+--      shares the promenade line; the controller asks the guard before its rays
 --   P3 hiding waits for HIDE_AFTER blocked checks, showing is at once, a first check decides
 --      alone; hidden means no reach; the watch zone reaches WATCH_MARGIN past the prompt's reach
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Rule = require("../../src/client/Controllers/PromptSightRule")
+local Land = require("../../src/shared/Config/Land")
+local GarageSlots = require("../../src/shared/Config/GarageSlots")
 
 local C = SvcLoad.checker("prompt_sight")
 local check = C.check
@@ -92,7 +102,7 @@ check(main ~= nil and string.find(main, '{ name = "PromptSight", path = { "Contr
 ------------------------------------------------------------------------------------------------
 -- P2: the rule against a box world
 
-type Box = { name: string, lo: { number }, hi: { number }, collide: boolean, group: string?, display: boolean? }
+type Box = { name: string, lo: { number }, hi: { number }, collide: boolean, group: string?, display: boolean?, query: boolean? }
 
 local function v(x, y, z)
 	return { x, y, z }
@@ -135,7 +145,7 @@ local WALKS_THROUGH = { CarBarrier = true }
 local function bodyRay(world: { Box })
 	return function(a, b): boolean
 		for _, bx in world do
-			if bx.collide and not bx.display and not WALKS_THROUGH[bx.group or ""] and hits(bx, a, b) then
+			if bx.query ~= false and bx.collide and not bx.display and not WALKS_THROUGH[bx.group or ""] and hits(bx, a, b) then
 				return true
 			end
 		end
@@ -145,7 +155,7 @@ end
 local function cameraRay(world: { Box })
 	return function(a, b): boolean
 		for _, bx in world do
-			if not bx.display and hits(bx, a, b) then
+			if bx.query ~= false and not bx.display and hits(bx, a, b) then
 				return true
 			end
 		end
@@ -228,6 +238,76 @@ do
 	-- a beam at head height between: the waist still sees it
 	local beam = box("Beam", -10, 4, -0.2, 10, 5, 0.2)
 	check(shows({ beam }, body(0, 0, -4), v(0, 3, 3)), "P2 a beam in front of the head hides a prompt the waist sees")
+end
+
+------------------------------------------------------------------------------------------------
+-- P4: the team fence
+
+-- what the controller decides for a prompt on a plot: the fence guard, then the rays
+local function decide(world, rect, waist, anchor): boolean
+	return Rule.insideFence(rect, waist[1], waist[3]) and shows(world, { v(waist[1], waist[2] + 1.5, waist[3]), waist }, anchor)
+end
+
+do
+	-- the promenade side of the fence (Build/Base fence, plot-local): the line at FRONT_Z + 0.5
+	local fz = Land.FRONT_Z + Rule.FENCE_INSET
+	local world = {
+		box("Wrap", -320, 0.3, fz - 0.1, 320, 3.5, fz + 0.1, { group = "CarBarrier" }),
+		box("Mesh", -320, 3.5, fz - 0.04, 320, 8.9, fz + 0.04, { group = "CarBarrier" }),
+		box("Rail", -320, 8.875, fz - 0.125, 320, 9.125, fz + 0.125, { group = "CarBarrier" }),
+		-- the walker wall: the character collides with it, no ray can ever hit it
+		box("FootWall", -320, 0, fz - 0.3, 320, 9.5, fz + 0.3, { group = "FootBarrier", query = false }),
+		box("Ground", -320, -1, -260, 320, 0, 250),
+	}
+	local level = 0
+	local rect = Land.rect(level)
+	-- the owner against the fence on the promenade sidewalk (waist 3 up, a stud off the wall)
+	local h = GarageSlots.HYPER_CORNER
+	local hyperAnchor = v(h.x, 4.5, h.z) -- over the locked Hypercar's box
+	local hyperReach = math.max(10, h.l / 2 + 4) - 1 -- its reach (19 long: 13.5), a stud short
+	local outside = v(h.x, 3, fz - 0.9)
+	local d = math.sqrt((outside[1] - hyperAnchor[1]) ^ 2 + (outside[3] - hyperAnchor[3]) ^ 2)
+	check(d <= hyperReach, "P4 setup: the promenade spot is %.1f from the Hypercar, past its reach %.1f", d, hyperReach)
+	check(cameraRay(world)(v(h.x, 9, fz - 12), hyperAnchor), "P4 setup: the camera's ray should meet the fence (the old test hid it)")
+	check(shows(world, { v(outside[1], 4.5, outside[3]), outside }, hyperAnchor), "P4 setup: the body's rays should pass the fence (it takes no rays)")
+	check(not Rule.insideFence(rect, outside[1], outside[3]), "P4 the promenade sidewalk counts as inside the fence")
+	check(not decide(world, rect, outside, hyperAnchor), "P4 the Hypercar's Robux prompt shows through the fence to the promenade")
+	-- a step inside: it shows
+	local inside = v(h.x, 3, fz + 1.2)
+	check(Rule.insideFence(rect, inside[1], inside[3]), "P4 a step inside the fence counts as outside")
+	check(decide(world, rect, inside, hyperAnchor), "P4 the Hypercar's prompt hides from someone inside the fence")
+	-- the Aero-Formula's plinth and the overflow rows from the sidewalk, straight out from each
+	local a = GarageSlots.AERO
+	check(not decide(world, rect, v(a.x, 3, fz - 0.9), v(a.x, 4.5, a.z)), "P4 the Aero-Formula's plinth shows its prompt through the fence")
+	local rows = 0
+	for stage = 0, 6 do
+		for _, slot in GarageSlots.overflow(stage) do
+			if slot.z < fz + 20 then
+				rows += 1
+				check(not decide(world, rect, v(slot.x, 3, fz - 0.9), v(slot.x, 3.3, slot.z)), "P4 overflow slot %s (stage %d) shows its prompt through the fence", slot.key, stage)
+			end
+		end
+	end
+	check(rows > 0, "P4 no overflow slot near the promenade was found (the check looked at nothing)")
+	-- every land level's fence: the promenade line is the same, the side fences follow the land
+	for lv = 0, Land.MAX_LEVEL do
+		local r = Land.rect(lv)
+		check(r.z0 + Rule.FENCE_INSET == fz, "P4 land level %d: its fence's promenade line is not at %.1f", lv, fz)
+		local mz, mx = (r.z0 + r.z1) / 2, (r.x0 + r.x1) / 2
+		check(not Rule.insideFence(r, r.x1 + 0.4, mz) and Rule.insideFence(r, r.x1 - 1.5, mz), "P4 land level %d: the east fence line is wrong", lv)
+		check(not Rule.insideFence(r, r.x0 - 0.4, mz) and Rule.insideFence(r, r.x0 + 1.5, mz), "P4 land level %d: the west fence line is wrong", lv)
+		check(not Rule.insideFence(r, mx, r.z1 + 0.4) and Rule.insideFence(r, mx, r.z1 - 1.5), "P4 land level %d: the back fence line is wrong", lv)
+	end
+	-- the controller asks the guard (a plot's prompt, the player's own land) before its rays
+	local ctl = files["src/client/Controllers/PromptSight.luau"]
+	check(ctl ~= nil, "P4 Controllers/PromptSight.luau was not passed (tools/test_services.sh)")
+	if ctl then
+		local guard = string.find(ctl, "if not insideFence(prompt, root) then", 1, true)
+		local rays = string.find(ctl, "Rule.visible(", 1, true)
+		check(guard ~= nil and rays ~= nil and guard < rays, "P4 PromptSight does not hide a prompt outside the fence before its rays")
+		check(string.find(ctl, "Rule.insideFence(Land.rect(level)", 1, true) ~= nil, "P4 PromptSight does not test the waist against the land's fence")
+		check(string.find(ctl, "derived.land", 1, true) ~= nil, "P4 PromptSight does not read the owned land level")
+	end
 end
 
 ------------------------------------------------------------------------------------------------

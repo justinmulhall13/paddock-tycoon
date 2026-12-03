@@ -229,7 +229,11 @@ the centre, is `docs/specs/island.md`.
    `Controllers/PromptSight` measures from the body instead: a prompt shows while a line from the
    character's head or waist to it meets nothing the character collides with (floors, walls, glass
    walls, the roof; not the vehicles or the plot's other displays), whichever way the camera
-   faces, so a bike upstairs never offers itself to the bay below. It takes nothing out: it opens a small card in the middle of the screen (`UI/DriveChoice`,
+   faces, so a bike upstairs never offers itself to the bay below. The team fence takes no rays
+   (car barriers the character walks through, and a walker wall that takes no queries), so a
+   prompt on a plot also hides while the character's waist is outside that plot's fence: nothing
+   in the Robux corner, on the plinth or in the overflow rows offers itself (or a Robux pass)
+   through the fence to the promenade. It takes nothing out: it opens a small card in the middle of the screen (`UI/DriveChoice`,
    a Kit window in the racing trim, titled with the vehicle's name, the red X) with two big
    buttons: **TAKE TO TRACK** (green, a chequered flag) puts you on your track's start line as
    before (`VehicleService.spawn`); **DRIVE OUTSIDE** (orange, ">>>"; RIDE OUTSIDE on a bike) puts
@@ -1020,7 +1024,10 @@ the centre, is `docs/specs/island.md`.
   burst of them once (2026-12-02: three "Trophy unlocked" toasts stacked up on a race's first lap):
   `RewardService` waits until 4 s pass with no new trophy (at most 10 s after the first) and sends
   one Trophy moment with its count (the highest tier names the strip, "+2 MORE"); there is no
-  trophy toast, and an entrant's strip waits for the results like every moment. The not-enough-cash card (`UI/Offers`) is 232 × 94 beside
+  trophy toast. A race entrant's trophies (the grid to the results) go out at once instead, with
+  any burst still waiting: `UI/Celebrate` holds them through the race and merges them into one
+  strip, and the payout's Podium and Race Winner, sent in the frame of RaceWin, join it before it
+  plays on the results (held 4 s, they came after it as a second strip). The not-enough-cash card (`UI/Offers`) is 232 × 94 beside
   the cash panel; when that would cover the registration banner it sits under the banner, right
   of the side menu. Pad labels are 160 × 72 (vehicle pads 172 × 102, 132 while locked; Robux
   pads 154 × 84) and hide while they would draw under the side menu.
