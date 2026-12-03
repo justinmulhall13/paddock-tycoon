@@ -2165,9 +2165,10 @@ if kartLap and kartLap > 0 then
 		end
 	end
 end
--- every car allowed on the Dirt Track and the Kart Circuit (Vehicles.allowedOn: the Robux pass
--- cars and the Formula 3 and up are kept off the Kart Circuit, whose hairpins they can't turn
--- tightly enough for; the Cigar Classic laps it since the 2026-12-01 play-test) laps it at 0.95 of
+-- every car allowed on the Dirt Track and the Kart Circuit (Vehicles.allowedOn: the Aero-Formula
+-- and the Formula 3 and up are kept off the Kart Circuit, whose hairpins they can't turn tightly
+-- enough for; the Cigar Classic laps it since the 2026-12-01 play-test and the Apex Hypercar since
+-- its four-wheel steering, 2026-12-03) laps it at 0.95 of
 -- the grip without losing the track, its centre never past the track edge
 if mode ~= "quick" then
 	for _, tc in { { tier = 0, cast = DIRT }, { tier = 1, cast = Shim.flatGround() } } do

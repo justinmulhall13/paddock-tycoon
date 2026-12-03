@@ -80,6 +80,32 @@ do
 	)
 end
 
+-- Robux cars earn like the owner's best earned car, never more (fun, not pay-to-win): on every plot
+-- track and with every earned car as the best, the Apex Hypercar (the fastest car, 2026-12-03) pays
+-- no more per lap and no more per second than that car would. The Aero-Formula still pays the best
+-- car's lapMult per lap.
+do
+	local Vehicles = require("../src/shared/Config/Vehicles")
+	for tier = 0, 4 do
+		for _, best in Vehicles.List do
+			if best.lapMult > 0 and not best.flying and Vehicles.allowedOn(best, tier) then
+				local d: any = { trackTier = tier, bestVehicle = best.id }
+				local m = P.lapMult("Hypercar", d)
+				local perSec, bestPerSec = m / P.lapTime("Hypercar", tier), best.lapMult / P.lapTime(best.id, tier)
+				check(m <= best.lapMult + 1e-9, ("tier %d, best %s: the Hypercar pays x%.2f a lap, more than x%.2f"):format(tier, best.id, m, best.lapMult))
+				check(perSec <= bestPerSec * 1.0001, ("tier %d, best %s: the Hypercar earns %.0f%% more a second than the best earned car"):format(tier, best.id, (perSec / bestPerSec - 1) * 100))
+				check(perSec >= bestPerSec * 0.95 or m == best.lapMult, ("tier %d, best %s: the Hypercar earns %.0f%% less a second than the best earned car"):format(tier, best.id, (1 - perSec / bestPerSec) * 100))
+				-- the lap is paid at the track it was driven on, not the owner's own track's tier
+				local other: any = { trackTier = (tier + 1) % 5, bestVehicle = best.id }
+				check(math.abs(P.lapMult("Hypercar", other, tier) - m) < 1e-9, ("tier %d, best %s: lapMult ignores the lap's track"):format(tier, best.id))
+				local a = P.lapMult("AeroFormula", d)
+				check(a <= best.lapMult + 1e-9 and a > 0, ("tier %d, best %s: the Aero-Formula pays x%.2f a lap"):format(tier, best.id, a))
+			end
+		end
+	end
+	check(P.lapMult("Hypercar", { trackTier = 0 } :: any) == 1, "the Hypercar with no earned car pays x1")
+end
+
 local d = P.derive({ v_RustyBike = true, t_junk = true })
 print(d.bestVehicle, d.bonusPct, P.incomeRate(d, 1))
 print(#P.nextItems({}, 0), P.seasonFee(0), P.available({}, 0, "v_RoadBike"))

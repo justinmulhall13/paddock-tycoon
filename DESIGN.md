@@ -387,7 +387,7 @@ the centre, is `docs/specs/island.md`.
   (`Races.gridSlots`; owner, play-test 2026-11-23: "the player always starts first"); the AI fill
   the boxes left over from the front back, slowest car first. Fictional AI rivals fill small
   grids up to 8 cars, on cars one rung either side of the
-  entrants'. Their pace adapts to the field: an entrant's skill is the ideal lap of the car
+  entrants' on the cash ladder (never a Robux car; an entrant in one counts as the top rung). Their pace adapts to the field: an entrant's skill is the ideal lap of the car
   their circuit best was set in over that best (0.8 before they have one), and the AI spread
   runs from 9% slower to 2% faster than the median entrant, inside 0.62-0.985 of the ideal
   profile. A driver who matches their best lap fights for the win; a newcomer is not lapped.
@@ -601,8 +601,17 @@ the centre, is `docs/specs/island.md`.
     121; 5.1 at 165), held full lock at 75 % of top speed 4.8 g (2.9). Every stability check (held
     lock flat out, slalom, hitch, 15-30 fps, drops) passes: no spin, no skid, no wobble.
   - It laps every track quickest (`Config/LapTimes`, regenerated): Grand Prix circuit 48.3 s
-    against the Champion's 53.0. It still earns your best car's cash per lap, so it earns more a
-    second than the rest of the ladder (it already did, by less).
+    against the Champion's 53.0. It earns like your best earned car, never more: per lap its
+    multiplier is that car's, scaled down by how much quicker it laps that track
+    (`Progress.lapMult`), so per second it earns what your best car would (it used to earn up to
+    17 % more a second on the Dirt Track for lapping faster at the same per-lap pay).
+  - AI rivals never race it: the Grand Prix AI ladder (`RaceService` ladder) holds the cash cars
+    only, so a Heritage '76 entrant never meets an AI Hypercar that would lap them, and a Hypercar
+    entrant's rivals come from the top of the cash ladder (GP-1 Champion, Heritage '76).
+  - The body is narrower where the centre tub runs between each pair of wheels (`BodyKit`
+    hypercar: the tub's half-width there comes from the inside wheels' full-lock angles, 52 degrees
+    front and 36 rear, plus 0.12 of air), so a full-lock U-turn shows no tyre in the tub;
+    `tools/test_wheel_clearance.luau` turns every wheel to full lock and checks it.
 - **Hill-hold** (`DriveController`, every mode, ground vehicles; added for the island's 10 %
   climbs). A car stopped on a slope (under 1 stud/s, ground more than 0.5 % off level, so an idle
   car holds on the 1.55 % gate plazas too) with no throttle holds on its brakes through the existing `hold` input; it lets go if it still slides
@@ -1553,7 +1562,9 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   bought ahead of time lasts until a missed day uses it; the shop shows STREAK SAVED while one
   is held. Shop and Rewards scroll on short phone screens instead of refusing to open, and
   gamepad B closes them before it can start the hold-to-exit.
-- Robux vehicles earn the same per lap as the owner's best earned car: fun, not pay-to-win.
+- Robux vehicles earn like the owner's best earned car, never more per lap nor per second: fun,
+  not pay-to-win (`Progress.lapMult`: a Robux car that laps quicker, the Apex Hypercar, has its
+  lap pay scaled down by the lap-time ratio on that track). AI rivals never drive them.
 - **Pushing Robux.** Four Robux-green pads stand together in the Robux corner by the
   Aero-Formula's plinth (X 113, Z -241 to -208, `Land.ROBUX_CORNER`), with the Apex Hypercar's
   locked showcase west of the plinth, out of the walk in front of the garages (2X CASH, VIP,

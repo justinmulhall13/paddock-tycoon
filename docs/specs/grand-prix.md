@@ -267,7 +267,8 @@ VehicleSpecs.topSpeed(id: string): number   -- studs/s, from the drag/power/gear
   - RentalKart, RacingKart: Kart, no suspension travel to speak of, no differential.
   - F4, F3, F2, F1, F1Evo, F1Champion: open-wheel.
   - Heritage76: 1970s, low downforce, manual H-pattern feel.
-  - Hypercar: AWD, closed cockpit.
+  - Hypercar: AWD, open-top prototype, four-wheel steering (the rear wheels turn against the
+    front ones at low speed, Ackermann on every wheel), the fastest car at 200 studs/s.
   - AeroFormula: ground spec like F1 plus `flight`.
 - **Real-world-plausible numbers, scaled to hit the vmax ladder.** For example, the F1Champion is
   around 798 kg, ~1000 hp, 8 gears, ~4–5 g peak lateral with downforce, braking ~5 g from top

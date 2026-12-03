@@ -995,6 +995,30 @@ local function hypercar(model: Model, d: Dims)
 	local outer = hw + d.ww / 2
 	-- centre tub between the wheels, clear of the narrower (rear) track's rims and lugs
 	local bodyHw = math.min(hw, d.tr / 2) - d.ww / 2 - 0.42
+	-- where the tub runs between a pair of wheels it is narrower still: it steers all four wheels
+	-- (VehicleSpecs.rearSteer, Ackermann on each), so at full lock at a crawl the inside front wheel
+	-- turns about 52 degrees and the inside rear about 36, and a turned tyre reaches r * sin(a) +
+	-- (width / 2) * cos(a) in towards the tub (its rim and lugs less). 0.12 of air on top
+	-- (tools/test_wheel_clearance turns every wheel to full lock and checks nothing clips)
+	local wellF, wellR = bodyHw, bodyHw
+	do
+		local spec = VehicleSpecs.get("Hypercar")
+		local lock = math.rad(spec.steering.lockDeg)
+		local rear = VehicleSpecs.rearSteer(spec, lock, 0)
+		local k = (math.tan(lock) - math.tan(rear)) / d.wb
+		local function reach(a: number, rr: number): number
+			a = math.abs(a)
+			local rimR = rr * 0.72 -- carWheel: rimScale 0.72, rim 0.2 and lugs 0.3 wider than the tyre each side
+			local tyre = rr * math.sin(a) + d.ww / 2 * math.cos(a)
+			local rim = rimR * math.sin(a) + (d.ww / 2 + 0.2) * math.cos(a)
+			local lug = rimR * 0.74 * math.sin(a) + (d.ww / 2 + 0.3) * math.cos(a) -- 0.6 out, 0.14 across
+			return math.max(tyre, rim, lug)
+		end
+		local aF = VehicleSpecs.wheelSteer(lock, hw, k) -- the inside front wheel (right lock, right wheel)
+		local aR = VehicleSpecs.wheelSteer(rear, d.tr / 2, k)
+		wellF = math.min(bodyHw, hw - reach(aF, r) - 0.12)
+		wellR = math.min(bodyHw, d.tr / 2 - reach(aR, d.rr) - 0.12)
+	end
 	local W = outer - 0.05 -- full-width body ahead of / behind the wheels
 	local fFront, fBack = zF - r - 0.42, zF + r + 0.42 -- front wheel well
 	local rFront, rBack = zR - d.rr - 0.42, zR + d.rr + 0.42
@@ -1018,8 +1042,8 @@ local function hypercar(model: Model, d: Dims)
 	-- centre tub: between the front wheels, cockpit, rear deck between the rear wheels
 	local tubFront = fFront + 0.05
 	loft(model, {
-		ring(tubFront, 0, bodyHw, bodyHw, bodyHw - 0.5, 0.34, 0.95, 1.42),
-		ring(fBack, 0, bodyHw, bodyHw, bodyHw - 0.4, 0.34, 1.1, 1.75),
+		ring(tubFront, 0, wellF, wellF, wellF - 0.5, 0.34, 0.95, 1.42),
+		ring(fBack, 0, wellF, wellF, wellF - 0.4, 0.34, 1.1, 1.75),
 		ring(-1.7, 0, bodyHw, bodyHw, bodyHw - 0.35, 0.34, 1.15, 1.9),
 	}, ST.primary, nil, ST.primary)
 	local wall: Ring = {
@@ -1041,8 +1065,8 @@ local function hypercar(model: Model, d: Dims)
 	box(model, Vector3.new(2.4, 0.26, 3.5), CFrame.new(0, 0.49, 0.1), ST.matte, "CockpitFloor")
 	loft(model, {
 		ring(1.9, 0, bodyHw, bodyHw, bodyHw - 0.35, 0.34, 1.15, 1.9),
-		ring(rFront, 0, bodyHw, bodyHw, bodyHw - 0.4, 0.34, 1.12, 1.82),
-		ring(rBack - 0.05, 0, bodyHw, bodyHw, bodyHw - 0.45, 0.42, 1.1, 1.62),
+		ring(rFront, 0, wellR, wellR, wellR - 0.4, 0.34, 1.12, 1.82),
+		ring(rBack - 0.05, 0, wellR, wellR, wellR - 0.45, 0.42, 1.1, 1.62),
 	}, ST.primary, ST.primary, nil)
 	-- headrest fairings behind the seats
 	for _, s in { -1, 1 } do

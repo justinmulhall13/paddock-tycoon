@@ -253,8 +253,9 @@ Vehicles.List = {
 		handling = h(84, 27, 8, 2.1, 0.5, 160, 0.5, 2.4, 0.38),
 		blurb = "A tall-airbox legend from the golden era.",
 	},
-	-- Robux exclusives: earn the same per lap as your best earned car. The Apex Hypercar is the
-	-- fastest car in the game (owner, 2026-12-03: "they are paying for that car, it should be
+	-- Robux exclusives: earn like your best earned car, never more per lap nor per second (fun, not
+	-- pay-to-win; Progress.lapMult scales a faster car's lap down), and AI rivals never race them
+	-- (RaceService ladder). The Apex Hypercar is the fastest car in the game (owner, 2026-12-03: "they are paying for that car, it should be
 	-- ridiculously over powered"): 200 studs/s, the most grip and four-wheel steering
 	-- (VehicleSpecs: steerLow is its front lock, the rear wheels add to it at low speed).
 	{
@@ -264,7 +265,7 @@ Vehicles.List = {
 		order = 20,
 		vmax = 200,
 		cornerFactor = 0.75,
-		lapMult = 0, -- 0 = use the owner's best earned lapMult
+		lapMult = 0, -- 0 = the owner's best earned lapMult, per second (Progress.lapMult)
 		minTrackTier = 0,
 		-- drives every plot track: it sat the Kart Circuit out (owner, 2026-11-20: it couldn't turn
 		-- tightly enough even at a crawl) until its four-wheel steering (2026-12-03) gave it a

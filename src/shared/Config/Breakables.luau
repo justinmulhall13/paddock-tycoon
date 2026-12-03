@@ -69,7 +69,7 @@ Breakables.CLIMB = 8
 -- Not too often: hits cost RATE_COST (1 unless listed) and a player may spend RATE per
 -- RATE_WINDOW, with at most RATE_MAX_HITS hits of any kind. The densest line is a promenade
 -- hedge row: a lamp every 60 studs and eight 6-stud hedge sections between them (3 per 60
--- studs), so the fastest car (185 studs/s) along it spends about 28 per window.
+-- studs), so the fastest car (the Apex Hypercar, 200 studs/s) along it spends about 30 per window.
 Breakables.RATE = 36
 Breakables.RATE_WINDOW = 3
 Breakables.RATE_MAX_HITS = 100

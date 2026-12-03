@@ -156,13 +156,22 @@ function Progress.seasonFee(rebirths: number): number
 	return math.floor(Catalog.REBIRTH_CASH_BASE * Catalog.REBIRTH_CASH_GROWTH ^ rebirths)
 end
 
--- lapMult for a vehicle id (Robux cars use the owner's best earned car); "Foot" = 1.
-function Progress.lapMult(vehicleId: string?, derived: Derived): number
+-- lapMult for a vehicle id on the plot track at `tier` (default: the player's own); "Foot" = 1.
+-- Robux cars (lapMult 0) earn like the owner's best earned car, fun and not pay-to-win: its lapMult,
+-- scaled down when the Robux car laps faster (the Apex Hypercar), so it never earns more per lap
+-- nor more per second than the best earned car would on that track.
+function Progress.lapMult(vehicleId: string?, derived: Derived, tier: number?): number
 	if vehicleId == nil or vehicleId == "Foot" then return 1 end
 	local v = Vehicles.ById[vehicleId]
 	if not v then return 1 end
 	if v.lapMult == 0 then
-		return if derived.bestVehicle then Vehicles.ById[derived.bestVehicle].lapMult else 1
+		local best = derived.bestVehicle
+		if not best then
+			return 1
+		end
+		local t = tier or derived.trackTier
+		local ratio = Progress.lapTime(vehicleId, t) / Progress.lapTime(best, t)
+		return Vehicles.ById[best].lapMult * math.min(1, ratio)
 	end
 	return v.lapMult
 end
