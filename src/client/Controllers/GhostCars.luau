@@ -13,8 +13,12 @@
 --   * The plot AI drivers, up to Economy.MAX_AI_DRIVERS (five) per plot (plot attributes AIDrivers /
 --     AIVehicle / AILapTime / AIEpoch / AITier), spread evenly round the lap (Economy.aiStagger).
 --     Their position is a pure function of server time, so every client agrees: the
---     SpeedProfile of the plot track, scaled so the lap takes exactly AILapTime. Built only
---     within 900 studs of the camera.
+--     SpeedProfile of the plot track, scaled so the lap takes exactly AILapTime. Shown only
+--     within 900 studs of the camera. The work is spread over frames, one piece a frame (the lap
+--     path, the speed profile, then one car clone): the path and profile from 1400 studs, so
+--     they are ready before the cars show; the cars one a frame once in range. Past 1000 studs
+--     the cars leave the scene (unparented, not posed) and come back as they were; past 1800
+--     they are destroyed. So driving the promenade past the plots never builds a plot in a frame.
 --
 -- Each ghost is a client-only model in workspace.GhostCars: one anchored invisible Root that
 -- carries the pose, the body welded to it and the wheels on Motor6Ds (spin + steer through
@@ -51,8 +55,10 @@ type Profile = SpeedProfile.Profile
 local TAU = 2 * math.pi
 local METERS_PER_STUD = 0.448 -- VehicleSpecs.METERS_PER_STUD (bike lean from lateral g)
 local G = 9.81
-local PLOT_BUILD = 900 -- build plot ghosts within this many studs of the camera
-local PLOT_DROP = 1000 -- ... and drop them past this (hysteresis)
+local PLOT_BUILD = 900 -- show plot ghosts within this many studs of the camera
+local PLOT_DROP = 1000 -- ... and take them out of the scene past this (hysteresis; kept to come back)
+local PLOT_WARM = 1400 -- a plot's lap path and speed profile are worked out from this far
+local PLOT_FORGET = 1800 -- ... and its ghosts are destroyed past this
 local PLOT_SCAN = 0.5 -- seconds between plot scans (and race rival range checks)
 local RACE_HIDE = 1200 -- take a race rival out of the scene past this many studs from the camera
 local RACE_SHOW = 1100 -- ... and put it back within this (hysteresis)
@@ -1174,9 +1180,16 @@ end
 
 type PlotGhost = {
 	key: string,
-	rigs: { Rig },
-	path: TrackPath.Path,
-	profile: Profile,
+	drivers: number, -- the cars it will have: the stagger round the lap is spread over all of them
+	vehicle: string,
+	teamId: string?,
+	origin: CFrame,
+	tier: number,
+	rigs: { Rig }, -- spawned so far (one a frame, while shown)
+	path: TrackPath.Path?, -- nil until its frame of work
+	profile: Profile?,
+	failed: boolean, -- the path or profile could not be made: no cars until the plot changes
+	shown: boolean, -- within PLOT_BUILD (until past PLOT_DROP): its cars are in the scene and posed
 	lapTime: number,
 	epoch: number,
 }
@@ -1258,21 +1271,67 @@ local function destroyPlot(pg: PlotGhost)
 	table.clear(pg.rigs)
 end
 
-local function buildPlot(model: Instance, key: string, drivers: number, vehicle: string, origin: CFrame, tier: number, lapTime: number, epoch: number): PlotGhost?
-	local path = TrackPath.get(origin, tier)
-	local ok, profile = pcall(SpeedProfile.build, path, vehicle, nil)
-	if not ok or type(profile) ~= "table" or not (profile.lapTime > 0) then
-		return nil
+-- In or out of the scene: out, its cars are unparented, not posed and not voiced; back in, they
+-- are posed on the next frame whatever the distance (like the race rivals past RACE_HIDE).
+local function setShown(pg: PlotGhost, show: boolean)
+	pg.shown = show
+	local parent = if show then ghostFolder() else nil
+	for _, r in pg.rigs do
+		r.model.Parent = parent
+		r.fresh = true
+		live[r] = if show then true else nil
 	end
-	local teamId = str(model:GetAttribute("TeamId"))
-	local rigs: { Rig } = {}
-	for _ = 1, drivers do
-		local r = spawnRig(vehicle, teamId, nil)
+end
+
+-- One piece of a plot's work: its lap path, its speed profile, or (while shown) one car. Returns
+-- whether it did one. TrackPath and SpeedProfile cache theirs for the session.
+local function plotWork(pg: PlotGhost): boolean
+	if pg.failed then
+		return false
+	end
+	if not pg.path then
+		local ok, path = pcall(TrackPath.get, pg.origin, pg.tier)
+		if ok and path then
+			pg.path = path
+		else
+			pg.failed = true
+			warn("[GhostCars] plot ghosts: " .. tostring(path))
+		end
+		return true
+	end
+	if not pg.profile then
+		local ok, profile = pcall(SpeedProfile.build, pg.path :: TrackPath.Path, pg.vehicle, nil)
+		if ok and type(profile) == "table" and profile.lapTime > 0 then
+			pg.profile = profile
+		else
+			pg.failed = true
+		end
+		return true
+	end
+	if pg.shown and #pg.rigs < pg.drivers then
+		local r = spawnRig(pg.vehicle, pg.teamId, nil)
 		if r then
-			table.insert(rigs, r)
+			table.insert(pg.rigs, r)
+		else
+			pg.failed = true
+		end
+		return true
+	end
+	return false
+end
+
+-- The per-frame budget: at most one piece of plot work a frame, shown plots first.
+local function pumpPlots()
+	for _, pg in plotGhosts do
+		if pg.shown and plotWork(pg) then
+			return
 		end
 	end
-	return { key = key, rigs = rigs, path = path, profile = profile, lapTime = lapTime, epoch = epoch }
+	for _, pg in plotGhosts do
+		if not pg.shown and plotWork(pg) then
+			return
+		end
+	end
 end
 
 local function scanPlots(camPos: Vector3)
@@ -1287,31 +1346,47 @@ local function scanPlots(camPos: Vector3)
 			local epoch = num(model:GetAttribute("AIEpoch"))
 			local tier = num(model:GetAttribute("AITier"))
 			local origin = model:GetAttribute("Origin")
-			local want = false
-			if drivers > 0 and vehicle and Vehicles.ById[vehicle] and lapTime and lapTime > 1 and epoch and tier and typeof(origin) == "CFrame" then
-				local distance = (origin.Position - camPos).Magnitude
-				want = distance < (if existing then PLOT_DROP else PLOT_BUILD)
-			end
-			if not want then
+			if not (drivers > 0 and vehicle and Vehicles.ById[vehicle] and lapTime and lapTime > 1 and epoch and tier and typeof(origin) == "CFrame") then
 				if existing then
 					destroyPlot(existing)
 					plotGhosts[model] = nil
 				end
 				continue
 			end
+			local distance = (origin.Position - camPos).Magnitude
 			local key = string.format("%d|%s|%s|%.3f|%.3f", drivers, vehicle :: string, tostring(tier), epoch :: number, lapTime :: number)
-			if existing and existing.key ~= key then
+			if existing and (existing.key ~= key or distance > PLOT_FORGET) then
 				destroyPlot(existing)
 				plotGhosts[model] = nil
 				existing = nil
 			end
 			if not existing then
-				local ok, pg = pcall(buildPlot, model, key, drivers, vehicle :: string, origin, tier :: number, lapTime :: number, epoch :: number)
-				if ok and pg then
-					plotGhosts[model] = pg
-				elseif not ok then
-					warn("[GhostCars] plot ghosts: " .. tostring(pg))
+				if distance >= PLOT_WARM then
+					continue
 				end
+				local pg: PlotGhost = {
+					key = key,
+					drivers = drivers,
+					vehicle = vehicle :: string,
+					teamId = str(model:GetAttribute("TeamId")),
+					origin = origin,
+					tier = tier :: number,
+					rigs = {},
+					path = nil,
+					profile = nil,
+					failed = false,
+					shown = false,
+					lapTime = lapTime :: number,
+					epoch = epoch :: number,
+				}
+				plotGhosts[model] = pg
+				existing = pg
+			end
+			local pg = existing :: PlotGhost
+			if pg.shown and distance > PLOT_DROP then
+				setShown(pg, false)
+			elseif not pg.shown and distance < PLOT_BUILD then
+				setShown(pg, true)
 			end
 		end
 	end
@@ -1326,11 +1401,11 @@ end
 local function stepPlots(serverNow: number, now: number, camPos: Vector3)
 	for _, pg in plotGhosts do
 		local rigs = pg.rigs
-		local n = #rigs
-		if n == 0 then
+		local path, profile = pg.path, pg.profile
+		if not pg.shown or #rigs == 0 or not (path and profile) then
 			continue
 		end
-		local profile = pg.profile
+		local n = pg.drivers -- the final count, so the cars already out keep their places as the rest arrive
 		local scale = profile.lapTime / pg.lapTime
 		local laps = (serverNow - pg.epoch) / pg.lapTime
 		for k, r in rigs do
@@ -1340,7 +1415,7 @@ local function stepPlots(serverNow: number, now: number, camPos: Vector3)
 				frac -= math.floor(frac)
 				local d = SpeedProfile.distanceAt(profile, frac * profile.lapTime)
 				local speed = SpeedProfile.speedAt(profile, d) * scale
-				pose(r, pg.path, d, 0, speed, now)
+				pose(r, path, d, 0, speed, now)
 			end
 		end
 	end
@@ -1369,6 +1444,7 @@ local function step(dt: number)
 	if next(raceGhosts) ~= nil then
 		declutterTags(camera, camPos)
 	end
+	pumpPlots() -- before stepPlots: a car spawned this frame is posed this frame
 	stepPlots(workspace:GetServerTimeNow(), now, camPos)
 end
 
@@ -1409,7 +1485,9 @@ function GhostCars.count(): number
 		n += 1
 	end
 	for _, pg in plotGhosts do
-		n += #pg.rigs
+		if pg.shown then
+			n += #pg.rigs
+		end
 	end
 	return n
 end
