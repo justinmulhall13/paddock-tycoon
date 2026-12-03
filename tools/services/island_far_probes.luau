@@ -9,15 +9,22 @@
 -- The far mesh is FarView's grid (256-stud cells over |x|, |z| <= 7424) with ground heights at
 -- every fraction of a voxel (among them 4k + 2.1, where reading the voxel over the probe point
 -- would find nothing) and deep sea vertices. The mock terrain holds the ground and the water
--- round each vertex within the streamed radius of the player (vertex by vertex), nothing past it.
+-- round each vertex within the streamed radius of the player (vertex by vertex), nothing past it,
+-- with Terrain.writeSlab's voxel rule: a column of height h has solid o = clamp((h - 2 - yb) / 4)
+-- (the 2-stud rise), water fills to WATER_Y where the column is under it. Each column's height is
+-- sampled at its centre on a plane through the vertex, flat or sloping: falling toward +x+z by 1
+-- and 4 studs across the 2.8 studs to the +x/+z column's centre (the island's hills fall up to
+-- about 3.8 there), falling toward +x by 2.8 across 2, and rising toward +x+z.
 -- Checks, on the island at (2500, 0), the Windward Ladder summit (-3584, 3328), the hub and
 -- Driftwood Cove (-5480, -900), with 1100 studs streamed (a desktop), 300 (a phone) and nothing
--- (a high flight):
+-- (a high flight), on each ground slope:
 --   F1 what shows is unchanged: every vertex reads as the terrain holds it (loaded ground and
 --      water never read as missing), the hidden cells and the hide radius are as a full read
---      gives them (the hide radius at most the streamed target radius plus a cell and a half)
+--      gives them (the hide radius at most the streamed target radius plus a cell and a half); a
+--      one- or two-voxel read of the column at the probe point fails this on the slopes
 --   F2 the cost of a pass at most 130 reads (the old code read about 400, every vertex within
---      3000 studs, past the streamed terrain), at most 2 voxels a read (it read 4 to 8), one
+--      3000 studs, past the streamed terrain), at most 4 voxels a read in one column (it read 4
+--      to 8 in a two-by-two block), one
 --      Region3 a read and no ExpandToGrid (it made two), one function handed to pcall in the
 --      whole pass (it made a closure a probe), nothing read past 1536 studs
 --   F3 the per-frame budget: at most 40 reads between frame yields (it read 120)
@@ -73,7 +80,7 @@ local function isHub(i, j)
 end
 
 -- counters
-local cnt = { reads = 0, voxels = 0, maxVoxels = 0, tables = 0, regions = 0, expands = 0, frameReads = 0, maxFrameReads = 0, farthest = 0 }
+local cnt = { reads = 0, voxels = 0, maxVoxels = 0, maxColumns = 0, tables = 0, regions = 0, expands = 0, frameReads = 0, maxFrameReads = 0, farthest = 0 }
 local pcallFns = {}
 local function resetCounts()
 	for k in cnt do
@@ -103,6 +110,7 @@ end
 -- water surface over a deep bed)
 local focus = Vector3.new(0, 0, 0)
 local streamR = 1100
+local slopeX, slopeZ = 0, 0 -- studs the ground falls per stud toward +x and +z
 local terrain = {}
 function terrain.ReadVoxels(_self, region, res)
 	assert(res == 4, "ReadVoxels resolution 4")
@@ -114,6 +122,7 @@ function terrain.ReadVoxels(_self, region, res)
 	local vox = sx * sy * sz
 	cnt.voxels += vox
 	cnt.maxVoxels = math.max(cnt.maxVoxels, vox)
+	cnt.maxColumns = math.max(cnt.maxColumns, sx * sz)
 	cnt.tables += 2 * (1 + sx + sx * sy) -- materials and occupancy, each [x][y][z]
 	local size = Vector3.new(sx, sy, sz)
 	local mats, occ = { Size = size }, { Size = size }
@@ -129,8 +138,12 @@ function terrain.ReadVoxels(_self, region, res)
 				cnt.farthest = math.max(cnt.farthest, dist)
 				local o = 0
 				if dist <= streamR and i >= 0 and i <= N and j >= 0 and j <= N then
-					local surface = math.max(ground[j * NV + i + 1], WATER)
-					o = math.clamp((surface - y0) / 4, 0, 1)
+					-- the column's height at its centre, on the plane through the vertex
+					local h = ground[j * NV + i + 1] - slopeX * (cx - vx) - slopeZ * (cz - vz)
+					o = math.clamp((h - 2 - y0) / 4, 0, 1) -- Terrain.writeSlab: solid has a 2-stud rise
+					if h < WATER then
+						o = math.max(o, math.clamp((WATER - y0) / 4, 0, 1)) -- water to WATER_Y, no rise
+					end
 				end
 				mats[xi][yi][zi] = if o > 0 then "Grass" else "Air"
 				occ[xi][yi][zi] = o
@@ -234,10 +247,11 @@ local function reference()
 	return st, math.max(0, nearest - CELL / 2)
 end
 
-local function pass(x, z, r, label)
+local function pass(x, z, r, slope, label)
 	focus = Vector3.new(x, 20, z)
 	rootPart.Position = focus
 	streamR = r
+	slopeX, slopeZ = slope[1], slope[2]
 	resetCounts()
 	sched.run(T.probePass, F, d)
 	cnt.maxFrameReads = math.max(cnt.maxFrameReads, cnt.frameReads)
@@ -295,16 +309,25 @@ local function pass(x, z, r, label)
 		)
 	)
 	check(cnt.reads <= 130, ("F2 %s: at most 130 reads a pass (%d)"):format(label, cnt.reads))
-	check(cnt.maxVoxels <= 2, ("F2 %s: at most 2 voxels a read (%d)"):format(label, cnt.maxVoxels))
+	check(cnt.maxVoxels <= 4 and cnt.maxColumns <= 1, ("F2 %s: at most 4 voxels a read, one column (%d voxels, %d columns)"):format(label, cnt.maxVoxels, cnt.maxColumns))
 	check(cnt.regions == cnt.reads and cnt.expands == 0, ("F2 %s: one Region3 a read, no ExpandToGrid (%d Region3, %d expands, %d reads)"):format(label, cnt.regions, cnt.expands, cnt.reads))
 	check(nfns <= 1, ("F2 %s: one function handed to pcall in the pass, no closure a probe (%d)"):format(label, nfns))
 	check(cnt.farthest <= RANGE + 8, ("F2 %s: nothing read past %d studs (%.0f)"):format(label, RANGE, cnt.farthest))
 	check(cnt.maxFrameReads <= 40, ("F3 %s: at most 40 reads a frame (%d)"):format(label, cnt.maxFrameReads))
 end
 
+local SLOPES = {
+	{ 0, 0, "flat" },
+	{ 0.25, 0.25, "falls 1 toward +x+z" },
+	{ 1, 1, "falls 4 toward +x+z" },
+	{ 1.4, 0, "falls 2.8 toward +x" },
+	{ -1, -1, "rises 4 toward +x+z" },
+}
 for _, at in { { 2500, 0, "(2500, 0)" }, { -3584, 3328, "Windward Ladder summit" }, { 0, 0, "the hub" }, { -5480, -900, "Driftwood Cove" } } do
 	for _, r in { { 1100, "desktop" }, { 300, "phone" }, { -1, "high flight" } } do
-		pass(at[1], at[2], r[1], ("%s, %s"):format(at[3], r[2]))
+		for _, sl in SLOPES do
+			pass(at[1], at[2], r[1], sl, ("%s, %s, %s"):format(at[3], r[2], sl[3]))
+		end
 	end
 end
 

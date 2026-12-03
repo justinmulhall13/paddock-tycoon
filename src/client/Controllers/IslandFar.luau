@@ -19,7 +19,8 @@
 --
 -- Which parts show is decided by probing the client's own terrain: every PROBE_RATE seconds the
 -- mesh vertices within the probe range of the player are read with Terrain:ReadVoxels (the one
--- 4-stud voxel column at the vertex, one or two voxels deep: under the ground, or in the water).
+-- 4-stud voxel column at the vertex, three or four voxels deep: under the ground, or in the water;
+-- deep enough that a hillside falling away from the vertex across the column still reads).
 -- A mesh cell whose four corners all have terrain is hidden (it is under loaded ground and costs
 -- nothing); the far sea leaves out the disk out to the nearest vertex without terrain. So a phone
 -- that holds only 256 studs still sees the far view from 256 on, and a high flight (where the
@@ -56,6 +57,7 @@ local STREAM_RADIUS = Island.Streaming.targetRadius -- default.project.json Stre
 local PROBE_RATE = CFG.probeRate
 local MIN_TILE = CFG.minTile
 local PROBES_PER_FRAME = 40
+local PROBE_DEPTH = 9 -- a probe reads its voxel column from this far under the probe point (1 + 8 for hillsides)
 local BUILD_SLICE = 0.004 -- seconds of part building between frame yields
 local SEA_HALF = 8192 -- the far sea reaches |x|, |z| <= this
 local ROOT_TILE = 2048 -- largest part edge Roblox allows
@@ -322,11 +324,17 @@ local function probeVertex(F: FarMod, d: any, i: number, j: number): boolean?
 	local NV = F.N + 1
 	local gy = d.ground[j * NV + i + 1]
 	local y = if gy > WATER - 4 then gy - 2 else WATER - 2.5 -- in the ground, or in the water over a deep bed
-	-- the voxel column holding (x, z), from the grid line at or under y - 1 to the one at or over
-	-- y + 1 (one or two voxels): never a voxel wholly over the probe point, so loaded ground never
-	-- reads as missing. One Region3, no closure (pcall calls the method itself).
+	-- one voxel column, the one on the +x/+z side of (x, z): from the grid line at or under
+	-- y - PROBE_DEPTH to the one at or over y + 1 (three or four voxels). The column's ground is
+	-- sampled at its centre (x + 2, z + 2), which on a hillside falling toward +x+z sits a few studs
+	-- under the vertex, so the window reaches 8 studs further down than the probe point. Terrain is
+	-- solid from BEDROCK_Y up in a loaded column, so the deeper read only finds what is loaded; never
+	-- a voxel wholly over the probe point. One Region3, no closure (pcall calls the method itself).
 	local vx, vz = 4 * math.floor(x / 4), 4 * math.floor(z / 4)
-	local region = Region3.new(Vector3.new(vx, 4 * math.floor((y - 1) / 4), vz), Vector3.new(vx + 4, 4 * math.ceil((y + 1) / 4), vz + 4))
+	local region = Region3.new(
+		Vector3.new(vx, 4 * math.floor((y - PROBE_DEPTH) / 4), vz),
+		Vector3.new(vx + 4, 4 * math.ceil((y + 1) / 4), vz + 4)
+	)
 	local ok, _, occ = pcall(readVoxels, terrainObj, region, 4)
 	if not ok or type(occ) ~= "table" then
 		return false

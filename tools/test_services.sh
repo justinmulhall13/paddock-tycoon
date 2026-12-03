@@ -48,7 +48,8 @@
 #                reset or the owner's SHOW TUTORIAL
 #   island_far_probes Controllers/IslandFar: a terrain probe pass reads at most about 130 one-column
 #                voxel regions out to the streamed radius plus two cells, 40 a frame, with no
-#                closure or ExpandToGrid a probe, and hides the same far cells as a full read
+#                closure or ExpandToGrid a probe, and hides the same far cells as a full read, on
+#                flat ground and on hillsides falling away from each vertex across its column
 #   ghost_plots  Controllers/GhostCars: driving the promenade past the plots does at most one piece
 #                of plot work a frame (lap path, speed profile or one car clone); cars past 1000
 #                studs leave the scene and come back without a new clone; destroyed past 1800
