@@ -43,6 +43,7 @@ local LATER: { Entry } = {
 	{ name = "PadFX", path = { "Controllers", "PadFX" } }, -- bobs the Robux pad labels the server tags
 	{ name = "PadGuide", path = { "Controllers", "PadGuide" } }, -- the trail of lights to the next pad you can afford
 	{ name = "GarageGate", path = { "Controllers", "GarageGate" } }, -- the parked vehicles' prompts: owner only, off while seated
+	{ name = "DriveChoice", path = { "UI", "DriveChoice" } }, -- the garage's drive chooser: Take to track or Drive outside
 	{ name = "Rewards", path = { "UI", "Rewards" } },
 	{ name = "Celebrate", path = { "UI", "Celebrate" } },
 	{ name = "Tutorial", path = { "UI", "Tutorial" } }, -- the how-to-play cards, once, after the team claim (reads Lobby and TopBar; Offers waits on it)

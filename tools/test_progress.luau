@@ -407,25 +407,80 @@ do
 		check(x + hw <= Land.LINK_X0 - 1 or x - hw >= Land.LINK_X1 + 1, ("a pit crew member at X %.1f stands in the track link (X %g..%g)"):format(x, Land.LINK_X0, Land.LINK_X1))
 	end
 
-	-- Drive out: every car's spot on the garage lane in front of its own bay, along the lane (its
-	-- length inside the lane's run) toward the track link, or down the link from the bay facing it;
-	-- the lane's middle keeps 4.5 studs (a car 9 wide) from the rack and the cart beside it
+	-- Drive outside (the garage's drive chooser): a car in its own bay starts on the garage lane in
+	-- front of it, nose along the lane to the west (the way to the gate), its length inside the
+	-- lane's run; the lane's middle keeps 4.5 studs (a car 9 wide) from the rack and the cart
+	-- beside it
 	for _, b in GarageSlots.BAYS do
 		local v = Vehicles.ById[b.vehicle]
 		local x, z, yaw = Land.driveOutSpot(b.x)
-		check(x == b.x and z > Land.LANE_Z0 and z < Land.LANE_Z1, ("%s: Drive out must start on the lane in front of its bay"):format(b.vehicle))
-		local lx = (Land.LINK_X0 + Land.LINK_X1) / 2
-		if yaw == 180 then
-			check(b.x - GarageSlots.BAY_W / 2 < Land.LINK_X1 and b.x + GarageSlots.BAY_W / 2 > Land.LINK_X0, ("%s: Drive out faces the track away from the link"):format(b.vehicle))
-		else
-			check((yaw == -90) == (b.x < lx) and (yaw == 90) == (b.x > lx), ("%s: Drive out must face along the lane toward the link"):format(b.vehicle))
+		check(x == b.x and z > Land.LANE_Z0 and z < Land.LANE_Z1, ("%s: Drive outside must start on the lane in front of its bay"):format(b.vehicle))
+		check(yaw == 90, ("%s: Drive outside must face along the lane toward the gate (yaw 90), not %s"):format(b.vehicle, tostring(yaw)))
+		for tier = 0, 4 do
+			for _, stage in { 0, 1, 3 } do
+				local lane = Land.garageLane(tier, stage)
+				check(x - v.length / 2 >= lane.x0 - 0.5 and x + v.length / 2 <= lane.x1 + 1, ("t%d s%d: %s leaves the lane driving out"):format(tier, stage, b.vehicle))
+				-- the lane's west end meets the rest of the driveway, so the car can reach the gate
+				local joined = false
+				for _, r in Land.gateDriveway(tier, stage) do
+					if r.x0 <= lane.x0 + 1 and r.x1 >= lane.x0 and r.z0 < lane.z1 and r.z1 > lane.z0 then
+						joined = true
+					end
+				end
+				check(joined, ("t%d s%d: the garage lane's west end does not meet the driveway to the gate"):format(tier, stage))
+				local link = Land.trackLink(tier).rect -- road too: a car may sit across its mouth
+				for _, r in Land.frontRects(tier) do
+					if r.x0 ~= link.x0 and r.x0 < x + v.length / 2 and r.x1 > x - v.length / 2 and r.z0 > z then
+						check(r.z0 - z >= 4.5, ("t%d: %s drives out into a front rect"):format(tier, b.vehicle))
+					end
+				end
+			end
+		end
+	end
+	-- Drive outside from every other spot (the bike rack and stands, the overflow rows, the Robux
+	-- corner, the plinth): the gate spots in the driveway's throat, nose to the gate. The widest and
+	-- longest car (the Apex Hypercar, 10.2 x 19) fits inside the throat and the Starter Yard, drives
+	-- straight out between the gate posts, and keeps clear of every buy pad (rim 4), the land pads
+	-- and every keep-out that is not the driveway itself, at every track tier and HQ stage
+	do
+		local World = require("../src/shared/Config/World")
+		local HW, HL = 10.2 / 2, 19 / 2
+		local gx0 = World.DOOR_LOCAL_X - World.DOOR_WIDTH / 2 + 0.6 -- inside the gate posts
+		local gx1 = World.DOOR_LOCAL_X + World.DOOR_WIDTH / 2 - 0.6
+		local function same(a: Land.Rect, b: Land.Rect): boolean
+			return a.x0 == b.x0 and a.x1 == b.x1 and a.z0 == b.z0 and a.z1 == b.z1
+		end
+		check(#Land.GATE_SPOTS >= 1, "no gate spots for Drive outside")
+		for i, g in Land.GATE_SPOTS do
+			check(g.yaw == 0, ("gate spot %d must face the gate (yaw 0)"):format(i))
+			local car = { x0 = g.x - HW, x1 = g.x + HW, z0 = g.z - HL, z1 = g.z + HL }
+			check(car.x0 >= gx0 and car.x1 <= gx1, ("gate spot %d: the widest car does not fit between the gate posts (X %.1f..%.1f)"):format(i, car.x0, car.x1))
+			check(car.z0 - Land.FRONT_Z >= 12, ("gate spot %d stands too near the fence"):format(i))
+			check(Land.inside(Land.rect(0), g.x, g.z, -HL), ("gate spot %d is off the Starter Yard"):format(i))
+			for _, t in Land.Tiers do
+				if t.pad then
+					check(rectDist(car, t.pad[1], t.pad[2]) >= PAD_R, ("gate spot %d runs onto the %s pad"):format(i, t.name))
+				end
+			end
 			for tier = 0, 4 do
-				for _, stage in { 0, 1, 3 } do
-					local lane = Land.garageLane(tier, stage)
-					check(x - v.length / 2 >= lane.x0 - 0.5 and x + v.length / 2 <= lane.x1 + 1, ("t%d s%d: %s leaves the lane driving out"):format(tier, stage, b.vehicle))
-					for _, r in Land.frontRects(tier) do
-						if r.x0 < x + v.length / 2 and r.x1 > x - v.length / 2 and r.z0 > z then
-							check(r.z0 - z >= 4.5, ("t%d: %s drives out into a front rect"):format(tier, b.vehicle))
+				for stage = 0, 6 do
+					local throat = Land.gateDriveway(tier, stage)[1]
+					check(car.x0 >= throat.x0 and car.x1 <= throat.x1 and car.z0 >= throat.z0 and car.z1 <= throat.z1, ("t%d s%d: gate spot %d leaves the driveway's throat"):format(tier, stage, i))
+					local L = Land.padLayout({ tier = tier, stage = stage, spots = {} })
+					for id, p in L.items do
+						check(rectDist(car, p.x, p.z) >= PAD_R, ("t%d s%d: gate spot %d runs onto the %s pad"):format(tier, stage, i, id))
+					end
+					for k, p in L.robux do
+						check(rectDist(car, p.x, p.z) >= PAD_R, ("t%d s%d: gate spot %d runs onto Robux pad %d"):format(tier, stage, i, k))
+					end
+					local road = Land.driveway(tier, stage)
+					for _, r in Land.keepOuts(tier, stage) do
+						local isRoad = false
+						for _, d in road do
+							isRoad = isRoad or same(r, d)
+						end
+						if not isRoad then
+							check(not overlap(car, r), ("t%d s%d: gate spot %d runs into a keep-out (X %g..%g, Z %g..%g)"):format(tier, stage, i, r.x0, r.x1, r.z0, r.z1))
 						end
 					end
 				end

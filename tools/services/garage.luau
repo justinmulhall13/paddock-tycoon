@@ -22,6 +22,14 @@
 --      the part is gone the next layout of the same built plot brings it home, and nothing else is
 --      drawn again
 --   S4 no overflow slot at any HQ stage puts even the widest car in the Robux corner
+--   S5 the drive chooser (owner, 2026-12-02: "when you click e on a car it should prompt take to
+--      track of take outside for a drive"): E or a click on an owned car or bike only offers the
+--      chooser (GarageOffer), never takes it out; the Sky Shuttle flies straight away and a locked
+--      Robux car offers nothing; the GarageDrive pick runs Take to track (VehicleService.spawn)
+--      or Drive outside (driveOut): a car in its bay on the lane in front of it facing the gate,
+--      a bike from its stand at the first free gate spot (the next one when a car stands there);
+--      refused: an unknown choice, someone else's display or another player, out of reach,
+--      seated, a locked Robux car, the Sky Shuttle, and a second pick inside the rate limit
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Shim = require("../lib/rbxshim")
@@ -37,7 +45,7 @@ local Format = require("../../src/shared/Util/Format")
 
 local USAGE = 'luau tools/services/garage.luau -a "$(cat src/server/Services/Garage.luau)"'
 local HOOK = [[
-Garage.__t = { relayout = relayout, stateOf = stateOf, states = states, prepared = prepared }
+Garage.__t = { relayout = relayout, stateOf = stateOf, states = states, prepared = prepared, onUse = onUse, onChoice = onChoice }
 -- swaps the display and ghost drawing (Instances, billboards, prompts) for the test's stand-ins
 function Garage.__t.drawWith(display, ghosts)
 	buildDisplay, refreshGhosts = display, ghosts
@@ -170,6 +178,7 @@ local owner = {
 	UserId = 11,
 	Name = "Owner",
 	Parent = true,
+	Character = nil,
 	GetAttribute = function()
 		return nil
 	end,
@@ -250,6 +259,9 @@ local color3 = {
 	end,
 }
 
+-- what the drive chooser's picks asked VehicleService for (S5)
+local vs = { calls = {}, seated = false }
+
 local Garage = SvcLoad.load(source, "Garage", {
 	sched = sched,
 	warnings = warnings,
@@ -283,10 +295,16 @@ local Garage = SvcLoad.load(source, "Garage", {
 				return nil
 			end,
 			occupied = function()
-				return false
+				return vs.seated
 			end,
-			spawn = noop,
-			driveOut = noop,
+			spawn = function(who, id)
+				table.insert(vs.calls, { kind = "spawn", who = who, id = id })
+				return true, nil
+			end,
+			driveOut = function(who, id, cf)
+				table.insert(vs.calls, { kind = "driveOut", who = who, id = id, cf = cf })
+				return true, nil
+			end,
 			despawn = noop,
 		},
 	},
@@ -560,6 +578,202 @@ for stage = 0, 6 do
 			local r = GarageSlots.rect(x, z, slot.yaw, WIDEST[1], WIDEST[2])
 			check(not overlapsCorner(r), "S4: stage %d overflow slot %s (slide %.1f) puts the Hypercar in the Robux corner (x %.1f..%.1f)", stage, slot.key, off, r.x0, r.x1)
 		end
+	end
+end
+
+-- ─────────────────────────────── S5: the drive chooser ───────────────────────────────
+-- (on S2's last season, every item owned and built)
+
+do
+	local function at(x, y, z)
+		return {
+			Position = Vector3.new(x, y, z),
+			IsA = function(_, c)
+				return c == "BasePart"
+			end,
+		}
+	end
+	local root = at(0, 0, 0)
+	owner.Character = {
+		FindFirstChild = function(_, n)
+			return if n == "HumanoidRootPart" then root else nil
+		end,
+	}
+	-- stand by a display (where its prompt hangs while the stand-in model has no anchor)
+	local function standBy(id)
+		local d = ps().displays[id]
+		local pl = d.placement
+		root.Position = Vector3.new(pl.x + 2, pl.floorY + 1, pl.z)
+		return d
+	end
+	local function later()
+		sched.advance(1)
+	end
+	local function offers()
+		return #net.of("GarageOffer", owner)
+	end
+	local function lastCall()
+		return vs.calls[#vs.calls]
+	end
+	local pick = net.handlers.GarageDrive
+	check(type(pick) == "function", "S5: no GarageDrive handler")
+	pick = pick or noop
+
+	-- E on the GP-1 in its bay: the chooser is offered, nothing is taken out
+	local car = standBy("F1")
+	check(car.placement.slot.key == "bay_F1", "S5: the GP-1 is at %s, not in its bay", car.placement.slot.key)
+	local n0 = offers()
+	T.onUse(ps(), "F1", owner)
+	check(offers() == n0 + 1, "S5: E on the GP-1 sent no GarageOffer")
+	check(#vs.calls == 0, "S5: E on the GP-1 took it out (%s) instead of offering the chooser", tostring(lastCall() and lastCall().kind))
+	local sent = net.of("GarageOffer", owner)[offers()]
+	if sent then
+		check(sent.args[1] == car.model, "S5: the offer names the wrong display")
+		local o = sent.args[2]
+		check(type(o) == "table" and o.name == car.vehicle.name and o.ride == false and type(o.reach) == "number", "S5: the GP-1's offer is %s", tostring(o))
+	end
+
+	-- Drive outside from the bay: on the lane in front of it, nose to -X (toward the gate)
+	later()
+	pick(owner, car.model, "Outside")
+	local c = lastCall()
+	check(c ~= nil and c.kind == "driveOut" and c.id == "F1", "S5: Drive outside on the GP-1 did not drive it out")
+	if c and c.cf then
+		local bay = GarageSlots.BayOf.F1
+		local x, z = Land.driveOutSpot(bay.x)
+		local p = c.cf.Position
+		check(math.abs(p.X - x) < 1e-6 and math.abs(p.Z - z) < 1e-6, "S5: the GP-1 drove out at (%.1f, %.1f), not on the lane in front of its bay (%.1f, %.1f)", p.X, p.Z, x, z)
+		check(c.cf.LookVector.X < -0.99, "S5: the GP-1 drove out facing (%.2f, %.2f), not along the lane toward the gate", c.cf.LookVector.X, c.cf.LookVector.Z)
+	end
+
+	-- Take to track: the start line path
+	later()
+	pick(owner, car.model, "Track")
+	c = lastCall()
+	check(c ~= nil and c.kind == "spawn" and c.id == "F1", "S5: Take to track on the GP-1 did not call VehicleService.spawn")
+
+	-- a second pick inside the rate limit does nothing
+	local before = #vs.calls
+	pick(owner, car.model, "Track")
+	check(#vs.calls == before, "S5: a second pick at once was not rate limited")
+
+	-- refusals: an unknown choice, a display that is not one, another player, out of reach, seated
+	later()
+	pick(owner, car.model, "Fly")
+	later()
+	pick(owner, {}, "Track")
+	later()
+	pick(owner, nil, "Outside")
+	later()
+	local stranger = { UserId = 99, Name = "Stranger", Parent = true, Character = owner.Character }
+	pick(stranger, car.model, "Track")
+	later()
+	root.Position = Vector3.new(car.placement.x + 40, 1, car.placement.z)
+	pick(owner, car.model, "Outside")
+	later()
+	standBy("F1")
+	vs.seated = true
+	pick(owner, car.model, "Outside")
+	vs.seated = false
+	check(#vs.calls == before, "S5: a refused pick still took a vehicle out (%d calls)", #vs.calls - before)
+
+	-- a click reaches further than the prompt: the chooser it opens (and its pick) reaches as far
+	-- as the click came from, capped; E afterwards brings it back to the prompt's reach
+	later()
+	root.Position = Vector3.new(car.placement.x + 22, car.placement.floorY + 1, car.placement.z)
+	local nc = offers()
+	T.onUse(ps(), "F1", owner, true)
+	local co = net.of("GarageOffer", owner)[offers()]
+	check(offers() == nc + 1 and co and co.args[2].reach >= 22, "S5: a click from 22 studs offered a reach of %s", tostring(co and co.args[2].reach))
+	later()
+	pick(owner, car.model, "Track")
+	c = lastCall()
+	check(#vs.calls == before + 1 and c and c.kind == "spawn", "S5: the pick after a click from 22 studs was refused")
+	before = #vs.calls
+	later()
+	T.onUse(ps(), "F1", owner)
+	later()
+	pick(owner, car.model, "Track")
+	check(#vs.calls == before, "S5: after E the pick still counted from 22 studs")
+	later()
+	root.Position = Vector3.new(car.placement.x + 500, car.placement.floorY + 1, car.placement.z)
+	T.onUse(ps(), "F1", owner, true)
+	co = net.of("GarageOffer", owner)[offers()]
+	check(co and co.args[2].reach <= 32 + 20, "S5: a click from 500 studs offered a reach of %s", tostring(co and co.args[2].reach))
+	later()
+	pick(owner, car.model, "Track")
+	check(#vs.calls == before, "S5: a pick from 500 studs counted")
+	standBy("F1")
+
+	-- a bike on its stand: "Ride", and Drive outside starts at the first gate spot, nose to the gate
+	local bikeId = nil
+	for key, d in ps().displays do
+		if string.sub(d.placement.slot.key, 1, 6) == "stand_" and not d.locked then
+			bikeId = key
+			break
+		end
+	end
+	check(bikeId ~= nil, "S5: no bike on a stand")
+	if bikeId then
+		local bike = standBy(bikeId)
+		later()
+		local n1 = offers()
+		T.onUse(ps(), bikeId, owner)
+		local o = net.of("GarageOffer", owner)[offers()]
+		check(offers() == n1 + 1 and o and o.args[2].ride == (bike.vehicle.seat == "Bike"), "S5: the bike's offer is missing or not a Ride")
+		later()
+		pick(owner, bike.model, "Outside")
+		c = lastCall()
+		local g = Land.GATE_SPOTS[1]
+		check(c ~= nil and c.kind == "driveOut" and c.id == bikeId, "S5: Drive outside on the %s did not drive it out", bikeId)
+		if c and c.cf then
+			local p = c.cf.Position
+			check(math.abs(p.X - g.x) < 1e-6 and math.abs(p.Z - g.z) < 1e-6, "S5: the %s drove out at (%.1f, %.1f), not at the first gate spot", bikeId, p.X, p.Z)
+			check(c.cf.LookVector.Z < -0.99, "S5: the %s at the gate does not face the gate", bikeId)
+		end
+		-- a car standing on the first gate spot: the next one
+		table.insert(obstacles, { x0 = g.x - 2, x1 = g.x + 2, y0 = 0, y1 = 3, z0 = g.z - 4, z1 = g.z + 4 })
+		later()
+		pick(owner, bike.model, "Outside")
+		c = lastCall()
+		local g2 = Land.GATE_SPOTS[2]
+		if c and c.cf then
+			local p = c.cf.Position
+			check(math.abs(p.X - g2.x) < 1e-6 and math.abs(p.Z - g2.z) < 1e-6, "S5: with the first gate spot taken the %s drove out at (%.1f, %.1f), not the second", bikeId, p.X, p.Z)
+		end
+		table.clear(obstacles)
+	end
+
+	-- the Sky Shuttle flies straight away (no chooser) and refuses a pick
+	if ps().displays.Helicopter then
+		standBy("Helicopter")
+		later()
+		local n2, k = offers(), #vs.calls
+		T.onUse(ps(), "Helicopter", owner)
+		check(offers() == n2, "S5: the Sky Shuttle offered the chooser")
+		c = lastCall()
+		check(#vs.calls == k + 1 and c.kind == "spawn" and c.id == "Helicopter", "S5: Fly did not take the Sky Shuttle out")
+		later()
+		pick(owner, ps().displays.Helicopter.model, "Outside")
+		check(#vs.calls == k + 1, "S5: a pick on the Sky Shuttle took it out")
+	end
+
+	-- a locked Robux car (its pass not owned) offers nothing and refuses a pick
+	local locked = nil
+	for key, d in ps().displays do
+		if d.locked then
+			locked = key
+		end
+	end
+	check(locked ~= nil, "S5: no locked Robux car on show")
+	if locked then
+		standBy(locked)
+		later()
+		local n3, k = offers(), #vs.calls
+		T.onUse(ps(), locked, owner)
+		later()
+		pick(owner, ps().displays[locked].model, "Track")
+		check(offers() == n3 and #vs.calls == k, "S5: the locked %s offered the chooser or went out", locked)
 	end
 end
 

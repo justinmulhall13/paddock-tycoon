@@ -5,15 +5,25 @@
 -- pit garage), each bike at its stand (the rack by the start line up to the Club Circuit, then by
 -- the HQ's promenade face), the Aero-Formula on its plinth;
 -- a spot the built plot can't take sends its vehicle to a tidy row by the HQ (past the Robux
--- corner) until that spot passes again, then it goes home. Walking up to one shows
--- "Take to track" (E) and clicking it does the same: both call VehicleService.spawn, the path of
--- the SpawnVehicle remote, which puts the owner on the start line in that vehicle. A car in its bay
--- of the garage row shows "Drive out" (E, and the click) instead, with "Take to track" on F: Drive
--- out puts the owner in it on the garage lane in front of the bay (VehicleService.driveOut), nose
--- toward the track link, so they drive it out onto the track or down the paddock road and out
--- through the gate onto the island's roads (owner, 2026-11-22: "a road that starts in front of
--- where all the cars live ... so I can drive them out to the open road to roam or straight to the
--- track").
+-- corner) until that spot passes again, then it goes home. Walking up to one shows one prompt,
+-- "Drive" ("Ride" on a bike; E, the gamepad's prompt button, a tap) and clicking it does the same:
+-- the server asks the owner's screen to open the drive chooser (GarageOffer -> UI/DriveChoice), a
+-- small card with two big buttons (owner, 2026-12-02: "when you click e on a car it should prompt
+-- take to track of take outside for a drive"). Its pick comes back on the GarageDrive remote,
+-- checked here again (the owner's own plot, the display still there and unlocked, the player within
+-- the prompt's reach, not driving or racing, rate limited):
+--   * "Take to track": VehicleService.spawn, the path of the SpawnVehicle remote, which puts the
+--     owner on the start line in that vehicle;
+--   * "Drive outside" ("Ride outside"): VehicleService.driveOut, in Plot mode, nose toward the
+--     gate: a car in its own bay of the garage row on the garage lane in front of the bay
+--     (Land.driveOutSpot), every other vehicle (the bike rack and stands, the overflow rows, the
+--     Robux corner, the plinth) in the driveway's throat behind the gate (Land.GATE_SPOTS, the
+--     first with no vehicle in it). Leaving the plot box hands it over to free roam (owner,
+--     2026-11-22: "a road that starts in front of where all the cars live ... so I can drive them
+--     out to the open road to roam or straight to the track").
+-- The Sky Shuttle has no choice: "Fly" takes off from its helipad on the roof straight away (it
+-- only ever takes off there, and the roof is already outside). A locked Robux car's prompt is
+-- "Buy with Robux" and opens its pass.
 --
 -- A display is a static copy of the vehicle's template (ReplicatedStorage.Assets.Vehicles, from
 -- BodyKit) in the team livery, every part anchored with no collision, touch or queries, inside one
@@ -90,6 +100,9 @@ local GOLD_LIVERY = Color3.fromHex("#D4AF37") -- VehicleService's Gold Livery pr
 
 local FALLBACK_DELAY = 1.5 -- an ownership change with no rebuild after it relays out after this
 local USE_GAP = 0.6 -- seconds between uses per player (the prompt and the click can both fire)
+local CHOICE_GAP = 0.6 -- seconds between drive chooser picks per player
+local REACH_SLACK = 6 -- a pick counts this far past the prompt's reach (the chooser closes at the reach)
+local CLICK_SLACK = 4 -- a clicked chooser's reach: this far past where the player clicked from
 local PROMPT_GAP = 3 -- seconds between Robux prompts from the showcase, per player
 local SOLID_RETRY = 1 -- a box that would trap a player or a vehicle stays walk-through, checked again after this
 local CLICK_DISTANCE = 32 -- client GarageGate restores this for the owner
@@ -161,6 +174,8 @@ type Display = {
 	locked: boolean,
 	placement: Placement,
 	model: Model?,
+	anchor: Attachment?, -- the prompt's anchor on the box (buildDisplay)
+	reach: number?, -- the prompt's MaxActivationDistance
 }
 
 type PlotState = {
@@ -201,6 +216,8 @@ local states: { [number]: PlotState } = {}
 local prepared: { [string]: Prepared } = {}
 local layouts: { [string]: Land.Layout } = {}
 local lastUse: { [Player]: number } = {}
+local lastChoice: { [Player]: number } = {}
+local offered: { [Player]: { model: Model, reach: number } } = {} -- the last chooser sent (GarageOffer)
 local lastPrompt: { [Player]: number } = {}
 local vehicleQuery = OverlapParams.new() -- workspace.Vehicles only, for boxes going solid
 vehicleQuery.FilterType = Enum.RaycastFilterType.Include
@@ -824,13 +841,93 @@ local function promptShowcase(player: Player, key: string)
 	end
 end
 
-local LANE_LIFT = 0.18 -- Drive out: the lane's top (Build/Base ROAD_H / 2) and the 0.1 every spawn stands proud
+local LANE_LIFT = 0.18 -- Drive outside: the paddock road's top (Build/Base ROAD_H / 2) and the 0.1 every spawn stands proud
+local GATE_ROOM = Vector3.new(11, 6, 20) -- a gate spot is free when no vehicle stands in this box (the Hypercar and a stud)
 
--- The prompt and the click both land here. `toTrack`: the "Take to track" prompt of a car in its
--- bay (its main prompt and the click drive it out of the bay).
-local function onUse(ps: PlotState, key: string, who: Player, toTrack: boolean?)
+type Choice = "Track" | "Outside"
+
+-- A gate spot with no vehicle in it but `own` (the player's own car, which place() removes first).
+local function gateClear(cf: CFrame, folder: Instance, own: Model?): boolean
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { folder }
+	for _, part in workspace:GetPartBoundsInBox(cf * CFrame.new(0, GATE_ROOM.Y / 2, 0), GATE_ROOM, params) do
+		if not (own and part:IsDescendantOf(own)) then
+			return false
+		end
+	end
+	return true
+end
+
+-- Where "Drive outside" starts (world): a car in its own bay of the garage row on the lane in
+-- front of it, anything else at the first free gate spot behind the gate (the first one when all
+-- are taken).
+local function outsideSpot(ps: PlotState, d: Display, who: Player): CFrame
+	local origin = ps.plot.origin
+	local id = d.vehicle.id
+	local bay = GarageSlots.BayOf[id]
+	if bay and d.placement.slot.key == "bay_" .. id then
+		local x, z, yaw = Land.driveOutSpot(bay.x)
+		return origin * CFrame.new(x, LANE_LIFT, z) * CFrame.Angles(0, math.rad(yaw), 0)
+	end
+	local folder = workspace:FindFirstChild("Vehicles")
+	local own = VehicleService.active(who)
+	local first: CFrame? = nil
+	for _, g in Land.GATE_SPOTS do
+		local cf = origin * CFrame.new(g.x, LANE_LIFT, g.z) * CFrame.Angles(0, math.rad(g.yaw), 0)
+		if not first then
+			first = cf
+		end
+		if not folder or gateClear(cf, folder, own) then
+			return cf
+		end
+	end
+	return first :: CFrame
+end
+
+-- Take the vehicle out: "Track" on the start line, "Outside" toward the gate.
+local function go(ps: PlotState, d: Display, who: Player, choice: Choice)
+	local id = d.vehicle.id
+	local out = if choice == "Outside" then outsideSpot(ps, d, who) else nil
+	task.spawn(function()
+		local ok: boolean, why: string? = false, nil
+		if out then
+			ok, why = VehicleService.driveOut(who, id, out)
+		else
+			ok, why = VehicleService.spawn(who, id)
+		end
+		if not ok and who.Parent then
+			notify(who, why or "That vehicle can't go out right now", if why == "One moment" then "Info" else "Bad")
+		end
+	end)
+end
+
+-- Where the display's prompt hangs (world), or the middle of its slot before it has one.
+local function promptPoint(ps: PlotState, d: Display): Vector3
+	local anchor = d.anchor
+	if anchor and anchor.Parent then
+		return anchor.WorldPosition
+	end
+	local pl = d.placement
+	return ps.plot.origin * Vector3.new(pl.x, pl.floorY + 1, pl.z)
+end
+
+-- The player's HumanoidRootPart, if they have one.
+local function rootOf(who: Player): BasePart?
+	local char = who.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	return if root and root:IsA("BasePart") then root else nil
+end
+
+-- The prompt and the click both land here: a locked Robux car opens its pass, the Sky Shuttle
+-- flies from its helipad, every other vehicle opens the drive chooser on the owner's screen. The
+-- old actions never run from here for a ground vehicle: only the chooser's pick (onChoice) does.
+-- `clicked`: the click (or a tap on the car), which reaches CLICK_DISTANCE, much further than the
+-- prompt: the chooser then stays open (and its pick counts) out to where the player clicked from.
+local function onUse(ps: PlotState, key: string, who: Player, clicked: boolean?)
 	local d = ps.displays[key]
-	if not d or not d.model then
+	local model = d and d.model
+	if not d or not model then
 		return
 	end
 	local now = os.clock()
@@ -848,25 +945,82 @@ local function onUse(ps: PlotState, key: string, who: Player, toTrack: boolean?)
 		promptShowcase(who, d.vehicle.pass or "")
 		return
 	end
-	local id = d.vehicle.id
-	local slot = d.placement.slot
-	local bay = GarageSlots.BayOf[id]
-	local out: CFrame? = nil
-	if not toTrack and bay and slot.key == "bay_" .. id then
-		local x, z, yaw = Land.driveOutSpot(bay.x)
-		out = ps.plot.origin * CFrame.new(x, LANE_LIFT, z) * CFrame.Angles(0, math.rad(yaw), 0)
+	if d.vehicle.heli then
+		go(ps, d, who, "Track")
+		return
 	end
-	task.spawn(function()
-		local ok: boolean, why: string? = false, nil
-		if out then
-			ok, why = VehicleService.driveOut(who, id, out)
-		else
-			ok, why = VehicleService.spawn(who, id)
+	if VehicleService.occupied(who) then
+		return
+	end
+	local reach = d.reach or PROMPT_REACH
+	local root = rootOf(who)
+	if clicked and root then
+		local far = (root.Position - promptPoint(ps, d)).Magnitude + CLICK_SLACK
+		reach = math.max(reach, math.min(far, CLICK_DISTANCE + reach))
+	end
+	offered[who] = { model = model, reach = reach }
+	Net.event("GarageOffer"):FireClient(who, model, {
+		name = d.vehicle.name,
+		ride = d.vehicle.seat == "Bike",
+		reach = reach,
+	})
+end
+
+-- Remote GarageDrive: the drive chooser's pick. Everything is checked again: a known choice, the
+-- player's own plot, a display of theirs that still stands there unlocked (not the Sky Shuttle,
+-- which has no chooser), the character within the prompt's reach, or the reach of the click that
+-- offered this display's chooser (and a little: the chooser closes at the reach), not seated and
+-- not in a race; one pick per CHOICE_GAP.
+local function onChoice(who: Player, display: any, choice: any)
+	if choice ~= "Track" and choice ~= "Outside" then
+		return
+	end
+	local now = os.clock()
+	local last = lastChoice[who]
+	if last and now - last < CHOICE_GAP then
+		return
+	end
+	lastChoice[who] = now
+	local plot = Plots.of(who)
+	if not plot or plot.owner ~= who then
+		return
+	end
+	local ps = states[plot.index]
+	if not ps or display == nil then
+		return
+	end
+	local d: Display? = nil
+	for _, x in ps.displays do
+		if x.model ~= nil and x.model == display then
+			d = x
+			break
 		end
-		if not ok and who.Parent then
-			notify(who, why or "That vehicle can't go out right now", if why == "One moment" then "Info" else "Bad")
-		end
-	end)
+	end
+	if not d or d.locked or d.vehicle.heli then
+		return
+	end
+	local root = rootOf(who)
+	if not root then
+		return
+	end
+	local reach = d.reach or PROMPT_REACH
+	local o = offered[who]
+	if o and o.model == d.model then
+		reach = math.max(reach, o.reach) -- a click's chooser reaches as far as the click came from
+	end
+	if (root.Position - promptPoint(ps, d)).Magnitude > reach + REACH_SLACK then
+		notify(who, ("Walk back to the %s"):format(d.vehicle.name), "Info")
+		return
+	end
+	if VehicleService.occupied(who) then
+		return
+	end
+	local car = VehicleService.active(who)
+	if car and car:GetAttribute("Mode") == "Race" then
+		notify(who, "You're in a race", "Bad")
+		return
+	end
+	go(ps, d, who, choice)
 end
 
 local function buildDisplay(ps: PlotState, d: Display): Model?
@@ -930,35 +1084,22 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 	promptAt.Name = "PromptAnchor"
 	promptAt.Position = Vector3.new(0, promptUp, 0)
 	promptAt.Parent = box
-	-- a car in its own bay drives out onto the garage lane (E and the click), or goes to the track (F)
-	local inBay = not d.locked and pl.slot.key == "bay_" .. v.id
+	-- one prompt (E, the gamepad's prompt button, a tap) and the click: the drive chooser (Take to
+	-- track or Drive outside), the Sky Shuttle's Fly, or a locked Robux car's pass
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.Name = if inBay then "DriveOut" else "TakeToTrack"
-	prompt.ActionText = if d.locked then "Buy with Robux" elseif inBay then "Drive out" elseif v.heli then "Fly" else "Take to track"
+	prompt.Name = "Drive"
+	prompt.ActionText = if d.locked then "Buy with Robux" elseif v.heli then "Fly" elseif v.seat == "Bike" then "Ride" else "Drive"
 	prompt.ObjectText = v.name
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = math.max(PROMPT_REACH, p.l / 2 + 4)
 	prompt.Parent = promptAt
 	CollectionService:AddTag(prompt, PROMPT_TAG)
+	d.anchor = promptAt
+	d.reach = prompt.MaxActivationDistance
 	local key = d.key
-	if inBay then
-		local track = Instance.new("ProximityPrompt")
-		track.Name = "TakeToTrack"
-		track.ActionText = "Take to track"
-		track.ObjectText = v.name
-		track.KeyboardKeyCode = Enum.KeyCode.F
-		track.GamepadKeyCode = Enum.KeyCode.ButtonY
-		track.HoldDuration = 0
-		track.MaxActivationDistance = prompt.MaxActivationDistance
-		track.Parent = promptAt
-		CollectionService:AddTag(track, PROMPT_TAG)
-		track.Triggered:Connect(function(who: Player)
-			onUse(ps, key, who, true)
-		end)
-	end
 	local click = Instance.new("ClickDetector")
-	click.Name = "TakeToTrackClick"
+	click.Name = "DriveClick"
 	click.MaxActivationDistance = CLICK_DISTANCE
 	click.Parent = box
 	CollectionService:AddTag(click, CLICK_TAG)
@@ -966,7 +1107,7 @@ local function buildDisplay(ps: PlotState, d: Display): Model?
 		onUse(ps, key, who)
 	end)
 	click.MouseClick:Connect(function(who: Player)
-		onUse(ps, key, who)
+		onUse(ps, key, who, true)
 	end)
 
 	local labelAt = Instance.new("Attachment")
@@ -1520,8 +1661,11 @@ function Garage.init()
 	for _, player in Players:GetPlayers() do
 		watchPlayer(player)
 	end
+	Net.event("GarageDrive").OnServerEvent:Connect(onChoice)
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastUse[player] = nil
+		lastChoice[player] = nil
+		offered[player] = nil
 		lastPrompt[player] = nil
 		parkWatch[player] = nil
 	end)

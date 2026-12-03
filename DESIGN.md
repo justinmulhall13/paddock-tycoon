@@ -220,15 +220,32 @@ the centre, is `docs/specs/island.md`.
    (`GarageSlots.ROBUX_CORNER`, X 70..118). A parked car keeps clear of the buy pads that can still
    appear on the ground; the next storey's and the rooftop's pads stand upstairs over the bays and
    don't count (play-test 2026-12-01: the next storey's pad above X 42 kept the GP-1 out of its
-   bay). A car in its
-   bay shows "Drive out" (E, or a click): you get in on the garage lane in front of the bay, nose
-   along the lane toward the track link (`Land.driveOutSpot`; the Formula 3's bay faces the link,
-   so straight down it), and drive it up the link onto the track or along the paddock road and
-   out through the gate onto the island (`VehicleService.driveOut`, Plot mode; leaving the plot
-   box hands it over to free roam). "Take to track" (F) puts you on the start line as before;
-   every other vehicle's prompt (E) or a click does that. The display hides while you drive it
-   (one copy at a time). A bike you leave parked goes back to its stand once you are 40 studs
-   away for 20 s. The prompts show only for the plot's owner (`Controllers/GarageGate`).
+   bay). **The drive chooser** (2026-12-02, the owner: "when you click e on a car it should
+   prompt take to track of take outside for a drive"): every vehicle you own on show has one
+   prompt, "Drive" ("Ride" on a bike; E, the gamepad's prompt button or a tap) and a click does the
+   same. It takes nothing out: it opens a small card in the middle of the screen (`UI/DriveChoice`,
+   a Kit window in the racing trim, titled with the vehicle's name, the red X) with two big
+   buttons: **TAKE TO TRACK** (green, a chequered flag) puts you on your track's start line as
+   before (`VehicleService.spawn`); **DRIVE OUTSIDE** (orange, ">>>"; RIDE OUTSIDE on a bike) puts
+   you in it on the paddock road facing the gate (`VehicleService.driveOut`, Plot mode; leaving
+   the plot box hands it over to free roam): a car in its own bay of the garage row on the garage
+   lane in front of the bay, nose along the lane to the west, the way to the gate
+   (`Land.driveOutSpot`); every other vehicle (the bike rack and the stands, the overflow rows, the
+   Robux corner, the Aero-Formula's plinth) in the driveway's throat behind the gate, nose to the
+   gate (`Land.GATE_SPOTS`: three lanes side by side, the first with no vehicle standing in it;
+   each holds the Apex Hypercar inside the throat, between the gate posts and clear of every pad
+   and keep-out, tested at every tier and stage). Keyboard: 1 or 2, or the arrows and Return (the
+   picked button wears a yellow outline, key caps show the numbers); gamepad: the first button
+   is selected, A picks, B closes. It closes on a pick, the X, Escape, B, walking out of the
+   prompt's reach, the display going, dying, getting into any vehicle, entering a race or another
+   panel opening (it holds OpenPanel while open). No Robux on it. The pick goes back on the
+   GarageDrive remote, checked again by `Garage`: a known choice, your own plot, the display
+   still there and unlocked, within the prompt's reach (and 6 studs), not seated and not in a race,
+   one pick per 0.6 s. No choice is remembered. The Sky Shuttle keeps a single "Fly": it only ever
+   takes off from its helipad, and the roof is already outside. A locked Robux car keeps "Buy with
+   Robux". The display hides while you drive it (one copy at a time). A bike you leave parked goes
+   back to its stand once you are 40 studs away for 20 s. The prompts show only for the plot's
+   owner (`Controllers/GarageGate`).
    **Land.** A fresh plot owns only the 240 × 240 Starter Yard round the Dirt Track and the camp;
    the rest is wasteland (dead grass, weeds, rocks, an old wire fence, LAND FOR SALE boards with
    the name and price). Six land items in the Track branch move the team fence out:
@@ -1913,8 +1930,8 @@ and the yachts still float.
   structure spots, trackside dressing and the Dirt Track's props keep out of it, and out of the
   front rects (`Land.frontRects`: the link, the bike rack, the shoe cart). The pit crews stand on
   the pit lane at the two east boxes (X 17 and 51), stepped out toward each box's outer end, off
-  the link's end and the spawn (`Land.PIT_CREW`). A car in its garage bay drives out onto the lane
-  (Garage "Drive out", above).
+  the link's end and the spawn (`Land.PIT_CREW`). A car in its garage bay drives out onto the lane,
+  every other vehicle in the throat behind the gate (the garage's DRIVE OUTSIDE, above).
 - **Calling a car away from home** (the Tablet's garage, anywhere off your plot): a ground car is
   built on the nearest road within 200 (the promenade and paddock roads included, on the
   right-hand lane), else "Walk to a road to call your car". The flying car takes off where you
