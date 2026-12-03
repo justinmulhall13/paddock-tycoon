@@ -132,6 +132,21 @@ do
 	check(v == "lead" and p == shoes, "just bought the sign: wanted the next one (shoes), got %s %s", v, p and p.id or "nil")
 	v, p = press(nil, 40, { sign, car }, "sign")
 	check(v == "short" and p == car, "just bought the only affordable pad: wanted 'short' for the car")
+	-- the skipped pad stays out of every later choice of that lead (step uses without too): standing
+	-- on it, choose's rule 1 (a pad within NEAR) would pick it again
+	local kept = Pick.without(pads, "sign")
+	check(#kept == #pads - 1 and table.find(kept, sign) == nil, "without: the skipped pad is still in the list")
+	check(Pick.without(pads, nil) == pads and #pads == 3, "without nothing to skip: not the list as it was")
+	check(Pick.choose(pads, 1000, -60, 0, 0, "shoes") == sign, "standing on the sign: rule 1 no longer picks it")
+	check(Pick.choose(Pick.without(pads, "sign"), 1000, -60, 0, 0, "shoes") == shoes, "standing on the skipped pad: led back to it")
+
+	-- DPadLeft works FIND NEXT only when no panel, no how-to-play cards and no menu selection has it
+	check(Pick.padKey({ selected = false, panel = false, tutorial = false }), "DPadLeft with nothing open: does nothing")
+	for _, k in { "selected", "panel", "tutorial" } do
+		local key: { [string]: any } = { selected = false, panel = false, tutorial = false }
+		key[k] = true
+		check(not Pick.padKey(key :: any), k .. ": DPadLeft taken from the menu")
+	end
 
 	-- the toasts: plain words, how much more cash, never the failed-buy wording ("Need $x more")
 	local function money(n: number): string

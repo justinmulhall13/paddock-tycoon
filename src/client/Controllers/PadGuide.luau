@@ -1,6 +1,6 @@
 --!strict
 -- The pad guide: on demand, when the player presses FIND NEXT (a side-menu button, UI/TopBar; or
--- the gamepad's DPadLeft), a trail of yellow lights on the ground leads from them to the next buy
+-- the gamepad's DPadLeft, when no panel or menu selection has it), a trail of yellow lights on the ground leads from them to the next buy
 -- pad they can pay for, a chasing light running along the trail toward the pad, and the pad gets a
 -- pulsing yellow ring and a bouncing arrow over its card. Nothing shows until then (2026-12-03, the
 -- owner: the always-on trail was too much). The lead ends once walking onto that pad buys it, on a
@@ -46,6 +46,7 @@ local PathfindingService = game:GetService("PathfindingService")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local ContextActionService = game:GetService("ContextActionService")
+local GuiService = game:GetService("GuiService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Net = require(Shared.Net.Net)
@@ -95,6 +96,9 @@ local targetId: string? = nil
 local asked = false
 local askedAt = 0
 local ledId: string? = nil
+-- the pad the press left out (just bought by walking onto it, still listed until PadSpots come):
+-- kept out of every choice while this lead lasts, or step's choose would pick it under the feet
+local skipId: string? = nil
 local topBar: any = nil -- UI/TopBar, once the button is on it
 local ringAt: Vector3? = nil -- where the ring stands now
 
@@ -536,6 +540,7 @@ end
 local function stopLead()
 	asked = false
 	ledId = nil
+	skipId = nil
 	targetId = nil
 	setShown(false)
 	setButton(false)
@@ -566,9 +571,12 @@ local function step()
 		setShown(false)
 		return
 	end
+	if skipId ~= nil and plot and not hasPad(skipId) then
+		skipId = nil -- PadSpots came without it: nothing left to skip
+	end
 	local pick: Pick.Pad? = nil
 	if root and plot and onPlot then
-		pick = Pick.choose(pads, cash, pos.X, pos.Y, pos.Z, targetId)
+		pick = Pick.choose(Pick.without(pads, skipId), cash, pos.X, pos.Y, pos.Z, targetId)
 	end
 	local race = player:GetAttribute("RaceEntered") ~= nil
 	local onTarget = pick ~= nil and over == pick and overBought
@@ -641,6 +649,7 @@ function PadGuide.find()
 	end
 	local pos = if root then root.Position else Vector3.zero
 	local cash = tonumber(State.get("cash")) or 0
+	local skip = if overBought then overId else nil
 	local verdict, pad = Pick.press({
 		on = asked,
 		synced = State.synced == true,
@@ -648,7 +657,7 @@ function PadGuide.find()
 		plot = plot and root ~= nil,
 		onPlot = onPlot,
 		race = player:GetAttribute("RaceEntered") ~= nil,
-	}, pads, cash, pos.X, pos.Y, pos.Z, if overBought then overId else nil)
+	}, pads, cash, pos.X, pos.Y, pos.Z, skip)
 	if verdict == "stop" then
 		stopLead()
 		return
@@ -658,6 +667,7 @@ function PadGuide.find()
 		askedAt = os.clock()
 		targetId = pad.id
 		ledId = pad.id
+		skipId = skip
 		setButton(true)
 		local ok, err = pcall(step) -- show it now, not on the next tick
 		if not ok then
@@ -672,7 +682,8 @@ function PadGuide.find()
 end
 
 -- The FIND NEXT button on the side menu (UI/TopBar starts first) and DPadLeft on a gamepad (the
--- button is also selectable with the gamepad's menu navigation).
+-- button is also selectable with the gamepad's menu navigation). DPadLeft passes on while a panel
+-- or the how-to-play cards are open or the menu selection is on a button (PadGuidePick.padKey).
 local function hookButton()
 	-- a TopBar that failed to load leaves the gamepad key (and no button), not a dead guide
 	local okRequire, api = pcall(function(): any
@@ -690,6 +701,14 @@ local function hookButton()
 	end
 	ContextActionService:BindAction(ACTION, function(_, inputState: Enum.UserInputState): Enum.ContextActionResult
 		if inputState ~= Enum.UserInputState.Begin then
+			return Enum.ContextActionResult.Pass
+		end
+		-- a panel or the gamepad's menu selection owns DPadLeft (it moves the selection there)
+		if not Pick.padKey({
+			selected = GuiService.SelectedObject ~= nil,
+			panel = player:GetAttribute("OpenPanel") ~= nil,
+			tutorial = player:GetAttribute("TutorialOpen") == true,
+		}) then
 			return Enum.ContextActionResult.Pass
 		end
 		task.spawn(PadGuide.find)

@@ -33,6 +33,8 @@
 --
 -- API: PadGuidePick.press(gate, pads, cash, px, py, pz, skip) -> (Press, Pad?) (what FIND NEXT does)
 --      PadGuidePick.pressText(press, pad, cash, money) -> string? (the toast, nil for none)
+--      PadGuidePick.without(pads, skip) -> { Pad } (the list with the pad `skip` left out)
+--      PadGuidePick.padKey(key) -> boolean (whether DPadLeft works FIND NEXT now)
 --      PadGuidePick.keep(lead) -> boolean (whether a lead goes on)
 --      PadGuidePick.choose(pads, cash, px, py, pz, current) -> Pad?
 --      PadGuidePick.onPad(pad, px, py, pz) -> boolean
@@ -129,6 +131,34 @@ function PadGuidePick.choose(pads: { Pad }, cash: number, px: number, py: number
 	return nearest or cur or cheapest
 end
 
+-- The pads with `skip` left out (the list itself when there is nothing to skip). The controller
+-- keeps the pad a press skipped out of every choice while that lead lasts: the pad stays listed
+-- until the server's PadSpots come, and choose's rule 1 would pick it again under the player's feet.
+function PadGuidePick.without(pads: { Pad }, skip: string?): { Pad }
+	if skip == nil then
+		return pads
+	end
+	local list = {}
+	for _, p in pads do
+		if p.id ~= skip then
+			table.insert(list, p)
+		end
+	end
+	return list
+end
+
+-- Whether the gamepad's DPadLeft works FIND NEXT right now. Not while a panel is open, the how-to-play
+-- cards are up, or the gamepad's menu selection is on a button: there DPadLeft moves the selection,
+-- so it passes on (a press would steal it, or start a lead hidden behind the panel, or toast over it).
+export type PadKey = {
+	selected: boolean, -- GuiService.SelectedObject is set
+	panel: boolean, -- the "OpenPanel" attribute
+	tutorial: boolean, -- the "TutorialOpen" attribute
+}
+function PadGuidePick.padKey(k: PadKey): boolean
+	return not k.selected and not k.panel and not k.tutorial
+end
+
 -- What a FIND NEXT press does (see Press). `skip`: a pad to leave out, the one the player has just
 -- bought by walking onto it (it is still in the list until the server's PadSpots come).
 function PadGuidePick.press(g: PressGate, pads: { Pad }, cash: number, px: number, py: number, pz: number, skip: string?): (Press, Pad?)
@@ -150,15 +180,7 @@ function PadGuidePick.press(g: PressGate, pads: { Pad }, cash: number, px: numbe
 	if not g.onPlot then
 		return "away", nil
 	end
-	local list = pads
-	if skip ~= nil then
-		list = {}
-		for _, p in pads do
-			if p.id ~= skip then
-				table.insert(list, p)
-			end
-		end
-	end
+	local list = PadGuidePick.without(pads, skip)
 	local pick = PadGuidePick.choose(list, cash, px, py, pz, nil)
 	if pick then
 		return "lead", pick

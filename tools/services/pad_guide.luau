@@ -13,7 +13,10 @@
 --   * walking onto the pad (it buys) ends the lead, and the next affordable pad does not light up
 --   * the lead ends on its own after PadGuidePick.TIMEOUT, and on entering a race
 --   * nothing affordable: a press draws nothing and one Info toast says how much more cash
---   * the gamepad key does what the button does
+--   * the gamepad key does what the button does, but passes on while a panel, the how-to-play cards
+--     or the gamepad's menu selection has it (there DPadLeft moves the selection)
+--   * a press right after buying a pad by walking onto it (before PadSpots drop it) leads to the next
+--     pad and keeps leading there, not back to the bought pad underfoot
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Shim = require("../lib/rbxshim")
@@ -93,6 +96,7 @@ local function boot(cash)
 	player.GetAttributeChangedSignal = function(_, k)
 		return attrSignal(k)
 	end
+	local gui = { SelectedObject = nil }
 	local spotsEvent = SvcLoad.signal(sched)
 	local state = { synced = true, cash = cash }
 	local ws = {
@@ -164,6 +168,7 @@ local function boot(cash)
 				end,
 			},
 			RunService = { RenderStepped = SvcLoad.signal(sched) },
+			GuiService = gui,
 			ContextActionService = {
 				BindAction = function(_, name, fn, touch, ...)
 					binds[name] = { fn = fn, touch = touch, keys = { ... } }
@@ -219,6 +224,7 @@ local function boot(cash)
 		warnings = warnings,
 		state = state,
 		attrs = attrs,
+		gui = gui,
 	}
 	function h.spots(list)
 		spotsEvent._fire(1, list)
@@ -401,6 +407,83 @@ do
 	end)
 	h.sched.advance(0.2)
 	check(not h.drawn(), "DPadLeft again: the lead stays")
+end
+
+-- 11. DPadLeft passes on while a panel is open, the how-to-play cards are up, or the gamepad's menu
+-- selection is on a button: no lead (not even a hidden one), no toast, the selection keeps the key
+do
+	for _, case in { "panel", "tutorial", "selected" } do
+		for _, cash in { 100, 10 } do
+			local h = boot(cash)
+			h.spots(SPOTS)
+			if case == "panel" then
+				h.setAttr("OpenPanel", "Shop")
+			elseif case == "tutorial" then
+				h.setAttr("TutorialOpen", true)
+			else
+				h.gui.SelectedObject = {}
+			end
+			local fn = h.binds.PadGuideFind.fn
+			local r
+			h.sched.run(function()
+				r = fn("PadGuideFind", "Begin", {})
+			end)
+			h.sched.advance(0.3)
+			check(r == "Pass", "%s (cash %d): DPadLeft was taken from the menu (%s)", case, cash, tostring(r))
+			check(not h.t.look().asked and h.active["FIND NEXT"] ~= true, "%s (cash %d): DPadLeft started a lead behind it", case, cash)
+			check(#h.toasts == 0, "%s (cash %d): DPadLeft toasted over it: %s", case, cash, h.toasts[1] and h.toasts[1].text or "")
+			-- once it closes, the key works again
+			h.setAttr("OpenPanel", nil)
+			h.setAttr("TutorialOpen", nil)
+			h.gui.SelectedObject = nil
+			h.sched.run(function()
+				r = fn("PadGuideFind", "Begin", {})
+			end)
+			h.sched.advance(0.3)
+			check(r == "Sink", "%s (cash %d) closed: DPadLeft still passes", case, cash)
+			if cash == 100 then
+				check(h.drawn(), "%s closed: DPadLeft gave no lead", case)
+			else
+				check(#h.toasts == 1, "%s closed (cash 10): DPadLeft gave no toast", case)
+			end
+		end
+	end
+	-- the button itself still works with the selection on it (the gamepad's A presses it)
+	local h = boot(100)
+	h.spots(SPOTS)
+	h.gui.SelectedObject = {}
+	h.press()
+	check(h.drawn(), "the button with the menu selection on it: no lead")
+end
+
+-- 12. a press right after a walk-on buy, before the server's PadSpots drop that pad: it leads to the
+-- next pad (the Roadster), and goes on leading there, not back to the bought pad underfoot
+do
+	local h = boot(100)
+	h.spots(SPOTS)
+	h.sched.advance(0.5)
+	h.at(30, 0) -- onto the Shoes pad on foot, with the cash: it buys
+	h.sched.advance(0.3)
+	h.state.cash = 75 -- still enough for the shoes again; PadSpots not resent yet
+	h.press()
+	local look = h.t.look()
+	check(h.drawn() and look.asked and look.target == "Roadster", "pressed on the pad just bought: drawn %s, asked %s, target %s (wanted a lead to the Roadster)", tostring(h.drawn()), tostring(look.asked), tostring(look.target))
+	check(h.active["FIND NEXT"] == true, "pressed on the pad just bought: the button is not lit")
+	check(#h.toasts == 0, "pressed on the pad just bought: a toast: %s", h.toasts[1] and h.toasts[1].text or "")
+	h.sched.advance(0.2)
+	look = h.t.look()
+	check(h.drawn() and look.target == "Roadster", "0.2 s on: drawn %s, target %s (wanted the Roadster)", tostring(h.drawn()), tostring(look.target))
+	-- stepping off the bought pad (still listed, within 16 studs) does not turn the lead back to it
+	h.at(20, 0)
+	h.sched.advance(0.3)
+	look = h.t.look()
+	check(h.drawn() and look.target == "Roadster", "stepped off the bought pad: led to %s (wanted the Roadster)", tostring(look.target))
+	-- PadSpots come without the shoes: the lead goes on to the Roadster
+	h.spots({ SPOTS[2] })
+	h.sched.advance(0.5)
+	look = h.t.look()
+	check(h.drawn() and look.target == "Roadster", "PadSpots came: the lead to the Roadster ended")
+	check(#h.warnings == 0, "warnings: %s", table.concat(h.warnings, " | "))
 end
 
 C.finish()

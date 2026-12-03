@@ -136,7 +136,9 @@ the centre, is `docs/specs/island.md`.
    next pad in half, keeping walk-over pads; on demand since 2026-12-03, the owner: the always-on
    trail was too much). Nothing shows until the player presses **FIND NEXT** (a yellow side-menu
    button with a down arrow, after REWARDS; DPadLeft on a gamepad, and the button is selectable
-   with the gamepad's menu navigation). A press leads to the next pad they can pay for: a trail of
+   with the gamepad's menu navigation; DPadLeft passes on to the menu while a panel or the
+   how-to-play cards are open or the gamepad's menu selection is on a button, where it moves the
+   selection, so it never starts a lead hidden behind a panel or toasts over the shop). A press leads to the next pad they can pay for: a trail of
    yellow lights on the ground leads from them to it, a chasing light running along it toward the
    pad, and the pad gets a pulsing yellow ring and a bouncing yellow arrow over its card (drawn
    through walls, fixed pixel size, so it reads across the plot and on a phone), and the button
@@ -146,7 +148,9 @@ the centre, is `docs/specs/island.md`.
    a press draws nothing and one Info toast says "You need $x more for the next buy pad" (the
    cheapest pad; never worded "Need $x more", which is the failed-buy toast that brings up a cash
    pack). Off the plot it says to go back to the paddock; with no paddock, to claim one; in a race,
-   to finish it first. A press right after a walk-on buy leaves that pad out. Which
+   to finish it first. A press right after a walk-on buy (before the server's updated pad list
+   arrives) leaves that pad out of the whole lead, so it leads on to the next pad instead of
+   back to the one underfoot (`PadGuidePick.without`). Which
    pad (`Controllers/PadGuidePick`, tested by `tools/test_pad_guide.luau`): only one the player can
    afford now (a red pad would not buy when they got there), never a locked vehicle or a Robux pad;
    an affordable pad within 16 studs on their floor first, else the one already led to while it
