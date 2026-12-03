@@ -17,6 +17,7 @@
 --     or the gamepad's menu selection has it (there DPadLeft moves the selection)
 --   * a press right after buying a pad by walking onto it (before PadSpots drop it) leads to the next
 --     pad and keeps leading there, not back to the bought pad underfoot
+--   * a Grand Prix finisher let go at the leaderboards (RaceFinished) may use FIND NEXT again
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Shim = require("../lib/rbxshim")
@@ -484,6 +485,28 @@ do
 	look = h.t.look()
 	check(h.drawn() and look.target == "Roadster", "PadSpots came: the lead to the Roadster ended")
 	check(#h.warnings == 0, "warnings: %s", table.concat(h.warnings, " | "))
+end
+
+-- 13. a Grand Prix finisher let go at the leaderboards (RaceFinished = RaceEntered, Races.held: the
+-- race lane, 2026-12-03) is free of the race: FIND NEXT works again (back on their plot it leads);
+-- still entered and not let go, a press says to finish the race first
+do
+	local h = boot(100)
+	h.spots(SPOTS)
+	h.sched.advance(0.5)
+	h.setAttr("RaceEntered", "race-1")
+	h.press()
+	check(not h.drawn() and not h.t.look().asked, "in a race: FIND NEXT led")
+	check(#h.toasts == 1 and h.toasts[1].text == "Finish the race first", "in a race: wanted the toast 'Finish the race first', got %s", h.toasts[1] and h.toasts[1].text or "none")
+	h.setAttr("RaceFinished", "race-1")
+	h.press()
+	h.sched.advance(0.5)
+	check(h.drawn() and h.t.look().asked, "let go at the leaderboards: FIND NEXT did not lead")
+	check(#h.toasts == 1, "let go at the leaderboards: a second toast: %s", h.toasts[2] and h.toasts[2].text or "")
+	-- a newer race entered (RaceEntered moves on): held again, the lead ends
+	h.setAttr("RaceEntered", "race-2")
+	h.sched.advance(0.5)
+	check(not h.drawn() and not h.t.look().asked, "entered the next race: the lead goes on")
 end
 
 C.finish()
