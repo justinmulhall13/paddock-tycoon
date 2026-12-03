@@ -243,6 +243,23 @@ local stubs: { [string]: any } = {
 		States = require("../src/shared/Config/Races").States,
 		held = require("../src/shared/Config/Races").held,
 	},
+	-- the driver's helmet (tools/test_helmet.luau tests it): none here, free roam is the subject
+	["Shared.Vehicle.Helmet"] = {
+		wears = function()
+			return false
+		end,
+		put = function()
+			return false
+		end,
+		remove = function() end,
+		hide = function() end,
+		onHead = function()
+			return false
+		end,
+		find = function()
+			return nil
+		end,
+	},
 	["Shared.Vehicle.BodyKit"] = {
 		-- records each repaint (part 3: the Gold Livery on the car being driven)
 		paint = function(model: any, primary: any, secondary: any, accent: any)
