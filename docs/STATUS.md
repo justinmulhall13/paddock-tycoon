@@ -2,7 +2,34 @@
 
 Updated 2026-12-03. Newest first. A new chat should read this, then `CLAUDE.md`.
 
-## Open-world pass 2026-12-02 (branch outdoor/1202-pass, local only, not pushed, not merged)
+## Open-world pass: Studio drive 2026-12-03 (merged into master)
+The main session stopped the owner's Play session (owner's yes), synced `outdoor/1202-pass` plus a
+road-following mode for the Studio autopilot (README, "Studio autopilot") and drove the GP-1 with
+client and server drive logs (`tools/dev/drive_log.luau` blocks, plus a pause counter, a 1 s track
+and a camera probe). Network shaping was set with `settings().Network` and put back to 0 after.
+- Rubber banding did not show under any condition. Every jump, ownership change and pause in the
+  logs was a test teleport. No speed strike, no server reset at speed, no loss of ownership:
+  | Run | Network | Frame rate | Distance at 158-161 studs/s | Pauses / jumps while driving |
+  |---|---|---|---|---|
+  | Windward Bridge | none | 60 | 3.4 km | 0 / 0 |
+  | Bayshore Road East | none | 60 | 6.7 km | 0 / 0 |
+  | Bayshore Road West | 4G (125 ms ping) | 60 | 6.6 km | 0 / 0 |
+  | Coast Road | 3G (408 ms ping, 0.5% loss) | 60 | 13 km | 0 / 0 |
+  | Brightwater Road | 4G | about 25 (CPU burn) | 3.7 km | 0 / 0; car moves at most 2.8 px a frame on screen |
+- Far reset: a car coasting into the sea off Brightwater Road's end at 61 studs/s got "Splash! Back
+  on the road" and was handed back in 0.23 s; the reset log shows 61 studs/s.
+- Paddock gate, Plot_1 west gate outbound: GP-1 at 42 studs/s lifts 0.1 studs, at most 1.4 deg pitch
+  and 0.8 studs/s up; Grand Prix Motorbike at 45 studs/s at most 2.2 deg and 1.4 studs/s up. No launch.
+- Race lobby: the motorbike driven onto the terrace is put back on the paddock road facing along it
+  with "That's the race lobby: cars stay on the road".
+- Paddock Bay Viaduct end: screenshot review, both guard rails sweep in to the parapet faces.
+- Not checked in Studio (still owner checks): locked-paddock eject (needs a second player), Aero-Formula
+  and Sky Shuttle edges, plot AI cars, the other viaduct ends, a real phone. The owner's own
+  rubber-banding report could not be reproduced, so if it comes back, run the drive logs during it.
+- Test-only gaps seen: the GP-1 Champion, GP-1 Evo and Apex Hypercar are not granted by DevHook
+  `grant` (season-1 only), so the fastest car tested was the GP-1 at 160 studs/s.
+
+## Open-world pass 2026-12-02 (branch outdoor/1202-pass, merged into master 2026-12-03)
 The outdoor audit's four lanes merged on `master` 5d2615a, one merge commit each:
 `outdoor/1202-server`, `outdoor/1202-drive`, `outdoor/1202-roads`, `outdoor/1202-perf` (each lane
 was built, reviewed and review-fixed on its own; the server, drive and roads lane entries below have

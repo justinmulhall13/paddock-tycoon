@@ -172,6 +172,10 @@ In Studio:
   like a pad, lifting and steering into a slide over ~7° body slip). It writes
   `DevAutopilotLap`, `DevAutopilotLaps` and `DevAutopilotOff` (worst distance from the
   centreline) back to the player, so tests can drive whole laps without a keyboard.
+  Add `DevAutopilotRoad = "<road id>"` (an id from `Config/IslandRoads`, e.g. `bayshore_e`) and
+  `DevAutopilotDir = 1` or `-1` to follow a free-roam road's centreline instead: flat out on the
+  straights, `sqrt(DevAutopilotGrip * radius)` into bends (grip default 150), braking to a stop with
+  `DevAutopilotRoadEnd = true` 40 studs before the road's end (`DevAutopilotRoadS` is the station).
 
 Admin tools (the user ids in `src/shared/Config/Admins.luau` only; the server checks every call):
 an ADMIN button in the side menu opens a panel with one-click cash, NEXT UPGRADE, EVERYTHING,
