@@ -11,8 +11,8 @@
 --   * a car just left (unanchored, empty seat), or someone else in the seat: nothing
 --   * a seated car the server sees stopped, claiming 250 studs/s at a prop 100 studs away: nothing
 --   * a seated car the server still sees stopped (replication lag) claiming 37 at 12.5 studs: broken
---   * a car held in place by its client with a written velocity (269 studs/s, or a one-frame
---     pulse to 100000): the reach comes from where the server saw it go, so nothing far off breaks
+--   * a car held in place by its client with a written velocity (just under the fastest car's speed
+--     guard, 289 studs/s, or a one-frame pulse to 100000): the reach comes from where the server saw it go, so nothing far off breaks
 --   * a car or flyer high above the prop: nothing; a car really diving at the prop: broken
 --   * the fastest car along a promenade hedge row (a lamp every 60 studs, eight hedge sections
 --     between): every hit lands, because a hedge costs a quarter of a lamp against the rate
@@ -27,6 +27,13 @@ local SvcLoad = require("../lib/svcload")
 local Shim = require("../lib/rbxshim")
 local Vector3, CFrame = Shim.Vector3, Shim.CFrame
 local Config = require("../../src/shared/Config/Breakables")
+-- the fastest ground car's top speed (the Apex Hypercar's 200 studs/s since 2026-12-03)
+local FASTEST = 0
+for _, v in require("../../src/shared/Config/Vehicles").List do
+	if not v.flying then
+		FASTEST = math.max(FASTEST, v.vmax)
+	end
+end
 
 local USAGE = 'luau tools/services/breakables.luau -a "$(cat src/server/Services/Breakables.luau)"'
 local source = SvcLoad.source((...), "Service", USAGE)
@@ -95,7 +102,7 @@ local net = {
 
 local stubs = {
 	["Shared.Config.Breakables"] = Config,
-	["Shared.Config.Vehicles"] = { ById = { Fast = { id = "Fast", vmax = 185 } } },
+	["Shared.Config.Vehicles"] = { ById = { Fast = { id = "Fast", vmax = FASTEST } } },
 	["Shared.Vehicle.VehicleSpecs"] = {
 		METERS_PER_STUD = 0.28,
 		get = function()
@@ -195,7 +202,7 @@ setCar(false, hum, 0)
 check(hit(prop(12.5), 37), "a car the server still sees stopped breaks a lamp at 12.5 studs")
 
 -- a client writing its own car's velocity: the reach comes from the ground the server saw it
--- cover, so a car held in one spot with 269 studs/s (or a one-frame pulse) reaches no further
+-- cover, so a car held in one spot just under the speed guard (or a one-frame pulse) reaches no further
 local function cruise(from, step, seconds)
 	local t = 0
 	while t < seconds - 1e-9 do
@@ -214,9 +221,11 @@ do
 	sched.advance(10)
 	setCar(false, hum, 0)
 	local at = cruise(Vector3.new(3000, 2, 0), Vector3.new(0, 0, 0), 1)
-	chassis.AssemblyLinearVelocity = Vector3.new(0, 0, 269) -- under the speed guard's 269.75
-	check(not fire(prop(at.X + 100), 269), "a car held still with a written 269 studs/s broke a lamp 100 studs away")
-	check(not fire(prop(at.X + 60), 269), "a car held still with a written 269 studs/s broke a lamp 60 studs away")
+	-- just under the fastest car's speed guard (vmax x 1.35 + 20: 290 for the Apex Hypercar)
+	local held = math.floor(FASTEST * 1.35 + 20) - 1
+	chassis.AssemblyLinearVelocity = Vector3.new(0, 0, held)
+	check(not fire(prop(at.X + 100), held), "a car held still with a written %d studs/s broke a lamp 100 studs away", held)
+	check(not fire(prop(at.X + 60), held), "a car held still with a written %d studs/s broke a lamp 60 studs away", held)
 	chassis.AssemblyLinearVelocity = Vector3.new(0, 0, 1e5) -- a one-frame pulse
 	check(not fire(prop(at.X + 500), 9), "a one-frame velocity pulse broke a lamp 500 studs away")
 	chassis.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
@@ -245,7 +254,7 @@ end
 -- the fastest car along a promenade hedge row: a lamp every 60 studs and eight 6-stud hedge
 -- sections between them, 900 studs at full speed. Every hit must land: a hedge costs a quarter
 -- of a lamp only when the service hands the rate check the prop's kind.
-local vmax = 185
+local vmax = FASTEST
 do
 	sched.advance(10) -- an empty rate window
 	local events = {}

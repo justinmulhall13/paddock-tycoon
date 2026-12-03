@@ -43,7 +43,8 @@ shows only once one is hired. Lap
 records on your plot are per track, whatever you drive. Buying land moves the fence out and makes
 room for bigger circuits. Green Robux pads in a corner by the Aero-Formula's plinth sell the
 passes, and the Robux cars stand on show there too (the Aero-Formula on its plinth, the Apex
-Hypercar beside it). Every vehicle you own stands on show in its own fixed spot
+Hypercar beside it). The Apex Hypercar is the fastest car in the game: 320 km/h, the most grip
+and four-wheel steering that turns it tighter than the Rental Kart, so it drives every plot track. Every vehicle you own stands on show in its own fixed spot
 on your plot, the same spot at every HQ stage: each car in its bay of the garage row along the
 track side (on pallets under a tarp at the camp, on a scissor lift in the workshop and in its own
 pit garage in the factory, with its name over the bay), each bike at its stand (on the rack by the start line, later in front of the HQ),
@@ -219,7 +220,7 @@ luau tools/mesh/moto_obj.luau > build/moto.obj   # the mesh body as OBJ (studs);
 luau tools/test_tutorial.luau    # the how-to-play cards: 4 to 6 short steps in whole words, the race interval read from Config/Races, the content asked for, when a card may show, card placement
 luau tools/test_playlist.luau    # music rotation: shuffled passes, no back-to-back repeats, failed tracks skipped; the configured paddock and race playlists
 luau tools/test_grid.luau        # Grand Prix grid boxes: every entrant draws a random box, the AI fill the rest front to back
-luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability, bike skid and turning circles, hitch at speed, flat out at 15 to 30 fps (no hop, top speed kept, the chassis box off the road, a folded road too), drops of 3 to 20 studs at 15 to 60 fps without a rebound, a resync at top speed, the flyers stopping at the flight zone's sides, tier-0 lap drift)
+luau tools/test_physics.luau     # vehicle physics checks (top speed, braking, grip, stability, bike skid and turning circles, the Apex Hypercar against its old numbers and the GP-1 Champion (turning circle, grip, speed), hitch at speed, flat out at 15 to 30 fps (no hop, top speed kept, the chassis box off the road, a folded road too), drops of 3 to 20 studs at 15 to 60 fps without a rebound, a resync at top speed, the flyers stopping at the flight zone's sides, tier-0 lap drift)
 luau tools/test_engine_sound.luau # engine voices: every profile in range, each car distinct from its ladder neighbours
 luau tools/test_heli.luau        # the helicopter: spool-up, climb, hover, descent, touchdown, autoland, top speed, turning, never flipping (four frame rates), stopping at the flight zone's sides, its price rules
 luau tools/test_sprint.luau      # holding Shift round the Dirt Track oval sprints steadily under the cornering cap

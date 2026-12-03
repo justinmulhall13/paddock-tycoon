@@ -2,6 +2,43 @@
 
 Updated 2026-12-03. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Apex Hypercar overpowered (lane hyper, branch playtest/1203-hyper, 2026-12-03)
+The owner: the Apex Hypercar turns too wide, and "they are paying for that car, it should be
+ridiculously over powered". Not checked in Studio yet (main session).
+- Why it turned badly: 26 degrees of front lock on a GP-length wheelbase (10.9 studs) gave a
+  24.7-stud circle at a crawl (Rental Kart 9.5), and it was the heaviest top car (1250 kg) on the
+  least grippy tyres (mu 1.5; its CoG capped the assisted grip), so it cornered like a Formula 2.
+- **What a player notices**
+  1. It turns tighter than the Rental Kart at walking pace: four-wheel steering (rear wheels turn
+     against the front up to 20 studs/s, straight by 55), 40 degrees of front lock, every wheel on
+     Ackermann. Circle 8.6 / 8.8 / 9.1 studs at 6 / 10 / 16 studs/s (kart 9.5 / 9.6 / 9.7, was
+     24.7 / 25.1 / 25.8). The rear wheels visibly steer, on other players' screens too.
+  2. It is the fastest car: 200 studs/s (320 km/h on the cards; the GP-1 Champion 185), 0-100 in
+     1.50 s (was 2.25), 100-0 in 16.8 m (was 24.6), 3.0 g on the 60-stud pad (was 2.06, Champion
+     2.47), 7.2 g at 196 studs/s on a 246-stud bend (was 2.66 g at 121, Champion 5.1 at 165).
+     Every stability check passes (held lock flat out, slalom, hitch, 15-30 fps, drops).
+  3. It may drive the Kart Circuit now (no more "Too big for the Kart Circuit"): the 6-DOF bot
+     laps it in 23.2 s, 1.2 studs off the centreline at most. The Aero-Formula still sits it out.
+  4. Lap tables regenerated: it laps every track quickest (Grand Prix 48.3 s, Champion 53.0). It
+     earns your best car's cash per lap, so it now earns clearly more a second than that car.
+  5. Shop copy: "The fastest car. Turns like a kart." (card), the long description
+     and the Tablet blurb say four-wheel steering and 320 km/h (the old copy called the open-top
+     body closed-cockpit).
+- Code: `VehicleSpecs` `steering.rear` / `rearSteer` / `wheelSteer`; `VehiclePhysics` steers each
+  wheel of a four-wheel-steered car on its own angle (every other car is bit-for-bit unchanged:
+  the gate is `spec.steering.rear`); `VehicleFX` turns the rear wheels (local from telemetry,
+  remote from the yaw rate).
+- Tests: `test_physics` checks the Hypercar against its old numbers (`HYPER_WAS`), the Rental
+  Kart's circle and the GP-1 Champion (`-a circle` prints every car's circles); `test_progress`
+  allows it on every tier; the breakables and drive-camera service tests run at the fastest
+  car's speed (200).
+- Studio checks for the main session: drive it on the plot (all four wheels turn the right way,
+  the rear against the front at low speed and straight by about 55 studs/s; a full-lock U-turn on
+  the paddock road; no spin flat out through a fast bend; the inner front wheel at about 52
+  degrees at full lock: look for the tyre poking through the fender or the centre tub), watch it
+  from a second client (rear wheels steer), take it round the Kart Circuit hairpins, and drive
+  the island at 200 studs/s (no "Speed limit exceeded", streaming keeps up).
+
 ## Open-world pass: Studio drive 2026-12-03 (merged into master)
 The main session stopped the owner's Play session (owner's yes), synced `outdoor/1202-pass` plus a
 road-following mode for the Studio autopilot (README, "Studio autopilot") and drove the GP-1 with

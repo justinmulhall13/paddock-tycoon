@@ -253,25 +253,29 @@ Vehicles.List = {
 		handling = h(84, 27, 8, 2.1, 0.5, 160, 0.5, 2.4, 0.38),
 		blurb = "A tall-airbox legend from the golden era.",
 	},
-	-- Robux exclusives: earn the same per lap as your best earned car (fun, not pay-to-win).
+	-- Robux exclusives: earn the same per lap as your best earned car. The Apex Hypercar is the
+	-- fastest car in the game (owner, 2026-12-03: "they are paying for that car, it should be
+	-- ridiculously over powered"): 200 studs/s, the most grip and four-wheel steering
+	-- (VehicleSpecs: steerLow is its front lock, the rear wheels add to it at low speed).
 	{
 		id = "Hypercar",
 		name = "Apex Hypercar",
 		class = "Hyper",
 		order = 20,
-		vmax = 175,
+		vmax = 200,
 		cornerFactor = 0.75,
 		lapMult = 0, -- 0 = use the owner's best earned lapMult
 		minTrackTier = 0,
-		-- too big for the Kart Circuit's hairpins (6-DOF: it can't turn tightly enough even at a
-		-- crawl), so it sits that tier out (owner, 2026-11-20); the Dirt Track oval is fine
-		offTracks = { 1 },
+		-- drives every plot track: it sat the Kart Circuit out (owner, 2026-11-20: it couldn't turn
+		-- tightly enough even at a crawl) until its four-wheel steering (2026-12-03) gave it a
+		-- tighter circle than the Rental Kart's (tools/test_physics laps the hairpins 1.2 studs off
+		-- the centreline)
 		asset = "Hypercar",
 		length = 17,
 		seat = "Cockpit",
 		pass = "Hypercar",
-		handling = h(96, 26, 7, 2.4, 1.1, 185, 0.5, 2.6, 0.42),
-		blurb = "Closed-cockpit endurance prototype. Exclusive.",
+		handling = h(120, 40, 10, 2.8, 1.6, 220, 0.5, 2.6, 0.42),
+		blurb = "Four-wheel steering: turns like a kart and outruns everything.",
 	},
 	{
 		id = "AeroFormula",
@@ -282,7 +286,7 @@ Vehicles.List = {
 		cornerFactor = 0.8,
 		lapMult = 0,
 		minTrackTier = 0,
-		offTracks = { 1 }, -- as the Hypercar: the GP-1 body can't make the Kart Circuit's hairpins
+		offTracks = { 1 }, -- the GP-1 body can't make the Kart Circuit's hairpins
 		asset = "AeroFormula",
 		length = 17,
 		seat = "Cockpit",

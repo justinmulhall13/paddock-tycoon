@@ -59,12 +59,16 @@ do
 	end
 end
 
--- the Robux pass cars sit the Kart Circuit out (too big for its hairpins) and drive every other tier
+-- the Aero-Formula sits the Kart Circuit out (the GP-1 body can't turn tightly enough for its
+-- hairpins) and drives every other tier; the Apex Hypercar's four-wheel steering turns a tighter
+-- circle than the Rental Kart's (2026-12-03, tools/test_physics), so it drives every tier
 do
 	local Vehicles = require("../src/shared/Config/Vehicles")
-	for _, id in { "Hypercar", "AeroFormula" } do
-		local v = Vehicles.ById[id]
-		check(Vehicles.allowedOn(v, 0) and not Vehicles.allowedOn(v, 1) and Vehicles.allowedOn(v, 2) and Vehicles.allowedOn(v, 4), id .. ": allowed on every plot track but the Kart Circuit")
+	local aero = Vehicles.ById.AeroFormula
+	check(Vehicles.allowedOn(aero, 0) and not Vehicles.allowedOn(aero, 1) and Vehicles.allowedOn(aero, 2) and Vehicles.allowedOn(aero, 4), "AeroFormula: allowed on every plot track but the Kart Circuit")
+	local hyper = Vehicles.ById.Hypercar
+	for tier = 0, 4 do
+		check(Vehicles.allowedOn(hyper, tier) and not Vehicles.tooBigFor(hyper, tier), ("Hypercar: allowed on the tier-%d plot track"):format(tier))
 	end
 	-- the Cigar Classic laps the Kart Circuit (owner, play-test 2026-12-01); the Formula 3 and up don't
 	check(

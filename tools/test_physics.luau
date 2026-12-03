@@ -5,6 +5,7 @@
 --   luau tools/test_physics.luau -a F1 RentalKart         -- only these vehicles
 --   luau tools/test_physics.luau -a specs                 -- print spec / envelope numbers only
 --   luau tools/test_physics.luau -a quick F1              -- skip the behaviour/stress/flight tests
+--   luau tools/test_physics.luau -a circle Hypercar       -- cars' full-lock circles, pads, held lock
 --
 -- Each vehicle is a 6-DOF box integrated at 240 Hz by tools/lib/rbxshim.luau under world gravity
 -- 196.2, with VehiclePhysics forces updated once per frame (60 fps unless a test says otherwise),
@@ -26,7 +27,8 @@
 -- chassis box (no hop, no wheel off the road, top speed kept, the chassis box at least 0.1 studs off
 -- the road and never touching it) and on the folded open-world road at 30, 20 and 15 fps (the box
 -- never under it), drops of 3 to 20 studs at 60, 30, 24, 20 and 15 fps (no bounce back up, no tipping) and Sim:resync at top speed (no slowdown, no drop to first gear);
--- AeroFormula also flies. The helicopter is tools/test_heli.luau's. The script errors
+-- AeroFormula also flies. The Apex Hypercar must beat its old numbers (HYPER_WAS) and the GP-1
+-- Champion and turn a tighter circle than the Rental Kart. The helicopter is tools/test_heli.luau's. The script errors
 -- (non-zero exit) when any check fails.
 local Shim = require("./lib/rbxshim")
 local VehicleSpecs = require("../src/shared/Vehicle/VehicleSpecs")
@@ -291,7 +293,7 @@ local ACCEL_TARGET: { [string]: number } = {
 	F1Evo = 2.55,
 	F1Champion = 2.4,
 	AeroFormula = 2.7,
-	Hypercar = 2.6,
+	Hypercar = 1.5, -- the most overpowered car: 1100 kW through all four wheels
 	Heritage76 = 3.6,
 	Moto = 2.6, -- wheelie-limited off the line, then the quickest up to 100 below the GP cars
 }
@@ -1081,6 +1083,48 @@ local function bikeCircle(id: string, cast: VehiclePhysics.Cast, v0: number): (n
 	return rSum / math.max(n, 1), maxSkid, math.deg(maxSlip), rig.bad
 end
 
+-- Cars and karts: the tightest circle at a crawl or a steady speed v0 on asphalt, Standard. The
+-- car drives up to v0 from rest, the driver holds full lock with the keys (built at the keys'
+-- rate) and a throttle that holds v0, for 5 s; over the last 2.5 s the turning circle is the
+-- CoM's path radius (speed over yaw rate). Returns the mean radius (studs), the mean lateral g,
+-- the largest tyre skid telemetry, whether it spun, the lowest up.Y (a tip) and the failure.
+local function carCircle(id: string, v0: number): (number, number, number, boolean, number, string?)
+	local rig = makeRig(id, "Standard", nil, nil)
+	local dt = 1 / 60
+	place(rig, 0, rig.cog, 0, 0)
+	while forwardSpeed(rig) < v0 and rig.time < 30 and not rig.bad do
+		setInput(rig, 1, 0, 0)
+		frame(rig, dt)
+	end
+	local t, steer = 0, 0
+	local rSum, gSum, n, maxSkid, spun, minUp = 0, 0, 0, 0, false, 1
+	while t < 5 do
+		steer = approach(steer, 1, steerRate(rig, "Standard", false), dt)
+		local v = horizontalSpeed(rig)
+		setInput(rig, math.clamp(0.25 + (v0 - v) * 0.3, 0, 1), if v > v0 + 2 then 0.2 else 0, steer)
+		frame(rig, dt)
+		t += dt
+		if rig.bad then
+			break
+		end
+		minUp = math.min(minUp, rig.body.r[5])
+		if forwardSpeed(rig) < 0.3 * v then
+			spun = true
+		end
+		if t > 2.5 then
+			local b = rig.body
+			local yaw = math.abs(b.wx * b.r[2] + b.wy * b.r[5] + b.wz * b.r[8])
+			rSum += v / math.max(yaw, 1e-3)
+			gSum += v * yaw / G_STUDS
+			n += 1
+			for _, w in rig.sim.telemetry.wheels do
+				maxSkid = math.max(maxSkid, w.skid)
+			end
+		end
+	end
+	return rSum / math.max(n, 1), gSum / math.max(n, 1), maxSkid, spun, minUp, rig.bad
+end
+
 -- Bikes: a stop from v0 on `cast`, the brake building at brakeRate units/s (KEY_BRAKE_UP for the
 -- keyboard, math.huge for a slammed trigger) while the steer keys build towards `steer`. With
 -- settle > 0 the bike first rides the bend at v0 for that long, so the brake comes on at full
@@ -1572,6 +1616,8 @@ for _, a in args do
 		mode = "specs"
 	elseif a == "quick" then
 		mode = "quick"
+	elseif a == "circle" then
+		mode = "circle"
 	elseif string.sub(a, 1, 6) == "trace=" then
 		TRACE = tonumber(string.sub(a, 7))
 	else
@@ -1586,6 +1632,26 @@ end
 
 if mode == "specs" then
 	printSpecs()
+	return
+end
+if mode == "circle" then
+	for _, v in Vehicles.List do
+		local spec = VehicleSpecs.get(v.id)
+		if (next(only) == nil or only[v.id]) and spec.kind ~= "Bike" and not v.heli then
+			local parts = {}
+			for _, v0 in { 6, 10, 16, 30 } do
+				local r, g, sk, sp, up, bad = carCircle(v.id, v0)
+				table.insert(parts, string.format("%d: R %.2f %.2fg sk %.2f%s up %.3f%s", v0, r, g, sk, if sp then " SPUN" else "", up, if bad then " " .. bad else ""))
+			end
+			local b60, v60 = skidpad(v.id, 60)
+			local vT = 0.7 * spec.vmax
+			local _, _, lt = VehicleSpecs.envelope(v.id, vT)
+			local Rf = vT * vT / lt
+			local bf, vf = skidpad(v.id, Rf)
+			local g75, e75 = heldLock(v.id, spec.vmax * 0.75)
+			print(string.format("%-11s %s | pad60 %.2fg @%.0f | fast R%.0f %.2fg @%.0f | lock75 %.2fg end %.0f", v.id, table.concat(parts, "; "), b60 / G_STUDS, v60, Rf, bf / G_STUDS, vf, g75, e75))
+		end
+	end
 	return
 end
 
@@ -1622,6 +1688,25 @@ local BIKE_CIRCLE_WAS: { [string]: { [number]: number } } = {
 local BIKE_CIRCLE_TIGHTER = { [6] = true, [12] = true, [18] = true }
 local BIKE_CIRCLE_MIN, BIKE_CIRCLE_MAX = 0.86, 0.94
 local BIKE_CIRCLE_SAME = 1.01
+-- The Apex Hypercar (owner, play-test 2026-12-03: it turns too wide, and "they are paying for that
+-- car, it should be ridiculously over powered"). Its numbers before (playtest/1203-shoes-first:
+-- 175 studs/s, 1250 kg, 500 kW, tyre mu 1.5, 26 degrees of front lock and no rear steering),
+-- measured by these same helpers: the full-lock circle (carCircle) at 6, 10 and 16 studs/s, the
+-- 60-stud pad and the pad on its old fast radius (246 studs: best 1 s of g and the speed it held),
+-- held full lock at 75 % of vmax, top speed, 0-100 and 100-0.
+local HYPER_WAS = {
+	circle = { [6] = 24.65, [10] = 25.11, [16] = 25.82 } :: { [number]: number },
+	pad60 = 2.06,
+	pad60V = 52,
+	fastR = 246,
+	fast = 2.66,
+	fastV = 121,
+	lock75 = 2.87,
+	top = 175.6,
+	t100 = 2.25,
+	brake = 24.6,
+}
+local HYPER_CIRCLE_SPEEDS = { 6, 10, 16 }
 local totalStep, totalSteps, worstStep = 0, 0, 0
 local behaviourNotes: { string } = {}
 local hitchNotes: { string } = {} -- id |vy|/pitch-roll after four 1/15 s frames
@@ -1873,6 +1958,47 @@ for _, v in Vehicles.List do
 		if not flim then
 			check(id, math.abs(res.latFast / res.latFastEnv - 1) <= 0.12, string.format("envelope lateral %.2f g vs sim %.2f g at %.0f studs/s (R %.0f)", res.latFastEnv, res.latFast, fv, R))
 		end
+	end
+
+	-- 5a. the Apex Hypercar is the most overpowered car in the game: a turning circle as tight as the
+	-- Rental Kart's at walking pace (four-wheel steering), and more grip, speed, launch and braking
+	-- than the GP-1 Champion, all far past its own old numbers (HYPER_WAS)
+	if id == "Hypercar" then
+		local champ = Vehicles.ById.F1Champion
+		local parts: { string } = {}
+		for _, v0 in HYPER_CIRCLE_SPEEDS do
+			local r, g, sk, spun, up, cbad = carCircle(id, v0)
+			local kart = carCircle("RentalKart", v0)
+			local was = HYPER_WAS.circle[v0]
+			check(id, cbad == nil and not spun and up > 0.95, string.format("full-lock circle at %d studs/s: spun %s, up.Y %.3f, %s", v0, tostring(spun), up, tostring(cbad)))
+			check(id, sk <= 0.15, string.format("full-lock circle at %d studs/s skids (%.2f, want at most 0.15)", v0, sk))
+			check(id, r <= kart, string.format("full-lock circle at %d studs/s: radius %.2f studs, wider than the Rental Kart's %.2f", v0, r, kart))
+			check(id, r <= was * 0.4, string.format("full-lock circle at %d studs/s: radius %.2f studs, want at most 40 %% of the old %.2f", v0, r, was))
+			table.insert(parts, string.format("circle at %d: R %.2f (kart %.2f, was %.2f, %.2f g)", v0, r, kart, was, g))
+		end
+		local cPad, cPadV = skidpad("F1Champion", 60)
+		check(id, res.lat60 >= HYPER_WAS.pad60 * 1.3 and res.lat60 > cPad / G_STUDS * 1.1, string.format("60-stud pad %.2f g: want 1.3 x the old %.2f and 1.1 x the GP-1 Champion's %.2f", res.lat60, HYPER_WAS.pad60, cPad / G_STUDS))
+		local _, padV = skidpad(id, 60)
+		local fG, fV, _, fBad = skidpad(id, HYPER_WAS.fastR)
+		local cG, cV = skidpad("F1Champion", HYPER_WAS.fastR)
+		check(id, fBad == nil, "pad on the old fast radius: " .. tostring(fBad))
+		check(id, fV >= HYPER_WAS.fastV * 1.2 and fV > cV * 1.05 and fG > cG, string.format("R %d pad %.0f studs/s at %.2f g: want 1.2 x the old %.0f and past the GP-1 Champion's %.0f at %.2f g", HYPER_WAS.fastR, fV, fG / G_STUDS, HYPER_WAS.fastV, cV, cG / G_STUDS))
+		local g75, v75, spun75 = heldLock(id, spec.vmax * 0.75)
+		check(id, not spun75 and g75 >= HYPER_WAS.lock75 * 1.5, string.format("held full lock at 75 %% vmax: %.2f g, want 1.5 x the old %.2f", g75, HYPER_WAS.lock75))
+		check(id, spec.vmax > champ.vmax and res.top > champ.vmax * 1.05 and res.top >= HYPER_WAS.top * 1.1, string.format("top speed %.1f: want past the GP-1 Champion's %d by 5 %% and 1.1 x the old %.1f", res.top, champ.vmax, HYPER_WAS.top))
+		local quickest = math.huge
+		for other, t in ACCEL_TARGET do
+			if other ~= id then
+				quickest = math.min(quickest, t)
+			end
+		end
+		check(id, run.tTarget < quickest * 0.8 and run.tTarget <= HYPER_WAS.t100 * 0.75, string.format("0-100 %.2f s: want 0.8 x the quickest other car's target %.2f and 0.75 x the old %.2f", run.tTarget, quickest, HYPER_WAS.t100))
+		check(id, res.brake < HYPER_WAS.brake * 0.8 and res.brake < envBrake("F1Champion", target) * S, string.format("100-0 in %.1f m: want 0.8 x the old %.1f and under the GP-1 Champion's", res.brake, HYPER_WAS.brake))
+		table.insert(parts, string.format("60-stud pad %.2f g at %.0f studs/s (was %.2f at %d; GP-1 Champion %.2f at %.0f)", res.lat60, padV, HYPER_WAS.pad60, HYPER_WAS.pad60V, cPad / G_STUDS, cPadV))
+		table.insert(parts, string.format("R %d pad %.2f g at %.0f (was %.2f at %d; GP-1 Champion %.2f at %.0f)", HYPER_WAS.fastR, fG / G_STUDS, fV, HYPER_WAS.fast, HYPER_WAS.fastV, cG / G_STUDS, cV))
+		table.insert(parts, string.format("full lock at 75 %% %.2f g at %.0f (was %.2f)", g75, v75, HYPER_WAS.lock75))
+		table.insert(parts, string.format("top %.1f (was %.1f), 0-100 %.2f s (was %.2f), 100-0 %.1f m (was %.1f)", res.top, HYPER_WAS.top, run.tTarget, HYPER_WAS.t100, res.brake, HYPER_WAS.brake))
+		table.insert(behaviourNotes, id .. ": " .. table.concat(parts, " | "))
 	end
 
 	-- 5b. held full lock (Standard) at 35, 55 and 75 % of vmax: no car or kart spins, and the
