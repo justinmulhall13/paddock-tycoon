@@ -125,6 +125,7 @@ local ROAM_WATER_UNDER = 4 -- ... or under WATER_Y - this anywhere outside the h
 local ROAM_ROAD_REACH = 600 -- resets look for a road this close, else the nearest depot pad
 local ROAM_RESET_LIFT = 2 -- reset targets: this far over the road or pad top (like the circuit)
 local ROAM_FLIGHT_SLACK = 20 -- flying: above FLIGHT_CEILING + this is out of the flight box
+local ROAM_FLIGHT_EDGE_SLACK = 50 -- flying: past FLIGHT_HALF + this on a side is out of the flight box
 local ROAM_FLIGHT_FLOOR = 10 -- a clamped flying car stays this high over the ground or the sea
 local ROAM_CAUSEWAY_END = 20 -- lava resets land at least this far inside the causeway ends
 local ROAM_PARK_SECONDS = 120 -- a parked Roam car is removed after its owner is away this long
@@ -1849,7 +1850,9 @@ function Roam.rule(state: RoamState, x: number, y: number, z: number, flying: bo
 	local W = Island.WATER_Y
 	if flying then
 		state.wetSince = nil
-		local half = Island.FLIGHT_HALF
+		-- (the client eases a flyer to a stop 20 inside the sides: past them plus this slack only
+		-- when the client's soft wall did not run)
+		local half = Island.FLIGHT_HALF + ROAM_FLIGHT_EDGE_SLACK
 		if math.abs(x) > half or math.abs(z) > half or y > Island.FLIGHT_CEILING + ROAM_FLIGHT_SLACK or y < W - ROAM_WATER_UNDER then
 			return "flight"
 		end
@@ -1997,7 +2000,8 @@ end
 
 -- A flying car back inside the flight box (terrain-aware): |x|, |z| <= FLIGHT_HALF - 10, y no higher
 -- than FLIGHT_CEILING and at least ROAM_FLIGHT_FLOOR over the ground or the sea surface. Pulled in
--- from a side it faces inward, else it keeps its heading.
+-- from a side it faces straight back in across that side (both sides at a corner), else it keeps
+-- its heading.
 function Roam.flightClamp(x: number, y: number, z: number, hx: number, hz: number): CFrame
 	local h = Island.FLIGHT_HALF - 10
 	local cx, cz = math.clamp(x, -h, h), math.clamp(z, -h, h)
@@ -2005,7 +2009,7 @@ function Roam.flightClamp(x: number, y: number, z: number, hx: number, hz: numbe
 	local cy = math.max(ground + ROAM_FLIGHT_FLOOR, math.min(y, Island.FLIGHT_CEILING))
 	local dx, dz
 	if cx ~= x or cz ~= z then
-		dx, dz = flatUnit(-cx, -cz)
+		dx, dz = flatUnit(if cx ~= x then -math.sign(x) else 0, if cz ~= z then -math.sign(z) else 0)
 	else
 		dx, dz = flatUnit(hx, hz)
 	end

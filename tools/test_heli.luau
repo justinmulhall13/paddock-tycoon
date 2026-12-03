@@ -262,6 +262,46 @@ do
 	check(parked.bad == nil and rig.bad == nil, "floor: %s", tostring(parked.bad or rig.bad))
 end
 
+-- the flight zone's sides (sim.edge, DriveController in free roam): flat out at a side it eases to
+-- a stop about 20 studs inside it and never reaches it (the server's clamp past it stopped it
+-- dead and moved it back); flying along the side it keeps its speed
+do
+	local rig = airborne(60)
+	local sd = rig.sim :: any
+	local b = rig.body
+	local lz = -b.r[9]
+	local sgn = if lz < 0 then -1 else 1 -- the side it is heading for
+	local edge = math.abs(b.pz) + 700
+	sd.edge = edge
+	set(rig, 1, 0, 0, 0)
+	local closest = math.huge
+	run(rig, 30, DT, function(r)
+		closest = math.min(closest, edge - math.max(math.abs(r.body.px), math.abs(r.body.pz)))
+	end)
+	local stop = edge - math.max(math.abs(rig.body.px), math.abs(rig.body.pz))
+	check(math.abs(lz) > 0.9, "flight zone side: fixture heading along z (%.2f)", lz)
+	check(closest >= 5, "flight zone side: came within %.1f studs of it", closest)
+	check(stop >= 5 and stop <= 40, "flight zone side: stopped %.1f studs inside it, want about 20", stop)
+	check(sgn * rig.body.pz > 0, "flight zone side: went the wrong way")
+	check(rig.bad == nil, "flight zone side: %s", tostring(rig.bad))
+	-- along it: hovering 60 studs inside the +x side, flat out along z for 8 s, as fast as with no sides
+	local function alongRun(withEdge: boolean): (number, Rig)
+		local r = airborne(60)
+		r.body.px += 1940
+		if withEdge then
+			(r.sim :: any).edge = 2000
+		end
+		set(r, 1, 0, 0, 0)
+		run(r, 8, DT)
+		return math.abs(r.body.vz) * S, r
+	end
+	local free = alongRun(false)
+	local vz, along = alongRun(true)
+	check(vz >= free * 0.97 and free > hp.maxSpeed * 0.5, "flight zone side: along it at %.1f m/s, %.1f with no sides", vz, free)
+	check(math.abs(along.body.px) <= 1980.5, "flight zone side: drifted to x %.1f along it", along.body.px)
+	check(along.bad == nil, "flight zone side: %s", tostring(along.bad))
+end
+
 -- the height readout keeps counting past the flight model's ground probe (80 studs)
 do
 	local rig = airborne(300)

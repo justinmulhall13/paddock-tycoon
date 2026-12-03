@@ -501,6 +501,48 @@ the centre, is `docs/specs/island.md`.
   `test_physics` checks every vehicle through such a hitch at 75 % of vmax. In Studio (GP-1 at
   146 studs/s, four 70 ms frames injected) the old code bounced at 2.48 studs/s and 0.56 rad/s, the
   new code 0.77 and 0.05.
+- **Phone frame rates** (2026-12-02; phones sit at 15 to 24 fps in the open world). The sim's
+  frame time is capped at 1/20 s (`MAX_DT`), raised toward 1/15 s (`MAX_HELD_DT`) only while a low
+  frame rate lasts (`dtSus`, the frame time tracked over 1 s, `DT_SUS_TAU`): Roblox holds a frame's
+  force for up to 1/15 s, and a 1/20 s sim under-predicted it, so the Motorbike porpoised 2.9
+  studs and lost a fifth of its top speed at 15 fps. A short hitch keeps the 1/20 s cap.
+  The rest of the suspension rules:
+  - The stability cap is `STAB_K` 1.0 (was 1.6, which let the karts' short stiff suspension go
+    unstable under drive torque at 20 to 24 fps: all four wheels left the road on a cycle).
+  - A wheel's compression rate is its patch's velocity into the contact plane over up's share of
+    the contact normal, not the velocity along the car's up: along up, a car pitched at speed read
+    its forward speed as the wheels moving, and the damper put load on or took it off.
+  - The 12 x static load cap holds the spring and bump stop part only, and the damper acts on top.
+  - The bump stop gives back only 10 % of its force while the wheel extends again
+    (`BUMP_RETURN`, faded in over 0.5 m/s of extension speed, `BUMP_FADE`, so a car that downforce
+    holds in the stop never chatters).
+  - The downforce the cap leaves the spring short of is fed straight in, like the preload
+    (`aeroShare`: each wheel's share of its axle's downforce). At a lasting low frame rate the
+    static part takes the cap too, which is far under 1 once the bump stop's stiffness counts, and
+    a Grand Prix car's downforce (about 3 x its weight at top speed) sank it through its travel
+    onto its chassis box: a GP-1 at 20 fps scraped its floor along the road 79 % of the time and
+    lost about 2 % of its top speed to the box's friction. Now every car stays close to its 60 fps
+    ride height at 15 to 30 fps (GP-1: 0.40 studs of chassis clearance at 60 fps, 0.31 at 15) and
+    keeps its full top speed.
+  - A hard landing: a wheel that goes past its whole travel between two frames, or will pass it
+    within this frame even at the 12 x cap, is on its hard stop, which Roblox's collision of the
+    chassis box takes mid-frame. Until it is back inside its travel it lifts its corner out at no
+    more than 1 m/s a frame (`LAND_RETURN`; a closing speed counts as stopped by the chassis).
+    The spring held for a whole 1/24 s frame after the chassis had stopped the fall threw a car
+    dropped 10 to 20 studs back up 1.2 to 5.3 studs at 15 to 24 fps.
+  `test_physics` checks every vehicle flat out at a steady 30, 24, 20, 17 and 15 fps on the
+  asset-length chassis box (no hop, no wheel off the road, top speed within 1 % of 60 fps', the
+  chassis box never on the road and at least 0.1 studs off it), on a folded road (the slope turns
+  by 0.015 every 27 studs, like the open-world road) at 30, 20 and 15 fps (the box never under the
+  road), and dropped 3 to 20 studs at 60, 30, 24, 20 and 15 fps (under 0.35 studs of rebound, no
+  tipping).
+- **Resync** (`Sim.resync`): when the car keeps its speed through a change the sim did not see
+  (the client's safety net lifting it out of a streaming hole, a snap it did not stop for, play
+  resuming after a streaming pause), the tyres and springs start fresh but the wheels roll at the
+  road speed and the automatic box takes the gear that suits it, with the engine at the matching
+  speed (the manual box keeps the driver's gear). `reset()` left it in first with the wheels
+  stopped, so a Motorbike at full speed sat in first for 3 s. A server move stops the car, so it
+  still resets.
 - **Specs** are real-world-plausible (an F1-class car is ~800 kg, ~1000 hp, 8 gears, 4–5 g in
   fast corners; karts ~1.5–2 g; bikes ~1.5 g, the Rental Kart ~1.77 g), tuned so every car's top speed matches the ladder.
 - **Assists.** Full (traction control, ABS, stability, steering help, auto gearbox), Standard
@@ -745,6 +787,14 @@ the centre, is `docs/specs/island.md`.
   state, which deferred signals can leave reading Change or End for a quick tap. Losing window
   focus or opening the Roblox menu releases held buttons. `tools/test_touch_look.luau` checks
   all of this offline with mocked input, including deferred delivery.
+- **Chase camera follow** (2026-12-02). The chase views follow the car's horizontal position
+  exactly and smooth only what is relative to it: the heading, the height (a soft spring, so
+  suspension bumps don't shake the view) and the look target, held as an offset from the car in
+  the camera's heading frame (ahead, the lean into corners, up). A spring on world positions
+  lagged the car's speed x its time constant behind it, and that lag changed with every change in
+  frame time: at full speed the car shimmered on screen and the view lurched after a hitch. Now
+  the car sits still in the picture at any speed and the same distance away at any frame rate.
+  `tools/services/drive_camera.luau` (in test_services.sh) checks it on the real source.
 - **The rider** sits on the saddle with feet on the pedals and hands on the grips, leans with
   the bike and pedals with the crank: `RiderRig` poses R15 (pelvis, torso and head with the
   lean, two-bone IK legs on the pedals and arms on the grips) and R6 (a simpler pose) avatars
@@ -2002,10 +2052,17 @@ and the yachts still float.
   line gives the speed the car had before the freeze.
 
 - **Flight.** One ceiling everywhere: 1,200 (absolute), over the island and over your own plot
-  alike, while free roam is open to you; the highest ground is 986. A Roam Aero-Formula flies
-  inside |x|, |z| ≤ 7,000, at least 10 over the ground or the sea ("That's the edge of the flying
-  zone"; the client's flight floor stops a descent 10 over the open sea, the same easing as over
-  the circuit, so only the server's backstop teleports). It can fly over any paddock but cannot
+  alike, while free roam is open to you; the highest ground is 986. A Roam Aero-Formula or Sky
+  Shuttle flies inside |x|, |z| ≤ 7,000 (`Island.FLIGHT_HALF`), at least 10 over the ground or
+  the sea. The sides are a soft wall (2026-12-02): the client (`DriveController` flightEdge sets
+  `VehiclePhysics` `edge`) eases a flyer to a stop 20 studs inside a side; from 260 studs out its
+  outward speed is held under 0.6 studs/s per stud of room left, pulled down at up to 4 g when it
+  is faster, and its own outward push fades over the last 40 studs. Inward and along the side it
+  flies as ever, so it can fly along the edge. The client's flight floor stops a descent 10 over
+  the open sea, the same easing as over the circuit. The server's guard is only the backstop:
+  past 7,050 on a side (`FLIGHT_HALF` + 50, `ROAM_FLIGHT_EDGE_SLACK`) or over the ceiling + 20 it
+  moves the flyer 10 inside the box, facing straight back in across the side it crossed (both at
+  a corner), and says "That's the edge of the flying zone". It can fly over any paddock but cannot
   land in a closed one (the door rule: a flyer more than 120 over the plot's ground, above every
   roof, is flying over it; lower than that the guard sends it out over the promenade road at the
   height it was flying, the Door rule above). Landing, rotors off and
@@ -2122,7 +2179,14 @@ and the yachts still float.
   really is, so the lead is 2.5 s + 0.3 s + the ping (counted up to 0.5 s) of travel from the
   server's view, at most 1,000 studs (the target radius is 1,024): the GP-1 Champion at 184
   studs/s asks about 515 ahead; measured 2026-11-20 with the old 2.5 s lead: no pauses at 160
-  studs/s, see **Hitch-safe suspension**). Road pieces (64 studs each), bridge deck sections,
+  studs/s, see **Hitch-safe suspension**). The server's request is the backstop: the driver's own
+  client asks too (2026-12-02, `DriveController` streamAhead): in free roam over 60 studs/s
+  across the ground, from where the car really is, `RequestStreamAroundAsync` at the point the
+  car reaches in (StreamingMinRadius / speed + 0.5) s, 1.5 to 3 s ahead, one request at a time,
+  at most every 0.3 s. While Roblox still pauses the player's physics for the world to load
+  (`GameplayPaused`), the client writes no force and does not step the sim (no wheel spin, gear
+  or traction control built up against a car that is not moving), and on resume it resyncs the
+  sim to the car's real velocity (**Resync**). Road pieces (64 studs each), bridge deck sections,
   towers, landmarks and dressing cells stream as Atomic models; the player's own car stays
   PersistentPerPlayer.
 - **Silhouettes:** 857 Persistent low-part shapes (the four massifs, the bridge towers, cables
