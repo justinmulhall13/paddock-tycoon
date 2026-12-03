@@ -1,8 +1,9 @@
 --!strict
 -- The shared world: the island with the two promenades in front of the plot rows, the central
--- Grand Prix circuit between them (Build/Circuit), the race lobby (the spawn) behind the grid, the
--- infield plaza (trophy monument, leaderboards, Robux showroom, daily-reward kiosk) reached over
--- the two footbridges, quay walls round the island and the sea. Deterministic; rebuilt at server start.
+-- Grand Prix circuit between them (Build/Circuit), the south viewing terrace behind the grid, the
+-- infield plaza reached over the two footbridges (the hub: the spawn and race lobby on its RACE
+-- LOBBY pad, the trophy monument, the leaderboards, the Robux showroom, the daily-reward kiosk),
+-- quay walls round the island and the sea. Deterministic; rebuilt at server start.
 --
 -- World frame: promenades along X at |z| 380..430 in front of the plot fences, circuit zone
 -- |x| <= 960, |z| <= 375, plaza at x -130..130, z -90..90 in the infield. North plots face -Z
@@ -276,84 +277,100 @@ local function roundPlanter(m: Model, pos: Vector3, rng: Random)
 	palm(m, pos + Vector3.new(0, 1.5, 0), rng)
 end
 
--- ─────────────────────────────── race lobby ───────────────────────────────
--- World.Lobby: the spawn pad on the south promenade, an opening in the promenade wall, a GRAND
--- PRIX sign beam across the gap between the two main grandstands and a paved viewing terrace in
--- that gap, right behind the starting grid. Every session starts on the pad (the SpawnLocation
--- sits on it).
+-- ─────────────────────────────── viewing terrace ───────────────────────────────
+-- World.Terrace: an opening in the south promenade wall, a GRAND PRIX sign beam across the gap
+-- between the two main grandstands and a paved viewing terrace in that gap, right behind the
+-- starting grid. Until 2026-12-03 it was the race lobby with the spawn pad on it; the owner wanted
+-- one hub ("the race lobby should be the same spot where u spawn in which should eb the same spot
+-- as the main place with all the trophies and leaderboards"), so the pad and the spawn moved to the
+-- infield plaza (hubPad, Config/Circuit Hub) and this stays a place to watch the grid from.
 -- The beam spans the gap at the stands' back line, its ends in the stands' end walls, with no
 -- posts. As an arch on two pillars over the promenade wall's opening, 6.8 in front of the stands'
 -- back banners, the pillars stood between the promenade and the banners' ends from almost
--- everywhere on it (MAIN GRANDSTAN and VAFUEL from the pad); pillars at the stands' back line
+-- everywhere on it (MAIN GRANDSTAN and VAFUEL from the old pad); pillars at the stands' back line
 -- would stand in front of the end walls' banners instead (from 30 of 63 promenade eyes). Behind
 -- the back banners' plane, and above the end walls' lettering (to 14), no sight line from the
 -- promenade to either crosses the beam.
-local LOBBY = World.Lobby
-local LOBBY_DEPTH = 2.4 -- the beam's depth
-local LOBBY_CUT_X = { LOBBY.x - 30, LOBBY.x + 30 } -- -170 / -110: the promenade wall's opening, in line with the stands' ends
-local LOBBY_WALL_Z = -(PROM_IN + 0.5) -- the promenade wall's centre line
+local TERRACE = World.Terrace
+local TERRACE_DEPTH = 2.4 -- the beam's depth
+local TERRACE_CUT_X = { TERRACE.x - 30, TERRACE.x + 30 } -- -170 / -110: the promenade wall's opening, in line with the stands' ends
+local TERRACE_WALL_Z = -(PROM_IN + 0.5) -- the promenade wall's centre line
 -- the stand end walls' faces on the gap (Circuit's stand(): 0.6 thick past MainWest's end at -170
 -- and MainEast's at -110); the beam's ends stand 0.1 into them
-local LOBBY_END_X = { -169.4, -110.6 }
+local TERRACE_END_X = { -169.4, -110.6 }
 -- the beam's front face: 0.3 behind the stands' back banners (their back face at -373.7) and 0.1
 -- in front of the end walls' ends (-373.3), so no face of the beam shares a plane with theirs
-local LOBBY_ARCH_Z = -373.4 + LOBBY_DEPTH / 2
-local LOBBY_BEAM_Y = 14.3 -- underside of the arch beam
-local LOBBY_TERRACE = { x0 = -169.2, x1 = -110.8, z0 = -380, z1 = -341.4 } -- stand end walls / barrier back, inset 0.2
-local PAD_TOP = WALK_Y + 0.3
+local TERRACE_BEAM_Z = -373.4 + TERRACE_DEPTH / 2
+local TERRACE_BEAM_Y = 14.3 -- underside of the beam
+local TERRACE_PAVING = { x0 = -169.2, x1 = -110.8, z0 = -380, z1 = -341.4 } -- stand end walls / barrier back, inset 0.2
 
-local function raceLobby(m: Model)
+local function viewingTerrace(m: Model)
 	-- viewing terrace: 0.1 proud of the turf and the promenade paving it meets
-	local t = LOBBY_TERRACE
-	P(m, Vector3.new(t.x1 - t.x0, 0.2, t.z1 - t.z0 + 0), CFrame.new((t.x0 + t.x1) / 2, WALK_Y, (t.z0 + t.z1) / 2), {
+	local t = TERRACE_PAVING
+	P(m, Vector3.new(t.x1 - t.x0, 0.2, t.z1 - t.z0), CFrame.new((t.x0 + t.x1) / 2, WALK_Y, (t.z0 + t.z1) / 2), {
 		Color = PLAZA_STONE,
 		Material = Enum.Material.Pavement,
-		Name = "LobbyTerrace",
+		Name = "ViewingTerrace",
 	})
-	for _, x in { LOBBY.x - 15, LOBBY.x + 15 } do
+	for _, x in { TERRACE.x - 15, TERRACE.x + 15 } do
 		local p = Vector3.new(x, WALK_Y + 0.1, -356)
 		bench(m, CFrame.lookAt(p, p + Vector3.zAxis)) -- sitters face the grid
 	end
 
-	-- the sign beam between the end walls, a team-colour band beneath it
-	local x0, x1 = LOBBY_END_X[1] - 0.1, LOBBY_END_X[2] + 0.1
-	local beam = P(m, Vector3.new(x1 - x0, 4.2, LOBBY_DEPTH), CFrame.new((x0 + x1) / 2, LOBBY_BEAM_Y + 2.1, LOBBY_ARCH_Z), {
+	-- the sign beam between the end walls, a team-colour band beneath it. GRAND PRIX on both faces:
+	-- the promenade face read RACE LOBBY while the lobby was here, and no sign may point at a lobby
+	-- that is now on the infield plaza.
+	local x0, x1 = TERRACE_END_X[1] - 0.1, TERRACE_END_X[2] + 0.1
+	local beam = P(m, Vector3.new(x1 - x0, 4.2, TERRACE_DEPTH), CFrame.new((x0 + x1) / 2, TERRACE_BEAM_Y + 2.1, TERRACE_BEAM_Z), {
 		Color = INK,
 		Material = SMOOTH,
-		Name = "LobbyBeam",
+		Name = "TerraceBeam",
 	})
-	Decor.label(beam, Enum.NormalId.Back, "GRAND PRIX", WHITE, { pps = 16, glow = true, name = "LobbySign" })
-	Decor.label(beam, Enum.NormalId.Front, "RACE LOBBY", WHITE, { pps = 16, glow = true, name = "LobbySign" })
+	Decor.label(beam, Enum.NormalId.Back, "GRAND PRIX", WHITE, { pps = 16, glow = true, name = "TerraceSign" })
+	Decor.label(beam, Enum.NormalId.Front, "GRAND PRIX", WHITE, { pps = 16, glow = true, name = "TerraceSign" })
 	local w = (x1 - x0) / #Teams.List
 	for i, team in Teams.List do
 		local x = x0 + (i - 0.5) * w
 		-- dark team colours (navy Blue, deep Green) would read as black in neon: lift the value,
 		-- keep the hue
 		local h, sat, v = Color3.fromHex(team.primary):ToHSV()
-		P(m, Vector3.new(w, 0.5, LOBBY_DEPTH + 0.2), CFrame.new(x, LOBBY_BEAM_Y - 0.25, LOBBY_ARCH_Z), {
+		P(m, Vector3.new(w, 0.5, TERRACE_DEPTH + 0.2), CFrame.new(x, TERRACE_BEAM_Y - 0.25, TERRACE_BEAM_Z), {
 			Color = Color3.fromHSV(h, sat, math.max(v, 0.55)),
 			Material = Enum.Material.Neon,
-			Name = "LobbyBand",
+			Name = "TerraceBand",
 		})
 	end
 	nightLight("PointLight", beam, { Range = 36, Brightness = 1.4, Color = Color3.fromRGB(255, 244, 228) })
+end
 
-	-- spawn pad: dark rim, white ring, dark centre painted RACE LOBBY under a chequered strip; each
-	-- disc starts inside the one below it, so no two faces share a plane
-	local pc = Vector3.new(LOBBY.x, 0, LOBBY.spawnZ)
+-- ─────────────────────────────── hub pad ───────────────────────────────
+-- The RACE LOBBY pad at the hub (Config/Circuit Hub) on the infield plaza, between the monument's
+-- team flags and the leaderboards: dark rim, white ring, dark centre painted RACE LOBBY under a
+-- chequered strip. Every session starts on it (the SpawnLocation sits on it), GO TO RACE and the
+-- chequered flag bring players back to it. Each disc starts inside the one below it, so no two faces
+-- share a plane. It is turned with the hub's facing, so the paint reads the same way to a player
+-- arriving on it as it did on the terrace (where they faced +Z).
+local HUB = Circuit.Hub
+local HUB_PAD_TOP = PY + 0.3
+
+local function hubPad(m: Model)
+	local pc = Vector3.new(HUB.x, 0, HUB.z)
+	local facing = Vector3.new(HUB.lookX - HUB.x, 0, HUB.lookZ - HUB.z).Unit
+	-- facing +Z this is CFrame.Angles(0, 90 degrees, 0), the terrace pad's turn
+	local turn = CFrame.lookAt(Vector3.zero, facing) * CFrame.Angles(0, math.rad(-90), 0)
 	local up = CFrame.Angles(0, 0, math.rad(90)) -- cylinder axis vertical: the top cap is Right
 	local function disc(d: number, y0: number, y1: number, color: Color3, name: string): Part
-		return Geometry.cylinder(m, y1 - y0, d, CFrame.new(pc.X, (y0 + y1) / 2, pc.Z) * CFrame.Angles(0, math.rad(90), 0) * up, {
+		return Geometry.cylinder(m, y1 - y0, d, CFrame.new(pc.X, (y0 + y1) / 2, pc.Z) * turn * up, {
 			Color = color,
 			Material = SMOOTH,
 			Name = name,
 		})
 	end
-	disc(22, WALK_Y, WALK_Y + 0.2, INK, "LobbyPadRim")
-	disc(20, WALK_Y + 0.05, WALK_Y + 0.25, WHITE, "LobbyPadRing")
-	local top = disc(18.6, WALK_Y + 0.1, PAD_TOP, Color3.fromRGB(34, 36, 42), "LobbyPad")
+	disc(2 * HUB.padRadius, PY, PY + 0.2, INK, "HubPadRim")
+	disc(2 * HUB.padRadius - 2, PY + 0.05, PY + 0.25, WHITE, "HubPadRing")
+	local top = disc(2 * HUB.padRadius - 3.4, PY + 0.1, HUB_PAD_TOP, Color3.fromRGB(34, 36, 42), "HubPad")
 	local gui = Instance.new("SurfaceGui")
-	gui.Name = "LobbyPaint"
+	gui.Name = "HubPaint"
 	gui.Face = Enum.NormalId.Right
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	gui.PixelsPerStud = 24
@@ -393,7 +410,7 @@ end
 -- ─────────────────────────────── promenades ───────────────────────────────
 -- Each promenade carries the paddock road (World.PaddockRoad) down its middle, flush with the paving:
 -- the circuit-side sidewalk (the low wall, benches, the footbridge stair feet), the road (asphalt,
--- edge lines, a dashed centre line, zebra crossings at the stair feet and the race lobby) and the
+-- edge lines, a dashed centre line, zebra crossings at the stair feet and the viewing terrace) and the
 -- fence-side sidewalk (lamps with team banners, hedges, the paved aprons at the paddock gates). The
 -- road runs out over the quay at both ends onto the car bridges (Island Roads). The palms and the
 -- food trucks stand on the quay strips beside the outer paddocks.
@@ -443,13 +460,13 @@ local function promenades(m: Model, rng: Random)
 			P(m, Vector3.new(lx, 1, ROAD.outer - ROAD.inner), CFrame.new(cx, WALK_Y - 0.5, sz * ROAD.z), ASPHALT)
 			P(m, Vector3.new(lx, 1, fenceDepth), CFrame.new(cx, WALK_Y - 0.5, sz * fenceMid), paver)
 		end
-		-- zebra crossings: at the footbridge stair feet and, on the south side, the race lobby
+		-- zebra crossings: at the footbridge stair feet and, on the south side, the viewing terrace
 		local crossings: { number } = {}
 		for _, bx in bridges do
 			table.insert(crossings, bx)
 		end
 		if sz == -1 then
-			table.insert(crossings, World.Lobby.x)
+			table.insert(crossings, TERRACE.x)
 		end
 		local ZW = 12 -- crossing width along the road
 		local gaps: { { number } } = {}
@@ -490,18 +507,18 @@ local function promenades(m: Model, rng: Random)
 			P(m, Vector3.new(36, 0.04, fenceDepth - 0.4), CFrame.new(dx, WALK_Y + 0.02, sz * fenceMid), apron)
 		end
 		-- low wall along the circuit edge; it opens for the footbridge stairs and, on the south
-		-- side, onto the race lobby terrace (the cut ends are buried in two low piers)
+		-- side, onto the viewing terrace (the cut ends are buried in two low piers)
 		local cuts = { -ISLAND_X }
 		for _, bx in bridges do
 			table.insert(cuts, bx - Circuit.BRIDGE_WIDTH / 2 - 1)
 			table.insert(cuts, bx + Circuit.BRIDGE_WIDTH / 2 + 1)
 		end
 		if sz == -1 then
-			for _, x in LOBBY_CUT_X do
+			for _, x in TERRACE_CUT_X do
 				table.insert(cuts, x)
 				-- wider, deeper and taller than the wall and its coping, its foot 0.1 into the paving;
 				-- at 2.1 it stays under every sight line from the promenade to the stands' banners
-				P(m, Vector3.new(1.6, 1.9, 1.8), CFrame.new(x, WALK_Y - 0.1 + 0.95, LOBBY_WALL_Z), { Color = STONE_DARK, Material = Enum.Material.Slate, Name = "LobbyPier" })
+				P(m, Vector3.new(1.6, 1.9, 1.8), CFrame.new(x, WALK_Y - 0.1 + 0.95, TERRACE_WALL_Z), { Color = STONE_DARK, Material = Enum.Material.Slate, Name = "TerracePier" })
 			end
 		end
 		table.insert(cuts, ISLAND_X)
@@ -534,8 +551,8 @@ local function promenades(m: Model, rng: Random)
 				end
 			end
 			local bx = x + 30
-			local lobbyHere = sz == -1 and math.abs(bx - World.Lobby.x) < 40
-			if not lobbyHere and bx < ISLAND_X - 10 and not near(doors, bx, 26) and not near(bridges, bx, 12) then
+			local terraceHere = sz == -1 and math.abs(bx - TERRACE.x) < 40
+			if not terraceHere and bx < ISLAND_X - 10 and not near(doors, bx, 26) and not near(bridges, bx, 12) then
 				local p = Vector3.new(bx, WALK_Y, sz * (PROM_IN + 6.5))
 				bench(m, CFrame.lookAt(p, p + Vector3.new(0, 0, -sz)))
 			end
@@ -607,7 +624,7 @@ local function plazaFloor(m: Model, rng: Random)
 			roundPlanter(m, Vector3.new(sx * 40, PY, sz * 62), rng)
 		end
 	end
-	-- team flags framing the monument on the far side from the spawn
+	-- team flags framing the monument's south side (the hub pad is east of them, Config/Circuit Hub)
 	for i, a in { -165, -145, -125, -55, -35, -15 } do
 		local r = math.rad(a)
 		flagpole(m, Vector3.new(math.cos(r) * 36, PY, math.sin(r) * 36), Teams.List[i])
@@ -968,13 +985,16 @@ function WorldHub.build(parent: Instance?): Model
 		leaderboard(hub, CFrame.lookAt(Vector3.new(b.at[1], 0, b.at[2]), Vector3.new(b.face[1], 0, b.face[2])), b.title, b.stat)
 	end
 	paths(hub, rng)
-	-- spawn: invisible, on the race lobby pad (World.Lobby) behind the starting grid, facing the
-	-- circuit. Every session starts here; respawns after a claim go to the plot.
+	-- spawn: invisible, on the hub's RACE LOBBY pad (Config/Circuit Hub) on the plaza, facing the
+	-- leaderboards. Every session starts here; respawns after a claim go to the plot (Plots), those
+	-- before one come back here. The square fits inside the pad's dark centre, and the join streams
+	-- in around it like any SpawnLocation.
+	hubPad(hub)
 	local spawn = Instance.new("SpawnLocation")
-	spawn.Name = "LobbySpawn"
-	spawn.Size = Vector3.new(16, 1, 16)
-	local lp = Vector3.new(World.Lobby.x, PAD_TOP + 0.5, World.Lobby.spawnZ)
-	spawn.CFrame = CFrame.lookAt(lp, lp + Vector3.zAxis)
+	spawn.Name = "HubSpawn"
+	spawn.Size = Vector3.new(2 * HUB.spread, 1, 2 * HUB.spread)
+	local lp = Vector3.new(HUB.x, HUB_PAD_TOP + 0.5, HUB.z)
+	spawn.CFrame = CFrame.lookAt(lp, Vector3.new(HUB.lookX, lp.Y, HUB.lookZ))
 	spawn.Anchored = true
 	spawn.Transparency = 1
 	spawn.CanCollide = false
@@ -992,10 +1012,10 @@ function WorldHub.build(parent: Instance?): Model
 	prom.Name = "Promenades"
 	promenades(prom, rng)
 	prom.Parent = m
-	local lobby = Instance.new("Model")
-	lobby.Name = "RaceLobby"
-	raceLobby(lobby)
-	lobby.Parent = m
+	local terrace = Instance.new("Model")
+	terrace.Name = "ViewingTerrace"
+	viewingTerrace(terrace)
+	terrace.Parent = m
 	m.Parent = target
 	task.wait()
 	CircuitBuild.build(m)

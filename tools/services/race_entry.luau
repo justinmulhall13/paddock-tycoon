@@ -120,10 +120,7 @@ local stubs = {
 	},
 	["Services.Lobby"] = {
 		spawnCFrame = function()
-			return "lobby"
-		end,
-		boardsCFrame = function()
-			return "boards"
+			return "hub"
 		end,
 	},
 	["Services.PitService"] = {

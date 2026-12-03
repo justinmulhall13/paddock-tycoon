@@ -14,7 +14,7 @@
 --   Island/IslandShape  height(x, z), zones and materials (natural ground + faces + roads + hub).
 --   Island/RoadPath     sampled road centrelines (8 studs), nearest-road queries, structures.
 --
--- The central complex (plots, circuit, hub, lobby, promenades) is untouched: it stays an island
+-- The central complex (plots, circuit, hub, terrace, promenades) is untouched: it stays an island
 -- of parts at Y = 0 inside |x| <= 1042, |z| <= 934 with open water all round it.
 -- Bump VERSION whenever anything that changes the terrain or the roads changes; the server
 -- regenerates terrain when workspace.Terrain's IslandVersion attribute differs.

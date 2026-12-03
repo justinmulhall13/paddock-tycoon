@@ -20,8 +20,9 @@
 -- traction. AI rivals pace by their traction (TyrePace) and stop once in races of 3+ laps, driving
 -- the pit lane at the limit and stopping at their own box, so the stop is a fair choice.
 --
--- Entry: while Open, a player presses GO TO RACE (teleported to the race lobby outside the
--- circuit), picks one of their own ground cars and is placed on the grid in that car.
+-- Entry: while Open, a player presses GO TO RACE (teleported to the hub, the race lobby on the
+-- infield plaza: Services/Lobby), picks one of their own ground cars and is placed on the grid in
+-- that car.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -278,7 +279,7 @@ local function sendHome(player: Player)
 	local plot = Plots.of(player)
 	local char = player.Character
 	if char and char.Parent then
-		-- no paddock claimed yet (every session starts without one): back to the race lobby
+		-- no paddock claimed yet (every session starts without one): back to the hub
 		char:PivotTo(if plot then Plots.spawnCFrame(plot) else Lobby.spawnCFrame())
 	end
 end
@@ -583,9 +584,9 @@ local function sendOff(car: Car)
 end
 
 -- The driver's race is over (took the flag, or still running when the race closed): out of the
--- race car and on foot on the infield plaza in front of the leaderboards (owner, 2026-12-03: "as
--- soon as I finish race boot me back to the hub. Like where the leaderboards are";
--- Lobby.boardsCFrame). The arrival streams in first while the driver still has the car (this
+-- race car and on foot at the hub on the infield plaza, in front of the leaderboards (owner,
+-- 2026-12-03: "as soon as I finish race boot me back to the hub. Like where the leaderboards are";
+-- Lobby.spawnCFrame: the same hub as the spawn and the race lobby). The arrival streams in first while the driver still has the car (this
 -- yields: callers spawn it), then the race car is removed (its seat with it, so the client's
 -- drive camera lets go and the camera follows the character again), the character is moved and
 -- its velocity cleared, so it lands standing. Place, prize, trophies and the results card are the
@@ -653,7 +654,7 @@ local function sendToBoards(car: Car)
 		return
 	end
 	car.atBoards = true
-	local cf = Lobby.boardsCFrame()
+	local cf = Lobby.spawnCFrame()
 	pcall(function()
 		p:RequestStreamAroundAsync(cf.Position, BOARDS_STREAM_TIMEOUT)
 	end)
@@ -1564,7 +1565,7 @@ local function spawnRacer(car: Car): boolean
 end
 
 -- The team each entrant races for (car colours, pit crew and box): their paddock's. One with no
--- paddock yet (fresh in the race lobby) takes a team that no paddock owner holds and no other
+-- paddock yet (fresh at the hub) takes a team that no paddock owner holds and no other
 -- entrant races for, so two drivers never share a colour, a crew and a box. There is always one:
 -- one team per plot, and Plots turns players away past the last plot.
 local function entrantTeams(entrants: { Player }): { [Player]: string }
@@ -2257,8 +2258,9 @@ local function joinRace(player: Player, vehicleId: any): (boolean, string?)
 	return true, ("You're in! You'll race the %s"):format(v.name)
 end
 
--- Remote "GoToRace": entries are open, so take the player to the race lobby (on foot; a plot
--- car is put away) where they pick their car. Already in the lobby: nothing to move.
+-- Remote "GoToRace": entries are open, so take the player to the hub, the race lobby on the
+-- infield plaza (on foot; a plot car is put away), where they pick their car. Already on the
+-- plaza: nothing to move.
 local function goToRace(player: Player): (boolean, string?)
 	if workspace:GetAttribute("RaceState") ~= States.Open then
 		return false, "Entries are closed"

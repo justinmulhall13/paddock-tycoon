@@ -3011,8 +3011,8 @@ local function onWithdraw()
 	end)
 end
 
--- The banner's button: GO TO RACE (the server takes you to the race lobby, then the picker
--- opens) or, once entered, CHANGE CAR (straight to the picker).
+-- The banner's button: GO TO RACE (the server takes you to the hub, the race lobby on the infield
+-- plaza, then the picker opens) or, once entered, CHANGE CAR (straight to the picker).
 local function onBannerButton()
 	local now = os.clock()
 	if now < buttonReadyAt then

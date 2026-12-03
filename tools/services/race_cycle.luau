@@ -120,7 +120,8 @@ local plotList = {}
 for i, t in Teams.List do
 	plotList[i] = { index = i, team = t, owner = nil }
 end
-local HOME, LOBBY, BOARDS = CFrame.new(400, 3, 0), CFrame.new(0, 3, -400), CFrame.new(76, 3, 0)
+-- the hub (Services/Lobby.spawnCFrame): the spawn, the race lobby and the finish arrival in one
+local HOME, HUB = CFrame.new(400, 3, 0), CFrame.new(76, 3, 0)
 
 local players = {
 	GetPlayers = function()
@@ -198,10 +199,7 @@ local stubs = {
 	},
 	["Services.Lobby"] = {
 		spawnCFrame = function()
-			return LOBBY
-		end,
-		boardsCFrame = function()
-			return BOARDS
+			return HUB
 		end,
 	},
 	["Services.PitService"] = {
@@ -504,7 +502,7 @@ do
 	to(flag + Races.FINISH_GRACE + 1)
 	check(#results() == 2, "slot 3: no results once the grace ran out")
 	check(models[P] == nil, "slot 3: still in the race car at the results")
-	check(#P.pivots == pivots + 1 and P.pivots[#P.pivots] == BOARDS, "slot 3: not sent to the leaderboards at the results (pivots %s)", tostring(P.pivots[#P.pivots]))
+	check(#P.pivots == pivots + 1 and P.pivots[#P.pivots] == HUB, "slot 3: not sent to the leaderboards at the results (pivots %s)", tostring(P.pivots[#P.pivots]))
 	to(flag + Races.FINISH_GRACE + 1 + Races.RESULTS_SECONDS + 1)
 	check(#P.pivots == pivots + 1, "slot 3: cleanup moved the driver away from the leaderboards (to %s)", tostring(P.pivots[#P.pivots]))
 	cleared("slot 3", { P })
@@ -542,12 +540,12 @@ do
 	check(state() == Races.States.Finishing, "slot 4: %s after the flag, wanted Finishing", tostring(state()))
 	sched.advance(0.1)
 	check(models[W] == nil, "slot 4: the finisher is still in the race car after the flag")
-	check(#W.pivots == before + 1 and W.pivots[#W.pivots] == BOARDS, "slot 4: the finisher was not put at the leaderboards (%s)", tostring(W.pivots[#W.pivots]))
+	check(#W.pivots == before + 1 and W.pivots[#W.pivots] == HUB, "slot 4: the finisher was not put at the leaderboards (%s)", tostring(W.pivots[#W.pivots]))
 	check(#W.streamed == 1, "slot 4: the leaderboards were not streamed in first (%d requests)", #W.streamed)
 	check(W.root.AssemblyLinearVelocity ~= "moving" and W.root.AssemblyAngularVelocity ~= "spinning", "slot 4: the finisher's velocity was not cleared")
 	check(W:GetAttribute("RaceFinished") ~= nil, "slot 4: the finisher was not let go at once (waited on the move checks)")
 	sched.advance(0.3)
-	check(#W.pivots == before + 2 and (W.root.Position - BOARDS.Position).Magnitude < 1, "slot 4: the move the client undid was not made again (%d moves, at %s)", #W.pivots - before, tostring(W.root.Position))
+	check(#W.pivots == before + 2 and (W.root.Position - HUB.Position).Magnitude < 1, "slot 4: the move the client undid was not made again (%d moves, at %s)", #W.pivots - before, tostring(W.root.Position))
 	sched.advance(1)
 	check(#W.pivots == before + 2, "slot 4: the finisher was moved again once at the leaderboards (%d moves)", #W.pivots - before)
 	check(W:GetAttribute("RaceEntered") ~= nil and T.entered[W] ~= nil, "slot 4: the finisher left the entry list at the flag (the results card and the held finish moments need it)")
@@ -581,7 +579,7 @@ do
 	local d = PD.sessions[W].data.race
 	check(d.finishes == 1 and d.wins == 1 and d.podiums == 1, "slot 4: finishes/wins/podiums %d/%d/%d, wanted 1/1/1", d.finishes, d.wins, d.podiums)
 	check(them ~= nil and not them.finished and not them.dnf, "slot 4: the driver still running is not listed running")
-	check(models[R] == nil and R.pivots[#R.pivots] == BOARDS, "slot 4: the driver still running was not sent to the leaderboards at the results")
+	check(models[R] == nil and R.pivots[#R.pivots] == HUB, "slot 4: the driver still running was not sent to the leaderboards at the results")
 	check(R:GetAttribute("RaceFinished") == R:GetAttribute("RaceEntered") and R:GetAttribute("RaceEntered") ~= nil, "slot 4: the driver taken to the boards at the results was not let go")
 	check(#W.pivots == before + 2, "slot 4: the finisher was moved again at the results")
 	local wp, rp, qp = #W.pivots, #R.pivots, #Q.pivots

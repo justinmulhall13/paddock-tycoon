@@ -66,10 +66,10 @@ local stubs = {
 for _, name in { "Shared.Config.Circuit", "Shared.Config.Vehicles", "Shared.Config.Catalog", "Shared.Config.Teams", "Shared.Config.LapTimes", "Shared.Config.Tyres", "Shared.Vehicle.VehicleSpecs", "Shared.Track.PitLane", "Shared.Track.SpeedProfile", "Services.Plots", "Services.Leaderboards", "Services.PitService", "Services.RewardService", "Services.VehicleService" } do
 	stubs[name] = {}
 end
--- the finish arrival at the leaderboards (RaceService sendToBoards)
+-- the finish arrival at the hub, in front of the leaderboards (RaceService sendToBoards)
 stubs["Services.Lobby"] = {
-	boardsCFrame = function()
-		return "boards"
+	spawnCFrame = function()
+		return "hub"
 	end,
 }
 local RaceService = SvcLoad.load(source, "RaceService", { sched = sched, stubs = stubs })

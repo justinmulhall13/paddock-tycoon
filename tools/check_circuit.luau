@@ -139,46 +139,94 @@ for _, s in Circuit.Stands do
 	end
 end
 
--- the finish arrival in front of the plaza leaderboards (RaceService sendToBoards): every point of
--- its spread on the plaza paving, clear of the monument's dais and team flags (radius 36), the
--- planters, the daily kiosk and the corner lamps (WorldHub), and in front of all three boards'
--- screens, 25 to 50 studs from each
+-- the hub (Circuit.Hub): the spawn, the race lobby and the finish arrival in one, on the infield
+-- plaza (owner, 2026-12-03). The RACE LOBBY pad (padRadius) on the paving, 10 in from its edge, and
+-- clear of every prop WorldHub puts on the plaza: the monument's dais, its six team flags, the four
+-- planters, the daily kiosk, the corner lamps, the Robux showroom and the three leaderboards (legs
+-- and frames). The spawn square (2 x spread, the SpawnLocation) fits inside the pad's dark centre,
+-- and every arrival point of the spread is in front of all three boards' screens, 25 to 50 studs
+-- from each, facing TOP EARNERS.
 do
-	local A = Circuit.BoardsArrival
+	local H = Circuit.Hub
 	local pz = Circuit.Plaza
+	local MARGIN = 3 -- studs of open paving between the pad's rim and anything standing on the plaza
 	local things = {
-		{ name = "monument flags", x = 0, z = 0, r = 36 + 3 },
+		{ name = "monument dais", x = 0, z = 0, r = 24 },
 		{ name = "planter", x = 40, z = 62, r = 6 },
 		{ name = "planter", x = 40, z = -62, r = 6 },
+		{ name = "planter", x = -40, z = 62, r = 6 },
+		{ name = "planter", x = -40, z = -62, r = 6 },
 		{ name = "daily kiosk", x = 0, z = -62, r = 12 },
-		{ name = "lamp", x = pz.x1 - 14, z = pz.z1 - 4, r = 3 },
-		{ name = "lamp", x = pz.x1 - 14, z = pz.z0 + 4, r = 3 },
 	}
+	-- WorldHub plazaFloor: flags at 36 from the centre (foot 1.8 wide) and lamps 14 / 4 in from the corners
+	for _, deg in { -165, -145, -125, -55, -35, -15 } do
+		local r = math.rad(deg)
+		table.insert(things, { name = "team flag", x = math.cos(r) * 36, z = math.sin(r) * 36, r = 1 })
+	end
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			table.insert(things, { name = "corner lamp", x = sx * (pz.x1 - 14), z = sz * (pz.z1 - 4), r = 1 })
+		end
+	end
+	local R = H.padRadius
+	if H.x - R < pz.x0 + 10 or H.x + R > pz.x1 - 10 or H.z - R < pz.z0 + 10 or H.z + R > pz.z1 - 10 then
+		fail(("hub pad (%.0f,%.0f) r %.0f is off the plaza paving"):format(H.x, H.z, R))
+	end
+	for _, t in things do
+		local d = math.sqrt((H.x - t.x) ^ 2 + (H.z - t.z) ^ 2)
+		if d < R + t.r + MARGIN then
+			fail(("hub pad only %.1f from the %s at (%.0f,%.0f)"):format(d - R - t.r, t.name, t.x, t.z))
+		end
+	end
+	-- WorldHub showroom: floor x -124..-62, z -40..40; roof overhang to x -54, z +-42
+	do
+		local dx = math.max(-124 - H.x, 0, H.x - -54)
+		local dz = math.max(-42 - H.z, 0, H.z - 42)
+		if math.sqrt(dx * dx + dz * dz) < R + MARGIN then
+			fail("hub pad under the Robux showroom")
+		end
+	end
+	-- each board: a 24-wide frame (1.4 deep, legs 1.4) across its facing at `at`
+	for _, b in Circuit.PlazaBoards do
+		local fx, fz = b.face[1] - b.at[1], b.face[2] - b.at[2]
+		local n = math.sqrt(fx * fx + fz * fz)
+		local rx, rz = -fz / n, fx / n -- along the frame
+		local px, pz2 = H.x - b.at[1], H.z - b.at[2]
+		local along = math.clamp(px * rx + pz2 * rz, -12.2, 12.2)
+		local cx, cz = b.at[1] + rx * along, b.at[2] + rz * along
+		local d = math.sqrt((H.x - cx) ^ 2 + (H.z - cz) ^ 2) - 1
+		if d < R + MARGIN then
+			fail(("hub pad only %.1f from the %s board"):format(d - R, b.title))
+		end
+	end
+	if H.spread * math.sqrt(2) > R - 1.7 then
+		fail(("hub spawn square (%d across) leaves the pad's dark centre"):format(2 * H.spread))
+	end
+	local looksAtBoard = false
+	for _, b in Circuit.PlazaBoards do
+		if b.at[1] == H.lookX and b.at[2] == H.lookZ then
+			looksAtBoard = b.title == "TOP EARNERS"
+		end
+	end
+	if not looksAtBoard then
+		fail(("hub arrivals face (%.0f,%.0f), not TOP EARNERS"):format(H.lookX, H.lookZ))
+	end
 	for k = 0, 15 do
 		local a = k * math.pi / 8
-		for _, r in { 0, A.spread } do
-			local x, z = A.x + math.cos(a) * r, A.z + math.sin(a) * r
-			if x < pz.x0 + 10 or x > pz.x1 - 10 or z < pz.z0 + 10 or z > pz.z1 - 10 then
-				fail(("finish arrival (%.0f,%.0f) is off the plaza paving"):format(x, z))
-			end
-			for _, t in things do
-				local d = math.sqrt((x - t.x) ^ 2 + (z - t.z) ^ 2)
-				if d < t.r + 3 then
-					fail(("finish arrival (%.0f,%.0f) only %.1f from the %s"):format(x, z, d, t.name))
-				end
-			end
+		for _, r in { 0, H.spread } do
+			local x, z = H.x + math.cos(a) * r, H.z + math.sin(a) * r
 			for _, b in Circuit.PlazaBoards do
 				local fx, fz = b.face[1] - b.at[1], b.face[2] - b.at[2]
 				local dx, dz = x - b.at[1], z - b.at[2]
 				local d = math.sqrt(dx * dx + dz * dz)
 				local facing = (fx * dx + fz * dz) / (math.sqrt(fx * fx + fz * fz) * d)
 				if d < 25 or d > 50 or facing < 0.6 then
-					fail(("finish arrival (%.0f,%.0f): the %s board is %.0f away, facing %.2f"):format(x, z, b.title, d, facing))
+					fail(("hub arrival (%.0f,%.0f): the %s board is %.0f away, facing %.2f"):format(x, z, b.title, d, facing))
 				end
 			end
 		end
 	end
-	print(("finish arrival: (%d,%d) within %d, in front of the %d plaza boards"):format(A.x, A.z, A.spread, #Circuit.PlazaBoards))
+	print(("hub: pad (%d,%d) r %d on the plaza, arrivals within %d, in front of the %d plaza boards"):format(H.x, H.z, R, H.spread, #Circuit.PlazaBoards))
 end
 
 -- record board

@@ -735,8 +735,8 @@ T.guardCar(car, clock)
 check(lastNote(pb) == "The Grand Prix circuit is closed between races", "circuit on the results: between races (%s)", tostring(lastNote(pb)))
 advance(0.3)
 workspaceMock:SetAttribute("RaceState", nil)
--- b1. driven off the south promenade road through the lobby's opening onto its terrace: back on
--- the road beside it, told it is the race lobby (not the circuit), a race on or not
+-- b1. driven off the south promenade road through the opening onto the viewing terrace: back on
+-- the road beside it, told it is the viewing terrace (not the circuit), a race on or not
 for _, state in { "Idle", "Racing" } do
 	workspaceMock:SetAttribute("RaceState", state)
 	car.chassis.Position = v3(-140, 1.3, -376)
@@ -744,12 +744,12 @@ for _, state in { "Idle", "Racing" } do
 	local n = #car.model.pivots
 	T.guardCar(car, clock)
 	pv = car.model.pivots[n + 1]
-	check(pv ~= nil and near(pv.Position.X, -140, 1e-6) and near(pv.Position.Z, -ROAD.z + ROAD.lane / 2, 1e-6), "lobby (%s): onto the south road beside it (%s)", state, tostring(pv and pv.Position))
-	check(lastNote(pb) == "That's the race lobby: cars stay on the road", "lobby (%s): message (%s)", state, tostring(lastNote(pb)))
+	check(pv ~= nil and near(pv.Position.X, -140, 1e-6) and near(pv.Position.Z, -ROAD.z + ROAD.lane / 2, 1e-6), "terrace (%s): onto the south road beside it (%s)", state, tostring(pv and pv.Position))
+	check(lastNote(pb) == "That's the viewing terrace: cars stay on the road", "terrace (%s): message (%s)", state, tostring(lastNote(pb)))
 	advance(0.3)
 end
 workspaceMock:SetAttribute("RaceState", nil)
-check(R.inLobby(-140, -350) and R.inLobby(-170, -378) and not R.inLobby(-140, -300) and not R.inLobby(-200, -370) and not R.inLobby(140, -370), "the lobby terrace's box")
+check(R.onTerrace(-140, -350) and R.onTerrace(-170, -378) and not R.onTerrace(-140, -300) and not R.onTerrace(-200, -370) and not R.onTerrace(140, -370), "the viewing terrace's box")
 check(car.chassis.Anchored == false and car.chassis.owner == pb, "circuit: handed back after the delay")
 drop(car)
 

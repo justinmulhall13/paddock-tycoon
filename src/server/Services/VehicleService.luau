@@ -1895,12 +1895,13 @@ function Roam.hubTarget(x: number, z: number, hx: number, _hz: number): CFrame
 	return frame(px, paddockRoadY(math.abs(px)) + ROAM_RESET_LIFT, pz, dx, 0)
 end
 
--- On the race lobby's terrace (World.Lobby, LOBBY_PAD wider): the opening in the south promenade
--- wall onto it is level with the road, so a car can drive in, and the circuit rule sends it back.
-local LOBBY = World.Lobby
-local LOBBY_PAD = 4
-function Roam.inLobby(x: number, z: number): boolean
-	return x >= LOBBY.gapX0 - LOBBY_PAD and x <= LOBBY.gapX1 + LOBBY_PAD and z >= LOBBY.terraceZ0 - LOBBY_PAD and z <= LOBBY.terraceZ1 + LOBBY_PAD
+-- On the south viewing terrace (World.Terrace, TERRACE_PAD wider): the opening in the south
+-- promenade wall onto it is level with the road, so a car can drive in, and the circuit rule sends
+-- it back.
+local TERRACE = World.Terrace
+local TERRACE_PAD = 4
+function Roam.onTerrace(x: number, z: number): boolean
+	return x >= TERRACE.gapX0 - TERRACE_PAD and x <= TERRACE.gapX1 + TERRACE_PAD and z >= TERRACE.terraceZ0 - TERRACE_PAD and z <= TERRACE.terraceZ1 + TERRACE_PAD
 end
 
 -- What the guard does with a Roam car at (x, y, z) this tick (island spec §6.4, §6.5): nil (nothing),
@@ -2244,9 +2245,10 @@ local function guardRoam(car: Car, now: number, pos: Vector3, flying: boolean, o
 		local cf: CFrame
 		local reason: string
 		if rule == "circuit" then
-			-- (driven in off the promenade road through the lobby's opening: the lobby, not the circuit)
+			-- (driven in off the promenade road through the terrace's opening: the terrace, not the
+			-- circuit)
 			cf = Roam.hubTarget(pos.X, pos.Z, hx, hz)
-			reason = if Roam.inLobby(pos.X, pos.Z) then "That's the race lobby: cars stay on the road" else circuitClosed()
+			reason = if Roam.onTerrace(pos.X, pos.Z) then "That's the viewing terrace: cars stay on the road" else circuitClosed()
 		elseif rule == "flight" then
 			cf, reason = Roam.flightClamp(pos.X, pos.Y, pos.Z, hx, hz), "That's the edge of the flying zone"
 		elseif rule == "lava" then

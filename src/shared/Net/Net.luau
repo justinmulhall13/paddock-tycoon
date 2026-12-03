@@ -16,7 +16,7 @@ Net.Functions = {
 	"SetDoor", -- (mode: "Locked" | "Friends" | "Open")
 	"JoinRace", -- (vehicleId: string) enter the next Grand Prix in this car while registration is open
 	"LeaveRace", -- () withdraw before the start, or retire from the race you are in (QUIT RACE)
-	"GoToRace", -- () registration is open: teleport to the race lobby outside the GP circuit
+	"GoToRace", -- () registration is open: teleport to the hub (the race lobby on the infield plaza)
 	"ClaimPlot", -- (teamId: string?) claim a free paddock (nil = any free one)
 	"GoToPlot", -- () teleport to your own paddock
 	"SetAssists", -- (level: "Full" | "Standard" | "Pro")

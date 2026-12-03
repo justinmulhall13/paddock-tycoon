@@ -3,8 +3,8 @@
 -- server (RaceService), the client HUD and tools/sim.
 --
 -- Rhythm: a race every 15 minutes. GO TO RACE opens ENTRY_LEAD (one minute) before lights out:
--- players go to the race lobby outside the circuit, pick one of their own ground cars and are
--- placed on the grid in it (every car in a random box), the five red lights go out and it
+-- players go to the hub (the race lobby on the infield plaza), pick one of their own ground cars
+-- and are placed on the grid in it (every car in a random box), the five red lights go out and it
 -- is lights to flag. The circuit is driven only in these races. Cash is paid by finishing position, measured in
 -- seconds of each driver's own income so a race is worth the same effort at every stage.
 local LapTimes = require("./LapTimes")

@@ -2333,7 +2333,7 @@ end
 -- alternating sides everywhere else (the side whose bank hangs nearer the track edge wins). Each
 -- stands MAST_EXTRA behind the barrier line (clear of catch fences and tyre walls) and outside
 -- every other part of the lap's barriers, clear of the pit lane, stands, bridges, buildings, the
--- lobby terrace, the gantry and the marshal posts and boards; its boom and crossarm keep the bank
+-- viewing terrace, the gantry and the marshal posts and boards; its boom and crossarm keep the bank
 -- over the grass beyond the track edge, never over the racing surface. A coverage pass then adds a
 -- mast wherever a track edge is still out of every bank's reach. The start/finish straight along
 -- the pit wall has no lap masts: the pit wall banks, the grandstand and pit building roofs light
@@ -2398,9 +2398,10 @@ local function inZone(p: Vector3, pad: number): boolean
 	return math.abs(p.X) <= World.CIRCUIT_HALF_X - pad and math.abs(p.Z) <= World.CIRCUIT_HALF_Z - pad
 end
 
--- Clear of the lobby terrace (spectators look over the grid from there) and the start gantry.
+-- Clear of the south viewing terrace (spectators look over the grid from there) and the start
+-- gantry.
 local function openGround(p: Vector3, pad: number): boolean
-	local lb = World.Lobby
+	local lb = World.Terrace
 	if p.X > lb.gapX0 - pad and p.X < lb.gapX1 + pad and p.Z > lb.terraceZ0 - pad and p.Z < lb.terraceZ1 + pad then
 		return false
 	end
