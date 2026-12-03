@@ -49,6 +49,9 @@
 #   island_far_probes Controllers/IslandFar: a terrain probe pass reads at most about 130 one-column
 #                voxel regions out to the streamed radius plus two cells, 40 a frame, with no
 #                closure or ExpandToGrid a probe, and hides the same far cells as a full read
+#   ghost_plots  Controllers/GhostCars: driving the promenade past the plots does at most one piece
+#                of plot work a frame (lap path, speed profile or one car clone); cars past 1000
+#                studs leave the scene and come back without a new clone; destroyed past 1800
 set -e
 cd "$(dirname "$0")/.."
 S=src/server/Services
@@ -77,6 +80,7 @@ luau tools/services/sprint_hint.luau -a "$(cat src/client/Controllers/Sprint.lua
 luau tools/services/drive_input.luau -a "$(cat src/client/Controllers/DriveInput.luau)" < /dev/null
 luau tools/services/flight_floor.luau -a "$(cat src/client/Controllers/DriveController.luau)" < /dev/null
 luau tools/services/island_far_probes.luau -a "$(cat src/client/Controllers/IslandFar.luau)" < /dev/null
+luau tools/services/ghost_plots.luau -a "$(cat src/client/Controllers/GhostCars.luau)" < /dev/null
 U=src/client/UI
 luau tools/services/hud_words.luau -a "$(cat $U/RaceHud.luau)" "$(cat $U/DriveHud.luau)" "$(cat $U/Tablet.luau)" "$(cat $U/TopBar.luau)" "$(cat $U/Tutorial.luau)" "$(cat $U/TutorialSteps.luau)" < /dev/null
 luau tools/services/tutorial_flow.luau -a "$(cat $U/Tutorial.luau)" < /dev/null
