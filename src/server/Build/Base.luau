@@ -445,6 +445,7 @@ end
 -- or the pit lane (Land.trackLink).
 local ROAD_H = 0.16 -- the slab, centred on the ground's top
 local RAMP_T = 0.4 -- ramp slab thickness under its sloping top
+local GATE_SILL = 8 -- the ramp up to the promenade paving inside the gate (0.22 over 8: 1.6 degrees)
 
 local function pitLaneBuilt(ctx: Builder.Ctx): boolean
 	return ctx.tier >= 3 and ctx.owned.t_pitlane == true
@@ -464,6 +465,25 @@ local function driveway(ctx: Builder.Ctx, m: Model)
 			local p = Geometry.part(m, Vector3.new(x1 - x0, ROAD_H, z1 - z0), ctx.CF((x0 + x1) / 2, 0, (z0 + z1) / 2), props)
 			p.Name = name
 		end
+	end
+	-- the gate sill: the throat rises from the driveway's top to the promenade paving (World
+	-- PaddockRoad.y, 0.3) over its last GATE_SILL studs, so a car crosses the fence line with no
+	-- step either way (2026-12-02: the square 0.22 step there, with the door apron's 0.1 on top,
+	-- launched bikes and karts leaving at speed). It reaches the fence line, where the paving
+	-- starts, and lies over the driveway's end; the gate's posts, leaf and laser stand on it.
+	local throat = Land.gateDriveway(ctx.tier, stage)[1]
+	do
+		local x0, x1 = math.max(throat.x0, own.x0 + 1), math.min(throat.x1, own.x1 - 1)
+		local zf, zs = -HALF_Z, -HALF_Z + GATE_SILL
+		Geometry.quad(
+			m,
+			ctx.W(x0, ROAD_H / 2, zs),
+			ctx.W(x1, ROAD_H / 2, zs),
+			ctx.W(x1, World.PaddockRoad.y, zf),
+			ctx.W(x0, World.PaddockRoad.y, zf),
+			RAMP_T,
+			{ Color = props.Color, Material = props.Material, CanCollide = true, Name = "GateSill" }
+		)
 	end
 	local lane = Land.garageLane(ctx.tier, stage)
 	local link = Land.trackLink(ctx.tier, pitLaneBuilt(ctx))
@@ -653,7 +673,8 @@ Builder.register({
 		name = "Driveway",
 		signature = function(ctx)
 			local stage = ctx.derived.facilityStage
-			return ("L%d g%d t%d p%s v2"):format(ctx.derived.land, math.min(stage, 2), ctx.tier, tostring(pitLaneBuilt(ctx)))
+			-- v3: the gate sill up to the promenade paving (2026-12-02)
+			return ("L%d g%d t%d p%s v3"):format(ctx.derived.land, math.min(stage, 2), ctx.tier, tostring(pitLaneBuilt(ctx)))
 		end,
 		build = driveway,
 	},
