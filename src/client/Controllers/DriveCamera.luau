@@ -1,9 +1,13 @@
 --!strict
 -- Driving camera: chase, far chase, cockpit and bumper views.
 --
--- Chase views follow a critically damped spring (yaw, position and look target are smoothed
--- separately, so suspension bumps don't shake the view), widen the FOV with speed, lean the look
--- target into corners and pull in when a wall or building gets between the car and the lens.
+-- Chase views follow the car's horizontal position exactly and smooth only what is relative to it:
+-- the heading (yaw), the height (a soft spring, so suspension bumps don't shake the view) and the
+-- look target, held as an offset from the car in the camera's heading frame. A spring on world
+-- positions lagged v x T behind the car, and that lag changed with every change in frame time:
+-- the car shimmered on screen at speed and the view lurched after a hitch. They widen the FOV with
+-- speed, lean the look target into corners and pull in when a wall or building gets between the
+-- car and the lens.
 -- The lens hangs on a boom that swings round a pivot over the car (about the driver's head):
 -- a right-mouse drag, a touch drag on the right half of the screen or the right stick swings it
 -- round and up or down at any time (free look, DriveInput and FreeLook), and once let go it eases
@@ -84,7 +88,8 @@ local yawVel = 0
 local followPos = Vector3.zero
 local followVel = Vector3.zero
 local lookPos = Vector3.zero
-local lookVel = Vector3.zero
+local lookLocal = Vector3.zero -- the look target from the follow point: (ahead, right, up) in the camera's heading frame
+local lookLocalVel = Vector3.zero
 local lookAheadVel = Vector3.zero
 local lookAhead = Vector3.zero
 local upVec = Vector3.yAxis
@@ -260,12 +265,11 @@ local function update(dt: number)
 		local dir = Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
 		local right = Vector3.new(-dir.Z, 0, dir.X)
 
-		-- follow point: horizontal tracks tightly, vertical is softer (kills suspension jitter)
-		local fx, fvx = smoothDamp(followPos.X, pos.X, followVel.X, 0.02, dt)
-		local fz, fvz = smoothDamp(followPos.Z, pos.Z, followVel.Z, 0.02, dt)
+		-- follow point: exactly on the car across the ground, a softer spring on the height (kills
+		-- suspension jitter)
 		local fy, fvy = smoothDamp(followPos.Y, pos.Y, followVel.Y, 0.09, dt)
-		followPos = Vector3.new(fx, fy, fz)
-		followVel = Vector3.new(fvx, fvy, fvz)
+		followPos = Vector3.new(pos.X, fy, pos.Z)
+		followVel = Vector3.new(0, fvy, 0)
 
 		-- the boom stretches with speed and (cars) dips; free look tips it up or down round the
 		-- pivot and eases back as the look input does
@@ -329,8 +333,10 @@ local function update(dt: number)
 		-- Bikes aim a little ahead of the front wheel at hip height (the ~18 degree look-down).
 		local cornerTarget = math.clamp(-yawRate * carLength * 0.22 * math.min(frac * 2, 1), -carLength * 0.45, carLength * 0.45)
 		cornerOffset += (cornerTarget - cornerOffset) * (1 - math.exp(-3 * dt))
-		local aim = followPos + dir * rig.ahead + right * cornerOffset + Vector3.new(0, rig.aim, 0)
-		lookPos, lookVel = smoothDampV(lookPos, aim, lookVel, 0.035, dt)
+		-- (smoothed as an offset from the car in the heading frame, so the car's speed adds no lag)
+		local aimLocal = Vector3.new(rig.ahead, cornerOffset, rig.aim)
+		lookLocal, lookLocalVel = smoothDampV(lookLocal, aimLocal, lookLocalVel, 0.035, dt)
+		lookPos = followPos + dir * lookLocal.X + right * lookLocal.Y + Vector3.new(0, lookLocal.Z, 0)
 
 		-- speed shake (very light) + impacts
 		local amp = 0.012 * frac * frac * (carLength / 10) + impact
@@ -376,7 +382,8 @@ local function update(dt: number)
 		yaw = headingOf(flat)
 		yawVel = 0
 		followPos, followVel = pos, Vector3.zero
-		lookPos, lookVel = pos + flat * carLength * 0.55, Vector3.zero
+		lookPos = pos + flat * carLength * 0.55
+		lookLocal, lookLocalVel = Vector3.new(carLength * 0.55, 0, 0), Vector3.zero
 		elev, elevVel = restElev(chaseRig), 0
 		fovTarget = (if mode == "Cockpit" then 76 else 74) + 16 * math.min(frac, 1) ^ 1.2 + impact * 6
 	end
@@ -429,7 +436,11 @@ function DriveCamera.start(model: Model, chassisPart: BasePart, driverSeat: Base
 	followPos = cf.Position
 	followVel = Vector3.zero
 	lookPos = cam.CFrame.Position + cam.CFrame.LookVector * 10
-	lookVel = Vector3.zero
+	-- (the same point as an offset from the car in the camera's heading frame)
+	local toLook = lookPos - followPos
+	local dir0 = Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
+	lookLocal = Vector3.new(toLook:Dot(dir0), toLook:Dot(Vector3.new(-dir0.Z, 0, dir0.X)), toLook.Y)
+	lookLocalVel = Vector3.zero
 	lookAhead = cf.LookVector
 	lookAheadVel = Vector3.zero
 	upVec = cf.UpVector
