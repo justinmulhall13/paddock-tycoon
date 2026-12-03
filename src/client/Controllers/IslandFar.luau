@@ -18,11 +18,18 @@
 --     over the snow line and Rock on steep triangles, so distant peaks keep their silhouette.
 --
 -- Which parts show is decided by probing the client's own terrain: every PROBE_RATE seconds the
--- mesh vertices within PROBE_RANGE of the player are read with Terrain:ReadVoxels (one voxel under
--- the ground, or in the water). A mesh cell whose four corners all have terrain is hidden (it is
--- under loaded ground and costs nothing); the far sea leaves out the disk out to the nearest
--- vertex without terrain. So a phone that holds only 256 studs still sees the far view from 256 on,
--- and a high flight (where the ground below streams out) sees the whole island.
+-- mesh vertices within the probe range of the player are read with Terrain:ReadVoxels (the one
+-- 4-stud voxel column at the vertex, one or two voxels deep: under the ground, or in the water).
+-- A mesh cell whose four corners all have terrain is hidden (it is under loaded ground and costs
+-- nothing); the far sea leaves out the disk out to the nearest vertex without terrain. So a phone
+-- that holds only 256 studs still sees the far view from 256 on, and a high flight (where the
+-- ground below streams out) sees the whole island.
+-- The probe range is FarView.probeRange capped at the streaming target radius plus two cells
+-- (1536): the place streams out Opportunistic (default.project.json), so terrain past about that
+-- is gone and a probe there would only read nothing; a vertex past the range counts as without
+-- terrain, which shows a mesh cell that lies under any ground still loaded there. A pass is about
+-- 110 one-column reads, PROBES_PER_FRAME a frame, and allocates no closure or table of its own
+-- (outdoor audit PERF-3, 2026-12-02: it was about 400 reads of 4 to 8 voxels, 120 a frame).
 --
 --   IslandFar.init()                 waits for the data in a background task, builds, then runs
 --   IslandFar.hideRadius(): number   streamed radius round the player (0 until known)
@@ -45,9 +52,10 @@ local IslandFar = {}
 local player = Players.LocalPlayer
 local CFG = Island.FarView
 local PROBE_RANGE = CFG.probeRange
+local STREAM_RADIUS = Island.Streaming.targetRadius -- default.project.json StreamingTargetRadius
 local PROBE_RATE = CFG.probeRate
 local MIN_TILE = CFG.minTile
-local PROBES_PER_FRAME = 120
+local PROBES_PER_FRAME = 40
 local BUILD_SLICE = 0.004 -- seconds of part building between frame yields
 local SEA_HALF = 8192 -- the far sea reaches |x|, |z| <= this
 local ROOT_TILE = 2048 -- largest part edge Roblox allows
@@ -298,6 +306,13 @@ end
 -- Streaming probes
 
 local terrainObj = workspace.Terrain
+local readVoxels = terrainObj.ReadVoxels
+
+-- How far from the player vertices are probed: FarView.probeRange, capped at the streamed radius
+-- plus two cells (terrain past that has streamed out, see the header).
+local function probeRange(cell: number): number
+	return math.min(PROBE_RANGE, STREAM_RADIUS + 2 * cell)
+end
 
 local function probeVertex(F: FarMod, d: any, i: number, j: number): boolean?
 	local x, _, z = F.vertex(d, i, j)
@@ -307,11 +322,12 @@ local function probeVertex(F: FarMod, d: any, i: number, j: number): boolean?
 	local NV = F.N + 1
 	local gy = d.ground[j * NV + i + 1]
 	local y = if gy > WATER - 4 then gy - 2 else WATER - 2.5 -- in the ground, or in the water over a deep bed
-	local ok, occ = pcall(function()
-		local region = Region3.new(Vector3.new(x - 1, y - 1, z - 1), Vector3.new(x + 1, y + 1, z + 1)):ExpandToGrid(4)
-		local _, o = terrainObj:ReadVoxels(region, 4)
-		return o
-	end)
+	-- the voxel column holding (x, z), from the grid line at or under y - 1 to the one at or over
+	-- y + 1 (one or two voxels): never a voxel wholly over the probe point, so loaded ground never
+	-- reads as missing. One Region3, no closure (pcall calls the method itself).
+	local vx, vz = 4 * math.floor(x / 4), 4 * math.floor(z / 4)
+	local region = Region3.new(Vector3.new(vx, 4 * math.floor((y - 1) / 4), vz), Vector3.new(vx + 4, 4 * math.ceil((y + 1) / 4), vz + 4))
+	local ok, _, occ = pcall(readVoxels, terrainObj, region, 4)
 	if not ok or type(occ) ~= "table" then
 		return false
 	end
@@ -357,14 +373,18 @@ local function probePass(F: FarMod, d: any)
 	end
 	local N, C, HALF = F.N, F.CELL, F.HALF
 	local NV = N + 1
-	local range2 = PROBE_RANGE * PROBE_RANGE
-	local nearestMissing = PROBE_RANGE
+	local range = probeRange(C)
+	local range2 = range * range
+	local nearestMissing = range
 	local n = 0
 	table.clear(state)
-	for j = 0, N do
+	-- only the columns and rows that can be in range
+	local i0, i1 = math.max(0, math.ceil((at.X - range + HALF) / C)), math.min(N, math.floor((at.X + range + HALF) / C))
+	local j0, j1 = math.max(0, math.ceil((at.Z - range + HALF) / C)), math.min(N, math.floor((at.Z + range + HALF) / C))
+	for j = j0, j1 do
 		local dz = -HALF + j * C - at.Z
 		if dz * dz <= range2 then
-			for i = 0, N do
+			for i = i0, i1 do
 				local dx = -HALF + i * C - at.X
 				local dist2 = dx * dx + dz * dz
 				if dist2 <= range2 then
@@ -391,15 +411,10 @@ local function probePass(F: FarMod, d: any)
 	hideR = math.max(0, nearestMissing - C / 2)
 	for key in cellParts do
 		local ci, cj = key % N, key // N
-		local has, all = false, true
-		for _, k in { cj * NV + ci + 1, cj * NV + ci + 2, (cj + 1) * NV + ci + 1, (cj + 1) * NV + ci + 2 } do
-			local v = state[k] or MISSING
-			if v == HAS then
-				has = true
-			elseif v == MISSING then
-				all = false
-			end
-		end
+		local k = cj * NV + ci + 1 -- the four corners: k, k + 1, k + NV, k + NV + 1 (no table a cell)
+		local a, b, c, e = state[k] or MISSING, state[k + 1] or MISSING, state[k + NV] or MISSING, state[k + NV + 1] or MISSING
+		local has = a == HAS or b == HAS or c == HAS or e == HAS
+		local all = a ~= MISSING and b ~= MISSING and c ~= MISSING and e ~= MISSING
 		setCell(key, not (has and all))
 	end
 end
