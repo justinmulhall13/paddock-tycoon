@@ -3033,8 +3033,10 @@ local bannerBouncing = false
 
 local function refreshBanner(u: Ui, s: string, now: number)
 	local open = s == Races.States.Open
-	-- the picker carries the same event, laps and countdown, so it takes the banner's place
-	setShown(u.banner.root, open and not Picker.open)
+	-- the picker carries the same event, laps and countdown, so it takes the banner's place; a big
+	-- window (Shop, HQ, Rewards) covers it but for a sliver over its header, so it steps out then
+	-- too, like the NEXT RACE chip, and comes back when the window closes
+	setShown(u.banner.root, open and not Picker.open and not Trim.panelCovers())
 	if not open then
 		lastBannerSecond = -1
 		return

@@ -2,6 +2,30 @@
 
 Updated 2026-12-02. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Racing theme, round 3 Studio review 2026-12-02 (same branch, local only, not pushed)
+Played as a new player (no grant first), then granted. Shots in the session scratchpad
+(`f1theme/studio-round-3/`).
+- Pad guide: the trail to the $25 Rusty Roadster, the ring, the walk there and the buy all work;
+  the guide then moves to the next pad you can afford, hides with nothing affordable, in a race
+  (off the plot) and while a window is open. A far pad upstairs (Glass Facade, stage 3) is led to
+  in through the garages and up the stairs, and walking there buys it.
+- Fixed: the bouncing arrow never showed (an always-on-top BillboardGui does not draw in Studio's
+  screenshots, and the critic could not see it either). It is now a screen overlay placed over
+  the pad every frame, and it sits clear above the card: before, its tip covered the pad's name.
+- Fixed: on the HQ stairs the trail's lights sank into the treads (the path follows the invisible
+  ramp under them), and the first lights hung at the player's waist; each light now sits on the
+  surface under it.
+- Fixed: the registration banner's top showed as a dark sliver above the Shop and Rewards headers;
+  it steps out under a big window like the NEXT RACE chip.
+- Looked right: the how-to-play cards (STEP n OF 5 white), the claim windows, the registration
+  banner (RACE OPEN and YOU'RE IN), the car picker before and after entering (free ENTER RACE /
+  READY big, the small Race Day button on the left), the side menu folding its Robux buttons away
+  in the picker and the race, the grid name tags, the race HUD and timing tower, the HQ tablet
+  cash pill with a long income line, Rewards day tiles, the shop pass cards.
+- Not seen: the results card (Studio stopped drawing mid-race, so the finish was missed), name
+  tags mid-race among moving cars, and the banner and stair-light fixes in a screenshot (checked
+  by code and tests only).
+
 ## Racing theme, round 3 fixes 2026-12-02 (same branch, local only, not pushed)
 The pacing branch (playtest/1202-pacing) is merged in. From the critic's round 2 (7.5/10):
 - Robux out of the race screens: the car picker's big button is now the free ENTER RACE (READY

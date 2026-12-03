@@ -145,9 +145,17 @@ the centre, is `docs/specs/island.md`.
    pad on an upper floor; with no path (from inside a car, or the far floor not streamed in yet) a
    straight line along the ground (laid on the ground and roofs under a flying car). It is worked
    out again on a new pad, when the plot is laid out again and the pad moves, 10 studs off the
-   route (at most every second) and every 4 s. The trail shows the next 36 lights (3.5 studs apart); the
-   arrow marks the pad beyond. The arrow is the Kit look (chunky yellow, a solid 3 px dark outline)
-   and, like the pad labels, hides while its box on screen would overlap the side menu. The server sends the owner's unlocked item pads (plot-local spot and
+   route (at most every second) and every 4 s. The trail shows the next 36 lights (3.5 studs apart), each
+   sat on the surface under the route (once per route, a short ray from 1.5 studs above to 4
+   below): the path follows the stairs' invisible ramp, so lights at its height sank into the
+   treads, and it starts at the player's waist, so the first lights hung in the air. The arrow
+   marks the pad beyond. The arrow is the Kit look (chunky yellow, a solid 3 px dark outline), a
+   screen overlay (ScreenGui, DisplayOrder 1, under every HUD and window) placed over the pad each
+   frame, its tip at least 54 px above the card's centre so even at the bottom of its bounce it
+   clears the tallest card's name (Studio review 2026-12-02: it covered RUSTY ROADSTER; an
+   always-on-top BillboardGui also never showed in Studio's screenshots, so nobody could check
+   it). Like the pad labels, it hides while its box on screen would overlap the side menu, and
+   while the pad is behind the camera. The server sends the owner's unlocked item pads (plot-local spot and
    price) as `PadSpots` on every change and on Ready (`Services/BuyPads`), so a pad streamed out
    on the client is still found. Hidden in a Grand Prix, while a panel is open, off the player's
    own plot, when nothing is affordable and once walking onto the pad has bought it; shown on foot
@@ -866,8 +874,9 @@ the centre, is `docs/specs/island.md`.
   claim page scrolls its cards down to 261 px tall, so the cards keep the same room.
 - **Big windows and the corners.** The Shop, the HQ tablet and Rewards sit right of the side menu
   when that leaves them roomy (700 px for the Shop and Rewards, 760 for the HQ; on narrower
-  screens they centre as before), and the NEXT RACE chip steps out while one of them is open
-  (LocalPlayer attribute OpenPanel), so nothing peeks out cut off beside a window.
+  screens they centre as before), and the NEXT RACE chip and the registration banner step out while one of them is open
+  (LocalPlayer attribute OpenPanel), so nothing peeks out cut off beside a window or over its
+  header (the banner's top showed as a dark sliver above the Rewards and Shop headers).
 - **Shop and HQ racing trim** (`UI/Shop`, `UI/Tablet`): the pit header plate is your team colour
   (yellow before a claim; navy and racing green fall back to a brighter livery colour), with the
   tabs on the dark stretch after the speed slashes and the red X in the carbon end-cap. Every

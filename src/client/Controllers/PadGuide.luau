@@ -93,6 +93,13 @@ local routeGoal: Vector3? = nil -- and where that pad stood (a re-laid plot move
 local routedAt = -math.huge
 local routing = false
 local routeToken = 0
+-- each light's height on the route, by its step k along it: the route's own height moved onto the
+-- surface right under it (a stair's treads stand above the invisible ramp the path follows, so a
+-- light at the ramp's height sank into a tread; the path starts at the player's waist, so the
+-- first lights hung in the air). Worked out once per route, as lights come up.
+local snapY: { [number]: number } = {}
+local SNAP_UP = 1.5 -- studs above the route a surface may lift a light (a stair step, not a bench)
+local SNAP_DOWN = 4 -- studs below the route a light may drop (the waist-high start of a path)
 
 local shown = false
 local phase = 0
@@ -104,7 +111,7 @@ local lightAlpha: { number } = {}
 local ring: BasePart
 local ringTween: Tween
 local arrowTween: Tween
-local arrowGui: BillboardGui
+local arrowGui: ScreenGui
 local menuWatch: RBXScriptConnection? = nil
 local moveParts: { BasePart } = {}
 local moveCFrames: { CFrame } = {}
@@ -150,21 +157,38 @@ local function bar(parent: Instance, w: number, h: number, cx: number, cy: numbe
 end
 
 -- A chunky down arrow (48 x 60 px: a shaft and a V), yellow with the dark outline, drawn above the
--- pad's card. Fixed pixels, so it is as easy to see across the plot as up close.
-local function buildArrow(adornee: BasePart): Frame
-	local gui = Instance.new("BillboardGui")
+-- pad's card. It is a screen overlay placed over the pad every frame (not an always-on-top
+-- BillboardGui: those did not draw in Studio's screenshots, so nobody could check the arrow), so it
+-- is fixed pixels and shows through walls: as easy to see across the plot as up close. The box
+-- (BOX_W x BOX_H, the arrow with its outline and its bounce) hangs with its bottom ARROW_CLEAR px
+-- above the card's centre, so even at the bottom of the bounce the tip clears the tallest card
+-- (a vehicle card is up to 101 px tall) and never covers the pad's name.
+local BOX_W, BOX_H = 56, 80
+local ARROW_CLEAR = 54
+local arrowBox: Frame
+local function buildArrow(): Frame
+	local gui = Instance.new("ScreenGui")
 	gui.Name = "PadGuideArrow"
-	gui.Size = UDim2.fromOffset(56, 180)
-	gui.StudsOffsetWorldSpace = Vector3.new(0, LABEL_UP, 0) -- centred on the card: the arrow sits above it
-	gui.AlwaysOnTop = true
-	gui.LightInfluence = 0
-	gui.Adornee = adornee
+	gui.ResetOnSpawn = false
+	-- the side menu's space (UI/TopBar): what WorldToScreenPoint and AbsolutePosition measure in
+	gui.IgnoreGuiInset = false
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.DisplayOrder = 1 -- under the race panels (3), the drive HUD (4), the side menu (6) and every window
+	gui.Enabled = false
+	local box = Instance.new("Frame")
+	box.Name = "Box"
+	box.AnchorPoint = Vector2.new(0.5, 1)
+	box.BackgroundTransparency = 1
+	box.Size = UDim2.fromOffset(BOX_W, BOX_H)
+	box.Parent = gui
+	arrowBox = box
 	local arrow = Instance.new("Frame")
 	arrow.Name = "Arrow"
 	arrow.BackgroundTransparency = 1
 	arrow.Size = UDim2.fromOffset(48, 60)
-	arrow.Position = UDim2.fromOffset(4, 0)
-	arrow.Parent = gui
+	arrow.Position = UDim2.fromOffset(4, 3)
+	arrow.Parent = box
 	-- the V's arms meet at the tip (24, 56); each arm's centre sits half an arm back from it
 	local L, T = 30, 12
 	local back = (L / 2 - T / 2) * math.sqrt(0.5)
@@ -175,7 +199,7 @@ local function buildArrow(adornee: BasePart): Frame
 		bar(arrow, L + grow, T + grow, 24 - back, 56 - back, 45, color, layer)
 		bar(arrow, L + grow, T + grow, 24 + back, 56 - back, -45, color, layer)
 	end
-	gui.Parent = adornee
+	gui.Parent = player:WaitForChild("PlayerGui")
 	arrowGui = gui
 	return arrow
 end
@@ -198,7 +222,8 @@ local function findSide(): GuiObject?
 	return side
 end
 
-local function underMenu(): boolean
+-- Whether the arrow's box, its bottom centre at screen point (x, y), overlaps the side menu.
+local function underMenu(x: number, y: number): boolean
 	local f = findSide()
 	local top = f and f.Parent
 	if not (f and f.Visible and top and top:IsA("ScreenGui") and top.Enabled) then
@@ -208,23 +233,31 @@ local function underMenu(): boolean
 	if s.X <= 0 or s.Y <= 0 or p.X + s.X <= 0 then
 		return false -- slid out (in a race) or not laid out
 	end
-	local cam = workspace.CurrentCamera
-	if not cam then
-		return false
-	end
-	local sp = cam:WorldToScreenPoint(ring.Position + Vector3.new(0, LABEL_UP, 0))
-	if sp.Z <= 0 then
-		return false
-	end
-	local hw = arrowGui.Size.X.Offset / 2 + MENU_MARGIN
-	local hh = arrowGui.Size.Y.Offset / 2 + MENU_MARGIN
-	return sp.X - hw < p.X + s.X and sp.X + hw > p.X and sp.Y - hh < p.Y + s.Y and sp.Y + hh > p.Y
+	local hw = BOX_W / 2 + MENU_MARGIN
+	local top, bottom = y - BOX_H - MENU_MARGIN, y + MENU_MARGIN
+	return x - hw < p.X + s.X and x + hw > p.X and top < p.Y + s.Y and bottom > p.Y
 end
 
-local function watchMenu()
-	local clear = not underMenu()
-	if arrowGui.Enabled ~= clear then
-		arrowGui.Enabled = clear
+-- Every frame while the guide shows: the arrow over the pad's card, or hidden while the card is
+-- behind the camera or the arrow would sit under the side menu.
+local function placeArrow()
+	local cam = workspace.CurrentCamera
+	local on = false
+	if cam then
+		local sp = cam:WorldToScreenPoint(ring.Position + Vector3.new(0, LABEL_UP, 0))
+		if sp.Z > 0 then
+			local x, y = math.round(sp.X), math.round(sp.Y) - ARROW_CLEAR
+			on = not underMenu(x, y)
+			if on then
+				local at = UDim2.fromOffset(x, y)
+				if arrowBox.Position ~= at then
+					arrowBox.Position = at
+				end
+			end
+		end
+	end
+	if arrowGui.Enabled ~= on then
+		arrowGui.Enabled = on
 	end
 end
 
@@ -254,11 +287,11 @@ local function build()
 	plain(r)
 	r.Parent = folder
 	ring = r
-	local arrow = buildArrow(r)
+	local arrow = buildArrow()
 	local pulse = TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 	ringTween = TweenService:Create(r, pulse, { Size = Vector3.new(0.2, RING_D1, RING_D1), Transparency = 0.75 })
 	local bounce = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, -1, true)
-	arrowTween = TweenService:Create(arrow, bounce, { Position = UDim2.fromOffset(4, 14) })
+	arrowTween = TweenService:Create(arrow, bounce, { Position = UDim2.fromOffset(4, 17) })
 end
 
 -- ─────────────────────────────── pads ───────────────────────────────
@@ -382,6 +415,8 @@ local function reroute(from: Vector3, to: Pick.Pad)
 		end
 		rx, ry, rz = xs, ys, zs
 		rn = #xs
+		table.clear(snapY)
+		rayParams.FilterDescendantsInstances = excludeList()
 		rcum = table.create(rn, 0)
 		rTotal = Pick.measure(rx, ry, rz, rn, rcum)
 		routeFor = id
@@ -402,10 +437,11 @@ local function setShown(on: boolean)
 		ringTween:Play()
 		arrowTween:Play()
 		if not menuWatch then
-			menuWatch = RunService.RenderStepped:Connect(watchMenu)
+			menuWatch = RunService.RenderStepped:Connect(placeArrow)
 		end
 	else
 		folder.Parent = nil
+		arrowGui.Enabled = false
 		ringTween:Pause()
 		arrowTween:Pause()
 		local w = menuWatch
@@ -433,6 +469,13 @@ local function drawTrail(root: Vector3, spot: Vector3)
 		local first, last = Pick.crumbs(s, rTotal, SPACING, END_GAP, MAX_LIGHTS)
 		for k = first, last do
 			local x, y, z = Pick.at(rx, ry, rz, rcum, rn, k * SPACING)
+			local sy = snapY[k]
+			if not sy then
+				local hit = workspace:Raycast(Vector3.new(x, y + SNAP_UP, z), Vector3.new(0, -SNAP_UP - SNAP_DOWN, 0), rayParams)
+				sy = if hit then hit.Position.Y else y
+				snapY[k] = sy
+			end
+			y = sy
 			count += 1
 			moveParts[count] = lights[count]
 			moveCFrames[count] = CFrame.new(x, y + LIFT, z) * UP
