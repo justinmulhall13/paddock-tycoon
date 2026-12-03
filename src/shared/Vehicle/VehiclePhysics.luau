@@ -231,6 +231,12 @@ local BUMP_START = 0.75 -- fraction of travel where the bump stop begins
 -- a stop that returned all of it threw a car dropped 5 studs or more straight back up.
 local BUMP_RETURN = 0.1
 local BUMP_FADE = 0.5 -- m/s
+-- A wheel that goes past its whole travel between two frames, or will within this one even at the
+-- force cap (a drop onto the road at a low frame rate), is on its hard stop, which Roblox's
+-- collision of the chassis takes mid-frame: from then on until it is back inside its travel, it
+-- lifts its corner out at no more than LAND_RETURN (m/s) a frame. The spring and bump stop held for a whole 1/24 s frame after the chassis had stopped the
+-- fall threw a car dropped 10 to 20 studs back up 1.2 to 5.3 studs at 15 to 24 fps.
+local LAND_RETURN = 1.0
 local DEFAULT_CEILING = 420
 -- The flight zone's sides (edge, |x| and |z| <= edge; DriveController sets it in free roam): a
 -- flyer eases to a stop EDGE_STOP inside it. From EDGE_EASE out the outward speed is held under
@@ -344,6 +350,7 @@ type Wheel = {
 	-- constants (SI)
 	share: number, -- static load fraction
 	fz0: number,
+	aeroShare: number, -- this wheel's share of the downforce (its axle's by the aero balance)
 	k: number,
 	c: number,
 	kArb: number,
@@ -365,6 +372,8 @@ type Wheel = {
 	compRate: number,
 	xRef: number, -- slow-tracked spring compression (SI): the stability cap acts only around it
 	refLive: boolean, -- xRef holds a value from this contact
+	xPrev: number, -- last frame's compression (m)
+	landing: boolean, -- went past its travel in one frame: on its hard stop (LAND_RETURN)
 	fz: number,
 	d: number, -- mu * Fz (lateral peak)
 	dx: number, -- longitudinal peak (d * tyre.longGrip, friction ellipse)
@@ -724,6 +733,7 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 			castLen = 2 * travel + CAST_MARGIN * r,
 			share = share,
 			fz0 = fz0,
+			aeroShare = (if m.front then spec.aero.balance else 1 - spec.aero.balance) / axleN,
 			k = k,
 			c = c,
 			kArb = k * susp.antiRoll,
@@ -743,6 +753,8 @@ function VehiclePhysics.new(spec: VehicleSpecs.Spec, mounts: { Mount }, opts: Op
 			compRate = 0,
 			xRef = 0,
 			refLive = false,
+			xPrev = 0,
+			landing = false,
 			fz = 0,
 			d = 0,
 			dx = 0,
@@ -1023,6 +1035,7 @@ function Sim.reset(self: Sim)
 		w.fyAcc = 0
 		w.contact = false
 		w.refLive = false
+		w.landing = false
 	end
 	self.gear = 1
 	self.shiftTimer = 0
@@ -1069,6 +1082,7 @@ function Sim.resync(self: Sim, body: Body)
 		w.fyAcc = 0
 		w.contact = false
 		w.refLive = false
+		w.landing = false
 	end
 	local auto = self.bike or self.assists == "Full" or self.gearboxPref == "Auto"
 	local wRoad = abs(vF) / self.driveRadius -- carrier speed, rad/s
@@ -1954,6 +1968,7 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 		w.contact = contact
 		if not contact then
 			w.refLive = false
+			w.landing = false
 			w.fz = 0
 			w.d = 0
 			w.dx = 0
@@ -2015,14 +2030,19 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 			if c > cMax then
 				c = max(cMax, 0)
 			end
-			if not w.refLive then
+			local held = w.refLive -- in contact last frame too
+			if not held then
 				w.xRef = x
 				w.refLive = true
 			end
 			local xRef = w.xRef
 			-- sKs * k * xRef + sK * k * (x - xRef): the static support at the slow frame time's cap,
-			-- the swing about it at this frame's
-			local spring = w.fz0 + (sKs - sK) * k * xRef + sK * (k * x + bumpF + (k + bumpK) * xd * dt * 0.5)
+			-- the swing about it at this frame's. The downforce the cap leaves the spring short of
+			-- is fed straight in, like the preload: at a lasting low frame rate (sKs = sK, far
+			-- under 1 once the bump stop's stiffness counts) the downforce sank a Grand Prix car
+			-- through its travel onto its chassis box, and it scraped along the road at 15-24 fps.
+			-- The swing about the ride height stays capped, so this costs no stability.
+			local spring = w.fz0 + (1 - sKs) * df * w.aeroShare + (sKs - sK) * k * xRef + sK * (k * x + bumpF + (k + bumpK) * xd * dt * 0.5)
 			w.xRef = xRef + (x - xRef) * min(1, dt / XREF_TAU)
 			if partner and partner.contact then
 				local px = partner.offset * S
@@ -2040,6 +2060,24 @@ function Sim.step(self: Sim, dtIn: number, input: Input, body: Body, cast: Cast)
 				f = 0
 			elseif f > fCap then
 				f = fCap
+			end
+			-- on the hard stop: past the travel since the last frame, or passing it within this one
+			-- even at the force cap (11 g on the corner)
+			local xHard = w.travel * S
+			if x > xHard then
+				if not held or w.xPrev <= xb then
+					w.landing = true
+				end
+			else
+				w.landing = x + (xd - 11 * G * dt) * dt > xHard
+			end
+			w.xPrev = x
+			if w.landing then
+				-- (fz0 / G: the corner's mass; a closing speed counts as stopped by the chassis)
+				local fHard = w.fz0 + df * w.aeroShare + w.fz0 / G * (LAND_RETURN + min(xd, 0)) / dt
+				if f > fHard then
+					f = max(fHard, 0)
+				end
 			end
 			w.fz = f
 		end

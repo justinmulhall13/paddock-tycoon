@@ -1,6 +1,34 @@
 # Development status
 
-Updated 2026-12-02. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-12-03. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## Driving outdoors 2026-12-02 (branch outdoor/1202-drive, local only, not pushed)
+From the outdoor audit (harnesses in /tmp/claude-501/outdoor-audit/). The whole suite passes.
+1. Phone frame rates (`VehiclePhysics`, DESIGN **Phone frame rates**): the dt cap rises toward
+   1/15 s only while a low frame rate lasts, `STAB_K` 1.0, the compression rate along the contact
+   normal, the 12 x cap before the damper, a bump stop that gives back 10 %. The karts no longer
+   hop at 20 to 24 fps and the Motorbike no longer porpoises at 15 fps.
+2. Review fixes to (1): the downforce the stability cap leaves the springs short of is fed
+   straight in (`aeroShare`), so a Grand Prix car no longer sinks onto its chassis box flat out at
+   15 to 30 fps (a GP-1 at 20 fps scraped 79 % of the time and lost about 2 % of its top speed;
+   now 0.35 studs of clearance and 184 studs/s at every frame rate). A wheel that goes past its
+   travel between frames lifts its corner out at no more than 1 m/s (`LAND_RETURN`), so a 10 to
+   20-stud drop at 15 to 24 fps no longer rebounds 1.2 to 5.3 studs (now under 0.25 everywhere).
+   `test_physics` now checks chassis contact and clearance flat out at 30 to 15 fps, a folded road
+   and drops at 60, 30, 24, 20 and 15 fps; the new checks fail on the code before the fix.
+3. `Sim.resync` (DESIGN **Resync**): the safety net, a moving snap and a resume after a streaming
+   pause keep the speed and the right gear instead of first gear with the wheels stopped.
+4. Streaming (DESIGN **Streaming and far view**): the client streams ahead of the car itself and
+   holds the forces while `GameplayPaused`, resyncing on resume.
+5. Flight zone sides (DESIGN **Flight**): the flyers ease to a stop 20 studs inside; the server
+   backstop acts only past 7,050 and faces the flyer straight back in.
+6. Chase camera (DESIGN **Chase camera follow**): exact horizontal follow, the look target as an
+   offset from the car.
+- Not checked in Studio. In Play on a phone (or with the Maximum Frame Rate setting at 30): drive a
+  GP-1 flat out on the Express road (no scraping sound or sparks, full top speed); drive off a
+  10 to 20-stud ledge (it settles, no throw back up); fly the Aero-Formula at a side of the
+  flight zone (it eases to a stop, no message); the chase camera at full speed (the car still in
+  the picture).
 
 ## Review fixes 2026-12-02 (branch playtest/1202-minors, local only, not pushed)
 Two regressions the review found in the three minor fixes below. The whole suite passes.

@@ -22,9 +22,10 @@
 -- then Hold, reverse, manual box, neutral -> auto, rpm on downshifts, steering sign, a gravel
 -- trap, and slalom/brake stress at 30, 144 and jittery frame rates plus 20 fps on VehicleService's
 -- chassis box (bikes: the chassis must stay upright), a hitch at 75 % vmax (four 1/15 s frames: no
--- bounce or pitch after it), flat out at a steady 24, 20, 17 and 15 fps on the asset-length chassis
--- box (no hop, no wheel off the road, top speed kept), drops of 3 to 20 studs at 60 and 30 fps (no
--- bounce back up, no tipping) and Sim:resync at top speed (no slowdown, no drop to first gear);
+-- bounce or pitch after it), flat out at a steady 30, 24, 20, 17 and 15 fps on the asset-length
+-- chassis box (no hop, no wheel off the road, top speed kept, the chassis box at least 0.1 studs off
+-- the road and never touching it) and on the folded open-world road at 30, 20 and 15 fps (the box
+-- never under it), drops of 3 to 20 studs at 60, 30, 24, 20 and 15 fps (no bounce back up, no tipping) and Sim:resync at top speed (no slowdown, no drop to first gear);
 -- AeroFormula also flies. The helicopter is tools/test_heli.luau's. The script errors
 -- (non-zero exit) when any check fails.
 local Shim = require("./lib/rbxshim")
@@ -522,21 +523,90 @@ local function hitchRun(id: string): (number, number, string?)
 	return peakVy, peakW, rig.bad
 end
 
+-- The open-world road's folds: its slope turns by FOLD_ANGLE every FOLD_SEG studs, up then down
+-- (RoadPath's segments). Returns the road height and slope (dy/dz) at z.
+local FOLD_ANGLE, FOLD_SEG = 0.015, 27
+local function foldHeight(z: number): (number, number)
+	local k = math.floor(z / FOLD_SEG)
+	local u = z - k * FOLD_SEG
+	if k % 2 == 0 then
+		return FOLD_ANGLE * 0.5 * u, FOLD_ANGLE * 0.5
+	end
+	return FOLD_ANGLE * 0.5 * (FOLD_SEG - u), -FOLD_ANGLE * 0.5
+end
+
+-- A Spherecast against the folded road (the plane under the cast's origin)
+local function foldCast(origin: any, direction: any, radius: number): any
+	local len = direction.Magnitude
+	if len <= 0 then
+		return nil
+	end
+	local h0, s = foldHeight(origin.Z)
+	local nl = math.sqrt(1 + s * s)
+	local ny, nz = 1 / nl, -s / nl
+	local dn = (direction.Y * ny + direction.Z * nz) / len
+	if dn > -1e-6 then
+		return nil
+	end
+	local od = (origin.Y - h0) * ny
+	local t = (od - radius) / -dn
+	if t > len then
+		return nil
+	end
+	if t < 0 then
+		local tr = od / -dn
+		if tr > len + radius then
+			return nil
+		end
+		t = tr - radius
+	end
+	local cx = origin.X + direction.X / len * t
+	local cy = origin.Y + direction.Y / len * t - radius * ny
+	local cz = origin.Z + direction.Z / len * t
+	return { position = Vector3.new(cx, cy, cz), normal = Vector3.new(0, ny, nz), distance = t, material = "Asphalt" }
+end
+
+-- The lowest corner of the chassis box over the road under it
+local function boxClearance(rig: Rig, folded: boolean): number
+	local b = rig.body
+	local r = b.r
+	local hx, hy, hz = b.size[1] * 0.5, b.size[2] * 0.5, b.size[3] * 0.5
+	local lo = math.huge
+	for _, sx in { -1, 1 } do
+		for _, sy in { -1, 1 } do
+			for _, sz in { -1, 1 } do
+				local oy = r[4] * sx * hx + r[5] * sy * hy + r[6] * sz * hz
+				local oz = r[7] * sx * hx + r[8] * sy * hy + r[9] * sz * hz
+				local ground = if folded then foldHeight(b.pz + oz) else b.groundY
+				lo = math.min(lo, b.py + oy - ground)
+			end
+		end
+	end
+	return lo
+end
+
 -- Flat out on a straight at a steady frame rate (from 85 % vmax, 10 s), on the asset-length chassis
 -- box. Returns the worst |vy| after 4 s, frames with a wheel off the road after 4 s, the ride-height
 -- swing over the last 3 s (about its straight-line trend: downforce still settles the car as it
--- gathers speed) and the top speed. Phones sit at 15-24 fps in the open world: the karts hopped
+-- gathers speed), the top speed, the physics steps with the chassis box on the road after 4 s and
+-- its lowest clearance after 4 s. Phones sit at 15-24 fps in the open world: the karts hopped
 -- off the road there (the springs' stability cap) and the Motorbike porpoised and lost a fifth of
--- its top speed at 15 fps (the 1/20 s dt cap against Roblox's 1/15 s held force).
-local function lowFpsStraight(id: string, fps: number): (number, number, number, number, string?)
+-- its top speed at 15 fps (the 1/20 s dt cap against Roblox's 1/15 s held force), and the
+-- downforce sank the Grand Prix cars onto their chassis box (the cap on the static support).
+-- `folded` drives along the folded road instead (heading +z).
+local function lowFpsStraight(id: string, fps: number, folded: boolean?): (number, number, number, number, number, number, string?)
 	local spec = VehicleSpecs.get(id)
-	local rig = makeRig(id, nil, nil, nil, assetBox(spec))
-	place(rig, 0, rig.cog, 0, 0, spec.vmax * 0.85)
+	local rig = makeRig(id, nil, nil, if folded then foldCast else nil, assetBox(spec))
+	place(rig, 0, rig.cog, 0, if folded then math.pi else 0, spec.vmax * 0.85)
 	local vy, off, top = 0, 0, 0
+	local bottomed0, clearance = 0, math.huge
 	local ts, ys = {}, {}
 	local nW = #rig.mounts
 	while rig.time < 10 and not rig.bad do
 		setInput(rig, 1, 0, 0)
+		if folded then
+			rig.body.groundY = foldHeight(rig.body.pz)
+		end
 		frame(rig, 1 / fps)
 		top = math.max(top, forwardSpeed(rig))
 		if rig.time > 4 then
@@ -544,6 +614,9 @@ local function lowFpsStraight(id: string, fps: number): (number, number, number,
 			if rig.sim.telemetry.grounded < nW then
 				off += 1
 			end
+			clearance = math.min(clearance, boxClearance(rig, folded == true))
+		else
+			bottomed0 = rig.body.bottomed
 		end
 		if rig.time > 7 then
 			table.insert(ts, rig.time)
@@ -569,7 +642,7 @@ local function lowFpsStraight(id: string, fps: number): (number, number, number,
 		lo = math.min(lo, r)
 		hi = math.max(hi, r)
 	end
-	return vy, off, if n > 0 then hi - lo else math.huge, top, rig.bad
+	return vy, off, if n > 0 then hi - lo else math.huge, top, rig.body.bottomed - bottomed0, clearance, rig.bad
 end
 
 -- A drop of h studs onto flat ground, standing still, on the asset-length chassis box. Returns the
@@ -1841,27 +1914,35 @@ for _, v in Vehicles.List do
 	-- 7. ride: flat out at steady low frame rates, hard landings, and a resync at top speed
 	if mode ~= "quick" then
 		local lowNotes = {}
-		local _, _, _, top60 = lowFpsStraight(id, 60)
-		for _, fps in { 24, 20, 17, 15 } do
-			local vy, off, swing, top, bad = lowFpsStraight(id, fps)
+		local _, _, _, top60, _, clear60 = lowFpsStraight(id, 60)
+		for _, fps in { 30, 24, 20, 17, 15 } do
+			local vy, off, swing, top, bottomed, clear, bad = lowFpsStraight(id, fps)
 			check(id, bad == nil, string.format("flat out at %d fps: %s", fps, tostring(bad)))
 			check(id, off == 0, string.format("flat out at %d fps: a wheel left the road in %d frames", fps, off))
 			check(id, vy < 1.0, string.format("flat out at %d fps: hopping at %.2f studs/s", fps, vy))
 			check(id, swing < 0.1, string.format("flat out at %d fps: ride height swings %.2f studs", fps, swing))
-			check(id, top >= top60 * 0.97, string.format("flat out at %d fps: top speed %.1f, %.1f at 60 fps", fps, top, top60))
-			table.insert(lowNotes, string.format("%d fps %.2f/%.2f/%.0f", fps, vy, swing, top))
+			-- (0.99: a chassis scraping the road at 0.2 friction costs about 2 %)
+			check(id, top >= top60 * 0.99, string.format("flat out at %d fps: top speed %.1f, %.1f at 60 fps", fps, top, top60))
+			check(id, bottomed == 0, string.format("flat out at %d fps: the chassis box touched the road in %d physics steps", fps, bottomed))
+			check(id, clear >= 0.1, string.format("flat out at %d fps: chassis box %.2f studs off the road (%.2f at 60 fps)", fps, clear, clear60))
+			table.insert(lowNotes, string.format("%d fps %.2f/%.2f/%.0f/%.2f", fps, vy, swing, top, clear))
+		end
+		-- the open-world road's folds: the chassis box never goes under the road
+		for _, fps in { 30, 20, 15 } do
+			local _, _, _, _, _, clear, bad = lowFpsStraight(id, fps, true)
+			check(id, bad == nil, string.format("folded road at %d fps: %s", fps, tostring(bad)))
+			check(id, clear > 0, string.format("folded road at %d fps: chassis box %.2f studs into the road", fps, -clear))
+			table.insert(lowNotes, string.format("folded %d fps %.2f", fps, clear))
 		end
 		local dropNotes = {}
-		for _, case in { { 5, 60 }, { 10, 60 }, { 20, 60 }, { 3, 30 }, { 5, 30 }, { 10, 30 }, { 20, 30 } } do
-			local h, fps = case[1], case[2]
-			local peak, minUp, bad = dropRun(id, h, fps)
-			-- (at 30 fps a car falling 10 studs or more meets the road between two frames, so its
-			-- chassis lands first; the springs then lift it off its belly in one frame)
-			local limit = if fps >= 60 or h <= 5 then 0.35 else 1.1
-			check(id, bad == nil, string.format("drop %d studs at %d fps: %s", h, fps, tostring(bad)))
-			check(id, peak < limit, string.format("drop %d studs at %d fps: bounced %.2f studs over its rest height", h, fps, peak))
-			check(id, minUp > 0.8, string.format("drop %d studs at %d fps: tipped to up.Y %.2f", h, fps, minUp))
-			table.insert(dropNotes, string.format("%d@%d %.2f", h, fps, peak))
+		for _, fps in { 60, 30, 24, 20, 15 } do
+			for _, h in { 3, 5, 10, 20 } do
+				local peak, minUp, bad = dropRun(id, h, fps)
+				check(id, bad == nil, string.format("drop %d studs at %d fps: %s", h, fps, tostring(bad)))
+				check(id, peak < 0.35, string.format("drop %d studs at %d fps: bounced %.2f studs over its rest height", h, fps, peak))
+				check(id, minUp > 0.8, string.format("drop %d studs at %d fps: tipped to up.Y %.2f", h, fps, minUp))
+				table.insert(dropNotes, string.format("%d@%d %.2f", h, fps, peak))
+			end
 		end
 		local v0, vMin, g0, gMin = resyncRun(id)
 		check(id, vMin >= v0 * 0.97, string.format("resync at %.0f studs/s: slowed to %.0f", v0, vMin))
