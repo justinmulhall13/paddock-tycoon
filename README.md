@@ -75,9 +75,9 @@ prototype with a long, low silhouette, a pointed forward-raked beak with a ram-a
 stacked carbon wing boxes tied by end plates, one smooth carbon-bellied fairing with louvred outlets, gills and layered
 side pods, "stegosaurus" fins on the tail, gold forks, calipers and twin floating discs, rounded slicks, LED strips and
 rim pinlines in your team's colour and a screaming four-cylinder that you ride tucked in, leaning hard through the
-bends, with the tacho and gears on the HUD. In races your car's tyres slowly lose traction (about 10-13 % a lap); in the 4-lap
-Feature Race the team calls BOX BOX, and stopping in your team's bay on the pit lane brings out the crew, who change
-the wheels in 5 seconds.
+bends, with the tacho and gears on the HUD. In races your car's tyres lose traction (about a fifth a lap) and
+grip falls away under 60 %: in a Grand Prix or the Feature Race the team calls BOX BOX, stopping in your team's bay on
+the pit lane brings out the crew, who change the wheels in 5 seconds, and the AI rivals pit too.
 
 The Grand Prix circuit is dressed like a real stadium, with twelve invented sponsors and the race
 billed as the SOLVANTA PADDOCK GRAND PRIX. The lap is split into 11 sponsor zones whose walls and

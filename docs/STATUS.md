@@ -2,6 +2,53 @@
 
 Updated 2026-12-03. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Pit stops pay under 60% traction, AI rivals pit in every Grand Prix (lane pit, branch playtest/1203-pit, 2026-12-03, not yet checked in Studio)
+Owner: "I feel like theres not benefit to pitting right now make it more necessary once you get
+like under 60% traction and make other AI drivers pit as well."
+- **Measured first** (RaceService's own `prepareAI` wear and `pitStep`, the real circuit, AI at
+  0.85 of the ideal lap): a stop costs 9.3 s in a Rental Kart, 13.6 s in an F2, 14.3 s in a GP-1,
+  14.0 s in the Hypercar (lane entry to back on the profile, against the profile). Before, wear was
+  8.7 / 13.9 / 14.3 / 17.9 % a lap (Rental Kart / F2 / GP-1 / Hypercar), grip 1.0 down to 0.9 at
+  75% then 0.6 at the 50% floor (karts 0.5-0.55), and a lap held at 70 / 60 / 55 / 50% lost
+  2.0 / 2.8 / 4.1 / 6.8 s in the kart and 6.1 / 12.3 / 16.2 / 20.5 s in the GP-1. A Grand Prix
+  ended at 57-78%, so a stop lost 5-9 s there (and 7 s even in a kart Feature); only the Feature
+  called BOX BOX and only Feature AI stopped (`AI_STOP_LAPS` 4).
+- **After** (`Config/Tyres`): wear mostly by distance (`BASE_WEAR` 4.3, `LOAD_WEAR` 1.5): 22.5 /
+  24.0 / 24.1 / 25.0 % a lap (22-26% at 0.75-0.95). Grip close to new to the knee at 60% (0.95
+  there), then down to the floor grip at a 40% floor: 0.45 (karts 0.25 Racing, 0.2 Rental). Lap
+  lost at 70 / 60 / 55 / 50%: kart 0.5 / 0.6 / 2.3 / 4.3 s, F2 1.2 / 1.6 / 6.3 / 12.6, GP-1 1.3 /
+  1.8 / 6.8 / 13.4, Hypercar 0.6 / 0.8 / 3.8 / 8.6 (at the 40% floor 26-40 s). From the pit entry
+  under 60% (58 to 45%) with the final lap ahead a stop gains 3-39 s; with tyres that stay above
+  60% to the flag it loses its whole cost. Whole races at 0.85: Shootout ends near 77%, no stop;
+  Sprint ends at 50-55%, a stop would lose 9-12 s; Grand Prix: the stop at the end of lap 2 gains
+  12 s (Rental Kart), 14-15 s (F2, GP-1), 9 s (Hypercar); Feature: 33-52 s.
+- **BOX BOX** (`PitCall`) under 60% (`BOX_CALL`) in any race while a stop can still come before
+  the final lap: this lap's pit entry still ahead, or the next lap not the last (it no longer
+  shows after lap 2's pit entry in a Grand Prix, where only the final lap is left). PitHud's
+  gauge: green from 85%, yellow from 72%, orange from 60%, red under it.
+- **AI rivals** plan one stop by the same rule (`Tyres.stopLap`): the end of the first lap whose
+  pit entry they reach under 60%, never the final lap; 25% a lap early, 15% a lap late;
+  team-mates on different laps (one crew a team). Seeded fields of 16: Shootout and Sprint none,
+  Grand Prix all (half at the end of lap 1, half lap 2: team-mates split), Feature all (laps 1-3,
+  mostly 2). They drive in through the real `startPit` / `pitStep` in a race of any length (the
+  test runs a Sprint, a Grand Prix and a Feature on `aiDistance`: one stop served, back on the
+  profile, never over `PIT_LIMIT` between the limit lines).
+- Bicycles unchanged (no wear). `Config/TyrePace` regenerated with grip columns down to 0.2.
+- Tests: `tools/test_race_launch.luau` (in `tools/test_services.sh`) checks all of the above;
+  `race_cycle` stubs `Tyres.stopLap` instead of `AI_STOP_LAPS` (gone).
+- **Studio checks:**
+  1. Grand Prix in a GP-1: the gauge near 76% after lap 1 and under 60% (red) before lap 2's pit
+     entry; BOX BOX shows then and goes once past that entry without stopping.
+  2. Skip the stop: lap 3 from about 55% down to the 40% floor should feel clearly slower and
+     slide, but stay drivable. Check the Rental Kart (0.2 grip at the floor) and the Grand Prix
+     Motorbike (0.45) especially: if either is undrivable, raise its floor grip.
+  3. Watch the pit lane at the end of laps 1 and 2: AI rivals drive in at the limit, stop in
+     their own box, the crew works, they rejoin; no two cars of one team in a box at once.
+  4. Sprint and One-Lap Shootout: no BOX BOX and no AI in the pit lane. Feature: AI stops on laps
+     1-3.
+  5. Uncertain: the Sprint now ends at 50-55% (every car loses 1-3 s on its last part-lap with no
+     stop possible); wear is about 1.7x the 2026-11-19 rate (2.6x in a kart), though grip stays near full above 60%.
+
 ## One hub: spawn, race lobby and trophies in one spot (lane hub, branch playtest/1203-hub, 2026-12-03, not yet checked in Studio)
 Owner: "Wait bro the race lobby should be the same spot where u spawn in which should eb the same
 spot as the main place with all the trophies and leaderboards and shi."
