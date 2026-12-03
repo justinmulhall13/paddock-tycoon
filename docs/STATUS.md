@@ -2,6 +2,126 @@
 
 Updated 2026-12-03. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Owner play-test asks 2026-12-03: shoes before bike, FIND NEXT button, Apex Hypercar, races
+Branch `playtest/1203-pass` (local only, not pushed, not merged into master, not checked in
+Studio). It is `playtest/1203-shoes-first` plus the lanes `playtest/1203-guide`,
+`playtest/1203-hyper` and `playtest/1203-race`, merged in that order, and two integration fixes.
+The lane sections below have the detail; this is the combined picture.
+
+**What a player notices**
+1. **Shoes before the bike.** Running Shoes are the first buy of every season ($25). The Rusty
+   Roadster comes second ($40) and needs the shoes first.
+2. **FIND NEXT.** The yellow trail, ring and arrow to the next buy pad no longer show by
+   themselves. A new yellow FIND NEXT button (white down arrow) sits on the side menu after
+   REWARDS; a click, a tap, DPadLeft or gamepad menu navigation turns the lead on and off. It ends
+   when you walk onto the pad, press again, after 60 s, or enter a race. With too little cash it
+   says "You need $x more for the next buy pad"; off your plot it says "Go back to your paddock to
+   find the next buy pad"; during a Grand Prix it says "Finish the race first". Once a race lets you
+   go at the leaderboards, FIND NEXT works again (integration). The BUILD YOUR PADDOCK how-to-play
+   card ends "FIND NEXT shows the way."
+3. **Apex Hypercar.** It turns tighter than the Rental Kart at walking pace (four-wheel steering:
+   at low speed the rear wheels turn against the front, and they are straight by about 55 studs/s).
+   It is the fastest car in the game: 320 km/h, 0-100 in 1.5 s, about 3 g of grip, and it laps
+   every track quickest (Grand Prix circuit 48.3 s, GP-1 Champion 53.0 s). It can drive the Kart
+   Circuit now. The Shop card says "The fastest car. Turns like a kart." It still earns what your
+   best cash car would per second, never more (`Progress.lapMult`).
+4. **Grand Prix.**
+   - Every car, yours and the AI's, starts from a random grid box.
+   - The AI rivals are better drivers. They react faster to the lights, launch harder, stay close
+     to top speed on the straights and lose their time in the corners. Their pace is set around
+     your circuit best, and it is harder than before for every GP-1 and Hypercar driver with a best.
+   - The moment you take the chequered flag you are on foot on the infield plaza, facing the TOP
+     EARNERS board with the other two leaderboards on either side. The menus, the shop, PADDOCK
+     and taking a car out work again straight away. The results card, the prize and any trophies
+     arrive when the race ends, as before.
+   - In the Hypercar: rivals drive the GP-1 Champion or a Hypercar at a pace set around yours, so
+     the race is still a race (integration fix below). A Heritage '76 driver never meets an AI
+     Hypercar.
+
+**Integration fixes on this branch**
+- Hypercar lane and race lane: the Hypercar lane kept every Robux car off the AI ladder, so a
+  Hypercar entrant only raced GP-1 Champions. With the race lane's AI (each rival drives the lap
+  time drawn for your car, capped at its own car's ideal), Champions could not reach a decent
+  Hypercar driver's pace. `tools/test_race_ai.luau` still passed because its model used the old
+  ladder. With the model corrected, a decent driver on a good day won 100% of races and every
+  Hypercar row failed its checks. Fix: `Races.aiVehicle` counts a Robux car as the rung above the
+  top cash car. A rival one rung down drives the GP-1 Champion, the rest the entrant's own car.
+  `RaceService` uses it, `test_race_ai` models the cash ladder, and `tools/services/race_entry.luau`
+  checks the draw for every cash car, the Heritage '76 (never an AI Hypercar, never lapped at equal
+  skill) and the Hypercar. Hypercar numbers now (old / new: win, podium, mean place): newcomer 100%
+  / 6%, decent 16% / 10%, decent on a good day 42% / 33%, fast 34% / 18%. The DESIGN.md and race
+  lane tables were updated to these figures; the race lane had measured the old Hypercar.
+- FIND NEXT and the race's let-go: `Controllers/PadGuide` uses the race lane's `raceHeld()`
+  (RaceEntered and not RaceFinished) for the lead's race end and for a press, so a finisher at the
+  leaderboards is no longer told to finish the race. New case 13 in `tools/services/pad_guide.luau`
+  (fails on the guide lane's code).
+- Conflicts were only in docs (DESIGN.md grid paragraph, README test list, this file) and the
+  PadGuide comment and race flag; both sides were kept.
+
+**Declined**
+- Race lane: making the Rental Kart's "decent on a good day" and "fast" rows no easier than the
+  old rules. The old kart field put rivals in the Racing Kart, out of reach whatever the player
+  did. Matching it would need a field that leaves a decent GP-1 driver with 0% wins. The reason is
+  in `tools/test_race_ai.luau`, DESIGN.md and the race lane section below.
+- Nothing else was declined (the guide and Hypercar lanes declined nothing).
+
+**Owner decisions still open**
+- The Hypercar's race advantage is mostly cancelled: AI pace is set around the entrant's lap, so in
+  a Grand Prix it feels like any other car against its rivals. On the plot and the island it is
+  far the fastest. If he wants it to dominate races too, `Races.aiVehicle` could give Hypercar
+  entrants cash-ladder rivals only (the Hypercar lane's first rule). That makes it nearly unbeatable.
+- Hypercar cash: it earns what your best cash car earns per second (one line in `Progress.lapMult`
+  to let it out-earn).
+- AI difficulty: to make it harder, set the top of `Races.AI_SKILL_SPREAD` to 0.01. A newcomer with
+  no circuit best (a fresh Studio session) now meets a much harder field (GP-1: 94% wins before,
+  about 1% now).
+- FIND NEXT is yellow like the Robux 2X CASH button; DPadLeft has no on-screen hint; the lead
+  times out after 60 s (`PadGuidePick.TIMEOUT`).
+
+**Studio checks (none done yet)**
+- Shoes: on a fresh season the Running Shoes pad ($25) is the first pad, and the Rusty Roadster
+  ($40) appears only after the shoes are bought.
+- FIND NEXT: join with a pad affordable and press nothing: no trail, ring or arrow on foot or in a
+  car. Check the button's place, colour, arrow icon and caption: after REWARDS and before SHOP,
+  not touching the next column or the 2X BOOST pill, at Kit.hudScale 1 and on a phone-size screen
+  in the Device Simulator. A press shows the trail, ring and arrow at once, plus the white outline;
+  a second press clears them. Walking onto the pad buys it and clears the lead, and the next pad
+  stays dark. With too little cash (`/setcash 10`) you get one Info toast and no cash-pack nudge.
+  Check the off-plot and in-race toasts, the 60 s timeout, and that the trail hides while HQ is
+  open. Press right after a walk-on buy: it leads on to the next pad. DPadLeft works on foot and
+  seated and does nothing while a panel, the cards or a menu selection has it; check no Roblox core
+  gamepad feature reacts to it. Check the tutorial card's ring sits on FIND NEXT, and screenshot
+  the arrow icon up close (no seams, tip not clipped).
+- FIND NEXT after a race (integration): take the flag in `/race Shootout 0`; at the leaderboards
+  press FIND NEXT and expect "Go back to your paddock to find the next buy pad"; press PADDOCK,
+  then FIND NEXT leads.
+- Hypercar driving: on the plot in Standard, check the rear wheels counter-steer at walking pace
+  and are straight by about 55 studs/s (88 km/h on the HUD). A full-lock U-turn should take about a
+  kart's circle. At full lock, screenshot from above, the front, the side and behind: no tyre
+  through the fenders, the tub or the sidepods (inner front about 52 degrees, inner rear about 37).
+  Watch from a second client: the rear wheels steer there too. Drive flat out through the island's
+  fast bends and slaloms at a normal and a low frame rate: no spin, no wobble, no "Speed limit
+  exceeded" at 200 studs/s, and streaming keeps up. On a Kart Circuit plot it spawns and gets round
+  the hairpins. Check the Tablet and Shop card text is crisp and fits.
+- Hypercar in a Grand Prix (integration): enter `/race GrandPrix 0` in the Hypercar. Expect some
+  AI Hypercars and GP-1 Champions on the grid, close racing (not lapping the field), and the lap
+  accepted by the leaderboard. Then enter in a Heritage '76: no AI Hypercar.
+- Grand Prix: with StreamingEnabled on, over two or three `/race GrandPrix 0` races, fast and slow
+  AI cars are mixed through the grid. At lights out they get away cleanly, hold near top speed on
+  the main straight and lose time in the hairpins. Take the flag in `/race Shootout 0`: within a
+  second or two you stand on the plaza facing TOP EARNERS (no fall, no slide, the camera on the
+  character, QUIT RACE gone), the side menu, SHOP, REWARDS, PADDOCK and taking a car out work,
+  and the results card later shows the place and prize, cash goes up by exactly that, and the
+  celebration and trophy strip play once. A second player still running keeps racing and lands at
+  the boards when the grace runs out. After cleanup nobody at the boards is sent home; QUIT RACE
+  mid-race still sends you home. Screenshot the arrival spot by day and at night (`/time night`).
+  Optionally watch the Output for [RaceService] warnings during the grid build.
+
+**Suite:** the full offline suite passes on this branch (selene, services, generated, compile,
+the luau tests, test_roam, test_island_build, the island-bundled tests, sim, check_island,
+measure_island), and so does `tools/test_wheel_clearance.luau` (island-bundled; not yet in the
+suite script).
+
 ## Pad guide on demand: lane `playtest/1203-guide` (2026-12-03, not yet checked in Studio)
 The owner: the trail leading to the next affordable buy pad was too much; it should only come up
 once a button is pressed. Branched from `playtest/1203-shoes-first`.
