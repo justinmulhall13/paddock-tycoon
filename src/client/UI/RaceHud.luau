@@ -3207,31 +3207,36 @@ local function refreshChip(u: Ui, s: string, now: number, mine: boolean)
 	fitChip(chip)
 end
 
--- The rivals' in-world name tags (GhostCars: a BillboardGui "Tag" on each model's root) hide while
--- they would draw right under the start-lights gantry, so no half-covered name pokes out below it.
--- GhostCars.nameTag sizes each tag to its name and may lift it a row (SizeOffset) off another tag.
+-- The rivals' in-world name tags (GhostCars: a BillboardGui "Tag" on each model's root, the AI
+-- rivals' in workspace.GhostCars and the other players' race cars' in workspace.Vehicles) hide
+-- while they would draw right under the start-lights gantry, so no half-covered name pokes out
+-- below it. GhostCars.nameTag sizes each tag to its name and may lift it a row (SizeOffset) off
+-- another tag; every size here is read off the tag itself.
+local TAG_FOLDERS = { "GhostCars", "Vehicles" }
 Trim.hiddenTags = {} :: { [BillboardGui]: boolean }
 function Trim.tagsUnderGantry(panel: GuiObject?)
 	local cam = workspace.CurrentCamera
-	local folder = workspace:FindFirstChild("GhostCars")
-	if panel and panel.Visible and cam and folder then
+	if panel and panel.Visible and cam then
 		local p0, size = panel.AbsolutePosition, panel.AbsoluteSize
-		for _, model in folder:GetChildren() do
-			local root = if model:IsA("Model") then model.PrimaryPart else nil
-			local tag = root and root:FindFirstChild("Tag")
-			if root and tag and tag:IsA("BillboardGui") then
-				-- screen point (gui space, as AbsolutePosition is), not the viewport point
-				local at, onScreen = cam:WorldToScreenPoint(root.Position + tag.StudsOffsetWorldSpace)
-				local tw, th = tag.Size.X.Offset, tag.Size.Y.Offset
-				local cy = at.Y - tag.SizeOffset.Y * th
-				local under = onScreen
-					and at.X + tw / 2 > p0.X
-					and at.X - tw / 2 < p0.X + size.X
-					and cy + th / 2 > p0.Y
-					and cy - th / 2 < p0.Y + size.Y + 6
-				if under ~= (Trim.hiddenTags[tag] == true) then
-					tag.Enabled = not under
-					Trim.hiddenTags[tag] = if under then true else nil
+		for _, name in TAG_FOLDERS do
+			local folder = workspace:FindFirstChild(name)
+			for _, model in if folder then folder:GetChildren() else {} do
+				local root = if model:IsA("Model") then model.PrimaryPart else nil
+				local tag = root and root:FindFirstChild("Tag")
+				if root and tag and tag:IsA("BillboardGui") then
+					-- screen point (gui space, as AbsolutePosition is), not the viewport point
+					local at, onScreen = cam:WorldToScreenPoint(root.Position + tag.StudsOffsetWorldSpace)
+					local tw, th = tag.Size.X.Offset, tag.Size.Y.Offset
+					local cy = at.Y - tag.SizeOffset.Y * th
+					local under = onScreen
+						and at.X + tw / 2 > p0.X
+						and at.X - tw / 2 < p0.X + size.X
+						and cy + th / 2 > p0.Y
+						and cy - th / 2 < p0.Y + size.Y + 6
+					if under ~= (Trim.hiddenTags[tag] == true) then
+						tag.Enabled = not under
+						Trim.hiddenTags[tag] = if under then true else nil
+					end
 				end
 			end
 		end

@@ -70,6 +70,10 @@
 #   ghost_plots  Controllers/GhostCars: driving the promenade past the plots does at most one piece
 #                of plot work a frame (lap path, speed profile or one car clone); cars past 1000
 #                studs leave the scene and come back without a new clone; destroyed past 1800
+#   race_tags    Controllers/GhostCars: Grand Prix name tags are small (22 px tall, at most 104 px wide,
+#                pixel sized, out to 160 studs; were 36 x 176 out to 240), an AI rival's says its
+#                surname; a car right behind another stacks its tag a row up; another player's race
+#                car gets the same tag and their own overhead name hides while they drive it
 set -e
 cd "$(dirname "$0")/.."
 S=src/server/Services
@@ -107,6 +111,7 @@ luau tools/services/drive_client.luau -a "$(cat src/client/Controllers/DriveCont
 luau tools/services/drive_camera.luau -a "$(cat src/client/Controllers/DriveCamera.luau)" < /dev/null
 luau tools/services/island_far_probes.luau -a "$(cat src/client/Controllers/IslandFar.luau)" < /dev/null
 luau tools/services/ghost_plots.luau -a "$(cat src/client/Controllers/GhostCars.luau)" < /dev/null
+luau tools/services/race_tags.luau -a "$(cat src/client/Controllers/GhostCars.luau)" < /dev/null
 U=src/client/UI
 luau tools/services/hud_words.luau -a "$(cat $U/RaceHud.luau)" "$(cat $U/DriveHud.luau)" "$(cat $U/Tablet.luau)" "$(cat $U/TopBar.luau)" "$(cat $U/Tutorial.luau)" "$(cat $U/TutorialSteps.luau)" < /dev/null
 luau tools/services/tutorial_flow.luau -a "$(cat $U/Tutorial.luau)" < /dev/null

@@ -1138,10 +1138,15 @@ the centre, is `docs/specs/island.md`.
   Robux car's card has the plain outline and a small Carbon price tag, not the SELECTED green). It closes when entries close. While you are entered in a race (picker, grid,
   lights, racing) or the results card is up, the side menu folds its Robux away: the 2X BOOST pill
   and the 2X CASH, VIP, FLY CAR and STARTER buttons hide and the free buttons close up under the
-  cash. Rivals' name tags are chunky Kit plates: a solid plate in the team colour (navy and racing
-  green lifted to a brighter shade), the 3 px dark outline and a lip, the name in white FredokaOne
-  with its stroke, as wide as the name; tags that would cross on screen sort themselves every
-  frame, nearest first: a farther one steps up a row, else hides until clear. The results toast
+  cash. Rivals' name tags are small chunky Kit plates (owner 2026-12-03: "the floating names were way
+  too big"): a solid plate in the team colour (navy and racing green lifted to a brighter shade),
+  the 2 px dark outline and a 2 px lip, the name in 14 px FredokaOne, white or dark ink by the
+  plate, as wide as the name: 22 px tall and 52 to 104 px wide, sized in pixels so it never grows
+  as a car comes close, drawn out to 160 studs. An AI rival's tag says its surname ("Ashcombe"),
+  another player's their display name; on a player's race car their own Roblox overhead name is
+  hidden while they drive it, so every car in the race reads the same. Tags that would cross on
+  screen sort themselves every frame, nearest first: a farther one steps up a row (its height and a
+  3 px gap), else hides until clear. The results toast
   says the place in words ("3rd place in the Grand Prix", never "P3"; the podium band reads
   "2ND PLACE"), and a driver who retired gets only the "You retired from the race" toast when it
   happens, not a second one with the results. The results card's Race Day strip is small and

@@ -2,6 +2,29 @@
 
 Updated 2026-12-03. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Race name tags much smaller: lane `playtest/1203-tags` (2026-12-03, not yet checked in Studio)
+Owner: "in the race the floating names were way too big". `Controllers/GhostCars` nameTag:
+- **Before:** 36 px tall (30 px plate, 3 px outline), 130 to 176 px wide (18 px capitals of the
+  full name, 10 px padding, 170 px plate cap), drawn out to 240 studs.
+- **After:** 22 px tall (18 px plate, 2 px outline, 2 px lip), 52 to 100 px wide for the 20 AI
+  names (mean 73; cap 104), 14 px FredokaOne (Kit.MIN_TEXT) in plain case, the AI rival's
+  surname only, dark ink on light plates (Silver), drawn out to 160 studs. Still pixel sized, so
+  it never balloons near the camera. About 0.6 of the old height, 0.45 of the width, 0.27 of the area.
+- **Stacking fix:** a row up is now the tag's height plus the 3 px gap (SizeOffset 25/22); a step
+  of exactly one height always came within the gap of the tag below, so a car right behind
+  another hid its name instead of stacking. RaceHud's gantry hiding reads the new sizes and
+  SizeOffset off the tag itself.
+- **Other players' race cars:** they had Roblox's own overhead name over the driver (another look,
+  another size). Now, on each screen, another player's race car (workspace.Vehicles, Mode "Race")
+  gets the same small tag (display name, team plate) and their Humanoid name is hidden locally
+  while they sit in it; it comes back when they get out or the race ends. The start-gantry hiding
+  covers those tags too.
+- Test: `tools/services/race_tags.luau` (in `tools/test_services.sh`), widths from FredokaOne's
+  own advance table; fails on the old controller.
+- **Studio checks:** a full grid behind the gantry and mid-race, on a phone too; the Silver plate's
+  dark text; a two-player race (Play with 2 players) to see the other driver's tag and no
+  overhead name.
+
 ## Owner play-test asks 2026-12-03: shoes before bike, FIND NEXT button, Apex Hypercar, races
 Branch `playtest/1203-pass` (local only, not pushed, not merged into master, not checked in
 Studio). It is `playtest/1203-shoes-first` plus the lanes `playtest/1203-guide`,
