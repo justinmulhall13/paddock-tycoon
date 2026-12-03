@@ -171,47 +171,9 @@ local function cornerSpeed(env: Envelope, k: number): number
 	return math.max(SpeedProfile.MIN_SPEED, v)
 end
 
-local function compute(path: TrackPath.Path, vehicleId: string, skill: number): Profile
-	local env = envelopeFor(vehicleId, SURFACE_DRAG[path.track.surface] or 1)
-	local n = #path.frames
-	local ds = path.spacing
-	local k = curvatures(path)
-	local limit = table.create(n, 0)
-	local slowest, slowestV = 1, math.huge
-	for i = 1, n do
-		local v = cornerSpeed(env, k[i])
-		limit[i] = v
-		if v < slowestV then
-			slowest, slowestV = i, v
-		end
-	end
-	-- forward pass: how fast the car can be after accelerating from the previous frame (or
-	-- slowing, where a bend's tyre drag outweighs the drive). Twice round, so a bend the vehicle
-	-- leaves slower than the slowest corner's limit carries round to the start.
-	local speeds = table.create(n, 0)
-	speeds[slowest] = limit[slowest]
-	local prev = slowest
-	local minSq = SpeedProfile.MIN_SPEED * SpeedProfile.MIN_SPEED
-	for step = 1, 2 * n - 1 do
-		local i = ((slowest - 1 + step) % n) + 1
-		local vp = speeds[prev]
-		local a = bendAccel(env, vp, k[prev])
-		speeds[i] = math.min(limit[i], math.sqrt(math.max(minSq, vp * vp + 2 * a * ds)))
-		prev = i
-	end
-	-- backward pass: how fast the car can be and still brake for the next frame
-	local nxt = slowest
-	for step = 1, n - 1 do
-		local i = ((slowest - 1 - step) % n) + 1
-		local vn = speeds[nxt]
-		local d = lookup(env.decel, vn) * longFactor(env, vn, k[nxt])
-		speeds[i] = math.min(speeds[i], math.sqrt(vn * vn + 2 * d * ds))
-		nxt = i
-	end
-	-- the AI drives a fraction of the ideal profile
-	for i = 1, n do
-		speeds[i] = math.max(SpeedProfile.MIN_SPEED, speeds[i] * skill)
-	end
+-- Lap time (and the time at every frame) of a speed list.
+local function timesOf(speeds: { number }, ds: number): ({ number }, number)
+	local n = #speeds
 	local times = table.create(n, 0)
 	local t = 0
 	for i = 1, n do
@@ -219,12 +181,152 @@ local function compute(path: TrackPath.Path, vehicleId: string, skill: number): 
 		local v = (speeds[i] + speeds[(i % n) + 1]) / 2
 		t += ds / math.max(SpeedProfile.MIN_SPEED, v)
 	end
+	return times, t
+end
+
+-- The fastest the vehicle can drive under `cap` (studs/s at each frame): a forward pass
+-- (acceleration, friction circle, tyre drag in bends) twice round from the slowest frame, so a
+-- bend the vehicle leaves slower than the slowest frame's cap carries round to the start, and a
+-- backward pass (braking), so the closed loop is consistent. Fills `out`.
+local function drivable(env: Envelope, k: { number }, cap: { number }, ds: number, out: { number })
+	local n = #cap
+	local slowest, slowestV = 1, math.huge
+	for i = 1, n do
+		if cap[i] < slowestV then
+			slowest, slowestV = i, cap[i]
+		end
+	end
+	out[slowest] = cap[slowest]
+	local prev = slowest
+	local minSq = SpeedProfile.MIN_SPEED * SpeedProfile.MIN_SPEED
+	for step = 1, 2 * n - 1 do
+		local i = ((slowest - 1 + step) % n) + 1
+		local vp = out[prev]
+		local a = bendAccel(env, vp, k[prev])
+		out[i] = math.min(cap[i], math.sqrt(math.max(minSq, vp * vp + 2 * a * ds)))
+		prev = i
+	end
+	local nxt = slowest
+	for step = 1, n - 1 do
+		local i = ((slowest - 1 - step) % n) + 1
+		local vn = out[nxt]
+		local d = lookup(env.decel, vn) * longFactor(env, vn, k[nxt])
+		out[i] = math.min(out[i], math.sqrt(vn * vn + 2 * d * ds))
+		nxt = i
+	end
+end
+
+-- A driver below the ideal (skill < 1: the ideal lap time over theirs). Their speed at each frame
+-- is the ideal times 1 - (1 - c) * (SHAPE_FLAT + (1 - SHAPE_FLAT) * w), where w runs from 0 at the
+-- ideal's fastest frame to 1 at its slowest: most of the time is lost in the corners and the
+-- braking for them, a little everywhere, and the straights run close to the car's top speed (as a
+-- real driver's laps do). Then made drivable (the car accelerates out of the slower corners and
+-- brakes earlier for them), and c is found so the lap is exactly the ideal lap / skill. Until
+-- 2026-12-03 every frame was scaled by skill, so an AI rival on 0.8 crawled down the straights at
+-- 80% of its top speed.
+local SHAPE_FLAT = 0.3
+local SHAPE_ITERATIONS = 24 -- at most (a few usually do)
+local SHAPE_TOLERANCE = 5e-4 -- of the wanted lap time (skills come in steps of 0.005)
+local SHAPE_LOW = 0.5 -- the usual bracket's low end (every AI rival above about 0.7 lands in it)
+
+local function shaped(env: Envelope, k: { number }, ideal: { number }, idealLap: number, skill: number, ds: number): { number }
+	local n = #ideal
+	local hi, lo = 0, math.huge
+	for i = 1, n do
+		hi = math.max(hi, ideal[i])
+		lo = math.min(lo, ideal[i])
+	end
+	local span = math.max(1e-6, hi - lo)
+	local weight = table.create(n, 0)
+	for i = 1, n do
+		weight[i] = SHAPE_FLAT + (1 - SHAPE_FLAT) * (hi - ideal[i]) / span
+	end
+	local cap = table.create(n, 0)
+	local out = table.create(n, 0)
+	local function lapAt(c: number): number
+		for i = 1, n do
+			cap[i] = math.max(SpeedProfile.MIN_SPEED, ideal[i] * (1 - (1 - c) * weight[i]))
+		end
+		drivable(env, k, cap, ds, out)
+		local _, t = timesOf(out, ds)
+		return t
+	end
+	local want = idealLap / skill
+	-- lapAt falls as c rises (c = 1 is the ideal itself): Illinois false position, from a bracket
+	-- [SHAPE_LOW, 1] (down to [0, 1] for a driver slower than that)
+	local a, b = SHAPE_LOW, 1
+	local fa, fb = lapAt(a) - want, idealLap - want
+	if fa < 0 then
+		a = 0
+		fa = lapAt(a) - want
+	end
+	if fa < 0 then
+		-- slower than even the floor of the shape: the old uniform scaling of the ideal
+		for i = 1, n do
+			out[i] = math.max(SpeedProfile.MIN_SPEED, ideal[i] * skill)
+		end
+		return out
+	end
+	local side = 0
+	for _ = 1, SHAPE_ITERATIONS do
+		local c = if fa ~= fb then (a * fb - b * fa) / (fb - fa) else (a + b) / 2
+		local fc = lapAt(c) - want
+		if math.abs(fc) < want * SHAPE_TOLERANCE then
+			return out
+		end
+		if (fc > 0) == (fa > 0) then
+			a, fa = c, fc
+			if side == -1 then
+				fb /= 2
+			end
+			side = -1
+		else
+			b, fb = c, fc
+			if side == 1 then
+				fa /= 2
+			end
+			side = 1
+		end
+	end
+	lapAt(b)
+	return out
+end
+
+local function profileOf(speeds: { number }, ds: number): Profile
+	local times, t = timesOf(speeds, ds)
 	return {
 		speeds = speeds,
 		times = times,
 		lapTime = t,
-		length = n * ds,
+		length = #speeds * ds,
 	}
+end
+
+-- `ideal`: this path and vehicle's skill-1 profile (built first; a driver's profile starts from it)
+local function compute(path: TrackPath.Path, vehicleId: string, skill: number, ideal: Profile?): Profile
+	local env = envelopeFor(vehicleId, SURFACE_DRAG[path.track.surface] or 1)
+	local n = #path.frames
+	local ds = path.spacing
+	local k = curvatures(path)
+	if ideal then
+		local speeds = table.create(n, 0)
+		if skill > 1 then
+			-- faster than the ideal (a test hook): every frame scaled
+			for i = 1, n do
+				speeds[i] = math.max(SpeedProfile.MIN_SPEED, ideal.speeds[i] * skill)
+			end
+		else
+			speeds = shaped(env, k, ideal.speeds, ideal.lapTime, skill, ds)
+		end
+		return profileOf(speeds, ds)
+	end
+	local limit = table.create(n, 0)
+	for i = 1, n do
+		limit[i] = cornerSpeed(env, k[i])
+	end
+	local speeds = table.create(n, 0)
+	drivable(env, k, limit, ds, speeds)
+	return profileOf(speeds, ds)
 end
 
 -- Cached per path + vehicle + skill (skill defaults to 1 = the ideal profile).
@@ -240,7 +342,8 @@ function SpeedProfile.build(path: TrackPath.Path, vehicleId: string, skill: numb
 	if hit then
 		return hit
 	end
-	local profile = compute(path, vehicleId, s)
+	local ideal = if s ~= 1 then SpeedProfile.build(path, vehicleId, 1) else nil
+	local profile = compute(path, vehicleId, s, ideal)
 	perPath[key] = profile
 	return profile
 end

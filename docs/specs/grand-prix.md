@@ -537,6 +537,16 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
 - **Finish:**
   - When the leader completes `laps`, the state is Finishing. Each other car finishes on its next
     line crossing.
+  - At their own flag a player goes to the leaderboards (`sendToBoards`, owner 2026-12-03: "as soon
+    as I finish race boot me back to the hub. Like where the leaderboards are"): the server streams
+    in `Lobby.boardsCFrame()` (a spot within `Circuit.BoardsArrival.spread` of (76, 0) on the
+    infield plaza, facing TOP EARNERS), removes the race car, moves the character there on foot and
+    clears its velocity. They stay entered (`RaceEntered`) for the held finish moments and the
+    results card, and the player attribute `RaceFinished` is set to the race's id: `Races.held` is
+    then false, so the side menu, the shop, PADDOCK and getting a car out work again while the
+    others finish (RaceHud drops their timing tower and FINISHED lap panel for the LIVE lap chip,
+    so the side menu has the top-left corner back). Place, prize, stats and trophies are paid at the results as before.
+    A driver still running when the race closes is sent there too.
   - After `FINISH_GRACE` (or `MAX_DURATION`), unfinished cars are classified by distance and marked
     not finished.
   - Results:
@@ -545,8 +555,11 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
       `raceBoosts`). The fastest-lap bonus and the record bonus are added on top.
     - Stats: `data.race.*`.
     - RewardService.check. Celebrate "RaceWin" / "Podium". RaceResult goes to everyone.
-- **Results** (state Results): after `RESULTS_SECONDS` (10), despawn race cars, send entrants home
-  (`Plots.spawnCFrame`), and go back to Idle.
+- **Results** (state Results): after `RESULTS_SECONDS` (10), despawn race cars, clear `RaceEntered`
+  and `RaceFinished`, and go back to Idle. Drivers at the leaderboards stay there (or wherever
+  they have walked or driven since); only a driver still in a race car, on foot at the circuit, or
+  classified and on foot away from their plot without having been sent to the boards goes home
+  (`Plots.spawnCFrame`). QUIT RACE, retiring and a disqualification send the driver home at once.
 - **Race laps** go to `Leaderboards.submitLap` when valid and update
   `data.race.gpBest/gpBestVehicle`.
 - **Disconnects:** an entrant who leaves is removed; their standing shows "DNF" until results.
@@ -596,6 +609,8 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
 ```lua
 SpeedProfile.build(path: TrackPath.Path, vehicleId: string, skill: number?): Profile
 	-- forward/backward pass over curvature using VehicleSpecs.envelope; cached per path+vehicle+skill.
+	-- skill < 1 (2026-12-03): the ideal lap / this lap; the time is lost mostly in the corners and
+	-- braking (straights near top speed), the shape solved so the lap is exactly ideal / skill.
 	-- A bend's speed is the lowest of the tyres' limit, the bike rider's steering-lock reach and the
 	-- speed the drive can hold against the bend's tyre drag (VehicleSpecs.bendDrag); the forward
 	-- pass runs twice round the lap; a dirt (Ground) track adds its rolling drag

@@ -122,6 +122,9 @@ local stubs = {
 		spawnCFrame = function()
 			return "lobby"
 		end,
+		boardsCFrame = function()
+			return "boards"
+		end,
 	},
 	["Services.PitService"] = {
 		init = function() end,

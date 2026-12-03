@@ -26,9 +26,9 @@
 -- ahead (SPACING studs apart); the arrow over the pad shows through walls, so a pad far off or
 -- upstairs can be seen from anywhere on the plot.
 --
--- While a lead is on it hides in a Grand Prix (RaceEntered, which also ends it), while a panel is
--- open (OpenPanel) and off the player's own plot, and goes once they have walked onto the pad (it
--- buys). On foot and
+-- While a lead is on it hides in a Grand Prix (RaceEntered, which also ends it, until let go at the
+-- leaderboards past the flag: RaceFinished), while a panel is open (OpenPanel) and off the player's
+-- own plot, and goes once they have walked onto the pad (it buys). On foot and
 -- in a vehicle alike: a pad buys only when walked onto (Services/BuyPads), so a driver who parks on
 -- it, or a player on a pad that turns affordable or comes up under them, still sees the ring round
 -- their feet until they step off and back on (PadGuidePick.bought).
@@ -152,6 +152,12 @@ local path = PathfindingService:CreatePath({
 })
 
 -- ─────────────────────────────── building ───────────────────────────────
+
+-- entered in a Grand Prix and not yet let go at the leaderboards past the flag (as Races.held)
+local function raceHeld(): boolean
+	local entry = player:GetAttribute("RaceEntered")
+	return entry ~= nil and player:GetAttribute("RaceFinished") ~= entry
+end
 
 local function plain(p: BasePart)
 	p.Anchored = true
@@ -578,7 +584,7 @@ local function step()
 	if root and plot and onPlot then
 		pick = Pick.choose(Pick.without(pads, skipId), cash, pos.X, pos.Y, pos.Z, targetId)
 	end
-	local race = player:GetAttribute("RaceEntered") ~= nil
+	local race = raceHeld()
 	local onTarget = pick ~= nil and over == pick and overBought
 	local keep = Pick.keep({
 		now = os.clock(),
@@ -656,7 +662,7 @@ function PadGuide.find()
 		claimed = type(idx) == "number",
 		plot = plot and root ~= nil,
 		onPlot = onPlot,
-		race = player:GetAttribute("RaceEntered") ~= nil,
+		race = raceHeld(),
 	}, pads, cash, pos.X, pos.Y, pos.Z, skip)
 	if verdict == "stop" then
 		stopLead()

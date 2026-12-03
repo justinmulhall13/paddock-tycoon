@@ -4,7 +4,7 @@
 --
 -- Rhythm: a race every 15 minutes. GO TO RACE opens ENTRY_LEAD (one minute) before lights out:
 -- players go to the race lobby outside the circuit, pick one of their own ground cars and are
--- placed on the grid in it (slowest cars start at the front), the five red lights go out and it
+-- placed on the grid in it (every car in a random box), the five red lights go out and it
 -- is lights to flag. The circuit is driven only in these races. Cash is paid by finishing position, measured in
 -- seconds of each driver's own income so a race is worth the same effort at every stage.
 local LapTimes = require("./LapTimes")
@@ -84,7 +84,11 @@ Races.OPEN_SECONDS = Races.ENTRY_LEAD - Races.ENTRIES_CLOSE_LEAD
 Races.LIGHTS_OUT_DELAY = { 0.6, 2.4 } -- random hold with all five lit
 Races.FINISH_GRACE = 50 -- after the winner finishes, others have this long to cross the line
 Races.MAX_DURATION = 9 * 60 -- hard cap from lights out
-Races.RESULTS_SECONDS = 10 -- results shown, then every entrant is sent home to their paddock (2026-11-23: was 14)
+-- results shown, then the race lets everyone go (2026-11-23: was 14). A driver who took the flag, or was
+-- still running when the race closed, is already at the leaderboards (RaceService sendToBoards,
+-- 2026-12-03) and stays there; only a driver still in a race car, on foot at the circuit or a
+-- classified driver elsewhere on foot away from their plot goes home to their paddock.
+Races.RESULTS_SECONDS = 10
 Races.JUMP_START_PENALTY = 5
 Races.JUMP_START_DISTANCE = 2.5 -- studs moved before lights out = jump start
 -- Fastest believable GP lap as a fraction of the car's ideal lap (LapTimes.GP). A racing line beats
@@ -110,30 +114,77 @@ end
 Races.MAX_GRID = 12
 Races.AI_FILL_TO = 8 -- AI rivals fill the grid up to this many cars when players are few
 
--- Grid boxes for a race of `players` entrants and `total` cars (owner, 2026-11-23: "the player
--- always starts first"). Each entrant draws a random box anywhere on the grid; the AI rivals fill
--- the boxes left over from the front back, in the order RaceService sorts them (slowest first).
+-- Grid boxes for a race of `players` entrants and `total` cars: the whole starting order is drawn
+-- at random every race, in every event (owner, 2026-11-23: "the player always starts first";
+-- 2026-12-03: "make the starting position in the races random"). Every entrant and every AI rival
+-- draws a box anywhere from pole to the back: no order by car speed, entry order or skill. (Until
+-- 2026-12-03 the AI filled the boxes left over from the front back, slowest car first.)
 -- `pick(n)` returns a whole number in 1..n (RaceService passes its Random). Returns the entrants'
--- boxes (in entrant order) and the AI boxes (front to back).
+-- boxes (in entrant order) and the AI boxes (in AI order), together every box 1..total once.
 function Races.gridSlots(players: number, total: number, pick: (n: number) -> number): ({ number }, { number })
 	local free = table.create(total)
 	for i = 1, total do
 		table.insert(free, i)
 	end
+	-- a Fisher-Yates draw: each car in turn takes one of the boxes still free
 	local mine = table.create(players)
 	for _ = 1, math.min(players, total) do
 		table.insert(mine, table.remove(free, pick(#free)) :: number)
 	end
-	return mine, free
+	local ai = table.create(#free)
+	while #free > 0 do
+		table.insert(ai, table.remove(free, pick(#free)) :: number)
+	end
+	return mine, ai
 end
+
 -- AI rivals are set around the entrants' own pace so a race stays close at every level. An
 -- entrant's skill is the ideal lap / their best lap on the circuit (LapTimes.GP of the car the
--- best was set in), or AI_SKILL_DEFAULT before they have one. The field spreads over
--- AI_SKILL_SPREAD around the median entrant and stays inside AI_SKILL. Skill is the fraction of
--- the ideal speed profile an AI drives at (a human on a keyboard drives ~0.7-0.9 of it).
-Races.AI_SKILL = { 0.62, 0.985 } -- hard band for any AI rival
-Races.AI_SKILL_DEFAULT = 0.8 -- an entrant with no circuit best yet
-Races.AI_SKILL_SPREAD = { -0.09, 0.02 } -- AI field relative to the median entrant's skill
+-- best was set in), or AI_SKILL_DEFAULT before they have one. Each rival draws a pace over
+-- AI_SKILL_SPREAD round the median entrant's skill, as a share of the ideal lap of the entrant's
+-- car it was drawn round (rivals race cars one rung either side of the entrants'), and drives
+-- that lap time in its own car (Races.aiSkill), so a rival a rung up is not out of reach and one a
+-- rung down is no pushover. An AI rival's skill is the same ratio for its own laps: ideal lap /
+-- its lap (SpeedProfile.build shapes the profile so the time goes in the corners and the braking,
+-- as a driver's does, and the straights run near the car's top speed). A human on a keyboard
+-- drives about 0.7-0.9 of the ideal lap.
+-- 2026-12-03 (owner: "make the other npcs better drivers"): until then the field was 9% slower to
+-- 2% faster than the median entrant in whatever car it drew, 0.8 for a newcomer, every profile
+-- frame scaled (an AI on 0.8 drove the straights at 80% of its top speed), launching at its
+-- skill's share of the car's acceleration after 0.18-0.45 s. tools/test_race_ai.luau compares the
+-- two on the real circuit.
+Races.AI_SKILL = { 0.62, 0.985 } -- hard band for any AI rival in its own car
+Races.AI_SKILL_DEFAULT = 0.86 -- an entrant with no circuit best yet
+-- AI pace relative to the median entrant's skill: the quickest rivals up to 2% quicker than the
+-- median entrant's best (as the old field), the slowest 7% slower (was 9%). 2026-12-03 review: a
+-- first cut topped out at their best, which left anyone with a circuit best a field no harder than
+-- before; with this window every GP-1 and Hypercar row of tools/test_race_ai.luau is harder than
+-- the old rules and a decent driver still wins now and then.
+Races.AI_SKILL_SPREAD = { -0.07, 0.02 }
+Races.AI_REACTION = { 0.12, 0.3 } -- seconds from lights out to an AI rival's first move
+Races.AI_LAUNCH = 0.97 -- share of the car's acceleration an AI rival uses off the grid and out of its box
+
+-- Whether race `raceId` still holds a player: entered in it (the player attribute RaceEntered) and
+-- not yet past the flag (RaceFinished: RaceService sets it to the race's id once a finisher stands
+-- at the leaderboards, owner 2026-12-03: "as soon as I finish race boot me back to the hub"). A
+-- finisher is free of the race's locks (the menus, the shop, PADDOCK, getting a car out) while the
+-- standings tower, the held finish moments and the results card still treat them as an entrant
+-- (those read RaceEntered alone). Pass the entry itself as `raceId` for "any race".
+function Races.held(raceId: any, entered: any, finished: any): boolean
+	return raceId ~= nil and entered == raceId and finished ~= entered
+end
+
+-- An AI rival's skill in its own car `vehicle` for a pace `drawn` (a share of the ideal lap) in
+-- the car `base` it was drawn round: the same lap time, rounded to 0.005 (the speed profiles are
+-- cached by skill) and kept inside AI_SKILL.
+function Races.aiSkill(drawn: number, vehicle: string, base: string): number
+	local own, ref = LapTimes.GP[vehicle], LapTimes.GP[base]
+	local s = drawn
+	if type(own) == "number" and type(ref) == "number" and own > 0 and ref > 0 then
+		s = drawn * own / ref
+	end
+	return math.clamp(math.floor(s / 0.005 + 0.5) * 0.005, Races.AI_SKILL[1], Races.AI_SKILL[2])
+end
 
 Races.Events = {
 	{ key = "Sprint", name = "Sprint Race", laps = 2, weight = 4, prizeMult = 1.0 },

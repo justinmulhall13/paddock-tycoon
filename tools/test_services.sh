@@ -12,7 +12,16 @@
 #   race_track   the Grand Prix progress tracker: steady driving, a network stall, a cut, off the track
 #   race_exit    leaving a Grand Prix early: QUIT RACE, disqualified, car removed, quit on the grid
 #   race_entry   entering a Grand Prix: enter, switch car, withdraw, refused cars, full grid, leaving
-#   race_cycle   whole race slots: no entries, quit on the grid, never placed, AI run-out, cleanup
+#   race_cycle   whole race slots: no entries, quit on the grid, never placed, AI run-out, cleanup;
+#                a driver at the flag goes to the leaderboards at once (the race closing takes the
+#                ones still running there too), paid and listed as before; 3,000 grid draws by the
+#                real buildGrid: every car's box at random, not by car speed
+#   race_ai      (tools/test_race_ai.luau, bundled with the real shared modules) the AI rivals' pace
+#                on the real circuit, old rules against new: shaped profiles, launches, and how a
+#                newcomer, a decent and a fast player fare over a few hundred Grand Prix each in the
+#                Rental Kart, the GP-1 and the Hypercar (no row with a circuit best easier than before)
+#   race_launch  (tools/test_race_launch.luau, bundled) RaceService's own prepareAI and pitStep on the
+#                real circuit: reactions inside AI_REACTION, launches and pit exits on AI_LAUNCH
 #   migrate      PlayerData's save migration: damaged saves, Owner Door, GP best, pruning
 #   daily        RewardService's daily streak, the Streak Save and the playtime gifts
 #   trophies     RewardService: a burst of trophies (even over several checks seconds apart) is one
@@ -73,6 +82,11 @@ luau tools/services/race_track.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/race_exit.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/race_entry.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/race_cycle.luau -a "$(cat $S/RaceService.luau)" < /dev/null
+mkdir -p build
+python3 tools/lib/clibundle.py . tools/test_race_ai.luau build/test_race_ai.luau
+luau build/test_race_ai.luau < /dev/null
+python3 tools/lib/clibundle.py . tools/test_race_launch.luau build/test_race_launch.luau
+luau build/test_race_launch.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/migrate.luau -a "$(cat $S/PlayerData.luau)" < /dev/null
 luau tools/services/daily.luau -a "$(cat $S/RewardService.luau)" < /dev/null
 luau tools/services/trophies.luau -a "$(cat $S/RewardService.luau)" < /dev/null

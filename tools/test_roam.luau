@@ -238,7 +238,11 @@ local stubs: { [string]: any } = {
 		end,
 	},
 	["Shared.Config.Teams"] = { ById = {} },
-	["Shared.Config.Races"] = { REENTER_SECONDS = 20, States = require("../src/shared/Config/Races").States },
+	["Shared.Config.Races"] = {
+		REENTER_SECONDS = 20,
+		States = require("../src/shared/Config/Races").States,
+		held = require("../src/shared/Config/Races").held,
+	},
 	["Shared.Vehicle.BodyKit"] = {
 		-- records each repaint (part 3: the Gold Livery on the car being driven)
 		paint = function(model: any, primary: any, secondary: any, accent: any)
@@ -1087,6 +1091,17 @@ advance(2)
 pj:SetAttribute("RaceEntered", 7)
 ok, msg = VS.spawn(pj, "F1")
 check(not ok and (msg or ""):find("Grand Prix") ~= nil, "entered in the Grand Prix: %s", tostring(msg))
+-- past the flag at the leaderboards the race lets go (RaceFinished, 2026-12-03 review): no refusal
+-- for the Grand Prix; a finisher of an older race is still held by the newer entry
+advance(2)
+pj:SetAttribute("RaceFinished", 7)
+ok, msg = VS.spawn(pj, "F1")
+check((msg or ""):find("Grand Prix") == nil and (msg or ""):find("in a race") == nil, "let go at the leaderboards: still refused (%s)", tostring(msg))
+advance(2)
+pj:SetAttribute("RaceEntered", 8)
+ok, msg = VS.spawn(pj, "F1")
+check(not ok and (msg or ""):find("Grand Prix") ~= nil, "entered in a newer Grand Prix: %s", tostring(msg))
+pj:SetAttribute("RaceFinished", nil)
 pj:SetAttribute("RaceEntered", nil)
 ok, msg = VS.spawn(pj, "F1")
 check(not ok and msg == "One moment", "throttle: %s", tostring(msg))

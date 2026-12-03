@@ -2069,13 +2069,16 @@ local function roamClosed(): string?
 	return nil
 end
 
--- Registered in, or driving, a Grand Prix: why free roam is refused (nil = free to roam).
+-- Registered in, or driving, a Grand Prix: why free roam is refused (nil = free to roam). A
+-- driver past the flag (RaceFinished, set at the leaderboards: Races.held) is free again while the
+-- race finishes (owner, 2026-12-03: "as soon as I finish race boot me back to the hub").
 local function inGrandPrix(player: Player): string?
 	local current = active[player]
 	if current and not current.destroyed and current.mode == "Race" then
 		return "You're in a race"
 	end
-	if player:GetAttribute("RaceEntered") ~= nil then
+	local entry = player:GetAttribute("RaceEntered")
+	if Races.held(entry, entry, player:GetAttribute("RaceFinished")) then
 		return "You're entered in the Grand Prix. Leave the race to roam the island"
 	end
 	return nil

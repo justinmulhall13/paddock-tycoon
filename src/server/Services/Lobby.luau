@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local World = require(Shared.Config.World)
+local Circuit = require(Shared.Config.Circuit)
 local Net = require(Shared.Net.Net)
 local Plots = require(script.Parent.Plots)
 local VehicleService = require(script.Parent.VehicleService)
@@ -15,6 +16,7 @@ local Lobby = {}
 
 local L = World.Lobby
 local WALK_Y = 0.3 -- promenade paving top
+local PLAZA_Y = 0.5 -- infield plaza paving top (WorldHub PY)
 local STREAM_TIMEOUT = 6
 local TELEPORT_COOLDOWN = 2
 local SPREAD = 9 -- studs: arrivals land on a ring this wide around the pad so they never stack
@@ -27,6 +29,17 @@ function Lobby.spawnCFrame(): CFrame
 	local r = math.random() * SPREAD
 	local p = Vector3.new(L.x + math.cos(a) * r, WALK_Y + 3, L.spawnZ + math.sin(a) * r)
 	return CFrame.lookAt(p, p + Vector3.zAxis)
+end
+
+-- The finish arrival (Config/Circuit BoardsArrival): on the infield plaza in front of the three
+-- leaderboards, a random point within its spread, facing TOP EARNERS. RaceService puts a driver
+-- here the moment they take the chequered flag.
+function Lobby.boardsCFrame(): CFrame
+	local B = Circuit.BoardsArrival
+	local a = math.random() * math.pi * 2
+	local r = math.random() * B.spread
+	local p = Vector3.new(B.x + math.cos(a) * r, PLAZA_Y + 3, B.z + math.sin(a) * r)
+	return CFrame.lookAt(p, Vector3.new(B.lookX, p.Y, B.lookZ))
 end
 
 function Lobby.contains(pos: Vector3): boolean

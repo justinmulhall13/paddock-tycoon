@@ -77,7 +77,7 @@ function VS.spawnAt(p, vehicle, _cf, mode)
 	return m
 end
 
-local HOME, LOBBY = "home", "lobby"
+local HOME, LOBBY, BOARDS = "home", "lobby", "boards"
 local stubs = {
 	["Shared.Config.Races"] = Races,
 	["Shared.Config.Vehicles"] = Vehicles,
@@ -103,6 +103,9 @@ local stubs = {
 	["Services.Lobby"] = {
 		spawnCFrame = function()
 			return LOBBY
+		end,
+		boardsCFrame = function()
+			return BOARDS
 		end,
 	},
 	["Services.PitService"] = {

@@ -66,9 +66,15 @@ stubs["Services.VehicleService"] = {
 		return nil
 	end,
 }
-for _, name in { "Shared.Config.Circuit", "Shared.Config.Vehicles", "Shared.Config.Catalog", "Shared.Config.Teams", "Shared.Config.LapTimes", "Shared.Config.Tyres", "Shared.Vehicle.VehicleSpecs", "Shared.Track.TrackPath", "Shared.Track.CircuitPath", "Shared.Track.PitLane", "Shared.Track.SpeedProfile", "Services.Plots", "Services.Leaderboards", "Services.Lobby", "Services.PitService" } do
+for _, name in { "Shared.Config.Circuit", "Shared.Config.Vehicles", "Shared.Config.Catalog", "Shared.Config.Teams", "Shared.Config.LapTimes", "Shared.Config.Tyres", "Shared.Vehicle.VehicleSpecs", "Shared.Track.TrackPath", "Shared.Track.CircuitPath", "Shared.Track.PitLane", "Shared.Track.SpeedProfile", "Services.Plots", "Services.Leaderboards", "Services.PitService" } do
 	stubs[name] = {}
 end
+-- the finish arrival at the leaderboards (RaceService sendToBoards)
+stubs["Services.Lobby"] = {
+	boardsCFrame = function()
+		return "boards"
+	end,
+}
 local RaceService = SvcLoad.load(source, "RaceService", { sched = sched, stubs = stubs })
 local T = RaceService.__t
 assert(T and T.payout and T.isClassified and T.settleLeaver and T.results, "RaceService test hook missing")

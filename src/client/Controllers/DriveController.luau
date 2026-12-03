@@ -106,9 +106,12 @@ end
 
 -- The flight ceiling (absolute Y): one ceiling everywhere (Island.FLIGHT_CEILING) while free roam
 -- is open to this player, the server's rule (VehicleService guardCar); World.FLIGHT_CEILING in a
--- race, while entered in the Grand Prix, or before the island is ready.
+-- race, while entered in the Grand Prix (until let go at the leaderboards past the flag:
+-- RaceFinished, as Races.held), or before the island is ready.
 local function flightCeiling(model: Model): number
-	if model:GetAttribute("Mode") == "Race" or Players.LocalPlayer:GetAttribute("RaceEntered") ~= nil then
+	local entry = Players.LocalPlayer:GetAttribute("RaceEntered")
+	local held = entry ~= nil and Players.LocalPlayer:GetAttribute("RaceFinished") ~= entry
+	if model:GetAttribute("Mode") == "Race" or held then
 		return World.FLIGHT_CEILING
 	end
 	if workspace:GetAttribute("IslandReady") ~= true then

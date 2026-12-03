@@ -11,7 +11,7 @@
 --
 --   luau tools/services/race_cycle.luau -a "$(cat src/server/Services/RaceService.luau)"
 --
--- Checks, over three slots:
+-- Checks, over four slots and a grid draw:
 --   1. nobody seated (the one entrant's save is not loaded at the grid): one "No entries for the
 --      ... Next race in 15 minutes" toast, the entrant off the list (RaceEntered cleared by the
 --      end-of-slot sweep), RaceEntrants 0, no race, back to Idle
@@ -22,9 +22,20 @@
 --      driver quits mid-race: the AI field runs the rest of the race out at once (runOutAI) and
 --      the results show every AI car finished
 --   3. a driver who sits in the race car without driving: the AI take the flag, the grace runs
---      out, the results go out and cleanup takes the race car away and sends the driver home
---   After every slot: RaceEntered and RaceVehicle cleared for every entrant, RaceEntrants 0, the
---   race gone, RaceLit 0; no '[RaceService]' warnings and no task errors.
+--      out, the results go out and the driver (still running when the race closed) is taken out of
+--      the race car to the leaderboards; cleanup leaves them there
+--   4. a driver takes the flag with another still running and a third who quit: the finisher is
+--      at the leaderboards at once (streamed first, car removed, velocity cleared), still entered,
+--      paid, listed and counted at the results exactly as before; the runner goes at the results;
+--      the quitter goes home; cleanup sends nobody at the leaderboards home. At the boards a
+--      driver is let go (RaceFinished = the race, Races.held false: menus, shop, PADDOCK and free
+--      roam open again) while still entered; one who drives off in a car before the results keeps it
+--   5. the real buildGrid drawn 3,000 times (every event): entrants in the slowest and fastest cars
+--      and the AI in the fastest and slowest cars of each grid all average the middle box, use every
+--      box, and the box does not follow car speed; every AI rival's lap time (its car's ideal lap
+--      over its skill) is inside the pace window drawn for one of the entrants' cars
+--   After every slot: RaceEntered, RaceFinished and RaceVehicle cleared for every entrant,
+--   RaceEntrants 0, the race gone, RaceLit 0; no '[RaceService]' warnings and no task errors.
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Vector3 = require("../lib/rbxshim").Vector3
@@ -40,6 +51,8 @@ local USAGE = 'luau tools/services/race_cycle.luau -a "$(cat src/server/Services
 local HOOK = [[RaceService.__t = {
 	entered = entered,
 	getRace = function() return race end,
+	finish = finish,
+	buildGrid = buildGrid,
 	-- the AI's driving: (prepareAI, aiDistance, aiTimeAt) stand-ins
 	useAI = function(prep, dist, timeAt) prepareAI, aiDistance, aiTimeAt = prep, dist, timeAt end,
 }]]
@@ -106,7 +119,7 @@ local plotList = {}
 for i, t in Teams.List do
 	plotList[i] = { index = i, team = t, owner = nil }
 end
-local HOME, LOBBY = "home", "lobby"
+local HOME, LOBBY, BOARDS = "home", "lobby", "boards"
 
 local players = {
 	GetPlayers = function()
@@ -186,6 +199,9 @@ local stubs = {
 		spawnCFrame = function()
 			return LOBBY
 		end,
+		boardsCFrame = function()
+			return BOARDS
+		end,
 	},
 	["Services.PitService"] = {
 		init = function() end,
@@ -196,11 +212,37 @@ local stubs = {
 	["Services.RewardService"] = { check = function() end },
 	["Services.Leaderboards"] = {},
 }
-for _, name in { "Shared.Config.Circuit", "Shared.Vehicle.VehicleSpecs", "Shared.Track.SpeedProfile" } do
+-- the pit building far away from everyone (cleanup's on-foot-at-the-circuit test)
+stubs["Shared.Config.Circuit"] = {
+	SURFACE_Y = 0,
+	Pit = { garageX0 = 1e5, garageBay = 14, wallZ = 1e5, garageFront = 1e5, garageDepth = 30 },
+}
+for _, name in { "Shared.Vehicle.VehicleSpecs", "Shared.Track.SpeedProfile" } do
 	stubs[name] = {}
 end
 local warnings = {}
+-- a seeded random stream (svcload's stand-in always answers the bottom of the range, which would
+-- give every grid the same order): the grid draws in slot 5 need real draws
+local seed = 20261203
+local function unit(): number
+	seed = (seed * 1103515245 + 12345) % 2147483648
+	return seed / 2147483648
+end
+local SeededRandom = {
+	new = function()
+		return {
+			NextNumber = function(_, a, b)
+				local lo, hi = a or 0, b or 1
+				return lo + (hi - lo) * unit()
+			end,
+			NextInteger = function(_, a, b)
+				return a + math.floor(unit() * (b - a + 1))
+			end,
+		}
+	end,
+}
 local RaceService, env = SvcLoad.load(source, "RaceService", {
+	globals = { Random = SeededRandom },
 	sched = sched,
 	stubs = stubs,
 	services = { Players = players },
@@ -246,18 +288,26 @@ local function newPlayer(name)
 	p.plot = plotList[(n - 1) % #plotList + 1]
 	p.plot.owner = p
 	p.pivots = {}
+	-- on foot, standing (sendToBoards checks the humanoid and clears the root's velocity)
+	local hum = { Health = 100, SeatPart = nil, Sit = false }
+	local root = { Position = Vector3.new(0, 3, 0), AssemblyLinearVelocity = "moving", AssemblyAngularVelocity = "spinning" }
+	p.hum, p.root = hum, root
 	p.Character = {
 		Parent = true,
 		PivotTo = function(_, cf)
 			table.insert(p.pivots, cf)
 		end,
-		FindFirstChild = function()
-			return nil
+		FindFirstChild = function(_, name)
+			return if name == "HumanoidRootPart" then root else nil
 		end,
-		FindFirstChildOfClass = function()
-			return nil
+		FindFirstChildOfClass = function(_, class)
+			return if class == "Humanoid" then hum else nil
 		end,
 	}
+	p.streamed = {}
+	function p.RequestStreamAroundAsync(_, pos, timeout)
+		table.insert(p.streamed, { pos = pos, timeout = timeout })
+	end
 	local s = PD.join(p, { owned = {} })
 	s.data.owned[Catalog.vehicleItemId(CAR)] = true
 	return p
@@ -304,6 +354,7 @@ local function cleared(name, list)
 	for _, p in list do
 		check(p:GetAttribute("RaceEntered") == nil, "%s: %s still RaceEntered (free roam, the shop and the HQ stay locked)", name, p.Name)
 		check(p:GetAttribute("RaceVehicle") == nil, "%s: %s still has RaceVehicle", name, p.Name)
+		check(p:GetAttribute("RaceFinished") == nil, "%s: %s still has RaceFinished", name, p.Name)
 		check(T.entered[p] == nil, "%s: %s still on the server's entry list", name, p.Name)
 	end
 	check(workspace:GetAttribute("RaceEntrants") == 0, "%s: RaceEntrants %s, wanted 0", name, tostring(workspace:GetAttribute("RaceEntrants")))
@@ -329,8 +380,8 @@ do
 	check(join(g) == true, "slot 1: entry refused")
 	check(g:GetAttribute("RaceEntered") ~= nil, "slot 1: entered without RaceEntered")
 	PD.sessions[g] = nil -- the save went (a reload); the player is still in the server
+	local key = workspace:GetAttribute("RaceEvent") -- this slot's (the next slot draws its own at once)
 	to(S.gridAt + 1)
-	local key = workspace:GetAttribute("RaceEvent")
 	local eventName = tostring(key)
 	for _, e in Races.Events do
 		if e.key == key then
@@ -425,8 +476,9 @@ do
 	check(state() == Races.States.Idle, "slot 2: %s after cleanup, wanted Idle", tostring(state()))
 end
 
--- 3. a driver who sits in the race car: the AI take the flag, the grace runs out, cleanup sends
--- them home without the race car
+-- 3. a driver who sits in the race car: the AI take the flag, the grace runs out and the results go
+-- out: the race closed with them still running, so they go to the leaderboards at once (out of the
+-- race car, on foot), and cleanup leaves them there
 do
 	local S = slot(3)
 	to(S.openAt + 1)
@@ -440,15 +492,203 @@ do
 	to(flag + 1)
 	check(state() == Races.States.Finishing, "slot 3: %s after the AI took the flag, wanted Finishing", tostring(state()))
 	check(#results() == 1, "slot 3: results before the grace ran out")
+	check(models[P] ~= nil and models[P]:GetAttribute("Mode") == "Race", "slot 3: the race car went while the driver was still running")
+	local pivots = #P.pivots
 	to(flag + Races.FINISH_GRACE + 1)
 	check(#results() == 2, "slot 3: no results once the grace ran out")
-	check(models[P] ~= nil and models[P]:GetAttribute("Mode") == "Race", "slot 3: the race car went before cleanup")
-	local pivots = #P.pivots
+	check(models[P] == nil, "slot 3: still in the race car at the results")
+	check(#P.pivots == pivots + 1 and P.pivots[#P.pivots] == BOARDS, "slot 3: not sent to the leaderboards at the results (pivots %s)", tostring(P.pivots[#P.pivots]))
 	to(flag + Races.FINISH_GRACE + 1 + Races.RESULTS_SECONDS + 1)
-	check(models[P] == nil, "slot 3: cleanup left the driver in the race car")
-	check(#P.pivots == pivots + 1 and P.pivots[#P.pivots] == HOME, "slot 3: cleanup did not send the driver home")
+	check(#P.pivots == pivots + 1, "slot 3: cleanup moved the driver away from the leaderboards (to %s)", tostring(P.pivots[#P.pivots]))
 	cleared("slot 3", { P })
 	check(state() == Races.States.Idle, "slot 3: %s after cleanup, wanted Idle", tostring(state()))
+end
+
+-- 4. a driver takes the chequered flag while another is still running: the finisher goes to the
+-- leaderboards that moment (the arrival streamed in first, the race car removed, velocity cleared)
+-- and is still entered (the results card and the held finish moments), the other is untouched
+-- until the results; the finisher is paid, counted and listed exactly as before, cleanup leaves
+-- both at the leaderboards. A driver who quits keeps going home.
+do
+	local S = slot(4)
+	to(S.openAt + 1)
+	local W, R, Q = newPlayer("Winner"), newPlayer("Runner"), newPlayer("Quitter4")
+	for _, p in { W, R, Q } do
+		check(join(p) == true, "slot 4: %s's entry refused", p.Name)
+	end
+	to(S.lightsAt + 5 * Races.LIGHT_INTERVAL + Races.LIGHTS_OUT_DELAY[2] + 0.5)
+	local r = T.getRace()
+	check(r ~= nil and state() == Races.States.Racing, "slot 4: not racing (%s)", tostring(state()))
+	local lo = r.lightsOut
+	to(lo + 3)
+	check(leave(Q) == true, "slot 4: QUIT RACE refused")
+	check(Q.pivots[#Q.pivots] == HOME, "slot 4: the driver who quit was not sent home (%s)", tostring(Q.pivots[#Q.pivots]))
+	local wCar = r.byPlayer[W]
+	local before = #W.pivots
+	local cash0 = PD.sessions[W].data.cash
+	-- W crosses the line for the last time (raceCrossing calls finish at the flag)
+	wCar.lap = r.laps
+	T.finish(r, wCar, sched.now)
+	check(state() == Races.States.Finishing, "slot 4: %s after the flag, wanted Finishing", tostring(state()))
+	sched.advance(0.1)
+	check(models[W] == nil, "slot 4: the finisher is still in the race car after the flag")
+	check(#W.pivots == before + 1 and W.pivots[#W.pivots] == BOARDS, "slot 4: the finisher was not put at the leaderboards (%s)", tostring(W.pivots[#W.pivots]))
+	check(#W.streamed == 1, "slot 4: the leaderboards were not streamed in first (%d requests)", #W.streamed)
+	check(W.root.AssemblyLinearVelocity ~= "moving" and W.root.AssemblyAngularVelocity ~= "spinning", "slot 4: the finisher's velocity was not cleared")
+	check(W:GetAttribute("RaceEntered") ~= nil and T.entered[W] ~= nil, "slot 4: the finisher left the entry list at the flag (the results card and the held finish moments need it)")
+	-- let go at the boards (2026-12-03 review): RaceFinished = the race, so Races.held is false and
+	-- the menus, the shop, PADDOCK and free roam (VehicleService inGrandPrix) open again
+	local raceId = workspace:GetAttribute("RaceId")
+	check(W:GetAttribute("RaceFinished") == W:GetAttribute("RaceEntered"), "slot 4: the finisher at the boards was not let go (RaceFinished %s, RaceEntered %s)", tostring(W:GetAttribute("RaceFinished")), tostring(W:GetAttribute("RaceEntered")))
+	check(not Races.held(raceId, W:GetAttribute("RaceEntered"), W:GetAttribute("RaceFinished")), "slot 4: the race still holds the finisher at the boards")
+	check(R:GetAttribute("RaceFinished") == nil and Races.held(raceId, R:GetAttribute("RaceEntered"), R:GetAttribute("RaceFinished")), "slot 4: the driver still running was let go")
+	check(models[R] ~= nil and models[R]:GetAttribute("Mode") == "Race" and #R.pivots == 0, "slot 4: the driver still running was moved or lost their car")
+	check(PD.sessions[W].data.cash == cash0, "slot 4: paid at the flag, before the results")
+	-- let go, the finisher takes a car out at the boards and drives off before the results
+	local roam = attrs({ Name = "Roadster", PrimaryPart = { Position = Vector3.new(0, 0, 0) } })
+	roam:SetAttribute("Mode", "Roam")
+	models[W] = roam
+	-- the grace runs out: results, then cleanup
+	to(r.finishBy + 1)
+	local res = results()
+	local last = res[#res] and res[#res].args[1]
+	local me, them
+	for _, a in (last and last.awards) or {} do
+		if a.userId == W.UserId then
+			me = a
+		elseif a.userId == R.UserId then
+			them = a
+		end
+	end
+	check(last ~= nil and last.raceId == r.id, "slot 4: no results for this race")
+	check(me ~= nil and me.finished and me.pos == 1 and me.cash > 0, "slot 4: the finisher is not listed first with a prize (%s)", tostring(me and me.pos))
+	check(me ~= nil and PD.sessions[W].data.cash == cash0 + me.cash, "slot 4: the finisher was paid %s, the card says %s", tostring(PD.sessions[W].data.cash - cash0), tostring(me and me.cash))
+	local d = PD.sessions[W].data.race
+	check(d.finishes == 1 and d.wins == 1 and d.podiums == 1, "slot 4: finishes/wins/podiums %d/%d/%d, wanted 1/1/1", d.finishes, d.wins, d.podiums)
+	check(them ~= nil and not them.finished and not them.dnf, "slot 4: the driver still running is not listed running")
+	check(models[R] == nil and R.pivots[#R.pivots] == BOARDS, "slot 4: the driver still running was not sent to the leaderboards at the results")
+	check(R:GetAttribute("RaceFinished") == R:GetAttribute("RaceEntered") and R:GetAttribute("RaceEntered") ~= nil, "slot 4: the driver taken to the boards at the results was not let go")
+	check(#W.pivots == before + 1, "slot 4: the finisher was moved again at the results")
+	local wp, rp, qp = #W.pivots, #R.pivots, #Q.pivots
+	to(sched.now + Races.RESULTS_SECONDS + 1)
+	check(#W.pivots == wp and #R.pivots == rp, "slot 4: cleanup sent a driver at the leaderboards home (%s, %s)", tostring(W.pivots[#W.pivots]), tostring(R.pivots[#R.pivots]))
+	check(#Q.pivots == qp, "slot 4: cleanup moved the driver who quit again")
+	check(models[W] == roam, "slot 4: cleanup took away the car the finisher drove off in after the flag")
+	models[W] = nil
+	cleared("slot 4", { W, R, Q })
+end
+
+-- 5. the starting order is random for every car, every event: over many grids drawn by the real
+-- buildGrid (two entrants in a slow and a fast car, the AI on cars round theirs), each entrant
+-- and the AI in the fastest and in the slowest cars average the middle box, every box is used by
+-- every kind of car, and the starting box does not follow car speed (until 2026-12-03 the AI
+-- filled the boxes left over from the front back, slowest first)
+do
+	check(state() == Races.States.Idle and T.getRace() == nil, "slot 5: not idle before the grid draws (%s)", tostring(state()))
+	local slowCar, fastCar
+	for _, v in Vehicles.List do
+		if not v.flying and not v.pass then
+			if slowCar == nil or v.vmax < Vehicles.ById[slowCar].vmax then
+				slowCar = v.id
+			end
+			if fastCar == nil or v.vmax > Vehicles.ById[fastCar].vmax then
+				fastCar = v.id
+			end
+		end
+	end
+	local Slow, Fast = newPlayer("SlowCar"), newPlayer("FastCar")
+	PD.sessions[Slow].data.owned[Catalog.vehicleItemId(slowCar)] = true
+	PD.sessions[Fast].data.owned[Catalog.vehicleItemId(fastCar)] = true
+	local N = 3000
+	local sums: { [string]: number } = { slow = 0, fast = 0, aiFastest = 0, aiSlowest = 0 }
+	local counts: { [string]: number } = { slow = 0, fast = 0, aiFastest = 0, aiSlowest = 0 }
+	local boxesSeen: { [string]: { [number]: number } } = { slow = {}, fast = {}, ai = {} }
+	local sxy, sx, sy, sxx, syy, m = 0, 0, 0, 0, 0, 0 -- box against vmax, every car
+	local total = 0
+	-- both entrants have no circuit best: the AI pace is drawn round AI_SKILL_DEFAULT as a share of
+	-- the ideal lap of one entrant's car, and driven at that lap time in the AI's own car
+	local D = Races.AI_SKILL_DEFAULT
+	local lo = math.clamp(D + Races.AI_SKILL_SPREAD[1], Races.AI_SKILL[1], Races.AI_SKILL[2])
+	local hi = math.clamp(D + Races.AI_SKILL_SPREAD[2], lo, Races.AI_SKILL[2])
+	local offPace, aiCount = 0, 0
+	for k = 1, N do
+		T.entered[Slow] = slowCar
+		T.entered[Fast] = fastCar
+		local event = Races.Events[(k - 1) % #Races.Events + 1]
+		local r = T.buildGrid(1000 + k, event)
+		if not r then
+			check(false, "slot 5: no grid drawn")
+			break
+		end
+		total = #r.cars
+		local aiTop, aiBottom
+		for _, car in r.cars do
+			local x, y = car.vmax, car.slot
+			sxy += x * y
+			sx += x
+			sy += y
+			sxx += x * x
+			syy += y * y
+			m += 1
+			if car.player == Slow then
+				sums.slow += car.slot
+				counts.slow += 1
+				boxesSeen.slow[car.slot] = (boxesSeen.slow[car.slot] or 0) + 1
+			elseif car.player == Fast then
+				sums.fast += car.slot
+				counts.fast += 1
+				boxesSeen.fast[car.slot] = (boxesSeen.fast[car.slot] or 0) + 1
+			else
+				boxesSeen.ai[car.slot] = (boxesSeen.ai[car.slot] or 0) + 1
+				aiCount += 1
+				local lap = LapTimes.GP[car.vehicle] / car.skill
+				local inBand = car.skill >= Races.AI_SKILL[1] and car.skill <= Races.AI_SKILL[2]
+				local edge = car.skill <= Races.AI_SKILL[1] + 1e-9 or car.skill >= Races.AI_SKILL[2] - 1e-9
+				local matched = false
+				for _, base in { slowCar, fastCar } do
+					local ref = LapTimes.GP[base]
+					if lap >= ref / (hi + 0.003) - 1e-6 and lap <= ref / (lo - 0.003) + 1e-6 then
+						matched = true
+					end
+				end
+				if not inBand or not (matched or edge) then
+					offPace += 1
+				end
+				if aiTop == nil or car.vmax > aiTop.vmax then
+					aiTop = car
+				end
+				if aiBottom == nil or car.vmax < aiBottom.vmax then
+					aiBottom = car
+				end
+			end
+		end
+		if aiTop and aiBottom and aiTop.vmax > aiBottom.vmax then
+			sums.aiFastest += aiTop.slot
+			counts.aiFastest += 1
+			sums.aiSlowest += aiBottom.slot
+			counts.aiSlowest += 1
+		end
+		table.clear(T.entered)
+	end
+	for _, p in { Slow, Fast } do
+		p:SetAttribute("RaceVehicle", nil)
+	end
+	local middle = (total + 1) / 2
+	for key, c in counts do
+		local mean = sums[key] / math.max(1, c)
+		check(c > N / 4 and math.abs(mean - middle) < 0.25, "slot 5: %s starts in box %.2f on average over %d grids, wanted about %.1f", key, mean, c, middle)
+	end
+	for key, seen in boxesSeen do
+		for box = 1, total do
+			check((seen[box] or 0) > 0, "slot 5: %s never starts in box %d", key, box)
+		end
+	end
+	check(offPace == 0, "slot 5: %d of %d AI rivals off the field's pace (lap time not inside the drawn window for an entrant's car, or skill outside %.2f-%.3f)", offPace, aiCount, Races.AI_SKILL[1], Races.AI_SKILL[2])
+	local corr = (m * sxy - sx * sy) / math.sqrt(math.max(1e-9, (m * sxx - sx * sx) * (m * syy - sy * sy)))
+	check(math.abs(corr) < 0.05, "slot 5: the starting box follows car speed (correlation %.3f)", corr)
+	print(("grid draws: %d grids of %d, mean box slow entrant %.2f, fast entrant %.2f, fastest AI %.2f, slowest AI %.2f, box against speed %.3f"):format(
+		N, total, sums.slow / math.max(1, counts.slow), sums.fast / math.max(1, counts.fast), sums.aiFastest / math.max(1, counts.aiFastest), sums.aiSlowest / math.max(1, counts.aiSlowest), corr))
+	check(T.getRace() == nil, "slot 5: the grid draws left a race behind")
 end
 
 local raceWarns = 0
