@@ -66,6 +66,7 @@ local SPEED_SLACK = 1.35 -- most a car can advance along the lap, as a multiple 
 local BURST = 0.6
 local JOIN_COOLDOWN = 0.5
 local GRID_RETRY = 1.5
+local GRID_STREAM_TIMEOUT = 6 -- seconds each entrant's grid box may take to stream in (all at once)
 local LAUNCH_STEP = 0.05 -- AI standing-start samples
 local LAUNCH_SUBSTEP = 0.01
 local LAUNCH_MAX = 25
@@ -275,12 +276,65 @@ local function raceable(player: Player, id: any): boolean
 	return v ~= nil and not v.flying and ownsVehicle(player, v.id)
 end
 
+-- Move a player on foot to `cf`, safe against their own client undoing it. The client owns the
+-- character, still joined to the race seat on its side for a moment after the car goes: a move
+-- made in that same frame is overwritten by the client's next physics update, which left the
+-- driver standing where the car stopped (Studio drive 2026-12-03). So wait until the seat has let
+-- go, move, then check and move again if the character came back (BOARDS_MOVE_TRIES,
+-- BOARDS_MOVE_GAP apart). The first move is made before the first yield when the seat is already
+-- clear; the checks run on their own, so the caller goes on at once. A character without a
+-- humanoid or root is just moved.
+local function moveOnFoot(p: Player, cf: CFrame)
+	local char = p.Character
+	if not char or not char.Parent then
+		return
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not hum or not root then
+		char:PivotTo(cf)
+		return
+	end
+	if hum.SeatPart ~= nil then
+		hum.Sit = false
+	end
+	local t0 = os.clock()
+	while hum.SeatPart ~= nil and os.clock() - t0 < BOARDS_SEAT_WAIT do
+		task.wait()
+	end
+	local function gone(): boolean
+		return not char.Parent or not root.Parent or hum.Health <= 0 or hum.SeatPart ~= nil
+	end
+	if gone() then
+		return -- died, left, or still seated: left alone
+	end
+	char:PivotTo(cf)
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	task.spawn(function()
+		for _ = 1, BOARDS_MOVE_TRIES - 1 do
+			task.wait(BOARDS_MOVE_GAP)
+			if gone() or p.Character ~= char then
+				return -- died, left, respawned or got into a vehicle meanwhile: left alone
+			end
+			if (root.Position - cf.Position).Magnitude <= BOARDS_ARRIVED then
+				return
+			end
+			char:PivotTo(cf)
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+		end
+	end)
+end
+
+-- QUIT RACE, disqualified, a car removed: home on foot, the same safe move as the finish (the
+-- race car has usually just gone, so the client would undo a same-frame move). Never yields.
 local function sendHome(player: Player)
 	local plot = Plots.of(player)
 	local char = player.Character
 	if char and char.Parent then
 		-- no paddock claimed yet (every session starts without one): back to the hub
-		char:PivotTo(if plot then Plots.spawnCFrame(plot) else Lobby.spawnCFrame())
+		task.spawn(moveOnFoot, player, if plot then Plots.spawnCFrame(plot) else Lobby.spawnCFrame())
 	end
 end
 
@@ -610,42 +664,7 @@ local function moveToBoards(p: Player, cf: CFrame)
 	if not char or not char.Parent or not hum or not root or hum.Health <= 0 then
 		return
 	end
-	if hum.SeatPart ~= nil then
-		hum.Sit = false
-	end
-	-- The driver's own client owns the character, still joined to the race seat on its side for a
-	-- moment after the car goes: a move made in that same frame is overwritten by the client's next
-	-- physics update, which left the driver standing where the car stopped (Studio drive
-	-- 2026-12-03). So wait until the seat has let go, move, then check and move again if the
-	-- character came back (BOARDS_MOVE_TRIES, BOARDS_MOVE_GAP apart).
-	local t0 = os.clock()
-	while hum.SeatPart ~= nil and os.clock() - t0 < BOARDS_SEAT_WAIT do
-		task.wait()
-	end
-	local function gone(): boolean
-		return not char.Parent or not root.Parent or hum.Health <= 0 or hum.SeatPart ~= nil
-	end
-	if gone() then
-		return -- died, left, or still seated: left alone
-	end
-	char:PivotTo(cf)
-	root.AssemblyLinearVelocity = Vector3.zero
-	root.AssemblyAngularVelocity = Vector3.zero
-	-- the checks run on their own so the driver is let go at once (sendToBoards goes on)
-	task.spawn(function()
-		for _ = 1, BOARDS_MOVE_TRIES - 1 do
-			task.wait(BOARDS_MOVE_GAP)
-			if gone() or p.Character ~= char then
-				return -- died, left, respawned or got into a vehicle meanwhile: left alone
-			end
-			if (root.Position - cf.Position).Magnitude <= BOARDS_ARRIVED then
-				return
-			end
-			char:PivotTo(cf)
-			root.AssemblyLinearVelocity = Vector3.zero
-			root.AssemblyAngularVelocity = Vector3.zero
-		end
-	end)
+	moveOnFoot(p, cf) -- yields while the seat lets go
 end
 
 local function sendToBoards(car: Car)
@@ -2136,6 +2155,18 @@ local function runCycle()
 	setEntrants(players)
 	setState(States.Grid)
 	setLit(0)
+	-- Every human entrant's grid box streams in at once: they wait at the hub, 300 to 400 studs
+	-- away, past StreamingMinRadius, so spawnAt would otherwise wait up to its timeout for each
+	-- driver in turn and one slow connection could leave the drivers after it off the grid.
+	for _, car in r.cars do
+		local p = car.player
+		if p then
+			local at = CircuitPath.gridSlot(car.slot).Position
+			task.spawn(pcall, function()
+				p:RequestStreamAroundAsync(at, GRID_STREAM_TIMEOUT)
+			end)
+		end
+	end
 	-- place everyone, retrying anyone not ready (respawning, mid-sit) until the lights
 	local lightsAt = gridAt + Races.GRID_SECONDS
 	while true do

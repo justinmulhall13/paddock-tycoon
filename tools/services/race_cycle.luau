@@ -526,8 +526,13 @@ do
 	check(r ~= nil and state() == Races.States.Racing, "slot 4: not racing (%s)", tostring(state()))
 	local lo = r.lightsOut
 	to(lo + 3)
+	-- the quitter's client undoes the first move too (the race car has just gone): moved again
+	Q.undo = 1
+	local qBefore = #Q.pivots
 	check(leave(Q) == true, "slot 4: QUIT RACE refused")
 	check(Q.pivots[#Q.pivots] == HOME, "slot 4: the driver who quit was not sent home (%s)", tostring(Q.pivots[#Q.pivots]))
+	sched.advance(0.3)
+	check(#Q.pivots == qBefore + 2 and (Q.root.Position - HOME.Position).Magnitude < 1, "slot 4: the move home the client undid was not made again (%d moves)", #Q.pivots - qBefore)
 	local wCar = r.byPlayer[W]
 	local before = #W.pivots
 	local cash0 = PD.sessions[W].data.cash
@@ -541,7 +546,10 @@ do
 	sched.advance(0.1)
 	check(models[W] == nil, "slot 4: the finisher is still in the race car after the flag")
 	check(#W.pivots == before + 1 and W.pivots[#W.pivots] == HUB, "slot 4: the finisher was not put at the leaderboards (%s)", tostring(W.pivots[#W.pivots]))
-	check(#W.streamed == 1, "slot 4: the leaderboards were not streamed in first (%d requests)", #W.streamed)
+	-- the grid box streamed in at the grid (all entrants at once, the hub is far away), then the
+	-- hub at the flag, before the move
+	check(#W.streamed == 2 and (W.streamed[1].pos - stubs["Shared.Track.CircuitPath"].gridSlot(wCar.slot).Position).Magnitude < 0.01, "slot 4: the finisher's grid box was not streamed in at the grid (%d requests)", #W.streamed)
+	check(W.streamed[#W.streamed].pos == HUB.Position, "slot 4: the hub was not streamed in first (%s)", tostring(W.streamed[#W.streamed].pos))
 	check(W.root.AssemblyLinearVelocity ~= "moving" and W.root.AssemblyAngularVelocity ~= "spinning", "slot 4: the finisher's velocity was not cleared")
 	check(W:GetAttribute("RaceFinished") ~= nil, "slot 4: the finisher was not let go at once (waited on the move checks)")
 	sched.advance(0.3)

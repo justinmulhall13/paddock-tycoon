@@ -147,6 +147,13 @@ local function newDriver(opts)
 		PivotTo = function(_, cf)
 			table.insert(where, cf)
 		end,
+		-- no humanoid or root here: sendHome's safe move just moves the model
+		FindFirstChild = function()
+			return nil
+		end,
+		FindFirstChildOfClass = function()
+			return nil
+		end,
 	}
 	local p = attrs({ UserId = n, Name = "P" .. n, Parent = true, Character = char, plot = if opts.noPlot then nil else {} })
 	p.where = where
