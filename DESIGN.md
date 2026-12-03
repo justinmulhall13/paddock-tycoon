@@ -760,7 +760,9 @@ the centre, is `docs/specs/island.md`.
   built-in explosion sample sped up ~2x and faded out after 0.14 s).
 - **Server guard** at 4 Hz: plot cars stay on their plot, circuit cars stay on the circuit,
   free-roam cars stay on the island (their rules are under **Emberfrost Island**), and
-  repeated over-speed resets the car. Speed strikes decay one per clean sample (bursts split by
+  repeated over-speed resets the car. Each speed sample is the distance over the time since the
+  last sample (a tick that skips the check, or a reset or mode switch that starts a new sample,
+  never reads as double the real speed). Speed strikes decay one per clean sample (bursts split by
   a slow sample still add up), and a circuit speed reset puts the car back where the run began
   (never forward, at most a quarter lap). A reset holds the car anchored while the server owns
   it, then hands it back to the driver. Getting out (or off a bike) puts the driver upright
@@ -1201,7 +1203,8 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
 - The **race lobby** (`World.Lobby`) is the spawn: a RACE LOBBY pad on the south promenade, a
   GRAND PRIX arch with a team-colour band over the opening in the promenade wall, and a paved
   viewing terrace with benches in the gap between the main grandstands, looking over the back of
-  the grid.
+  the grid. The opening is level with the road, so a free-roam car can drive onto the terrace;
+  the guard puts it back on the road beside it ("That's the race lobby: cars stay on the road").
 - The **infield plaza** holds the trophy monument, the Robux showroom (Aero-Formula and
   Hypercar on turntables), the daily kiosk (a "Daily Reward / Open" prompt at its counter, E, 8 studs, on foot, opens
   the DAILY tab of the rewards panel) and the three leaderboards. Two footbridges link the
@@ -1354,8 +1357,10 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
 - The **owner door** (plot-local X -95, 28 wide) is the only way in. It is a purchase (2026-11-20,
   the owner): the catalog's **Owner Door** (Facility, $400, prestige 3). Until it is bought the gap
   holds a rusty farm gate swung open, with a plywood team board, and anyone may walk or drive in.
-  The Owner Door brings the laser curtain in team colour, and a visitor who isn't allowed (on foot
-  or in a car) is put back on the promenade facing away from the plot. Owner can set it
+  The Owner Door brings the laser curtain in team colour, and a visitor who isn't allowed is put
+  back on the promenade: on foot facing away from the plot (`Plots`, the message at most once
+  every 3 s); in a car on the promenade road's right-hand lane facing along it, a low flyer at its
+  height (VehicleService's guard, the Door rule under **Free roam**). Owner can set it
   Locked / Friends / Open (the Tablet's TEAM page; before the purchase it says the gate is open
   and SetDoor answers "Buy the Owner Door first"). Saves from before (data version 3) that own
   anything get the Owner Door free, so no one loses a lock. On Friends, a visitor is let in while the friend check is still
@@ -1981,11 +1986,20 @@ and the yachts still float.
   | Rule | Trigger | What happens |
   |---|---|---|
   | Home | back on its owner's plot (4 inside the fence) | a plot car again, not moved |
-  | Circuit | a ground car inside the promenade walls (\|x\| ≤ 960, \|z\| < 378) | the promenade road: "The Grand Prix circuit is closed between races" |
+  | Circuit | a ground car inside the promenade walls (\|x\| ≤ 960, \|z\| < 378) | the promenade road: "The Grand Prix circuit is closed during the race" while a race is on it (`RaceState` Grid, Lights, Racing or Finishing), else "The Grand Prix circuit is closed between races" (the results and the wait for the next race count as between) |
+  | Lobby | the same, on the race lobby's terrace (`World.Lobby`: x -168 to -112, z -378 to -344, 4 studs wider): a car driven in off the south promenade road through the opening in its wall, which is level with the road | the south promenade road beside it, its right-hand lane: "That's the race lobby: cars stay on the road" (`Roam.inLobby`) |
   | Water | a ground car's chassis under +1 (4 over the surface: a car afloat rides about 2 over it) over water, off the paddock roads, for 1 s (backup: under -7 anywhere) | the nearest road (in the hub: the paddock road): "Splash! Back on the road" |
   | Lava | in the lake and under 463 | the causeway at once: "Lava! Back on the causeway" |
-  | Map edge | \|x\| or \|z\| over 7,400, or under -60 | the nearest road, else the nearest pad |
-  | Speed | over 1.35 × top speed + 20, with strikes | measured on horizontal speed only, so long falls never strike |
+  | Map edge | \|x\| or \|z\| over 7,400, or under -60 | the nearest road, else the nearest pad: "Back on the road!" |
+  | Door | in another team's paddock whose owner door does not let the driver in, on its wheels or flying no more than 120 (`Plots.FLYOVER_HEIGHT`) over the plot's ground; checked after the rules above | the promenade road outside that fence, its right-hand lane, facing along the road (`paddockEject`, `Roam.hubTarget`); a flyer is kept at the height it was flying and stays in flight. Moved by the same reset as every rule (frozen and server-owned while it moves, `ResetAt` for the driver's client, the speed sample at the new spot), told once: "That's the (team) team's paddock. Owners only!". Over 120 it is flying over and left alone. The same applies to a flying car off its plot while free roam is shut (a Plot car). `Plots` itself only sends out walkers, told at most once every 3 s |
+  | Speed | over 1.35 × top speed + 20, with strikes | measured on horizontal speed only, so long falls never strike: "Speed limit exceeded" |
+
+  A guard reset that moves the car more than 512 (`Island.Streaming.farReset`) stops the car dead
+  and shows the reason at once (a car frozen with no word reads as a bug), streams the target in
+  for at most 3 s (`ROAM_RESET_STREAM_WAIT`, under the 6 s `Island.Streaming.requestTimeout` a
+  spawn and the driver's own far reset wait), then moves it without a second message. If the
+  ground has not loaded by then, PauseOutsideLoadedArea holds the driver. The server's reset log
+  line gives the speed the car had before the freeze.
 
 - **Flight.** One ceiling everywhere: 1,200 (absolute), over the island and over your own plot
   alike, while free roam is open to you; the highest ground is 986. A Roam Aero-Formula flies
@@ -1993,7 +2007,8 @@ and the yachts still float.
   zone"; the client's flight floor stops a descent 10 over the open sea, the same easing as over
   the circuit, so only the server's backstop teleports). It can fly over any paddock but cannot
   land in a closed one (the door rule: a flyer more than 120 over the plot's ground, above every
-  roof, is flying over it; lower than that the door sends it out). Landing, rotors off and
+  roof, is flying over it; lower than that the guard sends it out over the promenade road at the
+  height it was flying, the Door rule above). Landing, rotors off and
   getting out over a paddock whose door keeps you out are refused at any height ("You can't land
   in that paddock"), so the door never drops a flyer from high up onto the promenade.
   **The Grand Prix circuit is flown over, never landed or driven on** (owner, 2026-11-24), for the
@@ -2102,8 +2117,12 @@ and the yachts still float.
   StreamingMinRadius 256, StreamingTargetRadius 1,024, StreamOutBehavior Opportunistic,
   StreamingIntegrityMode PauseOutsideLoadedArea (it was MinimumRadiusPause, which froze a fast
   car at the edge of the loaded area: the owner's "rubber banding"; VehicleService also asks to
-  stream 2.5 s of travel ahead of any car over 60 studs/s, `streamAhead`; measured 2026-11-20: no
-  pauses at 160 studs/s, see **Hitch-safe suspension**). Road pieces (64 studs each), bridge deck sections,
+  stream the world ahead of any car over 60 studs/s, `streamAhead`, at most every 0.75 s: the
+  server sees a car its driver's client owns about 0.3 s plus the driver's ping behind where it
+  really is, so the lead is 2.5 s + 0.3 s + the ping (counted up to 0.5 s) of travel from the
+  server's view, at most 1,000 studs (the target radius is 1,024): the GP-1 Champion at 184
+  studs/s asks about 515 ahead; measured 2026-11-20 with the old 2.5 s lead: no pauses at 160
+  studs/s, see **Hitch-safe suspension**). Road pieces (64 studs each), bridge deck sections,
   towers, landmarks and dressing cells stream as Atomic models; the player's own car stays
   PersistentPerPlayer.
 - **Silhouettes:** 857 Persistent low-part shapes (the four massifs, the bridge towers, cables

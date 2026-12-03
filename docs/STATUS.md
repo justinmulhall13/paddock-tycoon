@@ -1,6 +1,51 @@
 # Development status
 
-Updated 2026-12-02. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-12-03. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## Outdoor server fixes 2026-12-02/03 (branch outdoor/1202-server, local only, not pushed)
+Five server fixes from the outdoor audit, on top of `master` 5d2615a (`VehicleService`, `Plots`).
+DESIGN.md (Free roam's guard table and far reset, the owner door, the race lobby, Streaming and
+far view, the speed sample) and README's test_roam line follow the code. The whole suite passes.
+1. Speed sample: `lastPos` and `lastCheck` are always written as a pair (a guard tick that skips
+   the check leaves both; a reset, a seat and a mode switch start a new sample), so a skipped
+   tick never reads as double the speed. Before, a fast Aero-Formula whose flight came on over
+   the circuit, or a Sky Shuttle whose rotors came back on over the sea, took a false strike.
+2. Door rule for cars: `Plots` no longer moves a seated driver's car (it pivoted a car the
+   driver's client owned 6 studs up, turned across the road, still rolling, and toasted every
+   quarter second). VehicleService's guard (`paddockEject`, Roam and a Plot flyer while free roam
+   is shut) sends a car in a paddock whose door refuses it, or a flyer no more than 120 over it,
+   to the promenade road's right-hand lane facing along it (a flyer at its height) through
+   `resetCar`: frozen and server-owned while it moves, one toast. A walker is still sent out by
+   `Plots`, told at most once every 3 s.
+3. Far reset: the reason shows at the freeze, not after the stream wait; the wait is at most 3 s
+   (`ROAM_RESET_STREAM_WAIT`, was `Island.Streaming.requestTimeout`, 6); the reset log line has
+   the speed from before the freeze (it printed 0).
+4. Circuit and lobby: a car driven through the opening onto the race lobby terrace is told
+   "That's the race lobby: cars stay on the road"; while a race is on (Grid to Finishing) the
+   circuit message says "closed during the race" (between races otherwise, results included).
+5. Stream ahead: the lead is 2.5 s + 0.3 s + the driver's ping (up to 0.5 s) from the server's
+   view of the car, at most 1,000 studs (GP-1 Champion at 184 studs/s: about 515 ahead).
+- Tests: `tools/test_roam.luau` (circuit and lobby messages by race state, far reset told once at
+  the freeze with a wait of at most 3 s and the speed in the log, no false strike after flight
+  comes on, stream-ahead lead and cap, cars and flyers out of a locked paddock, an open one left
+  alone), `tools/services/door.luau` (walker toast once every 3 s, a seated driver left to the
+  guard at any height, an open door).
+- Not checked in Studio. What to look at in Play (another player, or a test plot, with its Owner
+  Door Locked):
+  1. Drive a car into the locked paddock through its door: one "Owners only!" toast, the car
+     stops on the promenade road's right-hand lane outside the fence, facing along the road, and
+     drives off normally after the hand-back. Fly an Aero-Formula in low (under 120): out over the
+     road at the same height, still flying. At 125 and above: left alone.
+  2. Walk into the locked paddock on foot again and again: put out each time, the toast at most
+     once every 3 s.
+  3. Drive off the south promenade road through the GRAND PRIX arch onto the lobby terrace:
+     back on the road beside it with "That's the race lobby: cars stay on the road". During a
+     race, a car onto the circuit is told "closed during the race".
+  4. Drive off the map edge or into the sea far from a road: the car stops and the message shows
+     at once, the move comes within 3 s, no second toast; the output's reset line shows the
+     speed.
+  5. Flat out on the long island roads in the GP-1 Champion: no streaming pause; an Aero-Formula
+     onto the circuit at speed (flight comes on in place) gets no speeding reset.
 
 ## Review fixes 2026-12-02 (branch playtest/1202-minors, local only, not pushed)
 Two regressions the review found in the three minor fixes below. The whole suite passes.
