@@ -13,6 +13,10 @@
 --   * a slope over TrackEdge.MAX_SLOPE_DEG over any 1-stud run,
 --   * a missing surface, or anything a car collides with (Default or CarBarrier) within 3 studs
 --     over the surface in the opening.
+-- It also walks lines across the throat along the fence (over the gate sill's last 8 and its side
+-- wings, 30 either side of the door): a step over MAX_STEP between two surfaces a wheel rolls on
+-- (a post, the fence, the pool or anything standing over the paving's height breaks the line), or
+-- a missing surface, fails (2026-12-02: the sill's sides stood 0.11 to 0.29 over the yard).
 -- On the old geometry (driveway top 0.08 stopping 1 short of the fence, paving top 0.3 at the
 -- fence, the door apron 0.1 proud of the paving) it fails with steps of 0.22 and 0.1.
 local Builder = REQ("src/server/Build/Builder")
@@ -44,6 +48,8 @@ local LINES = { -12, -8, -4, 0, 4, 8, 12 } -- offsets across the 28-wide opening
 local Z_IN = -236 -- plot-local: inside the throat, just past the gate spots' noses (z -224, 19 long)
 local Z_OUT = -HALF_Z - (World.ROW_EDGE - ROAD_Z) -- the promenade road's centre line
 local DS = 0.05
+local SILL_Z0, SILL_Z1, ACROSS = -242.5, -249.5, 30 -- the lines across the throat by the fence
+local GROUND_TOP = World.PaddockRoad.y + 0.05 -- nothing a wheel rolls on there stands higher
 local CLEAR_H = 3
 
 local failures = 0
@@ -187,6 +193,49 @@ local function check(plotIndex, owned, label)
 				end
 			end
 		end
+	end
+	-- across the throat along the fence: lines every 0.5 from local z SILL_Z0 out to SILL_Z1 (over the
+	-- gate sill's last 8 and its side wings), from DOOR_X - ACROSS to DOOR_X + ACROSS. A post, the
+	-- fence or anything else to drive into breaks a line (a wheel cannot roll on there); between two
+	-- breaks every step counts, so a car running along the fence or cutting in from the yard never
+	-- meets the sill's sides.
+	local lz = SILL_Z0
+	while lz >= SILL_Z1 - 1e-6 do
+		local prev = nil
+		local n = math.floor(2 * ACROSS / DS + 0.5)
+		for i = 0, n do
+			local lx = DOOR_X - ACROSS + i * DS
+			local w = origin:PointToWorldSpace(Vector3.new(lx, 0, lz))
+			local ceil = (prev or 0.3) + 0.6
+			local y, rec, inside = S.surface(idx, w.X, w.Z, ceil)
+			-- a top over GROUND_TOP stands on something other than the yard, a driveway or the sill (a
+			-- gate post's foot, the reflecting pool's coping and water): a thing to drive into
+			local blocked = (inside ~= nil and (y == nil or inside > y)) or (y ~= nil and y - origin.Y > GROUND_TOP)
+			if not blocked and y ~= nil then
+				blocked = #S.column(idx, w.X, w.Z, y + 0.1, y + CLEAR_H, function(r)
+					return r.collide and (r.group == "Default" or r.group == "CarBarrier")
+				end) > 0
+			end
+			if blocked then
+				prev = nil
+			elseif y == nil then
+				fail("%s: across at local z %.2f, x %.2f: no surface under the wheel", label2, lz, lx)
+				break
+			else
+				if prev then
+					local step = math.abs(y - prev)
+					if step > worst.step then
+						worst = { step = step, at = ("%s across z %.2f x %.2f (%s)"):format(label2, lz, lx, rec.name) }
+					end
+					if step > MAX_STEP then
+						fail("%s: across at local z %.2f, x %.2f: a %.3f step from %.3f to %.3f onto %s", label2, lz, lx, step, prev, y, rec.name)
+						break
+					end
+				end
+				prev = y
+			end
+		end
+		lz -= 0.5
 	end
 	checked += 1
 	m:Destroy()

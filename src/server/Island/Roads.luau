@@ -115,9 +115,12 @@ local ABUT_REACH, RAIL_OVERLAP = 64, 4
 -- the kerb lane). An end-side with no rail to run on gets a rail of its own, RAIL_LEAD straight
 -- before the turn.
 local RAIL_TURN, RAIL_LEAD = 16, 8
--- ...shortened to no less than RAIL_TURN_MIN where a mouth comes close to the deck end (the trail
--- beside the Cinder Lands Viaduct's north end), a rail stopping TRAIL_CLEAR short of a trail
-local RAIL_TURN_MIN, TRAIL_CLEAR = 10, 2
+-- ...shortened to no less than RAIL_TURN_MIN (a 40 degree turn on a viaduct) where a trail's mouth
+-- comes close to the deck end (the Lava Track beside the Cinder Lands Viaduct's north end): only
+-- that run may come nearer a trail than an ordinary run (FLARE_R + 6 short of a mouth), and its
+-- CarBarrier's far end still stands TRAIL_ROOM clear of the trail's verge in plan, so a kart that
+-- cuts in early or runs the trail's edge never meets a rail's end or back (see trailClear)
+local RAIL_TURN_MIN, TRAIL_ROOM = 7, 2.25
 local WALL_E0, WALL_E1 = 6, 14 -- crib wall band beyond the kerb edge
 local SIGN_PPS = 20
 local SIGN_CLEAR = 8 -- signs stand at least this far beyond the verge
@@ -1466,7 +1469,9 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Guard rail and crib wall runs
 -- ---------------------------------------------------------------------------------------------
-local function excluded(info: Info, s: number, side: number): boolean
+-- deckEnd: for a deck end's own short run, a trail's mouth excludes only its own stretch (that
+-- run's far end is held clear of the trail's verge by trailClear instead)
+local function excluded(info: Info, s: number, side: number, deckEnd: boolean?): boolean
 	local p = info.path
 	local st = RoadPath.structureAt(p, s)
 	if st ~= nil and st.lift then
@@ -1476,8 +1481,7 @@ local function excluded(info: Info, s: number, side: number): boolean
 		return true
 	end
 	for _, mo in info.mouths do
-		-- a trail's mouth has no flare: a rail may stop TRAIL_CLEAR short of its edge
-		local reach = if mo.trail then TRAIL_CLEAR else FLARE_R + 6
+		local reach = if mo.trail and deckEnd then 0 else FLARE_R + 6
 		if mo.side == side and s >= mo.lo - reach and s <= mo.hi + reach then
 			return true
 		end
@@ -1491,6 +1495,45 @@ local function excluded(info: Info, s: number, side: number): boolean
 		return true
 	end
 	return false
+end
+
+-- a CarBarrier ending at station s on this side (its square end and its back: inner face IN_ROAD
+-- past the kerb edge, BAR_W thick, reaching 0.5 along the road past s) stands at least the trail's
+-- half + verge + TRAIL_ROOM from the centreline of every trail whose mouth is on this side, over
+-- the trail's first 40 from its mouth
+local function trailClear(info: Info, s: number, side: number): boolean
+	local p = info.path
+	local inRoad = BEAM_E - BEAM_W / 2
+	for _, mo in info.mouths do
+		if not mo.trail or mo.side ~= side then
+			continue
+		end
+		local b = mo.branch
+		local x0, z0 = RoadPath.planAt(b, 0)
+		local x1, z1 = RoadPath.planAt(b, b.length)
+		local sb, bdir = 0, 1
+		if (x1 - mo.x) ^ 2 + (z1 - mo.z) ^ 2 < (x0 - mo.x) ^ 2 + (z0 - mo.z) ^ 2 then
+			sb, bdir = b.length, -1
+		end
+		local limit = mo.hb + b.verge + TRAIL_ROOM
+		for _, sc in { s - 0.5, s + 0.5 } do
+			local cs = math.clamp(sc, 0, p.length)
+			local px, pz, tx, tz = RoadPath.planAt(p, cs)
+			local half = RoadPath.halfAt(p, cs)
+			for _, q in { half + inRoad, half + inRoad + BAR_W } do
+				local x, z = px - tz * side * q, pz + tx * side * q
+				local d = 0
+				while d <= 40 do
+					local bx, bz = RoadPath.planAt(b, sb + bdir * d)
+					if (x - bx) ^ 2 + (z - bz) ^ 2 < limit * limit then
+						return false
+					end
+					d += 0.5
+				end
+			end
+		end
+	end
+	return true
 end
 
 local function runs(info: Info, yield: () -> ())
@@ -1616,19 +1659,19 @@ local function runs(info: Info, yield: () -> ())
 							best, bestGap = r, gap
 						end
 					end
-					local function clearTo(tip: number): boolean
+					local function clearTo(tip: number, own: boolean): boolean
 						local s = se + dir
 						while (tip - s) * dir > 0 do
-							if excluded(info, s, side) then
+							if excluded(info, s, side, own) then
 								return false
 							end
 							s += dir * 2
 						end
-						return not excluded(info, tip, side)
+						return not excluded(info, tip, side, own)
 					end
 					local r: RailRun? = nil
 					local turn = RAIL_TURN
-					if best ~= nil and clearTo(tipOf(best :: RailRun)) then
+					if best ~= nil and clearTo(tipOf(best :: RailRun), false) then
 						r = best
 						-- a short run turns in over its whole length (no square start beside the lane)
 						local far = if dir < 0 then (best :: RailRun).s0 else (best :: RailRun).s1
@@ -1637,13 +1680,13 @@ local function runs(info: Info, yield: () -> ())
 						local len = RAIL_LEAD + RAIL_TURN
 						while len >= RAIL_TURN_MIN do
 							local reach = se + dir * len
-							if reach >= 0 and reach <= L and clearTo(reach) then
+							if reach >= 0 and reach <= L and clearTo(reach, true) and trailClear(info, reach, side) then
 								r = { s0 = math.min(se, reach), s1 = math.max(se, reach), tight = {} }
 								table.insert(out, r :: RailRun)
 								turn = math.min(RAIL_TURN, len)
 								break
 							end
-							len -= 1
+							len -= 0.25
 						end
 					end
 					if r ~= nil then

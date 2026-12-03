@@ -446,6 +446,7 @@ end
 local ROAD_H = 0.16 -- the slab, centred on the ground's top
 local RAMP_T = 0.4 -- ramp slab thickness under its sloping top
 local GATE_SILL = 8 -- the ramp up to the promenade paving inside the gate (0.22 over 8: 1.6 degrees)
+local GATE_WING, WING_SINK = 4, 0.02 -- the sill's side wings: width, and their yard edge under the ground
 
 local function pitLaneBuilt(ctx: Builder.Ctx): boolean
 	return ctx.tier >= 3 and ctx.owned.t_pitlane == true
@@ -471,19 +472,27 @@ local function driveway(ctx: Builder.Ctx, m: Model)
 	-- step either way (2026-12-02: the square 0.22 step there, with the door apron's 0.1 on top,
 	-- launched bikes and karts leaving at speed). It reaches the fence line, where the paving
 	-- starts, and lies over the driveway's end; the gate's posts, leaf and laser stand on it.
+	-- Each side gets a wing over the yard ground, GATE_WING wide, sloping from the sill's edge down
+	-- to just under the ground (at most 0.32 over 4: 4.6 degrees), so a car crossing the throat
+	-- along the fence or cutting in diagonally from the yard meets no step at the sill's sides
+	-- (2026-12-02: they stood 0.11 to 0.29 over the ground in the last 8 studs). The wing's edge
+	-- toward the yard is the driveway's own 0.08 side at most.
 	local throat = Land.gateDriveway(ctx.tier, stage)[1]
 	do
 		local x0, x1 = math.max(throat.x0, own.x0 + 1), math.min(throat.x1, own.x1 - 1)
 		local zf, zs = -HALF_Z, -HALF_Z + GATE_SILL
-		Geometry.quad(
-			m,
-			ctx.W(x0, ROAD_H / 2, zs),
-			ctx.W(x1, ROAD_H / 2, zs),
-			ctx.W(x1, World.PaddockRoad.y, zf),
-			ctx.W(x0, World.PaddockRoad.y, zf),
-			RAMP_T,
-			{ Color = props.Color, Material = props.Material, CanCollide = true, Name = "GateSill" }
-		)
+		local sill = { Color = props.Color, Material = props.Material, CanCollide = true, Name = "GateSill" }
+		local yS, yF = ROAD_H / 2, World.PaddockRoad.y
+		Geometry.quad(m, ctx.W(x0, yS, zs), ctx.W(x1, yS, zs), ctx.W(x1, yF, zf), ctx.W(x0, yF, zf), RAMP_T, sill)
+		for _, e in { { x0, math.max(x0 - GATE_WING, own.x0 + 1) }, { x1, math.min(x1 + GATE_WING, own.x1 - 1) } } do
+			local xi, xo = e[1], e[2]
+			if math.abs(xo - xi) > 0.5 then
+				local a, d = ctx.W(xi, yS, zs), ctx.W(xi, yF, zf)
+				local c, b = ctx.W(xo, -WING_SINK, zf), ctx.W(xo, -WING_SINK, zs)
+				Geometry.triangle(m, a, d, c, RAMP_T, sill)
+				Geometry.triangle(m, a, c, b, RAMP_T, sill)
+			end
+		end
 	end
 	local lane = Land.garageLane(ctx.tier, stage)
 	local link = Land.trackLink(ctx.tier, pitLaneBuilt(ctx))
@@ -673,8 +682,8 @@ Builder.register({
 		name = "Driveway",
 		signature = function(ctx)
 			local stage = ctx.derived.facilityStage
-			-- v3: the gate sill up to the promenade paving (2026-12-02)
-			return ("L%d g%d t%d p%s v3"):format(ctx.derived.land, math.min(stage, 2), ctx.tier, tostring(pitLaneBuilt(ctx)))
+			-- v3: the gate sill up to the promenade paving; v4: its side wings (2026-12-02)
+			return ("L%d g%d t%d p%s v4"):format(ctx.derived.land, math.min(stage, 2), ctx.tier, tostring(pitLaneBuilt(ctx)))
 		end,
 		build = driveway,
 	},

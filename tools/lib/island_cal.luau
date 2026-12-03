@@ -33,7 +33,7 @@ local CAL = {
 	road = {
 		bayshore_w = 1.091,
 		bayshore_e = 1.094,
-		ember_basin = 1.119,
+		ember_basin = 1.115,
 		harebell = 1.232,
 		frostcrown = 1.282,
 		ladder = 1.487,
@@ -45,7 +45,7 @@ local CAL = {
 		crater = 1.220,
 		sunrise = 1.291,
 	} :: { [string]: number },
-	class = { ring = 1.092, basin = 1.145, mountain = 1.309, coast = 1.156, express = 1.055 } :: { [string]: number },
+	class = { ring = 1.092, basin = 1.142, mountain = 1.309, coast = 1.156, express = 1.055 } :: { [string]: number },
 	walls = 1.169, -- CribWall, Coping and Pilaster per rule count
 	pads = 1.810, -- pad parts outside the landmark rectangles per rule count (with the rails on falling edges)
 	plazas = 1.270, -- the two gate plazas per rule count (with the walkers' walls along their rails)
@@ -62,7 +62,7 @@ local CAL = {
 	-- what tools/measure_island.luau counted (circle: the densest 1024-stud circle of island parts,
 	-- the Persistent ones left out; gates: the island parts in the West and East Gate circles)
 	measured = {
-		total = 65494,
+		total = 65484,
 		circle = 10430,
 		circleX = -3584,
 		circleZ = 3328,
@@ -77,8 +77,8 @@ local CAL = {
 			other = 220,
 			pads = 400,
 			plazas = 650,
-			roads = 49262,
-			segments = 46805,
+			roads = 49252,
+			segments = 46795,
 			silhouettes = 885,
 			walls = 256,
 		} :: { [string]: number },
@@ -91,7 +91,7 @@ local CAL = {
 			brightwater = 917,
 			coast = 7386,
 			crater = 6438,
-			ember_basin = 2830,
+			ember_basin = 2820,
 			frostcrown = 6294,
 			harebell = 2168,
 			ladder = 7435,

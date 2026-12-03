@@ -1,6 +1,33 @@
 # Development status
 
-Updated 2026-12-02. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-12-03. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## Outdoor roads lane 2026-12-03 (branch outdoor/1202-roads, local only, not pushed)
+From the outdoor driving audit. Four commits; the whole suite and `measure_island` pass.
+1. Gate sill (`Build/Base` driveway, signature v4): the throat rises from the driveway's 0.08 to
+   the promenade paving's 0.3 over its last 8 studs, with a sloping wing 4 wide over the yard on
+   each side (review fix: the sill's bare sides stood 0.11 to 0.29 over the yard); the door apron
+   outside every gate (`WorldHub`) is laid on like paint, no collision. Test:
+   `tools/test_gate_threshold.luau` (lines out through every gate, and lines across the throat
+   along the fence, every tier, stage, land level and door).
+2. Road joints and tee mouths (`Island/Roads`): strips on straight joint edges; a flared tee's
+   branch end and mouth corners take the through road's surface heights (lips of 0.06 to 0.11
+   gone). `measure_island` walks every joint line and tee mouth.
+3. Deck ends: every viaduct and arch end-side (32) has a rail turned in over 16 to the deck's own
+   inner face; end-sides with no rail get one of their own. The Cinder Lands Viaduct's end beside
+   the Lava Track's mouth gets a 7.25 rail (review fix: the first version let every rail stop 2
+   short of a trail's mouth, leaving two rail ends in the Lava Track's verge; ordinary rails are
+   back to 26 short, and only that deck-end rail comes nearer, its end held 16.25 from the trail's
+   centre). The Paddock Bay Viaduct's far wing wall no longer stands in Ember Basin Road's run-off;
+   both Lava Track mouths get a `TrailApron` up to the kerb. `measure_island` checks deck ends,
+   stray abutments, trail mouths, and (new) no CarBarrier in a trail's verge by its mouth.
+4. Docs: DESIGN guard rails, junctions, abutments, the yard's gate sill and the budgets
+   (65,484 island parts, Roads 49,252); README tool lines. No terrain change (no
+   Island.VERSION bump, no re-bake).
+- Not checked in Studio (offline harnesses only). What to look at in Play: drive out of the gate
+  at full speed and along the fence across the throat on a bike and a kart (no hop); drive the
+  kerb into each viaduct end (the rail steers you off); come down the Lava Track onto Ember Basin
+  Road wide of the edge and turn early toward the Cinder Lands Viaduct (no rail end to hit).
 
 ## Review fixes 2026-12-02 (branch playtest/1202-minors, local only, not pushed)
 Two regressions the review found in the three minor fixes below. The whole suite passes.
