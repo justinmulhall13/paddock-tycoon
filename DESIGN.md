@@ -1690,6 +1690,15 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   best, green faster, yellow slower; no tyre-compound colours. No racing trim and no idle motion
   on Robux surfaces.
 - Vehicles are procedural (`BodyKit`); everything else procedural from `Util/Geometry`.
+- **Drivers** (2026-12-03, the owner: "the way I sat in the car was awful like off center. Also
+  slap a helmet on me"). The player's own avatar sits in every car on its centreline: a template's
+  Seat attachment is on x = 0, unrotated, and Roblox's SeatWeld only lifts the avatar straight up
+  from it (`tools/test_seat_fit.luau`; the Apex Hypercar is a centre-seat car between twin headrest
+  fairings). While seated in anything but a bicycle or the Sky Shuttle the player wears a racing
+  helmet (`Shared/Vehicle/Helmet`, built by VehicleService on the server so everyone sees it): a
+  shell in the car's Primary paint, a Secondary crown stripe and a dark visor band, sized from the
+  head (R15, R6, scaled), hats, hair and glasses hidden under it and put back when it comes off
+  (out of the seat, a death, a respawn, the car removed).
 - **Every model and build is screenshot-reviewed from all angles** (front, rear, both sides,
   top, low three-quarters, underside where visible) for z-fighting, gaps, floating parts and
   texture stretching before it ships. `tools/dev/zscan2.luau` finds coplanar faces that differ in

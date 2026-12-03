@@ -104,6 +104,10 @@ local impact = 0
 local clock = 0
 local hiddenParts: { BasePart | Decal } = {}
 local charHidden = false
+-- parts that join the character while it is hidden (the server's driver helmet, Shared/Vehicle/
+-- Helmet, replicates a moment after the seat weld) are hidden with it: the cockpit view's eye is
+-- inside the helmet shell, over the visor band
+local hiddenConn: RBXScriptConnection? = nil
 
 local castParams = RaycastParams.new()
 castParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -142,6 +146,10 @@ local function setCharacterHidden(hidden: boolean)
 		return
 	end
 	charHidden = hidden
+	if hiddenConn then
+		hiddenConn:Disconnect()
+		hiddenConn = nil
+	end
 	if hidden then
 		table.clear(hiddenParts)
 		local char = character
@@ -151,6 +159,12 @@ local function setCharacterHidden(hidden: boolean)
 					table.insert(hiddenParts, d)
 				end
 			end
+			-- (the next frame sets its LocalTransparencyModifier with the rest)
+			hiddenConn = char.DescendantAdded:Connect(function(d: Instance)
+				if d:IsA("BasePart") or d:IsA("Decal") then
+					table.insert(hiddenParts, d)
+				end
+			end)
 		end
 	else
 		for _, p in hiddenParts do

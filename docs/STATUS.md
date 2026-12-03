@@ -2,6 +2,42 @@
 
 Updated 2026-12-03. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Driver seated centred, and a helmet (lane seat, branch playtest/1203-seat, 2026-12-03)
+The owner, after a race: "the way I sat in the car was awful like off center. Also slap a helmet on
+me". Not checked in Studio (offline tests only).
+- Why off centre: the Apex Hypercar's Seat attachment sat at x = -0.55 (the left seat of a
+  two-seater), so the avatar sat 0.55 studs left of the centreline, 0.68 from the left tub wall and
+  1.78 from the right. Roblox's SeatWeld has no sideways term (C0 = (0, Seat.Size.Y / 2, 0) and C1 =
+  (0, -h, 0), both with the same -90 degree pitch), the seat is unrotated, the wheel track is
+  centred (ground() shifts nothing sideways) and no car pose moves the body, so the seat
+  attachment's X is the driver's X. Every other car was already on x = 0.
+- Fix: the Hypercar's seat is on the centreline (0, 0.72, 0.4), between its twin headrest fairings.
+  The Seat part's size is `BodyKit.SEAT_SIZE` (VehicleService uses it). Heights and fore-aft unchanged.
+- Seat points (x, y, z; root = the HumanoidRootPart a scale-1 R15 gets; walls = left / right
+  clearance at the hips): karts (0, 0.72, 0.45) root y 2.42; Cigar Classic (0, 0.62, 0.25) walls
+  0.78 / 0.78; Formula 3, Formula 2, GP-1, Evo, Champion, Aero-Formula (0, 0.62, 1.05) walls
+  0.64 / 0.64, rim 1.58, head top 4.52; Heritage '76 (0, 0.66, 0.8) walls 0.64 / 0.64; Hypercar
+  was (-0.55, 0.72, 0.4) walls 0.68 / 1.78, now (0, 0.72, 0.4) walls 1.24 / 1.24, rim 1.92, head top
+  4.62. Sky Shuttle unchanged: its pilot sits on the right (0.95) as in a real helicopter.
+- Helmet (`Shared/Vehicle/Helmet`): on the player's own avatar whenever they sit in anything but a
+  bicycle or the Sky Shuttle (the Grand Prix Motorbike too). A Primary shell (1.3 x the head's
+  largest size), a Secondary crown stripe and a dark wrap-round visor band, in the car's own paint
+  (team livery or Gold Livery). Built by VehicleService on the server inside the character, so every
+  player sees it; welded to the Head, Massless, no collisions, queries or touches. Hats, hair and
+  glasses are hidden while it is on (their own transparency saved on the Handle and put back). It
+  comes off when the seat empties (getting out, a death, a respawn) or the car is removed; a
+  re-entry puts it back on. DriveCamera's cockpit view (its eye is inside the shell) now also
+  hides character parts that arrive after it hid the driver, so the helmet that replicates a moment
+  after the seat weld never shows from inside.
+- Tests: `tools/test_seat_fit.luau` (new; fails on the old Hypercar seat), `tools/test_helmet.luau`
+  (new), `tools/test_wheel_clearance.luau`, `sh tools/test_services.sh`, selene, check_compile.
+- Studio checks: sit in the Hypercar and a GP-1 in a race and on the plot, from behind and above:
+  the avatar on the centreline, the helmet on, no hair or hat through it; R6 and a scaled avatar;
+  get out, die in the car and respawn: helmet gone, hair back; another player sees the helmet.
+  Known look: the stock sit pose keeps the torso upright, so most of it is above a single-seater's
+  rim, and the kart driver's thighs sit about 0.4 over the visible seat base (the seat height keeps
+  the feet off the ground in the stock pose). A reclined driving pose is a separate job.
+
 ## Owner play-test asks 2026-12-03: shoes before bike, FIND NEXT button, Apex Hypercar, races
 Branch `playtest/1203-pass` (local only, not pushed, not merged into master, not checked in
 Studio). It is `playtest/1203-shoes-first` plus the lanes `playtest/1203-guide`,
