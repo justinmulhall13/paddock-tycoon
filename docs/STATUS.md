@@ -2,6 +2,80 @@
 
 Updated 2026-12-03. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Race lane 2026-12-03 (branch playtest/1203-race, off playtest/1203-shoes-first)
+The owner's words: "make the starting position in the races random as well as the other npcs better
+drivers and as soon as I finish race boot me back to the hub. Like where the leaderboards are."
+Not yet checked in Studio (the main session does the Studio check below, then merges).
+
+**What a player notices**
+1. Random grid: every car starts from a random box, every race and every event. Players already drew
+   a random box (2026-11-23), but the AI rivals still filled the boxes left from the front back,
+   slowest car first; now they draw too (`Races.gridSlots`). Over 3,000 grids drawn by the real
+   `buildGrid` the slowest and fastest cars, entrants and AI, all average box 4.5 of 8 (the old rule:
+   slowest AI 1.3, fastest AI 7.0) and box against car speed correlates at -0.006 (old 0.53).
+2. Better AI rivals (`Races.AI_*`, `Races.aiSkill`, `SpeedProfile.build` with a skill under 1):
+   - they carry speed down the straights: the time they lose against the ideal goes into the
+     corners and braking. At skill 0.85 the fastest point of the lap is 91-94% of the ideal's top
+     speed (was 85%, every frame was scaled).
+   - better launches: lights reaction 0.12-0.3 s (was 0.18-0.45) and 97% of the car's acceleration
+     off the line and out of the pit box (was their skill, 62-98%); the first 100 studs within 0.06 s of
+     the ideal (old: 0.26-0.33 s behind).
+   - closer pace: each rival drives the lap time drawn for the field in whatever car it has (a rival
+     a rung up used to be out of reach, one a rung down a pushover). The field runs from 6% slower
+     than the median entrant's best up to it (was 9% slower to 2% faster), 0.86 for someone with
+     no circuit best (was 0.8).
+   - offline race model (`tools/test_race_ai.luau`, 3-lap Grand Prix, 8 cars, 400 races a row, no
+     tyre wear), player's win / podium / mean place, old then new:
+     | Player | GP-1 old | GP-1 new | Rental Kart old | Rental Kart new |
+     |---|---|---|---|---|
+     | newcomer, no best, racing at 0.84 | 94% / 100% / 1.05 | 4% / 51% / 3.45 | 5% / 55% / 3.34 | 6% / 59% / 3.27 |
+     | decent, best 0.90, racing at 0.88 | 4% / 56% / 3.42 | 4% / 54% / 3.46 | 2% / 31% / 4.16 | 7% / 59% / 3.21 |
+     | decent on a good day, racing at 0.90 | 24% / 88% / 2.28 | 80% / 100% / 1.22 | 2% / 44% / 3.77 | 84% / 100% / 1.16 |
+     | fast, best 0.95, racing at 0.94 | 12% / 72% / 2.84 | 21% / 87% / 2.37 | 2% / 36% / 3.98 | 27% / 91% / 2.21 |
+     The biggest change is for anyone without a saved circuit best (a fresh Studio session counts):
+     the old field at 0.71-0.82 was beaten 94% of the time in the GP-1. To make it harder for
+     players with a best, raise `AI_SKILL_SPREAD`'s top to 0.01: the model gives a decent player
+     2% wins and 4th on average at 0.88, 27% wins at their best (`luau build/test_race_ai.luau -a
+     0.86 -0.06 0.01 400` after bundling).
+   - There were no "mistake" or "wide moment" rates to lower: the AI never left its profile. A
+     shaped profile costs about 22 ms to build on the server (the old scaled one rebuilt the ideal,
+     about 24 ms), once per car and skill (cached).
+3. Back to the hub at the flag: the moment you take the chequered flag the server streams the
+   infield plaza in, removes your race car and puts you on foot in front of the three leaderboards
+   (`Circuit.BoardsArrival`, (76, 0) within 6 studs, facing TOP EARNERS; `Lobby.boardsCFrame`,
+   `RaceService` sendToBoards). You stay entered until the race ends, so the standings tower, the
+   held finish moments and the results card work as before; prize, place, stats and trophies are
+   paid at the results exactly as before. When the race closes, anyone still running in their race
+   car is moved there too. Cleanup no longer sends anyone at the leaderboards home to their paddock
+   (it did for every finisher on foot away from their plot). Quit, retired and disqualified drivers
+   go home to their paddock as before. The board positions moved into `Circuit.PlazaBoards`
+   (WorldHub builds from it, same places).
+
+**Tests:** `tools/test_grid.luau` (every car's box near even, first AI ahead of the second half the
+time), `tools/services/race_cycle.luau` (slot 3: a driver still running at the close goes to the
+boards; slot 4: a finisher goes at the flag, streamed first, car removed, velocity cleared, still
+entered, paid / listed / counted the same, the runner at the results, the quitter home, cleanup
+leaves the boards alone; slot 5: 3,000 real `buildGrid` draws, box against speed, AI pace window;
+the test now uses a seeded random stream), `tools/test_race_ai.luau` (new, bundled, run by
+`tools/test_services.sh`), `tools/check_circuit.luau` (the arrival is on the paving, clear of the
+flags, planters, kiosk and lamps, 25-50 studs in front of each board). All fail on the old code.
+
+**Studio checks** (Play, StreamingEnabled on; `/race GrandPrix 0`, enter with a car):
+- On the grid: watch the AI cars' boxes over two or three races: the fast and slow rival cars are
+  mixed through the grid, not slowest at the front.
+- Lights out: the AI cars get away cleanly with you; down the main straight they hold close to
+  their top speed (the GP-1 rivals should not be visibly crawling); they lose time in the hairpins.
+- Take the flag (drive a lap of a One-Lap Shootout, `/race Shootout 0`): within a second or two you
+  are standing on the plaza facing TOP EARNERS with the other two boards either side; no fall, no
+  slide, the camera behind you (not stuck on the car view), the standings tower still showing, no
+  QUIT RACE button. When the race ends the results card shows your place and prize and the cash
+  goes up by it; the win/podium celebration and any trophy strip play as before.
+- With a second player still running when you finish: they keep racing undisturbed; when the
+  grace runs out they land at the boards too.
+- After the results (10 s): nobody at the boards is moved to their paddock; QUIT RACE mid-race
+  still sends you home to your paddock.
+- Night: the boards are lit and readable from the arrival spot.
+
 ## Open-world pass: Studio drive 2026-12-03 (merged into master)
 The main session stopped the owner's Play session (owner's yes), synced `outdoor/1202-pass` plus a
 road-following mode for the Studio autopilot (README, "Studio autopilot") and drove the GP-1 with

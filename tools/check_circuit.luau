@@ -139,6 +139,48 @@ for _, s in Circuit.Stands do
 	end
 end
 
+-- the finish arrival in front of the plaza leaderboards (RaceService sendToBoards): every point of
+-- its spread on the plaza paving, clear of the monument's dais and team flags (radius 36), the
+-- planters, the daily kiosk and the corner lamps (WorldHub), and in front of all three boards'
+-- screens, 25 to 50 studs from each
+do
+	local A = Circuit.BoardsArrival
+	local pz = Circuit.Plaza
+	local things = {
+		{ name = "monument flags", x = 0, z = 0, r = 36 + 3 },
+		{ name = "planter", x = 40, z = 62, r = 6 },
+		{ name = "planter", x = 40, z = -62, r = 6 },
+		{ name = "daily kiosk", x = 0, z = -62, r = 12 },
+		{ name = "lamp", x = pz.x1 - 14, z = pz.z1 - 4, r = 3 },
+		{ name = "lamp", x = pz.x1 - 14, z = pz.z0 + 4, r = 3 },
+	}
+	for k = 0, 15 do
+		local a = k * math.pi / 8
+		for _, r in { 0, A.spread } do
+			local x, z = A.x + math.cos(a) * r, A.z + math.sin(a) * r
+			if x < pz.x0 + 10 or x > pz.x1 - 10 or z < pz.z0 + 10 or z > pz.z1 - 10 then
+				fail(("finish arrival (%.0f,%.0f) is off the plaza paving"):format(x, z))
+			end
+			for _, t in things do
+				local d = math.sqrt((x - t.x) ^ 2 + (z - t.z) ^ 2)
+				if d < t.r + 3 then
+					fail(("finish arrival (%.0f,%.0f) only %.1f from the %s"):format(x, z, d, t.name))
+				end
+			end
+			for _, b in Circuit.PlazaBoards do
+				local fx, fz = b.face[1] - b.at[1], b.face[2] - b.at[2]
+				local dx, dz = x - b.at[1], z - b.at[2]
+				local d = math.sqrt(dx * dx + dz * dz)
+				local facing = (fx * dx + fz * dz) / (math.sqrt(fx * fx + fz * fz) * d)
+				if d < 25 or d > 50 or facing < 0.6 then
+					fail(("finish arrival (%.0f,%.0f): the %s board is %.0f away, facing %.2f"):format(x, z, b.title, d, facing))
+				end
+			end
+		end
+	end
+	print(("finish arrival: (%d,%d) within %d, in front of the %d plaza boards"):format(A.x, A.z, A.spread, #Circuit.PlazaBoards))
+end
+
 -- record board
 do
 	local b = Circuit.RecordBoard

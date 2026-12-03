@@ -964,9 +964,9 @@ function WorldHub.build(parent: Instance?): Model
 	monument(hub)
 	showroom(hub)
 	dailyKiosk(hub)
-	leaderboard(hub, CFrame.lookAt(Vector3.new(100, 0, -36), Vector3.new(20, 0, -10)), "MOST SEASONS", "Seasons")
-	leaderboard(hub, CFrame.lookAt(Vector3.new(108, 0, 0), Vector3.new(0, 0, 0)), "TOP EARNERS", "Money")
-	leaderboard(hub, CFrame.lookAt(Vector3.new(100, 0, 36), Vector3.new(20, 0, 10)), "FASTEST LAP", "GPLap")
+	for _, b in Circuit.PlazaBoards do
+		leaderboard(hub, CFrame.lookAt(Vector3.new(b.at[1], 0, b.at[2]), Vector3.new(b.face[1], 0, b.face[2])), b.title, b.stat)
+	end
 	paths(hub, rng)
 	-- spawn: invisible, on the race lobby pad (World.Lobby) behind the starting grid, facing the
 	-- circuit. Every session starts here; respawns after a claim go to the plot.

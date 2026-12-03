@@ -380,14 +380,30 @@ the centre, is `docs/specs/island.md`.
   | One-Lap Shootout | 1 | x0.8 |
 
 - **Grid.** Up to 12 cars. Each entrant brings their fastest owned ground vehicle (bikes count;
-  on foot cannot enter). Every entrant draws a random grid box, anywhere from pole to the back
-  (`Races.gridSlots`; owner, play-test 2026-11-23: "the player always starts first"); the AI fill
-  the boxes left over from the front back, slowest car first. Fictional AI rivals fill small
-  grids up to 8 cars, on cars one rung either side of the
-  entrants'. Their pace adapts to the field: an entrant's skill is the ideal lap of the car
-  their circuit best was set in over that best (0.8 before they have one), and the AI spread
-  runs from 9% slower to 2% faster than the median entrant, inside 0.62-0.985 of the ideal
-  profile. A driver who matches their best lap fights for the win; a newcomer is not lapped.
+  on foot cannot enter). The whole starting order is drawn at random every race, in every event:
+  every entrant and every AI rival draws a box anywhere from pole to the back, with no order by
+  car speed, entry order or skill (`Races.gridSlots`; owner, play-test 2026-11-23: "the player
+  always starts first"; 2026-12-03: "make the starting position in the races random". Until then
+  the AI filled the boxes left over from the front back, slowest car first). Fictional AI rivals
+  fill small grids up to 8 cars, on cars one rung either side of the entrants'.
+- **AI rivals' pace** (owner, 2026-12-03: "make the other npcs better drivers"; `Races.AI_*`).
+  An entrant's skill is the ideal lap of the car their circuit best was set in over that best
+  (0.86 before they have one). Each rival draws a pace from 6% slower than the median entrant's
+  skill up to it (never quicker than that best), as a share of the ideal lap of the entrant's car
+  it was drawn round, and drives that lap time in its own car (`Races.aiSkill`, inside 0.62-0.985
+  of its own ideal), so a rival a rung up is not out of reach and one a rung down is no pushover.
+  Its speed profile loses the time where a driver does: in the corners and the braking for them,
+  a little everywhere, with the straights close to the car's top speed (`SpeedProfile.build` with
+  a skill under 1: at 0.85, 91-94% of the ideal's top speed and 68-81% of its slowest corner
+  speed). It reacts to the lights in 0.12-0.3 s and launches (and leaves its pit box) on 97% of
+  the car's acceleration. Until 2026-12-03 the spread was 9% slower to 2% faster in whatever car
+  it drew (a rival a rung up was out of reach), 0.8 for a newcomer, every profile frame was
+  scaled (a rival on 0.8 drove the straights at 80% of its top speed), the reaction 0.18-0.45 s and
+  the launch at the skill's share of the acceleration. `tools/test_race_ai.luau` races both rules
+  on the real circuit (3-lap Grand Prix, 8 cars, no tyre wear): a decent player (best 0.90) racing
+  at 0.88 finishes about 3.2-3.5th, on the podium about half the time and wins about 5%; matching
+  their best they win about 80%; a newcomer racing at 0.84 now faces a real field (GP-1: won 94%,
+  now 4%); a fast player (best 0.95, racing 0.94) averages about 2.3rd.
 - **Start.** Cars are held on the grid (engines can rev), then five red lights come on one per
   second, hold for a random moment and go out. Holding is only enforced by the driver's client,
   so the server watches each car from its grid box through the whole 12-second grid wait and the
@@ -414,10 +430,23 @@ the centre, is `docs/specs/island.md`.
   the AI would have run rather than a field frozen part-way. That run-out is silent (no toasts,
   no standings updates), every AI stop in it goes ahead without waiting for a busy crew, and an
   AI lap in it can beat the retired player's fastest lap and so take the fastest-lap bonus from
-  them. The results show for 10 s (`Races.RESULTS_SECONDS`), then every entrant is sent home to
-  their paddock: anyone in their race car, on foot at the circuit or in the pits, and every
-  classified driver on foot anywhere away from their plot (the stands, the podium, the plaza);
-  a driver who already left in another vehicle is left alone (owner, play-test 2026-11-23).
+  them. **Back to the hub at the flag** (owner, 2026-12-03: "as soon as I finish race boot me
+  back to the hub. Like where the leaderboards are"): the moment a driver takes the chequered
+  flag the server streams in the infield plaza in front of the three leaderboards
+  (`Circuit.BoardsArrival`: a random point within 6 studs of (76, 0), facing TOP EARNERS, clear of
+  the monument's flags and the planters, checked by `tools/check_circuit.luau`), removes the race
+  car (the client's drive camera lets go), and puts them there on foot with no velocity
+  (`RaceService` sendToBoards, `Lobby.boardsCFrame`). They stay entered until the race ends, so
+  the standings tower, the held finish moments (UI/Celebrate) and the results card work as before;
+  place, prize, trophies and stats are paid at the results exactly as before. When the race closes
+  (the grace runs out, the cap, or the last runner finishes), anyone still running in their race
+  car goes to the leaderboards the same way. The results show for 10 s (`Races.RESULTS_SECONDS`),
+  then cleanup sends home to their paddock anyone still in a race car, on foot at the circuit or
+  in the pits, and every classified driver on foot away from their plot who was not sent to the
+  leaderboards (until 2026-12-03 this sent every finisher home from the plaza too); a driver at the
+  leaderboards stays there. A driver who quits, retires or is disqualified goes home to their
+  paddock as before, and one who already left in another vehicle is left alone (owner, play-test
+  2026-11-23).
 - **Tyres and traction** (`Config/Tyres`). Every race car's traction starts at 100% and wears
   at the 10 Hz race tick, from distance and cornering load: 0.72% per 1,000 studs plus 5.5% per
   1,000 studs per g of lateral load (capped at 5 g; 0.4 of the old rate since 2026-11-19, the

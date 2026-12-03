@@ -1,9 +1,14 @@
 --!strict
--- Grand Prix grid boxes (play-test 2026-11-23: "the player always starts first"). Run from the
--- repo root:  luau tools/test_grid.luau
--- Races.gridSlots gives each entrant a random box and the AI the rest. Checks, over many draws:
+-- Grand Prix grid boxes (play-test 2026-11-23: "the player always starts first"; owner
+-- 2026-12-03: "make the starting position in the races random"). Run from the repo root:
+--   luau tools/test_grid.luau
+-- Races.gridSlots draws the whole starting order at random, entrants and AI rivals alike.
+-- Checks, over many draws:
 --   * every box from 1 to the grid size is used exactly once, entrants and AI together
---   * the AI boxes come front to back (RaceService fills them with its slowest-first order)
+--   * every car, entrant or AI (RaceService hands the AI their boxes in the order it drew their
+--     cars, whatever their speed), lands in every box near evenly: the AI no longer fill the boxes
+--     left over from the front back, slowest car first
+--   * no two cars' boxes follow each other (the first AI is not usually ahead of the second)
 --   * a lone player lands in every box of a full grid, near evenly (pole is no longer a given)
 --   * more entrants than boxes: only as many entrants as boxes get one
 local Races = require("../src/shared/Config/Races")
@@ -22,7 +27,7 @@ local function pick(n: number): number
 	return math.floor(seed / 2147483648 * n) + 1
 end
 
--- 1. a partition of the grid, the AI front to back
+-- 1. a partition of the grid
 for players = 0, 4 do
 	for total = math.max(players, 1), Races.MAX_GRID do
 		for _ = 1, 50 do
@@ -36,7 +41,7 @@ for players = 0, 4 do
 			for k, s in ai do
 				check(s >= 1 and s <= total and not seen[s], "%d/%d: AI box %d repeated or off the grid", players, total, s)
 				seen[s] = true
-				check(k == 1 or s > ai[k - 1], "%d/%d: AI boxes not front to back", players, total)
+				local _ = k
 			end
 		end
 	end
@@ -57,7 +62,42 @@ do
 	print(("lone player over %d races: %s"):format(N, table.concat(counts, " ")))
 end
 
--- 3. more entrants than boxes
+-- 3. every car of a mixed grid starts anywhere: 2 entrants and 6 AI (RaceService lists the AI in
+-- the order it drew their cars), each car's box near even over every box, and the first AI ahead
+-- of the second about half the time
+for _, shape in { { 1, Races.AI_FILL_TO }, { 2, Races.AI_FILL_TO }, { 3, Races.MAX_GRID } } do
+	local players, total = shape[1], shape[2]
+	local N = 12000
+	local counts: { { number } } = {}
+	for c = 1, total do
+		counts[c] = table.create(total, 0)
+	end
+	local firstAhead = 0
+	for _ = 1, N do
+		local mine, ai = Races.gridSlots(players, total, pick)
+		for c, s in mine do
+			counts[c][s] += 1
+		end
+		for k, s in ai do
+			counts[players + k][s] += 1
+		end
+		if ai[1] and ai[2] and ai[1] < ai[2] then
+			firstAhead += 1
+		end
+	end
+	local want = N / total
+	for c = 1, total do
+		for box = 1, total do
+			local got = counts[c][box]
+			check(math.abs(got - want) < want * 0.2, "%d entrants, %d cars: car %d (%s) in box %d %d times in %d (want about %d)", players, total, c, if c <= players then "entrant" else "AI", box, got, N, math.floor(want))
+		end
+	end
+	check(math.abs(firstAhead / N - 0.5) < 0.03, "%d entrants, %d cars: the first AI starts ahead of the second in %.0f%% of grids (want about 50%%)", players, total, 100 * firstAhead / N)
+	local backAI = counts[total][total]
+	print(("%d entrants, %d cars over %d grids: last AI on pole %d, at the back %d; first AI ahead of second %.1f%%"):format(players, total, N, counts[total][1], backAI, 100 * firstAhead / N))
+end
+
+-- 4. more entrants than boxes
 do
 	local mine, ai = Races.gridSlots(Races.MAX_GRID + 3, Races.MAX_GRID, pick)
 	check(#mine == Races.MAX_GRID and #ai == 0, "an over-full grid gives %d entrants boxes and %d to the AI", #mine, #ai)

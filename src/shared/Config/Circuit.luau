@@ -157,6 +157,21 @@ Circuit.BRIDGE_WIDTH = 10
 -- The infield plaza (WorldHub builds it) and the paths to the bridges.
 Circuit.Plaza = { x0 = -130, z0 = -90, x1 = 130, z1 = 90 }
 
+-- The three leaderboards on the plaza's east side (WorldHub): each stands at `at` (x, z) with its
+-- screen facing `face`, toward the trophy monument at the plaza's centre.
+export type PlazaBoard = { title: string, stat: string, at: { number }, face: { number } }
+Circuit.PlazaBoards = {
+	{ title = "MOST SEASONS", stat = "Seasons", at = { 100, -36 }, face = { 20, -10 } },
+	{ title = "TOP EARNERS", stat = "Money", at = { 108, 0 }, face = { 0, 0 } },
+	{ title = "FASTEST LAP", stat = "GPLap", at = { 100, 36 }, face = { 20, 10 } },
+} :: { PlazaBoard }
+
+-- Where a driver lands on foot the moment they take the chequered flag (owner, 2026-12-03: "as
+-- soon as I finish race boot me back to the hub. Like where the leaderboards are"): open paving
+-- between the monument's team flags (36 from the centre) and the boards, a random point within
+-- `spread` of (x, z), facing TOP EARNERS. tools/check_circuit.luau keeps it clear.
+Circuit.BoardsArrival = { x = 76, z = 0, spread = 6, lookX = 108, lookZ = 0 }
+
 -- LAP RECORD board beside the start/finish straight (behind the pit lane, facing the stands).
 Circuit.RecordBoard = { x = -330, z = -249, width = 44, height = 26, legs = 13 }
 

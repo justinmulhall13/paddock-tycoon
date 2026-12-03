@@ -595,6 +595,8 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
 ```lua
 SpeedProfile.build(path: TrackPath.Path, vehicleId: string, skill: number?): Profile
 	-- forward/backward pass over curvature using VehicleSpecs.envelope; cached per path+vehicle+skill.
+	-- skill < 1 (2026-12-03): the ideal lap / this lap; the time is lost mostly in the corners and
+	-- braking (straights near top speed), the shape solved so the lap is exactly ideal / skill.
 	-- A bend's speed is the lowest of the tyres' limit, the bike rider's steering-lock reach and the
 	-- speed the drive can hold against the bend's tyre drag (VehicleSpecs.bendDrag); the forward
 	-- pass runs twice round the lap; a dirt (Ground) track adds its rolling drag

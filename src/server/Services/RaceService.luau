@@ -65,7 +65,6 @@ local SPEED_SLACK = 1.35 -- most a car can advance along the lap, as a multiple 
 local BURST = 0.6
 local JOIN_COOLDOWN = 0.5
 local GRID_RETRY = 1.5
-local AI_REACTION = { 0.18, 0.45 } -- seconds from lights out
 local LAUNCH_STEP = 0.05 -- AI standing-start samples
 local LAUNCH_SUBSTEP = 0.01
 local LAUNCH_MAX = 25
@@ -75,6 +74,7 @@ local PIT_SUBSTEP = 0.05 -- seconds per step of an AI rival's pit run
 local AI_BOX_WAIT = 8 -- seconds an AI rival waits at its box for a busy crew before going without
 local ENV_STEP = 2 -- studs/s between samples of an AI rival's acceleration and braking envelope
 local RUN_OUT_YIELD = 200 -- race ticks of the AI run-out (runOutAI) between yields
+local BOARDS_STREAM_TIMEOUT = 4 -- seconds the finish arrival at the leaderboards may take to stream in
 
 -- An AI rival's run through the pit lane, by race distance. Phases use the players' PitState
 -- names: "Lane" (in, braking for the limit and then its box), "Wait" (at the box, crew busy),
@@ -136,6 +136,7 @@ type Car = {
 	disqualified: boolean,
 	paid: number?, -- players: settled before the results (took the flag, then left the game)
 	paidFastest: boolean?, -- that settlement included the fastest-lap bonus
+	atBoards: boolean, -- players: sent to the leaderboards (sendToBoards): cleanup leaves them there
 	-- tyres and pit stops
 	traction: number, -- % of a fresh tyre's grip left (Config/Tyres)
 	bicycle: boolean, -- a pedal bicycle: its tyres never wear (Tyres.BIKE_WEAR), it never pits
@@ -474,6 +475,7 @@ local function newCar(id: string, player: Player?, name: string, team: string, v
 		jumped = false,
 		newRecord = false,
 		disqualified = false,
+		atBoards = false,
 		traction = Tyres.FULL,
 		-- only a pedal bicycle keeps fresh tyres; the Grand Prix Motorbike wears and pits like a car
 		bicycle = Vehicles.ById[vehicle].class == "Bicycle",
@@ -575,6 +577,49 @@ local function sendOff(car: Car)
 	clearEntry(p)
 end
 
+-- The driver's race is over (took the flag, or still running when the race closed): out of the
+-- race car and on foot on the infield plaza in front of the leaderboards (owner, 2026-12-03: "as
+-- soon as I finish race boot me back to the hub. Like where the leaderboards are";
+-- Lobby.boardsCFrame). The arrival streams in first while the driver still has the car (this
+-- yields: callers spawn it), then the race car is removed (its seat with it, so the client's
+-- drive camera lets go and the camera follows the character again), the character is moved and
+-- its velocity cleared, so it lands standing. Place, prize, trophies and the results card are the
+-- race's as before; RaceEntered stays until cleanup (UI/Celebrate holds an entrant's finish
+-- moments for the results card). A driver who died or left meanwhile is left alone; cleanup no
+-- longer sends a driver who is at the boards home to their paddock.
+local function sendToBoards(car: Car)
+	local p = car.player
+	if not p or not p.Parent or car.atBoards or car.dnf or car.disqualified then
+		return
+	end
+	car.atBoards = true
+	local cf = Lobby.boardsCFrame()
+	pcall(function()
+		p:RequestStreamAroundAsync(cf.Position, BOARDS_STREAM_TIMEOUT)
+	end)
+	if not p.Parent then
+		return
+	end
+	local model = VehicleService.active(p)
+	if model and model:GetAttribute("Mode") == "Race" then
+		VehicleService.despawn(p)
+	elseif model then
+		return -- already away in another vehicle: left alone
+	end
+	local char = p.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not char or not char.Parent or not hum or not root or hum.Health <= 0 then
+		return
+	end
+	if hum.SeatPart ~= nil then
+		hum.Sit = false
+	end
+	char:PivotTo(cf)
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+end
+
 local function finish(r: Race, car: Car, tc: number)
 	car.finished = true
 	car.time = tc - (r.lightsOut or tc) + car.penalty
@@ -589,6 +634,7 @@ local function finish(r: Race, car: Car, tc: number)
 	if p and p.Parent then
 		p:SetAttribute("LapStart", nil)
 		markDone(car)
+		task.spawn(sendToBoards, car) -- the moment they take the flag: to the leaderboards
 	end
 	if r.state == States.Racing then
 		if r.quiet then
@@ -943,7 +989,7 @@ local function pitStep(car: Car, run: PitRun, t0: number, dt: number, quiet: boo
 				target = math.min(vp, limit)
 			end
 			if v < target then
-				v = math.min(target, v + envelopeAt(env.accel, v) * car.skill * h)
+				v = math.min(target, v + envelopeAt(env.accel, v) * Races.AI_LAUNCH * h)
 			else
 				v = math.max(target, v - brake / Tyres.AI_BRAKE * h)
 			end
@@ -1080,14 +1126,14 @@ end
 local function prepareAI(car: Car)
 	local profile = SpeedProfile.build(path, car.vehicle, car.skill)
 	car.profile = profile
-	car.react = rng:NextNumber(AI_REACTION[1], AI_REACTION[2])
+	car.react = rng:NextNumber(Races.AI_REACTION[1], Races.AI_REACTION[2])
 	local samples = { 0 }
 	local v, d, el = 0, 0, 0
 	local per = math.max(1, math.floor(LAUNCH_STEP / LAUNCH_SUBSTEP + 0.5))
 	while el < LAUNCH_MAX do
 		for _ = 1, per do
 			local a = VehicleSpecs.envelope(car.vehicle, v)
-			v += math.max(0, a) * car.skill * LAUNCH_SUBSTEP
+			v += math.max(0, a) * Races.AI_LAUNCH * LAUNCH_SUBSTEP
 			d += v * LAUNCH_SUBSTEP
 		end
 		el += LAUNCH_STEP
@@ -1570,7 +1616,7 @@ local function buildGrid(id: number, event: Races.Event): Race?
 	}
 	-- AI rivals fill small grids, in rival team colours, on cars near the entrants'
 	local aiCount = math.clamp(Races.AI_FILL_TO - #list, 0, Races.MAX_GRID - #list)
-	-- every entrant draws a random grid box; the AI take the rest from the front back
+	-- every car draws a random grid box, entrants and AI alike (Races.gridSlots)
 	local mySlots, aiSlots = Races.gridSlots(#list, #list + aiCount, function(n: number): number
 		return rng:NextInteger(1, n)
 	end)
@@ -1607,7 +1653,7 @@ local function buildGrid(id: number, event: Races.Event): Race?
 		for i, v in lad do
 			rungOf[v.id] = i
 		end
-		type AI = { name: string, team: string, vehicle: string, vmax: number, tie: number }
+		type AI = { name: string, team: string, vehicle: string, base: string }
 		local ais: { AI } = {}
 		for k = 1, aiCount do
 			local base = list[rng:NextInteger(1, #list)].vehicle
@@ -1617,16 +1663,9 @@ local function buildGrid(id: number, event: Races.Event): Race?
 				name = names[((k - 1) % #names) + 1],
 				team = rivals[((k - 1) % #rivals) + 1],
 				vehicle = v.id,
-				vmax = v.vmax,
-				tie = rng:NextNumber(),
+				base = base,
 			})
 		end
-		table.sort(ais, function(a, b)
-			if a.vmax ~= b.vmax then
-				return a.vmax < b.vmax
-			end
-			return a.tie < b.tie
-		end)
 		-- the field centres on the median entrant's own pace (see Races.AI_SKILL_SPREAD)
 		local skills = {}
 		for _, e in list do
@@ -1639,7 +1678,9 @@ local function buildGrid(id: number, event: Races.Event): Race?
 		for k, a in ais do
 			local slot = aiSlots[k]
 			local car = newCar("ai" .. k, nil, a.name, a.team, a.vehicle, slot)
-			car.skill = math.floor(rng:NextNumber(lo, hi) / 0.005 + 0.5) * 0.005
+			-- its pace is drawn as a share of the ideal lap in the car it was drawn round, and driven
+			-- at that lap time in its own car (Races.aiSkill)
+			car.skill = Races.aiSkill(rng:NextNumber(lo, hi), a.vehicle, a.base)
 			car.d0 = lineDistance(CircuitPath.gridSlot(slot).Position)
 			car.t.distance = car.d0
 			table.insert(r.cars, car)
@@ -1793,6 +1834,9 @@ local function results(r: Race)
 		local fastestLap = fastest ~= nil and fastest.id == car.id
 		if car.player then
 			markDone(car)
+			-- the race closed while they were still running: their race is over too, so the
+			-- leaderboards as at the flag (a retired or disqualified driver is not moved)
+			task.spawn(sendToBoards, car)
 		end
 		local cash = 0
 		if car.paid ~= nil then
@@ -1952,8 +1996,10 @@ end
 -- Race over (or aborted), once the results have shown: clear the race cars and send the entrants
 -- home to their paddock (owner, 2026-11-23: "automatically teleport the player back"): everyone
 -- in their race car, out of it with the car still parked (the get-back-in countdown), on foot at
--- the circuit after the car was removed, and every classified driver (finished, or running at the
--- end) on foot anywhere away from their plot (the stands, the podium, the plaza). A retired driver
+-- the circuit after the car was removed, and every classified driver on foot anywhere away from
+-- their plot (the stands, the podium) who was not sent to the leaderboards. A driver who took the
+-- flag, or was still running when the race closed, is already at the leaderboards (sendToBoards,
+-- owner 2026-12-03) and stays there unless they wandered back onto the circuit. A retired driver
 -- who already left, or anyone who has since got into another vehicle, is left alone.
 local function cleanup(r: Race?)
 	if r then
@@ -1966,7 +2012,7 @@ local function cleanup(r: Race?)
 					VehicleService.despawn(p)
 				end
 				local classified = not car.dnf and not car.disqualified
-				if inRaceCar or onFootAtCircuit(p) or (classified and awayOnFoot(p)) then
+				if inRaceCar or onFootAtCircuit(p) or (classified and not car.atBoards and awayOnFoot(p)) then
 					sendHome(p)
 				end
 				clearEntry(p)
