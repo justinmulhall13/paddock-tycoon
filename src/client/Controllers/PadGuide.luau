@@ -21,8 +21,9 @@
 -- ahead (SPACING studs apart); the arrow over the pad shows through walls, so a pad far off or
 -- upstairs can be seen from anywhere on the plot.
 --
--- Hidden in a Grand Prix (RaceEntered), while a panel is open (OpenPanel), off the player's own
--- plot, when nothing is affordable, and once they have walked onto the pad (it buys). On foot and
+-- Hidden in a Grand Prix (RaceEntered, until let go at the leaderboards past the flag:
+-- RaceFinished), while a panel is open (OpenPanel), off the player's own plot, when nothing is
+-- affordable, and once they have walked onto the pad (it buys). On foot and
 -- in a vehicle alike: a pad buys only when walked onto (Services/BuyPads), so a driver who parks on
 -- it, or a player on a pad that turns affordable or comes up under them, still sees the ring round
 -- their feet until they step off and back on (PadGuidePick.bought).
@@ -129,6 +130,12 @@ local path = PathfindingService:CreatePath({
 })
 
 -- ─────────────────────────────── building ───────────────────────────────
+
+-- entered in a Grand Prix and not yet let go at the leaderboards past the flag (as Races.held)
+local function raceHeld(): boolean
+	local entry = player:GetAttribute("RaceEntered")
+	return entry ~= nil and player:GetAttribute("RaceFinished") ~= entry
+end
 
 local function plain(p: BasePart)
 	p.Anchored = true
@@ -523,7 +530,7 @@ local function step()
 		synced = State.synced,
 		plot = plot,
 		onPlot = onPlot,
-		race = player:GetAttribute("RaceEntered") ~= nil,
+		race = raceHeld(),
 		panel = player:GetAttribute("OpenPanel") ~= nil,
 		target = pick ~= nil,
 		onTarget = pick ~= nil and over == pick and overBought,

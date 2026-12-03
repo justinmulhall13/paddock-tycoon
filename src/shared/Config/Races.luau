@@ -84,7 +84,11 @@ Races.OPEN_SECONDS = Races.ENTRY_LEAD - Races.ENTRIES_CLOSE_LEAD
 Races.LIGHTS_OUT_DELAY = { 0.6, 2.4 } -- random hold with all five lit
 Races.FINISH_GRACE = 50 -- after the winner finishes, others have this long to cross the line
 Races.MAX_DURATION = 9 * 60 -- hard cap from lights out
-Races.RESULTS_SECONDS = 10 -- results shown, then every entrant is sent home to their paddock (2026-11-23: was 14)
+-- results shown, then the race lets everyone go (2026-11-23: was 14). A driver who took the flag, or was
+-- still running when the race closed, is already at the leaderboards (RaceService sendToBoards,
+-- 2026-12-03) and stays there; only a driver still in a race car, on foot at the circuit or a
+-- classified driver elsewhere on foot away from their plot goes home to their paddock.
+Races.RESULTS_SECONDS = 10
 Races.JUMP_START_PENALTY = 5
 Races.JUMP_START_DISTANCE = 2.5 -- studs moved before lights out = jump start
 -- Fastest believable GP lap as a fraction of the car's ideal lap (LapTimes.GP). A racing line beats
@@ -151,9 +155,24 @@ end
 -- two on the real circuit.
 Races.AI_SKILL = { 0.62, 0.985 } -- hard band for any AI rival in its own car
 Races.AI_SKILL_DEFAULT = 0.86 -- an entrant with no circuit best yet
-Races.AI_SKILL_SPREAD = { -0.06, 0.0 } -- AI pace relative to the median entrant's skill (never quicker than their best)
+-- AI pace relative to the median entrant's skill: the quickest rivals up to 2% quicker than the
+-- median entrant's best (as the old field), the slowest 7% slower (was 9%). 2026-12-03 review: a
+-- first cut topped out at their best, which left anyone with a circuit best a field no harder than
+-- before; with this window every GP-1 and Hypercar row of tools/test_race_ai.luau is harder than
+-- the old rules and a decent driver still wins now and then.
+Races.AI_SKILL_SPREAD = { -0.07, 0.02 }
 Races.AI_REACTION = { 0.12, 0.3 } -- seconds from lights out to an AI rival's first move
 Races.AI_LAUNCH = 0.97 -- share of the car's acceleration an AI rival uses off the grid and out of its box
+
+-- Whether race `raceId` still holds a player: entered in it (the player attribute RaceEntered) and
+-- not yet past the flag (RaceFinished: RaceService sets it to the race's id once a finisher stands
+-- at the leaderboards, owner 2026-12-03: "as soon as I finish race boot me back to the hub"). A
+-- finisher is free of the race's locks (the menus, the shop, PADDOCK, getting a car out) while the
+-- standings tower, the held finish moments and the results card still treat them as an entrant
+-- (those read RaceEntered alone). Pass the entry itself as `raceId` for "any race".
+function Races.held(raceId: any, entered: any, finished: any): boolean
+	return raceId ~= nil and entered == raceId and finished ~= entered
+end
 
 -- An AI rival's skill in its own car `vehicle` for a pace `drawn` (a share of the ideal lap) in
 -- the car `base` it was drawn round: the same lap time, rounded to 0.005 (the speed profiles are

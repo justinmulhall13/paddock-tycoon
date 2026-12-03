@@ -263,10 +263,10 @@ local function raceState(): string
 	return str(workspace:GetAttribute("RaceState")) or Races.States.Idle
 end
 
+-- entered in the current race and not yet let go at the leaderboards past the flag (Races.held)
 local function enteredRace(): boolean
 	local id = workspace:GetAttribute("RaceId")
-	local mine = player:GetAttribute("RaceEntered")
-	return id ~= nil and mine ~= nil and mine == id
+	return Races.held(id, player:GetAttribute("RaceEntered"), player:GetAttribute("RaceFinished"))
 end
 
 local function raceLive(): boolean
@@ -3870,6 +3870,7 @@ do
 			workspace:GetAttributeChangedSignal(attr):Connect(onRaceChanged)
 		end
 		player:GetAttributeChangedSignal("RaceEntered"):Connect(onRaceChanged)
+		player:GetAttributeChangedSignal("RaceFinished"):Connect(onRaceChanged)
 		player:GetAttributeChangedSignal("OpenPanel"):Connect(function()
 			local open = player:GetAttribute("OpenPanel")
 			if isOpen and open ~= nil and open ~= PANEL_NAME then

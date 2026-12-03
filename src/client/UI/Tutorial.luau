@@ -164,9 +164,11 @@ local function raceState(): string
 	return if type(s) == "string" then s else Races.States.Idle
 end
 
+-- an entrant the race still holds (past the flag at the leaderboards it lets go: Races.held)
 local function raceLocked(): boolean
 	local id = workspace:GetAttribute("RaceId")
-	return id ~= nil and player:GetAttribute("RaceEntered") == id and RACE_LOCKED[raceState()] == true
+	return Races.held(id, player:GetAttribute("RaceEntered"), player:GetAttribute("RaceFinished"))
+		and RACE_LOCKED[raceState()] == true
 end
 
 local function driving(): boolean

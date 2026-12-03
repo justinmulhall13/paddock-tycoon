@@ -284,6 +284,7 @@ end
 local function clearEntry(player: Player)
 	entered[player] = nil
 	player:SetAttribute("RaceEntered", nil)
+	player:SetAttribute("RaceFinished", nil)
 	player:SetAttribute("RaceVehicle", nil)
 end
 
@@ -585,21 +586,13 @@ end
 -- drive camera lets go and the camera follows the character again), the character is moved and
 -- its velocity cleared, so it lands standing. Place, prize, trophies and the results card are the
 -- race's as before; RaceEntered stays until cleanup (UI/Celebrate holds an entrant's finish
--- moments for the results card). A driver who died or left meanwhile is left alone; cleanup no
--- longer sends a driver who is at the boards home to their paddock.
-local function sendToBoards(car: Car)
-	local p = car.player
-	if not p or not p.Parent or car.atBoards or car.dnf or car.disqualified then
-		return
-	end
-	car.atBoards = true
-	local cf = Lobby.boardsCFrame()
-	pcall(function()
-		p:RequestStreamAroundAsync(cf.Position, BOARDS_STREAM_TIMEOUT)
-	end)
-	if not p.Parent then
-		return
-	end
+-- moments for the results card, the standings tower stays up). Once they stand there the race
+-- lets go of them (RaceFinished = the race's id, Races.held): the menus, the shop, PADDOCK and
+-- getting a car out work again while the others finish (2026-12-03 review: a finisher used to
+-- stand locked at the boards for up to FINISH_GRACE + RESULTS_SECONDS). A driver who died or left
+-- meanwhile is left alone (and let go); cleanup no longer sends a driver who is at the boards home
+-- to their paddock.
+local function moveToBoards(p: Player, cf: CFrame)
 	local model = VehicleService.active(p)
 	if model and model:GetAttribute("Mode") == "Race" then
 		VehicleService.despawn(p)
@@ -618,6 +611,27 @@ local function sendToBoards(car: Car)
 	char:PivotTo(cf)
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.AssemblyAngularVelocity = Vector3.zero
+end
+
+local function sendToBoards(car: Car)
+	local p = car.player
+	if not p or not p.Parent or car.atBoards or car.dnf or car.disqualified then
+		return
+	end
+	car.atBoards = true
+	local cf = Lobby.boardsCFrame()
+	pcall(function()
+		p:RequestStreamAroundAsync(cf.Position, BOARDS_STREAM_TIMEOUT)
+	end)
+	if not p.Parent then
+		return
+	end
+	moveToBoards(p, cf)
+	-- still this race's entrant (cleanup has not run meanwhile): let go (RaceEntered's value)
+	local id = workspace:GetAttribute("RaceId")
+	if id ~= nil and entered[p] ~= nil and race ~= nil and race.byPlayer[p] == car then
+		p:SetAttribute("RaceFinished", id)
+	end
 end
 
 local function finish(r: Race, car: Car, tc: number)

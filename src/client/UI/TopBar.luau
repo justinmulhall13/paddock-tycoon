@@ -869,7 +869,8 @@ local function towerUp(): boolean
 	end
 	local s = workspace:GetAttribute("RaceState")
 	local id = workspace:GetAttribute("RaceId")
-	return (s == Races.States.Racing or s == Races.States.Finishing) and id ~= nil and player:GetAttribute("RaceEntered") == id
+	return (s == Races.States.Racing or s == Races.States.Finishing)
+		and Races.held(id, player:GetAttribute("RaceEntered"), player:GetAttribute("RaceFinished"))
 end
 
 -- A side button on show now: wanted, and not a Robux offer folded away for a race.
@@ -884,10 +885,11 @@ local function headH(): number
 end
 
 -- Whether a race screen is up for you: entered in the current race (from the car picker to the
--- flag), or RaceHud's car picker or results card on screen.
+-- flag and the walk-on at the leaderboards: Races.held), or RaceHud's car picker or results card
+-- on screen.
 local function raceScreen(): boolean
 	local id = workspace:GetAttribute("RaceId")
-	if id ~= nil and player:GetAttribute("RaceEntered") == id then
+	if Races.held(id, player:GetAttribute("RaceEntered"), player:GetAttribute("RaceFinished")) then
 		return true
 	end
 	local pg = player:FindFirstChildOfClass("PlayerGui")

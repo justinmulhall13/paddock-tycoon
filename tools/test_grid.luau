@@ -11,6 +11,7 @@
 --   * no two cars' boxes follow each other (the first AI is not usually ahead of the second)
 --   * a lone player lands in every box of a full grid, near evenly (pole is no longer a given)
 --   * more entrants than boxes: only as many entrants as boxes get one
+--   * Races.held: an entrant is held by their race until RaceFinished says they are past the flag
 local Races = require("../src/shared/Config/Races")
 
 local failures = 0
@@ -101,6 +102,18 @@ end
 do
 	local mine, ai = Races.gridSlots(Races.MAX_GRID + 3, Races.MAX_GRID, pick)
 	check(#mine == Races.MAX_GRID and #ai == 0, "an over-full grid gives %d entrants boxes and %d to the AI", #mine, #ai)
+end
+
+-- 5. Races.held: the race holds an entrant until they stand at the leaderboards past the flag
+-- (RaceFinished = the race's id; 2026-12-03 review: a finisher used to stay locked out of the menus,
+-- the shop and free roam until the results were over)
+do
+	check(Races.held(4, 4, nil), "an entrant still racing is not held")
+	check(not Races.held(4, 4, 4), "a finisher at the leaderboards is still held")
+	check(not Races.held(4, nil, nil), "a player who is not entered is held")
+	check(not Races.held(5, 4, nil), "an entrant of an older race is held by the new one")
+	check(not Races.held(nil, 4, nil), "held with no race on")
+	check(Races.held(5, 5, 4), "a finisher of an older race, entered in the new one, is not held by it")
 end
 
 if failures > 0 then

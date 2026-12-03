@@ -23,12 +23,19 @@
 --     straights (at skill 0.85, 90% or more of the ideal's fastest frame; the old rule 85%) and
 --     takes the slowest corner at 60% or more of the ideal's
 --   * a launch covers the first 100 studs within 0.25 s of the ideal launch
---   * a decent player (best 0.90, racing at 0.88) has a real race in the GP-1 and the Rental Kart:
---     wins 2-20% of Grand Prix, finishes 2.5th to 4th on average, an AI rival beats them in 80% of
---     races or more; matching their best (racing at 0.90) they win 60% or more
---   * a newcomer (no circuit best, racing at 0.84) is beaten by an AI rival in 80% of races or
---     more, still wins some (2% or more) and averages 4.5th or better
---   * a fast player (best 0.95, racing at 0.94) averages better than 2.6th and is never lapped
+--   * better rivals for everyone (2026-12-03 review: the first cut capped the field at the median
+--     entrant's best and left anyone with a circuit best a field no harder than before): in the
+--     GP-1 and the Hypercar a decent player (best 0.90, racing at 0.88), the same on a good day
+--     (racing at 0.90) and a fast player (best 0.95, racing at 0.94) each win no more often and
+--     finish no better on average than against the old field. The Rental Kart is left out of
+--     this one: the old field there put rivals in the Racing Kart (an ideal lap 17% quicker) out
+--     of reach whatever the player did (old: 3.8-4.2th on average from 0.88 to 0.94, 2% wins),
+--     the very thing Races.aiSkill fixed; the kart is held to the "still a race" checks below
+--   * still a race: a decent player wins 1% or more, finishes 3rd to 4.5th on average and an AI
+--     rival beats them in 80% of races or more; on a good day they win 8% or more and make the
+--     podium 70% of the time; a fast player wins 3% or more, averages 3.6th or better and is never
+--     lapped; a newcomer (no circuit best, racing at 0.84) is beaten in 80% of races or more and
+--     averages 4.5th or better
 -- A run prints the numbers (`-a <default> <spread low> <spread high> <races>` tries other values).
 -- Errors (exit status 1) on any failure.
 --# selene: allow(undefined_variable)
@@ -349,7 +356,8 @@ for _, vehicle in { "RentalKart", "F1" } do
 		vehicle, ideal, old, new, (OLD.react[1] + OLD.react[2]) / 2, (NEW.react[1] + NEW.react[2]) / 2))
 end
 
--- 3. races: a three-lap Grand Prix, 1,500 each
+-- 3. races: a three-lap Grand Prix, 400 each (-a ... <races> for more), in the Rental Kart, the
+-- GP-1 and the Hypercar
 local N = tonumber(args[4]) or 400
 local GP = Races.EventByKey.GrandPrix.laps
 print(("Grand Prix (%d laps), %d races each, 8 cars: the player's win / podium share, mean place, races an AI beat them, races they were lapped"):format(GP, N))
@@ -360,7 +368,7 @@ local players = {
 	{ name = "fast (best 0.95, races at 0.94)", pace = 0.94, best = 0.95 },
 }
 local results: { [string]: { [string]: Summary } } = {}
-for _, vehicle in { "RentalKart", "F1" } do
+for _, vehicle in { "RentalKart", "F1", "Hypercar" } do
 	for _, pl in players do
 		for _, rules in { OLD, NEW } do
 			local s = summary(rules, vehicle, pl.pace, pl.best, GP, N)
@@ -368,17 +376,22 @@ for _, vehicle in { "RentalKart", "F1" } do
 			print(("  %-10s %-36s %s: win %3.0f%%  podium %3.0f%%  mean place %.2f  beaten %3.0f%%  lapped %.0f%%"):format(
 				vehicle, pl.name, rules.name, 100 * s.win, 100 * s.podium, s.meanPos, 100 * s.beaten, 100 * s.lapped))
 			if rules == NEW then
+				local o = results[vehicle .. pl.name .. OLD.name].s
+				if pl.best ~= nil and vehicle ~= "RentalKart" then
+					check(s.meanPos >= o.meanPos, "%s, %s: mean place %.2f, the old field %.2f (easier than before)", vehicle, pl.name, s.meanPos, o.meanPos)
+					check(s.win <= o.win, "%s, %s: wins %.0f%%, the old field %.0f%% (easier than before)", vehicle, pl.name, 100 * s.win, 100 * o.win)
+				end
 				if pl.best == 0.90 and pl.pace < 0.90 then
-					check(s.win >= 0.02 and s.win <= 0.2, "%s, decent player: wins %.0f%%, wanted 2-20%%", vehicle, 100 * s.win)
-					check(s.meanPos >= 2.5 and s.meanPos <= 4, "%s, decent player: mean place %.2f, wanted 2.5-4", vehicle, s.meanPos)
+					check(s.win >= 0.01, "%s, decent player: wins %.1f%%, wanted 1%% or more", vehicle, 100 * s.win)
+					check(s.meanPos >= 3 and s.meanPos <= 4.5, "%s, decent player: mean place %.2f, wanted 3-4.5", vehicle, s.meanPos)
 					check(s.beaten >= 0.8, "%s, decent player: an AI rival beats them in only %.0f%% of races", vehicle, 100 * s.beaten)
 				elseif pl.best == 0.90 then
-					check(s.win >= 0.6, "%s, decent player on a good day: wins only %.0f%%", vehicle, 100 * s.win)
+					check(s.win >= 0.08 and s.podium >= 0.7, "%s, decent player on a good day: wins %.0f%%, podium %.0f%%", vehicle, 100 * s.win, 100 * s.podium)
 				elseif pl.best == nil then
-					check(s.win >= 0.02 and s.meanPos <= 4.5, "%s, newcomer: wins %.0f%%, mean place %.2f", vehicle, 100 * s.win, s.meanPos)
+					check(s.meanPos <= 4.5, "%s, newcomer: mean place %.2f", vehicle, s.meanPos)
 					check(s.beaten >= 0.8, "%s, newcomer: an AI rival beats them in only %.0f%% of races", vehicle, 100 * s.beaten)
 				else
-					check(s.meanPos < 2.6 and s.lapped == 0, "%s, fast player: mean place %.2f, lapped %.0f%%", vehicle, s.meanPos, 100 * s.lapped)
+					check(s.win >= 0.03 and s.meanPos <= 3.6 and s.lapped == 0, "%s, fast player: wins %.0f%%, mean place %.2f, lapped %.0f%%", vehicle, 100 * s.win, s.meanPos, 100 * s.lapped)
 				end
 			end
 		end

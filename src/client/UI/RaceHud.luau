@@ -3269,9 +3269,11 @@ local function decideLapMode(s: string): string?
 	local current = num(workspace:GetAttribute("RaceId"))
 	local me = race.me
 	-- a driver whose race is over (retired, quit, disqualified, or took the flag) and back on their
-	-- own plot gets the plot lap panel, not RETIRED / FINISHED until the results
+	-- own plot gets the plot lap panel, not RETIRED / FINISHED until the results; one let go at the
+	-- leaderboards past the flag (RaceFinished) gets neither: the side menu has that corner back
 	local done = me ~= nil and (me.dnf == true or me.finished == true)
-	if me and isRacing(s) and (current == nil or race.raceId == current) and not (done and clock.mode == "Plot") then
+	local letGo = current ~= nil and player:GetAttribute("RaceFinished") == current
+	if me and isRacing(s) and (current == nil or race.raceId == current) and not (done and (clock.mode == "Plot" or letGo)) then
 		return "Race"
 	end
 	if clock.mode == "Plot" and clock.timing then
@@ -3374,7 +3376,11 @@ local function refresh()
 	local s = raceState()
 	local now = serverNow()
 	local current = num(workspace:GetAttribute("RaceId"))
-	local mine = entered() or (race.me ~= nil and current ~= nil and race.raceId == current)
+	-- past the flag and let go at the leaderboards (RaceFinished, Races.held): watched like anyone
+	-- else's race (the LIVE lap chip, no tower), so the side menu comes back in that corner; the
+	-- results card still comes (it follows the awards, not this)
+	local letGo = current ~= nil and player:GetAttribute("RaceFinished") == current
+	local mine = not letGo and (entered() or (race.me ~= nil and current ~= nil and race.raceId == current))
 	renderPicker(u, s, now) -- first: entries closing closes it before the banner looks
 	refreshBanner(u, s, now)
 	refreshChip(u, s, now, mine)
@@ -3708,6 +3714,7 @@ function RaceHud.init()
 		workspace:GetAttributeChangedSignal(attr):Connect(refresh)
 	end
 	player:GetAttributeChangedSignal("RaceEntered"):Connect(refresh)
+	player:GetAttributeChangedSignal("RaceFinished"):Connect(refresh)
 	player:GetAttributeChangedSignal("RaceVehicle"):Connect(refresh) -- the picker's SELECTED card
 	player:GetAttributeChangedSignal("OpenPanel"):Connect(function()
 		local open = player:GetAttribute("OpenPanel")

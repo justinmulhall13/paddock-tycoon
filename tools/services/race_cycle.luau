@@ -27,13 +27,15 @@
 --   4. a driver takes the flag with another still running and a third who quit: the finisher is
 --      at the leaderboards at once (streamed first, car removed, velocity cleared), still entered,
 --      paid, listed and counted at the results exactly as before; the runner goes at the results;
---      the quitter goes home; cleanup sends nobody at the leaderboards home
+--      the quitter goes home; cleanup sends nobody at the leaderboards home. At the boards a
+--      driver is let go (RaceFinished = the race, Races.held false: menus, shop, PADDOCK and free
+--      roam open again) while still entered; one who drives off in a car before the results keeps it
 --   5. the real buildGrid drawn 3,000 times (every event): entrants in the slowest and fastest cars
 --      and the AI in the fastest and slowest cars of each grid all average the middle box, use every
 --      box, and the box does not follow car speed; every AI rival's lap time (its car's ideal lap
 --      over its skill) is inside the pace window drawn for one of the entrants' cars
---   After every slot: RaceEntered and RaceVehicle cleared for every entrant, RaceEntrants 0, the
---   race gone, RaceLit 0; no '[RaceService]' warnings and no task errors.
+--   After every slot: RaceEntered, RaceFinished and RaceVehicle cleared for every entrant,
+--   RaceEntrants 0, the race gone, RaceLit 0; no '[RaceService]' warnings and no task errors.
 -- Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Vector3 = require("../lib/rbxshim").Vector3
@@ -352,6 +354,7 @@ local function cleared(name, list)
 	for _, p in list do
 		check(p:GetAttribute("RaceEntered") == nil, "%s: %s still RaceEntered (free roam, the shop and the HQ stay locked)", name, p.Name)
 		check(p:GetAttribute("RaceVehicle") == nil, "%s: %s still has RaceVehicle", name, p.Name)
+		check(p:GetAttribute("RaceFinished") == nil, "%s: %s still has RaceFinished", name, p.Name)
 		check(T.entered[p] == nil, "%s: %s still on the server's entry list", name, p.Name)
 	end
 	check(workspace:GetAttribute("RaceEntrants") == 0, "%s: RaceEntrants %s, wanted 0", name, tostring(workspace:GetAttribute("RaceEntrants")))
@@ -533,8 +536,18 @@ do
 	check(#W.streamed == 1, "slot 4: the leaderboards were not streamed in first (%d requests)", #W.streamed)
 	check(W.root.AssemblyLinearVelocity ~= "moving" and W.root.AssemblyAngularVelocity ~= "spinning", "slot 4: the finisher's velocity was not cleared")
 	check(W:GetAttribute("RaceEntered") ~= nil and T.entered[W] ~= nil, "slot 4: the finisher left the entry list at the flag (the results card and the held finish moments need it)")
+	-- let go at the boards (2026-12-03 review): RaceFinished = the race, so Races.held is false and
+	-- the menus, the shop, PADDOCK and free roam (VehicleService inGrandPrix) open again
+	local raceId = workspace:GetAttribute("RaceId")
+	check(W:GetAttribute("RaceFinished") == W:GetAttribute("RaceEntered"), "slot 4: the finisher at the boards was not let go (RaceFinished %s, RaceEntered %s)", tostring(W:GetAttribute("RaceFinished")), tostring(W:GetAttribute("RaceEntered")))
+	check(not Races.held(raceId, W:GetAttribute("RaceEntered"), W:GetAttribute("RaceFinished")), "slot 4: the race still holds the finisher at the boards")
+	check(R:GetAttribute("RaceFinished") == nil and Races.held(raceId, R:GetAttribute("RaceEntered"), R:GetAttribute("RaceFinished")), "slot 4: the driver still running was let go")
 	check(models[R] ~= nil and models[R]:GetAttribute("Mode") == "Race" and #R.pivots == 0, "slot 4: the driver still running was moved or lost their car")
 	check(PD.sessions[W].data.cash == cash0, "slot 4: paid at the flag, before the results")
+	-- let go, the finisher takes a car out at the boards and drives off before the results
+	local roam = attrs({ Name = "Roadster", PrimaryPart = { Position = Vector3.new(0, 0, 0) } })
+	roam:SetAttribute("Mode", "Roam")
+	models[W] = roam
 	-- the grace runs out: results, then cleanup
 	to(r.finishBy + 1)
 	local res = results()
@@ -554,11 +567,14 @@ do
 	check(d.finishes == 1 and d.wins == 1 and d.podiums == 1, "slot 4: finishes/wins/podiums %d/%d/%d, wanted 1/1/1", d.finishes, d.wins, d.podiums)
 	check(them ~= nil and not them.finished and not them.dnf, "slot 4: the driver still running is not listed running")
 	check(models[R] == nil and R.pivots[#R.pivots] == BOARDS, "slot 4: the driver still running was not sent to the leaderboards at the results")
+	check(R:GetAttribute("RaceFinished") == R:GetAttribute("RaceEntered") and R:GetAttribute("RaceEntered") ~= nil, "slot 4: the driver taken to the boards at the results was not let go")
 	check(#W.pivots == before + 1, "slot 4: the finisher was moved again at the results")
 	local wp, rp, qp = #W.pivots, #R.pivots, #Q.pivots
 	to(sched.now + Races.RESULTS_SECONDS + 1)
 	check(#W.pivots == wp and #R.pivots == rp, "slot 4: cleanup sent a driver at the leaderboards home (%s, %s)", tostring(W.pivots[#W.pivots]), tostring(R.pivots[#R.pivots]))
 	check(#Q.pivots == qp, "slot 4: cleanup moved the driver who quit again")
+	check(models[W] == roam, "slot 4: cleanup took away the car the finisher drove off in after the flag")
+	models[W] = nil
 	cleared("slot 4", { W, R, Q })
 end
 

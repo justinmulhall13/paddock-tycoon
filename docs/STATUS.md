@@ -21,43 +21,59 @@ Not yet checked in Studio (the main session does the Studio check below, then me
      off the line and out of the pit box (was their skill, 62-98%); the first 100 studs within 0.06 s of
      the ideal (old: 0.26-0.33 s behind).
    - closer pace: each rival drives the lap time drawn for the field in whatever car it has (a rival
-     a rung up used to be out of reach, one a rung down a pushover). The field runs from 6% slower
-     than the median entrant's best up to it (was 9% slower to 2% faster), 0.86 for someone with
-     no circuit best (was 0.8).
+     a rung up used to be out of reach, one a rung down a pushover). The field runs from 7% slower
+     than the median entrant's best to 2% quicker (was 9% slower to 2% quicker), 0.86 for someone
+     with no circuit best (was 0.8).
    - offline race model (`tools/test_race_ai.luau`, 3-lap Grand Prix, 8 cars, 400 races a row, no
      tyre wear), player's win / podium / mean place, old then new:
-     | Player | GP-1 old | GP-1 new | Rental Kart old | Rental Kart new |
-     |---|---|---|---|---|
-     | newcomer, no best, racing at 0.84 | 94% / 100% / 1.05 | 4% / 51% / 3.45 | 5% / 55% / 3.34 | 6% / 59% / 3.27 |
-     | decent, best 0.90, racing at 0.88 | 4% / 56% / 3.42 | 4% / 54% / 3.46 | 2% / 31% / 4.16 | 7% / 59% / 3.21 |
-     | decent on a good day, racing at 0.90 | 24% / 88% / 2.28 | 80% / 100% / 1.22 | 2% / 44% / 3.77 | 84% / 100% / 1.16 |
-     | fast, best 0.95, racing at 0.94 | 12% / 72% / 2.84 | 21% / 87% / 2.37 | 2% / 36% / 3.98 | 27% / 91% / 2.21 |
-     The biggest change is for anyone without a saved circuit best (a fresh Studio session counts):
-     the old field at 0.71-0.82 was beaten 94% of the time in the GP-1. To make it harder for
-     players with a best, raise `AI_SKILL_SPREAD`'s top to 0.01: the model gives a decent player
-     2% wins and 4th on average at 0.88, 27% wins at their best (`luau build/test_race_ai.luau -a
-     0.86 -0.06 0.01 400` after bundling).
+     | Player | GP-1 old | GP-1 new | Hypercar old | Hypercar new | Rental Kart old | Rental Kart new |
+     |---|---|---|---|---|---|---|
+     | newcomer, no best, racing at 0.84 | 94% / 100% / 1.05 | 1% / 31% / 4.14 | 100% / 100% / 1.00 | 1% / 34% / 4.06 | 5% / 55% / 3.34 | 2% / 35% / 4.08 |
+     | decent, best 0.90, racing at 0.88 | 4% / 56% / 3.42 | 2% / 36% / 4.11 | 12% / 70% / 2.89 | 2% / 38% / 3.93 | 2% / 31% / 4.16 | 4% / 35% / 3.95 |
+     | decent on a good day, racing at 0.90 | 24% / 88% / 2.28 | 12% / 77% / 2.76 | 42% / 96% / 1.81 | 18% / 82% / 2.52 | 2% / 44% / 3.77 | 16% / 82% / 2.57 |
+     | fast, best 0.95, racing at 0.94 | 12% / 72% / 2.84 | 6% / 55% / 3.39 | 32% / 90% / 2.16 | 8% / 65% / 3.11 | 2% / 36% / 3.98 | 6% / 61% / 3.28 |
+     Review fix: the first cut topped the window at the median entrant's best (`{ -0.06, 0.0 }`),
+     which made the field easier for anyone with a circuit best (a decent GP-1 driver on a good day
+     won 80%, was 24%). With `{ -0.07, 0.02 }` every GP-1 and Hypercar row with a best is harder
+     than the old rules (the test checks it) and every driver still wins some. The Rental Kart's
+     good-day and fast rows are easier than before: the old field put rivals in the Racing Kart
+     (ideal lap 17% quicker) out of reach whatever the kart driver did (3.8-4.2th on average from
+     0.88 to 0.94); matching that would take a field no GP-1 driver could beat.
    - There were no "mistake" or "wide moment" rates to lower: the AI never left its profile. A
      shaped profile costs about 22 ms to build on the server (the old scaled one rebuilt the ideal,
      about 24 ms), once per car and skill (cached).
 3. Back to the hub at the flag: the moment you take the chequered flag the server streams the
    infield plaza in, removes your race car and puts you on foot in front of the three leaderboards
    (`Circuit.BoardsArrival`, (76, 0) within 6 studs, facing TOP EARNERS; `Lobby.boardsCFrame`,
-   `RaceService` sendToBoards). You stay entered until the race ends, so the standings tower, the
-   held finish moments and the results card work as before; prize, place, stats and trophies are
+   `RaceService` sendToBoards). You stay entered until the race ends, so the held finish moments
+   and the results card work as before; prize, place, stats and trophies are
    paid at the results exactly as before. When the race closes, anyone still running in their race
    car is moved there too. Cleanup no longer sends anyone at the leaderboards home to their paddock
    (it did for every finisher on foot away from their plot). Quit, retired and disqualified drivers
    go home to their paddock as before. The board positions moved into `Circuit.PlazaBoards`
    (WorldHub builds from it, same places).
+   Review fix: once at the boards the race lets you go (`RaceFinished` = the race's id,
+   `Races.held` false): the side menu, the shop, the rewards panel, PADDOCK, the tablet and taking a
+   car out work again while the others finish, instead of up to a minute (50 s grace + 10 s results)
+   standing locked on the plaza. The timing tower and the FINISHED lap panel make way for the side
+   menu (the LIVE lap chip shows, as for anyone watching). You stay entered for the held finish
+   moments and the results card; a car you take out is yours and cleanup leaves it. The spec
+   (`docs/specs/grand-prix.md` Finish / Results) and the `RESULTS_SECONDS` comment now describe
+   the arrival and who still goes home.
 
 **Tests:** `tools/test_grid.luau` (every car's box near even, first AI ahead of the second half the
 time), `tools/services/race_cycle.luau` (slot 3: a driver still running at the close goes to the
 boards; slot 4: a finisher goes at the flag, streamed first, car removed, velocity cleared, still
 entered, paid / listed / counted the same, the runner at the results, the quitter home, cleanup
 leaves the boards alone; slot 5: 3,000 real `buildGrid` draws, box against speed, AI pace window;
-the test now uses a seeded random stream), `tools/test_race_ai.luau` (new, bundled, run by
-`tools/test_services.sh`), `tools/check_circuit.luau` (the arrival is on the paving, clear of the
+the test now uses a seeded random stream; slot 4 also: the finisher is let go at the boards, the
+runner is not, a car taken out before the results is left alone, RaceFinished cleared after every
+slot), `tools/test_race_ai.luau` (new, bundled, run by `tools/test_services.sh`; the Hypercar
+added; no GP-1 or Hypercar row with a best easier than the old rules), `tools/test_race_launch.luau`
+(new, bundled: RaceService's own `prepareAI` and `pitStep` on the real circuit: reactions inside
+`AI_REACTION`, the launch and the pit exit on `AI_LAUNCH` x the envelope, the first 100 studs within
+0.25 s of the ideal), `tools/test_roam.luau` (a driver let go may take a car out; a newer entry still
+refuses), `tools/test_grid.luau` (`Races.held`), `tools/check_circuit.luau` (the arrival is on the paving, clear of the
 flags, planters, kiosk and lamps, 25-50 studs in front of each board). All fail on the old code.
 
 **Studio checks** (Play, StreamingEnabled on; `/race GrandPrix 0`, enter with a car):
@@ -67,8 +83,11 @@ flags, planters, kiosk and lamps, 25-50 studs in front of each board). All fail 
   their top speed (the GP-1 rivals should not be visibly crawling); they lose time in the hairpins.
 - Take the flag (drive a lap of a One-Lap Shootout, `/race Shootout 0`): within a second or two you
   are standing on the plaza facing TOP EARNERS with the other two boards either side; no fall, no
-  slide, the camera behind you (not stuck on the car view), the standings tower still showing, no
-  QUIT RACE button. When the race ends the results card shows your place and prize and the cash
+  slide, the camera behind you (not stuck on the car view), no QUIT RACE button. Straight away
+  (before the results): the timing tower and the FINISHED panel go, the LIVE lap chip shows, the
+  side menu slides back in with its buttons, SHOP and REWARDS open, PADDOCK takes you home, and a
+  car can be taken out (on the plaza the usual circuit rules apply); no trophy or purchase popup
+  plays until the results; the results card still arrives at the end and pays. When the race ends the results card shows your place and prize and the cash
   goes up by it; the win/podium celebration and any trophy strip play as before.
 - With a second player still running when you finish: they keep racing undisturbed; when the
   grace runs out they land at the boards too.
