@@ -36,6 +36,8 @@
 #   sprint_hint  Controllers/Sprint: buying Running Shoes says how to sprint on the input in use, once
 #   drive_input  Controllers/DriveInput: B tap toast, helicopter touch pad, tilt centre, touch controls by input
 #   flight_floor Controllers/DriveController: the flight floor holds over the open sea, never over a deck on the water
+#   drive_client Controllers/DriveController at speed: the safety net and a snap keep the speed and resync
+#                the sim, a streaming pause holds the forces, the client streams ahead, the flight zone's sides
 #   hud_words    UI/RaceHud, DriveHud, Tablet, TopBar, Tutorial, TutorialSteps: no S1 sector labels, RPM,
 #                ABS or "/s" in shown text
 #   race_colours UI/RaceHud: the Race Day buttons and Robux car cards are never ENTER RACE's colour or green
@@ -73,6 +75,7 @@ luau tools/services/breakables_client.luau -a "$(cat src/client/Controllers/Brea
 luau tools/services/sprint_hint.luau -a "$(cat src/client/Controllers/Sprint.luau)" < /dev/null
 luau tools/services/drive_input.luau -a "$(cat src/client/Controllers/DriveInput.luau)" < /dev/null
 luau tools/services/flight_floor.luau -a "$(cat src/client/Controllers/DriveController.luau)" < /dev/null
+luau tools/services/drive_client.luau -a "$(cat src/client/Controllers/DriveController.luau)" < /dev/null
 U=src/client/UI
 luau tools/services/hud_words.luau -a "$(cat $U/RaceHud.luau)" "$(cat $U/DriveHud.luau)" "$(cat $U/Tablet.luau)" "$(cat $U/TopBar.luau)" "$(cat $U/Tutorial.luau)" "$(cat $U/TutorialSteps.luau)" < /dev/null
 luau tools/services/tutorial_flow.luau -a "$(cat $U/Tutorial.luau)" < /dev/null

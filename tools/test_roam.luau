@@ -437,6 +437,9 @@ check(R.rule(st, 0, 10, -7401, false, 0) == "bounds", "past -MAP_HALF in z: boun
 check(R.rule(st, -2300, -61, 2600, false, 0) == "bounds", "under MAP_FLOOR: bounds")
 check(R.rule(st, 7100, 300, 0, true, 0) == "flight", "flying past FLIGHT_HALF: flight")
 check(R.rule(st, 6999, 300, 0, true, 0) == nil, "flying inside FLIGHT_HALF: nothing")
+-- the client's soft wall eases a flyer to a stop 20 inside the side; the server acts only 50 past it
+check(R.rule(st, 7040, 300, 0, true, 0) == nil and R.rule(st, 0, 300, -7040, true, 0) == nil, "flying just past FLIGHT_HALF (the client's soft wall's slack): nothing")
+check(R.rule(st, 0, 300, -7060, true, 0) == "flight", "flying 60 past FLIGHT_HALF: flight")
 check(R.rule(st, 0, 1221, 3000, true, 0) == "flight", "flying over the ceiling + slack: flight")
 check(R.rule(st, 0, 1219, 3000, true, 0) == nil, "flying at the ceiling: nothing")
 check(R.rule(st, 0, -8, 1800, true, 0) == "flight", "flying under the sea: flight")
@@ -547,6 +550,11 @@ end
 local fc = R.flightClamp(7100, 300, 100, 1, 0)
 check(near(fc.Position.X, 6990, 1e-6) and near(fc.Position.Y, 300, 1e-6) and near(fc.Position.Z, 100, 1e-6), "flight clamp at the east edge (%s)", tostring(fc.Position))
 check(fc.LookVector.X < -0.9, "pulled in from a side faces inward")
+-- off the south tip: straight back in across the side, not toward the map's centre
+fc = R.flightClamp(-1704, 300, -7100, 0, -1)
+check(near(fc.Position.Z, -6990, 1e-6) and fc.LookVector.Z > 0.999, "pulled in from the south side faces straight north (%s)", tostring(fc.LookVector))
+fc = R.flightClamp(7100, 300, 7100, 1, 1)
+check(fc.LookVector.X < -0.7 and fc.LookVector.Z < -0.7, "pulled in at a corner faces back across both sides (%s)", tostring(fc.LookVector))
 fc = R.flightClamp(0, 1300, 3000, 0, 1)
 check(near(fc.Position.Y, 1200, 1e-6) and fc.LookVector.Z > 0.99, "ceiling clamp keeps the heading (%s)", tostring(fc.Position))
 fc = R.flightClamp(-3117.67, 700, 3052.25, 1, 0)
@@ -863,9 +871,10 @@ check(#pf.streams == 1, "bounds: far reset streamed")
 advance(0.3)
 drop(car)
 
--- g. flight box: clamped, still flying
+-- g. flight box: clamped, still flying (past the side's 50-stud slack: the client's soft wall
+-- stops a flyer 20 inside it)
 local pg = newPlayer("G", 1)
-car = newCar(pg, "AeroFormula", v3(7050, 400, 0), v3(1, 0, 0), 1, nil)
+car = newCar(pg, "AeroFormula", v3(7060, 400, 0), v3(1, 0, 0), 1, nil)
 car.model:SetAttribute("Flying", true)
 T.guardCar(car, clock)
 pv = car.model.pivots[1]
