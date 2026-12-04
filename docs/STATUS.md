@@ -59,6 +59,15 @@ slightly".
   step) and AI cars take it cleanly; the marshal posts, camera towers, floodlight masts outside
   Turn One and the hoardings at T13 stand clear behind the barriers; the brake boards stand before
   T1; the AI rivals' ghost cars follow the new line.
+- **Saved bests (save version 6):** a GP best set before the corners were eased is a time on a
+  layout that is gone, and against the quicker ideal laps it read about 4% slow, so the AI field
+  drawn round a returning player (`driverSkill`, `Races.AI_SKILL_SPREAD`) was about 4% too slow
+  for their first race. The migration (`SaveMigrate.easedCornersBest`, with the old ideal laps as
+  `GP_IDEAL_4915`) keeps the pace it showed there, old ideal over best, as `race.gpPriorSkill` and
+  clears the old best; the AI use that pace until the player sets a best on the eased lap, and the
+  Tablet says "The corners were eased: set a best lap on the new circuit." The global lap board
+  keeps the old-layout laps that were driven (a lap driven as well on the eased circuit beats them). Tested in
+  tools/services/migrate (5b) and race_cycle (6).
 
 ## One hub: spawn, race lobby and trophies in one spot (lane hub, branch playtest/1203-hub, 2026-12-03, not yet checked in Studio)
 Owner: "Wait bro the race lobby should be the same spot where u spawn in which should eb the same

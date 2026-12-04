@@ -10,7 +10,8 @@
 -- repaired field (top level and the nested stats, race, settings and daily) takes the default
 -- while good values are kept; the settings enums; raceBoosts floored at 0; a v1 or v2 save with
 -- items gets the Owner Door (f_door), one with nothing owned does not, a v3 save does not; a GP
--- best under the lap floor (faked) is dropped and a real one kept; receipts older than 90 days
+-- best under the lap floor (faked) is dropped and a real one kept; a v5 GP best (the layout before the
+-- corners were eased) is cleared and its pace kept as gpPriorSkill; receipts older than 90 days
 -- (or not a time) are pruned; owned ids missing from the Catalog are dropped; a save from a
 -- newer build is left alone (version, unknown items and settings kept); a v4 plot complete before the
 -- Third, Fourth and Fifth Drivers is given them, a v5 one is not. The how-to-play flag
@@ -181,16 +182,42 @@ do
 end
 
 -- 5. a GP best under the lap floor (faked before the floor existed) is dropped; a real one kept
+-- (current saves: an older one's best is from the layout before the corners were eased, 5b)
 do
-	local floor = Races.minLap("F1", Vehicles.ById.F1.vmax, 4915)
-	local faked = load({ race = { started = 1, finishes = 1, wins = 0, podiums = 0, gpBest = floor * 0.5, gpBestVehicle = "F1" } })
+	local V = PlayerData.VERSION
+	local floor = Races.minLap("F1", Vehicles.ById.F1.vmax, 4869)
+	local faked = load({ version = V, race = { started = 1, finishes = 1, wins = 0, podiums = 0, gpBest = floor * 0.5, gpBestVehicle = "F1" } })
 	check(faked.race.gpBest == 0 and faked.race.gpBestVehicle == "", "gpBest: a faked best was kept")
 	check(faked.race.started == 1 and faked.race.finishes == 1, "gpBest: dropping it lost the race stats")
 	local real = LapTimes.GP.F1 * 1.04
-	local kept = load({ race = { started = 1, finishes = 1, wins = 1, podiums = 1, gpBest = real, gpBestVehicle = "F1" } })
+	local kept = load({ version = V, race = { started = 1, finishes = 1, wins = 1, podiums = 1, gpBest = real, gpBestVehicle = "F1" } })
 	check(kept.race.gpBest == real and kept.race.gpBestVehicle == "F1", "gpBest: a real best was dropped")
-	local edge = load({ race = { started = 1, finishes = 1, wins = 0, podiums = 0, gpBest = floor, gpBestVehicle = "F1" } })
+	local edge = load({ version = V, race = { started = 1, finishes = 1, wins = 0, podiums = 0, gpBest = floor, gpBestVehicle = "F1" } })
 	check(edge.race.gpBest == floor, "gpBest: a best exactly on the floor was dropped")
+end
+
+-- 5b. v6: a best from before the corners were eased (2026-12-03) is cleared, and the pace it showed
+-- there (old ideal over best) kept as gpPriorSkill for the AI; a faked old best, or one in a car
+-- with no old ideal, keeps no pace; a current save's best and prior pace are left alone
+do
+	local OLD = SaveMigrate.GP_IDEAL_4915
+	check(OLD.F1 > LapTimes.GP.F1, "v6: the old F1 ideal (%.2f) is not slower than the eased one (%.2f)", OLD.F1, LapTimes.GP.F1)
+	for id in LapTimes.GP do
+		check(OLD[id] ~= nil, "v6: no old-layout ideal for %s", id)
+	end
+	local d = load({ version = 5, race = { started = 3, finishes = 3, wins = 1, podiums = 2, gpBest = 62.0, gpBestVehicle = "F1" } })
+	check(d.version == PlayerData.VERSION, "v6: version not raised")
+	check(d.race.gpBest == 0 and d.race.gpBestVehicle == "", "v6: an old-layout best was kept (%s)", tostring(d.race.gpBest))
+	check(math.abs(d.race.gpPriorSkill - OLD.F1 / 62.0) < 1e-9, "v6: prior pace %.4f, want %.4f", d.race.gpPriorSkill, OLD.F1 / 62.0)
+	check(d.race.started == 3 and d.race.wins == 1 and d.race.podiums == 2, "v6: the race stats were lost")
+	local faked = load({ version = 5, race = { started = 1, finishes = 1, wins = 0, podiums = 0, gpBest = OLD.F1 * (Races.LAP_FLOOR - 0.02), gpBestVehicle = "F1" } })
+	check(faked.race.gpBest == 0 and faked.race.gpPriorSkill == 0, "v6: a best under the old floor kept a pace (%.3f)", faked.race.gpPriorSkill)
+	local unknown = load({ version = 5, race = { started = 1, finishes = 1, wins = 0, podiums = 0, gpBest = 60, gpBestVehicle = "NoSuchCar" } })
+	check(unknown.race.gpBest == 0 and unknown.race.gpPriorSkill == 0, "v6: a best in an unknown car kept a pace")
+	check(load({ version = 5 }).race.gpPriorSkill == 0, "v6: a save with no best got a pace")
+	local cur = load({ version = PlayerData.VERSION, race = { started = 1, finishes = 1, wins = 0, podiums = 0, gpBest = 60, gpBestVehicle = "F1", gpPriorSkill = 0.9 } })
+	check(cur.race.gpBest == 60 and cur.race.gpPriorSkill == 0.9, "v6: a current save's best or prior pace changed")
+	check(load({ version = PlayerData.VERSION, race = { gpPriorSkill = "x" } }).race.gpPriorSkill == 0, "types: a bad gpPriorSkill was kept")
 end
 
 -- 6. receipts older than 90 days (or not a time) are pruned

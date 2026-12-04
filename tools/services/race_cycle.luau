@@ -54,6 +54,7 @@ local HOOK = [[RaceService.__t = {
 	getRace = function() return race end,
 	finish = finish,
 	buildGrid = buildGrid,
+	driverSkill = driverSkill,
 	-- the AI's driving: (prepareAI, aiDistance, aiTimeAt) stand-ins
 	useAI = function(prep, dist, timeAt) prepareAI, aiDistance, aiTimeAt = prep, dist, timeAt end,
 }]]
@@ -68,7 +69,7 @@ local PD = SvcLoad.fakePlayerData(sched, {
 	lifetimeCash = 0,
 	owned = {},
 	raceBoosts = 0,
-	race = { started = 0, finishes = 0, wins = 0, podiums = 0, gpBest = 0, gpBestVehicle = "" },
+	race = { started = 0, finishes = 0, wins = 0, podiums = 0, gpBest = 0, gpBestVehicle = "", gpPriorSkill = 0 },
 })
 
 local function attrs(o)
@@ -710,6 +711,21 @@ do
 	print(("grid draws: %d grids of %d, mean box slow entrant %.2f, fast entrant %.2f, fastest AI %.2f, slowest AI %.2f, box against speed %.3f"):format(
 		N, total, sums.slow / math.max(1, counts.slow), sums.fast / math.max(1, counts.fast), sums.aiFastest / math.max(1, counts.aiFastest), sums.aiSlowest / math.max(1, counts.aiSlowest), corr))
 	check(T.getRace() == nil, "slot 5: the grid draws left a race behind")
+end
+
+-- 6. an entrant's pace for the AI field: a best on this layout says it; a best from before the
+-- corners were eased (gpPriorSkill, kept by the save migration) stands in until there is one, so a
+-- returning player's first race is not drawn against a slower field; neither is the beginner default
+do
+	local P = newPlayer("Returning")
+	local race = PD.sessions[P].data.race
+	check(T.driverSkill(P) == Races.AI_SKILL_DEFAULT, "skill: no best and no prior pace is not the default")
+	race.gpPriorSkill = 0.908
+	check(math.abs(T.driverSkill(P) - 0.908) < 1e-9, "skill: the prior pace was not used (%.4f)", T.driverSkill(P))
+	race.gpBest, race.gpBestVehicle = LapTimes.GP.F1 / 0.95, "F1"
+	check(math.abs(T.driverSkill(P) - 0.95) < 1e-9, "skill: a best on this layout did not win over the prior pace (%.4f)", T.driverSkill(P))
+	race.gpBest, race.gpBestVehicle, race.gpPriorSkill = 0, "", 2
+	check(T.driverSkill(P) == Races.AI_SKILL[2], "skill: a prior pace past the band was not clamped")
 end
 
 local raceWarns = 0
