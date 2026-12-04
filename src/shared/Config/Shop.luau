@@ -29,29 +29,29 @@ export type Product = {
 local Shop = {}
 
 Shop.Passes = {
-	{ key = "FlyingCar", id = 0, name = "Aero-Formula", price = 999, icon = "Wing", desc = "A Grand Prix car that flies. Lift off anywhere on the map, fly over the Grand Prix circuit and land on your own track. Earns like your best car." },
-	{ key = "CashX2", id = 0, name = "2X Cash", price = 299, icon = "X2", desc = "Double cash from every lap, race and AI driver. Forever." },
-	{ key = "VIP", id = 0, name = "VIP Paddock Pass", price = 399, icon = "Crown", desc = "+20% cash from every lap, race and AI driver. Forever." },
-	{ key = "Hypercar", id = 0, name = "Apex Hypercar", price = 499, icon = "Car", desc = "The fastest car in the game: 320 km/h, the most grip and four-wheel steering that turns it like a kart. Earns like your best car." },
+	{ key = "FlyingCar", id = 2108238815, name = "Aero-Formula", price = 999, icon = "Wing", desc = "A Grand Prix car that flies. Lift off anywhere on the map, fly over the Grand Prix circuit and land on your own track. Earns like your best car." },
+	{ key = "CashX2", id = 2111330788, name = "2X Cash", price = 299, icon = "X2", desc = "Double cash from every lap, race and AI driver. Forever." },
+	{ key = "VIP", id = 2109066012, name = "VIP Paddock Pass", price = 399, icon = "Crown", desc = "+20% cash from every lap, race and AI driver. Forever." },
+	{ key = "Hypercar", id = 2109060013, name = "Apex Hypercar", price = 499, icon = "Car", desc = "The fastest car in the game: 320 km/h, the most grip and four-wheel steering that turns it like a kart. Earns like your best car." },
 	-- (Auto-Collect Vault was retired with the Team Vault on 2026-11-22: AI drivers pay straight
 	-- into cash now. It was never published, so no one owns it.)
-	{ key = "PitWall", id = 0, name = "Pit Wall Pass", price = 149, icon = "Flag", desc = "+50% cash from every Grand Prix you race." },
-	{ key = "GoldLivery", id = 0, name = "Gold Livery", price = 149, icon = "Paint", desc = "Chrome-gold paint for every car you own." },
-	{ key = "NeonTrails", id = 0, name = "Neon Trails", price = 99, icon = "Spark", desc = "Team-colour light trails behind your car and your shoes." },
-	{ key = "TurboShoes", id = 0, name = "Turbo Shoes", price = 49, icon = "Shoe", desc = "+25% running speed on foot." },
+	{ key = "PitWall", id = 2107680955, name = "Pit Wall Pass", price = 149, icon = "Flag", desc = "+50% cash from every Grand Prix you race." },
+	{ key = "GoldLivery", id = 2110892850, name = "Gold Livery", price = 149, icon = "Paint", desc = "Chrome-gold paint for every car you own." },
+	{ key = "NeonTrails", id = 2108952043, name = "Neon Trails", price = 99, icon = "Spark", desc = "Team-colour light trails behind your car and your shoes." },
+	{ key = "TurboShoes", id = 2109797729, name = "Turbo Shoes", price = 49, icon = "Shoe", desc = "+25% running speed on foot." },
 } :: { Pass }
 
 Shop.Products = {
-	{ key = "Income10", id = 0, name = "Sponsor Bonus", price = 29, kind = "IncomeMinutes", amount = 10, icon = "Cash", desc = "10 minutes of your current income, right now." },
-	{ key = "Income60", id = 0, name = "Title Sponsor", price = 149, kind = "IncomeMinutes", amount = 60, icon = "Cash", desc = "1 hour of your current income, right now." },
-	{ key = "Income360", id = 0, name = "Factory Deal", price = 599, kind = "IncomeMinutes", amount = 360, icon = "Cash", desc = "6 hours of your current income, right now." },
-	{ key = "Boost15", id = 0, name = "2X Boost (15 minutes)", price = 49, kind = "Boost", amount = 15, icon = "X2", desc = "Double cash for 15 minutes. Stacks with 2X Cash." },
-	{ key = "Boost60", id = 0, name = "2X Boost (1 hour)", price = 129, kind = "Boost", amount = 60, icon = "X2", desc = "Double cash for 1 hour. Stacks with 2X Cash." },
-	{ key = "RaceDay", id = 0, name = "Race Day Bonus", price = 99, kind = "RaceBoost", amount = 3, icon = "Flag", desc = "Triple the prize of your next Grand Prix." },
-	{ key = "SeasonFee", id = 0, name = "Pay the Season Fee", price = 299, kind = "SeasonFee", amount = 0, icon = "Trophy", desc = "Cover the New Season fee once your plot is complete." },
-	{ key = "StreakSave", id = 0, name = "Save My Streak", price = 49, kind = "StreakSave", amount = 0, icon = "Flame", desc = "Keep your daily streak after a missed day." },
+	{ key = "Income10", id = 3739524504, name = "Sponsor Bonus", price = 29, kind = "IncomeMinutes", amount = 10, icon = "Cash", desc = "10 minutes of your current income, right now." },
+	{ key = "Income60", id = 3739524510, name = "Title Sponsor", price = 149, kind = "IncomeMinutes", amount = 60, icon = "Cash", desc = "1 hour of your current income, right now." },
+	{ key = "Income360", id = 3739524516, name = "Factory Deal", price = 599, kind = "IncomeMinutes", amount = 360, icon = "Cash", desc = "6 hours of your current income, right now." },
+	{ key = "Boost15", id = 3739524524, name = "2X Boost (15 minutes)", price = 49, kind = "Boost", amount = 15, icon = "X2", desc = "Double cash for 15 minutes. Stacks with 2X Cash." },
+	{ key = "Boost60", id = 3739524532, name = "2X Boost (1 hour)", price = 129, kind = "Boost", amount = 60, icon = "X2", desc = "Double cash for 1 hour. Stacks with 2X Cash." },
+	{ key = "RaceDay", id = 3739524540, name = "Race Day Bonus", price = 99, kind = "RaceBoost", amount = 3, icon = "Flag", desc = "Triple the prize of your next Grand Prix." },
+	{ key = "SeasonFee", id = 3739524547, name = "Pay the Season Fee", price = 299, kind = "SeasonFee", amount = 0, icon = "Trophy", desc = "Cover the New Season fee once your plot is complete." },
+	{ key = "StreakSave", id = 3739524555, name = "Save My Streak", price = 49, kind = "StreakSave", amount = 0, icon = "Flame", desc = "Keep your daily streak after a missed day." },
 	-- Timed offer (client Offers.luau): sold only while its in-session countdown runs.
-	{ key = "StarterPack", id = 0, name = "Starter Pack", price = 99, kind = "StarterPack", amount = 30, cashFloor = 2500, boostMinutes = 30, icon = "Gift", desc = "30 minutes of your income (at least $2,500) plus 2X cash for 30 minutes." },
+	{ key = "StarterPack", id = 3739524562, name = "Starter Pack", price = 99, kind = "StarterPack", amount = 30, cashFloor = 2500, boostMinutes = 30, icon = "Gift", desc = "30 minutes of your income (at least $2,500) plus 2X cash for 30 minutes." },
 } :: { Product }
 
 Shop.PassByKey = {} :: { [string]: Pass }
