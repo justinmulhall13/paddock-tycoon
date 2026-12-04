@@ -58,7 +58,7 @@ Tyres.FLOOR = 40 -- traction never falls below this
 -- about 56 % on a 4,916-stud lap, 57 % on one 3 % shorter), so the slowest driver, whose cornering
 -- load adds next to nothing, still gets the call there with a fifth of a lap to spare (2026-12-03
 -- review: at 4.3 distance left 60.9 % at that entry and a slow kart missed its only stop).
-Tyres.BASE_WEAR = 4.9 -- traction % per 1,000 studs (24 % of a 4,916-stud Grand Prix lap)
+Tyres.BASE_WEAR = 5.0 -- traction % per 1,000 studs (24 % of the eased 4,869-stud Grand Prix lap; lap 2's pit entry at 55 %, 56 % on a lap 3 % shorter)
 Tyres.LOAD_WEAR = 0.75 -- traction % per 1,000 studs per g of lateral load
 Tyres.LOAD_CAP = 5 -- g: a sample above this (a bad speed sample) counts as this
 Tyres.BIKE_WEAR = 0 -- pedal bicycles don't wear: a bicycle has to stay planted, and a stop never paid on one
