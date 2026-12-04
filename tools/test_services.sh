@@ -24,8 +24,9 @@
 #                real circuit: reactions inside AI_REACTION, launches and pit exits on AI_LAUNCH;
 #                tyres and stops: a stop pays from under 60 % with the final lap ahead and never on
 #                tyres that stay above it, whole races on the real aiDistance (the planned stop beats
-#                none in a Grand Prix and a Feature), planStops (AI stops in a Grand Prix, none in a
-#                Shootout or Sprint) and the BOX BOX call
+#                none in a Grand Prix and a Feature), the call at lap 2's pit entry on distance
+#                alone, planStops (AI stops in a Grand Prix, none in a Shootout or Sprint, never on
+#                a lap far off the best), queueing for a team-mate's stop and the BOX BOX call
 #   migrate      PlayerData's save migration: damaged saves, Owner Door, GP best, pruning
 #   daily        RewardService's daily streak, the Streak Save and the playtime gifts
 #   trophies     RewardService: a burst of trophies (even over several checks seconds apart) is one

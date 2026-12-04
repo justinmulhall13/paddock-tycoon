@@ -33,6 +33,20 @@ like under 60% traction and make other AI drivers pit as well."
   mostly 2). They drive in through the real `startPit` / `pitStep` in a race of any length (the
   test runs a Sprint, a Grand Prix and a Feature on `aiDistance`: one stop served, back on the
   profile, never over `PIT_LIMIT` between the limit lines).
+- **Review fixes (same day):** (1) the call at lap 2's pit entry hung on the cornering term:
+  distance alone left 60.9% there (59.3-59.6% for a kart at the AI floor of 0.62, about 60.0% on
+  the eased lap of `playtest/1203-track`), so a slow driver could get no BOX BOX and an AI rival no
+  stop, then crawl lap 3 on floor grip. Now `BASE_WEAR` 4.9, `LOAD_WEAR` 0.75: 24.6-26.6% a lap at
+  0.75-0.95 (24.4-25.1% at 0.62); distance alone reaches lap 2's pit entry at 55.5% (56.8% on a lap
+  3% shorter), the 0.62 AI at 53.7-54.8%, called 1,045-1,239 studs before it. Shootout ends near
+  75%, Sprint at 47-51%. (2) In the Feature, the variety rolls and the team-mate split put about
+  half the AI on lap 1 or 3, where a stop gains 20-29 s less than at lap 2 (into the floor);
+  `startPit` also moved a lap-2 stop to lap 3 when the crew were busy. Now `planStops` moves a stop
+  only to a lap within `Tyres.AI_SPREAD` (3% of a lap) of the best by `Tyres.raceLoss` (Grand Prix:
+  laps 1 and 2 are 0.1-0.6 s apart, still split; Feature: lap 2 only, team-mates together), and a
+  car whose crew is busy goes a lap later only onto such a lap, else queues 26 studs short of its
+  box (a 4 s hold costs 3.5-5.7 s). Whole races at 0.85 now: Grand Prix stop gains 21 / 18 / 18 /
+  10 s (Rental Kart / F2 / GP-1 / Hypercar), Feature 60 / 48 / 50 / 34 s, Sprint stop loses 8-11 s.
 - Bicycles unchanged (no wear). `Config/TyrePace` regenerated with grip columns down to 0.2.
 - Tests: `tools/test_race_launch.luau` (in `tools/test_services.sh`) checks all of the above;
   `race_cycle` stubs `Tyres.stopLap` instead of `AI_STOP_LAPS` (gone).
@@ -44,10 +58,14 @@ like under 60% traction and make other AI drivers pit as well."
      Motorbike (0.45) especially: if either is undrivable, raise its floor grip.
   3. Watch the pit lane at the end of laps 1 and 2: AI rivals drive in at the limit, stop in
      their own box, the crew works, they rejoin; no two cars of one team in a box at once.
-  4. Sprint and One-Lap Shootout: no BOX BOX and no AI in the pit lane. Feature: AI stops on laps
-     1-3.
-  5. Uncertain: the Sprint now ends at 50-55% (every car loses 1-3 s on its last part-lap with no
-     stop possible); wear is about 1.7x the 2026-11-19 rate (2.6x in a kart), though grip stays near full above 60%.
+  4. Sprint and One-Lap Shootout: no BOX BOX and no AI in the pit lane. Feature: every AI stops at
+     the end of lap 2; when team-mates arrive together the second waits just short of the box
+     (not inside it) and goes in once the first is released.
+  5. In a slow kart (Rental Kart, gentle driving): BOX BOX still shows well before lap 2's pit
+     entry.
+  6. Uncertain: the Sprint now ends at 47-51% (every car loses a few seconds on its last part-lap
+     with no stop possible); wear is about 1.8x the 2026-11-19 rate (2.8x in a kart), though grip
+     stays near full above 60%.
 
 ## One hub: spawn, race lobby and trophies in one spot (lane hub, branch playtest/1203-hub, 2026-12-03, not yet checked in Studio)
 Owner: "Wait bro the race lobby should be the same spot where u spawn in which should eb the same

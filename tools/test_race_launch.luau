@@ -21,8 +21,10 @@
 -- Rental Kart, the Formula 2, the GP-1 and the Hypercar at skill 0.75, 0.85 and 0.95, with the real
 -- prepareAI wear, pitStep and Config/Tyres (the old tuning fails the stop checks: a stop lost 5-9 s
 -- in a Grand Prix and never paid in a kart):
---   * wear: 20-28 % a lap; a One-Lap Shootout ends above the BOX call; a Grand Prix reaches its
---     lap-2 pit entry under it (a lap still to go)
+--   * wear: 22-28 % a lap; a One-Lap Shootout ends above the BOX call; a Grand Prix reaches its
+--     lap-2 pit entry under it (a lap still to go), 3 points under or more on distance alone (the
+--     slowest driver) on this lap and one 3 % shorter, and for AI rivals at Races.AI_SKILL's floor
+--     (2026-12-03 review: distance alone left 60.9 % there; the old tuning fails it)
 --   * the full cost of a stop (the lane from its entry to back on the profile, against the profile
 --     over the same distance): 8-12 s in a kart, 12-17 s otherwise, never over PIT_LIMIT between
 --     PIT LIMIT and END LIMIT
@@ -30,10 +32,19 @@
 --     ahead, and never with tyres that stay above 60 % to the flag (one lap or two to go)
 --   * whole races on the real aiDistance (the profile clock on worn tyres, startPit and pitStep at
 --     the 10 Hz race tick): in a Grand Prix and a Feature the stop Tyres.stopLap plans beats no stop;
---     in a Sprint a stop at the end of lap 1 loses; the car drives in, stops once and rejoins
+--     in a Sprint a stop at the end of lap 1 loses; the car drives in, stops once and rejoins;
+--     Tyres.raceLoss predicts the Feature's lap-2 stop within 15 %; in the Feature a stop at the
+--     end of lap 1 or 3 is over 5 s slower than at lap 2 and planStops never counts it close
+--   * a busy crew (a team-mate's stop), with the race's crews: in the Feature the car queues 20-30
+--     studs short of its box, is served at lap 2 and loses 3-8 s for a 4 s hold; in a Grand Prix a
+--     lap-1 stop moves to lap 2 when that is close to its best; a crew stuck for good sends it on
+--     without a stop (the old startPit put the Feature car on lap 3, into the floor)
 --   * planStops (the real one, seeded): no AI stop in a Shootout or a Sprint; in a Grand Prix at
 --     least half the field stops (all at the end of lap 1 or 2), in a Feature at least
---     three quarters (laps 1-3); never at the end of the final lap; team-mates on different laps
+--     three quarters; never at the end of the final lap nor on a lap that loses more than
+--     Tyres.AI_SPREAD of a lap against the car's best (the old variety rolls fail it in the
+--     Feature); team-mates on different laps in a Grand Prix, sharing one only when no other
+--     close lap is free
 --   * syncTyres (BOX BOX, PitCall): under 60 % on lap 2 of 3 before its pit entry, or on lap 1
 --     past it; not past lap 2's pit entry, not on the final lap, not at 61 %, never in a Shootout
 -- Errors (exit status 1) on any failure.
@@ -261,20 +272,54 @@ local function toFlag(car: any, traction: number, laps: number, stop: number?): 
 	return total
 end
 
--- a whole race on the real aiDistance at the race tick: the finishing time, the stops made and
--- whether the stop was served (PitState "Service" seen)
-local function race(car0: any, laps: number, pitLap: number?): (number, number, boolean)
+-- the pit crews (Services/PitService) for the races with a crew: busy with a team-mate from
+-- `crew.from` until `crew.to`
+local crew = { now = 0, from = math.huge, to = math.huge }
+local function crewBusy(): boolean
+	return crew.now >= crew.from and crew.now < crew.to
+end
+local PS = stubs["Services.PitService"]
+PS.busy = function()
+	return crewBusy()
+end
+PS.ready = function()
+	return not crewBusy()
+end
+PS.begin = function()
+	return not crewBusy()
+end
+PS.done = function() end
+
+-- a whole race on the real aiDistance at the race tick: the finishing time, the stops made, whether
+-- the stop was served (PitState "Service" seen) and the race distance where it was served. With
+-- `busy`, a race with crews whose crew is busy with a team-mate's stop from 300 studs short of lap
+-- pitLap's pit entry until the car has held short of its box for `busy` seconds (30 s more at most
+-- if it never comes in); also the closest it came to its box while they were.
+local function race(car0: any, laps: number, pitLap: number?, busy: number?): (number, number, boolean, number?, number)
 	local car = table.clone(car0)
 	car.traction, car.pits, car.team, car.id = Tyres.FULL, 0, "Argent", "AI1"
 	car.t = { distance = car.d0, lastT = 0 }
 	car.clock, car.run, car.pitLap = nil, nil, pitLap
-	local r = { laps = laps, lightsOut = 0, quiet = true, state = "Racing" }
-	local at, d, served = 0, car.d0, false
+	local r = { laps = laps, lightsOut = 0, quiet = busy == nil, state = "Racing" }
+	local at, d, served, servedAt, closest = 0, car.d0, false, nil, math.huge
+	crew.now, crew.from, crew.to = 0, math.huge, math.huge
 	while d < laps * L do
 		at += TICK
+		crew.now = at
+		if busy and crew.from == math.huge and pitLap and d >= pitLap * L + W.entry - 300 then
+			crew.from, crew.to = at, at + 30 + busy
+		end
 		local d1 = T.aiDistance(r, car, at)
-		if car.run and car.run.phase == "Service" then
+		local run = car.run
+		if busy and run and run.heldAt then
+			crew.to = math.min(crew.to, math.max(at, run.heldAt + busy))
+		end
+		if run and run.phase == "Service" then
 			served = true
+			servedAt = servedAt or d1
+		end
+		if run and crewBusy() then
+			closest = math.min(closest, run.box - run.d)
 		end
 		if d1 > d then
 			local idx = (math.floor((d1 % L) / path.spacing) % N) + 1
@@ -285,10 +330,33 @@ local function race(car0: any, laps: number, pitLap: number?): (number, number, 
 		d = d1
 		assert(at < laps * 400, "race never finished")
 	end
-	return at, car.pits, served
+	return at, car.pits, served, servedAt, closest
+end
+
+-- the BOX call at lap 2's pit entry must not hang on the cornering term: distance alone (the
+-- slowest possible driver) takes every car under it with margin, on this lap and on one 3 %
+-- shorter (2026-12-03 review: distance alone left 60.9 % there and a slow kart missed its stop)
+for _, scale in { 1, 0.97 } do
+	local w = Tyres.wear(L * scale, 0, 0, false)
+	local atEntry2 = Tyres.FULL - w * (1 + entryShare)
+	check(atEntry2 <= Tyres.BOX_CALL - 3, "distance alone on a %.0f-stud lap: lap 2's pit entry at %.1f %%, within 3 of the BOX call", L * scale, atEntry2)
+	check(Tyres.FULL - w * entryShare > Tyres.BOX_CALL, "distance alone on a %.0f-stud lap: under the BOX call at lap 1's pit entry", L * scale)
+	print(("  distance alone on a %.0f-stud lap: %.1f %% a lap, lap 2's pit entry at %.1f %%"):format(L * scale, w, atEntry2))
 end
 
 local FIELD = { "RentalKart", "F2", "F1", "Hypercar" }
+-- the slowest AI rivals (Races.AI_SKILL's floor) reach lap 2's pit entry under the call well ahead
+for _, vehicle in FIELD do
+	local car = { vehicle = vehicle, skill = Races.AI_SKILL[1], d0 = 0, bicycle = false, traction = Tyres.FULL }
+	T.prepareAI(car)
+	local w = car.wearPerLap
+	local atEntry2 = Tyres.FULL - w * (1 + entryShare)
+	local warning = (Tyres.BOX_CALL - atEntry2) / w * L
+	check(atEntry2 <= Tyres.BOX_CALL - 3, "%s at %.2f: lap 2's pit entry at %.1f %%, within 3 of the BOX call", vehicle, car.skill, atEntry2)
+	check(Tyres.stopLap(w, 3, entryShare) == 2, "%s at %.2f: no stop planned at lap 2 of a Grand Prix", vehicle, car.skill)
+	print(("  %-10s %.2f wear %.1f %%/lap, lap 2's pit entry at %.1f %% (called %.0f studs before it)"):format(vehicle, car.skill, w, atEntry2, warning))
+end
+
 local prepared: { [string]: { [number]: any } } = {}
 for _, vehicle in FIELD do
 	prepared[vehicle] = {}
@@ -297,7 +365,7 @@ for _, vehicle in FIELD do
 		T.prepareAI(car)
 		prepared[vehicle][skill] = car
 		local w = car.wearPerLap
-		check(w >= 20 and w <= 28, "%s at %.2f: wear %.1f %% a lap, want 20-28", vehicle, skill, w)
+		check(w >= 22 and w <= 28, "%s at %.2f: wear %.1f %% a lap, want 22-28", vehicle, skill, w)
 		check(Tyres.FULL - w > Tyres.BOX_CALL, "%s at %.2f: a Shootout ends at %.0f %%, under the BOX call", vehicle, skill, Tyres.FULL - w)
 		local atEntry2 = Tyres.FULL - w * (1 + entryShare)
 		check(atEntry2 < Tyres.BOX_CALL, "%s at %.2f: lap 2's pit entry at %.0f %%, not under the BOX call", vehicle, skill, atEntry2)
@@ -351,6 +419,49 @@ for _, vehicle in FIELD do
 		end
 	end
 	print(("  %-10s 0.85 races: %s"):format(vehicle, table.concat(lines, "; ")))
+
+	-- Tyres.raceLoss (planStops' yardstick) against whole races, and the Feature's off-laps: a
+	-- stop at the end of lap 1 or 3 leaves a three-lap stint into the floor (2026-12-03 review)
+	local lapTime = SpeedProfile.timeAt(car.profile, L)
+	local none4 = race(car, 4, nil)
+	local times = {}
+	for k = 1, 3 do
+		times[k] = race(car, 4, k)
+	end
+	local cost = stopCost(car)
+	local predicted = Tyres.raceLoss(car.wearPerLap, lapTime, vehicle, 4, nil) - Tyres.raceLoss(car.wearPerLap, lapTime, vehicle, 4, 2) - cost
+	local actual = none4 - times[2]
+	check(math.abs(predicted - actual) <= math.max(4, 0.15 * math.abs(actual)), "%s: raceLoss puts a Feature stop at lap 2 at %+.1f s, the race %+.1f", vehicle, predicted, actual)
+	local plan = { vehicle = vehicle, skill = 0.85, d0 = 0, bicycle = false, traction = Tyres.FULL, team = "Argent", id = "AI1" }
+	T.prepareAI(plan)
+	T.planStops({ laps = 4, cars = { plan } })
+	for _, k in { 1, 3 } do
+		check(times[k] - times[2] > 5, "%s: a Feature stop at lap %d only %.1f s slower than at lap 2", vehicle, k, times[k] - times[2])
+		check(not plan.pitLaps[k], "%s: a Feature stop at lap %d (%.1f s slower) counts as close to the best", vehicle, k, times[k] - times[2])
+	end
+	check(plan.pitLaps[2] == true and plan.pitLap == 2, "%s: the Feature stop is not at lap 2 (%s)", vehicle, tostring(plan.pitLap))
+
+	-- a busy crew (a team-mate's stop): in the Feature it queues behind the team-mate and stops at
+	-- lap 2 as planned; in a Grand Prix it waits for lap 2 when lap 1 was its stop and lap 2 is
+	-- close to the best; a crew stuck far longer sends it on without
+	local queued, qPits, qServed, qAt, qClosest = race(plan, 4, 2, 4)
+	check(qPits == 1 and qServed and qAt and qAt > 1.5 * L and qAt < 2.5 * L, "%s: a Feature stop with a busy crew was not served at lap 2 (%d stops, at %s)", vehicle, qPits, tostring(qAt))
+	check(qClosest >= 20 and qClosest <= 30, "%s: queued %.1f studs from its box (want behind the box being served)", vehicle, qClosest)
+	check(queued - times[2] > 3 and queued - times[2] < 8, "%s: holding 4 s for the crew cost %.1f s", vehicle, queued - times[2])
+	local gp = { vehicle = vehicle, skill = 0.85, d0 = 0, bicycle = false, traction = Tyres.FULL, team = "Argent", id = "AI1" }
+	T.prepareAI(gp)
+	T.planStops({ laps = 3, cars = { gp } })
+	local _, gPits, gServed, gAt = race(gp, 3, 1, 4)
+	if gp.pitLaps[2] then
+		check(gPits == 1 and gServed and gAt and gAt > 1.5 * L, "%s: a Grand Prix stop at lap 1 with a busy crew did not move to lap 2 (at %s)", vehicle, tostring(gAt))
+	else
+		check(gPits == 1 and gServed and gAt and gAt < 1.5 * L, "%s: a Grand Prix stop at lap 1 with a busy crew was not served there (at %s)", vehicle, tostring(gAt))
+	end
+	local gp1, gp2 = race(car, 3, 1), race(car, 3, 2)
+	local _, sPits = race(plan, 4, 2, 60)
+	check(sPits == 0, "%s: a stop served with the crew busy throughout", vehicle)
+	print(("  %-10s Feature stop at lap 1 / 2 / 3: %+.1f / %+.1f / %+.1f s against none (raceLoss %+.1f at lap 2); busy crew: queued %.1f studs short of its box, %+.1f s; Grand Prix lap 1 %s (a stop there %.1f s slower than at lap 2)"):format(
+		vehicle, none4 - times[1], actual, none4 - times[3], predicted, qClosest, queued - times[2], if gp.pitLaps[2] then "moved to lap 2" else "queued", gp1 - gp2))
 end
 
 -- planStops: a seeded field of 16 (two a team) at skills across the AI window
@@ -369,6 +480,7 @@ for _, ev in { { "Shootout", 1 }, { "Sprint", 2 }, { "Grand Prix", 3 }, { "Featu
 	local name, laps = ev[1], ev[2]
 	local counts = {}
 	local stops, total, sameLap = 0, 0, 0
+	local shared = 0
 	for _ = 1, 20 do
 		local r = { laps = laps, cars = field() }
 		T.planStops(r)
@@ -380,14 +492,29 @@ for _, ev in { { "Shootout", 1 }, { "Sprint", 2 }, { "Grand Prix", 3 }, { "Featu
 				stops += 1
 				counts[lap] = (counts[lap] or 0) + 1
 				check(lap >= 1 and lap < laps, "%s: a stop planned at the end of lap %d of %d", name, lap, laps)
+				-- never on a lap that loses more than AI_SPREAD of a lap against its best
+				local lapTime = SpeedProfile.timeAt(car.profile, L)
+				local best = math.huge
+				for k = 1, laps - 1 do
+					best = math.min(best, Tyres.raceLoss(car.wearPerLap, lapTime, car.vehicle, laps, k))
+				end
+				local mine = Tyres.raceLoss(car.wearPerLap, lapTime, car.vehicle, laps, lap)
+				check(mine <= best + Tyres.AI_SPREAD * lapTime + 1e-6, "%s: %s at %.2f planned at lap %d, %.1f s worse than its best", name, car.vehicle, car.skill, lap, mine - best)
 				local key = car.team .. ":" .. lap
 				if byTeam[key] then
 					sameLap += 1
+					-- sharing a lap only when no other close lap was free (a Feature: lap 2 alone)
+					for k, ok in car.pitLaps do
+						if ok and k ~= lap and not byTeam[car.team .. ":" .. k] then
+							check(false, "%s: team-mates share lap %d with lap %d free and close", name, lap, k)
+						end
+					end
 				end
 				byTeam[key] = true
 			end
 		end
 	end
+	shared = sameLap
 	local share = stops / total
 	if laps <= 2 then
 		check(stops == 0, "%s: %d AI stops planned", name, stops)
@@ -396,7 +523,7 @@ for _, ev in { { "Shootout", 1 }, { "Sprint", 2 }, { "Grand Prix", 3 }, { "Featu
 	else
 		check(share >= 0.75, "%s: only %.0f %% of the AI field stops", name, share * 100)
 	end
-	if laps >= 3 then
+	if laps == 3 then
 		check(sameLap == 0, "%s: %d team-mates planned on the same lap", name, sameLap)
 	end
 	local parts = {}
@@ -405,7 +532,7 @@ for _, ev in { { "Shootout", 1 }, { "Sprint", 2 }, { "Grand Prix", 3 }, { "Featu
 			table.insert(parts, ("lap %d: %d"):format(lap, counts[lap]))
 		end
 	end
-	print(("  planStops %-10s %.0f %% of the field stops (%s)"):format(name, share * 100, if #parts > 0 then table.concat(parts, ", ") else "none"))
+	print(("  planStops %-10s %.0f %% of the field stops (%s), %d team-mates share a lap"):format(name, share * 100, if #parts > 0 then table.concat(parts, ", ") else "none", shared))
 end
 
 -- syncTyres: BOX BOX
