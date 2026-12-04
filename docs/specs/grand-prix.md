@@ -575,7 +575,8 @@ Sim:setGripScale(k: number) -- tyre wear (TyreGrip, clamped 0.2..1.5): scales th
   classified and on foot away from their plot without having been sent to the boards goes home
   (`Plots.spawnCFrame`). QUIT RACE, retiring and a disqualification send the driver home at once.
 - **Race laps** go to `Leaderboards.submitLap` when valid and update
-  `data.race.gpBest/gpBestVehicle`.
+  `data.race.gpBest/gpBestVehicle` (and clear `gpPriorSkill`, the pace a best on a retired layout
+  showed, which the AI field reads until there is a best on this one; save version 6).
 - **Disconnects:** an entrant who leaves is removed; their standing shows "DNF" until results.
 
 ### Tyres and pit stops (`Config/Tyres`, `Track/PitLane`, `Services/PitService`)

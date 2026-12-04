@@ -17,24 +17,28 @@ Circuit.RUNOFF = 24 -- design minimum of kerb + grass between separate sections 
 Circuit.STRAIGHT_Z = -310 -- main straight centreline
 Circuit.START = { 0, -310 } -- start/finish line
 
--- Layout: T1 ends a 1,330-stud straight (heavy braking); fast esses climb the east side; a
+-- Layout: T1 ends a 1,310-stud straight (heavy braking); fast esses climb the east side; a
 -- right-hander leads onto the back straight, which ends in a bus-stop chicane; a fast sweeper
 -- drops onto the west straight; the hairpin and the tight left at the top of the "V" make the
--- slow final sector before the last corner.
+-- slow final sector before the last corner. Owner, 2026-12-03: "too many super sharp turns ease up
+-- the turns slightly": T1, the chicane, the hairpin and T13 went from r 40-45 to r 52-59 (radii
+-- only, every vertex where it was). No corner may go under r 52 (tools/check_circuit.luau); wider
+-- than this and the Grand Prix Motorbike, which gains in slow corners, no longer out-laps the
+-- Formula 2 here.
 Circuit.Points = {
-	{ 850, -310, 45 }, -- 1  T1: heavy braking, 90 right
+	{ 850, -310, 59 }, -- 1  T1: heavy braking, 90 right
 	{ 850, -190, 80 }, -- 2  T2: fast right into the esses
 	{ 590, 0, 90 }, -- 3  T3: long left
 	{ 830, 160, 100 }, -- 4  T4: fast right
 	{ 830, 300, 70 }, -- 5  T5: right onto the back straight
-	{ -380, 300, 40 }, -- 6  T6-T9: bus-stop chicane at the end of the back straight
-	{ -420, 260, 40 }, -- 7
-	{ -480, 260, 40 }, -- 8
-	{ -520, 300, 40 }, -- 9
+	{ -380, 300, 52 }, -- 6  T6-T9: bus-stop chicane at the end of the back straight
+	{ -420, 260, 52 }, -- 7
+	{ -480, 260, 52 }, -- 8
+	{ -520, 300, 52 }, -- 9
 	{ -880, 300, 150 }, -- 10 T10: fast sweeper onto the west straight
-	{ -890, -270, 40 }, -- 11 T11-T12: the hairpin
-	{ -800, -290, 40 }, -- 12
-	{ -730, -40, 45 }, -- 13 T13: tight left at the top of the "V"
+	{ -890, -270, 52 }, -- 11 T11-T12: the hairpin
+	{ -800, -290, 52 }, -- 12
+	{ -730, -40, 59 }, -- 13 T13: tight left at the top of the "V"
 	{ -560, -310, 70 }, -- 14 T14: last corner onto the main straight
 }
 
@@ -83,10 +87,10 @@ Circuit.Track = {
 	width = Circuit.WIDTH,
 	surface = "Asphalt",
 	lapBase = 0,
-	approxLength = 4915, -- refreshed by tools/check_circuit.luau
+	approxLength = 4868, -- refreshed by tools/check_circuit.luau
 	points = Circuit.Points,
 	-- sector lines: on the back straight at x = 600 and on the west straight at z = 0
-	sectors = { 0.366, 0.721 },
+	sectors = { 0.369, 0.726 },
 } :: Tracks.TrackTier
 
 -- Pit lane: inside the main straight, entry on the right of the run down to the last corner,
@@ -185,14 +189,14 @@ Circuit.RecordBoard = { x = -330, z = -249, width = 44, height = 26, legs = 13 }
 
 -- Marshal posts: lap fraction and side (+1 right of travel, -1 left), behind the barrier.
 Circuit.Marshals = {
-	{ 0.05, -1 }, { 0.14, -1 }, { 0.21, 1 }, { 0.30, -1 }, { 0.40, -1 }, { 0.50, -1 }, { 0.585, -1 },
-	{ 0.64, -1 }, { 0.72, -1 }, { 0.80, -1 }, { 0.87, 1 }, { 0.95, -1 },
+	{ 0.051, -1 }, { 0.142, -1 }, { 0.211, 1 }, { 0.302, -1 }, { 0.403, -1 }, { 0.504, -1 }, { 0.59, -1 },
+	{ 0.645, -1 }, { 0.726, -1 }, { 0.805, -1 }, { 0.869, 1 }, { 0.95, -1 },
 }
 
 -- Floodlight pylons (lap fraction, side) for the night races.
 Circuit.Floodlights = {
-	{ 0.02, -1 }, { 0.11, -1 }, { 0.19, -1 }, { 0.27, 1 }, { 0.36, -1 }, { 0.45, -1 }, { 0.54, -1 },
-	{ 0.62, 1 }, { 0.70, -1 }, { 0.78, -1 }, { 0.85, -1 }, { 0.93, 1 },
+	{ 0.021, -1 }, { 0.112, -1 }, { 0.191, -1 }, { 0.272, 1 }, { 0.363, -1 }, { 0.454, -1 }, { 0.544, -1 },
+	{ 0.625, 1 }, { 0.706, -1 }, { 0.786, -1 }, { 0.849, -1 }, { 0.93, 1 },
 }
 
 -- Extra lap masts (lap distance in studs, side: 1 = the track's right, -1 its left) placed before the
@@ -200,9 +204,9 @@ Circuit.Floodlights = {
 -- outside of Turn One, where the cars run wide out of the braking zone, far from every bank.
 export type FloodlightExtra = { d: number, side: number }
 Circuit.FloodlightExtras = {
-	{ d = 815, side = -1 },
-	{ d = 862, side = -1 },
-	{ d = 930, side = -1 },
+	{ d = 816, side = -1 },
+	{ d = 859, side = -1 },
+	{ d = 926, side = -1 },
 } :: { FloodlightExtra }
 
 -- Braking boards before T1 (distance to the corner, studs).
@@ -213,17 +217,17 @@ Circuit.BrakeBoards = { 300, 200, 100 }
 -- every wall, hoarding and screen in a zone carries its brand. Neighbours always differ in hue.
 export type BrandZone = { from: number, to: number, brand: string }
 Circuit.BrandZones = {
-	{ from = 4300, to = 4743, brand = "novafuel" }, -- T14 exit and the run onto the straight
-	{ from = 4743, to = 270, brand = "solvanta" }, -- the start line, grid and spawn view (title sponsor)
-	{ from = 270, to = 400, brand = "zephyra" }, -- the south footbridge
-	{ from = 400, to = 1000, brand = "voltrix" }, -- the braking zone, T1 and T2
-	{ from = 1000, to = 1680, brand = "torqua" }, -- the esses
-	{ from = 1680, to = 2150, brand = "korvex" }, -- back straight, east half
-	{ from = 2150, to = 2680, brand = "lumenta" }, -- back straight, west half and the north footbridge
-	{ from = 2680, to = 3100, brand = "fizzlo" }, -- the chicane
-	{ from = 3100, to = 3500, brand = "pixelwave" }, -- T10
-	{ from = 3500, to = 3960, brand = "brakewell" }, -- the west straight and the hairpin stop
-	{ from = 3960, to = 4300, brand = "stratova" }, -- T13 and the run to the last corner
+	{ from = 4256, to = 4699, brand = "novafuel" }, -- T14 exit and the run onto the straight
+	{ from = 4699, to = 272, brand = "solvanta" }, -- the start line, grid and spawn view (title sponsor)
+	{ from = 272, to = 402, brand = "zephyra" }, -- the south footbridge
+	{ from = 402, to = 996, brand = "voltrix" }, -- the braking zone, T1 and T2
+	{ from = 996, to = 1676, brand = "torqua" }, -- the esses
+	{ from = 1676, to = 2146, brand = "korvex" }, -- back straight, east half
+	{ from = 2146, to = 2676, brand = "lumenta" }, -- back straight, west half and the north footbridge
+	{ from = 2676, to = 3094, brand = "fizzlo" }, -- the chicane
+	{ from = 3094, to = 3494, brand = "pixelwave" }, -- T10
+	{ from = 3494, to = 3947, brand = "brakewell" }, -- the west straight and the hairpin stop
+	{ from = 3947, to = 4256, brand = "stratova" }, -- T13 and the run to the last corner
 } :: { BrandZone }
 Circuit.TYRE_BRAND = "halcyra" -- every tyre-wall belt
 Circuit.TIMING_BRAND = "stratova" -- the start gantry
@@ -262,12 +266,12 @@ Circuit.Screens = {
 -- TV camera towers: lap distance and side (+1 right of travel, -1 left), 10 behind the barrier.
 -- A candidate that is not clear of everything else is skipped.
 Circuit.CameraTowers = {
-	{ d = 760, side = 1 }, -- inside, before T1, facing the braking zone
-	{ d = 1200, side = -1 }, -- outside the esses
-	{ d = 2000, side = 1 }, -- back straight infield
-	{ d = 2780, side = -1 }, -- behind the chicane tyre wall
-	{ d = 3280, side = -1 }, -- outside T10
-	{ d = 3860, side = -1 }, -- outside the hairpin
+	{ d = 762, side = 1 }, -- inside, before T1, facing the braking zone
+	{ d = 1196, side = -1 }, -- outside the esses
+	{ d = 1996, side = 1 }, -- back straight infield
+	{ d = 2776, side = -1 }, -- behind the chicane tyre wall
+	{ d = 3274, side = -1 }, -- outside T10
+	{ d = 3851, side = -1 }, -- outside the hairpin
 } :: { { d: number, side: number } }
 
 -- Trackside hoardings `back` studs behind the barrier line, only where the barrier is armco without
@@ -277,9 +281,9 @@ Circuit.CameraTowers = {
 -- budget.
 export type Hoarding = { from: number, to: number, side: number, height: number, lift: number, back: number, priority: number }
 Circuit.Hoardings = {
-	{ from = 1000, to = 1440, side = -1, height = 2.8, lift = 2.5, back = 3.0, priority = 2 }, -- outside the esses
-	{ from = 3980, to = 4060, side = -1, height = 2.8, lift = 2.5, back = 3.0, priority = 3 }, -- T13
-	{ from = 4120, to = 4260, side = -1, height = 2.8, lift = 2.5, back = 3.0, priority = 3 },
+	{ from = 996, to = 1436, side = -1, height = 2.8, lift = 2.5, back = 3.0, priority = 2 }, -- outside the esses
+	{ from = 3967, to = 4039, side = -1, height = 2.8, lift = 2.5, back = 3.0, priority = 3 }, -- T13
+	{ from = 4084, to = 4216, side = -1, height = 2.8, lift = 2.5, back = 3.0, priority = 3 },
 } :: { Hoarding }
 
 -- Share of grandstand seats with a fan in them.

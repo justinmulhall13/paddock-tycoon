@@ -17,9 +17,10 @@ local SaveStore = require(script.Parent.SaveStore)
 
 local PlayerData = {}
 
-PlayerData.VERSION = 5 -- 2: Grand Prix update (race stats, race boosts, driving settings; drops removed); 3: the Owner Door became an item;
+PlayerData.VERSION = 6 -- 2: Grand Prix update (race stats, race boosts, driving settings; drops removed); 3: the Owner Door became an item;
 -- 4: plot lap bests per track (any vehicle), the Team Vault removed (its balance paid into cash);
--- 5: the Third, Fourth and Fifth Drivers (a complete plot from before them is given them)
+-- 5: the Third, Fourth and Fifth Drivers (a complete plot from before them is given them);
+-- 6: the Grand Prix corners eased (a best on the old layout becomes gpPriorSkill)
 
 PlayerData.DEFAULT = {
 	version = PlayerData.VERSION,
@@ -29,7 +30,9 @@ PlayerData.DEFAULT = {
 	rebirths = 0,
 	trophies = {}, -- [trophyId] = unix time
 	stats = { laps = 0, playSeconds = 0, cleanLaps = 0 },
-	race = { started = 0, finishes = 0, wins = 0, podiums = 0, gpBest = 0, gpBestVehicle = "" }, -- gpBest seconds, 0 = none
+	race = { started = 0, finishes = 0, wins = 0, podiums = 0, gpBest = 0, gpBestVehicle = "", gpPriorSkill = 0 }, -- gpBest seconds, 0 = none;
+	-- gpPriorSkill: the pace (ideal lap over best) of a best on a retired circuit layout, read by the AI
+	-- until a best on the current one (0 = none)
 	bestLaps = {}, -- [trackId] = seconds: the plot lap record on that layout, whatever the vehicle
 	bestLapCars = {}, -- [trackId] = the vehicle id ("Foot" on foot) that set it
 	boostSeconds = 0, -- remaining 2x boost time (only ticks while online)
@@ -156,6 +159,11 @@ local function migrate(data: { [string]: any })
 	-- v5: the Third, Fourth and Fifth Drivers (2026-12-01): a plot complete without them is given them
 	if data.version < 5 then
 		SaveMigrate.grantDrivers(data)
+	end
+	-- v6: the Grand Prix corners eased (2026-12-03): a best on the old layout keeps its pace for the
+	-- AI but is no longer shown or beaten as a best
+	if data.version < 6 then
+		SaveMigrate.easedCornersBest(race, Races.LAP_FLOOR)
 	end
 	data.version = PlayerData.VERSION
 	-- prune receipts older than 90 days

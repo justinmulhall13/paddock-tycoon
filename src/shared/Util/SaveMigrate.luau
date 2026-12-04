@@ -99,4 +99,45 @@ function SaveMigrate.grantDrivers(data: { [string]: any }): boolean
 	return true
 end
 
+-- The Grand Prix corners were eased on 2026-12-03 (owner: "ease up the turns slightly"): the lap
+-- went from 4,915 to 4,869 studs and every car's ideal lap about 4% quicker. These are the ideal
+-- laps (Config/LapTimes.GP) of the layout before it, so a best set there can still be read as a
+-- share of the ideal pace.
+SaveMigrate.GP_IDEAL_4915 = {
+	RustyBike = 123.32,
+	RoadBike = 109.33,
+	RentalKart = 104.72,
+	RacingKart = 86.84,
+	F4 = 69.21,
+	F3 = 62.30,
+	F2 = 58.69,
+	Moto = 58.35,
+	F1 = 56.29,
+	F1Evo = 54.64,
+	F1Champion = 53.01,
+	Heritage76 = 63.62,
+	Hypercar = 48.28,
+} :: { [string]: number }
+
+-- A GP best from before the corners were eased (PlayerData runs this below save version 6) is a
+-- time on a layout that is gone: against the new ideal laps it would read about 4% slow, so the AI
+-- field drawn round it (RaceService driverSkill) would be about 4% too slow, the Tablet would show a
+-- time nobody can drive any more, and any lap on the eased circuit would beat it. The pace it shows,
+-- old ideal over best, is kept as gpPriorSkill for the AI until the player sets a best on the eased
+-- lap, and the old best is cleared (the global board keeps the time that was driven). A best under
+-- `floorShare` of the old ideal (a faked lap, Races.LAP_FLOOR) or in a car with no old ideal gives
+-- no pace. Returns true when it cleared a best.
+function SaveMigrate.easedCornersBest(race: { [string]: any }, floorShare: number): boolean
+	local best = race.gpBest
+	if not finite(best) then
+		return false
+	end
+	local ideal = SaveMigrate.GP_IDEAL_4915[race.gpBestVehicle]
+	if ideal and best >= ideal * floorShare - 0.001 then
+		race.gpPriorSkill = ideal / best
+	end
+	race.gpBest, race.gpBestVehicle = 0, ""
+	return true
+end
+
 return SaveMigrate

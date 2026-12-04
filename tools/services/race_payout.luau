@@ -45,7 +45,7 @@ local PD = SvcLoad.fakePlayerData(sched, {
 	cash = 0,
 	lifetimeCash = 0,
 	raceBoosts = 0,
-	race = { started = 0, finishes = 0, wins = 0, podiums = 0, gpBest = 0, gpBestVehicle = "" },
+	race = { started = 0, finishes = 0, wins = 0, podiums = 0, gpBest = 0, gpBestVehicle = "", gpPriorSkill = 0 },
 })
 PD.rate = 10
 local rewardChecks = 0

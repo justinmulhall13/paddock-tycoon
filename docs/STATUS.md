@@ -54,6 +54,74 @@ pavilion had only the trophy cabinet's light.
   PointLights each (range 26), always on like the spots.
 - HQ reception: three ceiling lights under the glow band (over the desk, the doorway and the cabinet).
 - Studio checks: walk into both at night and by day; nothing pokes through the roof or glass.
+
+## Grand Prix corners eased: lane track, branch playtest/1203-track (2026-12-03, not yet checked in Studio)
+Owner: "Also Like the race course I feel like had too many super sharp turns ease up the turns
+slightly".
+- **Measured first** (`SpeedProfile`, ideal line, the minimum speed in each arc): the super sharp
+  ones were T1 (r 45, 90 degrees, after the 1,330-stud straight), the bus-stop chicane T6-T9 (four
+  r 40 flicks of 45 degrees), the hairpin T11-T12 (two r 40 vertices, 165 degrees together) and
+  T13, the tight left at the top of the "V" (r 45, 132 degrees). The GP-1 took all of them at
+  69-74 km/h, the Rental Kart at 57-61. T2-T5, T10 and T14 (r 70-150, 94-149 km/h) were left alone.
+- **Eased** about 30% (`Config/Circuit.Points`, radii only: no vertex moved, so the layout, the
+  straights and the overtaking spots, the T1 stop, the chicane and the hairpin, are the same):
+
+  | Corner | Radius before / after | Turn | GP-1 km/h before / after | Rental Kart km/h before / after |
+  |---|---|---|---|---|
+  | T1 | 45 / 59 (+31%) | 90 degrees | 74 / 86 | 60 / 68 |
+  | T6-T9 chicane | 40 / 52 (+30%) | 4 x 45 degrees | 69-70 / 80 | 57 / 65 |
+  | T11 hairpin | 40 / 52 (+30%) | 78.5 degrees | 69 / 80 | 57 / 65 |
+  | T12 hairpin | 40 / 52 (+30%) | 86.9 degrees | 69 / 80 | 57 / 64 |
+  | T13 | 45 / 59 (+31%) | 132 degrees | 74 / 86 | 61 / 68 |
+
+  The sharpest corner is now r 52 (was 40); `tools/check_circuit.luau` fails any corner under r
+  52. Why not more: r 52 is the most the hairpin takes without moving its vertices (its two arcs now
+  meet), and the Grand Prix Motorbike has to stay quicker than the Formula 2 here (test_physics,
+  "add it before GP-1"): the bike gains in slow corners, and every corner eased costs it a little
+  against the F2. A first cut (T1 62, chicane 58, hairpin 55 with a vertex moved, T13 60) left the
+  bike 0.01 s slower than the F2; at these radii it is 0.06 s quicker (was 0.34).
+- **Lap:** 4,869 studs (was 4,915, -0.9%). Ideal laps (`Config/LapTimes`, regenerated): GP-1
+  56.29 to 54.10 s, GP-1 Champion 53.01 to 50.90, Apex Hypercar 48.28 to 46.50, Formula 2 58.69 to
+  56.46, Grand Prix Motorbike 58.35 to 56.40, Formula 4 69.21 to 66.64, Rental Kart 104.72 to
+  101.49, Rusty Roadster 123.32 to 120.63. `Config/TyrePace` regenerated (the worn-tyre factors
+  moved by at most 0.008). Sector lines now at 0.369 / 0.726 of the lap (were 0.366 / 0.721): still
+  on the back straight at x 600 and the west straight at z 0.
+- **What moved in the world:** only the track inside the eased arcs (each corner cut a little
+  tighter to the inside: T13's apex sits about 20 studs further into the "V", T1's about 6 into
+  the infield, the hairpin's 3 to 5, the chicane's about 1), with its kerbs, gravel, barriers and catch
+  fences, which follow the track. The dressing placed by lap distance was moved so each item stands
+  where it stood: the sponsor zones, camera towers, hoardings, marshal posts and the three Turn One
+  floodlight extras (by up to 45 studs past T13, most by under 10). `Build/Circuit` keeps treating
+  the eased corners as tight: masts on the inside (`TIGHT_CORNER` 50 to 60) and a straight inside
+  barrier (chord when the barrier radius is under 30, was 25), as reviewed in Studio before; r 70
+  and up are unchanged (the lap now has 50 masts, one more than before, and one more hoarding
+  board). The longer arcs add kerb, verge and tyre-wall pieces: about 250 more parts in the West
+  Gate's 1024-stud circle and 30 in the East Gate's (9,430 and 7,849 of the 14,000 cap;
+  `tools/lib/island_cal.luau` updated). The brake boards stay 300 / 200 / 100 before T1's arc, which now starts 14
+  studs earlier (x 791); the GP-1 brakes 335 before it (was 353), so the 300 board is still its
+  marker. Unchanged: the pit lane (its entry point is now 3 studs before the end of T13's arc, 8
+  to the right of the centreline, still on the racing surface), the pit building, grid, gantry,
+  grandstands, footbridges, plaza and hub, record board and screens.
+- **Checks:** check_circuit (zone spare 29.0, closest separate sections 127.9, pit lane 37.1 from
+  the track, edges step 0.053 / slope 8.0 degrees, sharpest corner r 52), check_generated,
+  test_physics (the bike between the F2 and the GP-1), test_race_ai, test_race_launch,
+  check_island / measure_island and the full suite (33 ok).
+- **Studio checks:** drive a GP-1 round: T1, the chicane, the hairpin and T13 feel quicker and
+  more open; no kerb, gravel or barrier gaps or z-fighting round the four eased corners (screenshot
+  each from all sides); the pit entry at T13's exit still reads (lane surface under the track, no
+  step) and AI cars take it cleanly; the marshal posts, camera towers, floodlight masts outside
+  Turn One and the hoardings at T13 stand clear behind the barriers; the brake boards stand before
+  T1; the AI rivals' ghost cars follow the new line.
+- **Saved bests (save version 6):** a GP best set before the corners were eased is a time on a
+  layout that is gone, and against the quicker ideal laps it read about 4% slow, so the AI field
+  drawn round a returning player (`driverSkill`, `Races.AI_SKILL_SPREAD`) was about 4% too slow
+  for their first race. The migration (`SaveMigrate.easedCornersBest`, with the old ideal laps as
+  `GP_IDEAL_4915`) keeps the pace it showed there, old ideal over best, as `race.gpPriorSkill` and
+  clears the old best; the AI use that pace until the player sets a best on the eased lap, and the
+  Tablet says "The corners were eased: set a best lap on the new circuit." The global lap board
+  keeps the old-layout laps that were driven (a lap driven as well on the eased circuit beats them). Tested in
+  tools/services/migrate (5b) and race_cycle (6).
+
 ## One hub: spawn, race lobby and trophies in one spot (lane hub, branch playtest/1203-hub, 2026-12-03, not yet checked in Studio)
 Owner: "Wait bro the race lobby should be the same spot where u spawn in which should eb the same
 spot as the main place with all the trophies and leaderboards and shi."

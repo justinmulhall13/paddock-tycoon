@@ -217,6 +217,8 @@ Each mark is built inside a square box. The coordinates below are fractions of t
 
 Lap distance `d` is measured in studs from the start line (`x = 0`, heading +X); the lap is 4,914.99 long.
 
+2026-12-03: the sharp corners were eased (T1, T6-T9, T11-T12 and T13 opened to r 52-59; see DESIGN.md, World) and the lap is now 4,868.9. The `d` values in this section are the original plan's on the 4,915 lap; `Config/Circuit` holds the current ones, each moved to the same spot on the eased lap (by up to 45 studs, most by under 10).
+
 Key arcs (from `CircuitPath.corners()`):
 
 | Corner | Arc (d) | Corner | Arc (d) |

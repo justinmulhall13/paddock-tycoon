@@ -480,6 +480,7 @@ local function playerLap(player: Player, seconds: number, vehicle: string): (boo
 		if d.gpBest <= 0 or ms(seconds) < ms(d.gpBest) then
 			d.gpBest = seconds
 			d.gpBestVehicle = vehicle
+			d.gpPriorSkill = 0 -- a best on this layout now says the pace (driverSkill)
 			PlayerData.patch(player, "race")
 		end
 	end
@@ -1483,7 +1484,10 @@ end
 -- ─────────────────────────────── race flow ───────────────────────────────
 
 -- How close a player drives to the ideal lap: the ideal lap of the car their circuit best was
--- set in over that best. Entrants with no best get the beginner default.
+-- set in over that best. A player whose best was on a retired layout (the corners were eased
+-- 2026-12-03) keeps the pace it showed there (gpPriorSkill, SaveMigrate.easedCornersBest) until they
+-- set one here, so their first race after a layout change is not drawn against a slower field.
+-- Entrants with neither get the beginner default.
 local function driverSkill(player: Player): number
 	local s = PlayerData.get(player)
 	local race = s and s.data.race
@@ -1492,6 +1496,9 @@ local function driverSkill(player: Player): number
 		if type(ideal) == "number" then
 			return math.clamp(ideal / race.gpBest, Races.AI_SKILL[1], Races.AI_SKILL[2])
 		end
+	end
+	if race and race.gpPriorSkill > 0 then
+		return math.clamp(race.gpPriorSkill, Races.AI_SKILL[1], Races.AI_SKILL[2])
 	end
 	return Races.AI_SKILL_DEFAULT
 end

@@ -480,7 +480,7 @@ end
 
 -- Barrier chords (see Circuit.BarrierChords): straight barrier runs across a stretch of the lap.
 -- Added here: the inside of every tight corner, where the barrier line would otherwise curl
--- round a radius of only 5-20 studs in many short pieces (a chord is always further from the
+-- round a radius of only 22-29 studs in many short pieces (a chord is always further from the
 -- track than the arc).
 type Chord = { d0: number, d1: number, a: Vector3, b: Vector3, n: Vector3 }
 local chordCache: { [number]: { Chord } } = {}
@@ -514,8 +514,10 @@ local function chordsFor(side: number): { Chord }
 			add(spans[bc.from].d0, spans[bc.to].d1)
 		end
 	end
+	-- r under 60 (the inside barrier round a radius under 30): every corner eased from r 40-45 to r
+	-- 52-59 on 2026-12-03 keeps the straight inside barrier it had
 	for _, sp in spans do
-		if sp.turn == side and sp.radius - BASE_OFF < 25 then
+		if sp.turn == side and sp.radius - BASE_OFF < 30 then
 			add(sp.d0, sp.d1)
 		end
 	end
@@ -2350,7 +2352,10 @@ local MAST_BANK = 30
 local MAST_GLOW = 6
 local LANE_MAST_GLOW = 5
 local PIT_WALL_GLOW = 4
-local TIGHT_CORNER = 50 -- corners this tight get their masts on the inside; wider ones alternate
+-- corners this tight get their masts on the inside; wider ones alternate. 60 since the sharp corners
+-- were eased to r 52-59 (2026-12-03), so T1, the chicane, the hairpin and T13 keep the lighting
+-- reviewed in Studio (r 70 and up still alternate).
+local TIGHT_CORNER = 60
 
 type LapSample = { pos: Vector3, right: Vector3, d: number }
 local sampleCache: { LapSample }? = nil

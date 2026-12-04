@@ -58,7 +58,9 @@ local CAL = {
 	dressingCircle = 1048, -- the densest 1024-stud circle of dressing
 	landmarkCircle = 299, -- the densest 1024-stud circle of landmark parts (the Wind Farm, 3072, 640)
 	-- inside each gate circle: the dressing, and the hub's own parts (WorldHub)
-	gates = { { dressing = 522, world = 6247 }, { dressing = 49, world = 5421 } }, -- hub: promenade hedges in breakable sections (2026-11-20)
+	-- hub: promenade hedges in breakable sections (2026-11-20); the Grand Prix circuit's eased corners
+	-- (2026-12-03: longer arcs, so more kerb, verge and tyre-wall pieces round the west end) +250 / +30
+	gates = { { dressing = 522, world = 6497 }, { dressing = 49, world = 5451 } },
 	-- what tools/measure_island.luau counted (circle: the densest 1024-stud circle of island parts,
 	-- the Persistent ones left out; gates: the island parts in the West and East Gate circles)
 	measured = {

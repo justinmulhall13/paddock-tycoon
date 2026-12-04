@@ -2245,8 +2245,11 @@ do
 		team.raceTiles[3].Text = Format.commas(num(race.podiums))
 		team.raceTiles[4].Text = Format.commas(num(race.wins))
 		local gpBest = num(race.gpBest)
+		-- gpPriorSkill: their best was on the circuit before the corners were eased (cleared by the save
+		-- migration), so say why it is gone rather than that they never raced
 		team.raceBest.Text = if gpBest > 0
 			then ("Best lap  %s  ·  %s"):format(Format.lapTime(gpBest), vehicleName(str(race.gpBestVehicle)))
+			elseif num(race.gpPriorSkill) > 0 then "The corners were eased: set a best lap on the new circuit."
 			else "No Grand Prix lap yet."
 		local boosts = math.floor(num(State.data.raceBoosts))
 		team.raceBoost.Text = if boosts == 1
