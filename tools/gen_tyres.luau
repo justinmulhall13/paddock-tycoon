@@ -8,7 +8,7 @@
 --   luau build/gen_tyres.luau > src/shared/Config/TyrePace.luau
 -- tools/check_generated.sh checks the committed table is current.
 --# selene: allow(undefined_variable)
-local GRIPS = { 1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4 } -- down to the lowest floor (Tyres.GRIP_FLOOR_BY_VEHICLE)
+local GRIPS = { 1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2 } -- down to the lowest floor (Tyres.GRIP_FLOOR_BY_VEHICLE, the Rental Kart 0.2)
 
 -- Every module is loaded fresh for each grip level (the envelope and profile caches are per
 -- module instance), then the friction of each vehicle is scaled before its first envelope.

@@ -147,10 +147,12 @@ local stubs = {
 		FULL = 100,
 		FLOOR = 0,
 		PIT_LIMIT = 80,
-		AI_STOP_LAPS = 99, -- no AI stops (the pit plan is not under test)
 		BOX_CALL = 0,
 		wear = function()
 			return 0
+		end,
+		stopLap = function()
+			return nil -- no AI stops (the pit plan is not under test: tools/test_race_launch.luau)
 		end,
 		grip = function()
 			return 1

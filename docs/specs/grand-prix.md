@@ -14,9 +14,11 @@ deviate, keep the public names and shapes listed here, and record the deviation 
   race. Every car, entrant or AI rival, starts from a random grid box. AI rivals fill small
   grids. Prizes are paid by finishing position; race cash replaces drop cash.
 - **The circuit is only driven in races.** There is no practice; the flying car is kept off it.
-- **Tyre traction wears as you race (round 3).** Low traction brings a BOX BOX call; stopping in
-  your team's bay on the pit lane (an arrow points to it) brings out a crew of little mechanics
-  who jack the car up and change the wheels in a 5-second stop, so pitting pays. See §10.
+- **Tyre traction wears as you race (round 3).** Under 60% traction the tyres go off and the team
+  calls BOX BOX (with a lap still to go); stopping in your team's bay on the pit lane (an arrow
+  points to it) brings out a crew of little mechanics who jack the car up and change the wheels
+  in a 5-second stop, so pitting pays in a Grand Prix and a Feature, and the AI rivals pit too.
+  See §10.
 - **Driving is realistic and physics-based:**
   - raycast/spherecast suspension
   - a tyre slip model (Pacejka-style) with load sensitivity and a friction circle

@@ -494,21 +494,31 @@ the centre, is `docs/specs/island.md`.
   paddock as before, and one who already left in another vehicle is left alone (owner, play-test
   2026-11-23).
 - **Tyres and traction** (`Config/Tyres`). Every race car's traction starts at 100% and wears
-  at the 10 Hz race tick, from distance and cornering load: 0.72% per 1,000 studs plus 5.5% per
-  1,000 studs per g of lateral load (capped at 5 g; 0.4 of the old rate since 2026-11-19, the
-  owner found it went down too fast). On the Grand Prix circuit at 0.85 of the ideal profile that
-  is about 10% a lap on the Rental Kart, 12% on the Racing Kart and 12-13% in a single-seater, so a
-  Grand Prix ends at about 60-70%. Traction never falls below 50%.
+  at the 10 Hz race tick, mostly from distance and a little from cornering load: 4.9% per 1,000
+  studs plus 0.75% per 1,000 studs per g of lateral load (capped at 5 g). Since 2026-12-03 (owner:
+  "theres not benefit to pitting right now make it more necessary once you get like under 60%
+  traction and make other AI drivers pit as well") that is 24-25% a lap in a kart and 25-27%
+  in a single-seater or the Hypercar at 0.62-0.95 of the ideal profile, the same strategy for
+  every class: a One-Lap Shootout ends near 75%, a Sprint goes under 60% late on its final lap
+  (47-51% at the flag, no stop), a Grand Prix and a Feature reach the pit entry of lap 2 under
+  60%, by 3 points or more on distance alone, so even the slowest driver is called a fifth of a
+  lap before it (a first cut at 4.3% plus 1.5% per g left distance alone at 60.9% there, and a
+  slow kart could miss its only stop). (Until then 0.72% plus 5.5% per g: 9-18% a lap, from 2026-11-19 when the owner found the
+  old rate too fast.) Traction never falls below 40%.
   Pedal bicycles don't wear (no gauge, no call, no stop): a bicycle has to stay planted. The
   Grand Prix Motorbike is no bicycle: it wears, takes the car grip curve below and pits like a
   single-seater (on its paddock stand), so over a race it stays between the Formula 2 and the
   GP-1 as its lap does (RaceService keys the rule on the Bicycle class, not the Bike seat). Grip follows
-  traction on a curve (`Tyres.grip`): close to new down to 75% traction, where the car keeps 90%
-  of its grip, then falling to 60% at the floor (55% on the Racing Kart, 50% on the Rental Kart:
-  karts lose less time per unit of grip, so theirs go further off for a stop to pay). The drive controller reads the car's `TyreGrip` attribute every frame and
+  traction on a curve (`Tyres.grip`): close to new down to 60% traction, where the car keeps 95%
+  of its grip (a GP-1 about 2 s a lap slower), then falling away to 45% at the 40% floor (25% on
+  the Racing Kart, 20% on the Rental Kart: karts lose little time per unit of grip, so theirs go
+  further off for a stop to pay). A GP-1 at 0.85 loses 1.3 s a lap at 70%, 1.8 s at 60%, 6.8 s at
+  55%, 13 s at 50% and 36 s at the floor. The drive controller reads the car's `TyreGrip` attribute every frame and
   passes it to `Sim:setGripScale`, which scales the tyres' peak friction and the Full-assist
-  steering and yaw caps. Under 75% traction the team calls **BOX BOX** (`PitCall`) in races of 4 or
-  more laps only (the Feature: not in a Sprint, a Grand Prix or the One-Lap Shootout), never on the final lap, and not once the leader has taken the flag.
+  steering and yaw caps. Under 60% traction the team calls **BOX BOX** (`PitCall`) in any race
+  while a stop can still come before the final lap (this lap's pit entry is still ahead, or the
+  next lap is not the last), and not once the leader has taken the flag: in practice on lap 2 of
+  a Grand Prix and laps 2-3 of a Feature, never in a Sprint or the One-Lap Shootout.
 - **Pit stops.** Each team has one box in front of its garage on the pit lane and one crew of six
   mechanics in team colours (`Services/PitService`, drawn by `Controllers/PitCrew` on every
   client). Driving into the pit lane brings the crew out to your box; stopping in it (2 studs of
@@ -521,17 +531,30 @@ the centre, is `docs/specs/island.md`.
   visit to the lane, and one car per crew at a time (CREW BUSY while a team-mate is served).
   The car pulls out forward and across to the fast lane, so the crew wait clear of that path
   and walk back in once it has gone; crews are built within 480 studs of the camera, animated
-  within 360 and not redrawn once they stand settled in the garage. A stop costs about 13 s in a kart and 15-18 s
-  in a single-seater (the limited lane, braking into the box, 5 s and back up to speed). One
-  stop against none at 0.85 skill is about even in a Sprint (so no call there), gains 4.5-7 s in
-  a Grand Prix in a kart or F4 and 12 s in an F2 or F1, and 13-21 s over a Feature. A player
-  sliding about on worn tyres loses more than the ideal profile does, so for them the stop pays
-  more.
-- **AI rivals pit too.** In races of 3 or more laps each AI car (not AI bikes) plans one stop:
-  at the end of the lap its traction falls under 75% or at half distance, whichever is first
-  (30% of the time a lap early), never on the last lap, team-mates on different laps. It drives
-  the pit lane at the limit to its own box, waits for a busy crew (up to 8 s, then leaves
-  without tyres), sits lifted for 5 s with its crew working and rejoins its profile. Its pace
+  within 360 and not redrawn once they stand settled in the garage. A stop costs 9-10 s in a kart and 13.5-15 s in
+  a single-seater or the Hypercar (from the lane entry until back on the profile: the limited
+  lane, braking into the box, 5 s and back up to speed; measured on RaceService's own pitStep by
+  `tools/test_race_launch.luau`). From the pit entry under 60% with the final lap still ahead a
+  stop gains 4-39 s (more the lower the traction); with tyres that stay above 60% to the flag it
+  loses its whole cost. Over a whole race at 0.85 the planned stop (end of lap 2) gains 21 s in a
+  Rental Kart, 18 s in an F2 or GP-1 and 10 s in the Hypercar over a Grand Prix, and 34-60 s over
+  a Feature; a stop in a Sprint loses 8-11 s. In the Feature only lap 2 works: a stop at the end of
+  lap 1 or 3 leaves a three-lap stint that runs into the floor and gains 26-29 s less (20-22 s
+  less in the Hypercar). A player sliding about on worn tyres loses more
+  than the ideal profile does, so for them the stop pays more.
+- **AI rivals pit too.** In any race each AI car (not AI bicycles) plans one stop by the players'
+  rule (`Tyres.stopLap`): at the end of the first lap whose pit entry it reaches under 60%, if
+  that is not the final lap; 25% of them a lap early and 15% a lap late, team-mates on different
+  laps, but only onto a lap whose stop loses at most 3% of a lap more on worn tyres than its best
+  (`Tyres.AI_SPREAD`, `Tyres.raceLoss`). So the whole field stops in a Grand Prix (team-mates split
+  between the end of lap 1 and of lap 2, which differ by 0.1-0.6 s) and a Feature (all at the end
+  of lap 2, team-mates together), none in a Sprint or the Shootout. Until 2026-12-03 only in
+  races of 4 laps. It drives the pit lane at the limit to its own box. If the crew are busy with
+  a team-mate as it reaches the pit entry, it goes a lap later when that lap is as close to its
+  best, otherwise it goes in and queues 26 studs short of its box until they are free (up to 8 s,
+  then leaves without tyres; a review of the first cut found that moving the Feature's lap-2 stop
+  to lap 3, like a variety roll to lap 1 or 3, put the car on floor grip for most of a lap). At
+  the box it waits for a busy crew (up to 8 s, then leaves without tyres), sits lifted for 5 s with its crew working and rejoins its profile. Its pace
   follows its traction (`Config/TyrePace`, generated by `tools/gen_tyres.luau`). No AI stop
   starts after the leader takes the flag. RaceUpdate standings carry `tyre` (traction %),
   `pits`, `pit` (the stop phase) and `v`, so GhostCars drives rivals down the lane and lifts
