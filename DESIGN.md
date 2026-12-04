@@ -53,7 +53,8 @@ the centre, is `docs/specs/island.md`.
    (or the PADDOCK button in the side menu, any time off a race) puts you on the spawn mat 9
    studs off the Dirt Track's edge by the start line, facing along the main straight with the camera behind
    you, so the first thing to do is run. Every respawn lands there (`Config/Land.spawn`; on the
-   pit lane from the National Circuit on). 6 plots per server.
+   pit lane from the National Circuit on). 6 plots per server, so the published place's server size
+   (Roblox place setting `maxPlayerCount`) is 6; a 7th player is kicked with "This server is full".
    Then, the first time a save plays, **how-to-play cards** (`UI/Tutorial`, words and rules in
    `UI/TutorialSteps`; 2026-12-01, the owner: "it should give a brief tutorial on how to play"):
    five short cards, EARN CASH (run laps of your own track, every lap pays cash, clean laps in a
