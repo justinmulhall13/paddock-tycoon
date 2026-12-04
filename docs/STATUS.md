@@ -135,7 +135,7 @@ like under 60% traction and make other AI drivers pit as well."
   called BOX BOX and only Feature AI stopped (`AI_STOP_LAPS` 4).
 - **After** (`Config/Tyres`): wear mostly by distance (`BASE_WEAR` 4.3, `LOAD_WEAR` 1.5): 22.5 /
   24.0 / 24.1 / 25.0 % a lap (22-26% at 0.75-0.95). Grip close to new to the knee at 60% (0.95
-  there), then down to the floor grip at a 40% floor: 0.45 (karts 0.25 Racing, 0.2 Rental). Lap
+  there), then down to the floor grip at a 40% floor: 0.45 (karts 0.3; first 0.25 Racing and 0.2 Rental, softened the same day for beginners). Lap
   lost at 70 / 60 / 55 / 50%: kart 0.5 / 0.6 / 2.3 / 4.3 s, F2 1.2 / 1.6 / 6.3 / 12.6, GP-1 1.3 /
   1.8 / 6.8 / 13.4, Hypercar 0.6 / 0.8 / 3.8 / 8.6 (at the 40% floor 26-40 s). From the pit entry
   under 60% (58 to 45%) with the final lap ahead a stop gains 3-39 s; with tyres that stay above

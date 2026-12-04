@@ -67,8 +67,9 @@ Tyres.GRIP_AT_KNEE = 0.95 -- grip left at KNEE
 Tyres.GRIP_FLOOR = 0.45 -- grip left at FLOOR
 -- Karts lose little time a lap per unit of grip (low power, little speed to lose in the bends), so
 -- their tyres go further off for a stop to pay on them too (TyrePace: a Rental Kart at 0.5 grip is
--- only 5 % slower, at 0.2 grip 33 %).
-Tyres.GRIP_FLOOR_BY_VEHICLE = { RentalKart = 0.2, RacingKart = 0.25 } :: { [string]: number }
+-- only 5 % slower, at 0.3 grip about 20 %). Raised from 0.2 / 0.25 (owner 2026-12-03: softer for
+-- beginners who skip BOX BOX): 0.3 is the most that still lets a Rental Kart stop pay at 58 %.
+Tyres.GRIP_FLOOR_BY_VEHICLE = { RentalKart = 0.3, RacingKart = 0.3 } :: { [string]: number }
 Tyres.BIKE_GRIP_AT_KNEE = 0.95 -- pedal bicycles
 Tyres.BIKE_GRIP_FLOOR = 0.85
 Tyres.BOX_CALL = 60 -- traction under which the team calls BOX BOX (only while a stop can still come before the final lap)
