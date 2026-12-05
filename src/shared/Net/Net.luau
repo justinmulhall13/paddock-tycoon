@@ -20,7 +20,9 @@ Net.Functions = {
 	"ClaimPlot", -- (teamId: string?) claim a free paddock (nil = any free one)
 	"GoToPlot", -- () teleport to your own paddock
 	"SetAssists", -- (level: "Full" | "Standard" | "Pro")
-	"Admin", -- (command: string, a: any?, b: any?) admins only (Config/Admins, Services/AdminService)
+	"Admin", -- (command: string, a: any?, b: any?) admins only (Config/Admins, Services/AdminService);
+	-- "reports" also returns a third value: the REPORTS rows (Services/Feedback.list)
+	"SendFeedback", -- (kind: "Bug" | "Suggestion", text: string, platform: "Touch" | "Gamepad" | "Keyboard") a player report (Services/Feedback)
 }
 
 -- Client -> server, RemoteEvent

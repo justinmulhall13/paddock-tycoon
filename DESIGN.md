@@ -1693,7 +1693,35 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
 | Leaderboards | OrderedDataStores with budget checks, debounced writes, in-server fallback | World boards (SurfaceGuis) |
 | Shop | ProcessReceipt, pass cache, boosts, Race Day | Live prices, shop UI |
 | Retention | Trophies (laps, cars, tracks, seasons, races, podiums, wins), daily streak, playtime gifts | Panels and toasts |
+| Feedback | `Feedback`: the `SendFeedback` RemoteFunction validates (Util/FeedbackRules), rate-limits and saves player reports to `Feedback1` + `Feedback1Index`; `list` for the owner's REPORTS view, filtered by TextService | `UI/Feedback`: the FEEDBACK button and panel |
 | Admin | `AdminService`: the `Admin` RemoteFunction runs test commands (cash, unlocks, races, tyre wear (refused on a bicycle), passes, time of day, save reset) only for the user ids in `Config/Admins`, rate-limited, every call printed to the server output | `UI/AdminPanel`: an ADMIN button and panel plus chat commands, built only for an admin |
+
+## Feedback
+Owner, 2026-12-05: "a tab somewhere to report bugs or suggestions" before the game goes public.
+- **Panel** (`UI/Feedback`): a small free side-menu button, FEEDBACK (speech bubble, after FIND
+  NEXT, never a Robux look). BUG or SUGGESTION (toggles), a multi-line box (cut at 500 characters,
+  live "N / 500" counter), SEND, and the note "Thanks! The developer reads every report." where the
+  server's answer shows. Touch, gamepad (BUG selected on open, D-pad between toggles, box and SEND;
+  B closes) and keyboard. One panel at a time (`OpenPanel` = "Feedback"); closes on the X, B, the
+  Roblox menu, another panel, and a race screen (the side menu is hidden for the race anyway).
+- **Rules** (`Util/FeedbackRules`, pure, `tools/test_feedback.luau`): kind Bug or Suggestion; text a
+  valid UTF-8 string (at most 4,000 bytes read), tabs to spaces, other control characters and
+  invisible ones (C1, zero-width, bidirectional overrides, byte order mark) removed, at most one
+  empty line in a row, trimmed, then 10 to 500 characters; platform hint Touch, Gamepad or
+  Keyboard (anything else is stored as Keyboard). One report a minute and ten a UTC day per user
+  id, in the server's memory (a different server starts its own count); one request in flight per
+  player. A refused or failed report does not use up the minute.
+- **Storage** (`Services/Feedback`): DataStore `Feedback1`, key `r_<os.time()>_<userId>`, value
+  `{ kind, text, userId, name, displayName, time, placeVersion, jobId, platform, team, plot, cash,
+  season }` (team and plot when claimed, cash and season when the save is loaded), written with the
+  author's user id attached for erasure requests; OrderedDataStore `Feedback1Index`, same key to
+  `time`, so the newest can be listed. Every call in pcall with 3 tries; when they fail the player
+  is told to try again in a minute, or in Studio that Studio Access to API Services is off.
+- **Reading** (ADMIN panel, owner only): READ REPORTS lists the newest 30 (kind, player, age,
+  device, season, text), OLDER the next 30, NEWEST starts again. Each text goes through
+  `TextService:FilterStringAsync(text, author)` and `GetNonChatStringForUserAsync(owner)` on the
+  server before it is sent; a failure shows "(could not filter)". The raw text is read in Creator
+  Hub's Data Stores Manager.
 
 ## Robux shop
 - Passes: Aero-Formula 999, 2x Cash 299, VIP 399, Apex Hypercar 499,

@@ -11,7 +11,8 @@
 --     turns green and counts down. Clicking it always offers the boost (it stacks).
 --   * Side menu: two narrow columns of 44 px Kit.iconButtons with their captions in small dark
 --     tags. The free buttons first (PADDOCK, HQ, REWARDS, FIND NEXT: Controllers/PadGuide's yellow
---     button with a down arrow, white-outlined while it leads to a pad), then SHOP and the Robux offers (2X CASH, VIP, FLY
+--     button with a down arrow, white-outlined while it leads to a pad, FEEDBACK: UI/Feedback's
+--     speech bubble), then SHOP and the Robux offers (2X CASH, VIP, FLY
 --     CAR: a small Robux price pill under the caption, hidden once owned), the buttons other modules register
 --     (PADDOCK, HQ, REWARDS) and Offers' timed STARTER button.
 --   * Drawn at whole-number scale (Kit.hudScale: crisp text, 14 px captions). The columns sit
@@ -28,7 +29,8 @@
 --   TopBar.init()
 --   TopBar.registerButton(name, icon?, callback): TextButton
 --       icon: an asset id ("rbxassetid://..."), a built-in icon key (Tablet / HQ, Paddock / Garage,
---       Shop / Bag / Cart, Rewards / Gift, Trophy, Flag / Race, Settings, Car, Find / Arrow), a 1-3 character
+--       Shop / Bag / Cart, Rewards / Gift, Trophy, Flag / Race, Settings, Car, Find / Arrow, Feedback /
+--       Bubble), a 1-3 character
 --       glyph, or nil (drawn from the name)
 --   TopBar.registerOffer(name, spec, callback): TextButton   a Robux offer with a price pill under it
 --   TopBar.setBadge(name, value)   true / number / string shows a badge, false / 0 / nil hides it
@@ -121,6 +123,7 @@ local ORDER: { [string]: number } = {
 	HQ = 1,
 	REWARDS = 2,
 	["FIND NEXT"] = 3,
+	FEEDBACK = 4, -- UI/Feedback: bug reports and suggestions (2026-12-05)
 	SHOP = 10,
 	STARTER = 11,
 	["2X CASH"] = 12,
@@ -135,6 +138,7 @@ local NAV_COLOR: { [string]: Color3 } = {
 	HQ = C.Orange,
 	REWARDS = C.Green,
 	["FIND NEXT"] = C.Yellow, -- the pad guide's own yellow (its trail, ring and arrow)
+	FEEDBACK = C.Blue,
 }
 
 type Builtin = { name: string, item: string, icon: string, color: Color3 }
@@ -386,6 +390,10 @@ local ICON_ALIAS: { [string]: string } = {
 	find = "arrow",
 	["find next"] = "arrow",
 	arrow = "arrow",
+	feedback = "bubble",
+	report = "bubble",
+	chat = "bubble",
+	bubble = "bubble",
 }
 
 local W = Color3.new(1, 1, 1)
@@ -500,6 +508,19 @@ local function drawKind(holder: Frame, kind: string, size: number)
 			l.Rotation = 45
 			local r = piece(holder, k, 10 + back - 5 - g, 17 - back - 2 - g, 10 + 2 * g, 4 + 2 * g, 1, color, false, layer * 2 - 1)
 			r.Rotation = -45
+		end
+	elseif kind == "bubble" then
+		-- a speech bubble with three dots (FEEDBACK): white over one dark outline, drawn as a bigger
+		-- dark copy underneath so the tail shows no seam where it meets the bubble
+		for layer = 1, 2 do
+			local g = if layer == 1 then 1.5 else 0
+			local color = if layer == 1 then C.Outline else W
+			piece(holder, k, 1 - g, 2 - g, 18 + 2 * g, 12 + 2 * g, 4, color, false, layer * 2 - 2)
+			local tail = piece(holder, k, 4 - g, 11 - g, 5 + 2 * g, 5 + 2 * g, 0, color, false, layer * 2 - 1)
+			tail.Rotation = 45
+		end
+		for i = 0, 2 do
+			piece(holder, k, 4.5 + i * 4, 6.5, 3, 3, 2, ink, false, 4)
 		end
 	elseif kind == "car" then
 		-- an open-wheel race car side-on: rear wing, cockpit, body, front wing, two big wheels

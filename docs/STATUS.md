@@ -1,6 +1,43 @@
 # Development status
 
-Updated 2026-12-03. Newest first. A new chat should read this, then `CLAUDE.md`.
+Updated 2026-12-05. Newest first. A new chat should read this, then `CLAUDE.md`.
+
+## Player feedback: lane `playtest/1205-feedback` (2026-12-05, not yet checked in Studio)
+Owner: "a tab somewhere to report bugs or suggestions" before going public (DESIGN.md "Feedback").
+- **FEEDBACK button** (TopBar, order 4: after FIND NEXT, before SHOP; blue with a new speech-bubble
+  icon) opens `UI/Feedback`: BUG / SUGGESTION toggles, a 500-character box with a live counter,
+  SEND, and "Thanks! The developer reads every report." (the server's answer replaces it).
+- **Server** `Services/Feedback` (booted after AdminService), RemoteFunction `SendFeedback`
+  (kind, text, platform) -> (ok, message): rules in `Util/FeedbackRules` (10 to 500 characters
+  after cleaning, one a minute, ten a UTC day, per user id in this server's memory). Saved to
+  DataStore `Feedback1`, key `r_<os.time()>_<userId>`, plus OrderedDataStore `Feedback1Index`
+  (key to time). Context: name, display name, place version, JobId, device, team, plot, cash, season.
+- **Owner reading:** ADMIN panel, new PLAYERS row, READ REPORTS: the newest 30, OLDER / NEWEST /
+  BACK; each text filtered for the owner on the server ("(could not filter)" on failure). The admin
+  `reports` command returns the rows as a third value (AdminService `run` now passes one through).
+- **Tests:** `tools/test_feedback.luau` (pure rules, 66 checks) and `tools/services/feedback.luau`
+  (the real service on mocked DataStores and TextService, 87 checks), both in test_services.sh.
+  `tools/lib/svcload.luau`'s fake BindableEvent gained `Destroy`.
+- **Studio checks:**
+  - With Studio Access to API Services OFF: send a report; the panel says to turn it on (after
+    about 3 s of retries), no error in the output, the button is SEND again.
+  - With it ON: the side menu shows FEEDBACK after FIND NEXT with the bubble icon drawn cleanly at
+    44 px; captions do not collide; the menu still slides out on a race grid.
+  - Panel: SEND with no kind says "Pick Bug or Suggestion first."; with 5 characters asks for 10;
+    typing or pasting past 500 stops at 500 and the counter turns yellow; a long text scrolls in the
+    box and the caret stays in view; a good report shows the green thanks and clears the box; a
+    second one at once says to wait about 60 seconds.
+  - Output shows `[Feedback] Bug from <name> ...`; Creator Hub (or `DataStoreService` in the command
+    bar) has the `Feedback1` entry with team, plot, cash and season filled in, and `Feedback1Index`.
+  - ADMIN > READ REPORTS lists it (kind colour, name, "just now", device, season, the filtered text);
+    OLDER with fewer than 30 says "No older reports"; BACK returns to the tools; the X closes both.
+  - Device Simulator (phone): the panel fits, text at least 14 px, the on-screen keyboard can type
+    into the box, buttons tap. Gamepad: BUG selected on open, D-pad down to the box, A types, SEND
+    selected after the keyboard closes, B closes the panel (also while seated in a car).
+  - Opening another panel (HQ, SHOP, REWARDS) closes FEEDBACK; Escape (Roblox menu) closes it.
+- **Unsure:** whether `TextService:FilterStringAsync` accepts an author who is not in the server
+  (offline authors may always show "(could not filter)"; the raw text is still in Creator Hub), and
+  that setting `ScrollingFrame.CanvasPosition` past the end is clamped (used to keep the caret in view).
 
 ## Calm race screen: lane `playtest/1203-calm` (2026-12-03, not yet checked in Studio)
 Owner: "Theres too much going on on the screen during races like im getting face fucked. Get rid

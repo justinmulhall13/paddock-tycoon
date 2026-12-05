@@ -35,6 +35,10 @@
 #   door         Plots' owner door: on foot (told once every 3 s), a seated driver left to
 #                VehicleService's guard at any height, an open door
 #   admin_boards admin and DevHook test progress stays off MOST SEASONS / TOP EARNERS; DevHook patches owned
+#   feedback     player reports (Services/Feedback): saved with context under r_<time>_<userId> and
+#                indexed, refusals, one a minute and ten a UTC day, one in flight, DataStore failures
+#                (the Studio message), the owner's REPORTS list (admins only, newest first, paging,
+#                filtered for the owner or "(could not filter)"); the pure rules: tools/test_feedback.luau
 #   ai_offline   AI drivers' offline pay: waits for the pass check, quick leave, boost, five drivers, cap
 #   ai_online    AI drivers' lap clock: staggered laps, five a fifth of a lap apart, the five-driver cap, clearing
 #   buypads      when a buy pad fires: walked on (not driven or flown), Slow down retry, Sky Shuttle
@@ -106,6 +110,8 @@ luau tools/services/daily.luau -a "$(cat $S/RewardService.luau)" < /dev/null
 luau tools/services/trophies.luau -a "$(cat $S/RewardService.luau)" < /dev/null
 luau tools/services/door.luau -a "$(cat $S/Plots.luau)" < /dev/null
 luau tools/services/admin_boards.luau -a "$(cat $S/Leaderboards.luau)" "$(cat $S/AdminService.luau)" "$(cat $S/DevHook.luau)" < /dev/null
+luau tools/services/feedback.luau -a "$(cat $S/Feedback.luau)" < /dev/null
+luau tools/test_feedback.luau < /dev/null
 luau tools/services/ai_offline.luau -a "$(cat $S/AIDrivers.luau)" < /dev/null
 luau tools/services/ai_online.luau -a "$(cat $S/AIDrivers.luau)" < /dev/null
 luau tools/services/buypads.luau -a "$(cat $S/BuyPads.luau)" < /dev/null
