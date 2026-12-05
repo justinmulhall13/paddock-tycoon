@@ -114,6 +114,16 @@ end
 Races.MAX_GRID = 12
 Races.AI_FILL_TO = 8 -- AI rivals fill the grid up to this many cars when players are few
 
+-- AI rivals on a grid of `players` entrants (owner, 2026-12-05: the Grand Prix "should be only
+-- against AIs if there are no other racers ... against real people if they join"): a lone entrant
+-- races AI filling the grid to AI_FILL_TO; two or more entrants race each other with no AI at all.
+function Races.aiFill(players: number): number
+	if players >= 2 then
+		return 0
+	end
+	return math.clamp(Races.AI_FILL_TO - players, 0, Races.MAX_GRID - players)
+end
+
 -- Grid boxes for a race of `players` entrants and `total` cars: the whole starting order is drawn
 -- at random every race, in every event (owner, 2026-11-23: "the player always starts first";
 -- 2026-12-03: "make the starting position in the races random"). Every entrant and every AI rival

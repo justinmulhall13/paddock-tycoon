@@ -2,6 +2,16 @@
 
 Updated 2026-12-05. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Grand Prix: no AI when two or more players race (2026-12-05, master)
+Owner: "the racing GP should be only against AIs if there are no other racers racing on the
+server. It should be against real people if they join". `Races.aiFill(entrants)`: one entrant
+races AI filling the grid to 8 cars as before; two or more race each other only (RaceService
+buildGrid). Decided when the grid is drawn: if a two-player grid loses one before the lights,
+the other races alone. Tests: test_grid (aiFill), race_cycle slot 2 (three entrants, no AI) and
+slot 5 (the draw still checked on an AI grid with the old fill put back for that slot).
+- Studio checks: two players enter the next race: only their two cars on the grid; one player
+  alone: seven AI rivals.
+
 ## Christmas: lane `playtest/1205-xmas` (2026-12-05, not yet checked in Studio)
 Owner: "make it snowy on the map and chuck christmas shit everywhere", before going public. One
 switch, `Season.Christmas` (`src/shared/Config/Season.luau`); DESIGN.md "Seasonal: Christmas".

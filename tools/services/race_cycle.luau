@@ -472,10 +472,10 @@ do
 				me = a
 			end
 		end
-		check(ai > 0 and aiDone == ai, "slot 2: %d of %d AI cars finished in the results (runOutAI)", aiDone, ai)
+		-- three entrants make a grid with no AI (Races.aiFill), even though only one is left at the lights
+		check(ai == 0 and aiDone == 0, "slot 2: %d AI cars on a grid of three entrants, wanted none", ai)
 		check(me ~= nil and me.dnf and not me.finished, "slot 2: the driver who quit is not listed as retired")
-		check(#awards == ai + 1, "slot 2: %d cars in the results, wanted the AI and the one driver who started", #awards)
-		check(awards[1].userId == nil and awards[1].pos == 1, "slot 2: an AI car does not lead the results")
+		check(#awards == 1, "slot 2: %d cars in the results, wanted only the one driver who started", #awards)
 	end
 	check(state() == Races.States.Results, "slot 2: %s after the results, wanted Results", tostring(state()))
 	to(quitAt + 1 + Races.RESULTS_SECONDS + 1)
@@ -608,6 +608,12 @@ end
 -- every kind of car, and the starting box does not follow car speed (until 2026-12-03 the AI
 -- filled the boxes left over from the front back, slowest first)
 do
+	-- two entrants race no AI since 2026-12-05 (Races.aiFill); the draw is still checked on an AI grid
+	-- of two entrants by putting the old fill back for this slot only
+	local aiFill = Races.aiFill
+	Races.aiFill = function(n: number): number
+		return math.clamp(Races.AI_FILL_TO - n, 0, Races.MAX_GRID - n)
+	end
 	check(state() == Races.States.Idle and T.getRace() == nil, "slot 5: not idle before the grid draws (%s)", tostring(state()))
 	local slowCar, fastCar
 	for _, v in Vehicles.List do
@@ -713,6 +719,7 @@ do
 	print(("grid draws: %d grids of %d, mean box slow entrant %.2f, fast entrant %.2f, fastest AI %.2f, slowest AI %.2f, box against speed %.3f"):format(
 		N, total, sums.slow / math.max(1, counts.slow), sums.fast / math.max(1, counts.fast), sums.aiFastest / math.max(1, counts.aiFastest), sums.aiSlowest / math.max(1, counts.aiSlowest), corr))
 	check(T.getRace() == nil, "slot 5: the grid draws left a race behind")
+	Races.aiFill = aiFill
 end
 
 -- 6. an entrant's pace for the AI field: a best on this layout says it; a best from before the

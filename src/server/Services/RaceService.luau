@@ -1753,8 +1753,9 @@ local function buildGrid(id: number, event: Races.Event): Race?
 		},
 		quiet = false,
 	}
-	-- AI rivals fill small grids, in rival team colours, on cars near the entrants'
-	local aiCount = math.clamp(Races.AI_FILL_TO - #list, 0, Races.MAX_GRID - #list)
+	-- AI rivals fill a lone entrant's grid, in rival team colours, on cars near the entrant's;
+	-- two or more entrants race each other only (Races.aiFill)
+	local aiCount = Races.aiFill(#list)
 	-- every car draws a random grid box, entrants and AI alike (Races.gridSlots)
 	local mySlots, aiSlots = Races.gridSlots(#list, #list + aiCount, function(n: number): number
 		return rng:NextInteger(1, n)

@@ -48,6 +48,12 @@ for players = 0, 4 do
 	end
 end
 
+-- 1b. AI only for a lone entrant: 1 entrant races AI_FILL_TO - 1 AI, 2 or more race no AI
+check(Races.aiFill(1) == Races.AI_FILL_TO - 1, "lone entrant gets %d AI (want %d)", Races.aiFill(1), Races.AI_FILL_TO - 1)
+for n = 2, 6 do
+	check(Races.aiFill(n) == 0, "%d entrants get %d AI (want 0)", n, Races.aiFill(n))
+end
+
 -- 2. a lone player on a full grid starts anywhere
 do
 	local total = Races.AI_FILL_TO
