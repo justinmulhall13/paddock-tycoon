@@ -280,7 +280,7 @@ function Feedback.list(admin: Player, mode: any): (boolean, string, { Row }?)
 		end
 	end
 	local finished = (pages :: DataStorePages).IsFinished
-	return true, ("%d reports%s"):format(#out, if finished then ", the oldest" else ""), out
+	return true, ("%d %s%s"):format(#out, if #out == 1 then "report" else "reports", if finished then ", the oldest" else ""), out
 end
 
 function Feedback.init()
