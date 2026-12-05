@@ -1000,11 +1000,6 @@ local function podium(ctx: Ctx, m: Model)
 		Decor.label(step, Enum.NormalId.Back, s[3], ctx.colors.primary)
 		Geometry.part(m, Vector3.new(6.2, 0.3, 5.2), ctx.CF(x0 + s[1], s[2] - 0.1, z0), { Color = ctx.colors.primary, Material = SMOOTH, Name = "StepTrim" })
 		trophy(x0 + s[1], s[2] + 0.05, s[4])
-		Geometry.cylinder(m, 1.4, 0.5, ctx.CF(x0 + s[1] + 2.2, s[2] + 0.75, z0 - 1.5) * CFrame.Angles(0, 0, math.rad(90)), {
-			Color = Color3.fromRGB(30, 90, 50),
-			Material = Enum.Material.Glass,
-			Name = "Champagne",
-		})
 	end
 	-- step-and-repeat backdrop with a team header
 	local wall = Geometry.part(m, Vector3.new(22, 12, 0.6), ctx.CF(x0, 6, z0 - 2.8), { Color = WHITE, Material = SMOOTH, Name = "Backdrop" })
