@@ -990,7 +990,11 @@ function WorldHub.lighting()
 	terrain.WaterWaveSpeed = 8
 	-- no green grass blades poking through the snow (the place file's Decoration flag is the
 	-- fallback: if the engine refuses the write, untick Terrain.Decoration in Studio)
-	if Season.Christmas then
+	-- (the place file has it unticked since 2026-12-05, so this only warns on a place that does not)
+	local okRead, decorated = pcall(function()
+		return (terrain :: any).Decoration
+	end)
+	if Season.Christmas and not (okRead and decorated == false) then
 		local okDeco, errDeco = pcall(function()
 			(terrain :: any).Decoration = false
 		end)
