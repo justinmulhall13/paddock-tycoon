@@ -18,6 +18,9 @@
 --   time <hour>            jump the server clock (0-24; day, night, dusk and dawn work too)
 --   reset                  start over: a fresh save (driving settings and Robux receipts kept); every
 --                          pass goes off until Roblox confirms the ones the player really owns
+--   reports <first|older>  the players' bug reports and suggestions (Services/Feedback.list), 30 at
+--                          a time, newest first, each text filtered for the admin; the rows come back
+--                          as a third value for the panel's REPORTS view
 --
 -- cash, setcash, next, grant, pass and passes mark the save as admin-tested
 -- (PlayerData.markAdminTested): it stays off the global MOST SEASONS and TOP EARNERS boards, which
@@ -43,7 +46,7 @@ local AdminService = {}
 local MAX_CASH = 1e15
 local MIN_GAP = 0.2 -- seconds between two admin calls from one player
 
-type Handler = (Player, any, any) -> (boolean, string)
+type Handler = (Player, any, any) -> (boolean, string, any?)
 
 local function amountOf(v: any): number?
 	local n = tonumber(v)
@@ -238,9 +241,15 @@ commands.reset = function(p)
 	return true, "Save reset: back to the start"
 end
 
+commands.reports = function(p, mode)
+	local Feedback = require(script.Parent.Feedback) :: any
+	local ok, msg, rows = Feedback.list(p, if mode == "older" then "older" else "first")
+	return ok == true, tostring(msg), rows
+end
+
 local lastCall: { [Player]: number } = {}
 
-local function run(player: Player, cmd: any, a: any, b: any): (boolean, string)
+local function run(player: Player, cmd: any, a: any, b: any): (boolean, string, any?)
 	if not Admins.is(player) then
 		return false, "Not allowed"
 	end
@@ -259,11 +268,11 @@ local function run(player: Player, cmd: any, a: any, b: any): (boolean, string)
 		table.sort(names)
 		return false, "Commands: " .. table.concat(names, ", ")
 	end
-	local ok, res, msg = pcall(handler, player, a, b)
+	local ok, res, msg, extra = pcall(handler, player, a, b)
 	local good = ok and res == true
 	local text = if ok then tostring(msg) else "Error: " .. tostring(res)
 	print(("[Admin] %s: %s %s %s -> %s"):format(player.Name, name, tostring(a or ""), tostring(b or ""), text))
-	return good, text
+	return good, text, if ok then extra else nil
 end
 
 -- "5m" -> 5000000 for the chat path (the panel sends plain numbers); anything else passes through

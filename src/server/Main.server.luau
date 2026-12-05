@@ -103,6 +103,7 @@ call(Services, "Breakables", "init") -- breakable street furniture: hit checks a
 call(Services, "Garage", "init") -- parked vehicles on each plot: the Drive prompt and click (the drive chooser)
 call(Services, "DevHook", "init") -- Studio only: ServerStorage.DevHook test commands
 call(Services, "AdminService", "init") -- the owner's admin commands (Config/Admins), live servers too
+call(Services, "Feedback", "init") -- the FEEDBACK panel's bug reports and suggestions (DataStore Feedback1)
 
 -- 5. Player data last: every Loaded listener above is connected before the first profile loads
 call(Services, "PlayerData", "init")

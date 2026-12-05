@@ -4,6 +4,11 @@
 --
 --   * An ADMIN button in the side menu (TopBar) opens a panel of one-click test buttons: cash,
 --     unlocks, races, tyre wear, Robux passes, time of day and a save reset (press it twice).
+--   * READ REPORTS swaps it for the REPORTS view: the players' bug reports and suggestions (the
+--     FEEDBACK panel, Services/Feedback), newest first, 30 at a time (OLDER pages back, NEWEST
+--     starts again): kind, player, age, device and season, and the text, filtered by Roblox for
+--     your eyes on the server ("(could not filter)" when that failed). The raw text is in the
+--     Feedback1 DataStore (Creator Hub, Data Stores Manager).
 --   * Chat commands (local TextChatCommands, never sent to the chat):
 --       /cash <amount>   /setcash <amount>   /next   /grant   /reset   /tutorial
 --       /pass <key> [on|off]   /passes [on|off]   /race [event] [seconds]   /wear <percent>
@@ -34,7 +39,8 @@ local AdminPanel = {}
 local player = Players.LocalPlayer
 local C = Kit.Colors
 
-local PANEL_W, PANEL_H = 600, 480
+local PANEL_W, PANEL_H = 600, 530
+local REPORTS_W, REPORTS_H = 640, 560
 local BTN_H = 40
 local LABEL_W = 92
 local GAP = 8
@@ -45,6 +51,14 @@ local status: TextLabel = nil :: any
 local scale: UIScale = nil :: any
 local resetArmed = 0 -- os.clock() until which a second press of RESET confirms
 local passOn: { [string]: boolean } = {} -- what the PASSES buttons last turned on this session
+local reportsRoot: Frame = nil :: any
+local reportsList: ScrollingFrame = nil :: any
+local reportsStatus: TextLabel = nil :: any
+local reportsScale: UIScale = nil :: any
+local reportsLoading = false
+local reportsLoaded = false -- the first page was asked for (READ REPORTS loads it once)
+
+type ReportRow = { kind: string, name: string, age: string, text: string, platform: string, season: number? }
 
 -- "5m" -> 5000000; plain numbers pass through
 local function parseAmount(s: string?): number?
@@ -86,11 +100,131 @@ local function setOpen(on: boolean)
 		return
 	end
 	root.Visible = on
+	if reportsRoot then
+		reportsRoot.Visible = false
+	end
 	TopBar.setActive("ADMIN", on)
 end
 
 local function toggle()
-	setOpen(not root.Visible)
+	setOpen(not (root.Visible or (reportsRoot ~= nil and reportsRoot.Visible)))
+end
+
+------------------------------------------------------------------------------------------------
+-- REPORTS view
+
+local function reportStatus(ok: boolean, msg: string)
+	if reportsStatus then
+		reportsStatus.Text = msg
+		reportsStatus.TextColor3 = if ok then C.SubText else C.Red
+	end
+end
+
+local function reportCard(r: ReportRow, order: number)
+	local card = Kit.frame({
+		Name = "Report" .. order,
+		Size = UDim2.new(1, -12, 0, 0),
+		Color = C.PanelLight,
+		Radius = 10,
+		Stroke = true,
+		LayoutOrder = order,
+		Parent = reportsList,
+	})
+	card.AutomaticSize = Enum.AutomaticSize.Y
+	Kit.padding(card, 10, 8)
+	Kit.list(card, 4)
+	local meta = { r.name, r.age }
+	if r.platform ~= "" then
+		table.insert(meta, r.platform)
+	end
+	if r.season then
+		table.insert(meta, "Season " .. tostring(r.season))
+	end
+	local isBug = r.kind == "Bug"
+	Kit.text({
+		Name = "Head",
+		Text = ('<font color="#%s">%s</font>   %s'):format(
+			(if isBug then C.Red else C.Green):ToHex(),
+			if isBug then "BUG" else "SUGGESTION",
+			table.concat(meta, ", ")
+		),
+		RichText = true,
+		Font = Kit.Fonts.Title,
+		TextSize = 17,
+		Size = UDim2.new(1, 0, 0, 22),
+		Outline = true,
+		LayoutOrder = 1,
+		Parent = card,
+	})
+	local body = Kit.text({
+		Name = "Text",
+		Text = r.text,
+		Font = Kit.Fonts.BodyHeavy,
+		TextSize = 16,
+		Size = UDim2.fromScale(1, 0),
+		YAlign = Enum.TextYAlignment.Top,
+		Wrapped = true,
+		Outline = true,
+		LayoutOrder = 2,
+		Parent = card,
+	})
+	body.AutomaticSize = Enum.AutomaticSize.Y
+end
+
+local function loadReports(mode: string)
+	if reportsLoading then
+		return
+	end
+	reportsLoading = true
+	reportStatus(true, "Loading reports...")
+	task.spawn(function()
+		local okCall, ok, msg, rows = pcall(function()
+			return Net.func("Admin"):InvokeServer("reports", mode)
+		end)
+		reportsLoading = false
+		if not okCall then
+			reportStatus(false, "Admin call failed")
+			return
+		end
+		reportStatus(ok == true, tostring(msg or ""))
+		if ok ~= true or type(rows) ~= "table" then
+			return
+		end
+		if #rows == 0 and mode == "older" then
+			return -- keep the page on screen
+		end
+		for _, child in reportsList:GetChildren() do
+			if child:IsA("GuiObject") then
+				child:Destroy()
+			end
+		end
+		for i, r in rows do
+			if type(r) == "table" then
+				reportCard({
+					kind = tostring(r.kind),
+					name = tostring(r.name),
+					age = tostring(r.age),
+					text = tostring(r.text),
+					platform = tostring(r.platform or ""),
+					season = tonumber(r.season),
+				}, i)
+			end
+		end
+		reportsList.CanvasPosition = Vector2.zero
+	end)
+end
+
+local function showReports(on: boolean)
+	if not reportsRoot then
+		return
+	end
+	root.Visible = not on
+	reportsRoot.Visible = on
+	TopBar.setActive("ADMIN", true)
+	if on and not reportsLoaded then
+		reportsLoaded = true
+		loadReports("first")
+	end
 end
 
 -- the how-to-play cards again from the first step, on this client (they wait for a quiet moment)
@@ -246,6 +380,11 @@ local function build()
 		replayTutorial()
 	end)
 
+	local players = row(body, 8, "PLAYERS")
+	btn(players, 1, "READ REPORTS", C.Purple, 170, function()
+		showReports(true)
+	end)
+
 	status = Kit.text({
 		Name = "Status",
 		Text = "Chat: /cash 5m  /next  /race GrandPrix  /tutorial  /admin",
@@ -253,16 +392,76 @@ local function build()
 		TextSize = 16,
 		Color = C.SubText,
 		Size = UDim2.new(1, 0, 0, 26),
-		LayoutOrder = 8,
+		LayoutOrder = 9,
 		Outline = true,
 		Parent = body,
 	})
+
+	-- the REPORTS view: a window of its own in the same place
+	local rw = Kit.window({
+		Name = "Reports",
+		Title = "REPORTS",
+		Accent = C.Purple,
+		Size = UDim2.fromOffset(REPORTS_W, REPORTS_H),
+		Position = UDim2.fromScale(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		OnClose = function()
+			setOpen(false)
+		end,
+		Parent = gui,
+	})
+	reportsRoot = rw.root
+	reportsRoot.Visible = false
+	reportsScale = Instance.new("UIScale")
+	reportsScale.Parent = reportsRoot
+	local bar = Instance.new("Frame")
+	bar.Name = "Bar"
+	bar.BackgroundTransparency = 1
+	bar.Size = UDim2.new(1, 0, 0, BTN_H)
+	bar.Parent = rw.body
+	Kit.list(bar, GAP, true)
+	btn(bar, 1, "NEWEST", C.Blue, 110, function()
+		loadReports("first")
+	end)
+	btn(bar, 2, "OLDER", C.Orange, 100, function()
+		loadReports("older")
+	end)
+	btn(bar, 3, "BACK", C.Yellow, 90, function()
+		showReports(false)
+	end)
+	reportsStatus = Kit.text({
+		Name = "Status",
+		Text = "",
+		Font = Kit.Fonts.BodyHeavy,
+		TextSize = 16,
+		Color = C.SubText,
+		Size = UDim2.fromOffset(REPORTS_W - 28 - 300 - GAP * 3, BTN_H),
+		LayoutOrder = 4,
+		Outline = true,
+		Parent = bar,
+	})
+	reportsList = Instance.new("ScrollingFrame")
+	reportsList.Name = "List"
+	reportsList.BackgroundColor3 = C.PanelDark
+	reportsList.BorderSizePixel = 0
+	reportsList.Position = UDim2.fromOffset(0, BTN_H + GAP)
+	reportsList.Size = UDim2.new(1, 0, 1, -(BTN_H + GAP))
+	reportsList.CanvasSize = UDim2.new()
+	reportsList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	reportsList.ScrollingDirection = Enum.ScrollingDirection.Y
+	reportsList.ScrollBarThickness = 8
+	reportsList.Parent = rw.body
+	Kit.corner(reportsList, 10)
+	Kit.padding(reportsList, 6)
+	Kit.list(reportsList, 6)
 
 	local function fit()
 		local cam = workspace.CurrentCamera
 		local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
 		local k = math.min(Kit.hudScale(vp), (vp.X - 24) / PANEL_W, (vp.Y - 24) / PANEL_H)
 		scale.Scale = math.max(0.5, k)
+		local kr = math.min(Kit.hudScale(vp), (vp.X - 24) / REPORTS_W, (vp.Y - 24) / REPORTS_H)
+		reportsScale.Scale = math.max(0.5, kr)
 	end
 	fit()
 	local cam = workspace.CurrentCamera
@@ -270,6 +469,7 @@ local function build()
 		cam:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
 	end
 	Kit.crisp(root, true)
+	Kit.crisp(reportsRoot, true)
 end
 
 -- /cmd arg1 arg2 -> the server command, as a local TextChatCommand (never sent to the chat)

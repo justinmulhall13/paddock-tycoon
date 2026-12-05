@@ -317,6 +317,7 @@ function SvcLoad.load(text, name, opts)
 						Fire = function(_, ...)
 							sig._fire(...)
 						end,
+						Destroy = function() end,
 					}
 				end
 				return { ClassName = cls }
