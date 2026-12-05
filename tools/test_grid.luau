@@ -48,10 +48,9 @@ for players = 0, 4 do
 	end
 end
 
--- 1b. AI only for a lone entrant: 1 entrant races AI_FILL_TO - 1 AI, 2 or more race no AI
-check(Races.aiFill(1) == Races.AI_FILL_TO - 1, "lone entrant gets %d AI (want %d)", Races.aiFill(1), Races.AI_FILL_TO - 1)
-for n = 2, 6 do
-	check(Races.aiFill(n) == 0, "%d entrants get %d AI (want 0)", n, Races.aiFill(n))
+-- 1b. the field is always full: AI = AI_FILL_TO - entrants (owner, 2026-12-05)
+for n = 1, 6 do
+	check(Races.aiFill(n) == Races.AI_FILL_TO - n, "%d entrants get %d AI (want %d)", n, Races.aiFill(n), Races.AI_FILL_TO - n)
 end
 
 -- 2. a lone player on a full grid starts anywhere

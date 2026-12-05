@@ -114,13 +114,10 @@ end
 Races.MAX_GRID = 12
 Races.AI_FILL_TO = 8 -- AI rivals fill the grid up to this many cars when players are few
 
--- AI rivals on a grid of `players` entrants (owner, 2026-12-05: the Grand Prix "should be only
--- against AIs if there are no other racers ... against real people if they join"): a lone entrant
--- races AI filling the grid to AI_FILL_TO; two or more entrants race each other with no AI at all.
+-- AI rivals on a grid of `players` entrants: the field is always full (owner, 2026-12-05: "i want
+-- the race full always just Ai Drivers = Drivers - actual players"), so AI_FILL_TO cars minus the
+-- players (a 6-player server still gets 2 AI).
 function Races.aiFill(players: number): number
-	if players >= 2 then
-		return 0
-	end
 	return math.clamp(Races.AI_FILL_TO - players, 0, Races.MAX_GRID - players)
 end
 

@@ -405,9 +405,8 @@ the centre, is `docs/specs/island.md`.
   car speed, entry order or skill (`Races.gridSlots`; owner, play-test 2026-11-23: "the player
   always starts first"; 2026-12-03: "make the starting position in the races random". Until then
   the AI filled the boxes left over from the front back, slowest car first). Fictional AI rivals
-  race only a lone entrant, filling the grid up to 8 cars; two or more entrants race each other
-  with no AI (`Races.aiFill`; owner, 2026-12-05: "only against AIs if there are no other racers
-  ... against real people if they join"). The rivals drive on cars one rung either side of the entrants' on the cash ladder
+  keep every field full at 8 cars: AI = 8 minus the players who entered (`Races.aiFill`; owner,
+  2026-12-05: "i want the race full always"). The rivals drive on cars one rung either side of the entrants' on the cash ladder
   (`Races.aiVehicle`). A Robux car counts as the rung above the top: a rival drawn round a Hypercar
   entrant drives the GP-1 Champion or a Hypercar, so no rival ever drives a Robux car its entrant
   is not in.
