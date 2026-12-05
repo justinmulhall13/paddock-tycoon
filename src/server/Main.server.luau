@@ -88,6 +88,7 @@ call(Services, "Purchases", "init")
 call(Services, "BuyPads", "init") -- walk-over buy pads where each upgrade belongs, plus the Robux pads
 call(Services, "Laps", "init")
 call(Services, "RewardService", "init")
+call(Build, "Festive", "build") -- Christmas decorations (Config/Season.Christmas; nothing when off; island pads after IslandReady)
 
 -- 4. Driving, racing and the platform
 -- vehicle bodies: procedural templates in ReplicatedStorage.Assets.Vehicles (BodyKit)

@@ -53,6 +53,7 @@ local LATER: { Entry } = {
 	{ name = "WorldFX", path = { "Controllers", "WorldFX" } },
 	{ name = "IslandFX", path = { "Controllers", "IslandFX" } }, -- island shape (in a task), region banner, rotors, beam, lava glow, silhouettes
 	{ name = "Ambience", path = { "Controllers", "Ambience" } },
+	{ name = "Snowfall", path = { "Controllers", "Snowfall" } }, -- Christmas (Config/Season): falling snow round the camera
 	{ name = "Sprint", path = { "Controllers", "Sprint" } },
 	{ name = "PitCrew", path = { "Controllers", "PitCrew" } }, -- Grand Prix pit crews (PitStops)
 	{ name = "Breakables", path = { "Controllers", "Breakables" } }, -- benches, lamps and hedges your car breaks; everyone's debris

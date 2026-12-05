@@ -1130,7 +1130,7 @@ local SIL = { -- the terrain's own material tints (Terrain.MATERIAL_COLORS)
 	snow = rgb(242, 246, 255),
 	slate = rgb(102, 108, 120),
 	rock = rgb(126, 128, 138),
-	grass = rgb(98, 166, 66),
+	grass = rgb(Island.MaterialColors.Grass[1], Island.MaterialColors.Grass[2], Island.MaterialColors.Grass[3]), -- snow at Christmas (Config/Season)
 	basalt = rgb(56, 52, 58),
 	sandstone = rgb(212, 146, 96),
 }

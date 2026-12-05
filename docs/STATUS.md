@@ -2,6 +2,46 @@
 
 Updated 2026-12-05. Newest first. A new chat should read this, then `CLAUDE.md`.
 
+## Christmas: lane `playtest/1205-xmas` (2026-12-05, not yet checked in Studio)
+Owner: "make it snowy on the map and chuck christmas shit everywhere", before going public. One
+switch, `Season.Christmas` (`src/shared/Config/Season.luau`); DESIGN.md "Seasonal: Christmas".
+- **Snow:** terrain Grass, LeafyGrass and Ground colours white (and the far view's hub slab);
+  `Terrain.Decoration` false; every Grass / LeafyGrass part built through `Util/Geometry` (lawns,
+  turf, verges, plot slabs, later plot builds) becomes Snow with the grass grip and drag kept;
+  falling snow round the camera (`Controllers/Snowfall`, 30 a second on phones); a colder day look
+  that DayNight snapshots as before; cars kick up snow.
+- **Decorations** (`Build/Festive`, positions in `Util/FestivePlan`, under `workspace.Festive`):
+  about 2,800 parts, 11 PointLights (NightLight, on at night), the rest Neon. Nothing collides,
+  queries or touches except the giant tree's trunk; every cluster is an Atomic model.
+- **Tests:** `tools/test_festive.luau` (footprints off roads, circuit, pit lane, gates, plaza props;
+  strings between real lamps; snow drives like grass). selene, check_compile, check_island,
+  check_circuit and check_tracks pass.
+- **Studio checks** (world centre x, y, z; point the camera at each):
+  - Giant tree, plaza by the hub pad: (66, 0.5, 56), about 43 tall; star at about (66, 40.5, 56).
+  - Plaza snowmen: (58, 0.5, -30), (-20, 0.5, 70), (-22, 0.5, -60). Showroom presents: (-91, 1.5, 0),
+    (-67, 1.5, 34), (-67, 1.5, -34).
+  - Infield: tree (-17, 0.3, 152) and snowman (16, 0.3, 152) by the north footbridge path; snowman
+    (317, 0.3, -150) by the south one.
+  - Paddock gates (canes either side of the apron, tree and presents on the sidewalk, snowman on
+    plots 1, 2, 4 and 6): Plot1 (-775, 0.3, 424), tree (-748.5, 0.3, 425.6); Plot2 (-95, 0.3, 424),
+    tree (-68.5, 0.3, 425.6); Plot3 (585, 0.3, 424), tree (558.5, 0.3, 425.6); Plot4 (-585, 0.3, -424),
+    tree (-558.5, 0.3, -425.6); Plot5 (95, 0.3, -424), tree (121.5, 0.3, -425.6); Plot6 (775, 0.3, -424),
+    tree (801.5, 0.3, -425.6). Check the tree stands clear of the gate and the road.
+  - String lights: north promenade x -1010..970 at z 425.4, south x -1010..970 at z -425.4, y about
+    13 (28 strings each, none over a gate). Check they hang from the poles under the lamp arms.
+  - Pit building wreaths: end walls (-187.9, 8.2, -244) and (187.9, 8.2, -244); paddock-side wall
+    z -226.4, y 7.1, at x -139, -77, -15, 47, 109, 171 (check none covers a door, sign or stripe).
+  - Start gantry: garland along the cap at x 0, y 19.8, z -346..-284; wreath on the header
+    (0, 26.7, -310).
+  - Quay lawn snowmen: (+-1020, -0.2, +-770).
+  - Island pads (a snowman and a tree in from the corner lamps; centres): AW (-1780, 90, 3500),
+    AE (1780, 90, 3500), BW (-1300, 79, -2350), BE (1300, 79, -2350), DC (-5480, 16, -900),
+    SUMMIT (-3118, 826, 3052), BRINK (2640, 398, 1010). Check they stand on the pad, off the
+    road mouths and parking.
+  - The ground everywhere reads as snow (no green lawn or grass blades; if the server warns
+    "Terrain.Decoration not set", untick it in Studio and save); snow falls outdoors and stops under
+    the pit building roof; dusk and night still blend; frame rate on a phone emulator.
+
 ## Player feedback: lane `playtest/1205-feedback` (2026-12-05, not yet checked in Studio)
 Owner: "a tab somewhere to report bugs or suggestions" before going public (DESIGN.md "Feedback").
 - **FEEDBACK button** (TopBar, order 4: after FIND NEXT, before SHOP; blue with a new speech-bubble
