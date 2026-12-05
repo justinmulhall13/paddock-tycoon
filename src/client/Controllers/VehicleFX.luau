@@ -55,6 +55,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Vehicles = require(Shared.Config.Vehicles)
 local Sounds = require(Shared.Config.Sounds)
 local Teams = require(Shared.Config.Teams)
+local Season = require(Shared.Config.Season)
 local VehicleSpecs = require(Shared.Vehicle.VehicleSpecs)
 local VehiclePhysics = require(Shared.Vehicle.VehiclePhysics)
 local EngineVoice = require(Shared.Vehicle.EngineVoice)
@@ -123,20 +124,27 @@ local LOOSE: { [string]: string } = {
 	Pebble = "Dust",
 	Mud = "Dust",
 	Salt = "Dust",
-	Snow = "Dust",
+	Snow = "Snow",
 	Limestone = "Dust",
 	Sandstone = "Dust",
 }
+if Season.Christmas then
+	-- the terrain's grass reads as snow (Config/Season): kick up snow, not green-brown grass
+	LOOSE.Grass = "Snow"
+	LOOSE.LeafyGrass = "Snow"
+end
 
 local SMOKE_COLOR: { [string]: ColorSequence } = {
 	Tyre = ColorSequence.new(Color3.fromRGB(228, 228, 232), Color3.fromRGB(200, 200, 206)),
 	Dust = ColorSequence.new(Color3.fromRGB(184, 158, 118), Color3.fromRGB(160, 140, 108)),
 	Grass = ColorSequence.new(Color3.fromRGB(132, 122, 88), Color3.fromRGB(118, 112, 84)),
+	Snow = ColorSequence.new(Color3.fromRGB(244, 247, 255), Color3.fromRGB(220, 228, 242)),
 }
 local TRAIL_COLOR: { [string]: ColorSequence } = {
 	Tyre = ColorSequence.new(Color3.fromRGB(20, 20, 22)),
 	Dust = ColorSequence.new(Color3.fromRGB(96, 78, 56)),
 	Grass = ColorSequence.new(Color3.fromRGB(62, 66, 36)),
+	Snow = ColorSequence.new(Color3.fromRGB(150, 160, 178)),
 }
 
 type SkidRig = {

@@ -1733,6 +1733,37 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
   for the check so 2x Cash and VIP count. A bought pass, and every product with a thank-you,
   plays the Purchase celebration (PASS UNLOCKED / PURCHASE COMPLETE) as well as the toast.
 
+## Seasonal: Christmas
+- **The switch:** `Season.Christmas` in `src/shared/Config/Season.luau` (true for December 2026).
+  Everything below reads it at server and client start; nothing else needs changing.
+- **What it changes:**
+  - Terrain colours: Grass, LeafyGrass and Ground in `Config/Island.MaterialColors` become blue-whites
+    (`Season.TerrainColors`), and so does the far view's hub stand-in (`FarView.hubColor`). Sand, rock,
+    slate, basalt, lava and the sea keep theirs. Colours are not in the terrain checksum: no re-bake.
+  - `Terrain.Decoration` is set false (no grass blades through the snow). If the engine refuses the
+    write, the server warns and the flag is unticked by hand in Studio.
+  - Every part built with Grass or LeafyGrass through `Util/Geometry` (lawns, turf, verges, plot slabs,
+    weeds, later plot builds) becomes Snow, keeping the grass grip and drag as `Grip` / `Drag`
+    attributes so lap times and the AI never change; hedges, palms and leaves only frost.
+  - Falling snow (`Controllers/Snowfall`): one particle box riding over the camera, 80 flakes a second
+    (30 on phones and low graphics), paused under roofs and bridges. Cars kick up snow, not grass.
+  - A colder, crisper day (`Season.Lighting`, written in `WorldHub.lighting` before DayNight snapshots
+    its day look, so dusk and night still blend from it).
+  - Decorations (`Build/Festive`, positions in `Util/FestivePlan`) under `workspace.Festive`: a giant
+    tree with a star, Neon baubles and presents on the infield plaza by the hub; a tree with presents
+    (and a snowman where there is room) beside each paddock gate on the fence-side sidewalk; candy
+    canes either side of every gate's apron; string lights between the promenade lamps (linked to the
+    lamps, so a toppled lamp takes its strings); snowmen on the plaza, infield, quay lawns and the
+    seven island pads; wreaths on the pit building; a garland and wreath on the start gantry.
+- **Rules:** every decoration is CanCollide, CanQuery and CanTouch false (except the giant tree's
+  trunk), small bits cast no shadow, each cluster is an Atomic model for streaming. 11 PointLights
+  in all (tagged NightLight, on at night only), the rest is Neon. About 2,800 parts.
+  `tools/test_festive.luau` keeps every footprint off the roads, the circuit, the pit lane, the gates
+  and the plaza props.
+- **Turning it off:** set `Season.Christmas = false` and restart the server: the normal colours,
+  materials and light come back, no snow falls and no `workspace.Festive` is built (an old one is
+  removed). If `Terrain.Decoration` was unticked by hand, tick it again.
+
 ## Art direction
 - Clean, bright, readable; every team colour shows up on the HQ, kerbs, barriers and cars.
 - **UI looks like a normal Roblox simulator**, not a broadcast graphic (`UI/Kit`): FredokaOne for

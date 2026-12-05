@@ -1,5 +1,8 @@
 --!strict
 -- Procedural geometry helpers: exact triangles/quads from WedgeParts, quick part factory.
+-- While Config/Season.Christmas is on, every part built here with Grass or LeafyGrass becomes snow
+-- (winter below), so lawns, verges, turf and later plot builds are snowy at the source.
+local Season = require("../Config/Season")
 
 local Geometry = {}
 
@@ -34,6 +37,31 @@ function Geometry.carBarrier(p: BasePart)
 	if wallPhysics then
 		p.CustomPhysicalProperties = wallPhysics
 	end
+end
+
+-- Christmas (Config/Season): ground cover built as Grass / LeafyGrass becomes Snow, a darker grass
+-- a shade bluer, and keeps the grass grip and rolling drag as Grip / Drag attributes (a builder
+-- that sets its own, as the circuit turf does, still overrides them after); foliage keeps its
+-- material and only frosts.
+local SNOW = Color3.fromRGB(Season.SNOW[1], Season.SNOW[2], Season.SNOW[3])
+local SNOW_SHADE = Color3.fromRGB(Season.SNOW_SHADE[1], Season.SNOW_SHADE[2], Season.SNOW_SHADE[3])
+local FROST = Color3.fromRGB(Season.FROST[1], Season.FROST[2], Season.FROST[3])
+
+local function winter(p: BasePart, material: Enum.Material, name: string?)
+	local leafy = material == Enum.Material.LeafyGrass
+	if not leafy and material ~= Enum.Material.Grass then
+		return
+	end
+	local c = p.Color
+	if name and Season.FOLIAGE[name] then
+		p.Color = c:Lerp(FROST, Season.FROST_AMOUNT)
+		return
+	end
+	local lum = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B
+	p.Color = SNOW:Lerp(SNOW_SHADE, math.clamp((0.55 - lum) * 1.5, 0, Season.SNOW_SHADE_MAX))
+	p.Material = Enum.Material.Snow
+	p:SetAttribute("Grip", Season.GRASS_GRIP)
+	p:SetAttribute("Drag", if leafy then Season.LEAFY_DRAG else Season.GRASS_DRAG)
 end
 
 local function applyProps(p: BasePart, props: PartProps?)
@@ -72,6 +100,9 @@ local function applyProps(p: BasePart, props: PartProps?)
 		end
 		if props.Name then
 			p.Name = props.Name
+		end
+		if Season.Christmas and props.Material then
+			winter(p, props.Material, props.Name)
 		end
 	end
 end

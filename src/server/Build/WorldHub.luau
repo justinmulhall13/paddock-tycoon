@@ -19,6 +19,7 @@ local Palette = require(script.Parent.Palette)
 local Decor = require(script.Parent.Decor)
 local Breakable = require(script.Parent.Breakable)
 local Breakables = require(Shared.Config.Breakables)
+local Season = require(Shared.Config.Season)
 local CircuitBuild = require(script.Parent.Circuit)
 
 local WorldHub = {}
@@ -937,6 +938,20 @@ function WorldHub.lighting()
 	atm.Decay = Color3.fromRGB(104, 112, 128)
 	atm.Glare = 0.25
 	atm.Haze = 1.1
+	-- Christmas (Config/Season): a colder, crisper day over the snow; DayNight snapshots these as
+	-- its day look below, so its dusk and night still blend from them
+	local winter = if Season.Christmas then Season.Lighting else nil
+	local function rgb3(c: { number }): Color3
+		return Color3.fromRGB(c[1], c[2], c[3])
+	end
+	if winter then
+		Lighting.OutdoorAmbient = rgb3(winter.outdoor)
+		Lighting.ExposureCompensation = winter.exposure
+		atm.Density = winter.atmDensity
+		atm.Color = rgb3(winter.atmColor)
+		atm.Decay = rgb3(winter.atmDecay)
+		atm.Haze = winter.atmHaze
+	end
 	-- ground-level values; the client thins Density and Haze locally with height (IslandFX) and
 	-- DayNight keeps these in step with its looks
 	atm:SetAttribute("BaseDensity", atm.Density)
@@ -949,6 +964,10 @@ function WorldHub.lighting()
 	cc.Saturation = 0.08
 	cc.Contrast = 0.06
 	cc.Brightness = 0.01
+	cc.TintColor = if winter then rgb3(winter.ccTint) else Color3.new(1, 1, 1)
+	if winter then
+		cc.Saturation = winter.ccSaturation
+	end
 	local rays = get("SunRaysEffect", "SunRays", Lighting) :: SunRaysEffect
 	rays.Intensity = 0.05
 	rays.Spread = 0.6
@@ -969,6 +988,16 @@ function WorldHub.lighting()
 	terrain.WaterTransparency = 0.3 -- the deep straits read dark over the Mud bed, not milky
 	terrain.WaterWaveSize = 0.12
 	terrain.WaterWaveSpeed = 8
+	-- no green grass blades poking through the snow (the place file's Decoration flag is the
+	-- fallback: if the engine refuses the write, untick Terrain.Decoration in Studio)
+	if Season.Christmas then
+		local okDeco, errDeco = pcall(function()
+			(terrain :: any).Decoration = false
+		end)
+		if not okDeco then
+			warn("[WorldHub] Terrain.Decoration not set: " .. tostring(errDeco))
+		end
+	end
 	-- the island's terrain material colours (Island/Terrain.MATERIAL_COLORS; the bake saves them too)
 	local okColors, errColors = pcall(function()
 		(require(script.Parent.Parent.Island.Terrain) :: any).applyColors()

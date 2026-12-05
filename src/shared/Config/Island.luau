@@ -19,6 +19,8 @@
 -- Bump VERSION whenever anything that changes the terrain or the roads changes; the server
 -- regenerates terrain when workspace.Terrain's IslandVersion attribute differs.
 
+local Season = require("./Season")
+
 -- rough: a ridged wobble (fraction of the height, scale roughScale) that cuts spurs and gullies
 export type Peak = { name: string, x: number, z: number, h: number, r: number, p: number, rough: number?, roughScale: number? }
 export type Ridge = { name: string, spine: { { number } }, w: number, p: number } -- spine items {x, z, h}
@@ -645,7 +647,10 @@ Island.Materials = {
 
 -- Terrain material colours (Terrain:SetMaterialColor in WorldHub.lighting and the bake), bright
 -- game tints; the client's far view (Island/FarView, Controllers/IslandFar) paints its mesh with them.
-Island.MaterialColors = table.freeze({
+-- While Config/Season.Christmas is on, Season.TerrainColors replaces Grass, LeafyGrass and Ground
+-- (the island reads as snow-covered; beaches, rock and the volcano keep theirs). The colours are not
+-- part of the terrain checksum, so the switch never forces a re-bake.
+local materialColors: { [string]: { number } } = {
 	Grass = { 98, 166, 66 },
 	LeafyGrass = { 72, 138, 58 },
 	Ground = { 146, 116, 78 },
@@ -659,13 +664,20 @@ Island.MaterialColors = table.freeze({
 	CrackedLava = { 255, 116, 36 },
 	Asphalt = { 66, 68, 74 },
 	Mud = { 44, 52, 58 }, -- the deep sea bed: dark blue-grey under the water
-})
+}
+if Season.Christmas then
+	for name, c in Season.TerrainColors do
+		materialColors[name] = c
+	end
+end
+Island.MaterialColors = table.freeze(materialColors)
 
 -- The far view (Island/FarView): a coarse mesh of the island, the sea and the hub that the client
 -- shows only where the real terrain has streamed out (it lies under the ground everywhere).
 Island.FarView = {
 	seaColor = { 30, 112, 134 }, -- the far sea plane (5 under the water surface)
-	hubColor = { 96, 128, 74 }, -- the hub stand-in slab inside WorldHub's base slab (the plots' grass)
+	-- the hub stand-in slab inside WorldHub's base slab (the plots' grass; snow at Christmas)
+	hubColor = if Season.Christmas then Season.FarHubColor else { 96, 128, 74 },
 	probeRange = 3000, -- vertices this close to the player are probed for streamed terrain (IslandFar caps it at Streaming.targetRadius + 2 cells, 1536)
 	probeRate = 0.5, -- seconds between probe passes
 	minTile = 128, -- the smallest far sea tile (at the edge of the streamed disk)
