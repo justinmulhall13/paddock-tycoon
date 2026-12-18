@@ -57,6 +57,12 @@
 #                affordable says how much more cash in one toast
 #   sprint_hint  Controllers/Sprint: buying Running Shoes says how to sprint on the input in use, once
 #   drive_input  Controllers/DriveInput: B tap toast, helicopter touch pad, tilt centre, touch controls by input
+#   island_play  Services/IslandActivities: time trial runs (start, checkpoints in order, finish, the time,
+#                personal best, finish and best cash, the finish cooldown, the record and its store
+#                write), voids (out of the car, a reset jump, too fast for the car, a flying car, the
+#                timeout), Golden Wrench pickups (distance and height from recent positions, once each,
+#                the all-found bonus), the record store read (faked times skipped) and its budget;
+#                the pure rules and the map: tools/test_island_play.luau
 #   flight_floor Controllers/DriveController: the flight floor holds over the open sea, never over a deck on the water
 #   drive_client Controllers/DriveController at speed: the safety net and a snap keep the speed and resync
 #                the sim, a streaming pause holds the forces, the client streams ahead, the flight zone's sides
@@ -112,6 +118,8 @@ luau tools/services/door.luau -a "$(cat $S/Plots.luau)" < /dev/null
 luau tools/services/admin_boards.luau -a "$(cat $S/Leaderboards.luau)" "$(cat $S/AdminService.luau)" "$(cat $S/DevHook.luau)" < /dev/null
 luau tools/services/feedback.luau -a "$(cat $S/Feedback.luau)" < /dev/null
 luau tools/test_feedback.luau < /dev/null
+luau tools/services/island_play.luau -a "$(cat $S/IslandActivities.luau)" < /dev/null
+luau tools/test_island_play.luau < /dev/null
 luau tools/services/ai_offline.luau -a "$(cat $S/AIDrivers.luau)" < /dev/null
 luau tools/services/ai_online.luau -a "$(cat $S/AIDrivers.luau)" < /dev/null
 luau tools/services/buypads.luau -a "$(cat $S/BuyPads.luau)" < /dev/null

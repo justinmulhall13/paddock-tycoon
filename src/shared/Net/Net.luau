@@ -23,6 +23,7 @@ Net.Functions = {
 	"Admin", -- (command: string, a: any?, b: any?) admins only (Config/Admins, Services/AdminService);
 	-- "reports" also returns a third value: the REPORTS rows (Services/Feedback.list)
 	"SendFeedback", -- (kind: "Bug" | "Suggestion", text: string, platform: "Touch" | "Gamepad" | "Keyboard") a player report (Services/Feedback)
+	"IslandCollect", -- (wrenchId: string) pick up a Golden Wrench beside you (Services/IslandActivities); returns ok, count or reason
 }
 
 -- Client -> server, RemoteEvent
@@ -49,6 +50,7 @@ Net.ServerEvents = {
 	"RaceLights", -- (lit: number) 0..5 red lights; -1 = lights out (go)
 	"RaceResult", -- (result: Races.Result) final classification, to everyone
 	"PadSpots", -- (plotIndex: number, spots: { { id, x, y, z, price } }) the owner's unlocked item pads, plot-local (BuyPads -> PadGuide)
+	"IslandPlay", -- (kind: "start" | "cp" | "finish" | "void" | "records", data: table) island time trials and records (Services/IslandActivities)
 	"GarageOffer", -- (display: Model, offer: { name: string, ride: boolean, reach: number }) E or a click on your own garage display: open the drive chooser (UI/DriveChoice)
 }
 

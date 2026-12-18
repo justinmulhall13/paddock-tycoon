@@ -45,6 +45,10 @@ PlayerData.DEFAULT = {
 	adminTested = false, -- the owner's admin tools gave this save cash or items: kept off the global boards
 	tutorialSeen = false, -- the how-to-play cards were finished or skipped: they show once (UI/Tutorial). Older
 	-- saves get false from SaveStore.reconcile, so everyone sees them once; an admin reset shows them again
+	-- island activities (Services/IslandActivities): trial personal bests [trialId] = seconds, and the
+	-- Golden Wrenches found [wrenchId] = true. Older saves get empty tables from SaveStore.reconcile
+	-- (no version bump: nothing to convert)
+	island = { trials = {} :: { [string]: number }, wrenches = {} :: { [string]: boolean } },
 }
 
 export type Data = typeof(PlayerData.DEFAULT)
@@ -117,11 +121,24 @@ local function migrate(data: { [string]: any })
 		seasonCredit = 0,
 		adminTested = false,
 		tutorialSeen = false,
+		island = defaults.island,
 	})
 	fixType(data.stats, defaults.stats)
 	fixType(data.race, defaults.race)
 	fixType(data.settings, defaults.settings)
 	fixType(data.daily, defaults.daily)
+	fixType(data.island, defaults.island)
+	-- island: only positive finite times under known-looking keys, only true for wrenches
+	for k, v in data.island.trials do
+		if type(k) ~= "string" or type(v) ~= "number" or v ~= v or v <= 0 or v == math.huge then
+			data.island.trials[k] = nil
+		end
+	end
+	for k, v in data.island.wrenches do
+		if type(k) ~= "string" or v ~= true then
+			data.island.wrenches[k] = nil
+		end
+	end
 	local set = data.settings
 	if not ASSISTS[set.assists] then
 		set.assists = defaults.settings.assists
@@ -226,6 +243,7 @@ local function replicatedSnapshot(s: Session): { [string]: any }
 		joinedAt = s.joinedAt,
 		playtimeClaimed = stringKeys(s.playtimeClaimed),
 		tutorialSeen = d.tutorialSeen,
+		island = d.island,
 	}
 end
 
