@@ -445,12 +445,12 @@ end
 
 -- Wrenches ------------------------------------------------------------------------------------
 
-local function heightAt(x: number, z: number): number?
+-- IslandShape.height once the island shape is built (nil before: the pickup check is then across only)
+local function heightFn(): ((number, number) -> number)?
 	local shape = IslandShape
 	if shape and shape.ready() then
-		local ok, h = pcall(shape.height, x, z)
-		if ok and type(h) == "number" then
-			return h
+		return function(x: number, z: number): number
+			return shape.height(x, z)
 		end
 	end
 	return nil
@@ -475,7 +475,7 @@ local function collect(player: Player, id: any): (boolean, any)
 		return false, "You already found this one."
 	end
 	local wx, wz = Activities.wrenchXZ(spot)
-	local _, wy = Activities.wrenchPos(spot, heightAt)
+	local _, wy = Activities.wrenchPos(spot, heightFn())
 	local near = false
 	for _, h in st.hist do
 		local d = math.sqrt((h.x - wx) ^ 2 + (h.z - wz) ^ 2)
