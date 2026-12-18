@@ -75,6 +75,7 @@ local Catalog = require(Shared.Config.Catalog)
 local GarageSlots = require(Shared.Config.GarageSlots)
 local Land = require(Shared.Config.Land)
 local Progress = require(Shared.Config.Progress)
+local Rewards = require(Shared.Config.Rewards)
 local Shop = require(Shared.Config.Shop)
 local Tracks = require(Shared.Config.Tracks)
 local Vehicles = require(Shared.Config.Vehicles)
@@ -239,11 +240,15 @@ local function owns(s: PlayerData.Session, v: Vehicles.Vehicle): boolean
 	return s.data.owned[Catalog.vehicleItemId(v.id)] == true
 end
 
+-- (the season trim, when one is worn, takes the Accent: VehicleService.tint does the same)
 local function livery(plot: Plots.Plot, s: PlayerData.Session): (Color3, Color3, Color3, string)
 	local team = plot.team
 	local gold = s.passes.GoldLivery == true
 	local primary = if gold then GOLD_LIVERY else Color3.fromHex(team.primary)
-	return primary, Color3.fromHex(team.secondary), Color3.fromHex(team.accent), if gold then "gold" else team.id
+	local trim = Rewards.trimFor(s.data.seasonTrim, s.data.rebirths)
+	local accent = if trim then Color3.fromHex(trim.color) else Color3.fromHex(team.accent)
+	local key = (if gold then "gold" else team.id) .. (if trim then "/" .. trim.season else "")
+	return primary, Color3.fromHex(team.secondary), accent, key
 end
 
 -- ─────────────────────────────── templates ───────────────────────────────
@@ -1655,7 +1660,7 @@ function Garage.init()
 			return
 		end
 		local ps = stateOf(plot)
-		if key == "passes" then
+		if key == "passes" or key == "seasonTrim" then
 			queue(ps)
 		elseif key == "owned" or key == "derived" or key == "rebirths" then
 			queueLater(ps)

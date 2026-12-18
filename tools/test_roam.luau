@@ -238,6 +238,7 @@ local stubs: { [string]: any } = {
 		end,
 	},
 	["Shared.Config.Teams"] = { ById = {} },
+	["Shared.Config.Rewards"] = require("../src/shared/Config/Rewards"),
 	["Shared.Config.Races"] = {
 		REENTER_SECONDS = 20,
 		States = require("../src/shared/Config/Races").States,

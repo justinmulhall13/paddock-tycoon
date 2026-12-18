@@ -13,6 +13,8 @@ Net.Functions = {
 	"NewSeason", -- ()
 	"ClaimDaily", -- ()
 	"ClaimPlaytime", -- (index: number)
+	"ClaimChallenge", -- (index: number) a finished daily challenge's reward (Services/ChallengeService)
+	"SetTrim", -- (season: number) the season trim on your cars, 0 = team colours (Services/RewardService)
 	"SetDoor", -- (mode: "Locked" | "Friends" | "Open")
 	"JoinRace", -- (vehicleId: string) enter the next Grand Prix in this car while registration is open
 	"LeaveRace", -- () withdraw before the start, or retire from the race you are in (QUIT RACE)

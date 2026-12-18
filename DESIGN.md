@@ -382,7 +382,8 @@ the centre, is `docs/specs/island.md`.
 7. Once you own any vehicle, **race the Grand Prix** every 15 minutes for prize cash. The circuit
    is driven only in these races.
 8. Complete the plot, pay the New Season fee, rebirth: +0.8x lap cash per season (additive),
-   new gated content each season up to Season 4.
+   new gated content each season up to Season 4. Seasons 5 to 10 add no items; each of those New
+   Seasons unlocks a season trim and its season trophy instead ("Daily challenges and season trims").
 
 ## Grand Prix
 - **Schedule.** The first race starts 4 min after a server boots, then one every 15 min.
@@ -1114,7 +1115,8 @@ the centre, is `docs/specs/island.md`.
   everywhere (2X CASH, 2X Boost). Rewards' Daily tab: each day tile has a 3D lip and its day on a
   chunky pill (yellow, grey once claimed), and the tiles grow to fill the page (up to 90 px taller),
   so the page has no empty bottom third; the help line is "Claim every day. Rewards grow for 7
-  days." (the wait shows on the button as NEXT REWARD IN h:mm:ss).
+  days." (the wait shows on the button as NEXT REWARD IN h:mm:ss). Under it, the daily challenges
+  ("Daily challenges and season trims").
 - **Tachometer** in the bottom-right corner while driving, 286 × 188: a 164 px 270° dial with
   a red zone (numbers every 2000 rpm when 1000 would need more than 11), a large gear numeral
   with x1000 under it, km/h, a 15-LED rev-light strip (green → red → blue, flashing at the
@@ -1231,11 +1233,15 @@ the centre, is `docs/specs/island.md`.
 - **Toasts and celebrations.** Toasts (`UI/Notify`) are 236 × 50 white cards top right under the
   next-race pill, 20 px in from the right edge with 12 px between cards, two lines of 14 px text, with a kind-coloured plate down the left end raked off
   at 20 degrees (blue i, green +, red !, a gold diamond) and a timer bar in the same colour. Everyday moments (`UI/Celebrate`: Purchase, Trophy,
-  Daily, Record) play as a 64 px outlined strip at the top centre under the lap panel, as wide as
+  Daily, Record, FirstLap) play as a 64 px outlined strip at the top centre under the lap panel, as wide as
   its text (220 px to 40% of the screen), for at most 2.4 s with a little confetti (one waits while
   a window is open, OpenPanel, and plays when it closes, so it never sits over a window header); a new lap
   record (plot track or Grand Prix circuit) is a purple strip with no confetti and a quiet chime
-  (owner, 2026-11-22: the full-screen record band was too much). Season, RaceWin and Podium keep
+  (owner, 2026-11-22: the full-screen record band was too much). The first lap a save ever
+  completes (`Services/Laps` when stats.laps reaches 1, so once a save; always on the Dirt Track,
+  where every team starts) is a cash-green strip, "PAID $62" over "FIRST LAP!", with confetti and the
+  cash register; the lone First Lap trophy strip that would follow it within 30 s is dropped.
+  Season, RaceWin and Podium keep
   the full-width band. Trophies are saved the moment they are earned, but the player hears about a
   burst of them once (2026-12-02: three "Trophy unlocked" toasts stacked up on a race's first lap):
   `RewardService` waits until 4 s pass with no new trophy (at most 10 s after the first) and sends
@@ -1693,9 +1699,47 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
 | AI drivers | Lap timer per driver from a speed profile, pays each lap straight into cash | Ghost car along the track |
 | Leaderboards | OrderedDataStores with budget checks, debounced writes, in-server fallback | World boards (SurfaceGuis) |
 | Shop | ProcessReceipt, pass cache, boosts, Race Day | Live prices, shop UI |
-| Retention | Trophies (laps, cars, tracks, seasons, races, podiums, wins), daily streak, playtime gifts | Panels and toasts |
+| Retention | Trophies (laps, cars, tracks, seasons, races, podiums, wins), season trims (`SetTrim`), daily streak, playtime gifts; `ChallengeService`: daily challenges | Panels and toasts |
 | Feedback | `Feedback`: the `SendFeedback` RemoteFunction validates (Util/FeedbackRules), rate-limits and saves player reports to `Feedback1` + `Feedback1Index`; `list` for the owner's REPORTS view, filtered by TextService | `UI/Feedback`: the FEEDBACK button and panel |
 | Admin | `AdminService`: the `Admin` RemoteFunction runs test commands (cash, unlocks, races, tyre wear (refused on a bicycle), passes, time of day, save reset) only for the user ids in `Config/Admins`, rate-limited, every call printed to the server output | `UI/AdminPanel`: an ADMIN button and panel plus chat commands, built only for an admin |
+
+## Daily challenges and season trims
+- **Daily challenges** (`Config/Challenges`, `Services/ChallengeService`, the DAILY tab of
+  `UI/Rewards`). Three a UTC day per player, rolled when the saved day is not today (on join and
+  checked every second, so they turn over at UTC midnight like the daily streak), from the ones the
+  player can do now: drive 10 laps or 5 clean laps on the plot track and earn 15 minutes of income
+  (at least $1,000, rounded to two figures) always; buy up to 3 upgrades while any can be bought;
+  finish a Grand Prix once a vehicle is owned, and finish one in the top three once one has been
+  finished; hire an AI driver when the next is buyable and costs no more than cash plus an hour of
+  income. The draw is seeded by user id and day, shown in a fixed order. Progress is the server's:
+  every PlayerData change to cash, stats, race, owned or derived re-reads plot laps, clean laps,
+  lifetime cash, items owned, Grand Prix finishes, podiums and AI drivers and adds each rise since
+  the last read (a counter that falls, as owned at a New Season or everything at an admin reset,
+  just rebases; the challenge reward itself never counts as cash earned), capped at the goal,
+  replicated at most once a second. Rewards are seconds of current income like the daily reward
+  (laps and clean laps 120 s, earn 150 s, buy 120 s, finish 180 s, podium 240 s, hire 150 s, each
+  with a floor of twice its seconds in dollars), claimed with CLAIM (`ClaimChallenge(index)`:
+  validated, one call per 0.5 s, refused on a day that has turned). Unclaimed ones go with the day.
+  Saved as `data.challenges = { day, list }` (no save VERSION bump: SaveStore fills the field for
+  old saves, a damaged list is rolled again). On the DAILY tab they sit under the streak: a head
+  with done / total and the time to the next ones, then a row each (what it asks, the reward, a
+  progress bar with its count, CLAIM / IN PROGRESS / CLAIMED); a finished one lights the DAILY tab
+  dot and the REWARDS badge count, and opening REWARDS lands on DAILY. The day tiles give up their
+  extra height to make room, so the page may scroll.
+- **Season trims** (`Config/Rewards.SeasonTrims`). Seasons 5 to 10 bring no new items, so each of
+  those New Seasons unlocks a trim: Copper, Jade, Violet, Glacier, Platinum and Champion (gold). A
+  trim replaces the team accent on every car (the Accent paint channel: wing endplates, fins,
+  pinstripes, so the driver's helmet too) in `VehicleService.tint` (plot, Roam and race cars,
+  repainted at once when the pick changes) and `Garage.livery` (the parked displays). Reaching the
+  season writes its season trophy ("Copper Season", Silver; "Champion Season", Gold) and wears the
+  new trim at once (`RewardService.check`); the season trophies are for show (`noBonus`, no +2%
+  cash, so `tools/sim.luau` and `tools/sim_players.luau` are unchanged). The TROPHIES tab has a
+  SEASON TRIMS card above the trophies: TEAM plus one swatch a season (grey "SEASON 7" until
+  reached), a yellow ring round the one worn; a tap calls `SetTrim(season)` (0 = team colours;
+  only reached seasons, rate-limited). Saved as `data.seasonTrim`. The Team Office's season card
+  ("New in season 5") and the New Season confirmation ("You gain: ... the Copper trim for your cars
+  and the Copper Season trophy") say what the next season brings, and the Season band's subtitle
+  names the trim.
 
 ## Feedback
 Owner, 2026-12-05: "a tab somewhere to report bugs or suggestions" before the game goes public.

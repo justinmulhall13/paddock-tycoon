@@ -47,6 +47,7 @@ local Catalog = require(Shared.Config.Catalog)
 local World = require(Shared.Config.World)
 local Teams = require(Shared.Config.Teams)
 local Races = require(Shared.Config.Races)
+local Rewards = require(Shared.Config.Rewards)
 local VehicleSpecs = require(Shared.Vehicle.VehicleSpecs)
 local BodyKit = require(Shared.Vehicle.BodyKit)
 local Helmet = require(Shared.Vehicle.Helmet)
@@ -651,6 +652,17 @@ local function hasGold(player: Player): boolean
 	return s ~= nil and s.passes.GoldLivery == true
 end
 
+-- The season trim's colour the player wears on their cars' Accent paint (Config/Rewards
+-- SeasonTrims, from Season 5 on), or nil for the team's own accent; its season, 0 for none.
+local function trimOf(player: Player): (Color3?, number)
+	local s = PlayerData.get(player)
+	local trim = if s then Rewards.trimFor(s.data.seasonTrim, s.data.rebirths) else nil
+	if trim then
+		return Color3.fromHex(trim.color), trim.season
+	end
+	return nil, 0
+end
+
 -- The team a car is painted for: the one RaceService gave a race car (a driver with no paddock
 -- races for a free team), else the owner's paddock team.
 local function teamFor(player: Player, teamId: string?): Teams.Team?
@@ -663,10 +675,12 @@ local function teamFor(player: Player, teamId: string?): Teams.Team?
 end
 
 -- Team paint: Paint = Primary takes the livery (team primary, or gold with the Gold Livery pass),
--- Secondary / Accent the team's other colours. The placeholder box is painted all over.
+-- Secondary / Accent the team's other colours (Accent takes the season trim when one is worn).
+-- The placeholder box is painted all over.
 local function tint(player: Player, body: Model, placeholder: boolean, teamId: string?)
 	local team = teamFor(player, teamId)
 	local primary = if hasGold(player) then GOLD_LIVERY elseif team then Color3.fromHex(team.primary) else nil
+	local trim = trimOf(player)
 	if placeholder then
 		if primary then
 			for _, d in body:GetDescendants() do
@@ -677,14 +691,15 @@ local function tint(player: Player, body: Model, placeholder: boolean, teamId: s
 		end
 		return
 	end
-	BodyKit.paint(body, primary, if team then Color3.fromHex(team.secondary) else nil, if team then Color3.fromHex(team.accent) else nil)
+	BodyKit.paint(body, primary, if team then Color3.fromHex(team.secondary) else nil, trim or if team then Color3.fromHex(team.accent) else nil)
 end
 
--- Gold Livery bought (or gone) while a car is out: repaint its body now, as Garage repaints the
--- parked displays, instead of only on the next spawn.
+-- Gold Livery bought (or gone), or another season trim picked, while a car is out: repaint its
+-- body now, as Garage repaints the parked displays, instead of only on the next spawn.
 local function refreshLivery(car: Car)
 	local gold = hasGold(car.player)
-	if car.model:GetAttribute("GoldLivery") == gold then
+	local _, trimSeason = trimOf(car.player)
+	if car.model:GetAttribute("GoldLivery") == gold and (car.model:GetAttribute("SeasonTrim") or 0) == trimSeason then
 		return
 	end
 	local body = car.model:FindFirstChild("Body")
@@ -692,6 +707,7 @@ local function refreshLivery(car: Car)
 		tint(car.player, body, body:GetAttribute("Placeholder") == true, car.team)
 	end
 	car.model:SetAttribute("GoldLivery", gold)
+	car.model:SetAttribute("SeasonTrim", trimSeason)
 end
 
 -- The get-back-in prompt on the seat (disabled until the car is left): "Ride" on a bike, "Drive"
@@ -981,6 +997,7 @@ local function build(player: Player, v: Vehicles.Vehicle, mode: Mode, raceTeam: 
 	-- body: every remaining part welded to BodyRoot
 	tint(player, body, not fromAsset, raceTeam)
 	model:SetAttribute("GoldLivery", hasGold(player)) -- the livery it was painted with (refreshLivery)
+	model:SetAttribute("SeasonTrim", (select(2, trimOf(player)))) -- and the season trim
 	for _, d in body:GetDescendants() do
 		if d:IsA("BasePart") and not moving[d] then
 			visual(d)
@@ -3035,13 +3052,13 @@ function VehicleService.init()
 	-- a new season can take away the car being driven on the plot or the island; a Gold Livery
 	-- bought while driving repaints it
 	PlayerData.Changed:Connect(function(player: Player, key: string)
-		if key ~= "owned" and key ~= "derived" and key ~= "passes" then
+		if key ~= "owned" and key ~= "derived" and key ~= "passes" and key ~= "seasonTrim" then
 			return
 		end
 		local car = active[player]
 		if car and not car.destroyed and (car.mode == "Plot" or car.mode == "Roam") and not canUse(player, car.vehicle, true) then
 			takeAway(car)
-		elseif car and not car.destroyed and key == "passes" then
+		elseif car and not car.destroyed and (key == "passes" or key == "seasonTrim") then
 			refreshLivery(car)
 		end
 	end)

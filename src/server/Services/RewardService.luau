@@ -1,5 +1,6 @@
 --!strict
--- Trophies (permanent, each adds bonus %), the daily login streak and session playtime gifts.
+-- Trophies (permanent, each adds bonus %; the season trophies from Season 5 on add none), the
+-- season trims they unlock (SetTrim), the daily login streak and session playtime gifts.
 -- RaceService calls RewardService.check after each Grand Prix (race trophies read data.race).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,7 +18,7 @@ local DAY = 86400
 local CLAIM_COOLDOWN = 0.5 -- seconds between requests to one claim remote per player (rate limit)
 
 -- One limiter per remote, so claiming the daily reward never blocks a playtime gift.
-local lastClaim: { [string]: { [Player]: number } } = { Daily = {}, Playtime = {} }
+local lastClaim: { [string]: { [Player]: number } } = { Daily = {}, Playtime = {}, Trim = {} }
 
 local function throttled(kind: string, player: Player): boolean
 	local now = os.clock()
@@ -141,12 +142,22 @@ function RewardService.check(player: Player)
 		return
 	end
 	local gained = false
+	local newTrim = 0
 	for _, t in Rewards.Trophies do
 		if not s.data.trophies[t.id] and statValue(s, t.stat) >= t.goal then
 			s.data.trophies[t.id] = os.time()
 			gained = true
 			announce(player, t.id)
+			-- a season trophy from Season 5 on unlocks its trim, worn at once (SetTrim changes it)
+			local season = t.goal + 1
+			if t.stat == "rebirths" and Rewards.TrimBySeason[season] and season > newTrim then
+				newTrim = season
+			end
 		end
+	end
+	if newTrim > 0 and newTrim > s.data.seasonTrim then
+		s.data.seasonTrim = newTrim
+		PlayerData.patch(player, "seasonTrim")
 	end
 	if gained then
 		PlayerData.patch(player, "trophies")
@@ -231,6 +242,27 @@ local function claimPlaytime(player: Player, index: any): (boolean, string?)
 	return true, ("Gift: %s"):format(Format.cash(cash))
 end
 
+-- The season trim on your cars: 0 for the team colours, or a season reached from Season 5 on.
+local function setTrim(player: Player, season: any): (boolean, string?)
+	if throttled("Trim", player) then
+		return false, "Slow down"
+	end
+	local s = PlayerData.get(player)
+	if not s or type(season) ~= "number" or season ~= math.floor(season) then
+		return false, "Bad request"
+	end
+	if season ~= 0 and not Rewards.trimFor(season, s.data.rebirths) then
+		local trim = Rewards.TrimBySeason[season]
+		return false, if trim then ("The %s trim unlocks in Season %d"):format(trim.name, season) else "Bad request"
+	end
+	if s.data.seasonTrim ~= season then
+		s.data.seasonTrim = season
+		PlayerData.patch(player, "seasonTrim")
+	end
+	local trim = Rewards.TrimBySeason[season]
+	return true, if trim then ("%s trim on every car"):format(trim.name) else "Team colours on every car"
+end
+
 -- Dev product: protect the streak through one missed day.
 function RewardService.saveStreak(player: Player)
 	local s = PlayerData.get(player)
@@ -243,6 +275,7 @@ end
 function RewardService.init()
 	Net.func("ClaimDaily").OnServerInvoke = claimDaily
 	Net.func("ClaimPlaytime").OnServerInvoke = claimPlaytime
+	Net.func("SetTrim").OnServerInvoke = setTrim
 	PlayerData.Loaded:Connect(function(player: Player)
 		task.defer(RewardService.check, player)
 	end)

@@ -52,6 +52,7 @@ local PlayerData = SvcLoad.load(source, "PlayerData", {
 		["Shared.Config.Economy"] = Economy,
 		["Shared.Config.Progress"] = Progress,
 		["Shared.Config.Races"] = Races,
+		["Shared.Config.Rewards"] = require("../../src/shared/Config/Rewards"),
 		["Shared.Config.Vehicles"] = Vehicles,
 		["Shared.Track.CircuitPath"] = {
 			get = function()

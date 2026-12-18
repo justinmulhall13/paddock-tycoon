@@ -9,6 +9,12 @@
 --     RewardService.dailyState: UTC days from the server clock (workspace:GetServerTimeNow), so the
 --     day turns over when the server's does, whatever the device clock says. CLAIM calls Net.func("ClaimDaily"). After a
 --     missed day the panel offers the Save My Streak product before the streak resets.
+--   * DAILY also lists today's three daily challenges (Config/Challenges, Services/ChallengeService)
+--     from State.data.challenges under the streak: what each asks, a progress bar, its reward (seconds
+--     of income, like the day tiles) and a CLAIM button once done (Net.func("ClaimChallenge")), with
+--     the time until the next UTC day's challenges.
+--   * TROPHIES also has the season trims (Config/Rewards.SeasonTrims): a swatch per season from 5 to
+--     10 plus TEAM, unlocked by reaching the season; picking one calls Net.func("SetTrim").
 --   * GIFTS: Rewards.Playtime timers from State.data.joinedAt (server time) and
 --     State.data.playtimeClaimed. CLAIM calls Net.func("ClaimPlaytime"):InvokeServer(index).
 --   * The DAILY REWARD kiosk in the plaza (Build/WorldHub tags its counter "DailyKiosk") gets a
@@ -27,7 +33,7 @@
 -- Public API:
 --   Rewards.init()
 --   Rewards.open(tab: Tab?), Rewards.close(), Rewards.toggle(), Rewards.isOpen(): boolean
---   Rewards.claimable(): number      daily (0/1) + playtime gifts ready now
+--   Rewards.claimable(): number      daily (0/1) + daily challenges done + playtime gifts ready now
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -40,6 +46,7 @@ local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RewardsConfig = require(Shared.Config.Rewards)
+local Challenges = require(Shared.Config.Challenges)
 local ShopConfig = require(Shared.Config.Shop)
 local Economy = require(Shared.Config.Economy)
 local Races = require(Shared.Config.Races)
@@ -107,6 +114,14 @@ local OFFER_TALL_H = 136 -- narrow windows: the SAVE button goes below the text
 local OFFER_NARROW_W = 560
 local OFFER_BUTTON_W = 208
 local TOAST_H = 48
+local CHALLENGE_H = 92 -- one daily challenge row
+local CHALLENGE_BUTTON_W = 150
+local CHALLENGE_BUTTON_NARROW_W = 116 -- content narrower than CHALLENGE_NARROW_W
+local CHALLENGE_NARROW_W = 460
+local TRIM_MIN_W = 104 -- a season trim swatch
+local TRIM_H = 44
+local TRIM_PAD = 12
+local TRIM_CAPTION_H = 22
 local TOAST_TEXT = 18
 
 local DAY = 86400
@@ -341,11 +356,49 @@ local function synced(): boolean
 	return State.get("daily") ~= nil
 end
 
-local function claimableCount(): number
-	if not synced() then
-		return 0
+-- Today's daily challenges (State.data.challenges, Services/ChallengeService), or nil while the
+-- saved ones are another day's (the server rolls new ones within a second of the day turning).
+local challengeClaimedLocal: { [string]: boolean } = {} -- "day:index" claimed this session
+local challengeBusy: { [number]: boolean } = {}
+
+local function todaysChallenges(): ({ Challenges.Entry }?, number)
+	local c = State.get("challenges")
+	local day = num(field(c, "day"))
+	local list = field(c, "list")
+	local today = utcNow() // DAY
+	if day ~= today or type(list) ~= "table" then
+		return nil, today
 	end
-	local n = if dailyState().can then 1 else 0
+	local out: { Challenges.Entry } = {}
+	for i = 1, math.min(#list, Challenges.PER_DAY) do
+		local e = list[i]
+		local id = field(e, "id")
+		local goal = num(field(e, "goal"))
+		if type(id) == "string" and Challenges.ById[id] and goal and goal >= 1 then
+			table.insert(out, {
+				id = id,
+				goal = goal,
+				progress = math.clamp(num(field(e, "progress")) or 0, 0, goal),
+				claimed = field(e, "claimed") == true or challengeClaimedLocal[("%d:%d"):format(today, i)] == true,
+			})
+		end
+	end
+	return out, today
+end
+
+local function challengesReady(): number
+	local list = todaysChallenges()
+	local n = 0
+	for _, e in list or {} do
+		if not e.claimed and e.progress >= e.goal then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function giftsReady(): number
+	local n = 0
 	if State.get("joinedAt") ~= nil then
 		local elapsed = sessionSeconds()
 		for i in RewardsConfig.Playtime do
@@ -355,6 +408,13 @@ local function claimableCount(): number
 		end
 	end
 	return n
+end
+
+local function claimableCount(): number
+	if not synced() then
+		return 0
+	end
+	return (if dailyState().can then 1 else 0) + challengesReady() + giftsReady()
 end
 
 -- Count shown on a locked trophy's bar. Season trophies count seasons (rebirths + 1), which is
@@ -417,6 +477,18 @@ type GiftTile = {
 
 type HeadUi = { root: Frame, info: TextLabel }
 
+type ChallengeRow = {
+	root: Frame,
+	title: TextLabel,
+	reward: TextLabel,
+	barBg: Frame,
+	fill: Frame,
+	count: TextLabel,
+	button: TextButton,
+}
+
+type TrimSwatch = { season: number, button: TextButton, ring: Frame }
+
 type ToastUi = { gui: ScreenGui, holder: Frame, panel: Frame, text: TextLabel, scale: UIScale, dot: Frame }
 
 type Ui = {
@@ -445,6 +517,16 @@ type Ui = {
 	offerText: TextLabel,
 	offerButton: TextButton,
 	offerRibbon: Frame,
+	-- daily challenges
+	challengeValue: TextLabel,
+	challengeInfo: TextLabel,
+	challengeRows: { ChallengeRow },
+	challengeEmpty: TextLabel,
+	-- season trims
+	trimCard: Frame,
+	trimCaption: TextLabel,
+	trimGrid: UIGridLayout,
+	trims: { TrimSwatch },
 	-- gifts
 	sessionValue: TextLabel,
 	giftGrid: UIGridLayout,
@@ -751,6 +833,71 @@ local function buildGiftTile(parent: Instance, index: number, onClaim: () -> ())
 	return { root = root, title = title, value = value, boost = boost, fill = fill, button = button }
 end
 
+-- A daily challenge row: what it asks and its reward on the left, the progress bar under them and
+-- CLAIM on the right (applyLayout sizes the button for the window).
+local function buildChallengeRow(parent: Instance, index: number, onClaim: () -> ()): ChallengeRow
+	local root = card(parent, "Challenge" .. index, 10 + index)
+	root.Size = UDim2.new(1, 0, 0, CHALLENGE_H)
+	local title = label(root, "Title", "", Kit.Fonts.Title, 19)
+	title.Position = UDim2.fromOffset(14, 10)
+	title.TextTruncate = Enum.TextTruncate.AtEnd
+	local reward = label(root, "Reward", "", Kit.Fonts.Number, 18, C.Cash)
+	reward.Position = UDim2.fromOffset(14, 36)
+	reward.TextTruncate = Enum.TextTruncate.AtEnd
+	local barBg, fill = progressBar(root, "Progress")
+	barBg.Position = UDim2.fromOffset(14, 68)
+	fill.BackgroundColor3 = C.Green
+	local count = label(root, "Count", "", Kit.Fonts.Number, 16, C.Text)
+	count.AnchorPoint = Vector2.new(1, 0)
+	count.Size = UDim2.fromOffset(120, 22)
+	count.TextXAlignment = Enum.TextXAlignment.Right
+	count.TextTruncate = Enum.TextTruncate.AtEnd
+	local button = Kit.button({
+		Name = "Claim",
+		Text = "CLAIM",
+		Size = UDim2.fromOffset(CHALLENGE_BUTTON_W, BUTTON_H),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -14, 0.5, 0),
+		Color = C.Green,
+		TextSize = 18,
+		Radius = 12,
+		ZIndex = 4,
+		OnClick = onClaim,
+		Parent = root,
+	})
+	claimChevrons(button, 8, 8)
+	return { root = root, title = title, reward = reward, barBg = barBg, fill = fill, count = count, button = button }
+end
+
+-- A season trim swatch: a chunky button in the trim's colour (grey and "SEASON n" while locked),
+-- with a yellow ring round the one worn.
+local function buildTrimSwatch(parent: Instance, season: number, onPick: () -> ()): TrimSwatch
+	local trim = RewardsConfig.TrimBySeason[season]
+	local b = Kit.button({
+		Name = "Trim" .. season,
+		Text = if trim then string.upper(trim.name) else "TEAM",
+		Color = if trim then Color3.fromHex(trim.color) else Kit.accent,
+		TextSize = 16,
+		Size = UDim2.fromOffset(TRIM_MIN_W, TRIM_H),
+		Radius = 10,
+		LayoutOrder = season,
+		ZIndex = 4,
+		OnClick = onPick,
+		Parent = parent,
+	})
+	local ring = Instance.new("Frame")
+	ring.Name = "Worn"
+	ring.BackgroundTransparency = 1
+	ring.Position = UDim2.fromOffset(-4, -4)
+	ring.Size = UDim2.new(1, 8, 1, 8)
+	ring.ZIndex = 6
+	ring.Visible = false
+	ring.Parent = b
+	Kit.corner(ring, 13)
+	Kit.stroke(ring, C.Yellow, 3, 0)
+	return { season = season, button = b, ring = ring }
+end
+
 local function makeDot(parent: GuiObject, size: number): Frame
 	local dot = box(parent, "NotifyDot", C.Red, size // 2)
 	dot.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -894,6 +1041,87 @@ local function styleButton(b: TextButton, mode: string, text: string)
 	end
 end
 
+-- The Daily page's measures (applyLayout records them; fitDays and the trim caption read them).
+local dayFit = { pageH = 0, headH = HEAD_H, contentW = 0, cols = 7, rows = 1 }
+
+-- The trim the panel shows as worn: the last pick while its SetTrim is on its way, else the save's.
+local trimPending: number? = nil
+local trimBusy = false
+
+local function rebirths(): number
+	return num(State.get("rebirths")) or 0
+end
+
+local function wornTrim(): number
+	if trimPending then
+		return trimPending
+	end
+	local t = RewardsConfig.trimFor(State.get("seasonTrim"), rebirths())
+	return if t then t.season else 0
+end
+
+local function refreshTrims(u: Ui)
+	local worn = wornTrim()
+	local season = rebirths() + 1
+	local cellW = u.trimGrid.CellSize.X.Offset
+	for _, sw in u.trims do
+		local trim = RewardsConfig.TrimBySeason[sw.season]
+		local open = trim == nil or sw.season <= season
+		local text = if not trim then "TEAM" elseif open then string.upper(trim.name) else ("SEASON %d"):format(sw.season)
+		setText(sw.button, text)
+		sw.button.TextSize = fitSize(text, 16, 14, cellW - 12)
+		local fill = if not trim then teamAccent() elseif open then Color3.fromHex(trim.color) else C.Disabled
+		if sw.button.BackgroundColor3 ~= fill then
+			sw.button.BackgroundColor3 = fill
+			sw.button:SetAttribute("BaseColor", fill)
+		end
+		sw.button.Active = open and not trimBusy
+		sw.ring.Visible = sw.season == worn
+	end
+	local current = RewardsConfig.TrimBySeason[worn]
+	local caption = if current then ("Season trim on your cars: %s"):format(current.name)
+		elseif season < RewardsConfig.FIRST_TRIM_SEASON then ("Season trims unlock from Season %d, one each New Season."):format(RewardsConfig.FIRST_TRIM_SEASON)
+		else "Season trim on your cars: team colours"
+	setText(u.trimCaption, caption)
+	fitLabel(u.trimCaption, 16, 14, math.max(40, dayFit.contentW - 2 * TRIM_PAD))
+end
+
+local function refreshChallenges(u: Ui)
+	local list, today = todaysChallenges()
+	local left = (today + 1) * DAY - utcNow()
+	local rate = incomeRate()
+	local done = 0
+	for i, row in u.challengeRows do
+		local e = if list then list[i] else nil
+		row.root.Visible = e ~= nil
+		if e then
+			local finished = e.progress >= e.goal
+			if finished then
+				done += 1
+			end
+			setText(row.title, Challenges.text(e.id, e.goal))
+			fitLabel(row.title, 19, 14, row.title.Size.X.Offset)
+			setText(row.reward, "Reward " .. Format.cash(Challenges.reward(e.id, rate)))
+			setFill(row.fill, e.progress / e.goal)
+			setText(row.count, Challenges.progressText(e.id, e.progress, e.goal))
+			fitLabel(row.count, 16, 14, 120)
+			row.root.BackgroundColor3 = if e.claimed then C.PanelDark else C.PanelLight
+			if e.claimed then
+				styleButton(row.button, "Done", "CLAIMED")
+			elseif challengeBusy[i] then
+				styleButton(row.button, "Wait", "CLAIMING...")
+			elseif finished then
+				styleButton(row.button, "Claim", "CLAIM")
+			else
+				styleButton(row.button, "Wait", "IN PROGRESS")
+			end
+		end
+	end
+	u.challengeEmpty.Visible = list == nil or #list == 0
+	setText(u.challengeValue, if list and #list > 0 then ("%d / %d"):format(done, #list) else "--")
+	setText(u.challengeInfo, ("Three new challenges every day. Next ones in %s."):format(Format.clock(left)))
+end
+
 local function refreshTrophies(u: Ui)
 	local trophies = State.get("trophies")
 	local earned = 0
@@ -950,7 +1178,10 @@ local function refreshTrophies(u: Ui)
 	local total = #u.trophyCards
 	setText(u.earnedValue, ("%d / %d"):format(earned, total))
 	setFill(u.earnedFill, earned / math.max(1, total))
-	setText(u.bonusValue, ("+%d%%"):format(earned * Economy.TROPHY_BONUS))
+	-- the season trophies from Season 5 on add no cash (Config/Rewards noBonus)
+	local bonus = if type(trophies) == "table" then RewardsConfig.bonusCount(trophies) else 0
+	setText(u.bonusValue, ("+%d%%"):format(bonus * Economy.TROPHY_BONUS))
+	refreshTrims(u)
 end
 
 -- The streak offer: text left and button right, or (narrow windows) the button under the text.
@@ -974,7 +1205,6 @@ end
 -- base height up to DAY_GROW more, leaving room for the head, CLAIM and the streak offer when it
 -- shows. applyLayout records the page; refreshDaily calls this again as the offer comes and goes.
 local DAY_GROW = 90
-local dayFit = { pageH = 0, headH = HEAD_H, contentW = 0, cols = 7, rows = 1 }
 local function fitDays(u: Ui)
 	if dayFit.contentW <= 0 then
 		return
@@ -983,6 +1213,13 @@ local function fitDays(u: Ui)
 	local room = dayFit.pageH - 10 - dayFit.headH - GAP - (BUTTON_H + 8) - GAP - 4
 	if u.offer.Visible then
 		room -= GAP + u.offer.Size.Y.Offset
+	end
+	-- the daily challenges under the claim button (their head and their rows)
+	room -= GAP + dayFit.headH
+	for _, row in u.challengeRows do
+		if row.root.Visible then
+			room -= GAP + CHALLENGE_H
+		end
 	end
 	local tileH = math.floor((room - (dayFit.rows - 1) * STRIP_GAP) / dayFit.rows)
 	tileH = math.clamp(tileH, base, base + DAY_GROW)
@@ -1075,6 +1312,7 @@ local function refreshDaily(u: Ui)
 	else
 		u.offer.Visible = false
 	end
+	refreshChallenges(u)
 	fitDays(u)
 end
 
@@ -1143,9 +1381,9 @@ local function refreshBadges()
 	local n = claimableCount()
 	local u = ui
 	if u then
-		local dailyReady = synced() and dailyState().can
+		local dailyReady = synced() and (dailyState().can or challengesReady() > 0)
 		u.tabDots.Daily.Visible = dailyReady
-		u.tabDots.Gifts.Visible = n - (if dailyReady then 1 else 0) > 0
+		u.tabDots.Gifts.Visible = synced() and giftsReady() > 0
 	end
 	if n == lastClaimable then
 		return
@@ -1218,6 +1456,48 @@ local function claimDaily()
 	refreshBadges()
 end
 
+local function claimChallenge(index: number)
+	local u = ui
+	if not u or challengeBusy[index] then
+		return
+	end
+	local list, today = todaysChallenges()
+	local e = if list then list[index] else nil
+	if not e or e.claimed or e.progress < e.goal then
+		return
+	end
+	challengeBusy[index] = true
+	refreshChallenges(u)
+	local ok, msg = invoke("ClaimChallenge", index)
+	challengeBusy[index] = nil
+	if ok or msg == "Already claimed" then
+		challengeClaimedLocal[("%d:%d"):format(today, index)] = true
+	end
+	toast(msg, if ok then "Good" else "Bad")
+	refreshChallenges(u)
+	refreshBadges()
+end
+
+local function pickTrim(season: number)
+	local u = ui
+	if not u or trimBusy or season == wornTrim() then
+		return
+	end
+	local trim = RewardsConfig.TrimBySeason[season]
+	if trim and season > rebirths() + 1 then
+		toast(("The %s trim unlocks in Season %d."):format(trim.name, season), "Info")
+		return
+	end
+	trimBusy = true
+	trimPending = season
+	refreshTrims(u)
+	local ok, msg = invoke("SetTrim", season)
+	trimBusy = false
+	trimPending = nil
+	toast(msg, if ok then "Good" else "Bad")
+	refreshTrims(u)
+end
+
 local function claimGift(index: number)
 	local u = ui
 	if not u or giftBusy[index] then
@@ -1279,6 +1559,20 @@ local function applyLayout(u: Ui, w: number, h: number)
 	end
 	cells(u.trophyGrid, TROPHY_MIN_W, TROPHY_H)
 	cells(u.giftGrid, GIFT_MIN_W, GIFT_H)
+	-- season trim swatches across the card's inside
+	local trimW = contentW - 2 * TRIM_PAD
+	local trimCols = math.max(1, math.floor((trimW + STRIP_GAP) / (TRIM_MIN_W + STRIP_GAP)))
+	u.trimGrid.CellSize = UDim2.fromOffset(math.floor((trimW - STRIP_GAP * (trimCols - 1)) / trimCols), TRIM_H)
+	-- daily challenge rows: CLAIM at the right, the words and the bar in what is left
+	local buttonW = if contentW < CHALLENGE_NARROW_W then CHALLENGE_BUTTON_NARROW_W else CHALLENGE_BUTTON_W
+	local textW = contentW - 14 - buttonW - 14 - 12
+	for _, row in u.challengeRows do
+		row.button.Size = UDim2.fromOffset(buttonW, BUTTON_H)
+		row.title.Size = UDim2.fromOffset(textW, 24)
+		row.reward.Size = UDim2.fromOffset(math.max(40, textW - 128), 22)
+		row.barBg.Size = UDim2.fromOffset(math.max(40, textW - 128), 10)
+		row.count.Position = UDim2.fromOffset(14 + textW, 62)
+	end
 	u.earnedBarBg.Visible = contentW >= 540
 	-- the seven days sit in one row when they fit, else 4 + 3
 	local days = #u.days
@@ -1573,7 +1867,7 @@ function Rewards.open(tab: Tab?)
 	-- land on whatever can be claimed, unless a tab was asked for
 	local target: Tab = tab or currentTab
 	if not tab and not wasOpen and synced() then
-		if dailyState().can then
+		if dailyState().can or challengesReady() > 0 then
 			target = "Daily"
 		elseif claimableCount() > 0 then
 			target = "Gifts"
@@ -1744,7 +2038,31 @@ local function build(): Ui
 	bonusCap.Size = UDim2.fromOffset(200, 20)
 	bonusCap.TextXAlignment = Enum.TextXAlignment.Right
 
-	local trophyFrame, trophyGrid = makeGrid(trophiesPage, "Grid", 2, TROPHY_MIN_W, TROPHY_H)
+	-- the season trims: a caption over a row of swatches (TEAM, then Seasons 5 to 10)
+	local trimCard = card(trophiesPage, "Trims", 2)
+	trimCard.Size = UDim2.fromScale(1, 0)
+	trimCard.AutomaticSize = Enum.AutomaticSize.Y
+	Kit.padding(trimCard, TRIM_PAD)
+	Kit.list(trimCard, 8)
+	local trimCaption = label(trimCard, "Caption", "", Kit.Fonts.Title, 16)
+	trimCaption.Size = UDim2.new(1, 0, 0, TRIM_CAPTION_H)
+	trimCaption.LayoutOrder = 1
+	trimCaption.TextTruncate = Enum.TextTruncate.AtEnd
+	local trimFrame, trimGrid = makeGrid(trimCard, "Swatches", 2, TRIM_MIN_W, TRIM_H)
+	trimGrid.CellPadding = UDim2.fromOffset(STRIP_GAP, STRIP_GAP)
+	trimFrame.Position = UDim2.new()
+	local trims: { TrimSwatch } = {}
+	local trimSeasons = { 0 }
+	for _, trim in RewardsConfig.SeasonTrims do
+		table.insert(trimSeasons, trim.season)
+	end
+	for _, season in trimSeasons do
+		table.insert(trims, buildTrimSwatch(trimFrame, season, function()
+			task.spawn(pickTrim, season)
+		end))
+	end
+
+	local trophyFrame, trophyGrid = makeGrid(trophiesPage, "Grid", 3, TROPHY_MIN_W, TROPHY_H)
 	local trophyCards: { TrophyCard } = {}
 	for i, t in RewardsConfig.Trophies do
 		table.insert(trophyCards, buildTrophyCard(trophyFrame, i, t))
@@ -1817,6 +2135,21 @@ local function build(): Ui
 	local offerRibbon = Kit.ribbon(offer, "LAST CHANCE", C.Red, { TextSize = 15, Attention = "none" })
 	offerRibbon.Position = UDim2.fromOffset(10, -12)
 
+	-- DAILY CHALLENGES (under the streak) -------------------------------------------------------
+	local challengeValue = headBlock(dailyPage, "Daily challenges", "", 5, heads)
+	local challengeInfo = heads[#heads].info
+	local challengeEmpty = label(dailyPage, "ChallengesEmpty", "New challenges are on the way.", Kit.Fonts.Body, 16, C.SubText)
+	challengeEmpty.Size = UDim2.new(1, 0, 0, 28)
+	challengeEmpty.LayoutOrder = 6
+	challengeEmpty.TextXAlignment = Enum.TextXAlignment.Center
+	challengeEmpty.Visible = false
+	local challengeRows: { ChallengeRow } = {}
+	for i = 1, Challenges.PER_DAY do
+		challengeRows[i] = buildChallengeRow(dailyPage, i, function()
+			task.spawn(claimChallenge, i)
+		end)
+	end
+
 	-- GIFTS ---------------------------------------------------------------------------------------
 	local sessionValue = headBlock(giftsPage, "Session time", "Stay on this server to unlock gifts. Timers restart when you rejoin.", 1, heads)
 	local giftFrame, giftGrid = makeGrid(giftsPage, "Grid", 2, GIFT_MIN_W, GIFT_H)
@@ -1851,6 +2184,14 @@ local function build(): Ui
 		offerText = offerText,
 		offerButton = offerButton,
 		offerRibbon = offerRibbon,
+		challengeValue = challengeValue,
+		challengeInfo = challengeInfo,
+		challengeRows = challengeRows,
+		challengeEmpty = challengeEmpty,
+		trimCard = trimCard,
+		trimCaption = trimCaption,
+		trimGrid = trimGrid,
+		trims = trims,
 		sessionValue = sessionValue,
 		giftGrid = giftGrid,
 		gifts = gifts,
@@ -1968,8 +2309,8 @@ local function refit()
 	end
 end
 
-local TROPHY_KEYS: { [string]: boolean } = { trophies = true, stats = true, race = true, rebirths = true }
-local DAILY_KEYS: { [string]: boolean } = { daily = true, incomeRate = true }
+local TROPHY_KEYS: { [string]: boolean } = { trophies = true, stats = true, race = true, rebirths = true, seasonTrim = true }
+local DAILY_KEYS: { [string]: boolean } = { daily = true, incomeRate = true, challenges = true }
 local GIFT_KEYS: { [string]: boolean } = { playtimeClaimed = true, joinedAt = true, incomeRate = true }
 
 local initialised = false
@@ -2026,7 +2367,7 @@ function Rewards.init()
 				refreshGifts(u)
 			end
 		end
-		if key == "daily" or key == "playtimeClaimed" or key == "joinedAt" then
+		if key == "daily" or key == "playtimeClaimed" or key == "joinedAt" or key == "challenges" then
 			refreshBadges()
 		end
 	end)

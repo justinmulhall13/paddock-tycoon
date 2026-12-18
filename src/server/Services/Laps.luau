@@ -317,6 +317,12 @@ local function completeLap(player: Player, st: State, path: TrackPath.Path, now:
 		Net.event("Celebrate"):FireClient(player, "Record", path.track.id)
 		plot.model:SetAttribute("RecordAt", workspace:GetServerTimeNow())
 	end
+	-- the first lap a player ever completes (on the Dirt Track, where every team starts): its own
+	-- moment with the cash it paid (UI/Celebrate "FirstLap"). Plot laps never go down, so this
+	-- plays once a save (an admin reset starts over).
+	if d.stats.laps == 1 then
+		Net.event("Celebrate"):FireClient(player, "FirstLap", tostring(math.floor(cash + 0.5)))
+	end
 	PlotBuild.writeTower(plot)
 	RewardService.check(player)
 end
