@@ -1,10 +1,11 @@
 --!nocheck
 -- Robux on the race screens never wears the free action's colour (Studio play check, 2026-12-02:
 -- the car picker's small Race Day button was the same green as ENTER RACE and read as the main
--- action). A scan of the REAL UI/RaceHud and UI/Kit sources. From the repo root
--- (tools/test_services.sh runs every service test):
+-- action). A scan of the REAL UI/RaceHud (with its parts, UI/RaceHudParts, read as one text) and
+-- UI/Kit sources. From the repo root (tools/test_services.sh runs every service test):
 --
---   luau tools/services/race_colours.luau -a "$(cat src/client/UI/RaceHud.luau)" "$(cat src/client/UI/Kit.luau)"
+--   luau tools/services/race_colours.luau -a "$(cat src/client/UI/RaceHud.luau)" "$(cat src/client/UI/Kit.luau)" \
+--     "$(cat src/client/UI/RaceHudParts/Layout.luau)" "$(cat src/client/UI/RaceHudParts/Helpers.luau)" "$(cat src/client/UI/RaceHudParts/Build.luau)" "$(cat src/client/UI/RaceHudParts/Picker.luau)"
 --
 -- Checks: the picker's ENTER RACE / READY button is green (the free action); the picker's Race Day
 -- button and the results card's Race Day buy button are Kit Robux buttons (they carry the glyph
@@ -17,9 +18,14 @@ local SvcLoad = require("../lib/svcload")
 local C = SvcLoad.checker("race_colours")
 local check = C.check
 
-local USAGE = 'luau tools/services/race_colours.luau -a "$(cat src/client/UI/RaceHud.luau)" "$(cat src/client/UI/Kit.luau)"'
+local USAGE = 'luau tools/services/race_colours.luau -a "$(cat src/client/UI/RaceHud.luau)" "$(cat src/client/UI/Kit.luau)" <the four UI/RaceHudParts sources>'
 local hud, kit = ...
 assert(type(hud) == "string" and string.find(hud, "local RaceHud", 1, true), "usage: " .. USAGE)
+for i, name in { "Layout", "Helpers", "RaceHudBuild", "RaceHudPicker" } do
+	local part = select(2 + i, ...)
+	assert(type(part) == "string" and string.find(part, "return " .. name, 1, true), "usage: " .. USAGE)
+	hud ..= "\n" .. part
+end
 assert(type(kit) == "string" and string.find(kit, "Kit.Colors = {", 1, true), "usage: " .. USAGE)
 
 -- Kit.Colors: Name = rgb(r, g, b)

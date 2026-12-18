@@ -84,9 +84,9 @@
 #                the sim, a streaming pause holds the forces, the client streams ahead, the flight zone's sides
 #   drive_camera Controllers/DriveCamera: the chase views trail the car the same at every frame rate, no
 #                shimmer on uneven frames, no jump after a hitch
-#   hud_words    UI/RaceHud, DriveHud, Tablet (and TabletParts), TopBar, Tutorial, TutorialSteps: no S1 sector labels, RPM,
+#   hud_words    UI/RaceHud (and RaceHudParts), DriveHud, Tablet (and TabletParts), TopBar, Tutorial, TutorialSteps: no S1 sector labels, RPM,
 #                ABS or "/s" in shown text
-#   race_colours UI/RaceHud: the Race Day buttons and Robux car cards are never ENTER RACE's colour or green
+#   race_colours UI/RaceHud (and RaceHudParts): the Race Day buttons and Robux car cards are never ENTER RACE's colour or green
 #   prompt_sight every ProximityPrompt in src: Roblox's camera line of sight off, the body's (client
 #                PromptSight) on; the rule against floors, walls, glass, the roof and the displays;
 #                nothing shows through the team fence (it takes no rays) to the promenade
@@ -159,11 +159,12 @@ R tools/services/island_far_probes.luau @src/client/Controllers/IslandFar.luau
 R tools/services/ghost_plots.luau @src/client/Controllers/GhostCars.luau
 R tools/services/race_tags.luau @src/client/Controllers/GhostCars.luau
 U=src/client/UI
-R tools/test_race_calm.luau @$U/RaceHud.luau @src/client/Controllers/GhostCars.luau @$U/TopBar.luau @$U/Notify.luau @$U/DriveHud.luau
+RHP="@$U/RaceHudParts/Layout.luau @$U/RaceHudParts/Helpers.luau @$U/RaceHudParts/Build.luau @$U/RaceHudParts/Picker.luau"
+R tools/test_race_calm.luau @$U/RaceHud.luau @src/client/Controllers/GhostCars.luau @$U/TopBar.luau @$U/Notify.luau @$U/DriveHud.luau $RHP
 R tools/services/hud_words.luau @$U/RaceHud.luau @$U/DriveHud.luau @$U/Tablet.luau @$U/TopBar.luau @$U/Tutorial.luau @$U/TutorialSteps.luau \
-	@$U/TabletParts/Base.luau @$U/TabletParts/Grid.luau @$U/TabletParts/Garage.luau @$U/TabletParts/Team.luau @$U/TabletParts/Season.luau
+	@$U/TabletParts/Base.luau @$U/TabletParts/Grid.luau @$U/TabletParts/Garage.luau @$U/TabletParts/Team.luau @$U/TabletParts/Season.luau $RHP
 R tools/services/tutorial_flow.luau @$U/Tutorial.luau
-R tools/services/race_colours.luau @$U/RaceHud.luau @$U/Kit.luau
+R tools/services/race_colours.luau @$U/RaceHud.luau @$U/Kit.luau $RHP
 # every source that makes a prompt or starts PromptSight, as path / text pairs
 set --
 for f in $(grep -rlE 'Instance\.new\("ProximityPrompt"\)|"PromptSight"' src | sort); do
