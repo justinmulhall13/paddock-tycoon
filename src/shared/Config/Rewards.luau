@@ -1,7 +1,9 @@
 --!strict
 -- Trophies, daily streak and playtime gifts. Cash values are seconds of the player's income.
 
-export type Trophy = { id: string, name: string, desc: string, stat: string, goal: number, tier: string }
+-- noBonus: a trophy for show that adds no cash bonus (the season trophies from Season 5 on)
+export type Trophy = { id: string, name: string, desc: string, stat: string, goal: number, tier: string, noBonus: boolean? }
+export type Trim = { season: number, name: string, color: string }
 
 local Rewards = {}
 
@@ -27,9 +29,63 @@ Rewards.Trophies = {
 	{ id = "win10", name = "World Champion", desc = "Win 10 Grands Prix.", stat = "raceWins", goal = 10, tier = "Gold" },
 } :: { Trophy }
 
+-- Season trims (seasons 5 to 10 add no new content, so each New Season from 5 on brings one): a
+-- colour for the Accent paint of every car you own (wing endplates, fins, pinstripes and the
+-- helmet; VehicleService.tint and Garage.livery), picked in the REWARDS panel or left on the team
+-- colours. Reaching the season unlocks it, equips it, and gives its season trophy (noBonus: the
+-- season trophies add no cash, so the economy and tools/sim.luau stay as they were).
+Rewards.FIRST_TRIM_SEASON = 5
+Rewards.SeasonTrims = {
+	{ season = 5, name = "Copper", color = "#C8743A" },
+	{ season = 6, name = "Jade", color = "#2FBF8A" },
+	{ season = 7, name = "Violet", color = "#8C5CF0" },
+	{ season = 8, name = "Glacier", color = "#8FD8F2" },
+	{ season = 9, name = "Platinum", color = "#DCE2EA" },
+	{ season = 10, name = "Champion", color = "#F2C230" },
+} :: { Trim }
+
+Rewards.TrimBySeason = {} :: { [number]: Trim }
+for _, trim in Rewards.SeasonTrims do
+	Rewards.TrimBySeason[trim.season] = trim
+	table.insert(Rewards.Trophies, {
+		id = "season" .. trim.season,
+		name = trim.name .. " Season",
+		desc = ("Reach Season %d. Unlocks the %s trim."):format(trim.season, trim.name),
+		stat = "rebirths",
+		goal = trim.season - 1,
+		tier = if trim.season >= 10 then "Gold" else "Silver",
+		noBonus = true,
+	})
+end
+
+-- The trim a save may paint with: its chosen season when that season is reached, else nil (the
+-- team's own accent). `rebirths` is the save's rebirth count (season = rebirths + 1).
+function Rewards.trimFor(chosen: any, rebirths: number): Trim?
+	if type(chosen) ~= "number" or chosen ~= math.floor(chosen) then
+		return nil
+	end
+	local trim = Rewards.TrimBySeason[chosen]
+	if trim and chosen <= rebirths + 1 then
+		return trim
+	end
+	return nil
+end
+
 Rewards.TrophyById = {} :: { [string]: Trophy }
 for _, t in Rewards.Trophies do
 	Rewards.TrophyById[t.id] = t
+end
+
+-- Trophies that add the cash bonus (Economy.TROPHY_BONUS each) among a save's earned ones.
+function Rewards.bonusCount(trophies: { [string]: any }): number
+	local n = 0
+	for id in trophies do
+		local t = Rewards.TrophyById[id]
+		if not (t and t.noBonus) then
+			n += 1
+		end
+	end
+	return n
 end
 
 -- Daily streak (day index 1..7, then loops at 7). Seconds of income, minimum cash.

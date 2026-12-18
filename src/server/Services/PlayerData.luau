@@ -9,6 +9,7 @@ local Catalog = require(Shared.Config.Catalog)
 local Economy = require(Shared.Config.Economy)
 local Progress = require(Shared.Config.Progress)
 local Races = require(Shared.Config.Races)
+local Rewards = require(Shared.Config.Rewards)
 local Vehicles = require(Shared.Config.Vehicles)
 local CircuitPath = require(Shared.Track.CircuitPath)
 local Net = require(Shared.Net.Net)
@@ -38,6 +39,10 @@ PlayerData.DEFAULT = {
 	bestLapCars = {}, -- [trackId] = the vehicle id ("Foot" on foot) that set it
 	boostSeconds = 0, -- remaining 2x boost time (only ticks while online)
 	daily = { streak = 0, lastDay = 0, saved = false },
+	-- today's daily challenges (Services/ChallengeService, Config/Challenges): the UTC day they were
+	-- rolled for and up to three { id, goal, progress, claimed }; another day's are rolled again
+	challenges = { day = 0, list = {} :: { any } },
+	seasonTrim = 0, -- the season trim (Config/Rewards.SeasonTrims) painted on the cars' Accent; 0 = team colours
 	seasonCredit = 0, -- prepaid New Season fees (Robux product)
 	raceBoosts = 0, -- "Race Day" products: each triples the prize of one race
 	receipts = {}, -- [purchaseId] = unix time
@@ -124,6 +129,8 @@ local function migrate(data: { [string]: any })
 		race = defaults.race,
 		settings = defaults.settings,
 		daily = defaults.daily,
+		challenges = defaults.challenges,
+		seasonTrim = 0,
 		raceBoosts = 0,
 		seasonCredit = 0,
 		adminTested = false,
@@ -134,6 +141,7 @@ local function migrate(data: { [string]: any })
 	fixType(data.race, defaults.race)
 	fixType(data.settings, defaults.settings)
 	fixType(data.daily, defaults.daily)
+	fixType(data.challenges, defaults.challenges) -- the list itself is checked as it is read (Challenges.valid)
 	local set = data.settings
 	if not ASSISTS[set.assists] then
 		set.assists = defaults.settings.assists
@@ -195,12 +203,9 @@ end
 
 SaveStore.configure(PlayerData.DEFAULT, migrate)
 
+-- Trophies that add the cash bonus (the season trophies from Season 5 on are for show).
 local function trophyCount(data: Data): number
-	local n = 0
-	for _ in data.trophies do
-		n += 1
-	end
-	return n
+	return Rewards.bonusCount(data.trophies)
 end
 
 -- Remotes drop sparse numeric keys; send { ["3"] = true } instead of { [3] = true }.
@@ -225,6 +230,8 @@ local function replicatedSnapshot(s: Session): { [string]: any }
 		bestLapCars = d.bestLapCars,
 		boostSeconds = d.boostSeconds,
 		daily = d.daily,
+		challenges = d.challenges,
+		seasonTrim = d.seasonTrim,
 		seasonCredit = d.seasonCredit,
 		race = d.race,
 		raceBoosts = d.raceBoosts,

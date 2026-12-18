@@ -41,6 +41,11 @@
 #   trophies     RewardService: a burst of trophies (even over several checks seconds apart) is one
 #                Celebrate with its count after it settles, no toast; each still saved at once; a
 #                race entrant's go out at once, so a won first race shows one strip on the results
+#   challenges   Config/Challenges and ChallengeService: who gets which daily challenges, rolls on
+#                join and at the UTC day, progress from stat rises (never down, never past the goal),
+#                ClaimChallenge pays once when done, bad indexes, a stale day, the throttle
+#   season_trims Seasons 5 to 10: a trim and a no-bonus trophy each, worn on reaching the season,
+#                SetTrim (team colours, reached trims only, bad values, the throttle)
 #   door         Plots' owner door: on foot (told once every 3 s), a seated driver left to
 #                VehicleService's guard at any height, an open door
 #   admin_boards admin and DevHook test progress stays off MOST SEASONS / TOP EARNERS; DevHook patches owned
@@ -123,6 +128,8 @@ R tools/services/social.luau @$S/Social.luau @$S/PlayerData.luau
 R tools/services/analytics.luau @$S/Analytics.luau @$S/PlayerData.luau
 R tools/services/daily.luau @$S/RewardService.luau
 R tools/services/trophies.luau @$S/RewardService.luau
+R tools/services/challenges.luau @$S/ChallengeService.luau
+R tools/services/season_trims.luau @$S/RewardService.luau
 R tools/services/door.luau @$S/Plots.luau
 R tools/services/admin_boards.luau @$S/Leaderboards.luau @$S/AdminService.luau @$S/DevHook.luau
 R tools/services/feedback.luau @$S/Feedback.luau

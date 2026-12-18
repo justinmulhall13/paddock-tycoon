@@ -62,6 +62,7 @@ local Vehicles = require(Shared.Config.Vehicles)
 local Tracks = require(Shared.Config.Tracks)
 local Teams = require(Shared.Config.Teams)
 local Races = require(Shared.Config.Races)
+local RewardsConfig = require(Shared.Config.Rewards)
 local Format = require(Shared.Util.Format)
 local Net = require(Shared.Net.Net)
 local Kit = require(script.Parent.Kit)
@@ -2387,6 +2388,11 @@ do
 					table.insert(names, it.name)
 				end
 			end
+			-- seasons 5 to 10 bring no new items: their reward is a season trim and its trophy
+			local trim = RewardsConfig.TrimBySeason[rb + 2]
+			if trim then
+				table.insert(names, ("the %s trim for your cars and the %s Season trophy"):format(trim.name, trim.name))
+			end
 			namesFor, namesText = rb, table.concat(names, ", ")
 		end
 		return namesText
@@ -2511,7 +2517,13 @@ do
 		local lines = {
 			'<font color="#FF6868"><b>Resets:</b></font> cash, upgrades, cars bought with cash and AI drivers. Your plot goes back to the dirt loop.',
 			'<font color="#5CEB78"><b>You keep:</b></font> trophies, lap records, race stats, passes and Robux cars.',
-			('<font color="#FFC42E"><b>You gain:</b></font> lap cash %s for good.'):format(nextMult),
+			if RewardsConfig.TrimBySeason[rb + 2]
+				then ('<font color="#FFC42E"><b>You gain:</b></font> lap cash %s for good, the %s trim for your cars and the %s Season trophy.'):format(
+					nextMult,
+					RewardsConfig.TrimBySeason[rb + 2].name,
+					RewardsConfig.TrimBySeason[rb + 2].name
+				)
+				else ('<font color="#FFC42E"><b>You gain:</b></font> lap cash %s for good.'):format(nextMult),
 			if robux then "The season fee is paid with Robux."
 				elseif credit > 0 then "Your prepaid season fee covers the cost."
 				else ("The %s fee comes out of your cash."):format(escapeRich(Format.cash(fee))),
