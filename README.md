@@ -219,7 +219,18 @@ The Grand Prix Motorbike's bodywork and wheels are meshes made in code at server
 APIs: without them BodyKit warns `[BodyKit] Moto mesh body unavailable (...)` once and builds the
 older part body instead, so the game still runs.
 
+Friends, Premium and the group (`Services/Social`, `Config/Social`, DESIGN "Social bonuses"): an
+INVITE button in the side menu (two figures, after FEEDBACK) opens Roblox's invite prompt; it only
+shows where `SocialService:CanSendGameInviteAsync` allows (not in Studio). +10% cash while a Roblox
+friend is in the same server, +10% for Roblox Premium members and +10% for members of the game's
+group, each stacked into `Economy.globalMult` with 2x Cash, VIP, Seasons and boosts. A small chip
+right of the 2X BOOST pill shows FRIEND BONUS +10% / PREMIUM BONUS +10%.
+
 ### Before publishing
+- **Group bonus.** It works when the experience belongs to a group (Creator Hub > the experience >
+  Transfer Experience, or create it under the group), and then uses that group. For an experience
+  owned by your own account, set `Social.GROUP_ID` in `src/shared/Config/Social.luau` to the group's id
+  (the number in its roblox.com/communities/<id>/ address). With neither, there is no group bonus.
 - **The owner turns on Experience Settings > Security > Allow Mesh / Image APIs** for the experience
   (Studio, File > Experience Settings). Without it live servers build the motorbike's part body. After
   publishing, check a live server's log has no `[BodyKit] Moto mesh body unavailable` line.

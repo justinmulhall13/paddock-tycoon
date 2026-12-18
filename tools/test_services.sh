@@ -28,6 +28,10 @@
 #                alone, planStops (AI stops in a Grand Prix, none in a Shootout or Sprint, never on
 #                a lap far off the best), queueing for a team-mate's stop and the BOX BOX call
 #   migrate      PlayerData's save migration: damaged saves, Owner Door, GP best, pruning
+#   social       Services/Social on the real PlayerData: the friend bonus (one lookup a pair, retried
+#                after a web error, a save loading late, leaving), the Premium perk (join and
+#                PlayerMembershipChanged), the group check (owning group, Config/Social.GROUP_ID, none),
+#                Economy.globalMult stacking, the bonus chip text
 #   daily        RewardService's daily streak, the Streak Save and the playtime gifts
 #   trophies     RewardService: a burst of trophies (even over several checks seconds apart) is one
 #                Celebrate with its count after it settles, no toast; each still saved at once; a
@@ -106,6 +110,7 @@ luau build/test_race_ai.luau < /dev/null
 python3 tools/lib/clibundle.py . tools/test_race_launch.luau build/test_race_launch.luau
 luau build/test_race_launch.luau -a "$(cat $S/RaceService.luau)" < /dev/null
 luau tools/services/migrate.luau -a "$(cat $S/PlayerData.luau)" < /dev/null
+luau tools/services/social.luau -a "$(cat $S/Social.luau)" "$(cat $S/PlayerData.luau)" < /dev/null
 luau tools/services/daily.luau -a "$(cat $S/RewardService.luau)" < /dev/null
 luau tools/services/trophies.luau -a "$(cat $S/RewardService.luau)" < /dev/null
 luau tools/services/door.luau -a "$(cat $S/Plots.luau)" < /dev/null

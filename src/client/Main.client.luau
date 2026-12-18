@@ -47,6 +47,7 @@ local LATER: { Entry } = {
 	{ name = "DriveChoice", path = { "UI", "DriveChoice" } }, -- the garage's drive chooser: Take to track or Drive outside
 	{ name = "Rewards", path = { "UI", "Rewards" } },
 	{ name = "Feedback", path = { "UI", "Feedback" } }, -- FEEDBACK (after TopBar): bug reports and suggestions to the developer
+	{ name = "Invite", path = { "UI", "Invite" } }, -- INVITE (after TopBar): Roblox's invite prompt, only where invites can be sent
 	{ name = "Celebrate", path = { "UI", "Celebrate" } },
 	{ name = "Tutorial", path = { "UI", "Tutorial" } }, -- the how-to-play cards, once, after the team claim (reads Lobby and TopBar; Offers waits on it)
 	{ name = "DayNight", path = { "Controllers", "DayNight" } },

@@ -13,6 +13,7 @@ local Vehicles = require(Shared.Config.Vehicles)
 local CircuitPath = require(Shared.Track.CircuitPath)
 local Net = require(Shared.Net.Net)
 local SaveMigrate = require(Shared.Util.SaveMigrate)
+local Social = require(Shared.Config.Social)
 local SaveStore = require(script.Parent.SaveStore)
 
 local PlayerData = {}
@@ -58,7 +59,9 @@ export type Session = {
 	passes: { [string]: boolean },
 	passesChecked: boolean, -- the first pass ownership check is done (Monetization); offline pay waits for it
 	offlinePaid: boolean, -- AIDrivers has settled the time away (paid, or nothing due); until then saves keep the loaded lastOnline
-	group: boolean,
+	group: boolean, -- in the game's group (Social.groupId), checked once on join
+	friend: boolean, -- a Roblox friend is in this server (Services/Social keeps it current)
+	premium: boolean, -- Roblox Premium (Services/Social, Players.PlayerMembershipChanged)
 	joinedAt: number,
 	playtimeClaimed: { [number]: boolean },
 	lastInput: number,
@@ -309,11 +312,13 @@ local function mult(player: Player, withBoost: boolean): number
 		cashPass = s.passes.CashX2 == true,
 		vip = s.passes.VIP == true,
 		group = s.group,
+		friend = s.friend,
+		premium = s.premium,
 		boostMult = if withBoost and s.data.boostSeconds > 0 then 2 else 1,
 	})
 end
 
--- Global cash multiplier (rebirths, passes, group, active boost).
+-- Global cash multiplier (rebirths, passes, group, friend, Premium, active boost).
 function PlayerData.globalMult(player: Player): number
 	return mult(player, true)
 end
@@ -414,6 +419,32 @@ function PlayerData.setPass(player: Player, key: string, owned: boolean)
 	PlayerData.patch(player, "incomeRate")
 end
 
+-- The friend bonus or the Premium perk ("friend" / "premium") turned on or off for a player
+-- (Services/Social). Not saved. Mirrored on the player as the FriendBonus / PremiumBonus
+-- attributes for the HUD chip, and it moves the income estimate like a pass does.
+function PlayerData.setBonus(player: Player, kind: string, on: boolean)
+	local s = sessions[player]
+	if not s then
+		return
+	end
+	if kind == "friend" then
+		if s.friend == on then
+			return
+		end
+		s.friend = on
+		player:SetAttribute("FriendBonus", on)
+	elseif kind == "premium" then
+		if s.premium == on then
+			return
+		end
+		s.premium = on
+		player:SetAttribute("PremiumBonus", on)
+	else
+		return
+	end
+	PlayerData.patch(player, "incomeRate")
+end
+
 -- fn(player) runs as the player leaves, with their session still loaded (see leavingHooks).
 function PlayerData.onLeaving(fn: (Player) -> ())
 	table.insert(leavingHooks, fn)
@@ -444,10 +475,14 @@ local function onPlayerAdded(player: Player)
 		SaveStore.release(player.UserId, player)
 		return
 	end
+	-- The group bonus: the owning group when the game belongs to one (game.CreatorType Group,
+	-- game.CreatorId is then the group's id), else Config/Social.GROUP_ID when it is set, else none.
+	-- Checked once per join (Roblox caches IsInGroup per server).
 	local inGroup = false
-	if game.CreatorType == Enum.CreatorType.Group then
+	local groupId = Social.groupId(game.CreatorType == Enum.CreatorType.Group, game.CreatorId, Social.GROUP_ID)
+	if groupId then
 		local ok, result = pcall(function()
-			return player:IsInGroup(game.CreatorId)
+			return player:IsInGroup(groupId)
 		end)
 		inGroup = ok and result == true
 	end
@@ -463,6 +498,8 @@ local function onPlayerAdded(player: Player)
 		passesChecked = false,
 		offlinePaid = false,
 		group = inGroup,
+		friend = false,
+		premium = false,
 		joinedAt = workspace:GetServerTimeNow(),
 		playtimeClaimed = {},
 		lastInput = os.clock(),
@@ -483,6 +520,7 @@ local function onPlayerAdded(player: Player)
 	player:SetAttribute("Assists", data.settings.assists)
 	player:SetAttribute("Gearbox", data.settings.gearbox)
 	player:SetAttribute("Camera", data.settings.camera)
+	player:SetAttribute("GroupBonus", inGroup)
 	loadedEvent:Fire(player, s)
 	PlayerData.sync(player)
 end
