@@ -1795,6 +1795,38 @@ require the module: `PlayerData.addCash(player, amount, sku)` / `spend(player, a
   for the check so 2x Cash and VIP count. A bought pass, and every product with a thank-you,
   plays the Purchase celebration (PASS UNLOCKED / PURCHASE COMPLETE) as well as the toast.
 
+## Social bonuses
+Friends, Premium and the group each add +10% cash (owner list items 14, 15 and 18, 2026-12-18). Each
+is one more factor in `Economy.globalMult` (`FRIEND_MULT`, `PREMIUM_MULT`, `GROUP_MULT`, all 1.1),
+multiplied with the Seasons, 2x Cash, VIP and a timed boost, so it reaches every payment that reads
+the global multiplier or the income rate: plot laps, AI driver pay (online and offline), race
+prizes, daily and playtime gifts and income products, exactly like VIP. They never touch
+`Progress.lapMult`, so a Robux car still earns like the owner's best earned car, never more. None of
+them is saved (the save format and `PlayerData.VERSION` are unchanged): they are session flags
+(`Session.group / friend / premium`) mirrored on the player as the `GroupBonus`, `FriendBonus` and
+`PremiumBonus` attributes, and each change re-sends the income figures (`incomeRate` patch).
+- **Friend bonus** (`Services/Social`): on while at least one of your Roblox friends is in the
+  same server. Each pair is looked up once with `Player:IsFriendsWith` (pcall'd), cached by user
+  ids and forgotten when either leaves; a web error is not "not friends": it is asked again after
+  15 s, three tries in all (`Config/Social`). Everyone's bonus is worked out again when a lookup
+  answers, a save finishes loading and a player leaves. (Plots keeps its own per-plot friend cache
+  for the Owner Door: that one is per plot owner and visitor, gives the benefit of the doubt while
+  pending, which a cash bonus must not.)
+- **Premium perk** (`Services/Social`): `Player.MembershipType == Premium`, read when the save loads
+  and again on `Players.PlayerMembershipChanged`. No Premium card in the shop yet.
+- **Group bonus** (`PlayerData`, on join): the group is `Config/Social.groupId`: the owning group
+  when `game.CreatorType` is Group (then `game.CreatorId` is the group's id), else
+  `Config/Social.GROUP_ID` when it is set (nil by default), else none. One `IsInGroup` check per
+  join, pcall'd (a failure counts as not a member for that session).
+- **HUD** (`UI/TopBar`): a small green chip right of the 2X BOOST pill, FRIEND BONUS +10%, PREMIUM
+  BONUS +10%, or FRIEND AND PREMIUM BONUS +21% (multiplied as they stack). No motion; it folds away
+  with the 2X pill on a race screen and slides out with the column for a racer. The group bonus
+  has no chip.
+- **INVITE** (`UI/Invite`): a free side-menu button (purple, two figures, order 5 after FEEDBACK)
+  that calls `SocialService:PromptGameInvite` (pcall'd). It is only added when
+  `SocialService:CanSendGameInviteAsync` answers true (a failed check is asked again twice, 20 s
+  apart; a "no" means the button never shows, as in Studio).
+
 ## Seasonal: Christmas
 - **When:** automatic by date, from 1 December to 6 January inclusive (UTC).
   `src/shared/Config/Season.luau` decides `Season.Christmas` once, when the module is first

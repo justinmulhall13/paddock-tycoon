@@ -9,10 +9,13 @@
 --     line and the cash sits in the middle of the panel.
 --   * 2X BOOST pill under it: sells the 15-minute 2x boost (Robux pill); while a boost runs it
 --     turns green and counts down. Clicking it always offers the boost (it stacks).
+--   * Bonus chip right of the 2X BOOST pill (DESIGN "Social bonuses"): "FRIEND BONUS +10%",
+--     "PREMIUM BONUS +10%" or both, from the FriendBonus / PremiumBonus attributes the server puts on
+--     you (Services/Social). Small and plain; folds away with the 2X pill on a race screen.
 --   * Side menu: two narrow columns of 44 px Kit.iconButtons with their captions in small dark
 --     tags. The free buttons first (PADDOCK, HQ, REWARDS, FIND NEXT: Controllers/PadGuide's yellow
 --     button with a down arrow, white-outlined while it leads to a pad, FEEDBACK: UI/Feedback's
---     speech bubble), then SHOP and the Robux offers (2X CASH, VIP, FLY
+--     speech bubble, INVITE: UI/Invite's two figures, only where Roblox lets you invite), then SHOP and the Robux offers (2X CASH, VIP, FLY
 --     CAR: a small Robux price pill under the caption, hidden once owned), the buttons other modules register
 --     (PADDOCK, HQ, REWARDS) and Offers' timed STARTER button.
 --   * Drawn at whole-number scale (Kit.hudScale: crisp text, 14 px captions). The columns sit
@@ -30,7 +33,7 @@
 --   TopBar.registerButton(name, icon?, callback): TextButton
 --       icon: an asset id ("rbxassetid://..."), a built-in icon key (Tablet / HQ, Paddock / Garage,
 --       Shop / Bag / Cart, Rewards / Gift, Trophy, Flag / Race, Settings, Car, Find / Arrow, Feedback /
---       Bubble), a 1-3 character
+--       Bubble, Invite / Friends), a 1-3 character
 --       glyph, or nil (drawn from the name)
 --   TopBar.registerOffer(name, spec, callback): TextButton   a Robux offer with a price pill under it
 --   TopBar.setBadge(name, value)   true / number / string shows a badge, false / 0 / nil hides it
@@ -56,6 +59,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Teams = require(Shared.Config.Teams)
 local Races = require(Shared.Config.Races)
 local ShopConfig = require(Shared.Config.Shop)
+local Economy = require(Shared.Config.Economy)
+local SocialConfig = require(Shared.Config.Social)
 local Format = require(Shared.Util.Format)
 local Kit = require(script.Parent.Kit)
 local RaceCalm = require(script.Parent.RaceCalm)
@@ -124,6 +129,7 @@ local ORDER: { [string]: number } = {
 	REWARDS = 2,
 	["FIND NEXT"] = 3,
 	FEEDBACK = 4, -- UI/Feedback: bug reports and suggestions (2026-12-05)
+	INVITE = 5, -- UI/Invite: Roblox's invite prompt (hidden where invites can't be sent)
 	SHOP = 10,
 	STARTER = 11,
 	["2X CASH"] = 12,
@@ -139,6 +145,7 @@ local NAV_COLOR: { [string]: Color3 } = {
 	REWARDS = C.Green,
 	["FIND NEXT"] = C.Yellow, -- the pad guide's own yellow (its trail, ring and arrow)
 	FEEDBACK = C.Blue,
+	INVITE = C.Purple,
 }
 
 type Builtin = { name: string, item: string, icon: string, color: Color3 }
@@ -195,6 +202,8 @@ type Ui = {
 	boost: TextButton,
 	boostText: TextLabel,
 	boostPill: Kit.RobuxPill,
+	bonusChip: Frame,
+	bonusText: TextLabel,
 	grid: ScrollingFrame,
 	livery: Frame,
 	tape: Frame,
@@ -394,6 +403,9 @@ local ICON_ALIAS: { [string]: string } = {
 	report = "bubble",
 	chat = "bubble",
 	bubble = "bubble",
+	invite = "friends",
+	friends = "friends",
+	friend = "friends",
 }
 
 local W = Color3.new(1, 1, 1)
@@ -522,6 +534,12 @@ local function drawKind(holder: Frame, kind: string, size: number)
 		for i = 0, 2 do
 			piece(holder, k, 4.5 + i * 4, 6.5, 3, 3, 2, ink, false, 4)
 		end
+	elseif kind == "friends" then
+		-- two figures side by side (INVITE): a head and rounded shoulders each, the front one bigger
+		piece(holder, k, 0, 10, 10, 9, 4, W, true, 0)
+		piece(holder, k, 2, 3, 6, 6, 3, W, true, 1)
+		piece(holder, k, 7, 9, 13, 10, 5, W, true, 2)
+		piece(holder, k, 10, 1, 7, 7, 3.5, W, true, 3)
 	elseif kind == "car" then
 		-- an open-wheel race car side-on: rear wing, cockpit, body, front wing, two big wheels
 		piece(holder, k, 15, 6, 2, 4, 0, W, true, 0)
@@ -646,10 +664,19 @@ local function boostWidth(): number
 	return math.max(fredokaWidth("2X BOOST", 18), fredokaWidth("2X  00:00", 18), fredokaWidth("2X  0:00:00", 18)) + 2
 end
 
+-- The bonus chip: 6 px right of the 2X pill, centred on its row; hidden with it on a race screen.
+local bonusLabel: string? = nil
+local function placeBonus(u: Ui)
+	local y = L.CHIP_TOP + L.CASH_H + L.GAP + (L.BOOST_H - L.CHIP_H) // 2
+	u.bonusChip.Position = UDim2.fromOffset(u.boost.Size.X.Offset + 6, y)
+	u.bonusChip.Visible = bonusLabel ~= nil and u.boost.Visible
+end
+
 -- The 2X pill: its text area (sized once for its widest text), then the Robux price pill.
 local function fitBoost(u: Ui)
 	local pillW = u.boostPill.root.Size.X.Offset
 	u.boost.Size = UDim2.fromOffset(even(10 + boostTextW + 8 + pillW + 5), L.BOOST_H)
+	placeBonus(u)
 end
 
 local function build(): Ui
@@ -806,6 +833,9 @@ local function build(): Ui
 		Attention = "none",
 	})
 
+	-- Bonus chip (friend / Premium), right of the 2X BOOST pill; placed by placeBonus
+	local bonusChip, bonusText = chip(root, "Bonus", C.Green)
+
 	-- Side-menu grid (scrolls only when the screen is too short for it) ------------------------
 	local grid = Instance.new("ScrollingFrame")
 	grid.Name = "Grid"
@@ -839,6 +869,8 @@ local function build(): Ui
 		boost = boost,
 		boostText = boostText,
 		boostPill = boostPill,
+		bonusChip = bonusChip,
+		bonusText = bonusText,
 		grid = grid,
 		livery = livery,
 		tape = tape,
@@ -1054,6 +1086,7 @@ local function layout(animated: boolean)
 	end
 	local HEAD = headH()
 	u.boost.Visible = not quiet
+	placeBonus(u)
 	u.grid.Position = UDim2.fromOffset(-L.PAD_L, HEAD)
 	local list = visibleEntries()
 	local n = #list
@@ -1279,6 +1312,25 @@ local function onRebirths()
 		fitHead(u)
 		layout(false)
 	end
+end
+
+-- The friend bonus and the Premium perk the server has turned on for you (Services/Social).
+local function refreshBonus()
+	local text = SocialConfig.chipText(
+		player:GetAttribute("FriendBonus") == true,
+		player:GetAttribute("PremiumBonus") == true,
+		Economy.FRIEND_MULT,
+		Economy.PREMIUM_MULT
+	)
+	bonusLabel = text
+	local u = ui
+	if not u then
+		return
+	end
+	if text then
+		setChipText(u.bonusChip, u.bonusText, text)
+	end
+	placeBonus(u)
 end
 
 local refreshOffers: () -> ()
@@ -1669,6 +1721,9 @@ function TopBar.init()
 	end)
 
 	task.spawn(watchPlots)
+	player:GetAttributeChangedSignal("FriendBonus"):Connect(refreshBonus)
+	player:GetAttributeChangedSignal("PremiumBonus"):Connect(refreshBonus)
+	refreshBonus()
 	task.spawn(function()
 		State.ready()
 		onCash()

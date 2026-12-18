@@ -26,6 +26,7 @@ local Races = require("../../src/shared/Config/Races")
 local Vehicles = require("../../src/shared/Config/Vehicles")
 local LapTimes = require("../../src/shared/Config/LapTimes")
 local SaveMigrate = require("../../src/shared/Util/SaveMigrate")
+local Social = require("../../src/shared/Config/Social")
 
 local USAGE = 'luau tools/services/migrate.luau -a "$(cat src/server/Services/PlayerData.luau)"'
 local source = SvcLoad.source((...), "PlayerData", USAGE)
@@ -60,6 +61,7 @@ local PlayerData = SvcLoad.load(source, "PlayerData", {
 		},
 		["Shared.Net.Net"] = net,
 		["Shared.Util.SaveMigrate"] = SaveMigrate,
+		["Shared.Config.Social"] = Social,
 		["Services.SaveStore"] = {
 			configure = function(default, fn)
 				template, migrate = default, fn
@@ -73,7 +75,7 @@ local PlayerData = SvcLoad.load(source, "PlayerData", {
 		},
 	},
 	services = { Players = players },
-	game = { CreatorType = "User" },
+	game = { CreatorType = "User", CreatorId = 0 },
 })
 assert(type(migrate) == "function" and template == PlayerData.DEFAULT, "PlayerData did not configure SaveStore with its migrator")
 local DEFAULT = PlayerData.DEFAULT

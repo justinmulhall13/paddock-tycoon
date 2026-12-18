@@ -33,6 +33,10 @@
 #   analytics    Services/Analytics (on the real PlayerData): the onboarding funnel once per player
 #                ever (fresh, rejoin, old saves), lap and AI driver cash summed a minute, sinks and
 #                sources with the balance after, no admin cash or adminTested saves, Studio sends nothing
+#   social       Services/Social on the real PlayerData: the friend bonus (one lookup a pair, retried
+#                after a web error, a save loading late, leaving), the Premium perk (join and
+#                PlayerMembershipChanged), the group check (owning group, Config/Social.GROUP_ID, none),
+#                Economy.globalMult stacking, the bonus chip text
 #   daily        RewardService's daily streak, the Streak Save and the playtime gifts
 #   trophies     RewardService: a burst of trophies (even over several checks seconds apart) is one
 #                Celebrate with its count after it settles, no toast; each still saved at once; a
@@ -115,6 +119,7 @@ R build/test_race_ai.luau
 python3 tools/lib/clibundle.py . tools/test_race_launch.luau build/test_race_launch.luau
 R build/test_race_launch.luau @$S/RaceService.luau
 R tools/services/migrate.luau @$S/PlayerData.luau
+R tools/services/social.luau @$S/Social.luau @$S/PlayerData.luau
 R tools/services/analytics.luau @$S/Analytics.luau @$S/PlayerData.luau
 R tools/services/daily.luau @$S/RewardService.luau
 R tools/services/trophies.luau @$S/RewardService.luau
