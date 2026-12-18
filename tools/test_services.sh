@@ -84,7 +84,7 @@
 #                the sim, a streaming pause holds the forces, the client streams ahead, the flight zone's sides
 #   drive_camera Controllers/DriveCamera: the chase views trail the car the same at every frame rate, no
 #                shimmer on uneven frames, no jump after a hitch
-#   hud_words    UI/RaceHud, DriveHud, Tablet, TopBar, Tutorial, TutorialSteps: no S1 sector labels, RPM,
+#   hud_words    UI/RaceHud, DriveHud, Tablet (and TabletParts), TopBar, Tutorial, TutorialSteps: no S1 sector labels, RPM,
 #                ABS or "/s" in shown text
 #   race_colours UI/RaceHud: the Race Day buttons and Robux car cards are never ENTER RACE's colour or green
 #   prompt_sight every ProximityPrompt in src: Roblox's camera line of sight off, the body's (client
@@ -160,7 +160,8 @@ R tools/services/ghost_plots.luau @src/client/Controllers/GhostCars.luau
 R tools/services/race_tags.luau @src/client/Controllers/GhostCars.luau
 U=src/client/UI
 R tools/test_race_calm.luau @$U/RaceHud.luau @src/client/Controllers/GhostCars.luau @$U/TopBar.luau @$U/Notify.luau @$U/DriveHud.luau
-R tools/services/hud_words.luau @$U/RaceHud.luau @$U/DriveHud.luau @$U/Tablet.luau @$U/TopBar.luau @$U/Tutorial.luau @$U/TutorialSteps.luau
+R tools/services/hud_words.luau @$U/RaceHud.luau @$U/DriveHud.luau @$U/Tablet.luau @$U/TopBar.luau @$U/Tutorial.luau @$U/TutorialSteps.luau \
+	@$U/TabletParts/Base.luau @$U/TabletParts/Grid.luau @$U/TabletParts/Garage.luau @$U/TabletParts/Team.luau @$U/TabletParts/Season.luau
 R tools/services/tutorial_flow.luau @$U/Tutorial.luau
 R tools/services/race_colours.luau @$U/RaceHud.luau @$U/Kit.luau
 # every source that makes a prompt or starts PromptSight, as path / text pairs
