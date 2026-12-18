@@ -2316,7 +2316,8 @@ local function guardWalker(player: Player)
 		return
 	end
 	local look = root.CFrame.LookVector
-	local cf = Roam.lavaTarget(p.X, p.Z, look.X, look.Z)
+	-- as the car rule: the causeway, else (no Crater Road built) the nearest road
+	local cf = Roam.lavaTarget(p.X, p.Z, look.X, look.Z) or Roam.resetTarget(p.X, p.Z, look.X, look.Z)
 	if not cf then
 		return
 	end

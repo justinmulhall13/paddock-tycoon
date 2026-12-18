@@ -253,9 +253,10 @@ function Geometry.quad(parent: Instance?, p1: Vector3, p2: Vector3, p3: Vector3,
 end
 
 -- One Part for a (near-)rectangle p1..p4; top face on the rectangle, extruded downward.
-function Geometry.rect(parent: Instance?, p1: Vector3, p2: Vector3, p3: Vector3, p4: Vector3, thickness: number, props: PartProps?)
+function Geometry.rect(parent: Instance?, p1: Vector3, p2: Vector3, p3: Vector3, p4: Vector3, thickness: number, props: PartProps?): Part
 	local e1, e2 = p2 - p1, p4 - p1
 	local l1, l2 = e1.Magnitude, e2.Magnitude
+	local p = Instance.new("Part")
 	do
 		local x, z = e1.Unit, e2.Unit
 		local up = z:Cross(x)
@@ -264,12 +265,12 @@ function Geometry.rect(parent: Instance?, p1: Vector3, p2: Vector3, p3: Vector3,
 			z = -z
 		end
 		local centre = (p1 + p3) / 2 - up * (thickness / 2)
-		local p = Instance.new("Part")
 		p.Size = Vector3.new(l1, thickness, l2)
 		p.CFrame = CFrame.fromMatrix(centre, x, up, z)
 		applyProps(p, props)
 		p.Parent = parent
 	end
+	return p
 end
 
 -- Ribbon along a list of frames between lateral offsets [inner, outer] (studs from centreline, + = right).
