@@ -1695,6 +1695,8 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
 | Shop | ProcessReceipt, pass cache, boosts, Race Day | Live prices, shop UI |
 | Retention | Trophies (laps, cars, tracks, seasons, races, podiums, wins), daily streak, playtime gifts | Panels and toasts |
 | Feedback | `Feedback`: the `SendFeedback` RemoteFunction validates (Util/FeedbackRules), rate-limits and saves player reports to `Feedback1` + `Feedback1Index`; `list` for the owner's REPORTS view (text filtered by TextService when sent) | `UI/Feedback`: the FEEDBACK button and panel |
+| Feedback | `Feedback`: the `SendFeedback` RemoteFunction validates (Util/FeedbackRules), rate-limits and saves player reports to `Feedback1` + `Feedback1Index`; `list` for the owner's REPORTS view, filtered by TextService | `UI/Feedback`: the FEEDBACK button and panel |
+| Analytics | `Analytics`: AnalyticsService onboarding funnel, Cash sources and sinks, custom events (see "Analytics") | none |
 | Admin | `AdminService`: the `Admin` RemoteFunction runs test commands (cash, unlocks, races, tyre wear (refused on a bicycle), passes, time of day, save reset) only for the user ids in `Config/Admins`, rate-limited, every call printed to the server output | `UI/AdminPanel`: an ADMIN button and panel plus chat commands, built only for an admin |
 
 ## Feedback
@@ -1727,6 +1729,33 @@ Owner, 2026-12-05: "a tab somewhere to report bugs or suggestions" before the ga
   failed) is filtered for the owner when listed (`GetNonChatStringForUserAsync(owner)`), which can
   fail once the author has left the server: "(could not filter)". The raw text is read in Creator
   Hub's Data Stores Manager.
+
+## Analytics
+Roblox AnalyticsService, server only, behind `Services/Analytics` (2026-12-18). Every call in pcall;
+in Studio nothing is sent unless the workspace attribute `AnalyticsDebug` is true (then each event is
+also printed; Roblox records events only from published games). Saves marked `adminTested` are never
+logged, and the admin tools add cash without a sku, so admin cash never is. The services do not
+require the module: `PlayerData.addCash(player, amount, sku)` / `spend(player, amount, sku)` /
+`reportCash` / `logEvent` forward to the hooks it sets (`PlayerData.setAnalytics`). Offline test:
+`tools/services/analytics.luau`.
+- **Onboarding funnel** (`LogOnboardingFunnelStepEvent`, once per player ever): 1 Joined (a fresh
+  save: nothing earned, owned or played), 2 Claimed Team, 3 First Lap Finished (`stats.laps`),
+  4 First Vehicle Bought (owns a vehicle item, or a later season), 5 First Grand Prix Finished
+  (`race.finishes`), 6 First Team Driver Hired (owns a driver item, or a later season). The save's
+  `onboarding` bit mask (default 0, no VERSION change) records each step logged. A save from before
+  the funnel gets joined, the claim and every step it already shows marked unlogged as it loads, so
+  only new progress is logged; an admin reset keeps the mask.
+- **Economy** (`LogEconomyEvent`, currency `Cash`, the balance after each change): sources Lap,
+  AIDrivers (both summed per player and sent once a minute and as the player leaves, to stay well
+  inside the 120 + 20 x players a minute limit), AIDriversOffline, GrandPrix, DailyReward and
+  PlaytimeGift (TimedReward), and Robux products as `Robux<product key>` (IAP); sinks: each pad
+  purchase under its item id (Shop), SeasonFee, and SeasonReset (the cash a New Season clears).
+  Summed cash still pending is sent before any other change, at the balance before it. Roblox
+  groups SKUs past 100 as Other: the 84 catalog items plus 13 named SKUs is 97, so a large catalog
+  growth should switch pads to one SKU per branch.
+- **Custom events** (`LogCustomEvent`, CustomField01): NewSeason (value the new season number;
+  Cash or Prepaid) and GrandPrixFinish (value the finishing place; the event key), for a car that
+  took the flag.
 
 ## Robux shop
 - Passes: Aero-Formula 999, 2x Cash 299, VIP 399, Apex Hypercar 499,

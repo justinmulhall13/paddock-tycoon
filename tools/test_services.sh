@@ -30,6 +30,9 @@
 #                alone, planStops (AI stops in a Grand Prix, none in a Shootout or Sprint, never on
 #                a lap far off the best), queueing for a team-mate's stop and the BOX BOX call
 #   migrate      PlayerData's save migration: damaged saves, Owner Door, GP best, pruning
+#   analytics    Services/Analytics (on the real PlayerData): the onboarding funnel once per player
+#                ever (fresh, rejoin, old saves), lap and AI driver cash summed a minute, sinks and
+#                sources with the balance after, no admin cash or adminTested saves, Studio sends nothing
 #   daily        RewardService's daily streak, the Streak Save and the playtime gifts
 #   trophies     RewardService: a burst of trophies (even over several checks seconds apart) is one
 #                Celebrate with its count after it settles, no toast; each still saved at once; a
@@ -112,6 +115,7 @@ R build/test_race_ai.luau
 python3 tools/lib/clibundle.py . tools/test_race_launch.luau build/test_race_launch.luau
 R build/test_race_launch.luau @$S/RaceService.luau
 R tools/services/migrate.luau @$S/PlayerData.luau
+R tools/services/analytics.luau @$S/Analytics.luau @$S/PlayerData.luau
 R tools/services/daily.luau @$S/RewardService.luau
 R tools/services/trophies.luau @$S/RewardService.luau
 R tools/services/door.luau @$S/Plots.luau

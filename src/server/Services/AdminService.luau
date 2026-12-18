@@ -205,6 +205,7 @@ commands.reset = function(p)
 	fresh.settings = old.settings
 	fresh.receipts = old.receipts -- Robux purchases already granted stay granted
 	fresh.lastOnline = old.lastOnline
+	fresh.onboarding = old.onboarding -- (the analytics funnel counts each step once per player ever)
 	local data = s.data :: any
 	for k in data do
 		if (fresh :: any)[k] == nil then
