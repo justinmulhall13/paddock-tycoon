@@ -15,7 +15,7 @@
 -- T5 wrenches: 20, unique ids, every position resolves, outside the hub box, 300 or more apart, road
 --    ones on the surfaced road, pad ones inside their pad and clear of its layout rectangles, ground
 --    ones on dry land and clear of every road
--- T6 map: the transform round-trips, the land, water, islets, roads, places, POIs, trial starts and
+-- T6 map: the view from above (+x right, -z up), the transform round-trips, the land, water, islets, roads, places, POIs, trial starts and
 --    wrenches all lie inside the map box, the land strips cover the outline's area within 3 %
 -- T7 distances read in words ("metres", "kilometres")
 -- Errors (exit status 1) on any failure.
@@ -226,7 +226,7 @@ for _, xz in { { 0, 0 }, { -5000, 3000 }, { 4000, -6000 } } do
 end
 local u0, v0 = MapData.toMap(0, 1000)
 local _, v1 = MapData.toMap(0, -1000)
-check(v0 < v1 and u0 > 0, "T6 north is not up")
+check(v0 > v1 and u0 > 0, "T6 the map is not the view from above (-z up, +x right)")
 local function inside(u: number, v: number, m: number?): boolean
 	local e = m or 0.01
 	return u > e and u < 1 - e and v > e and v < 1 - e

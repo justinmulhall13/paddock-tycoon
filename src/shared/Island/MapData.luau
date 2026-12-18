@@ -1,10 +1,13 @@
 --!strict
 -- What the island map (UI/IslandMap) draws, worked out from the island's own data: the land as
 -- horizontal strips, the water cuts and islets, the roads as simplified polylines, and the map
--- transform (north up). Pure Luau, so tools/test_island_play.luau checks it offline; the UI turns
+-- transform. The map is the island as seen from above, east (+x) to the right: in Roblox's
+-- right-handed axes that puts -z at the top, so the spec's "z north" is at the bottom (drawing +z up
+-- would mirror the island against what the player sees and turn the heading arrow the wrong way).
+-- Pure Luau, so tools/test_island_play.luau checks it offline; the UI turns
 -- it into Frames once, the first time the map opens.
 --
---   MapData.toMap(x, z) -> (u, v)      0..1 across the map box (Config/IslandPlay.Map), v down = south
+--   MapData.toMap(x, z) -> (u, v)      0..1 across the map box (Config/IslandPlay.Map); v grows with z
 --   MapData.toWorld(u, v) -> (x, z)
 --   MapData.land(rows?) -> { Span }    land strips {v0, v1, u0, u1}, from the smoothed outline
 --   MapData.water(rows?) -> { Span }   the lagoon and the gorge, drawn over the land
@@ -21,15 +24,15 @@ export type Span = { v0: number, v1: number, u0: number, u1: number }
 export type Line = { id: string, kind: string, bridge: boolean, pts: { { number } } }
 
 local M = IslandPlay.Map
-local X0, Z1 = M.cx - M.half, M.cz + M.half
+local X0, Z0 = M.cx - M.half, M.cz - M.half
 local SIZE = M.half * 2
 
 function MapData.toMap(x: number, z: number): (number, number)
-	return (x - X0) / SIZE, (Z1 - z) / SIZE
+	return (x - X0) / SIZE, (z - Z0) / SIZE
 end
 
 function MapData.toWorld(u: number, v: number): (number, number)
-	return X0 + u * SIZE, Z1 - v * SIZE
+	return X0 + u * SIZE, Z0 + v * SIZE
 end
 
 -- the same smoothing IslandShape uses for the coast (3 Chaikin passes; the coast noise is left out)

@@ -121,7 +121,7 @@ IslandPlay.Rewards = {
 IslandPlay.STORE_PREFIX = "LB_Trial_"
 IslandPlay.STORE_SUFFIX = "_v1"
 
--- Map: the box of the island it draws (north up), and the extra points of interest beyond
+-- Map: the box of the island it draws (seen from above: +x right, -z up; Island/MapData), and the extra points of interest beyond
 -- Island.POIs (lookout pads, the gate plazas and the hub).
 IslandPlay.Map = {
 	cx = 0,
