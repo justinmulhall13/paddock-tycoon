@@ -1699,9 +1699,9 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
 | AI drivers | Lap timer per driver from a speed profile, pays each lap straight into cash | Ghost car along the track |
 | Leaderboards | OrderedDataStores with budget checks, debounced writes, in-server fallback | World boards (SurfaceGuis) |
 | Shop | ProcessReceipt, pass cache, boosts, Race Day | Live prices, shop UI |
-| Feedback | `Feedback`: the `SendFeedback` RemoteFunction validates (Util/FeedbackRules), rate-limits and saves player reports to `Feedback1` + `Feedback1Index`; `list` for the owner's REPORTS view (text filtered by TextService when sent) | `UI/Feedback`: the FEEDBACK button and panel |
 | Retention | Trophies (laps, cars, tracks, seasons, races, podiums, wins), season trims (`SetTrim`), daily streak, playtime gifts; `ChallengeService`: daily challenges | Panels and toasts |
-| Feedback | `Feedback`: the `SendFeedback` RemoteFunction validates (Util/FeedbackRules), rate-limits and saves player reports to `Feedback1` + `Feedback1Index`; `list` for the owner's REPORTS view, filtered by TextService | `UI/Feedback`: the FEEDBACK button and panel |
+| Feedback | `Feedback`: the `SendFeedback` RemoteFunction validates (Util/FeedbackRules), rate-limits and saves player reports to `Feedback1` + `Feedback1Index`; `list` for the owner's REPORTS view (text filtered by TextService when sent) | `UI/Feedback`: the FEEDBACK button and panel |
+| Island activities | `IslandActivities`: times the island time trials (10 Hz samples of each driver's Roam car, voids, `Activities.check`), checks `IslandCollect` pickups against recent positions, pays, saves `island` in PlayerData, keeps the global best per trial in OrderedDataStores | `UI/IslandMap` (MAP, the map, waypoint guide), `Controllers/IslandActivities` (local wrenches and gates, run clock) |
 | Analytics | `Analytics`: AnalyticsService onboarding funnel, Cash sources and sinks, custom events (see "Analytics") | none |
 | Admin | `AdminService`: the `Admin` RemoteFunction runs test commands (cash, unlocks, races, tyre wear (refused on a bicycle), passes, time of day, save reset) only for the user ids in `Config/Admins`, rate-limited, every call printed to the server output | `UI/AdminPanel`: an ADMIN button and panel plus chat commands, built only for an admin |
 
@@ -2391,7 +2391,8 @@ and the yachts still float.
 ### Free roam
 - **Roam mode.** `VehicleService` has a third vehicle mode, Roam, beside Plot (your own track)
   and Race (the Grand Prix). Roam earns no lap or race cash; plot income and playtime rewards keep
-  running.
+  running. The one, deliberately modest, exception: the island activities (time trials and Golden
+  Wrenches, below).
 - **One world, no button** (2026-11-20, the owner: "it shouldn't be a button for free roam the map
   should just connect"). Get in your car in the paddock and drive out of your gate: the car turns
   into a Roam car by itself the moment it leaves your plot box (4 studs past the fence), keeping
@@ -2668,6 +2669,81 @@ and the yachts still float.
 - **Headlights** (`IslandFX`, local only): at night your own car and the nearest other cars, up to
   4 within 350 studs, get a SpotLight (range 60) and a small glow on the nose, with no shadows.
 
+### Island map
+- **MAP** (`UI/IslandMap`): a free side-menu button after FEEDBACK (green, a folded map icon),
+  hidden in races with the rest of the menu. It opens a full-screen window, ISLAND MAP, pushed to
+  the screen edges (8 px), drawn at the HUD's whole-number scale.
+- **The map** is Emberfrost Island as seen from above, east to the right: in Roblox's right-handed
+  axes that is -z at the top, so the island spec's "z north" is at the bottom (drawing +z up would
+  mirror the island and turn the heading arrow the wrong way). It is drawn once, the first time the
+  map opens, from the island data (`Island/MapData`) with plain Frames: the land as 120 horizontal
+  strips of the smoothed outline (179 frames), the lagoon and the gorge over it, the six islets as
+  circles, every road as rotated thin frames simplified to within 30 studs (230 segments; the
+  bridges wider and pale, the Lava Track brown), and the paddocks and both gate plazas as grey
+  blocks. Markers (30 px touch targets): the paddocks (orange), the gate plazas and road plazas
+  (blue), every point of interest in `Island.POIs` (white), each time trial's start (a yellow
+  diamond); the Golden Wrenches you have found as small gold dots; you as a white arrow turned to
+  your heading, kept up to date while the map is open. Hovering or selecting a marker names it.
+- **The side panel** (right of the map; under it on a tall screen): Golden Wrenches found, n of
+  20; the five time trials with your best and the island record (a row sets a waypoint to its
+  start); the waypoint with its distance and CLEAR WAYPOINT.
+- **Waypoint.** Tap or click a marker (gamepad: stick or D-pad, A) to set it, again to clear it.
+  While one is set, map open or not, a plate at the top centre under the region banner shows an
+  arrow turned toward it from where the camera looks, its name and its distance in words ("850
+  metres", "2.4 kilometres"; a stud is shown at the speedometer's scale, 0.444 metres), and a tall
+  glowing yellow pillar (one local part) stands on the spot. Within 60 studs it clears with a
+  toast. Both hide on a racer's screen.
+- Closes on the X, gamepad B, the Roblox menu, another panel opening and a race screen.
+
+### Island activities
+Free roam earns no lap or race cash; these are its only rewards, kept modest on purpose. The rules
+are pure (`Config/IslandPlay`, `Island/Activities`), the server is `Services/IslandActivities`, the
+client `Controllers/IslandActivities`. No server parts: every gate and wrench is built on the
+client, so the island part budget is unchanged.
+- **Time trials** (`Config/IslandPlay.Trials`): Brightwater Sprint (Brightwater Road, 3.6 km, 8
+  gates), Frostcrown Hill Climb (the Frostcrown Road from the West Gate to the summit, 11.3 km,
+  21), Anvil Climb (3.1 km, 8), Emberhold Crater Run (the Crater Road's double spiral, 10.6 km, 20)
+  and Glasswater Dash (the Coast Road over the Glasswater Causeway, 3.0 km, 7). Gates stand about
+  every 450 to 560 studs along the road (never in a hairpin), square to it, reaching 10 past the
+  kerb and 30 over or under the road.
+- **A run.** In a ground vehicle in free roam (not the flying car or the helicopter, never in
+  flight), drive through a start gate heading along the road: the clock starts. Then every
+  checkpoint in order, then the finish. The server samples each driver's car every 0.1 s and
+  interpolates each crossing inside the sample. A run ends void when you get out, the car stops
+  being a Roam car, or it moves further between two samples than 1.35 times its top speed plus 40
+  studs a second allows (a reset, a teleport), and after 120 s plus its length at 15 % of top
+  speed. Driving through the same start again restarts it. A finished run counts only if every gate
+  was passed, the time is at least the gate-to-gate chords over 1.3 times the car's top speed, and
+  no split beats its chord at the jump speed.
+- **Pay** (income seconds, `PlayerData.incomeSeconds`, times the trial's weight: its length over
+  4 km, 0.75 to 2.5): a finish pays 8 s (at least $40 times the weight), once per trial every 2
+  minutes; a new personal best, the first finish included, adds 30 s (at least $150 times the
+  weight) and always pays. Personal bests are saved to the millisecond.
+- **Island record**: the global best per trial in an OrderedDataStore (`LB_Trial_<id>_v1`, key
+  user id, value whole milliseconds), following `Leaderboards`: every call in pcall and
+  budget-checked, writes with UpdateAsync that keep a better stored time (7 s per key), one trial
+  read every 30 s in turn, stored times under the fastest ground car's floor ignored, Studio test
+  players never written, pending writes flushed on close. The record shows on the map with the
+  holder's name and the finish toast says so.
+- **On screen**: a start gate shows within 700 studs (two glowing yellow posts, a banner and TIME
+  TRIAL with the trial's name); during a run the next checkpoint glows green and the finish white;
+  a plate at the top centre (under the waypoint guide when there is one) shows the trial, the clock
+  and CHECKPOINT n OF m; the finish time (purple for an island record, green for a personal best)
+  or why the run ended stays 5 s, with a toast for the time and the cash.
+- **Golden Wrenches** (`Config/IslandPlay.Wrenches`): 20, hidden at the plazas and lookouts, on
+  both suspension bridges, the causeway, the gorge arch, the viaducts, Harebell Pass, a Windward
+  Ladder bend, the lava causeway, the Lava Track, the Anvil Road, the pier's end, the wind farm and
+  Beacon Point beach. Each is found once per player, ever: a small spinning gold wrench (3 local
+  parts, built within 450 studs). Within 12 studs your client asks the server, which accepts it when
+  one of your positions over the last 3 s was within 30 studs across and 30 in height. Each pays 45
+  s of income (at least $200), the twentieth 300 s more (at least $1,500). The count is on the map.
+- **Save**: PlayerData `island = { trials = { [id] = seconds }, wrenches = { [id] = true } }`,
+  replicated as `island`. Older saves get it from SaveStore.reconcile; the migration drops anything
+  that is not a positive time or `true`. PlayerData.VERSION is unchanged (6).
+- Checked offline by `tools/test_island_play.luau` (gates, a drive along each trial, refusals,
+  rewards, wrench spots, the map geometry) and `tools/services/island_play.luau` (the real
+  service: runs, voids, pay, cooldown, pickups, the record store).
+
 ### Budgets
 Measured offline with the real builders (`tools/measure_island.luau`). `tools/check_island.luau`
 holds a part model calibrated to the same counts (`tools/lib/island_cal.luau`).
@@ -2696,5 +2772,7 @@ viaduct and arch ends.
 | `src/shared/Config/IslandRoads.luau` | The fitted roads, generated by `tools/island_fit.luau`; never edited by hand |
 | `src/shared/Island/` | `IslandShape` (height, zones, materials), `RoadPath` (centrelines, surfaces, nearest road), `FarView` (the far mesh) |
 | `src/server/Island/` | `IslandBuild` (the boot task), `Terrain`, `Roads`, `Bridges`, `Landmarks` |
+| `src/shared/Config/IslandPlay.luau`, `src/shared/Island/Activities.luau`, `MapData.luau` | Island activities and map: trials, wrench spots, rewards, the gate and run rules, the map geometry |
+| `src/server/Services/IslandActivities.luau`, `src/client/Controllers/IslandActivities.luau`, `src/client/UI/IslandMap.luau` | Time trials and Golden Wrenches (server, client); the MAP panel and waypoint guide |
 | `src/client/Controllers/IslandFX.luau`, `IslandFar.luau` | Region banner, rotors, lighthouse beam, lava flicker, silhouettes, headlights; the far view |
 | `VehicleService`, `DriveController`, `Lobby` | Roam mode, guard and the Plot / Roam handover at the plot box; Roam and hub resets, the 1,200 flight ceiling, safety net, hill-hold; PADDOCK ends free roam |

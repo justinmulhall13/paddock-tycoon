@@ -73,6 +73,12 @@
 #                affordable says how much more cash in one toast
 #   sprint_hint  Controllers/Sprint: buying Running Shoes says how to sprint on the input in use, once
 #   drive_input  Controllers/DriveInput: B tap toast, helicopter touch pad, tilt centre, touch controls by input
+#   island_play  Services/IslandActivities: time trial runs (start, checkpoints in order, finish, the time,
+#                personal best, finish and best cash, the finish cooldown, the record and its store
+#                write), voids (out of the car, a reset jump, too fast for the car, a flying car, the
+#                timeout), Golden Wrench pickups (distance and height from recent positions, once each,
+#                the all-found bonus), the record store read (faked times skipped) and its budget;
+#                the pure rules and the map: tools/test_island_play.luau
 #   flight_floor Controllers/DriveController: the flight floor holds over the open sea, never over a deck on the water
 #   drive_client Controllers/DriveController at speed: the safety net and a snap keep the speed and resync
 #                the sim, a streaming pause holds the forces, the client streams ahead, the flight zone's sides
@@ -134,6 +140,8 @@ R tools/services/door.luau @$S/Plots.luau
 R tools/services/admin_boards.luau @$S/Leaderboards.luau @$S/AdminService.luau @$S/DevHook.luau
 R tools/services/feedback.luau @$S/Feedback.luau
 R tools/test_feedback.luau
+R tools/services/island_play.luau @$S/IslandActivities.luau
+R tools/test_island_play.luau
 R tools/services/ai_offline.luau @$S/AIDrivers.luau
 R tools/services/ai_online.luau @$S/AIDrivers.luau
 R tools/services/buypads.luau @$S/BuyPads.luau

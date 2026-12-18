@@ -33,7 +33,7 @@
 --   TopBar.registerButton(name, icon?, callback): TextButton
 --       icon: an asset id ("rbxassetid://..."), a built-in icon key (Tablet / HQ, Paddock / Garage,
 --       Shop / Bag / Cart, Rewards / Gift, Trophy, Flag / Race, Settings, Car, Find / Arrow, Feedback /
---       Bubble, Invite / Friends), a 1-3 character
+--       Bubble, Invite / Friends, Map), a 1-3 character
 --       glyph, or nil (drawn from the name)
 --   TopBar.registerOffer(name, spec, callback): TextButton   a Robux offer with a price pill under it
 --   TopBar.setBadge(name, value)   true / number / string shows a badge, false / 0 / nil hides it
@@ -129,7 +129,8 @@ local ORDER: { [string]: number } = {
 	REWARDS = 2,
 	["FIND NEXT"] = 3,
 	FEEDBACK = 4, -- UI/Feedback: bug reports and suggestions (2026-12-05)
-	INVITE = 5, -- UI/Invite: Roblox's invite prompt (hidden where invites can't be sent)
+	MAP = 5, -- UI/IslandMap: the island map, waypoints, time trials and Golden Wrenches
+	INVITE = 6, -- UI/Invite: Roblox's invite prompt (hidden where invites can't be sent)
 	SHOP = 10,
 	STARTER = 11,
 	["2X CASH"] = 12,
@@ -146,6 +147,7 @@ local NAV_COLOR: { [string]: Color3 } = {
 	["FIND NEXT"] = C.Yellow, -- the pad guide's own yellow (its trail, ring and arrow)
 	FEEDBACK = C.Blue,
 	INVITE = C.Purple,
+	MAP = C.Green,
 }
 
 type Builtin = { name: string, item: string, icon: string, color: Color3 }
@@ -406,6 +408,8 @@ local ICON_ALIAS: { [string]: string } = {
 	invite = "friends",
 	friends = "friends",
 	friend = "friends",
+	map = "map",
+	["island map"] = "map",
 }
 
 local W = Color3.new(1, 1, 1)
@@ -540,6 +544,14 @@ local function drawKind(holder: Frame, kind: string, size: number)
 		piece(holder, k, 2, 3, 6, 6, 3, W, true, 1)
 		piece(holder, k, 7, 9, 13, 10, 5, W, true, 2)
 		piece(holder, k, 10, 1, 7, 7, 3.5, W, true, 3)
+	elseif kind == "map" then
+		-- a folded map (MAP): three panels folded in a zigzag, a road across them and a red pin
+		piece(holder, k, 1, 4, 6, 15, 1, W, true, 0)
+		piece(holder, k, 7, 1, 6, 15, 1, W, true, 1)
+		piece(holder, k, 13, 4, 6, 15, 1, W, true, 0)
+		piece(holder, k, 2.5, 13, 15, 2, 1, C.Green, false, 2)
+		piece(holder, k, 9, 3, 6, 6, 3, C.Red, true, 3)
+		piece(holder, k, 11, 8, 2, 4, 1, C.Red, false, 3)
 	elseif kind == "car" then
 		-- an open-wheel race car side-on: rear wing, cockpit, body, front wing, two big wheels
 		piece(holder, k, 15, 6, 2, 4, 0, W, true, 0)
