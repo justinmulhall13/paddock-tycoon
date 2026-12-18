@@ -28,9 +28,17 @@ than 2026-12-03 are in [`docs/history/STATUS-2026-11.md`](history/STATUS-2026-11
 
 - **Phone side menu (2026-12-18):** on a short touch screen only the first row of the side menu
   showed and nothing said it scrolls. Owner's pick: a scroll hint. `TopBar` shows a MORE pill under
-  the menu while it scrolls (tap: one row; hidden at the end). Studio check: Device Simulator at a
-  phone size (Galaxy A16, 684x338), the pill under the first row, a tap scrolls, it hides at the
-  end, the thumbstick area stays clear; desktop shows no pill.
+  the menu while it scrolls (tap: one row; hidden at the end). Then the owner, looking at it: "that
+  is wayyyy too much of the screen ... Maximize screen space". On phones (`Kit.isPhone`) the corner
+  column and the toasts are now at 0.8 (`Kit.cornerScale`), 4 px from the edges, and the NEXT
+  RACE chip sits in the Roblox top bar's row at 0.7 while on foot. Studio (Device Simulator):
+  Galaxy A16 (684x338) and iPhone 16 Pro (750x401) at 0.8, one whole row plus MORE, the pill clear
+  of the thumbstick; iPad 10th generation and desktop unchanged (scale 1, no pill); scrolling
+  lands on whole rows (fixed: the step was in design px, CanvasPosition is in screen px, which left
+  a sliver of the next row; the view also showed part of a second row), MORE hides at the end and
+  comes back on scrolling up, slides out with the menu in a race. Not checked: a real finger tap
+  on MORE (the simulator's touch mode ignores the mouse; the tween was run directly), the chip
+  against a real phone's top bar buttons (Studio's capture leaves the bar out).
 
 **Open Studio checks** (one list from the sections below and the island's "Still open"; the
 details, coordinates and steps are in each section):

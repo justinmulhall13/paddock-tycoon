@@ -1763,6 +1763,7 @@ end
 -- podium toast. On a desktop screen they drop below the chat window and its input bar while those
 -- show (owner, 2026-11-23: chat top right, not middle right). The pill's home is 64 px down.
 local CHIP_TOP = 64
+local PHONE_CHIP_SCALE = 0.7 -- the chip's 16 px caption at 11 px in a phone's top bar row
 local CHAT_GAP = 10
 local chatDrop = 0 -- px the top-right panels move down for the chat
 
@@ -1820,7 +1821,10 @@ local function fitScales()
 	u.stack.Position = UDim2.fromOffset(math.floor((area.X - STACK_W * panelScale) / 2), CHIP_TOP)
 	-- the chip and the podium toast share the top right with DriveInput's pedals while seated
 	local onFoot = not seated()
-	local chipScale = if touch and onFoot then panelScale else s
+	-- on a phone, on foot, the chip goes up into the Roblox top bar's row, compact (owner,
+	-- 2026-12-18: "the next race thing up in the top more. Maximize screen space")
+	local phoneTop = touch and onFoot and Kit.isPhone(vp)
+	local chipScale = if phoneTop then math.min(panelScale, PHONE_CHIP_SCALE) elseif touch and onFoot then panelScale else s
 	u.chip.scale.Scale = chipScale
 	placeQuit(u)
 	u.toast.scale.Scale = if touch and onFoot then topFit(TOAST_W) else s
@@ -1841,7 +1845,12 @@ local function fitScales()
 	-- chip is hidden in Results, which outlasts the toast)
 	-- on a desktop screen both drop below an open chat window (touch layouts keep their slots)
 	local drop = if touch then 0 else chatDrop
-	u.chip.holder.Position = UDim2.new(1, -12, 0, CHIP_TOP + drop)
+	local chipY = CHIP_TOP + drop
+	if phoneTop then
+		local bar = GuiService:GetGuiInset().Y
+		chipY = math.max(4, math.floor((bar - CHIP_H * chipScale) / 2))
+	end
+	u.chip.holder.Position = UDim2.new(1, -12, 0, chipY)
 	u.toast.holder.Position = UDim2.new(1, -12, 0, (if touch then TOAST_TOP_TOUCH else TOAST_TOP) + drop)
 end
 

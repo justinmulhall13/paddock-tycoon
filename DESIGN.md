@@ -1083,6 +1083,13 @@ the centre, is `docs/specs/island.md`.
   loaded before the HUD is built (`Kit.preloadFonts`), so labels sized from their text never
   clip. Sizes below are at scale 1. Modal windows (Shop, Tablet, Rewards, the claim screen, the
   Starter popup, the car picker, the results card) keep their sizes.
+- **Phones draw the corner HUD smaller** (2026-12-18, the owner on a Galaxy A16: "that is wayyyy
+  too much of the screen ... Maximize screen space"). On a phone (`Kit.isPhone`: a touch screen
+  under 600 px tall, so tablets and desktops are unchanged) the side menu column (cash panel,
+  2X BOOST, the buttons, MORE) and the toasts are drawn at `Kit.cornerScale` = 0.8, so the 14 px
+  captions render at 11.2 px, and the column sits 4 px from the left edge and the top bar (8 px
+  elsewhere). The NEXT RACE chip goes up into the Roblox top bar's row, top right, at 0.7 (its
+  16 px caption at 11.2 px) while you are on foot; seated it keeps its old place under the bar.
 - **Window titles** are white FredokaOne with the solid dark stroke on every plate colour (yellow
   and silver included), as the owner's game had them; never dark ink (`Kit.window`, the Tablet).
   Captions follow the same rule: no small grey caps. A caption is cut when its value says it (the
@@ -1141,7 +1148,9 @@ the centre, is `docs/specs/island.md`.
   (2026-11-19, the owner: the buttons were too big and the Robux too in your face). It keeps
   the bottom 40% of the screen clear for the on-foot thumbstick and scrolls instead; while it
   scrolls, a small Carbon MORE pill under it says so (a tap scrolls one row; hidden once the last
-  row is in view; 2026-12-18, the owner's pick: on a short phone only the first row showed).
+  row is in view; 2026-12-18, the owner's pick: on a short phone only the first row showed). The
+  menu shows whole rows only, the scroll step is measured in screen px (CanvasPosition is after the
+  UIScale), and where MORE would reach the thumbstick it sits beside the visible row instead.
   `TopBar.button(name)` hands out a side button (nil while it or the menu is hidden) for the
   how-to-play rings.
 - **How-to-play card** (`UI/Tutorial`, DisplayOrder 7: over the side menu, under toasts and

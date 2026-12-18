@@ -79,6 +79,7 @@ TopBar.AccentChanged = accentEvent.Event
 
 local L = {
 	EDGE_X = 8, -- from the safe area's left edge
+	PHONE_EDGE = 4, -- EDGE_X and TOP_GAP on a phone (Kit.isPhone), hard into the corner
 	TOP_GAP = 8, -- below the Roblox top bar
 	BOTTOM_GAP = 12,
 	COL_W = 192, -- cash panel (176 before the livery); it widens when the chips or the rate need the room
@@ -620,7 +621,11 @@ local AMOUNT_Y_RATE = 8
 local AMOUNT_Y_ALONE = (L.CASH_H - 26) // 2
 local RATE_Y = 31
 
-local scrollMax = 0 -- canvas units the side menu can scroll (0 = it fits); set by layout
+-- How far the side menu scrolls and one row's step, both in screen px: CanvasPosition is measured
+-- after the UIScale, unlike CanvasSize (Studio review 2026-12-18: at the phone scale 0.8 a design-px
+-- step left a sliver of the next row showing). Set by layout; scrollMax 0 = it fits.
+local scrollMax = 0
+local scrollStep = 1
 
 -- MORE shows while the side menu scrolls and its end is still out of view.
 local function moreVisible()
@@ -906,9 +911,10 @@ local function build(): Ui
 	})
 	more.Parent = root
 	more.Activated:Connect(function()
-		-- canvas units, like CanvasSize: one row of buttons and their caption tags per tap
+		-- one row of buttons and their caption tags per tap, landing on a whole row
 		local maxY = math.max(0, scrollMax)
-		local target = math.min(maxY, grid.CanvasPosition.Y + L.BTN + TAG_HANG + L.ROW_GAP)
+		local row = math.floor(grid.CanvasPosition.Y / scrollStep + 0.5)
+		local target = math.min(maxY, (row + 1) * scrollStep)
 		TweenService:Create(grid, SLIDE, { CanvasPosition = Vector2.new(0, target) }):Play()
 	end)
 	grid:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
@@ -966,6 +972,12 @@ end
 -- Layout
 
 -- Top of the free area (gui px): just under the Roblox top bar.
+local phone = false -- Kit.isPhone at the last layout: smaller scale, tighter edges
+
+local function edgeX(): number
+	return if phone then L.PHONE_EDGE else L.EDGE_X
+end
+
 local function topLimit(u: Ui): number
 	local ok, inset = pcall(function(): any
 		return (GuiService :: any).TopbarInset
@@ -976,7 +988,8 @@ local function topLimit(u: Ui): number
 		local guiInset = GuiService:GetGuiInset()
 		barBottom = inset.Max.Y - guiInset.Y - u.gui.AbsolutePosition.Y
 	end
-	return math.max(L.TOP_GAP, math.floor(barBottom + L.TOP_GAP))
+	local gap = if phone then L.PHONE_EDGE else L.TOP_GAP
+	return math.max(gap, math.floor(barBottom + gap))
 end
 
 -- Top of DriveInput's touch steering (gui px) while it is on screen.
@@ -1148,6 +1161,8 @@ local function layout(animated: boolean)
 	if size.X < 50 or size.Y < 50 then
 		return
 	end
+	local cam0 = workspace.CurrentCamera
+	phone = Kit.isPhone(if cam0 then cam0.ViewportSize else size)
 	local HEAD = headH()
 	u.boost.Visible = not quiet
 	placeBonus(u)
@@ -1164,7 +1179,7 @@ local function layout(animated: boolean)
 		bottom = math.min(bottom, math.floor(size.Y * (1 - L.THUMB_RESERVE)))
 	end
 	local cam = workspace.CurrentCamera
-	local s = Kit.hudScale(if cam then cam.ViewportSize else size)
+	local s = Kit.cornerScale(if cam then cam.ViewportSize else size)
 	local avail = math.max(HEAD * s, bottom - top)
 	-- two columns; three where the screen is too short; then the grid scrolls
 	local cols = 2
@@ -1182,6 +1197,18 @@ local function layout(animated: boolean)
 	if (HEAD + gridH) * s > avail then
 		local firstRow = L.PAD_T + L.BTN + TAG_HANG + L.PAD_B
 		viewH = math.max(math.min(gridH, firstRow), math.floor(avail / s) - HEAD - L.MORE_GAP - L.MORE_H)
+		-- whole rows only: a sliver of the next row under the last one looked broken (Studio review
+		-- 2026-12-18, Galaxy A16)
+		local function rowsBottom(r: number): number
+			return (if tops[r + 1] then tops[r + 1] - L.ROW_GAP else gridH - L.PAD_B) + L.PAD_B
+		end
+		local fit = 1
+		for r = 2, #tops do
+			if rowsBottom(r) <= viewH then
+				fit = r
+			end
+		end
+		viewH = math.min(viewH, rowsBottom(fit))
 	end
 	local scrolls = viewH < gridH
 
@@ -1202,16 +1229,28 @@ local function layout(animated: boolean)
 	u.grid.CanvasSize = UDim2.fromOffset(0, gridH)
 	u.grid.ScrollingEnabled = scrolls
 	u.grid.ScrollBarThickness = if scrolls then 4 else 0
-	scrollMax = if scrolls then gridH - viewH else 0
-	u.more.Position = UDim2.fromOffset(L.BTN_X, HEAD + viewH + L.MORE_GAP)
+	scrollMax = if scrolls then (gridH - viewH) * s else 0
+	scrollStep = (L.BTN + TAG_HANG + L.ROW_GAP) * s
+	-- MORE goes under the menu when that still clears the thumbstick, else beside the visible row
+	-- (Studio review 2026-12-18: on a Galaxy A16 under the first row it sat on the thumbstick ring)
+	local under = (HEAD + viewH + L.MORE_GAP + L.MORE_H) * s <= avail
+	local besideX = gw - L.PAD_L + L.MORE_GAP
+	if under then
+		u.more.Position = UDim2.fromOffset(L.BTN_X, HEAD + viewH + L.MORE_GAP)
+	else
+		u.more.Position = UDim2.fromOffset(besideX, HEAD + L.PAD_T + (L.BTN - L.MORE_H) // 2)
+	end
 	moreVisible()
 
 	local w = math.max(cashW, gw - L.PAD_L)
-	local h = HEAD + viewH + (if scrolls then L.MORE_GAP + L.MORE_H else 0)
+	if scrolls and not under then
+		w = math.max(w, besideX + u.more.Size.X.Offset)
+	end
+	local h = HEAD + viewH + (if scrolls and under then L.MORE_GAP + L.MORE_H else 0)
 	u.root.Size = UDim2.fromOffset(w, h)
 	u.scale.Scale = s
 	-- hugs the corner: straight under the Roblox top bar
-	local x = if hidden or not shown then -math.ceil(w * s) - 24 else L.EDGE_X
+	local x = if hidden or not shown then -math.ceil(w * s) - 24 else edgeX()
 	moveRoot(u, UDim2.fromOffset(x, top), animated and shown)
 end
 
@@ -1646,7 +1685,7 @@ function TopBar.menuRight(): number?
 		return nil
 	end
 	local w = u.root.Size.X.Offset * u.scale.Scale
-	return math.ceil(u.gui.AbsolutePosition.X + L.EDGE_X + w) -- its resting place, even mid-slide
+	return math.ceil(u.gui.AbsolutePosition.X + edgeX() + w) -- its resting place, even mid-slide
 end
 
 function TopBar.button(name: string): GuiObject?
