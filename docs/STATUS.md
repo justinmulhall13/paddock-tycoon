@@ -5,8 +5,15 @@ than 2026-12-03 are in [`docs/history/STATUS-2026-11.md`](history/STATUS-2026-11
 
 ## Where things stand (2026-12-18)
 - **Live:** the game has been public since 2026-12-05. `master` is at `5d30100` (the Grand Prix
-  field always full), plus the cleanup work landing now on `lane/*` branches (analytics, social,
-  retention, island fixes, island play, tooling). The repo is on GitHub; work goes to branches there.
+  field always full). The approved cleanup proposal (items 4 to 18, 21 to 23) is merged on
+  `claude/project-thread-q5uq1m`, [PR 1](https://github.com/justinmulhall13/paddock-tycoon/pull/1):
+  analytics (DESIGN.md "Analytics"), INVITE plus friend and Premium bonuses ("Social bonuses"),
+  daily challenges and season trims ("Daily challenges and season trims"), the island map, time
+  trials and Golden Wrenches ("Island activities"), road strip merging (65,484 to 63,590 island
+  parts), lava and sign fixes, and the tooling below. All offline checks pass
+  (`sh tools/run_all_checks.sh`, 37 of 37); none of it is seen in Studio yet. New save fields
+  `onboarding`, `challenges`, `seasonTrim`, `island`, filled in on load (VERSION still 6).
+  The repo is on GitHub; work goes to branches there.
 - **Christmas is live:** snow and decorations (DESIGN.md "Seasonal: Christmas"). From the tooling
   lane it switches by date (1 December to 6 January inclusive, UTC, decided at each server start;
   `Season.OVERRIDE` for testing): servers started from 7 January are green, running ones keep the
@@ -20,6 +27,15 @@ than 2026-12-03 are in [`docs/history/STATUS-2026-11.md`](history/STATUS-2026-11
 
 **Open Studio checks** (one list from the sections below and the island's "Still open"; the
 details, coordinates and steps are in each section):
+- Cleanup work (2026-12-18, PR 1): REWARDS DAILY tab (challenges, CLAIM, scrolling) and the trim
+  swatches on the TROPHIES tab, a trim repainting a driven car, parked cars and the helmet, the
+  longer New Season dialog; FIRST LAP! strip; the bonus chip beside 2X BOOST at scale 1 and 2 and
+  hidden in races; INVITE on a live server (hidden in Studio) and its icon; MAP button, the map on a
+  phone and 4K, gamepad between markers, waypoint guide; trial gates against rails and terrain,
+  wrench spots w01 to w05, w19, w20; merged kerbs and skirts close up on long straights and grade
+  changes, streaming edges; the Lava Track, Anvil and four bridge signs (Emberline Bridge fits its
+  board); with workspace attribute `AnalyticsDebug` on, funnel steps print once, `/cash` prints
+  nothing; after publishing, events in the Creator Hub dashboards.
 - Christmas (2026-12-05): every decoration cluster in place (coordinates in its section), the
   ground reads as snow, snow stops under roofs, dusk and night blend, phone frame rate.
 - Player feedback (2026-12-05): the panel on touch, gamepad and keyboard; the Studio Access message;
