@@ -105,6 +105,7 @@ call(Services, "Garage", "init") -- parked vehicles on each plot: the Drive prom
 call(Services, "DevHook", "init") -- Studio only: ServerStorage.DevHook test commands
 call(Services, "AdminService", "init") -- the owner's admin commands (Config/Admins), live servers too
 call(Services, "Feedback", "init") -- the FEEDBACK panel's bug reports and suggestions (DataStore Feedback1)
+call(Services, "Analytics", "init") -- AnalyticsService: onboarding funnel, Cash sources and sinks, custom events
 
 -- 5. Player data last: every Loaded listener above is connected before the first profile loads
 call(Services, "PlayerData", "init")

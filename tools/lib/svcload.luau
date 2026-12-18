@@ -435,7 +435,20 @@ function SvcLoad.fakePlayerData(sched, default)
 		table.insert(PD.patches, { player = player, key = key })
 	end
 	function PD.refresh(_player) end
-	function PD.addCash(player, amount)
+	-- the analytics side, as PlayerData: every cash change given a sku lands in PD.cashLog
+	-- ({ player, flow, amount, balance, sku }) and every logEvent in PD.events
+	PD.cashLog, PD.events = {}, {}
+	function PD.setAnalytics(_hooks) end
+	function PD.reportCash(player, flow, amount, sku)
+		local s = PD.sessions[player]
+		if s and amount > 0 then
+			table.insert(PD.cashLog, { player = player, flow = flow, amount = amount, balance = s.data.cash, sku = sku })
+		end
+	end
+	function PD.logEvent(player, name, value, field)
+		table.insert(PD.events, { player = player, name = name, value = value, field = field })
+	end
+	function PD.addCash(player, amount, sku)
 		local s = PD.sessions[player]
 		if not s or amount ~= amount or amount <= 0 or amount == math.huge then
 			return
@@ -443,14 +456,20 @@ function SvcLoad.fakePlayerData(sched, default)
 		amount = math.floor(amount + 0.5)
 		s.data.cash += amount
 		s.data.lifetimeCash = (s.data.lifetimeCash or 0) + amount
+		if sku then
+			PD.reportCash(player, "Source", amount, sku)
+		end
 	end
-	function PD.spend(player, amount)
+	function PD.spend(player, amount, sku)
 		local s = PD.sessions[player]
 		if not s or not (amount >= 0) or amount == math.huge or s.data.cash < amount then
 			return false
 		end
 		s.data.cash -= amount
 		table.insert(PD.spent, amount)
+		if sku then
+			PD.reportCash(player, "Sink", amount, sku)
+		end
 		return true
 	end
 	function PD.incomeSeconds(_player, seconds, minimum)

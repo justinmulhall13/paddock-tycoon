@@ -212,7 +212,7 @@ local function grant(player: Player, product: Shop.Product): (boolean, string?)
 	local d = s.data
 	if product.kind == "IncomeMinutes" then
 		local cash = PlayerData.incomeSeconds(player, product.amount * 60, INCOME_FLOOR)
-		PlayerData.addCash(player, cash)
+		PlayerData.addCash(player, cash, "Robux" .. product.key)
 		return true, ("%s: +%s"):format(product.name, Format.cash(cash))
 	elseif product.kind == "Boost" then
 		PlayerData.addBoost(player, product.amount)
@@ -229,7 +229,7 @@ local function grant(player: Player, product: Shop.Product): (boolean, string?)
 			-- every season left is already paid for (or this is the final one): a credit could
 			-- never be used, so the fee comes back as two hours of income instead
 			local cash = PlayerData.incomeSeconds(player, SEASON_FEE_CASH_MINUTES * 60, INCOME_FLOOR)
-			PlayerData.addCash(player, cash)
+			PlayerData.addCash(player, cash, "Robux" .. product.key)
 			return true, ("Every season left is already paid for, so your Season Fee came back as cash: +%s"):format(Format.cash(cash))
 		end
 		d.seasonCredit += 1
@@ -241,7 +241,7 @@ local function grant(player: Player, product: Shop.Product): (boolean, string?)
 	elseif product.kind == "StarterPack" then
 		-- the bundle: income-minutes cash (with its own, higher floor) plus a 2x boost
 		local cash = PlayerData.incomeSeconds(player, product.amount * 60, product.cashFloor or INCOME_FLOOR)
-		PlayerData.addCash(player, cash)
+		PlayerData.addCash(player, cash, "Robux" .. product.key)
 		local minutes = product.boostMinutes or 0
 		if minutes > 0 then
 			PlayerData.addBoost(player, minutes)

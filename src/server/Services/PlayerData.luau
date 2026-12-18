@@ -45,6 +45,8 @@ PlayerData.DEFAULT = {
 	adminTested = false, -- the owner's admin tools gave this save cash or items: kept off the global boards
 	tutorialSeen = false, -- the how-to-play cards were finished or skipped: they show once (UI/Tutorial). Older
 	-- saves get false from SaveStore.reconcile, so everyone sees them once; an admin reset shows them again
+	onboarding = 0, -- bit mask of the onboarding funnel steps already logged (Services/Analytics), so a
+	-- rejoin never logs one again; older saves get 0 and Analytics marks what they already did, unlogged
 }
 
 export type Data = typeof(PlayerData.DEFAULT)
@@ -65,6 +67,12 @@ export type Session = {
 }
 
 local sessions: { [Player]: Session } = {}
+-- Services/Analytics, once it has started (setAnalytics); nil until then and in tests: nothing logged.
+export type AnalyticsHooks = {
+	cash: (player: Player, flow: string, amount: number, balance: number, sku: string) -> (),
+	event: (player: Player, name: string, value: number?, field: string?) -> (),
+}
+local analytics: AnalyticsHooks? = nil
 local loadedEvent = Instance.new("BindableEvent")
 local changedEvent = Instance.new("BindableEvent")
 PlayerData.Loaded = loadedEvent.Event -- (player, session)
@@ -117,6 +125,7 @@ local function migrate(data: { [string]: any })
 		seasonCredit = 0,
 		adminTested = false,
 		tutorialSeen = false,
+		onboarding = 0,
 	})
 	fixType(data.stats, defaults.stats)
 	fixType(data.race, defaults.race)
@@ -353,8 +362,39 @@ function PlayerData.lapPayout(player: Player): number
 	return Progress.lapPayout(s.derived, PlayerData.globalMult(player))
 end
 
+function PlayerData.setAnalytics(hooks: AnalyticsHooks?)
+	analytics = hooks
+end
+
+-- Tells Analytics about a cash change that has happened ("Source" or "Sink", a positive amount,
+-- `sku` saying what for). addCash and spend call it when given a sku; Purchases calls it for the
+-- cash a New Season clears. Never errors.
+function PlayerData.reportCash(player: Player, flow: string, amount: number, sku: string)
+	local s = sessions[player]
+	local hooks = analytics
+	if hooks and s and amount > 0 then
+		local ok, err = pcall(hooks.cash, player, flow, amount, s.data.cash, sku)
+		if not ok then
+			warn("[PlayerData] analytics: " .. tostring(err))
+		end
+	end
+end
+
+-- A custom analytics event (Services/Analytics: "NewSeason", "GrandPrixFinish"); never errors.
+function PlayerData.logEvent(player: Player, name: string, value: number?, field: string?)
+	local hooks = analytics
+	if hooks and sessions[player] then
+		local ok, err = pcall(hooks.event, player, name, value, field)
+		if not ok then
+			warn("[PlayerData] analytics: " .. tostring(err))
+		end
+	end
+end
+
 -- Adds cash that has already had multipliers applied. Use for laps, AI drivers, race prizes, products.
-function PlayerData.addCash(player: Player, amount: number)
+-- `sku` names the source for the economy analytics ("Lap", "GrandPrix", ...); without one (the
+-- admin tools) nothing is logged.
+function PlayerData.addCash(player: Player, amount: number, sku: string?)
 	local s = sessions[player]
 	-- (never NaN, a negative or an infinite amount: cash stays a whole, finite number)
 	if not s or amount ~= amount or amount <= 0 or amount == math.huge then
@@ -365,6 +405,9 @@ function PlayerData.addCash(player: Player, amount: number)
 	s.data.lifetimeCash += amount
 	player:SetAttribute("LifetimeCash", s.data.lifetimeCash)
 	PlayerData.patch(player, "cash")
+	if sku then
+		PlayerData.reportCash(player, "Source", amount, sku)
+	end
 end
 
 -- The owner's admin tools (AdminService, DevHook) gave this save cash, items or passes: it is
@@ -378,7 +421,8 @@ function PlayerData.markAdminTested(player: Player)
 	player:SetAttribute("AdminTested", true)
 end
 
-function PlayerData.spend(player: Player, amount: number): boolean
+-- `sku` names the sink for the economy analytics (an item id, "SeasonFee"); without one nothing is logged.
+function PlayerData.spend(player: Player, amount: number, sku: string?): boolean
 	local s = sessions[player]
 	-- (NaN fails every comparison, so `not (amount >= 0)` turns it away; an infinite price too)
 	if not s or not (amount >= 0) or amount == math.huge or s.data.cash < amount then
@@ -386,6 +430,9 @@ function PlayerData.spend(player: Player, amount: number): boolean
 	end
 	s.data.cash -= amount
 	PlayerData.patch(player, "cash")
+	if sku then
+		PlayerData.reportCash(player, "Sink", amount, sku)
+	end
 	return true
 end
 

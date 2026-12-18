@@ -193,7 +193,7 @@ local function claimDaily(player: Player): (boolean, string?)
 	if usedSave then
 		d.saved = false
 	end
-	PlayerData.addCash(player, cash)
+	PlayerData.addCash(player, cash, "DailyReward")
 	if reward.boostMinutes then
 		PlayerData.addBoost(player, reward.boostMinutes)
 	end
@@ -223,7 +223,7 @@ local function claimPlaytime(player: Player, index: any): (boolean, string?)
 	end
 	s.playtimeClaimed[index] = true
 	local cash = PlayerData.incomeSeconds(player, gift.seconds, 50)
-	PlayerData.addCash(player, cash)
+	PlayerData.addCash(player, cash, "PlaytimeGift")
 	if gift.boostMinutes then
 		PlayerData.addBoost(player, gift.boostMinutes)
 	end
