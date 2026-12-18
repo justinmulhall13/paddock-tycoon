@@ -157,6 +157,8 @@ local function migrate(data: { [string]: any })
 	for k, v in data.island.wrenches do
 		if type(k) ~= "string" or v ~= true then
 			data.island.wrenches[k] = nil
+		end
+	end
 	local set = data.settings
 	if not ASSISTS[set.assists] then
 		set.assists = defaults.settings.assists
