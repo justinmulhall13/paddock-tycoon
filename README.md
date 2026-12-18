@@ -147,9 +147,13 @@ Design: [`DESIGN.md`](DESIGN.md). Module contracts for the Grand Prix update:
 `*.server.luau` is a Script, `*.client.luau` a LocalScript, anything else a ModuleScript.
 A big module's parts sit in a folder beside it named after it: `Services/VehicleServiceParts`
 (the car model, the free roam rules), `UI/TabletParts` (the layout and UI primitives, the card
-grid, the GARAGE, TEAM and SEASON pages) and `UI/RaceHudParts` (the racing trim and panel sizes,
-small helpers, the panel builders, the car picker). Only the module itself requires its parts;
-everything else still requires the module.
+grid, the GARAGE, TEAM and SEASON pages), `UI/RaceHudParts` (the racing trim and panel sizes,
+small helpers, the panel builders, the car picker) and `Island/RoadsParts` (sizes and part props,
+fixtures and sign boards, stations and the network types, guard rails, walls and viaduct
+structures, road signs, plazas and pads). Only the module itself requires its parts (they in turn
+require each other, never the module); everything else still requires the module. A part that
+needs the module's own state or functions gets them through its `bind`, called at the end of the
+module's load.
 
 ## Build and run
 
