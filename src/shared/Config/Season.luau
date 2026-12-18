@@ -1,6 +1,9 @@
 --!strict
--- Seasonal dressing (DESIGN.md "Seasonal: Christmas"). One switch: set Season.Christmas to false
--- (in January) and the next server start builds the normal green island with nothing festive:
+-- Seasonal dressing (DESIGN.md "Seasonal: Christmas"). Christmas is on by date: from 1 December to
+-- 6 January inclusive (UTC), decided once when this module is first required (Season.Christmas),
+-- so a server keeps what it started with until it restarts (one started on 6 January keeps the
+-- snow until then). Season.OVERRIDE (true / false; nil = by date) forces it for testing. Off, the
+-- next server start builds the normal green island with nothing festive:
 --   * terrain colours (Config/Island MaterialColors, FarView.hubColor): Grass, LeafyGrass and
 --     Ground read as snow; sand, rock, slate, basalt, lava and the sea keep their own;
 --   * every part built with Grass or LeafyGrass through Util/Geometry (lawns, verges, turf, the
@@ -8,10 +11,50 @@
 --     attributes) so lap times and the AI never change; foliage (FOLIAGE names) only frosts;
 --   * the falling snow (Controllers/Snowfall), a colder light (Build/WorldHub.lighting) and the
 --     decorations (Build/Festive, laid out by Util/FestivePlan) under workspace.Festive.
--- Pure data: no requires, so Util/Geometry and Config/Island can read it.
+-- Pure data: no requires, so Util/Geometry and Config/Island can read it. Clients follow their
+-- server: the server writes its answer to the workspace attribute "Christmas" when it first
+-- requires this module, and a client reads that (by date only if the attribute is missing).
 local Season = {}
 
-Season.Christmas = true
+-- true or false forces Christmas on or off (testing); nil decides by the date.
+Season.OVERRIDE = nil :: boolean?
+
+-- Christmas by the UTC date of a Unix time: 1 December to 6 January inclusive.
+function Season.byDate(unixTime: number): boolean
+	local d = os.date("!*t", unixTime) :: any
+	return d.month == 12 or (d.month == 1 and d.day <= 6)
+end
+
+-- The override if set, else the server's answer (on a client), else the date.
+function Season.decide(override: boolean?, unixTime: number, serverSays: boolean?): boolean
+	if override ~= nil then
+		return override
+	end
+	if serverSays ~= nil then
+		return serverSays
+	end
+	return Season.byDate(unixTime)
+end
+
+local function fromServer(): boolean?
+	local ok, said = pcall(function()
+		local run = game:GetService("RunService")
+		if run:IsClient() and not run:IsServer() then
+			return workspace:GetAttribute("Christmas")
+		end
+		return nil
+	end)
+	return if ok and type(said) == "boolean" then said else nil
+end
+
+Season.Christmas = Season.decide(Season.OVERRIDE, os.time(), fromServer())
+
+-- the server tells its clients (no game outside Roblox: the pcall just fails)
+pcall(function()
+	if game:GetService("RunService"):IsServer() then
+		workspace:SetAttribute("Christmas", Season.Christmas)
+	end
+end)
 
 -- Snow on parts (Util/Geometry): the colour, and the shade a darker grass part takes on (up to
 -- SNOW_SHADE_MAX of the way to SNOW_SHADE), so neighbouring lawns, verges and weeds still read apart.
