@@ -9,10 +9,12 @@ local Catalog = require(Shared.Config.Catalog)
 local Economy = require(Shared.Config.Economy)
 local Progress = require(Shared.Config.Progress)
 local Races = require(Shared.Config.Races)
+local Rewards = require(Shared.Config.Rewards)
 local Vehicles = require(Shared.Config.Vehicles)
 local CircuitPath = require(Shared.Track.CircuitPath)
 local Net = require(Shared.Net.Net)
 local SaveMigrate = require(Shared.Util.SaveMigrate)
+local Social = require(Shared.Config.Social)
 local SaveStore = require(script.Parent.SaveStore)
 
 local PlayerData = {}
@@ -37,6 +39,10 @@ PlayerData.DEFAULT = {
 	bestLapCars = {}, -- [trackId] = the vehicle id ("Foot" on foot) that set it
 	boostSeconds = 0, -- remaining 2x boost time (only ticks while online)
 	daily = { streak = 0, lastDay = 0, saved = false },
+	-- today's daily challenges (Services/ChallengeService, Config/Challenges): the UTC day they were
+	-- rolled for and up to three { id, goal, progress, claimed }; another day's are rolled again
+	challenges = { day = 0, list = {} :: { any } },
+	seasonTrim = 0, -- the season trim (Config/Rewards.SeasonTrims) painted on the cars' Accent; 0 = team colours
 	seasonCredit = 0, -- prepaid New Season fees (Robux product)
 	raceBoosts = 0, -- "Race Day" products: each triples the prize of one race
 	receipts = {}, -- [purchaseId] = unix time
@@ -45,6 +51,12 @@ PlayerData.DEFAULT = {
 	adminTested = false, -- the owner's admin tools gave this save cash or items: kept off the global boards
 	tutorialSeen = false, -- the how-to-play cards were finished or skipped: they show once (UI/Tutorial). Older
 	-- saves get false from SaveStore.reconcile, so everyone sees them once; an admin reset shows them again
+	onboarding = 0, -- bit mask of the onboarding funnel steps already logged (Services/Analytics), so a
+	-- rejoin never logs one again; older saves get 0 and Analytics marks what they already did, unlogged
+	-- island activities (Services/IslandActivities): trial personal bests [trialId] = seconds, and the
+	-- Golden Wrenches found [wrenchId] = true. Older saves get empty tables from SaveStore.reconcile
+	-- (no version bump: nothing to convert)
+	island = { trials = {} :: { [string]: number }, wrenches = {} :: { [string]: boolean } },
 }
 
 export type Data = typeof(PlayerData.DEFAULT)
@@ -58,13 +70,21 @@ export type Session = {
 	passes: { [string]: boolean },
 	passesChecked: boolean, -- the first pass ownership check is done (Monetization); offline pay waits for it
 	offlinePaid: boolean, -- AIDrivers has settled the time away (paid, or nothing due); until then saves keep the loaded lastOnline
-	group: boolean,
+	group: boolean, -- in the game's group (Social.groupId), checked once on join
+	friend: boolean, -- a Roblox friend is in this server (Services/Social keeps it current)
+	premium: boolean, -- Roblox Premium (Services/Social, Players.PlayerMembershipChanged)
 	joinedAt: number,
 	playtimeClaimed: { [number]: boolean },
 	lastInput: number,
 }
 
 local sessions: { [Player]: Session } = {}
+-- Services/Analytics, once it has started (setAnalytics); nil until then and in tests: nothing logged.
+export type AnalyticsHooks = {
+	cash: (player: Player, flow: string, amount: number, balance: number, sku: string) -> (),
+	event: (player: Player, name: string, value: number?, field: string?) -> (),
+}
+local analytics: AnalyticsHooks? = nil
 local loadedEvent = Instance.new("BindableEvent")
 local changedEvent = Instance.new("BindableEvent")
 PlayerData.Loaded = loadedEvent.Event -- (player, session)
@@ -113,15 +133,32 @@ local function migrate(data: { [string]: any })
 		race = defaults.race,
 		settings = defaults.settings,
 		daily = defaults.daily,
+		challenges = defaults.challenges,
+		seasonTrim = 0,
 		raceBoosts = 0,
 		seasonCredit = 0,
 		adminTested = false,
 		tutorialSeen = false,
+		onboarding = 0,
+		island = defaults.island,
 	})
 	fixType(data.stats, defaults.stats)
 	fixType(data.race, defaults.race)
 	fixType(data.settings, defaults.settings)
 	fixType(data.daily, defaults.daily)
+	fixType(data.challenges, defaults.challenges) -- the list itself is checked as it is read (Challenges.valid)
+	fixType(data.island, defaults.island)
+	-- island: only positive finite times under known-looking keys, only true for wrenches
+	for k, v in data.island.trials do
+		if type(k) ~= "string" or type(v) ~= "number" or v ~= v or v <= 0 or v == math.huge then
+			data.island.trials[k] = nil
+		end
+	end
+	for k, v in data.island.wrenches do
+		if type(k) ~= "string" or v ~= true then
+			data.island.wrenches[k] = nil
+		end
+	end
 	local set = data.settings
 	if not ASSISTS[set.assists] then
 		set.assists = defaults.settings.assists
@@ -183,12 +220,9 @@ end
 
 SaveStore.configure(PlayerData.DEFAULT, migrate)
 
+-- Trophies that add the cash bonus (the season trophies from Season 5 on are for show).
 local function trophyCount(data: Data): number
-	local n = 0
-	for _ in data.trophies do
-		n += 1
-	end
-	return n
+	return Rewards.bonusCount(data.trophies)
 end
 
 -- Remotes drop sparse numeric keys; send { ["3"] = true } instead of { [3] = true }.
@@ -213,6 +247,8 @@ local function replicatedSnapshot(s: Session): { [string]: any }
 		bestLapCars = d.bestLapCars,
 		boostSeconds = d.boostSeconds,
 		daily = d.daily,
+		challenges = d.challenges,
+		seasonTrim = d.seasonTrim,
 		seasonCredit = d.seasonCredit,
 		race = d.race,
 		raceBoosts = d.raceBoosts,
@@ -226,6 +262,7 @@ local function replicatedSnapshot(s: Session): { [string]: any }
 		joinedAt = s.joinedAt,
 		playtimeClaimed = stringKeys(s.playtimeClaimed),
 		tutorialSeen = d.tutorialSeen,
+		island = d.island,
 	}
 end
 
@@ -309,11 +346,13 @@ local function mult(player: Player, withBoost: boolean): number
 		cashPass = s.passes.CashX2 == true,
 		vip = s.passes.VIP == true,
 		group = s.group,
+		friend = s.friend,
+		premium = s.premium,
 		boostMult = if withBoost and s.data.boostSeconds > 0 then 2 else 1,
 	})
 end
 
--- Global cash multiplier (rebirths, passes, group, active boost).
+-- Global cash multiplier (rebirths, passes, group, friend, Premium, active boost).
 function PlayerData.globalMult(player: Player): number
 	return mult(player, true)
 end
@@ -353,8 +392,39 @@ function PlayerData.lapPayout(player: Player): number
 	return Progress.lapPayout(s.derived, PlayerData.globalMult(player))
 end
 
+function PlayerData.setAnalytics(hooks: AnalyticsHooks?)
+	analytics = hooks
+end
+
+-- Tells Analytics about a cash change that has happened ("Source" or "Sink", a positive amount,
+-- `sku` saying what for). addCash and spend call it when given a sku; Purchases calls it for the
+-- cash a New Season clears. Never errors.
+function PlayerData.reportCash(player: Player, flow: string, amount: number, sku: string)
+	local s = sessions[player]
+	local hooks = analytics
+	if hooks and s and amount > 0 then
+		local ok, err = pcall(hooks.cash, player, flow, amount, s.data.cash, sku)
+		if not ok then
+			warn("[PlayerData] analytics: " .. tostring(err))
+		end
+	end
+end
+
+-- A custom analytics event (Services/Analytics: "NewSeason", "GrandPrixFinish"); never errors.
+function PlayerData.logEvent(player: Player, name: string, value: number?, field: string?)
+	local hooks = analytics
+	if hooks and sessions[player] then
+		local ok, err = pcall(hooks.event, player, name, value, field)
+		if not ok then
+			warn("[PlayerData] analytics: " .. tostring(err))
+		end
+	end
+end
+
 -- Adds cash that has already had multipliers applied. Use for laps, AI drivers, race prizes, products.
-function PlayerData.addCash(player: Player, amount: number)
+-- `sku` names the source for the economy analytics ("Lap", "GrandPrix", ...); without one (the
+-- admin tools) nothing is logged.
+function PlayerData.addCash(player: Player, amount: number, sku: string?)
 	local s = sessions[player]
 	-- (never NaN, a negative or an infinite amount: cash stays a whole, finite number)
 	if not s or amount ~= amount or amount <= 0 or amount == math.huge then
@@ -365,6 +435,9 @@ function PlayerData.addCash(player: Player, amount: number)
 	s.data.lifetimeCash += amount
 	player:SetAttribute("LifetimeCash", s.data.lifetimeCash)
 	PlayerData.patch(player, "cash")
+	if sku then
+		PlayerData.reportCash(player, "Source", amount, sku)
+	end
 end
 
 -- The owner's admin tools (AdminService, DevHook) gave this save cash, items or passes: it is
@@ -378,7 +451,8 @@ function PlayerData.markAdminTested(player: Player)
 	player:SetAttribute("AdminTested", true)
 end
 
-function PlayerData.spend(player: Player, amount: number): boolean
+-- `sku` names the sink for the economy analytics (an item id, "SeasonFee"); without one nothing is logged.
+function PlayerData.spend(player: Player, amount: number, sku: string?): boolean
 	local s = sessions[player]
 	-- (NaN fails every comparison, so `not (amount >= 0)` turns it away; an infinite price too)
 	if not s or not (amount >= 0) or amount == math.huge or s.data.cash < amount then
@@ -386,6 +460,9 @@ function PlayerData.spend(player: Player, amount: number): boolean
 	end
 	s.data.cash -= amount
 	PlayerData.patch(player, "cash")
+	if sku then
+		PlayerData.reportCash(player, "Sink", amount, sku)
+	end
 	return true
 end
 
@@ -411,6 +488,32 @@ function PlayerData.setPass(player: Player, key: string, owned: boolean)
 	end
 	s.passes[key] = owned
 	PlayerData.patch(player, "passes")
+	PlayerData.patch(player, "incomeRate")
+end
+
+-- The friend bonus or the Premium perk ("friend" / "premium") turned on or off for a player
+-- (Services/Social). Not saved. Mirrored on the player as the FriendBonus / PremiumBonus
+-- attributes for the HUD chip, and it moves the income estimate like a pass does.
+function PlayerData.setBonus(player: Player, kind: string, on: boolean)
+	local s = sessions[player]
+	if not s then
+		return
+	end
+	if kind == "friend" then
+		if s.friend == on then
+			return
+		end
+		s.friend = on
+		player:SetAttribute("FriendBonus", on)
+	elseif kind == "premium" then
+		if s.premium == on then
+			return
+		end
+		s.premium = on
+		player:SetAttribute("PremiumBonus", on)
+	else
+		return
+	end
 	PlayerData.patch(player, "incomeRate")
 end
 
@@ -444,10 +547,14 @@ local function onPlayerAdded(player: Player)
 		SaveStore.release(player.UserId, player)
 		return
 	end
+	-- The group bonus: the owning group when the game belongs to one (game.CreatorType Group,
+	-- game.CreatorId is then the group's id), else Config/Social.GROUP_ID when it is set, else none.
+	-- Checked once per join (Roblox caches IsInGroup per server).
 	local inGroup = false
-	if game.CreatorType == Enum.CreatorType.Group then
+	local groupId = Social.groupId(game.CreatorType == Enum.CreatorType.Group, game.CreatorId, Social.GROUP_ID)
+	if groupId then
 		local ok, result = pcall(function()
-			return player:IsInGroup(game.CreatorId)
+			return player:IsInGroup(groupId)
 		end)
 		inGroup = ok and result == true
 	end
@@ -463,6 +570,8 @@ local function onPlayerAdded(player: Player)
 		passesChecked = false,
 		offlinePaid = false,
 		group = inGroup,
+		friend = false,
+		premium = false,
 		joinedAt = workspace:GetServerTimeNow(),
 		playtimeClaimed = {},
 		lastInput = os.clock(),
@@ -483,6 +592,7 @@ local function onPlayerAdded(player: Player)
 	player:SetAttribute("Assists", data.settings.assists)
 	player:SetAttribute("Gearbox", data.settings.gearbox)
 	player:SetAttribute("Camera", data.settings.camera)
+	player:SetAttribute("GroupBonus", inGroup)
 	loadedEvent:Fire(player, s)
 	PlayerData.sync(player)
 end

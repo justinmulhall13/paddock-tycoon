@@ -1927,10 +1927,11 @@ local function payout(r: Race, car: Car, pos: number, fastestLap: boolean): numb
 	end
 	cash = math.floor(cash + 0.5)
 	if cash > 0 then
-		PlayerData.addCash(p, cash)
+		PlayerData.addCash(p, cash, "GrandPrix")
 	end
 	local d = s.data.race
 	if car.finished then
+		PlayerData.logEvent(p, "GrandPrixFinish", pos, e.key)
 		d.finishes += 1
 		if pos == 1 then
 			d.wins += 1

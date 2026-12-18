@@ -9,10 +9,13 @@
 --     line and the cash sits in the middle of the panel.
 --   * 2X BOOST pill under it: sells the 15-minute 2x boost (Robux pill); while a boost runs it
 --     turns green and counts down. Clicking it always offers the boost (it stacks).
+--   * Bonus chip right of the 2X BOOST pill (DESIGN "Social bonuses"): "FRIEND BONUS +10%",
+--     "PREMIUM BONUS +10%" or both, from the FriendBonus / PremiumBonus attributes the server puts on
+--     you (Services/Social). Small and plain; folds away with the 2X pill on a race screen.
 --   * Side menu: two narrow columns of 44 px Kit.iconButtons with their captions in small dark
 --     tags. The free buttons first (PADDOCK, HQ, REWARDS, FIND NEXT: Controllers/PadGuide's yellow
 --     button with a down arrow, white-outlined while it leads to a pad, FEEDBACK: UI/Feedback's
---     speech bubble), then SHOP and the Robux offers (2X CASH, VIP, FLY
+--     speech bubble, INVITE: UI/Invite's two figures, only where Roblox lets you invite), then SHOP and the Robux offers (2X CASH, VIP, FLY
 --     CAR: a small Robux price pill under the caption, hidden once owned), the buttons other modules register
 --     (PADDOCK, HQ, REWARDS) and Offers' timed STARTER button.
 --   * Drawn at whole-number scale (Kit.hudScale: crisp text, 14 px captions). The columns sit
@@ -30,7 +33,7 @@
 --   TopBar.registerButton(name, icon?, callback): TextButton
 --       icon: an asset id ("rbxassetid://..."), a built-in icon key (Tablet / HQ, Paddock / Garage,
 --       Shop / Bag / Cart, Rewards / Gift, Trophy, Flag / Race, Settings, Car, Find / Arrow, Feedback /
---       Bubble), a 1-3 character
+--       Bubble, Invite / Friends, Map), a 1-3 character
 --       glyph, or nil (drawn from the name)
 --   TopBar.registerOffer(name, spec, callback): TextButton   a Robux offer with a price pill under it
 --   TopBar.setBadge(name, value)   true / number / string shows a badge, false / 0 / nil hides it
@@ -56,6 +59,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Teams = require(Shared.Config.Teams)
 local Races = require(Shared.Config.Races)
 local ShopConfig = require(Shared.Config.Shop)
+local Economy = require(Shared.Config.Economy)
+local SocialConfig = require(Shared.Config.Social)
 local Format = require(Shared.Util.Format)
 local Kit = require(script.Parent.Kit)
 local RaceCalm = require(script.Parent.RaceCalm)
@@ -74,11 +79,14 @@ TopBar.AccentChanged = accentEvent.Event
 
 local L = {
 	EDGE_X = 8, -- from the safe area's left edge
+	PHONE_EDGE = 4, -- EDGE_X and TOP_GAP on a phone (Kit.isPhone), hard into the corner
 	TOP_GAP = 8, -- below the Roblox top bar
 	BOTTOM_GAP = 12,
 	COL_W = 192, -- cash panel (176 before the livery); it widens when the chips or the rate need the room
 	CHIP_TOP = 10, -- the team and season chips straddle the cash panel's top edge
 	CHIP_H = 20,
+	MORE_H = 24, -- the MORE hint under a side menu that scrolls
+	MORE_GAP = 4, -- between the menu's last visible row and MORE
 	CHIP_PAD = 8, -- chip text inset, each side
 	CHIP_INSET = 8, -- chips from the cash panel's left and right ends
 	CASH_H = 52,
@@ -124,6 +132,8 @@ local ORDER: { [string]: number } = {
 	REWARDS = 2,
 	["FIND NEXT"] = 3,
 	FEEDBACK = 4, -- UI/Feedback: bug reports and suggestions (2026-12-05)
+	MAP = 5, -- UI/IslandMap: the island map, waypoints, time trials and Golden Wrenches
+	INVITE = 6, -- UI/Invite: Roblox's invite prompt (hidden where invites can't be sent)
 	SHOP = 10,
 	STARTER = 11,
 	["2X CASH"] = 12,
@@ -139,6 +149,8 @@ local NAV_COLOR: { [string]: Color3 } = {
 	REWARDS = C.Green,
 	["FIND NEXT"] = C.Yellow, -- the pad guide's own yellow (its trail, ring and arrow)
 	FEEDBACK = C.Blue,
+	INVITE = C.Purple,
+	MAP = C.Green,
 }
 
 type Builtin = { name: string, item: string, icon: string, color: Color3 }
@@ -195,7 +207,10 @@ type Ui = {
 	boost: TextButton,
 	boostText: TextLabel,
 	boostPill: Kit.RobuxPill,
+	bonusChip: Frame,
+	bonusText: TextLabel,
 	grid: ScrollingFrame,
+	more: TextButton,
 	livery: Frame,
 	tape: Frame,
 }
@@ -394,6 +409,11 @@ local ICON_ALIAS: { [string]: string } = {
 	report = "bubble",
 	chat = "bubble",
 	bubble = "bubble",
+	invite = "friends",
+	friends = "friends",
+	friend = "friends",
+	map = "map",
+	["island map"] = "map",
 }
 
 local W = Color3.new(1, 1, 1)
@@ -522,6 +542,20 @@ local function drawKind(holder: Frame, kind: string, size: number)
 		for i = 0, 2 do
 			piece(holder, k, 4.5 + i * 4, 6.5, 3, 3, 2, ink, false, 4)
 		end
+	elseif kind == "friends" then
+		-- two figures side by side (INVITE): a head and rounded shoulders each, the front one bigger
+		piece(holder, k, 0, 10, 10, 9, 4, W, true, 0)
+		piece(holder, k, 2, 3, 6, 6, 3, W, true, 1)
+		piece(holder, k, 7, 9, 13, 10, 5, W, true, 2)
+		piece(holder, k, 10, 1, 7, 7, 3.5, W, true, 3)
+	elseif kind == "map" then
+		-- a folded map (MAP): three panels folded in a zigzag, a road across them and a red pin
+		piece(holder, k, 1, 4, 6, 15, 1, W, true, 0)
+		piece(holder, k, 7, 1, 6, 15, 1, W, true, 1)
+		piece(holder, k, 13, 4, 6, 15, 1, W, true, 0)
+		piece(holder, k, 2.5, 13, 15, 2, 1, C.Green, false, 2)
+		piece(holder, k, 9, 3, 6, 6, 3, C.Red, true, 3)
+		piece(holder, k, 11, 8, 2, 4, 1, C.Red, false, 3)
 	elseif kind == "car" then
 		-- an open-wheel race car side-on: rear wing, cockpit, body, front wing, two big wheels
 		piece(holder, k, 15, 6, 2, 4, 0, W, true, 0)
@@ -579,11 +613,28 @@ end
 -- Build
 
 local CHIP_TEXT = 14
+local MORE_TEXT = "MORE" -- the scroll hint under a side menu that scrolls
+local MORE_TEXT_SIZE = 14
 -- The cash amount's y with the rate line under it, and centred without it. The rate line sits
 -- 2 px higher than before the kerb tape, whose top outline is at CASH_H - 6.
 local AMOUNT_Y_RATE = 8
 local AMOUNT_Y_ALONE = (L.CASH_H - 26) // 2
 local RATE_Y = 31
+
+-- How far the side menu scrolls and one row's step, both in screen px: CanvasPosition is measured
+-- after the UIScale, unlike CanvasSize (Studio review 2026-12-18: at the phone scale 0.8 a design-px
+-- step left a sliver of the next row showing). Set by layout; scrollMax 0 = it fits.
+local scrollMax = 0
+local scrollStep = 1
+
+-- MORE shows while the side menu scrolls and its end is still out of view.
+local function moreVisible()
+	local u = ui
+	if not u then
+		return
+	end
+	u.more.Visible = u.grid.Visible and scrollMax > 0 and u.grid.CanvasPosition.Y < scrollMax - 2
+end
 
 local function chip(parent: Instance, name: string, color: Color3): (Frame, TextLabel)
 	local f = Kit.frame({
@@ -646,10 +697,19 @@ local function boostWidth(): number
 	return math.max(fredokaWidth("2X BOOST", 18), fredokaWidth("2X  00:00", 18), fredokaWidth("2X  0:00:00", 18)) + 2
 end
 
+-- The bonus chip: 6 px right of the 2X pill, centred on its row; hidden with it on a race screen.
+local bonusLabel: string? = nil
+local function placeBonus(u: Ui)
+	local y = L.CHIP_TOP + L.CASH_H + L.GAP + (L.BOOST_H - L.CHIP_H) // 2
+	u.bonusChip.Position = UDim2.fromOffset(u.boost.Size.X.Offset + 6, y)
+	u.bonusChip.Visible = bonusLabel ~= nil and u.boost.Visible
+end
+
 -- The 2X pill: its text area (sized once for its widest text), then the Robux price pill.
 local function fitBoost(u: Ui)
 	local pillW = u.boostPill.root.Size.X.Offset
 	u.boost.Size = UDim2.fromOffset(even(10 + boostTextW + 8 + pillW + 5), L.BOOST_H)
+	placeBonus(u)
 end
 
 local function build(): Ui
@@ -806,6 +866,9 @@ local function build(): Ui
 		Attention = "none",
 	})
 
+	-- Bonus chip (friend / Premium), right of the 2X BOOST pill; placed by placeBonus
+	local bonusChip, bonusText = chip(root, "Bonus", C.Green)
+
 	-- Side-menu grid (scrolls only when the screen is too short for it) ------------------------
 	local grid = Instance.new("ScrollingFrame")
 	grid.Name = "Grid"
@@ -821,6 +884,42 @@ local function build(): Ui
 	grid.Selectable = false
 	grid.ZIndex = 2
 	grid.Parent = root
+
+	-- MORE hint under a grid that scrolls (2026-12-18, the owner: on a short phone screen only the
+	-- first row shows and nothing said the rest scrolls). A tap scrolls one row; hidden at the end.
+	local more = Instance.new("TextButton")
+	more.Name = "More"
+	more.AutoButtonColor = true
+	more.BackgroundColor3 = C.Carbon
+	more.BorderSizePixel = 0
+	more.Text = ""
+	more.Size = UDim2.fromOffset(even(fredokaWidth(MORE_TEXT, MORE_TEXT_SIZE) + 2 * L.CHIP_PAD), L.MORE_H)
+	more.ZIndex = 5
+	more.Visible = false
+	Kit.corner(more, 8)
+	Kit.stroke(more, C.Outline, 2, 0)
+	Kit.text({
+		Name = "Text",
+		Text = MORE_TEXT,
+		Font = Kit.Fonts.Title,
+		TextSize = MORE_TEXT_SIZE,
+		Color = Kit.inkOn(C.Carbon, MORE_TEXT_SIZE),
+		XAlign = Enum.TextXAlignment.Center,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 6,
+		Parent = more,
+	})
+	more.Parent = root
+	more.Activated:Connect(function()
+		-- one row of buttons and their caption tags per tap, landing on a whole row
+		local maxY = math.max(0, scrollMax)
+		local row = math.floor(grid.CanvasPosition.Y / scrollStep + 0.5)
+		local target = math.min(maxY, (row + 1) * scrollStep)
+		TweenService:Create(grid, SLIDE, { CanvasPosition = Vector2.new(0, target) }):Play()
+	end)
+	grid:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		moreVisible()
+	end)
 
 	gui.Parent = player:WaitForChild("PlayerGui")
 
@@ -839,7 +938,10 @@ local function build(): Ui
 		boost = boost,
 		boostText = boostText,
 		boostPill = boostPill,
+		bonusChip = bonusChip,
+		bonusText = bonusText,
 		grid = grid,
+		more = more,
 		livery = livery,
 		tape = tape,
 	}
@@ -870,6 +972,12 @@ end
 -- Layout
 
 -- Top of the free area (gui px): just under the Roblox top bar.
+local phone = false -- Kit.isPhone at the last layout: smaller scale, tighter edges
+
+local function edgeX(): number
+	return if phone then L.PHONE_EDGE else L.EDGE_X
+end
+
 local function topLimit(u: Ui): number
 	local ok, inset = pcall(function(): any
 		return (GuiService :: any).TopbarInset
@@ -880,7 +988,8 @@ local function topLimit(u: Ui): number
 		local guiInset = GuiService:GetGuiInset()
 		barBottom = inset.Max.Y - guiInset.Y - u.gui.AbsolutePosition.Y
 	end
-	return math.max(L.TOP_GAP, math.floor(barBottom + L.TOP_GAP))
+	local gap = if phone then L.PHONE_EDGE else L.TOP_GAP
+	return math.max(gap, math.floor(barBottom + gap))
 end
 
 -- Top of DriveInput's touch steering (gui px) while it is on screen.
@@ -1052,8 +1161,11 @@ local function layout(animated: boolean)
 	if size.X < 50 or size.Y < 50 then
 		return
 	end
+	local cam0 = workspace.CurrentCamera
+	phone = Kit.isPhone(if cam0 then cam0.ViewportSize else size)
 	local HEAD = headH()
 	u.boost.Visible = not quiet
+	placeBonus(u)
 	u.grid.Position = UDim2.fromOffset(-L.PAD_L, HEAD)
 	local list = visibleEntries()
 	local n = #list
@@ -1067,7 +1179,7 @@ local function layout(animated: boolean)
 		bottom = math.min(bottom, math.floor(size.Y * (1 - L.THUMB_RESERVE)))
 	end
 	local cam = workspace.CurrentCamera
-	local s = Kit.hudScale(if cam then cam.ViewportSize else size)
+	local s = Kit.cornerScale(if cam then cam.ViewportSize else size)
 	local avail = math.max(HEAD * s, bottom - top)
 	-- two columns; three where the screen is too short; then the grid scrolls
 	local cols = 2
@@ -1084,7 +1196,19 @@ local function layout(animated: boolean)
 	local viewH = gridH
 	if (HEAD + gridH) * s > avail then
 		local firstRow = L.PAD_T + L.BTN + TAG_HANG + L.PAD_B
-		viewH = math.max(math.min(gridH, firstRow), math.floor(avail / s) - HEAD)
+		viewH = math.max(math.min(gridH, firstRow), math.floor(avail / s) - HEAD - L.MORE_GAP - L.MORE_H)
+		-- whole rows only: a sliver of the next row under the last one looked broken (Studio review
+		-- 2026-12-18, Galaxy A16)
+		local function rowsBottom(r: number): number
+			return (if tops[r + 1] then tops[r + 1] - L.ROW_GAP else gridH - L.PAD_B) + L.PAD_B
+		end
+		local fit = 1
+		for r = 2, #tops do
+			if rowsBottom(r) <= viewH then
+				fit = r
+			end
+		end
+		viewH = math.min(viewH, rowsBottom(fit))
 	end
 	local scrolls = viewH < gridH
 
@@ -1105,13 +1229,28 @@ local function layout(animated: boolean)
 	u.grid.CanvasSize = UDim2.fromOffset(0, gridH)
 	u.grid.ScrollingEnabled = scrolls
 	u.grid.ScrollBarThickness = if scrolls then 4 else 0
+	scrollMax = if scrolls then (gridH - viewH) * s else 0
+	scrollStep = (L.BTN + TAG_HANG + L.ROW_GAP) * s
+	-- MORE goes under the menu when that still clears the thumbstick, else beside the visible row
+	-- (Studio review 2026-12-18: on a Galaxy A16 under the first row it sat on the thumbstick ring)
+	local under = (HEAD + viewH + L.MORE_GAP + L.MORE_H) * s <= avail
+	local besideX = gw - L.PAD_L + L.MORE_GAP
+	if under then
+		u.more.Position = UDim2.fromOffset(L.BTN_X, HEAD + viewH + L.MORE_GAP)
+	else
+		u.more.Position = UDim2.fromOffset(besideX, HEAD + L.PAD_T + (L.BTN - L.MORE_H) // 2)
+	end
+	moreVisible()
 
 	local w = math.max(cashW, gw - L.PAD_L)
-	local h = HEAD + viewH
+	if scrolls and not under then
+		w = math.max(w, besideX + u.more.Size.X.Offset)
+	end
+	local h = HEAD + viewH + (if scrolls and under then L.MORE_GAP + L.MORE_H else 0)
 	u.root.Size = UDim2.fromOffset(w, h)
 	u.scale.Scale = s
 	-- hugs the corner: straight under the Roblox top bar
-	local x = if hidden or not shown then -math.ceil(w * s) - 24 else L.EDGE_X
+	local x = if hidden or not shown then -math.ceil(w * s) - 24 else edgeX()
 	moveRoot(u, UDim2.fromOffset(x, top), animated and shown)
 end
 
@@ -1279,6 +1418,25 @@ local function onRebirths()
 		fitHead(u)
 		layout(false)
 	end
+end
+
+-- The friend bonus and the Premium perk the server has turned on for you (Services/Social).
+local function refreshBonus()
+	local text = SocialConfig.chipText(
+		player:GetAttribute("FriendBonus") == true,
+		player:GetAttribute("PremiumBonus") == true,
+		Economy.FRIEND_MULT,
+		Economy.PREMIUM_MULT
+	)
+	bonusLabel = text
+	local u = ui
+	if not u then
+		return
+	end
+	if text then
+		setChipText(u.bonusChip, u.bonusText, text)
+	end
+	placeBonus(u)
 end
 
 local refreshOffers: () -> ()
@@ -1527,7 +1685,7 @@ function TopBar.menuRight(): number?
 		return nil
 	end
 	local w = u.root.Size.X.Offset * u.scale.Scale
-	return math.ceil(u.gui.AbsolutePosition.X + L.EDGE_X + w) -- its resting place, even mid-slide
+	return math.ceil(u.gui.AbsolutePosition.X + edgeX() + w) -- its resting place, even mid-slide
 end
 
 function TopBar.button(name: string): GuiObject?
@@ -1669,6 +1827,9 @@ function TopBar.init()
 	end)
 
 	task.spawn(watchPlots)
+	player:GetAttributeChangedSignal("FriendBonus"):Connect(refreshBonus)
+	player:GetAttributeChangedSignal("PremiumBonus"):Connect(refreshBonus)
+	refreshBonus()
 	task.spawn(function()
 		State.ready()
 		onCash()

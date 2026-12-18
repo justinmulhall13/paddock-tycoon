@@ -352,7 +352,9 @@ and the calibration fits. It also passes under plain `luau`, with its timing bud
      s 10,844 on its left in the top hairpin, where the Windward Ladder's cut cone falls about 52 at
      70° to 75° below a ridge the road's own cut bank makes, and s 11,380 on its right beside the
      summit pad);
-   - cone ends have no step; trail ends meet their through roads within 0.25; the lava causeway.
+   - cone ends have no step; trail ends meet their through roads within 0.25; the lava causeway,
+     the reset stopping at the basalt shelf (radii 200 and 210), and a walker's feet on every lava
+     surface column (the Lava zone, sampled every 4) counting as in lava and on no shelf column.
 8. **Points of interest:** pad rectangles inside their pads and not overlapping, non-road
    rectangles 12 clear of road mouths, signs at least 8 clear of a verge, the plume in Lava and at
    least 40 clear of the road, the lighthouse plinth, the pier depths, turbines on the mesa top, the
@@ -644,6 +646,18 @@ s 348..428.
 - **Markings:** a dashed centre line, 0.5 × 12 every 24, 0.05 proud, CanCollide and CanQuery false,
   tagged `NightNeon`.
 - **Hairpins:** widened on the inside to a 36 surface, with a chevron board on the outside.
+- **Merged runs** (`Roads` mergeRuns, a job per road after all its pieces). Where consecutive
+  segments built the same strip (the asphalt, a kerb or a skirt) as one box Part each, end to end
+  (ends within 0.01) in one plane and one line, the run becomes one Part: the first box stretched
+  over the run, moved into the piece that holds the run's middle, the others destroyed. Every corner
+  of every box in a run lies within `MERGE_TOL` 0.002 of the merged box (`KERB_SINK` is 0.02); a
+  run ends at a colour change (the hairpin kerbs), at a strip that is not one box and at `MERGE_MAX`
+  256 studs (`Island.Streaming.minRadius`, so no point of a run is more than 128 from its middle,
+  in its piece). As built: 1,912 parts fewer (kerbs 816, skirts 633, asphalt 463). Only that much
+  merges: on plan straights the strips are already up to 64 long, and almost every kerb and skirt
+  part is on a curve (a trapezoid's Part and its two end wedges, or two triangles' four wedges),
+  where no two strips share a plane; the 10,000 to 15,000 once estimated would need a change of
+  look.
 
 **Folds as built** (`tools/measure_island.luau`, across every edge between asphalt faces, at a
 quarter, half and three quarters of each edge). The largest per road:
@@ -737,11 +751,14 @@ Original names, no abbreviations; FredokaOne, white on dark green (directions) o
   the sign stands on the left: 4 of 39 (Ember Basin Road s 3,001, from the east to the Crater Road
   turnoff; the Sentinel Coast Road s 6,870, from the east to the Windward Ladder turnoff; the
   Frostcrown Road s 5,036, going up to the Harebell turnoff; the Anvil Road s 30, its own sign at
-  Bayshore Road East). Six of the 45 have no clear spot on either side and are not built: on the
-  through road, the Anvil Road toward Bayshore Road East at the Anvil Climb turnoff and Ember Basin
-  Road eastbound at the Lava Track turnoff; on the branch, the Anvil Road at its Coast Road end, the
-  Anvil Climb at its start, the Crater Road at its Ember Basin Road start and the Windward Ladder at
-  its Sentinel Coast Road end. `measure_island` checks every arrow and side on the boards as built
+  Bayshore Road East). Where neither side has a spot in that search, a through-road sign takes the
+  first clear spot nearer the tee, every 2 studs up to the mouth's near edge, right then left: Ember
+  Basin Road eastbound at the Lava Track turnoff stands at s 1,109 on the right (the Cinder Lands
+  Viaduct ends at s 1,104, its wing walls at 1,108, the mouth starts at 1,117.6), and the Anvil
+  Road toward Bayshore Road East at the Anvil Climb turnoff at s 1,992.7 on the right, 28 before
+  the tee. Four of the 45 have no clear spot and are not built, all on branches: the Anvil Road at
+  its Coast Road end, the Anvil Climb at its start, the Crater Road at its Ember Basin Road start
+  and the Windward Ladder at its Sentinel Coast Road end. `measure_island` checks every arrow and side on the boards as built
   (reader heading -LookVector, right = heading x Up) and fails a wrong arrow or more than 4 boards
   on the left.
 - **Place signs** on every pad and gate ("West Gate", "Free roam starts here"), and region signs:
@@ -750,11 +767,17 @@ Original names, no abbreviations; FredokaOne, white on dark green (directions) o
   SurfaceGuis to 136 of 140).
 - **Structure name plaques** at both ends of every viaduct and causeway (bridge and arch plaques are
   the bridges builder's).
+- **Bridge name signs** on the four bridge pads (Windward and Emberline, West and East Plaza): a
+  22-wide brown place sign with the bridge's name where the deck leaves the pad, on the right of the
+  traffic heading onto the bridge, its inner edge 2 beyond the deck slab's edge (|lateral| 35 to 57
+  from the deck's axis), facing that traffic, inset from the pad edge by the first of 6, 10, 14,
+  18, 24 and 30 that stands 3 clear of every lamp post and out of every other mouth (as built: 6 on
+  the Emberline plazas, 10 on the Windward plazas, beside the corner lamps at lateral 55).
 - **Furniture:** lamps on the gate plazas (8 each) and pads (4 each), chevron boards, parking bays.
   Each gate plaza also has a gatehouse kiosk either side of the gate sign, 10 planters with shrubs
   behind the bays and 6 more (unlit) lamp posts.
-- As built: 113 SurfaceGui signs and 36 lights from the roads builder; 284 sign parts (SignPost,
-  SignBoard, Plaque).
+- As built: 119 SurfaceGui signs and 36 lights from the roads builder; 290 sign parts (SignPost,
+  SignBoard, Plaque) beside the roads, and the 4 bridge signs' 12 parts with the pads.
 
 ---
 
@@ -929,7 +952,7 @@ depots), 3 over its top; failing that, the gate bay.
 |---|---|---|
 | Hub box | inside \|x\| < 1,328 and \|z\| < 1,300 at any height (the flying car excepted: §6.5) | back to its gate bay |
 | Water | a ground car's chassis under `WATER_Y` + 4 over `IslandShape.isWater` ground for 1 s; backup under `WATER_Y` - 4 anywhere outside the hub | nearest road |
-| Lava | `IslandShape.lavaAt`: within 221 of the crater centre and under 463 | the causeway at once |
+| Lava | `IslandShape.lavaAt`: on the lava surface (about radius 195 of the crater centre) and under lake + 5 | the causeway at once (the nearest road if no Crater Road is built) |
 | Map edge | \|x\| or \|z\| over `MAP_HALF` 7,400, or under `MAP_FLOOR` -60 | nearest road, else nearest pad |
 | Speed | over 1.35 × top speed + 20, with strikes | measured on horizontal speed only |
 
@@ -937,7 +960,8 @@ A reset that moves a car more than `Streaming.farReset` 512 runs in its own task
 target in first, then pivots the car.
 
 The same guard checks every player on foot (not seated): feet (the HumanoidRootPart centre less 3)
-in the lava lake put them straight back on the causeway with the same message, no damage. Getting
+in the lava lake put them straight back on the causeway with the same message, no damage (the
+nearest road, as for a car, if no Crater Road is built). Getting
 out of a flyer over the lake is refused ("Fly over solid ground to get out"), as over the sea.
 
 ### 6.5 Flight
@@ -1105,7 +1129,7 @@ IslandShape.vergeDepth(e): number
 IslandShape.cutRise(e): number
 IslandShape.fillDrop(e): number
 IslandShape.isWater(x, z): boolean                                 -- never in the hub
-IslandShape.lavaAt(x, y, z): boolean                               -- r < rimR * lakeFrac (221), y < 463
+IslandShape.lavaAt(x, y, z): boolean                               -- on the lava surface (r about 195), y < lake + 5
 IslandShape.inHub(x, z): boolean
 IslandShape.material(zone, h, slope, x, z, d): string
 IslandShape.regionAt(x, z): Island.Region
@@ -1208,20 +1232,21 @@ Set in `Island.Budget`; measured by `tools/measure_island.luau` and modelled by 
 
 | Budget | Limit | Measured |
 |---|---|---|
-| Island parts | 75,000 (check margin 300) | 65,309: Roads 49,077 (segments 46,644, walls 256, pads 400, plazas 636, footbridges 108, flares 197, armour 332, signs 284, other 220), Bridges 5,600, Landmarks 9,747 (dressing 9,000), Silhouettes 885 |
-| Island parts in any 1,024-stud circle | 14,000 | 10,417 at (-3,584, 3,328), the Windward Ladder's windings under the summit, + 857 Persistent = 11,274 |
-| Gate circles, hub included | 14,000 | West Gate 1,995 island + 857 + hub 3,519 = 6,371; East Gate 1,349 + 857 + 3,121 = 5,327 |
-| Persistent parts | 900 | 857 |
+| Island parts | 75,000 (check margin 300) | 63,590: Roads 47,358 (segments 44,883, walls 256, pads 412, plazas 650, footbridges 108, flares 207, armour 332, signs 290, other 220), Bridges 5,600, Landmarks 9,747 (dressing 9,000), Silhouettes 885 |
+| Island parts in any 1,024-stud circle | 14,000 | 10,289 at (-3,584, 3,328), the Windward Ladder's windings under the summit, + 885 Persistent = 11,174 |
+| Gate circles, hub included | 14,000 | West Gate 1,963 island + 885 + hub 6,497 = 9,345; East Gate 1,445 + 885 + 5,451 = 7,781 |
+| Persistent parts | 900 | 885 |
 | Lights (no shadows) | 170, 40 per circle | 110, 26 |
-| SurfaceGuis | 140, 30 per circle | 127, 13 |
-| Dressing | 9,000, 1,500 per circle | 9,000, 1,012 |
+| SurfaceGuis | 140, 30 per circle | 133, 14 |
+| Dressing | 9,000, 1,500 per circle | 9,000, 1,048 |
 | Height function | island average ≤ 10 µs per column with native code | 3.8 µs (4.8 on land chunks; load-sensitive) |
 | Generation (fallback) | 180 s of server CPU; 8 ms slices; the ±2,048 square within 20 s | about 3 to 8 minutes of wall time |
 | Client memory, island share | 160 MB | estimated about 50 MB at the target radius |
 
-Segment parts by road: anvil 1,621, anvil_climb 1,597, bayshore_e 3,087, bayshore_w 2,965,
-brightwater 915, coast 7,360, crater 6,438, ember_basin 2,793, frostcrown 6,268, harebell 2,168,
-ladder 7,435, sentinel 3,395, sunrise 590. They include the split strips, the shorter joints in
+Segment parts by road (after the merged runs, which took 1,912): anvil 1,518, anvil_climb 1,550,
+bayshore_e 2,986, bayshore_w 2,898, brightwater 852, coast 6,657, crater 6,363, ember_basin 2,667,
+frostcrown 6,096, harebell 2,132, ladder 7,336, sentinel 3,285, sunrise 531 (and 12 for the car
+bridges). They include the split strips, the shorter joints in
 vertical curves and across tee warps, the rails over steep falls and the rail turns at the viaduct
 ends (the pad rails count with the pads: 34 parts). The winding roads take 9,068 fewer road parts
 than master's switchback stacks (57,845). The hub and circuit add 11,580 parts.

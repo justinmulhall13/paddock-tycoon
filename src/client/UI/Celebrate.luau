@@ -1,20 +1,24 @@
 --!strict
 -- Short moments for Net.event("Celebrate") (kind, id):
 --   Purchase (Catalog / Shop id), Trophy (Rewards id), Season (season number), Record (track id),
---   Daily (streak day), RaceWin, Podium (race moments read RaceResult).
+--   Daily (streak day), FirstLap (the cash the first ever plot lap paid), RaceWin, Podium (race
+--   moments read RaceResult).
 --
 -- The big moments (Season, RaceWin, Podium) are a banner sweep: a bright blue band opens
 -- across the upper third, an accent sweep runs through it, eyebrow + title + subtitle slide in,
 -- with confetti from a pool of Frames, Sfx, and a light camera shake for Season and RaceWin.
 --
--- The everyday moments (Purchase, Trophy, Daily, Record) stay out of the way: a slim outlined strip
+-- The everyday moments (Purchase, Trophy, Daily, Record, FirstLap) stay out of the way: a slim outlined strip
 -- at the top centre (eyebrow + title, no subtitle; merged moments show "+2 MORE" in the eyebrow),
 -- as wide as its text and at most 40% of the screen, kept clear of the side menu, the next-race
 -- chip and the toast column, and under whatever RaceHud / PitHud show at the top centre. It is
 -- drawn at the HUD's whole-number scale (Kit.hudScale), lasts at most 2.4 s, and its few confetti
 -- pieces pop off its top edge and fade just under it. A new lap record (plot track or Grand Prix
 -- circuit) is one of them: a small purple toast under the lap panel, no confetti, a quiet chime
--- (owner, 2026-11-22: the full-screen record band was "way too obvious").
+-- (owner, 2026-11-22: the full-screen record band was "way too obvious"). The first lap a player
+-- ever completes is one too: "FIRST LAP!" with the cash it paid, in the cash green, and the First
+-- Lap trophy that comes with it (RewardService sends it alone a few seconds later) is not shown
+-- again on its own strip.
 --
 -- Every moment lasts at most 3 s, they play one at a time from a short queue (rapid purchases /
 -- trophies merge into one moment), and nothing here ever takes input.
@@ -85,7 +89,9 @@ local EXIT_TIME = 0.42
 
 -- The everyday moments play as a strip at the top edge instead of the band (design px, times
 -- Kit.hudScale).
-local STRIP: { [string]: boolean } = { Purchase = true, Trophy = true, Daily = true, Record = true }
+local STRIP: { [string]: boolean } = { Purchase = true, Trophy = true, Daily = true, Record = true, FirstLap = true }
+local FIRST_LAP_TROPHY = "lap1" -- Config/Rewards: earned by the first lap, so FirstLap stands in for it
+local FIRST_LAP_COVER = 30 -- seconds after a FirstLap moment that the lone First Lap trophy is dropped
 local STRIP_H = 64
 local STRIP_RULE = 4
 local STRIP_RADIUS = 12
@@ -127,6 +133,7 @@ local PRIORITY: { [string]: number } = {
 	Record = 2,
 	Daily = 1,
 	Purchase = 1,
+	FirstLap = 2,
 }
 
 local BRONZE = Color3.fromRGB(214, 140, 72)
@@ -232,6 +239,7 @@ local queue: { Moment } = {}
 local running = false
 local started = false
 local lastResult: { pos: number, event: string?, at: number }? = nil
+local firstLapAt = -math.huge -- os.clock() of the last FirstLap moment queued
 
 ------------------------------------------------------------------------------------------------
 -- Build
@@ -950,6 +958,10 @@ local function describe(m: Moment): Look
 		look.eyebrow = "A NEW SEASON BEGINS"
 		look.title = ("SEASON %d"):format(n)
 		look.subtitle = ("Lap cash is now %s. Time to build it all again."):format(Format.multiplier(mult))
+		local trim = Rewards.TrimBySeason[n]
+		if trim then
+			look.subtitle = ("Lap cash is now %s, and the %s trim is on every car."):format(Format.multiplier(mult), trim.name)
+		end
 		look.color = C.Gold
 		look.palette = goldPalette
 		look.confetti = 90
@@ -986,6 +998,17 @@ local function describe(m: Moment): Look
 		look.confetti = 32
 		look.duration = 2.4
 		table.insert(look.sounds, snd("CashRegister", 1))
+	elseif kind == "FirstLap" then
+		local cash = tonumber(id)
+		look.eyebrow = if cash and cash > 0 then ("PAID %s"):format(Format.cash(cash)) else "YOUR FIRST LAP"
+		look.title = "FIRST LAP!"
+		look.subtitle = "Your First Lap trophy is in the cabinet. Keep lapping to earn more."
+		look.color = C.Cash
+		look.palette = { C.Cash, C.Gold, WHITE, Color3.fromRGB(40, 180, 90) }
+		look.confetti = 40
+		look.duration = 2.4
+		table.insert(look.sounds, snd("CashRegister", 1))
+		table.insert(look.sounds, snd("Pickup", 0.7, 1.1))
 	elseif kind == "RaceWin" then
 		look.eyebrow = "RACE WINNER"
 		look.title = "VICTORY"
@@ -1426,6 +1449,11 @@ function Celebrate.play(kind: string, id: string?, count: number?)
 	end
 	local key = if type(id) == "string" then string.sub(id, 1, 64) else ""
 	local n = if type(count) == "number" and count == count then math.clamp(math.floor(count), 1, MAX_COUNT) else 1
+	if kind == "FirstLap" then
+		firstLapAt = os.clock()
+	elseif kind == "Trophy" and key == FIRST_LAP_TROPHY and n == 1 and os.clock() - firstLapAt < FIRST_LAP_COVER then
+		return -- the FIRST LAP! strip already said it
+	end
 	if merge(kind, key, n) then
 		return
 	end

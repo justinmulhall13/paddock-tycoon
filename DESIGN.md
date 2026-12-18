@@ -382,7 +382,8 @@ the centre, is `docs/specs/island.md`.
 7. Once you own any vehicle, **race the Grand Prix** every 15 minutes for prize cash. The circuit
    is driven only in these races.
 8. Complete the plot, pay the New Season fee, rebirth: +0.8x lap cash per season (additive),
-   new gated content each season up to Season 4.
+   new gated content each season up to Season 4. Seasons 5 to 10 add no items; each of those New
+   Seasons unlocks a season trim and its season trophy instead ("Daily challenges and season trims").
 
 ## Grand Prix
 - **Schedule.** The first race starts 4 min after a server boots, then one every 15 min.
@@ -1082,6 +1083,13 @@ the centre, is `docs/specs/island.md`.
   loaded before the HUD is built (`Kit.preloadFonts`), so labels sized from their text never
   clip. Sizes below are at scale 1. Modal windows (Shop, Tablet, Rewards, the claim screen, the
   Starter popup, the car picker, the results card) keep their sizes.
+- **Phones draw the corner HUD smaller** (2026-12-18, the owner on a Galaxy A16: "that is wayyyy
+  too much of the screen ... Maximize screen space"). On a phone (`Kit.isPhone`: a touch screen
+  under 600 px tall, so tablets and desktops are unchanged) the side menu column (cash panel,
+  2X BOOST, the buttons, MORE) and the toasts are drawn at `Kit.cornerScale` = 0.8, so the 14 px
+  captions render at 11.2 px, and the column sits 4 px from the left edge and the top bar (8 px
+  elsewhere). The NEXT RACE chip goes up into the Roblox top bar's row, top right, at 0.7 (its
+  16 px caption at 11.2 px) while you are on foot; seated it keeps its old place under the bar.
 - **Window titles** are white FredokaOne with the solid dark stroke on every plate colour (yellow
   and silver included), as the owner's game had them; never dark ink (`Kit.window`, the Tablet).
   Captions follow the same rule: no small grey caps. A caption is cut when its value says it (the
@@ -1114,7 +1122,8 @@ the centre, is `docs/specs/island.md`.
   everywhere (2X CASH, 2X Boost). Rewards' Daily tab: each day tile has a 3D lip and its day on a
   chunky pill (yellow, grey once claimed), and the tiles grow to fill the page (up to 90 px taller),
   so the page has no empty bottom third; the help line is "Claim every day. Rewards grow for 7
-  days." (the wait shows on the button as NEXT REWARD IN h:mm:ss).
+  days." (the wait shows on the button as NEXT REWARD IN h:mm:ss). Under it, the daily challenges
+  ("Daily challenges and season trims").
 - **Tachometer** in the bottom-right corner while driving, 286 × 188: a 164 px 270° dial with
   a red zone (numbers every 2000 rpm when 1000 would need more than 11), a large gear numeral
   with x1000 under it, km/h, a 15-LED rev-light strip (green → red → blue, flashing at the
@@ -1137,7 +1146,11 @@ the centre, is `docs/specs/island.md`.
   countdown while the offer runs, 2X CASH / VIP / FLY CAR (each hides once owned). No
   pulsing or shine on the Robux buttons, and the Starter Pack popup waits 10 minutes, not 90 s
   (2026-11-19, the owner: the buttons were too big and the Robux too in your face). It keeps
-  the bottom 40% of the screen clear for the on-foot thumbstick and scrolls instead.
+  the bottom 40% of the screen clear for the on-foot thumbstick and scrolls instead; while it
+  scrolls, a small Carbon MORE pill under it says so (a tap scrolls one row; hidden once the last
+  row is in view; 2026-12-18, the owner's pick: on a short phone only the first row showed). The
+  menu shows whole rows only, the scroll step is measured in screen px (CanvasPosition is after the
+  UIScale), and where MORE would reach the thumbstick it sits beside the visible row instead.
   `TopBar.button(name)` hands out a side button (nil while it or the menu is hidden) for the
   how-to-play rings.
 - **How-to-play card** (`UI/Tutorial`, DisplayOrder 7: over the side menu, under toasts and
@@ -1231,11 +1244,15 @@ the centre, is `docs/specs/island.md`.
 - **Toasts and celebrations.** Toasts (`UI/Notify`) are 236 × 50 white cards top right under the
   next-race pill, 20 px in from the right edge with 12 px between cards, two lines of 14 px text, with a kind-coloured plate down the left end raked off
   at 20 degrees (blue i, green +, red !, a gold diamond) and a timer bar in the same colour. Everyday moments (`UI/Celebrate`: Purchase, Trophy,
-  Daily, Record) play as a 64 px outlined strip at the top centre under the lap panel, as wide as
+  Daily, Record, FirstLap) play as a 64 px outlined strip at the top centre under the lap panel, as wide as
   its text (220 px to 40% of the screen), for at most 2.4 s with a little confetti (one waits while
   a window is open, OpenPanel, and plays when it closes, so it never sits over a window header); a new lap
   record (plot track or Grand Prix circuit) is a purple strip with no confetti and a quiet chime
-  (owner, 2026-11-22: the full-screen record band was too much). Season, RaceWin and Podium keep
+  (owner, 2026-11-22: the full-screen record band was too much). The first lap a save ever
+  completes (`Services/Laps` when stats.laps reaches 1, so once a save; always on the Dirt Track,
+  where every team starts) is a cash-green strip, "PAID $62" over "FIRST LAP!", with confetti and the
+  cash register; the lone First Lap trophy strip that would follow it within 30 s is dropped.
+  Season, RaceWin and Podium keep
   the full-width band. Trophies are saved the moment they are earned, but the player hears about a
   burst of them once (2026-12-02: three "Trophy unlocked" toasts stacked up on a race's first lap):
   `RewardService` waits until 4 s pass with no new trophy (at most 10 s after the first) and sends
@@ -1693,9 +1710,49 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
 | AI drivers | Lap timer per driver from a speed profile, pays each lap straight into cash | Ghost car along the track |
 | Leaderboards | OrderedDataStores with budget checks, debounced writes, in-server fallback | World boards (SurfaceGuis) |
 | Shop | ProcessReceipt, pass cache, boosts, Race Day | Live prices, shop UI |
-| Retention | Trophies (laps, cars, tracks, seasons, races, podiums, wins), daily streak, playtime gifts | Panels and toasts |
-| Feedback | `Feedback`: the `SendFeedback` RemoteFunction validates (Util/FeedbackRules), rate-limits and saves player reports to `Feedback1` + `Feedback1Index`; `list` for the owner's REPORTS view, filtered by TextService | `UI/Feedback`: the FEEDBACK button and panel |
+| Retention | Trophies (laps, cars, tracks, seasons, races, podiums, wins), season trims (`SetTrim`), daily streak, playtime gifts; `ChallengeService`: daily challenges | Panels and toasts |
+| Feedback | `Feedback`: the `SendFeedback` RemoteFunction validates (Util/FeedbackRules), rate-limits and saves player reports to `Feedback1` + `Feedback1Index`; `list` for the owner's REPORTS view (text filtered by TextService when sent) | `UI/Feedback`: the FEEDBACK button and panel |
+| Island activities | `IslandActivities`: times the island time trials (10 Hz samples of each driver's Roam car, voids, `Activities.check`), checks `IslandCollect` pickups against recent positions, pays, saves `island` in PlayerData, keeps the global best per trial in OrderedDataStores | `UI/IslandMap` (MAP, the map, waypoint guide), `Controllers/IslandActivities` (local wrenches and gates, run clock) |
+| Analytics | `Analytics`: AnalyticsService onboarding funnel, Cash sources and sinks, custom events (see "Analytics") | none |
 | Admin | `AdminService`: the `Admin` RemoteFunction runs test commands (cash, unlocks, races, tyre wear (refused on a bicycle), passes, time of day, save reset) only for the user ids in `Config/Admins`, rate-limited, every call printed to the server output | `UI/AdminPanel`: an ADMIN button and panel plus chat commands, built only for an admin |
+
+## Daily challenges and season trims
+- **Daily challenges** (`Config/Challenges`, `Services/ChallengeService`, the DAILY tab of
+  `UI/Rewards`). Three a UTC day per player, rolled when the saved day is not today (on join and
+  checked every second, so they turn over at UTC midnight like the daily streak), from the ones the
+  player can do now: drive 10 laps or 5 clean laps on the plot track and earn 15 minutes of income
+  (at least $1,000, rounded to two figures) always; buy up to 3 upgrades while any can be bought;
+  finish a Grand Prix once a vehicle is owned, and finish one in the top three once one has been
+  finished; hire an AI driver when the next is buyable and costs no more than cash plus an hour of
+  income. The draw is seeded by user id and day, shown in a fixed order. Progress is the server's:
+  every PlayerData change to cash, stats, race, owned or derived re-reads plot laps, clean laps,
+  lifetime cash, items owned, Grand Prix finishes, podiums and AI drivers and adds each rise since
+  the last read (a counter that falls, as owned at a New Season or everything at an admin reset,
+  just rebases; the challenge reward itself never counts as cash earned), capped at the goal,
+  replicated at most once a second. Rewards are seconds of current income like the daily reward
+  (laps and clean laps 120 s, earn 150 s, buy 120 s, finish 180 s, podium 240 s, hire 150 s, each
+  with a floor of twice its seconds in dollars), claimed with CLAIM (`ClaimChallenge(index)`:
+  validated, one call per 0.5 s, refused on a day that has turned). Unclaimed ones go with the day.
+  Saved as `data.challenges = { day, list }` (no save VERSION bump: SaveStore fills the field for
+  old saves, a damaged list is rolled again). On the DAILY tab they sit under the streak: a head
+  with done / total and the time to the next ones, then a row each (what it asks, the reward, a
+  progress bar with its count, CLAIM / IN PROGRESS / CLAIMED); a finished one lights the DAILY tab
+  dot and the REWARDS badge count, and opening REWARDS lands on DAILY. The day tiles give up their
+  extra height to make room, so the page may scroll.
+- **Season trims** (`Config/Rewards.SeasonTrims`). Seasons 5 to 10 bring no new items, so each of
+  those New Seasons unlocks a trim: Copper, Jade, Violet, Glacier, Platinum and Champion (gold). A
+  trim replaces the team accent on every car (the Accent paint channel: wing endplates, fins,
+  pinstripes, so the driver's helmet too) in `VehicleService.tint` (plot, Roam and race cars,
+  repainted at once when the pick changes) and `Garage.livery` (the parked displays). Reaching the
+  season writes its season trophy ("Copper Season", Silver; "Champion Season", Gold) and wears the
+  new trim at once (`RewardService.check`); the season trophies are for show (`noBonus`, no +2%
+  cash, so `tools/sim.luau` and `tools/sim_players.luau` are unchanged). The TROPHIES tab has a
+  SEASON TRIMS card above the trophies: TEAM plus one swatch a season (grey "SEASON 7" until
+  reached), a yellow ring round the one worn; a tap calls `SetTrim(season)` (0 = team colours;
+  only reached seasons, rate-limited). Saved as `data.seasonTrim`. The Team Office's season card
+  ("New in season 5") and the New Season confirmation ("You gain: ... the Copper trim for your cars
+  and the Copper Season trophy") say what the next season brings, and the Season band's subtitle
+  names the trim.
 
 ## Feedback
 Owner, 2026-12-05: "a tab somewhere to report bugs or suggestions" before the game goes public.
@@ -1713,16 +1770,47 @@ Owner, 2026-12-05: "a tab somewhere to report bugs or suggestions" before the ga
   id, in the server's memory (a different server starts its own count); one request in flight per
   player. A refused or failed report does not use up the minute.
 - **Storage** (`Services/Feedback`): DataStore `Feedback1`, key `r_<os.time()>_<userId>`, value
-  `{ kind, text, userId, name, displayName, time, placeVersion, jobId, platform, team, plot, cash,
-  season }` (team and plot when claimed, cash and season when the save is loaded), written with the
+  `{ kind, text, filtered, userId, name, displayName, time, placeVersion, jobId, platform, team,
+  plot, cash, season }` (team and plot when claimed, cash and season when the save is loaded), written with the
   author's user id attached for erasure requests; OrderedDataStore `Feedback1Index`, same key to
   `time`, so the newest can be listed. Every call in pcall with 3 tries; when they fail the player
   is told to try again in a minute, or in Studio that Studio Access to API Services is off.
 - **Reading** (ADMIN panel, owner only): READ REPORTS lists the newest 30 (kind, player, age,
-  device, season, text), OLDER the next 30, NEWEST starts again. Each text goes through
-  `TextService:FilterStringAsync(text, author)` and `GetNonChatStringForUserAsync(owner)` on the
-  server before it is sent; a failure shows "(could not filter)". The raw text is read in Creator
+  device, season, text), OLDER the next 30, NEWEST starts again. The text is filtered when it is
+  sent, while its author is still in the server (`TextService:FilterStringAsync(text, author)`,
+  then `GetNonChatStringForBroadcastAsync()`), and stored as `filtered` beside the raw text; a
+  filter failure leaves `filtered` out and the report is saved all the same. The list shows the
+  stored filtered text. A report without one (saved before 2026-12-18, or its send-time filter
+  failed) is filtered for the owner when listed (`GetNonChatStringForUserAsync(owner)`), which can
+  fail once the author has left the server: "(could not filter)". The raw text is read in Creator
   Hub's Data Stores Manager.
+
+## Analytics
+Roblox AnalyticsService, server only, behind `Services/Analytics` (2026-12-18). Every call in pcall;
+in Studio nothing is sent unless the workspace attribute `AnalyticsDebug` is true (then each event is
+also printed; Roblox records events only from published games). Saves marked `adminTested` are never
+logged, and the admin tools add cash without a sku, so admin cash never is. The services do not
+require the module: `PlayerData.addCash(player, amount, sku)` / `spend(player, amount, sku)` /
+`reportCash` / `logEvent` forward to the hooks it sets (`PlayerData.setAnalytics`). Offline test:
+`tools/services/analytics.luau`.
+- **Onboarding funnel** (`LogOnboardingFunnelStepEvent`, once per player ever): 1 Joined (a fresh
+  save: nothing earned, owned or played), 2 Claimed Team, 3 First Lap Finished (`stats.laps`),
+  4 First Vehicle Bought (owns a vehicle item, or a later season), 5 First Grand Prix Finished
+  (`race.finishes`), 6 First Team Driver Hired (owns a driver item, or a later season). The save's
+  `onboarding` bit mask (default 0, no VERSION change) records each step logged. A save from before
+  the funnel gets joined, the claim and every step it already shows marked unlogged as it loads, so
+  only new progress is logged; an admin reset keeps the mask.
+- **Economy** (`LogEconomyEvent`, currency `Cash`, the balance after each change): sources Lap,
+  AIDrivers (both summed per player and sent once a minute and as the player leaves, to stay well
+  inside the 120 + 20 x players a minute limit), AIDriversOffline, GrandPrix, DailyReward and
+  PlaytimeGift (TimedReward), and Robux products as `Robux<product key>` (IAP); sinks: each pad
+  purchase under its item id (Shop), SeasonFee, and SeasonReset (the cash a New Season clears).
+  Summed cash still pending is sent before any other change, at the balance before it. Roblox
+  groups SKUs past 100 as Other: the 84 catalog items plus 13 named SKUs is 97, so a large catalog
+  growth should switch pads to one SKU per branch.
+- **Custom events** (`LogCustomEvent`, CustomField01): NewSeason (value the new season number;
+  Cash or Prepaid) and GrandPrixFinish (value the finishing place; the event key), for a car that
+  took the flag.
 
 ## Robux shop
 - Passes: Aero-Formula 999, 2x Cash 299, VIP 399, Apex Hypercar 499,
@@ -1762,9 +1850,48 @@ Owner, 2026-12-05: "a tab somewhere to report bugs or suggestions" before the ga
   for the check so 2x Cash and VIP count. A bought pass, and every product with a thank-you,
   plays the Purchase celebration (PASS UNLOCKED / PURCHASE COMPLETE) as well as the toast.
 
+## Social bonuses
+Friends, Premium and the group each add +10% cash (owner list items 14, 15 and 18, 2026-12-18). Each
+is one more factor in `Economy.globalMult` (`FRIEND_MULT`, `PREMIUM_MULT`, `GROUP_MULT`, all 1.1),
+multiplied with the Seasons, 2x Cash, VIP and a timed boost, so it reaches every payment that reads
+the global multiplier or the income rate: plot laps, AI driver pay (online and offline), race
+prizes, daily and playtime gifts and income products, exactly like VIP. They never touch
+`Progress.lapMult`, so a Robux car still earns like the owner's best earned car, never more. None of
+them is saved (the save format and `PlayerData.VERSION` are unchanged): they are session flags
+(`Session.group / friend / premium`) mirrored on the player as the `GroupBonus`, `FriendBonus` and
+`PremiumBonus` attributes, and each change re-sends the income figures (`incomeRate` patch).
+- **Friend bonus** (`Services/Social`): on while at least one of your Roblox friends is in the
+  same server. Each pair is looked up once with `Player:IsFriendsWith` (pcall'd), cached by user
+  ids and forgotten when either leaves; a web error is not "not friends": it is asked again after
+  15 s, three tries in all (`Config/Social`). Everyone's bonus is worked out again when a lookup
+  answers, a save finishes loading and a player leaves. (Plots keeps its own per-plot friend cache
+  for the Owner Door: that one is per plot owner and visitor, gives the benefit of the doubt while
+  pending, which a cash bonus must not.)
+- **Premium perk** (`Services/Social`): `Player.MembershipType == Premium`, read when the save loads
+  and again on `Players.PlayerMembershipChanged`. No Premium card in the shop yet.
+- **Group bonus** (`PlayerData`, on join): the group is `Config/Social.groupId`: the owning group
+  when `game.CreatorType` is Group (then `game.CreatorId` is the group's id), else
+  `Config/Social.GROUP_ID` when it is set (nil by default), else none. One `IsInGroup` check per
+  join, pcall'd (a failure counts as not a member for that session).
+- **HUD** (`UI/TopBar`): a small green chip right of the 2X BOOST pill, FRIEND BONUS +10%, PREMIUM
+  BONUS +10%, or FRIEND AND PREMIUM BONUS +21% (multiplied as they stack). No motion; it folds away
+  with the 2X pill on a race screen and slides out with the column for a racer. The group bonus
+  has no chip.
+- **INVITE** (`UI/Invite`): a free side-menu button (purple, two figures, order 5 after FEEDBACK)
+  that calls `SocialService:PromptGameInvite` (pcall'd). It is only added when
+  `SocialService:CanSendGameInviteAsync` answers true (a failed check is asked again twice, 20 s
+  apart; a "no" means the button never shows, as in Studio).
+
 ## Seasonal: Christmas
-- **The switch:** `Season.Christmas` in `src/shared/Config/Season.luau` (true for December 2026).
-  Everything below reads it at server and client start; nothing else needs changing.
+- **When:** automatic by date, from 1 December to 6 January inclusive (UTC).
+  `src/shared/Config/Season.luau` decides `Season.Christmas` once, when the module is first
+  required; everything below reads it at server and client start. A server keeps what it started
+  with until it restarts: one started on 6 January keeps the snow and decorations until then, and
+  one started on 30 November stays green. The server writes its answer to the workspace attribute
+  `Christmas`, and clients take that (so a client joining that server on 7 January still gets the
+  snowfall, and a client's own clock never matters); by date only if the attribute is missing.
+  `Season.OVERRIDE` (true / false; nil, the committed value, = by date) forces it for testing.
+  `tools/test_season.luau` checks the dates (UTC, both ends, every day of a year) and the override.
 - **What it changes:**
   - Terrain colours: Grass, LeafyGrass and Ground in `Config/Island.MaterialColors` become blue-whites
     (`Season.TerrainColors`), and so does the far view's hub stand-in (`FarView.hubColor`). Sand, rock,
@@ -1789,9 +1916,12 @@ Owner, 2026-12-05: "a tab somewhere to report bugs or suggestions" before the ga
   in all (tagged NightLight, on at night only), the rest is Neon. About 2,800 parts.
   `tools/test_festive.luau` keeps every footprint off the roads, the circuit, the pit lane, the gates
   and the plaza props.
-- **Turning it off:** set `Season.Christmas = false` and restart the server: the normal colours,
-  materials and light come back, no snow falls and no `workspace.Festive` is built (an old one is
-  removed). If `Terrain.Decoration` was unticked by hand, tick it again.
+- **Turning it off:** nothing to do: from 7 January each newly started server builds the normal
+  colours, materials and light, no snow falls and no `workspace.Festive` is built (an old one is
+  removed); servers still running from before keep the snow until they restart (shut them down from
+  Creator Hub to switch everyone at once). To force it either way set `Season.OVERRIDE`. The place
+  file has `Terrain.Decoration` unticked by hand (since 2026-12-05) and the server never turns it
+  back on: tick it again in Studio and publish after the season if the grass blades should return.
 
 ## Art direction
 - Clean, bright, readable; every team colour shows up on the HQ, kerbs, barriers and cars.
@@ -2059,6 +2189,15 @@ and the yachts still float.
   comes every fold / twist per stud, so the twisted strips there fold by the class fold at most. Each asphalt strip is two exact triangles; where they would
   fold by more than the class fold (the helical twist of a graded curve, a tee warp) the strip is
   split across the road into up to 6 strips (`Island.RoadBuild`).
+- **Merged runs.** Where consecutive strips of the asphalt, a kerb or a skirt each came out as one
+  box Part, end to end in one plane and one line (a straight on one grade, or a curve so gentle
+  every corner stays within 0.002), the run is one Part up to 256 long (the streaming minimum
+  radius), so the look is the same with fewer joints: 1,912 fewer road parts (kerbs 816, skirts
+  633, asphalt 463; the kerbs and skirts went from 25,138 parts to 23,689). Hairpin kerbs (white
+  and grey) never merge.
+  The documented hope of 10,000 to 15,000 does not hold: on straights the strips are already up to
+  64 long, and nearly all the kerb and skirt parts are on curves (trapezoids with end wedges, and
+  triangles), where no two strips share a plane.
 - **Folds as built.** `tools/measure_island.luau` measures the fold across every edge between
   asphalt faces in the built parts, and fails where a road folds by more than twice its class fold
   (0.03 on the ring, coast and express roads, 0.05 on the rest). The largest per road: 0.015 on
@@ -2176,11 +2315,17 @@ and the yachts still float.
   bridge and the arch. FredokaOne, white on dark green or brown, every name in full. Direction and
   region signs stand on the right of travel (the road's lateral +1, (-tz, tx), is heading x Up: a
   driver's right going +s) and their turn arrows point the way the road goes; where the right has
-  no clear spot a direction sign stands on the left (4 of 39: the Crater Road turnoff on Ember Basin
+  no clear spot a direction sign stands on the left (4 of 41: the Crater Road turnoff on Ember Basin
   Road from the east, the Windward Ladder turnoff on the Sentinel Coast Road from the east and the
   Harebell turnoff on the Frostcrown Road going up, each on the side the branch leaves on, and the
-  Anvil Road's own sign at Bayshore Road East) and a region sign is left out (47 stand). Six of the
-  45 direction signs have no clear spot on either side and are not built (spec 3.8).
+  Anvil Road's own sign at Bayshore Road East) and a region sign is left out (47 stand). Where
+  neither side has a spot 70 to 270 before a tee, the sign takes the first clear spot nearer it, up
+  to the mouth: Ember Basin Road eastbound at the Lava Track turnoff stands 18 before the tee, just
+  off the Cinder Lands Viaduct, and the Anvil Road toward Bayshore Road East at the Anvil Climb
+  turnoff 28 before it. Four of the 45 direction signs, all on branches, have no clear spot and are
+  not built (spec 3.8). Each suspension bridge is named on a brown sign on both its pads, on the
+  right of the traffic heading onto it, 2 beside the deck's edge (besides the bridges builder's
+  plaques on the anchorages).
   `measure_island` checks every arrow and side from the boards as built. The Crater Road's
   turnoffs read Mount Emberhold and the Anvil Road's read Anvil Brink; Harebell Pass Road's read Harebell Pass at its Coast Road
   end and Driftwood Cove at its Frostcrown Road end (`Island.SignDestinations`, a name per end).
@@ -2249,13 +2394,16 @@ and the yachts still float.
   (`rbxasset://textures/particles/smoke_main.dds`, no uploaded asset; the default particle is a
   hard sparkle star). The heat haze over the lava uses the same texture. Six orange lights glow
   at the lake and flicker on the client.
-- A free-roam car that touches the lava (inside radius 221, under 463) goes back to the causeway
-  at once.
+- A free-roam car that touches the lava (the lava surface, about radius 195, under 464) goes back
+  to the causeway at once, and so does anyone on foot whose feet are in it (the walker guard, every
+  player, 4 times a second; `check_island` checks that every lava surface column resets a walker
+  and no basalt shelf column does).
 
 ### Free roam
 - **Roam mode.** `VehicleService` has a third vehicle mode, Roam, beside Plot (your own track)
   and Race (the Grand Prix). Roam earns no lap or race cash; plot income and playtime rewards keep
-  running.
+  running. The one, deliberately modest, exception: the island activities (time trials and Golden
+  Wrenches, below).
 - **One world, no button** (2026-11-20, the owner: "it shouldn't be a button for free roam the map
   should just connect"). Get in your car in the paddock and drive out of your gate: the car turns
   into a Roam car by itself the moment it leaves your plot box (4 studs past the fence), keeping
@@ -2532,18 +2680,93 @@ and the yachts still float.
 - **Headlights** (`IslandFX`, local only): at night your own car and the nearest other cars, up to
   4 within 350 studs, get a SpotLight (range 60) and a small glow on the nose, with no shadows.
 
+### Island map
+- **MAP** (`UI/IslandMap`): a free side-menu button after FEEDBACK (green, a folded map icon),
+  hidden in races with the rest of the menu. It opens a full-screen window, ISLAND MAP, pushed to
+  the screen edges (8 px), drawn at the HUD's whole-number scale.
+- **The map** is Emberfrost Island as seen from above, east to the right: in Roblox's right-handed
+  axes that is -z at the top, so the island spec's "z north" is at the bottom (drawing +z up would
+  mirror the island and turn the heading arrow the wrong way). It is drawn once, the first time the
+  map opens, from the island data (`Island/MapData`) with plain Frames: the land as 120 horizontal
+  strips of the smoothed outline (179 frames), the lagoon and the gorge over it, the six islets as
+  circles, every road as rotated thin frames simplified to within 30 studs (230 segments; the
+  bridges wider and pale, the Lava Track brown), and the paddocks and both gate plazas as grey
+  blocks. Markers (30 px touch targets): the paddocks (orange), the gate plazas and road plazas
+  (blue), every point of interest in `Island.POIs` (white), each time trial's start (a yellow
+  diamond); the Golden Wrenches you have found as small gold dots; you as a white arrow turned to
+  your heading, kept up to date while the map is open. Hovering or selecting a marker names it.
+- **The side panel** (right of the map; under it on a tall screen): Golden Wrenches found, n of
+  20; the five time trials with your best and the island record (a row sets a waypoint to its
+  start); the waypoint with its distance and CLEAR WAYPOINT.
+- **Waypoint.** Tap or click a marker (gamepad: stick or D-pad, A) to set it, again to clear it.
+  While one is set, map open or not, a plate at the top centre under the region banner shows an
+  arrow turned toward it from where the camera looks, its name and its distance in words ("850
+  metres", "2.4 kilometres"; a stud is shown at the speedometer's scale, 0.444 metres), and a tall
+  glowing yellow pillar (one local part) stands on the spot. Within 60 studs it clears with a
+  toast. Both hide on a racer's screen.
+- Closes on the X, gamepad B, the Roblox menu, another panel opening and a race screen.
+
+### Island activities
+Free roam earns no lap or race cash; these are its only rewards, kept modest on purpose. The rules
+are pure (`Config/IslandPlay`, `Island/Activities`), the server is `Services/IslandActivities`, the
+client `Controllers/IslandActivities`. No server parts: every gate and wrench is built on the
+client, so the island part budget is unchanged.
+- **Time trials** (`Config/IslandPlay.Trials`): Brightwater Sprint (Brightwater Road, 3.6 km, 8
+  gates), Frostcrown Hill Climb (the Frostcrown Road from the West Gate to the summit, 11.3 km,
+  21), Anvil Climb (3.1 km, 8), Emberhold Crater Run (the Crater Road's double spiral, 10.6 km, 20)
+  and Glasswater Dash (the Coast Road over the Glasswater Causeway, 3.0 km, 7). Gates stand about
+  every 450 to 560 studs along the road (never in a hairpin), square to it, reaching 10 past the
+  kerb and 30 over or under the road.
+- **A run.** In a ground vehicle in free roam (not the flying car or the helicopter, never in
+  flight), drive through a start gate heading along the road: the clock starts. Then every
+  checkpoint in order, then the finish. The server samples each driver's car every 0.1 s and
+  interpolates each crossing inside the sample. A run ends void when you get out, the car stops
+  being a Roam car, or it moves further between two samples than 1.35 times its top speed plus 40
+  studs a second allows (a reset, a teleport), and after 120 s plus its length at 15 % of top
+  speed. Driving through the same start again restarts it. A finished run counts only if every gate
+  was passed, the time is at least the gate-to-gate chords over 1.3 times the car's top speed, and
+  no split beats its chord at the jump speed.
+- **Pay** (income seconds, `PlayerData.incomeSeconds`, times the trial's weight: its length over
+  4 km, 0.75 to 2.5): a finish pays 8 s (at least $40 times the weight), once per trial every 2
+  minutes; a new personal best, the first finish included, adds 30 s (at least $150 times the
+  weight) and always pays. Personal bests are saved to the millisecond.
+- **Island record**: the global best per trial in an OrderedDataStore (`LB_Trial_<id>_v1`, key
+  user id, value whole milliseconds), following `Leaderboards`: every call in pcall and
+  budget-checked, writes with UpdateAsync that keep a better stored time (7 s per key), one trial
+  read every 30 s in turn, stored times under the fastest ground car's floor ignored, Studio test
+  players never written, pending writes flushed on close. The record shows on the map with the
+  holder's name and the finish toast says so.
+- **On screen**: a start gate shows within 700 studs (two glowing yellow posts, a banner and TIME
+  TRIAL with the trial's name); during a run the next checkpoint glows green and the finish white;
+  a plate at the top centre (under the waypoint guide when there is one) shows the trial, the clock
+  and CHECKPOINT n OF m; the finish time (purple for an island record, green for a personal best)
+  or why the run ended stays 5 s, with a toast for the time and the cash.
+- **Golden Wrenches** (`Config/IslandPlay.Wrenches`): 20, hidden at the plazas and lookouts, on
+  both suspension bridges, the causeway, the gorge arch, the viaducts, Harebell Pass, a Windward
+  Ladder bend, the lava causeway, the Lava Track, the Anvil Road, the pier's end, the wind farm and
+  Beacon Point beach. Each is found once per player, ever: a small spinning gold wrench (3 local
+  parts, built within 450 studs). Within 12 studs your client asks the server, which accepts it when
+  one of your positions over the last 3 s was within 30 studs across and 30 in height. Each pays 45
+  s of income (at least $200), the twentieth 300 s more (at least $1,500). The count is on the map.
+- **Save**: PlayerData `island = { trials = { [id] = seconds }, wrenches = { [id] = true } }`,
+  replicated as `island`. Older saves get it from SaveStore.reconcile; the migration drops anything
+  that is not a positive time or `true`. PlayerData.VERSION is unchanged (6).
+- Checked offline by `tools/test_island_play.luau` (gates, a drive along each trial, refusals,
+  rewards, wrench spots, the map geometry) and `tools/services/island_play.luau` (the real
+  service: runs, voids, pay, cooldown, pickups, the record store).
+
 ### Budgets
 Measured offline with the real builders (`tools/measure_island.luau`). `tools/check_island.luau`
 holds a part model calibrated to the same counts (`tools/lib/island_cal.luau`).
 
 | Budget | Cap | Measured |
 |---|---|---|
-| Island parts | 75,000 | 65,484: Roads 49,252, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 885 |
-| Island parts in any 1,024-stud circle | 14,000 | 11,315: 10,430 at the Windward Ladder's windings under the summit (-3,584, 3,328), plus the 885 Persistent |
-| Gate circles, hub parts and Persistent included | 14,000 | West Gate 9,180, East Gate 7,819 |
+| Island parts | 75,000 | 63,590: Roads 47,358, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 885 |
+| Island parts in any 1,024-stud circle | 14,000 | 11,174: 10,289 at the Windward Ladder's windings under the summit (-3,584, 3,328), plus the 885 Persistent |
+| Gate circles, hub parts and Persistent included | 14,000 | West Gate 9,345, East Gate 7,781 |
 | Persistent parts | 900 | 885 |
 | Lights | 170, 40 per circle | 110, 26 |
-| SurfaceGuis | 140, 30 per circle | 127, 13 |
+| SurfaceGuis | 140, 30 per circle | 133, 14 |
 | Dressing | 9,000, 1,500 per circle | 9,000, 1,048 (the offline scatter) |
 | Height function | 10 µs per column with native code | 3.8 µs island average, 4.8 on land chunks (check_island on a quiet machine; it is load-sensitive, and master measured 8.9 at load 6) |
 
@@ -2560,5 +2783,7 @@ viaduct and arch ends.
 | `src/shared/Config/IslandRoads.luau` | The fitted roads, generated by `tools/island_fit.luau`; never edited by hand |
 | `src/shared/Island/` | `IslandShape` (height, zones, materials), `RoadPath` (centrelines, surfaces, nearest road), `FarView` (the far mesh) |
 | `src/server/Island/` | `IslandBuild` (the boot task), `Terrain`, `Roads`, `Bridges`, `Landmarks` |
+| `src/shared/Config/IslandPlay.luau`, `src/shared/Island/Activities.luau`, `MapData.luau` | Island activities and map: trials, wrench spots, rewards, the gate and run rules, the map geometry |
+| `src/server/Services/IslandActivities.luau`, `src/client/Controllers/IslandActivities.luau`, `src/client/UI/IslandMap.luau` | Time trials and Golden Wrenches (server, client); the MAP panel and waypoint guide |
 | `src/client/Controllers/IslandFX.luau`, `IslandFar.luau` | Region banner, rotors, lighthouse beam, lava flicker, silhouettes, headlights; the far view |
 | `VehicleService`, `DriveController`, `Lobby` | Roam mode, guard and the Plot / Roam handover at the plot box; Roam and hub resets, the 1,200 flight ceiling, safety net, hill-hold; PADDOCK ends free roam |

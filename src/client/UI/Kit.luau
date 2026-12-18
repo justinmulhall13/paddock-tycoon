@@ -2825,6 +2825,20 @@ function Kit.hudScale(viewport: Vector2): number
 	return math.max(1, math.floor(viewport.Y / 1000))
 end
 
+-- Phones (a touch screen under PHONE_MAX_H tall, so landscape phones and not tablets) draw the
+-- play HUD's corner panels smaller (owner, 2026-12-18, on a Galaxy A16: "that is wayyyy too much of
+-- the screen ... Maximize screen space"). 0.8 keeps the 14 px captions at 11 px or more.
+Kit.PHONE_HUD_SCALE = 0.8
+Kit.PHONE_MAX_H = 600
+function Kit.isPhone(viewport: Vector2): boolean
+	return UserInputService.TouchEnabled and viewport.Y < Kit.PHONE_MAX_H
+end
+
+-- The corner HUD's scale: Kit.hudScale, or PHONE_HUD_SCALE on a phone.
+function Kit.cornerScale(viewport: Vector2): number
+	return if Kit.isPhone(viewport) then Kit.PHONE_HUD_SCALE else Kit.hudScale(viewport)
+end
+
 -- Yields (at most `timeout` seconds, default 5) until FredokaOne and the BuilderSans weights have
 -- loaded. Until then TextService:GetTextSize measures with a narrower fallback font, so a label
 -- sized from it on join clips its text (a NEXT RACE chip read "NEXT...") or runs into the pill

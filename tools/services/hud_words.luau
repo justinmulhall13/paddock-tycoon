@@ -5,7 +5,8 @@
 --
 --   luau tools/services/hud_words.luau -a "$(cat src/client/UI/RaceHud.luau)" \
 --     "$(cat src/client/UI/DriveHud.luau)" "$(cat src/client/UI/Tablet.luau)" "$(cat src/client/UI/TopBar.luau)" \
---     "$(cat src/client/UI/Tutorial.luau)" "$(cat src/client/UI/TutorialSteps.luau)"
+--     "$(cat src/client/UI/Tutorial.luau)" "$(cat src/client/UI/TutorialSteps.luau)" \
+--     "$(cat src/client/UI/TabletParts/Base.luau)" ... (the tablet's and RaceHud's parts, in FILES order)
 --
 -- (tools/test_tutorial.luau checks the cards' words more closely.)
 --
@@ -22,9 +23,29 @@ local check = C.check
 
 local USAGE = 'luau tools/services/hud_words.luau -a "$(cat src/client/UI/RaceHud.luau)" "$(cat src/client/UI/DriveHud.luau)" "$(cat src/client/UI/Tablet.luau)" "$(cat src/client/UI/TopBar.luau)" "$(cat src/client/UI/Tutorial.luau)" "$(cat src/client/UI/TutorialSteps.luau)"'
 local args = { ... }
-local FILES = { "RaceHud", "DriveHud", "Tablet", "TopBar", "Tutorial", "TutorialSteps" }
+-- a module's parts (UI/TabletParts, UI/RaceHudParts) after the six modules: each ends with
+-- "return <its name>" (or RETURNS)
+local FILES = {
+	"RaceHud",
+	"DriveHud",
+	"Tablet",
+	"TopBar",
+	"Tutorial",
+	"TutorialSteps",
+	"TabletParts/Base",
+	"TabletParts/Grid",
+	"TabletParts/Garage",
+	"TabletParts/Team",
+	"TabletParts/Season",
+	"RaceHudParts/Layout",
+	"RaceHudParts/Helpers",
+	"RaceHudParts/Build",
+	"RaceHudParts/Picker",
+}
+-- a part whose table is not named after its file
+local RETURNS: { [string]: string } = { ["RaceHudParts/Build"] = "RaceHudBuild", ["RaceHudParts/Picker"] = "RaceHudPicker" }
 -- fewer literals than this in a file means the lexer broke (the short tutorial files have fewer)
-local MIN_LITERALS: { [string]: number } = { Tutorial = 20, TutorialSteps = 10 }
+local MIN_LITERALS: { [string]: number } = { Tutorial = 20, TutorialSteps = 10, ["TabletParts/Grid"] = 8, ["RaceHudParts/Layout"] = 2, ["RaceHudParts/Helpers"] = 20 }
 local DEFAULT_MIN = 50
 
 -- The string literals of a Luau source, comments skipped: { text, line }.
@@ -147,7 +168,7 @@ end
 
 for idx, name in FILES do
 	local src = args[idx]
-	if type(src) ~= "string" or not string.find(src, "return " .. name, 1, true) then
+	if type(src) ~= "string" or not string.find(src, "return " .. (RETURNS[name] or string.match(name, "[^/]+$")), 1, true) then
 		print("usage (repo root): " .. USAGE)
 		error(("no %s source on the command line (argument %d)"):format(name, idx), 0)
 	end

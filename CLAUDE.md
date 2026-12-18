@@ -4,6 +4,7 @@ An original F1-style Roblox tycoon (Rojo project, strict Luau, selene). Read the
 - `README.md`: what the game is, layout, build/run, tools, admin tools.
 - `DESIGN.md`: the full design and every system's rules (the source of truth for behaviour).
 - `docs/STATUS.md`: **where development stands right now**, work in flight, next steps. Read it first in a new chat.
+  Older status sections (before 2026-12-03) are kept verbatim in `docs/history/`.
 - `docs/specs/grand-prix.md` (race module contracts), `docs/specs/venue.md` (Grand Prix stadium art spec),
   `docs/research/` (research reports; `docs/research/island/` for the island map).
 
@@ -21,8 +22,9 @@ An original F1-style Roblox tycoon (Rojo project, strict Luau, selene). Read the
   clipping); delete review objects afterwards.
 - While the owner is playing in Studio, never drive their character or run scripted drive tests: observe or
   log instead. When they say they're not playing, Studio is free to use.
-- After a change: update README.md / DESIGN.md / docs, commit (local git only, no remote) ending the message
-  with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- After a change: update README.md / DESIGN.md / docs, commit to a branch and push it to GitHub (the repo is
+  on GitHub; work lands in master through branches), ending the message with
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Usage: the owner is on a Pro plan; when asked, stop background agents at 90% of the 5-hour or weekly limit
   (`mcp__ccd_session_mgmt__get_usage`).
 
@@ -54,4 +56,6 @@ An original F1-style Roblox tycoon (Rojo project, strict Luau, selene). Read the
 `selene src` (0/0), `luau tools/test_physics.luau`, `tools/test_progress.luau`, `tools/check_tracks.luau`,
 `tools/check_circuit.luau`, `tools/test_touch_look.luau`, `sh tools/check_compile.sh` (luau-compile on
 every file: catches "Out of local registers", which only fails in Studio); economy `tools/sim.luau`. Lap-time tables are
-generated (see README).
+generated (see README). `sh tools/run_all_checks.sh` runs every offline check (what GitHub Actions runs on each push and
+pull request, `.github/workflows/checks.yml`); a test that takes whole sources goes through `tools/lib/argrun.py`
+(Linux refuses a command-line argument over 128 KB).

@@ -1,0 +1,31 @@
+name: checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install luau and selene
+        run: |
+          mkdir -p "$HOME/bin"
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o luau.zip https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip
+          unzip -o luau.zip -d luau
+          curl -fsSL -o selene.zip https://github.com/Kampfkarren/selene/releases/download/0.29.0/selene-0.29.0-linux.zip
+          unzip -o selene.zip -d selene
+          install -m 755 luau/luau luau/luau-compile selene/selene "$HOME/bin/"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Tool versions
+        run: |
+          selene --version
+          command -v luau luau-compile
+
+      - name: Run every check
+        run: sh tools/run_all_checks.sh

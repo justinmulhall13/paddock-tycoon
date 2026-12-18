@@ -47,11 +47,14 @@ local LATER: { Entry } = {
 	{ name = "DriveChoice", path = { "UI", "DriveChoice" } }, -- the garage's drive chooser: Take to track or Drive outside
 	{ name = "Rewards", path = { "UI", "Rewards" } },
 	{ name = "Feedback", path = { "UI", "Feedback" } }, -- FEEDBACK (after TopBar): bug reports and suggestions to the developer
+	{ name = "Invite", path = { "UI", "Invite" } }, -- INVITE (after TopBar): Roblox's invite prompt, only where invites can be sent
 	{ name = "Celebrate", path = { "UI", "Celebrate" } },
 	{ name = "Tutorial", path = { "UI", "Tutorial" } }, -- the how-to-play cards, once, after the team claim (reads Lobby and TopBar; Offers waits on it)
 	{ name = "DayNight", path = { "Controllers", "DayNight" } },
 	{ name = "WorldFX", path = { "Controllers", "WorldFX" } },
 	{ name = "IslandFX", path = { "Controllers", "IslandFX" } }, -- island shape (in a task), region banner, rotors, beam, lava glow, silhouettes
+	{ name = "IslandActivities", path = { "Controllers", "IslandActivities" } }, -- Golden Wrenches, time trial gates and the run clock (client parts only)
+	{ name = "IslandMap", path = { "UI", "IslandMap" } }, -- MAP (after TopBar and IslandActivities): the island map and the waypoint guide
 	{ name = "Ambience", path = { "Controllers", "Ambience" } },
 	{ name = "Snowfall", path = { "Controllers", "Snowfall" } }, -- Christmas (Config/Season): falling snow round the camera
 	{ name = "Sprint", path = { "Controllers", "Sprint" } },

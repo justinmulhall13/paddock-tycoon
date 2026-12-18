@@ -11,7 +11,8 @@
 --   P1 every Instance.new("ProximityPrompt") in src turns Roblox's line of sight off
 --      (RequiresLineOfSight = false) and is either tagged for client PromptSight (the body's line
 --      of sight: SIGHT_TAG = "PromptSight") or is VehicleService's "Reenter" (a parked vehicle's
---      own get-back-in prompt, standing in the open, whose reach DriveController owns); the four
+--      own get-back-in prompt, standing in the open, whose reach DriveController owns; made in its
+--      part VehicleServiceParts/Body, which counts as VehicleService here); the four
 --      prompt makers are all found (Garage, Facility, Rewards, VehicleService), and the client
 --      starts PromptSight (Main.client.luau)
 --   P2 the rule (Controllers/PromptSightRule) against a small box world, with rays as the client
@@ -70,7 +71,8 @@ for path, src in files do
 			break
 		end
 		sites += 1
-		local name = string.match(path, "([%w_]+)%.luau$") or path
+		-- a module's part (Services/VehicleServiceParts/Body) counts as the module (VehicleService)
+		local name = string.match(path, "([%w_]+)Parts/[%w_]+%.luau$") or string.match(path, "([%w_]+)%.luau$") or path
 		makers[name] = true
 		-- the prompt's setup: up to the end of the function that makes it (an `end` one tab left
 		-- of the line that makes the prompt)

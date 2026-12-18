@@ -281,7 +281,7 @@ local function completeLap(player: Player, st: State, path: TrackPath.Path, now:
 	st.streak = if st.clean then st.streak + 1 else 0
 	local streakMult = Economy.streakMult(st.streak)
 	local cash = Economy.lapCash(path.track.lapBase, Progress.lapMult(st.mode, s.derived, path.tier), s.derived.bonusPct, PlayerData.globalMult(player), streakMult)
-	PlayerData.addCash(player, cash)
+	PlayerData.addCash(player, cash, "Lap")
 	local d = s.data
 	d.stats.laps += 1
 	if st.clean then
@@ -316,6 +316,12 @@ local function completeLap(player: Player, st: State, path: TrackPath.Path, now:
 	if record and prev ~= nil then
 		Net.event("Celebrate"):FireClient(player, "Record", path.track.id)
 		plot.model:SetAttribute("RecordAt", workspace:GetServerTimeNow())
+	end
+	-- the first lap a player ever completes (on the Dirt Track, where every team starts): its own
+	-- moment with the cash it paid (UI/Celebrate "FirstLap"). Plot laps never go down, so this
+	-- plays once a save (an admin reset starts over).
+	if d.stats.laps == 1 then
+		Net.event("Celebrate"):FireClient(player, "FirstLap", tostring(math.floor(cash + 0.5)))
 	end
 	PlotBuild.writeTower(plot)
 	RewardService.check(player)

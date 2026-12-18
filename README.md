@@ -100,14 +100,30 @@ can the Sky Shuttle helicopter from its helipad (START ROTORS, F, starts them, E
 descend, W and S fly forward and back, A and D turn, STOP ROTORS sets it down). In either, a controls card left of
 the tacho shows the keys for the mode you are in (F to fly or land, E and Q to climb and dive or
 descend, Up and Down to pitch the car; gamepad button pictures on a controller). Space (or
-gamepad A) gets out of either, even in the air: it is set down on the ground below first. Roam earns no lap or race cash. Crash into the street furniture and it breaks: benches splinter into planks, lamp posts snap at
+gamepad A) gets out of either, even in the air: it is set down on the ground below first. Roam earns no lap or race cash, with
+two modest exceptions: five checkpoint **time trials** on the island roads (Brightwater Sprint, Frostcrown Hill Climb, Anvil
+Climb, Emberhold Crater Run, Glasswater Dash; drive through the yellow start gate, then every green checkpoint, timed and
+checked by the server, with personal bests and a global island record per trial) pay a little for a finish and more for
+a new best, and 20 hidden **Golden Wrenches** pay once each. The **MAP** button in the side menu opens a full-screen map
+of the island (roads, bridges, plazas, points of interest, you and your heading, the trials and the wrenches you found);
+tap a place to set a waypoint, and an arrow at the top of the screen with the distance and a glowing pillar lead you there. Crash into the street furniture and it breaks: benches splinter into planks, lamp posts snap at
 the base and topple, hedges and bushes are knocked flat, cafe sets, chairs, cones and junk scatter
 (the heavier the prop, the more speed it costs you); everyone nearby sees it, and it stands again
 three minutes later. The island's terrain should be baked
 into the place in Studio (see below); the roads, bridges and landmarks are built in code at every
 server start. Versions 4 and 5 were checked in Studio by numbers and by one screenshot review, and
 the fixes from that review are not yet seen in Studio; VERSION 6, with the winding mountain roads (8
-hairpins), is checked offline only and needs a new bake (see `docs/STATUS.md`).
+hairpins), is in master, and the place's bake must be confirmed as VERSION 6 in Studio
+(`_G.islandBake.verify()`, below; see `docs/STATUS.md`).
+
+The REWARDS panel keeps you coming back: trophies, a 7-day login streak, playtime gifts and three
+**daily challenges** a UTC day (drive laps or clean laps on your plot track, earn some cash, buy
+upgrades, finish a Grand Prix or finish one in the top three, hire an AI driver; only ones you can do
+at your stage), each paying a few minutes of your income when you claim it on the DAILY tab. Your
+first ever lap gets its own FIRST LAP! moment with the cash it paid. Seasons 5 to 10 bring no new
+items, so each of those New Seasons unlocks a **season trim** (Copper, Jade, Violet, Glacier,
+Platinum, Champion) worn on every car's accent paint and driver helmet, plus its season trophy;
+pick a trim, or go back to the team colours, on the TROPHIES tab.
 
 The UI follows the usual Roblox simulator look, kept compact and tight to the screen edges: a
 cash counter, a left-hand column of chunky buttons with Robux offers on it, a timed Starter Pack,
@@ -118,7 +134,7 @@ Design: [`DESIGN.md`](DESIGN.md). Module contracts for the Grand Prix update:
 [`docs/specs/venue.md`](docs/specs/venue.md). Emberfrost Island build spec:
 [`docs/specs/island.md`](docs/specs/island.md) (research and map previews in `docs/research/island/`).
 
-**Christmas (December 2026):** the island is snowed over (white terrain grass and ground, snow lawns, falling snow on the client, a colder light) and decorated (a giant tree at the hub, a tree and presents at every paddock gate, candy canes, string lights along both promenades, snowmen, wreaths). One switch, `Season.Christmas` in `src/shared/Config/Season.luau`; set it to `false` for the normal green island (DESIGN.md "Seasonal: Christmas").
+**Christmas (every year, 1 December to 6 January UTC):** the island is snowed over (white terrain grass and ground, snow lawns, falling snow on the client, a colder light) and decorated (a giant tree at the hub, a tree and presents at every paddock gate, candy canes, string lights along both promenades, snowmen, wreaths). Automatic by date, decided at each server start (`src/shared/Config/Season.luau`; `Season.OVERRIDE` true or false forces it for testing; DESIGN.md "Seasonal: Christmas").
 
 ## Layout (Rojo)
 
@@ -129,6 +145,15 @@ Design: [`DESIGN.md`](DESIGN.md). Module contracts for the Grand Prix update:
 | `src/client` | `StarterPlayer.StarterPlayerScripts.Client` | State mirror, drive controller, HUD and UI |
 
 `*.server.luau` is a Script, `*.client.luau` a LocalScript, anything else a ModuleScript.
+A big module's parts sit in a folder beside it named after it: `Services/VehicleServiceParts`
+(the car model, the free roam rules), `UI/TabletParts` (the layout and UI primitives, the card
+grid, the GARAGE, TEAM and SEASON pages), `UI/RaceHudParts` (the racing trim and panel sizes,
+small helpers, the panel builders, the car picker) and `Island/RoadsParts` (sizes and part props,
+fixtures and sign boards, stations and the network types, guard rails, walls and viaduct
+structures, road signs, plazas and pads). Only the module itself requires its parts (they in turn
+require each other, never the module); everything else still requires the module. A part that
+needs the module's own state or functions gets them through its `bind`, called at the end of the
+module's load.
 
 ## Build and run
 
@@ -207,7 +232,7 @@ The server (`Services/Feedback`, the `SendFeedback` RemoteFunction) checks every
 one report a minute and ten a UTC day per player, and saves each to the DataStore `Feedback1` under
 `r_<os.time()>_<userId>` (kind, text, name, time, place version, server, device, team, plot, cash,
 season) plus the OrderedDataStore `Feedback1Index` (key to time). Read them in the ADMIN panel's
-READ REPORTS (newest 30, OLDER for the next 30; each text filtered by Roblox for you), or raw in
+READ REPORTS (newest 30, OLDER for the next 30; each text filtered by Roblox when it was sent), or raw in
 Creator Hub > Data Stores Manager > `Feedback1`. In Studio saving needs Studio Access to API
 Services (Game Settings > Security); without it the panel says so.
 
@@ -219,7 +244,18 @@ The Grand Prix Motorbike's bodywork and wheels are meshes made in code at server
 APIs: without them BodyKit warns `[BodyKit] Moto mesh body unavailable (...)` once and builds the
 older part body instead, so the game still runs.
 
+Friends, Premium and the group (`Services/Social`, `Config/Social`, DESIGN "Social bonuses"): an
+INVITE button in the side menu (two figures, after FEEDBACK) opens Roblox's invite prompt; it only
+shows where `SocialService:CanSendGameInviteAsync` allows (not in Studio). +10% cash while a Roblox
+friend is in the same server, +10% for Roblox Premium members and +10% for members of the game's
+group, each stacked into `Economy.globalMult` with 2x Cash, VIP, Seasons and boosts. A small chip
+right of the 2X BOOST pill shows FRIEND BONUS +10% / PREMIUM BONUS +10%.
+
 ### Before publishing
+- **Group bonus.** It works when the experience belongs to a group (Creator Hub > the experience >
+  Transfer Experience, or create it under the group), and then uses that group. For an experience
+  owned by your own account, set `Social.GROUP_ID` in `src/shared/Config/Social.luau` to the group's id
+  (the number in its roblox.com/communities/<id>/ address). With neither, there is no group bonus.
 - **The owner turns on Experience Settings > Security > Allow Mesh / Image APIs** for the experience
   (Studio, File > Experience Settings). Without it live servers build the motorbike's part body. After
   publishing, check a live server's log has no `[BodyKit] Moto mesh body unavailable` line.
@@ -238,6 +274,7 @@ luau tools/test_vehicle_words.luau # vehicle classes and blurbs are whole words 
 luau tools/test_moto_mesh.luau     # the motorbike's mesh body: scale from VehicleSpecs, rider and chassis points pinned, round 7's footprint, triangle budgets, clean winding, forks and clip-ons inside the fairing, open winglet gaps
 luau tools/mesh/moto_obj.luau > build/moto.obj   # the mesh body as OBJ (studs); tools/mesh/render.py renders it offline with team liveries (numpy)
 luau tools/test_feedback.luau    # player reports: Bug or Suggestion, 10 to 500 characters after cleaning (control and invisible characters out), one a minute and ten a UTC day per player, the REPORTS ages
+luau tools/test_island_play.luau # island activities and map: trial gates on the real roads, a drive through each trial, refusals (backwards, skipped gates, too fast), rewards, the 20 Golden Wrench spots, the map geometry (seen from above)
 luau tools/test_tutorial.luau    # the how-to-play cards: 4 to 6 short steps in whole words, the race interval read from Config/Races, the content asked for, when a card may show, card placement
 luau tools/test_playlist.luau    # music rotation: shuffled passes, no back-to-back repeats, failed tracks skipped; the configured paddock and race playlists
 python3 tools/lib/islandbundle.py tools/test_wheel_clearance.luau && luau build/test_wheel_clearance.luau   # the Apex Hypercar at full lock (four-wheel steering, Ackermann): no wheel reaches into its body
@@ -252,27 +289,29 @@ luau tools/check_tracks.luau     # plot layouts (self-overlap, radii), the Dirt 
 luau tools/check_circuit.luau    # Grand Prix layout (length, radii, clearances, pit lane, sectors), its track and pit lane edges (same limits), and the hub pad on the infield plaza clear of the plaza props
 luau tools/test_touch_look.luau  # drive free-look: touch drag-look, mouse ease-back and touch button routing (mocked input)
 luau tools/test_festive.luau     # Christmas dressing: every decoration footprint off the roads, circuit, pit lane, paddock gates and plaza props; string lights between real lamps; the snow drives like the grass it covers
+luau tools/test_season.luau      # Christmas by date: on 1 December to 6 January inclusive (UTC), the override, a client following its server
 luau tools/test_pad_guide.luau   # the pad guide: what FIND NEXT does (off until pressed, stop, the not-enough-cash toast), which pad it leads to, when it shows and when a lead ends, the trail's lights along the route
 luau tools/test_breakables.luau  # breakable props: speed lost by prop and car weight, the server's hit checks, the agreed timings
 python3 tools/lib/islandbundle.py tools/test_facility.luau && luau build/test_facility.luau   # HQ at every stage: collision, stair width, pitch, headroom and camera sight lines, floor furnishing, the roof walk, helipad (the Sky Shuttle parked on it), buy pad spot, z-fighting
 python3 tools/lib/islandbundle.py tools/test_trackside_pads.luau && luau build/test_trackside_pads.luau   # buy pads against the real structure spots, and the track and HQ layers built for every pad that can show at every tier and HQ stage (nothing stands on a pad); the trackside structures against the barriers, the pit lane and the pit crew
 python3 tools/lib/islandbundle.py tools/test_gate_threshold.luau && luau build/test_gate_threshold.luau   # the way out through every paddock gate onto the promenade road, and across the throat along the fence (the gate sill's sides), at every tier, HQ stage and land level, rusty gate and Owner Door: no step over 0.06, no slope over 9.5 degrees, nothing to drive into
 selene src                       # lint (selene.toml, roblox std)
-sh tools/test_services.sh        # the services that handle money and saves, on their real source with a mocked Roblox (tools/services/): Robux receipts, SaveStore locks and rejoins, the plot lap validator, purchases and the New Season, the Grand Prix payout, the Grand Prix race cycle (a finisher sent to the leaderboards at the flag and let go there, 3,000 grid draws in random order), the AI rivals' pace on the real circuit (tools/test_race_ai.luau, bundled) and RaceService's own AI start and pit exit (tools/test_race_launch.luau, bundled), save migration, the daily streak, the owner door, admin test progress kept off the global boards, player reports (saved with their context and indexed, refusals, rate limits, DataStore failures and the Studio message, the owner's filtered REPORTS list and its pages), where the garage parks every car (each in its own bay after a grant or one purchase at a time, the overflow row only until the spot passes, nothing in the Robux corner), the pad guide on demand (no trail until FIND NEXT or DPadLeft is pressed; a second press, buying the pad, the timeout or a race end it; nothing affordable says how much more cash; a press right after a walk-on buy leads on to the next pad; DPadLeft is left to the menu while a panel or a menu selection is up), the sprint hint when Running Shoes are bought, driver input on each device (gamepad B tap, the helicopter's touch pad, tilt centre, touch controls on touchscreen laptops), the how-to-play cards' flow (wait for the claim and any panel, drive or race; one TutorialDone; replay after an admin reset), the drive client at speed (the safety net and a snap keep the speed, a streaming pause holds the forces, the client streams ahead, the flight zone's sides) and the chase camera (exact follow, the same distance at any frame rate), the far view's terrain probe (about 110 one-column reads a pass, 40 a frame, the same cells hidden as a full read on flat ground and on slopes) and other plots' AI cars along the promenade (at most one piece of work a frame, put away past 1,000 and brought back as they were)
+sh tools/run_all_checks.sh      # every offline check below (selene, compile, services, generated tables, every standalone test_ and check_ script, island-bundled ones too); what GitHub Actions runs on each push and pull request (.github/workflows/checks.yml); fails on any failure, logs in build/checks/
+sh tools/test_services.sh        # the services that handle money and saves, on their real source with a mocked Roblox (tools/services/): Robux receipts, SaveStore locks and rejoins, the plot lap validator, purchases and the New Season, the Grand Prix payout, the Grand Prix race cycle (a finisher sent to the leaderboards at the flag and let go there, 3,000 grid draws in random order), the AI rivals' pace on the real circuit (tools/test_race_ai.luau, bundled) and RaceService's own AI start and pit exit (tools/test_race_launch.luau, bundled), save migration, the AnalyticsService funnel and Cash events (Services/Analytics, DESIGN.md "Analytics"), the daily streak, the daily challenges (who gets which, the UTC day roll, progress from stat rises, the claim), the season trims from Season 5 on, the owner door, admin test progress kept off the global boards, the island time trials and Golden Wrenches (runs timed through every gate, voids on getting out, a reset or a car too fast for its top speed, finish and best pay, the finish cooldown, pickups checked against recent positions, the island record store and its budget), player reports (saved with their context and indexed, refusals, rate limits, DataStore failures and the Studio message, the text filtered when sent, the owner's REPORTS list and its pages), where the garage parks every car (each in its own bay after a grant or one purchase at a time, the overflow row only until the spot passes, nothing in the Robux corner), the pad guide on demand (no trail until FIND NEXT or DPadLeft is pressed; a second press, buying the pad, the timeout or a race end it; nothing affordable says how much more cash; a press right after a walk-on buy leads on to the next pad; DPadLeft is left to the menu while a panel or a menu selection is up), the sprint hint when Running Shoes are bought, driver input on each device (gamepad B tap, the helicopter's touch pad, tilt centre, touch controls on touchscreen laptops), the how-to-play cards' flow (wait for the claim and any panel, drive or race; one TutorialDone; replay after an admin reset), the drive client at speed (the safety net and a snap keep the speed, a streaming pause holds the forces, the client streams ahead, the flight zone's sides) and the chase camera (exact follow, the same distance at any frame rate), the far view's terrain probe (about 110 one-column reads a pass, 40 a frame, the same cells hidden as a full read on flat ground and on slopes) and other plots' AI cars along the promenade (at most one piece of work a frame, put away past 1,000 and brought back as they were)
 sh tools/check_generated.sh      # fails when Config/LapTimes or Config/TyrePace no longer match their generators
 sh tools/check_compile.sh        # luau-compile on every source file: catches compiler limits such as "Out of local registers" that selene misses
 ```
 
 Emberfrost Island tools. `--codegen` (native code) makes them several times faster; `check_island`
 also passes under plain `luau`, where it scales its timing budgets by `Island.Budget.interpreterScale`.
-The luau CLI cannot read files, so the two gameplay tests take the module's source as an argument.
+The luau CLI cannot read files, so the two gameplay tests take the module's source as an argument (`tools/lib/argrun.py` inlines it: whole sources on the command line fail on Linux past 128 KB).
 
 ```bash
 luau --codegen tools/check_island.luau     # acceptance check: road geometry (radii, tangency, grades, a GP-1 round the hairpins, level ends on the mountain roads), junctions and tee curves, clearance between roads, terrain under the roads, fill without a viaduct, made-ground cliffs beside the verges, hub seam, bridges, walls, POIs, part and timing budgets (-a verbose for per-road tables and the calibration fits)
 luau --codegen tools/island_fit.luau > src/shared/Config/IslandRoads.luau   # refit the roads after editing Config/Island (bump Island.VERSION first)
 luau --codegen tools/dump_island.luau -a grid final 16 > grid.txt          # ground for map previews (also: -a grid natural 20, -a roads, -a meta)
-luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"   # free roam rules (the circuit and viewing terrace messages, a car sent out of a locked paddock onto the promenade road, a far reset told at the freeze and waiting at most 3 s, the speed sample, the stream-ahead lead), the Plot / Roam handover at the plot box, paddock-road resets, spawns, getting out on island terrain, and getting out of a car (parks; refused in flight and in a race before the flag)
-luau tools/test_island_build.luau -a "$(cat src/server/Island/IslandBuild.luau)" # the island boot task: slices, failures, IslandReady / IslandError
+python3 tools/lib/argrun.py tools/test_roam.luau @src/server/Services/VehicleService.luau @src/server/Services/VehicleServiceParts/Body.luau @src/server/Services/VehicleServiceParts/Roam.luau   # free roam rules (the circuit and viewing terrace messages, a car sent out of a locked paddock onto the promenade road, a far reset told at the freeze and waiting at most 3 s, the speed sample, the stream-ahead lead), the Plot / Roam handover at the plot box, paddock-road resets, spawns, getting out on island terrain, and getting out of a car (parks; refused in flight and in a race before the flag)
+python3 tools/lib/argrun.py tools/test_island_build.luau @src/server/Island/IslandBuild.luau # the island boot task: slices, failures, IslandReady / IslandError
 python3 tools/lib/islandbundle.py tools/measure_island.luau && luau --codegen build/measure_island.luau   # builds every island part offline (mocked Roblox, about 12 s), counts them against the budgets and tools/lib/island_cal.luau, measures the asphalt folds as built (fails where a road folds by more than twice its class fold), checks a CarBarrier over every fall beside a road or pad edge, checks every direction sign's arrows and every road sign's side of the road from the boards as built, walks every joint line and flared tee mouth for steps, checks every viaduct and arch end for a face square to the kerb lane or the verge, every road's run-off for another road's abutment, both Lava Track mouths for a dip or lip at the kerb, and that no CarBarrier stands in a trail's verge by its mouth
 ```
 

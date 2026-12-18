@@ -16,7 +16,9 @@ Economy.STREAK_STEP = 0.05 -- +5% per consecutive clean lap
 Economy.STREAK_MAX = 0.5 -- capped at +50%
 Economy.VIP_MULT = 1.2
 Economy.CASH_PASS_MULT = 2
-Economy.GROUP_MULT = 1.1
+Economy.GROUP_MULT = 1.1 -- a member of the game's group (Config/Social.groupId)
+Economy.FRIEND_MULT = 1.1 -- at least one Roblox friend in the same server (Services/Social)
+Economy.PREMIUM_MULT = 1.1 -- a Roblox Premium member (Services/Social)
 Economy.MIN_LAP_FRACTION = 0.8 -- server rejects laps faster than length / (vmax * 1.25)
 
 -- Driver k of n runs this fraction of a lap ahead of driver 1 on the shared lap clock, so the cars
@@ -65,6 +67,8 @@ export type MultCtx = {
 	cashPass: boolean,
 	vip: boolean,
 	group: boolean,
+	friend: boolean?, -- a Roblox friend in the same server
+	premium: boolean?, -- Roblox Premium
 	boostMult: number, -- active timed 2x boosts (dev products, daily/playtime gifts), 1 when none
 }
 
@@ -78,6 +82,12 @@ function Economy.globalMult(ctx: MultCtx): number
 	end
 	if ctx.group then
 		m *= Economy.GROUP_MULT
+	end
+	if ctx.friend then
+		m *= Economy.FRIEND_MULT
+	end
+	if ctx.premium then
+		m *= Economy.PREMIUM_MULT
 	end
 	return m * (ctx.boostMult or 1)
 end

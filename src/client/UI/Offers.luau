@@ -693,9 +693,11 @@ local function placeCard(u: Ui, anchor: GuiObject): boolean
 	if dim.X < 10 or dim.Y < 10 then
 		return false
 	end
-	-- the cash panel's own scale, as a whole number (the TopBar uses Kit.hudScale): crisp 14 px
+	-- the cash panel's own scale (the TopBar uses Kit.cornerScale): a whole number for crisp 14 px,
+	-- or the phone scale under 1
 	local logicalH = anchor.Size.Y.Offset
-	local k = if logicalH > 0 then math.max(1, math.floor(dim.Y / logicalH + 0.5)) else 1
+	local ratio = if logicalH > 0 then dim.Y / logicalH else 1
+	local k = if ratio < 0.95 then ratio else math.max(1, math.floor(ratio + 0.5))
 	c.scale.Scale = k
 	local w, h = CARD_W * k, CARD_H * k
 	local x, y = pos.X + dim.X + CARD_GAP, pos.Y

@@ -6,11 +6,15 @@
 -- of lamps (no START SEQUENCE panel) and that GhostCars, TopBar and Notify follow RaceCalm.
 -- tools/services/race_tags.luau runs the real GhostCars on a racer's screen.
 -- Run (repo root; tools/test_services.sh runs it):
---   luau tools/test_race_calm.luau -a "$(cat src/client/UI/RaceHud.luau)" "$(cat src/client/Controllers/GhostCars.luau)" "$(cat src/client/UI/TopBar.luau)" "$(cat src/client/UI/Notify.luau)" "$(cat src/client/UI/DriveHud.luau)"
+--   luau tools/test_race_calm.luau -a "$(cat src/client/UI/RaceHud.luau)" "$(cat src/client/Controllers/GhostCars.luau)" "$(cat src/client/UI/TopBar.luau)" "$(cat src/client/UI/Notify.luau)" "$(cat src/client/UI/DriveHud.luau)" \
+--     "$(cat src/client/UI/RaceHudParts/Layout.luau)" "$(cat src/client/UI/RaceHudParts/Helpers.luau)" "$(cat src/client/UI/RaceHudParts/Build.luau)" "$(cat src/client/UI/RaceHudParts/Picker.luau)"
+-- (RaceHud's four parts, UI/RaceHudParts, come last: the RaceHud checks read the module and its
+-- parts as one text.)
 -- Errors (exit status 1) on any failure.
 local RaceCalm = require("../src/client/UI/RaceCalm")
 
 local raceHud, ghostCars, topBar, notify, driveHud = ...
+local raceHudParts = table.pack(select(6, ...))
 local failures, checks = 0, 0
 local function check(ok: boolean, msg: string, ...)
 	checks += 1
@@ -110,6 +114,10 @@ check(TOWER_NEW <= TOWER_OLD / 2, "the tower is at most half its old height (%d 
 if type(raceHud) ~= "string" or type(ghostCars) ~= "string" or type(topBar) ~= "string" or type(notify) ~= "string" or type(driveHud) ~= "string" then
 	print("usage: see the header (the sources go on the command line)")
 	error("no sources on the command line", 0)
+end
+check(raceHudParts.n == 4, "RaceHud's four parts (UI/RaceHudParts) follow the five sources (%d given)", raceHudParts.n)
+for i = 1, raceHudParts.n do
+	raceHud ..= "\n" .. tostring(raceHudParts[i])
 end
 -- the start lights: Build.lights' sizes
 local lampD, gap, pad = string.match(raceHud, "function Build%.lights.-local lampD, gap, pad = (%d+), (%d+), (%d+)")

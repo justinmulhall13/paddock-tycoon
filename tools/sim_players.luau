@@ -471,7 +471,9 @@ local function checkTrophies(P: any)
 				else vehicleOrder(P)
 			if v >= tr.goal then
 				P.trophies[tr.id] = true
-				P.trophyN += 1
+				if not tr.noBonus then -- (the season trophies from Season 5 on add no cash)
+					P.trophyN += 1
+				end
 				gained = true
 			end
 		end
@@ -1094,7 +1096,7 @@ do
 	local s4, s10 = greedyCore(0, FINAL_REBIRTH)
 	print(("  tools/sim.luau (econ_core, race cash smoothed into a rate):  Season 4 complete %s (%.2f h), Season 10 complete %s (%.2f h)"):format(
 		hm(s4), s4 / 3600, hm(s10), s10 / 3600))
-	local t4, t10 = greedyCore(#Rewards.Trophies, FINAL_REBIRTH)
+	local t4, t10 = greedyCore(Rewards.bonusCount(Rewards.TrophyById), FINAL_REBIRTH)
 	print(("  same, every trophy from the start (lower bound):             Season 4 complete %s (%.2f h), Season 10 complete %s (%.2f h)"):format(
 		hm(t4), t4 / 3600, hm(t10), t10 / 3600))
 	-- engine check: with no races the two models must agree

@@ -1,7 +1,9 @@
 #!/bin/sh
 # Offline tests of the server services that handle money and saves (and the client's broken
 # props), each on the REAL source with a mocked Roblox (tools/lib/svcload.luau). The luau CLI cannot
-# read files, so this hands each test its service's source. One luau at a time; stops at the first
+# read files, so this hands each test its service's source: R (tools/lib/argrun.py) writes the test
+# with the sources inlined as its arguments into build/argrun/ and runs it, since whole sources on
+# the command line fail on Linux past 128 KB an argument. One luau at a time; stops at the first
 # failure (exit status 1).
 #   sh tools/test_services.sh          (from anywhere; a few seconds)
 #   receipts     Monetization ProcessReceipt (with the real Purchases behind the Season Fee)
@@ -28,17 +30,31 @@
 #                alone, planStops (AI stops in a Grand Prix, none in a Shootout or Sprint, never on
 #                a lap far off the best), queueing for a team-mate's stop and the BOX BOX call
 #   migrate      PlayerData's save migration: damaged saves, Owner Door, GP best, pruning
+#   analytics    Services/Analytics (on the real PlayerData): the onboarding funnel once per player
+#                ever (fresh, rejoin, old saves), lap and AI driver cash summed a minute, sinks and
+#                sources with the balance after, no admin cash or adminTested saves, Studio sends nothing
+#   social       Services/Social on the real PlayerData: the friend bonus (one lookup a pair, retried
+#                after a web error, a save loading late, leaving), the Premium perk (join and
+#                PlayerMembershipChanged), the group check (owning group, Config/Social.GROUP_ID, none),
+#                Economy.globalMult stacking, the bonus chip text
 #   daily        RewardService's daily streak, the Streak Save and the playtime gifts
 #   trophies     RewardService: a burst of trophies (even over several checks seconds apart) is one
 #                Celebrate with its count after it settles, no toast; each still saved at once; a
 #                race entrant's go out at once, so a won first race shows one strip on the results
+#   challenges   Config/Challenges and ChallengeService: who gets which daily challenges, rolls on
+#                join and at the UTC day, progress from stat rises (never down, never past the goal),
+#                ClaimChallenge pays once when done, bad indexes, a stale day, the throttle
+#   season_trims Seasons 5 to 10: a trim and a no-bonus trophy each, worn on reaching the season,
+#                SetTrim (team colours, reached trims only, bad values, the throttle)
 #   door         Plots' owner door: on foot (told once every 3 s), a seated driver left to
 #                VehicleService's guard at any height, an open door
 #   admin_boards admin and DevHook test progress stays off MOST SEASONS / TOP EARNERS; DevHook patches owned
 #   feedback     player reports (Services/Feedback): saved with context under r_<time>_<userId> and
 #                indexed, refusals, one a minute and ten a UTC day, one in flight, DataStore failures
-#                (the Studio message), the owner's REPORTS list (admins only, newest first, paging,
-#                filtered for the owner or "(could not filter)"); the pure rules: tools/test_feedback.luau
+#                (the Studio message), the text filtered at send time as its author and stored, the
+#                owner's REPORTS list (admins only, newest first, paging, the stored filtered text; an
+#                old report filtered for the owner when listed or "(could not filter)"); the pure
+#                rules: tools/test_feedback.luau
 #   ai_offline   AI drivers' offline pay: waits for the pass check, quick leave, boost, five drivers, cap
 #   ai_online    AI drivers' lap clock: staggered laps, five a fifth of a lap apart, the five-driver cap, clearing
 #   buypads      when a buy pad fires: walked on (not driven or flown), Slow down retry, Sky Shuttle
@@ -57,14 +73,20 @@
 #                affordable says how much more cash in one toast
 #   sprint_hint  Controllers/Sprint: buying Running Shoes says how to sprint on the input in use, once
 #   drive_input  Controllers/DriveInput: B tap toast, helicopter touch pad, tilt centre, touch controls by input
+#   island_play  Services/IslandActivities: time trial runs (start, checkpoints in order, finish, the time,
+#                personal best, finish and best cash, the finish cooldown, the record and its store
+#                write), voids (out of the car, a reset jump, too fast for the car, a flying car, the
+#                timeout), Golden Wrench pickups (distance and height from recent positions, once each,
+#                the all-found bonus), the record store read (faked times skipped) and its budget;
+#                the pure rules and the map: tools/test_island_play.luau
 #   flight_floor Controllers/DriveController: the flight floor holds over the open sea, never over a deck on the water
 #   drive_client Controllers/DriveController at speed: the safety net and a snap keep the speed and resync
 #                the sim, a streaming pause holds the forces, the client streams ahead, the flight zone's sides
 #   drive_camera Controllers/DriveCamera: the chase views trail the car the same at every frame rate, no
 #                shimmer on uneven frames, no jump after a hitch
-#   hud_words    UI/RaceHud, DriveHud, Tablet, TopBar, Tutorial, TutorialSteps: no S1 sector labels, RPM,
+#   hud_words    UI/RaceHud (and RaceHudParts), DriveHud, Tablet (and TabletParts), TopBar, Tutorial, TutorialSteps: no S1 sector labels, RPM,
 #                ABS or "/s" in shown text
-#   race_colours UI/RaceHud: the Race Day buttons and Robux car cards are never ENTER RACE's colour or green
+#   race_colours UI/RaceHud (and RaceHudParts): the Race Day buttons and Robux car cards are never ENTER RACE's colour or green
 #   prompt_sight every ProximityPrompt in src: Roblox's camera line of sight off, the body's (client
 #                PromptSight) on; the rule against floors, walls, glass, the roof and the displays;
 #                nothing shows through the team fence (it takes no rays) to the promenade
@@ -90,54 +112,64 @@
 #                most a quarter of the old panel), GhostCars, TopBar, Notify and DriveHud following it
 set -e
 cd "$(dirname "$0")/.."
+# R test.luau [@file | text ...]: run a luau test with those files' text as its arguments
+R() { python3 tools/lib/argrun.py "$@"; }
 S=src/server/Services
-luau tools/services/receipts.luau -a "$(cat $S/Monetization.luau)" "$(cat $S/Purchases.luau)" < /dev/null
-luau tools/services/savestore.luau -a "$(cat $S/SaveStore.luau)" < /dev/null
-luau tools/services/laps.luau -a "$(cat $S/Laps.luau)" < /dev/null
-luau tools/services/purchases.luau -a "$(cat $S/Purchases.luau)" < /dev/null
-luau tools/services/race_payout.luau -a "$(cat $S/RaceService.luau)" < /dev/null
-luau tools/services/race_track.luau -a "$(cat $S/RaceService.luau)" < /dev/null
-luau tools/services/race_exit.luau -a "$(cat $S/RaceService.luau)" < /dev/null
-luau tools/services/race_entry.luau -a "$(cat $S/RaceService.luau)" < /dev/null
-luau tools/services/race_cycle.luau -a "$(cat $S/RaceService.luau)" < /dev/null
+R tools/services/receipts.luau @$S/Monetization.luau @$S/Purchases.luau
+R tools/services/savestore.luau @$S/SaveStore.luau
+R tools/services/laps.luau @$S/Laps.luau
+R tools/services/purchases.luau @$S/Purchases.luau
+R tools/services/race_payout.luau @$S/RaceService.luau
+R tools/services/race_track.luau @$S/RaceService.luau
+R tools/services/race_exit.luau @$S/RaceService.luau
+R tools/services/race_entry.luau @$S/RaceService.luau
+R tools/services/race_cycle.luau @$S/RaceService.luau
 mkdir -p build
 python3 tools/lib/clibundle.py . tools/test_race_ai.luau build/test_race_ai.luau
-luau build/test_race_ai.luau < /dev/null
+R build/test_race_ai.luau
 python3 tools/lib/clibundle.py . tools/test_race_launch.luau build/test_race_launch.luau
-luau build/test_race_launch.luau -a "$(cat $S/RaceService.luau)" < /dev/null
-luau tools/services/migrate.luau -a "$(cat $S/PlayerData.luau)" < /dev/null
-luau tools/services/daily.luau -a "$(cat $S/RewardService.luau)" < /dev/null
-luau tools/services/trophies.luau -a "$(cat $S/RewardService.luau)" < /dev/null
-luau tools/services/door.luau -a "$(cat $S/Plots.luau)" < /dev/null
-luau tools/services/admin_boards.luau -a "$(cat $S/Leaderboards.luau)" "$(cat $S/AdminService.luau)" "$(cat $S/DevHook.luau)" < /dev/null
-luau tools/services/feedback.luau -a "$(cat $S/Feedback.luau)" < /dev/null
-luau tools/test_feedback.luau < /dev/null
-luau tools/services/ai_offline.luau -a "$(cat $S/AIDrivers.luau)" < /dev/null
-luau tools/services/ai_online.luau -a "$(cat $S/AIDrivers.luau)" < /dev/null
-luau tools/services/buypads.luau -a "$(cat $S/BuyPads.luau)" < /dev/null
-luau tools/services/garage.luau -a "$(cat $S/Garage.luau)" < /dev/null
-luau tools/services/collision.luau -a "$(cat $S/Physics.luau)" < /dev/null
-luau tools/services/breakables.luau -a "$(cat $S/Breakables.luau)" < /dev/null
-luau tools/services/breakables_client.luau -a "$(cat src/client/Controllers/Breakables.luau)" < /dev/null
-luau tools/services/pad_guide.luau -a "$(cat src/client/Controllers/PadGuide.luau)" < /dev/null
-luau tools/services/sprint_hint.luau -a "$(cat src/client/Controllers/Sprint.luau)" < /dev/null
-luau tools/services/drive_input.luau -a "$(cat src/client/Controllers/DriveInput.luau)" < /dev/null
-luau tools/services/flight_floor.luau -a "$(cat src/client/Controllers/DriveController.luau)" < /dev/null
-luau tools/services/drive_client.luau -a "$(cat src/client/Controllers/DriveController.luau)" < /dev/null
-luau tools/services/drive_camera.luau -a "$(cat src/client/Controllers/DriveCamera.luau)" < /dev/null
-luau tools/services/island_far_probes.luau -a "$(cat src/client/Controllers/IslandFar.luau)" < /dev/null
-luau tools/services/ghost_plots.luau -a "$(cat src/client/Controllers/GhostCars.luau)" < /dev/null
-luau tools/services/race_tags.luau -a "$(cat src/client/Controllers/GhostCars.luau)" < /dev/null
+R build/test_race_launch.luau @$S/RaceService.luau
+R tools/services/migrate.luau @$S/PlayerData.luau
+R tools/services/social.luau @$S/Social.luau @$S/PlayerData.luau
+R tools/services/analytics.luau @$S/Analytics.luau @$S/PlayerData.luau
+R tools/services/daily.luau @$S/RewardService.luau
+R tools/services/trophies.luau @$S/RewardService.luau
+R tools/services/challenges.luau @$S/ChallengeService.luau
+R tools/services/season_trims.luau @$S/RewardService.luau
+R tools/services/door.luau @$S/Plots.luau
+R tools/services/admin_boards.luau @$S/Leaderboards.luau @$S/AdminService.luau @$S/DevHook.luau
+R tools/services/feedback.luau @$S/Feedback.luau
+R tools/test_feedback.luau
+R tools/services/island_play.luau @$S/IslandActivities.luau
+R tools/test_island_play.luau
+R tools/services/ai_offline.luau @$S/AIDrivers.luau
+R tools/services/ai_online.luau @$S/AIDrivers.luau
+R tools/services/buypads.luau @$S/BuyPads.luau
+R tools/services/garage.luau @$S/Garage.luau
+R tools/services/collision.luau @$S/Physics.luau
+R tools/services/breakables.luau @$S/Breakables.luau
+R tools/services/breakables_client.luau @src/client/Controllers/Breakables.luau
+R tools/services/pad_guide.luau @src/client/Controllers/PadGuide.luau
+R tools/services/sprint_hint.luau @src/client/Controllers/Sprint.luau
+R tools/services/drive_input.luau @src/client/Controllers/DriveInput.luau
+R tools/services/flight_floor.luau @src/client/Controllers/DriveController.luau
+R tools/services/drive_client.luau @src/client/Controllers/DriveController.luau
+R tools/services/drive_camera.luau @src/client/Controllers/DriveCamera.luau
+R tools/services/island_far_probes.luau @src/client/Controllers/IslandFar.luau
+R tools/services/ghost_plots.luau @src/client/Controllers/GhostCars.luau
+R tools/services/race_tags.luau @src/client/Controllers/GhostCars.luau
 U=src/client/UI
-luau tools/test_race_calm.luau -a "$(cat $U/RaceHud.luau)" "$(cat src/client/Controllers/GhostCars.luau)" "$(cat $U/TopBar.luau)" "$(cat $U/Notify.luau)" "$(cat $U/DriveHud.luau)" < /dev/null
-luau tools/services/hud_words.luau -a "$(cat $U/RaceHud.luau)" "$(cat $U/DriveHud.luau)" "$(cat $U/Tablet.luau)" "$(cat $U/TopBar.luau)" "$(cat $U/Tutorial.luau)" "$(cat $U/TutorialSteps.luau)" < /dev/null
-luau tools/services/tutorial_flow.luau -a "$(cat $U/Tutorial.luau)" < /dev/null
-luau tools/services/race_colours.luau -a "$(cat $U/RaceHud.luau)" "$(cat $U/Kit.luau)" < /dev/null
+RHP="@$U/RaceHudParts/Layout.luau @$U/RaceHudParts/Helpers.luau @$U/RaceHudParts/Build.luau @$U/RaceHudParts/Picker.luau"
+R tools/test_race_calm.luau @$U/RaceHud.luau @src/client/Controllers/GhostCars.luau @$U/TopBar.luau @$U/Notify.luau @$U/DriveHud.luau $RHP
+R tools/services/hud_words.luau @$U/RaceHud.luau @$U/DriveHud.luau @$U/Tablet.luau @$U/TopBar.luau @$U/Tutorial.luau @$U/TutorialSteps.luau \
+	@$U/TabletParts/Base.luau @$U/TabletParts/Grid.luau @$U/TabletParts/Garage.luau @$U/TabletParts/Team.luau @$U/TabletParts/Season.luau $RHP
+R tools/services/tutorial_flow.luau @$U/Tutorial.luau
+R tools/services/race_colours.luau @$U/RaceHud.luau @$U/Kit.luau $RHP
 # every source that makes a prompt or starts PromptSight, as path / text pairs
 set --
 for f in $(grep -rlE 'Instance\.new\("ProximityPrompt"\)|"PromptSight"' src | sort); do
-	set -- "$@" "$f" "$(cat "$f")"
+	set -- "$@" "$f" "@$f"
 done
-set -- "$@" src/client/Controllers/PromptSight.luau "$(cat src/client/Controllers/PromptSight.luau)"
-luau tools/services/prompt_sight.luau -a "$@" < /dev/null
+set -- "$@" src/client/Controllers/PromptSight.luau @src/client/Controllers/PromptSight.luau
+R tools/services/prompt_sight.luau "$@"
 echo "service tests passed"

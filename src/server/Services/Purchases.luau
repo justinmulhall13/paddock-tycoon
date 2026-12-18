@@ -51,7 +51,7 @@ local function buy(player: Player, itemId: any): (boolean, string?)
 	end
 	local it = Catalog.ById[itemId]
 	local wasComplete = Progress.isComplete(s.data.owned, s.data.rebirths)
-	if not PlayerData.spend(player, it.price) then
+	if not PlayerData.spend(player, it.price, itemId) then
 		if it.luxury then
 			-- (no "Need $x more" for the Sky Shuttle: Notify would offer a cash pack against it)
 			return false, ("The %s costs $%s"):format(it.name, Format.commas(it.price))
@@ -94,16 +94,20 @@ function Purchases.newSeason(player: Player, prepaid: boolean?): (boolean, strin
 		return false, "You've reached the final season"
 	end
 	local fee = Progress.seasonFee(d.rebirths)
+	local usedCredit = not prepaid and d.seasonCredit > 0
 	if prepaid or d.seasonCredit > 0 then
 		if not prepaid then
 			d.seasonCredit -= 1
 		end
-	elseif not PlayerData.spend(player, fee) then
+	elseif not PlayerData.spend(player, fee, "SeasonFee") then
 		return false, ("Need %s more"):format(Format.cash(fee - d.cash))
 	end
 	d.rebirths += 1
 	d.owned = {}
+	local leftover = d.cash
 	d.cash = 0
+	PlayerData.reportCash(player, "Sink", leftover, "SeasonReset") -- (the cash a New Season clears)
+	PlayerData.logEvent(player, "NewSeason", d.rebirths + 1, if prepaid or usedCredit then "Prepaid" else "Cash")
 	for _, fn in seasonHooks do
 		task.spawn(fn, player)
 	end

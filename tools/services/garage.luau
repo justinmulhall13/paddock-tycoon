@@ -271,6 +271,7 @@ local Garage = SvcLoad.load(source, "Garage", {
 		["Shared.Config.GarageSlots"] = GarageSlots,
 		["Shared.Config.Land"] = Land,
 		["Shared.Config.Progress"] = Progress,
+		["Shared.Config.Rewards"] = require("../../src/shared/Config/Rewards"),
 		["Shared.Config.Shop"] = Shop,
 		["Shared.Config.Tracks"] = Tracks,
 		["Shared.Config.Vehicles"] = Vehicles,

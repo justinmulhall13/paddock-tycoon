@@ -302,8 +302,9 @@ local function fitScale()
 	if not sc then
 		return
 	end
-	-- whole numbers only: 1 up to 2000 px tall viewports, so the 14 px text renders exactly
-	sc.Scale = Kit.hudScale(viewport())
+	-- whole numbers only: 1 up to 2000 px tall viewports, so the 14 px text renders exactly; 0.8 on
+	-- a phone like the corner HUD (Kit.cornerScale, owner 2026-12-18: maximize screen space)
+	sc.Scale = Kit.cornerScale(viewport())
 end
 
 -- Bottom edge (absolute px) of a GUI object when it and its ancestors are shown, else nil.

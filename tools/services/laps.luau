@@ -9,7 +9,7 @@
 --
 -- Checks that cash and stats change only for valid laps: a clean car lap pays the right cash
 -- (and the streak grows), an untidy one pays without the clean count, a record moves the best;
--- and every void path pays nothing: a jump ahead (teleport or cut), wandering off the track,
+-- and the save's first ever lap gets one FirstLap moment with the cash it paid; and every void path pays nothing: a jump ahead (teleport or cut), wandering off the track,
 -- driving back and forth over the line (no lap and no "not counted" spam), a lap 1 ms under the
 -- floor (the ideal lap x LAP_FLOOR for a car; the quickest ground car's for the flying car, which
 -- has no LapTimes row; Progress.footLapTime x LAP_FLOOR on foot, at least Economy.minLapTime)
@@ -243,6 +243,16 @@ end
 local function laps(rig)
 	return net.of("Lap", rig.player)
 end
+-- the Celebrate sends of one kind ("Record", "FirstLap")
+local function celebrations(rig, kind)
+	local out = {}
+	for _, s in net.of("Celebrate", rig.player) do
+		if s.args[1] == kind then
+			table.insert(out, s)
+		end
+	end
+	return out
+end
 local function notCounted(rig)
 	local c = 0
 	for _, s in net.of("Notify", rig.player) do
@@ -292,7 +302,10 @@ do
 	drive(rig, r)
 	local after = laps(rig)
 	check(#after == 3 and after[3].args[1].record == true, "record: a faster lap is not a record")
-	check(#net.of("Celebrate", rig.player) == 1, "record: no celebration")
+	check(#celebrations(rig, "Record") == 1, "record: no celebration")
+	-- the first lap a save ever completes has its own moment with the cash it paid, once
+	local first = celebrations(rig, "FirstLap")
+	check(#first == 1 and first[1].args[2] == tostring(expectedCash(rig, CAR, 1)), "first lap: %d FirstLap moments (%s), wanted one with %d", #first, first[1] and tostring(first[1].args[2]) or "-", expectedCash(rig, CAR, 1))
 end
 
 -- 2. an untidy lap (past the edge, within the lost margin) pays, but not as clean
@@ -495,7 +508,7 @@ do
 	end
 	check(d.bestLaps[key] == best and d.bestLapCars[key] == bestCar, "cut lap: the saved best moved to %s", tostring(d.bestLaps[key]))
 	check(d.cash - cash0 == expectedCash(rig, CAR, 0), "cut lap: paid %d, wanted %d", d.cash - cash0, expectedCash(rig, CAR, 0))
-	check(#net.of("Celebrate", rig.player) == 0, "cut lap: celebrated as a record")
+	check(#celebrations(rig, "Record") == 0, "cut lap: celebrated as a record")
 	for k, b in sectorBests do
 		check(rig.st.sectorBest[key][k] == b, "cut lap: sector %d best moved", k)
 	end

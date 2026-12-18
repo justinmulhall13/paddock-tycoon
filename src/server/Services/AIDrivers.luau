@@ -61,9 +61,9 @@ local function clear(plot: Plots.Plot)
 end
 
 -- AI winnings go straight into cash as they are earned.
-local function pay(player: Player, amount: number)
+local function pay(player: Player, amount: number, sku: string)
 	if amount > 0 then
-		PlayerData.addCash(player, amount)
+		PlayerData.addCash(player, amount, sku)
 	end
 end
 
@@ -103,7 +103,7 @@ local function tickPlot(plot: Plots.Plot, now: number)
 		end
 	end
 	if due > 0 then
-		pay(owner, due * aiLapCash(owner, s))
+		pay(owner, due * aiLapCash(owner, s), "AIDrivers")
 	end
 end
 
@@ -132,7 +132,7 @@ local function offline(player: Player, s: PlayerData.Session, joinedAt: number)
 	if earned <= 0 then
 		return
 	end
-	pay(player, earned)
+	pay(player, earned, "AIDriversOffline")
 	Net.event("Notify"):FireClient(player, ("Your drivers earned %s while you were away"):format(Format.cash(earned)), "Gold")
 end
 
