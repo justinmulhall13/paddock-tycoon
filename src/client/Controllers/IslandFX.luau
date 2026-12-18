@@ -46,6 +46,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Island = require(Shared.Config.Island)
 local Kit = require(script.Parent.Parent.UI.Kit)
+local RaceCalm = require(script.Parent.Parent.UI.RaceCalm)
 local IslandFar = require(script.Parent.IslandFar)
 
 local IslandFX = {}
@@ -393,7 +394,9 @@ local function sampleRegion()
 	regionEvent:Fire(region)
 	local seen = lastShown[region.id]
 	lastShown[region.id] = now
-	if seen == nil or now - seen > REGION_REPEAT then
+	-- no banner on a racer's calm screen (UI/RaceCalm): the grid teleport into Paddock Bay put
+	-- it over the start lights (Studio review 2026-12-18)
+	if (seen == nil or now - seen > REGION_REPEAT) and not RaceCalm.view() then
 		showBanner(region)
 	end
 end

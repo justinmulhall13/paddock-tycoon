@@ -114,6 +114,13 @@ local function text(g: Instance, s: string, x: number, y: number, w: number, h: 
 	t.Text = s
 	t.TextColor3 = WHITE
 	t.TextSize = size
+	-- a long name shrinks to fit its board instead of running off the edge (Studio review
+	-- 2026-12-18: "Emberline East Plaza" was cut to "Plaz" on the Lava Track sign)
+	t.TextScaled = true
+	local fit = Instance.new("UITextSizeConstraint")
+	fit.MaxTextSize = size
+	fit.MinTextSize = math.min(size, 18)
+	fit.Parent = t
 	t.TextStrokeTransparency = 0.7
 	t.TextXAlignment = align
 	t.TextYAlignment = Enum.TextYAlignment.Center

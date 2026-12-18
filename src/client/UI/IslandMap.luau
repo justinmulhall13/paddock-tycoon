@@ -464,6 +464,14 @@ local function layout(u: Ui)
 		u.map.Position = UDim2.fromOffset(0, 0)
 		u.side.Position = UDim2.fromOffset(mapS + L.GAP, 0)
 		u.side.Size = UDim2.fromOffset(sideW, innerH)
+		-- a wide, short screen leaves room past the panel: shrink the window to its content and
+		-- centre it (Studio review 2026-12-18: a third of the window was empty at 1271 x 588)
+		local spare = innerW - (mapS + L.GAP + sideW)
+		if spare > 0 then
+			winW -= spare
+			u.holder.Size = UDim2.fromOffset(winW, winH)
+			u.holder.Position = UDim2.fromOffset(math.floor((L.MARGIN + spare / 2) * s), L.MARGIN * s)
+		end
 	else
 		-- the map on top, the panel under it
 		mapS = math.max(120, math.min(innerW, innerH - 150 - L.GAP))
@@ -848,7 +856,8 @@ local function buildGuide(): Guide
 	gui.IgnoreGuiInset = true
 	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.DisplayOrder = 5
+	-- under RaceHud (3): the Grand Prix results card covered by the plate (Studio review 2026-12-18)
+	gui.DisplayOrder = 2
 	local plate = Kit.frame({
 		Name = "Plate",
 		Color = C.Carbon,

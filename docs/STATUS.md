@@ -11,7 +11,8 @@ than 2026-12-03 are in [`docs/history/STATUS-2026-11.md`](history/STATUS-2026-11
   daily challenges and season trims ("Daily challenges and season trims"), the island map, time
   trials and Golden Wrenches ("Island activities"), road strip merging (65,484 to 63,590 island
   parts), lava and sign fixes, and the tooling below. All offline checks pass
-  (`sh tools/run_all_checks.sh`, 37 of 37); none of it is seen in Studio yet. New save fields
+  (`sh tools/run_all_checks.sh`, 37 of 37) and it was reviewed in Studio on 2026-12-18 (section
+  below: four small fixes, the rest as listed there). New save fields
   `onboarding`, `challenges`, `seasonTrim`, `island`, filled in on load (VERSION still 6).
   The repo is on GitHub; work goes to branches there.
 - **Christmas is live:** snow and decorations (DESIGN.md "Seasonal: Christmas"). From the tooling
@@ -27,15 +28,12 @@ than 2026-12-03 are in [`docs/history/STATUS-2026-11.md`](history/STATUS-2026-11
 
 **Open Studio checks** (one list from the sections below and the island's "Still open"; the
 details, coordinates and steps are in each section):
-- Cleanup work (2026-12-18, PR 1): REWARDS DAILY tab (challenges, CLAIM, scrolling) and the trim
-  swatches on the TROPHIES tab, a trim repainting a driven car, parked cars and the helmet, the
-  longer New Season dialog; FIRST LAP! strip; the bonus chip beside 2X BOOST at scale 1 and 2 and
-  hidden in races; INVITE on a live server (hidden in Studio) and its icon; MAP button, the map on a
-  phone and 4K, gamepad between markers, waypoint guide; trial gates against rails and terrain,
-  wrench spots w01 to w05, w19, w20; merged kerbs and skirts close up on long straights and grade
-  changes, streaming edges; the Lava Track, Anvil and four bridge signs (Emberline Bridge fits its
-  board); with workspace attribute `AnalyticsDebug` on, funnel steps print once, `/cash` prints
-  nothing; after publishing, events in the Creator Hub dashboards.
+- Cleanup work (PR 1), still open after the 2026-12-18 review: a season trim on a driven car,
+  parked cars and the helmet (needs a save at Season 5 or later), the longer New Season dialog; the
+  bonus chip at scale 2 and in a race; INVITE on a live server; the map on 4K and with a gamepad;
+  merged kerbs and skirts close up, the Anvil and bridge signs; the funnel prints with
+  `AnalyticsDebug` on a fresh (not admin-tested) save; the Tablet DRIVE, TEAM and SEASON pages and
+  the flight reset; after publishing, events in the Creator Hub dashboards.
 - Christmas (2026-12-05): every decoration cluster in place (coordinates in its section), the
   ground reads as snow, snow stops under roofs, dusk and night blend, phone frame rate.
 - Player feedback (2026-12-05): the panel on touch, gamepad and keyboard; the Studio Access message;
@@ -79,6 +77,35 @@ details, coordinates and steps are in each section):
   about the island quay's z.
 - Yard Lights: TrackLayers dressing reshuffled without a signature bump; price hand-set.
 - Test-only: DevHook `grant` gives season-1 cars only (no GP-1 Champion, GP-1 Evo or Apex Hypercar).
+
+## Studio review of PR 1 (2026-12-18, `claude/project-thread-q5uq1m`)
+Cloud place (not the local rbxlx) synced from the branch through Import Roblox Model (the
+Assistant has no HTTP); bake confirmed current (IslandVersion 6, IslandRoadsVersion 6,
+`isBaked()` true); island ready about 103 s after start, no errors in Output. The owner's own
+save was used, so the DevHook marked it admin-tested (cash and season-1 items).
+- Seen working: team claim; REWARDS DAILY (streak, three challenges, scrolling, the Earn
+  challenge reaching CLAIM); TROPHIES trim swatches (grey until Season 5, by design); FIRST LAP!
+  strip; FRIEND AND PREMIUM BONUS chip at scale 1; MAP, waypoint and world guide plate; every
+  vehicle kind spawns and seats; Gold Livery repaints the driven car live; wrenches w01 to w05,
+  w19, w20 sit about 3 studs above the ground; Brightwater Sprint finished in 0:24.960 (server
+  jump check worst 0.71 of its limit); water and lava resets ("Splash! Back on the road", "Lava!
+  Back on the causeway"); a full Grand Prix (calm grid, five-row tower, TYRES chip, QUIT RACE,
+  results card). An admin-tested save logs no analytics at all, by design.
+- Fixed: Island map window centred and shrunk to its content on wide short screens (a third of it
+  was empty at 1271 x 588); world guide plate under RaceHud (DisplayOrder 2: it covered the
+  results card); island sign text shrinks to fit its board (TextScaled with an 18 to size
+  constraint: "Emberline East Plaza" was cut to "Plaz" on the Lava Track sign, others overflowed);
+  no NOW ENTERING banner on a racer's calm screen (it covered the start lights on the grid).
+- Not a bug: "Finish a Grand Prix" stayed 0 of 1 because the test car never took the flag
+  (`race.finishes` stayed 0); the counter path was read and is right.
+- Phone (Studio Device Simulator, Galaxy A16 size 684 x 338; the frame rate is the Mac's, not a
+  phone's, and memory is the whole Studio process, about 6.2 GB): hub plaza 60 fps, about 70,300
+  client workspace instances; Mount Emberhold causeway 60 fps, 13,500; Grand Prix racing 48 to 50
+  fps (worst frame 48 ms), 64,700. HUD, REWARDS, the map and the race HUD all fit. On a touch
+  phone the side menu shows one row (PADDOCK, HQ, REWARDS) and scrolls with no scroll bar, so MAP,
+  SHOP, INVITE and FEEDBACK are out of sight until scrolled: owner decision.
+- Text check: the BRAKEWELL and ZEPHYRA sponsor boards report text not fitting on the server
+  (36 labels); not looked at.
 
 ## Grand Prix: the field is always full (2026-12-05, master)
 Owner: "i want the race full always just Ai Drivers = Drivers - actual players". `Races.aiFill`:
