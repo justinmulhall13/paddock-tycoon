@@ -11,8 +11,11 @@
 -- kinds, short text and wrong types are refused and nothing is written; one a minute, ten a UTC
 -- day; a second request while one is saving is refused; a DataStore that keeps failing is tried 3
 -- times, answers with the Studio message in Studio and the plain one live, and does not use up
--- the minute; the owner's list: only admins, newest first, 30 a page, OLDER, each text filtered
--- for the owner (author -> owner) or "(could not filter)". Errors (exit status 1) on any failure.
+-- the minute; the text is filtered at send time as its author (broadcast string) and stored as
+-- `filtered`, and a filter failure still saves the report without it; the owner's list: only
+-- admins, newest first, 30 a page, OLDER, each row the stored filtered text with no filtering at
+-- read time, an old report without one filtered for the owner (author -> owner) when listed, or
+-- "(could not filter)". Errors (exit status 1) on any failure.
 local SvcLoad = require("../lib/svcload")
 local Rules = require("../../src/shared/Util/FeedbackRules")
 
@@ -109,17 +112,22 @@ local function fakeStores(sched, opts)
 	return D
 end
 
--- TextService: "[for <viewer>] text"; a text containing "BREAK" fails to filter.
+-- TextService: "[for <viewer>] text" or "[for all] text"; a text containing "BREAK" fails to filter,
+-- and so does every text while filterDown is set.
+local filterDown = false
 local filterCalls = {}
 local textService = {
 	FilterStringAsync = function(_, text, fromUserId, _context)
 		table.insert(filterCalls, fromUserId)
-		if string.find(text, "BREAK", 1, true) then
+		if filterDown or string.find(text, "BREAK", 1, true) then
 			error("filter down")
 		end
 		return {
 			GetNonChatStringForUserAsync = function(_, viewer)
 				return ("[for %d] %s"):format(viewer, text)
+			end,
+			GetNonChatStringForBroadcastAsync = function(_)
+				return "[for all] " .. text
 			end,
 		}
 	end,
@@ -189,6 +197,7 @@ do
 	local p = makePlayer(501, "Racer")
 	T.PD.join(p, { cash = 1234.7, rebirths = 2 })
 	T.plots[p] = { index = 3, team = { id = "Red" } }
+	table.clear(filterCalls)
 	local ok, msg = T.send(p, "Bug", "  The car\0 falls through the bridge.  ", "Touch")
 	check(ok == true, "a good report is saved (%s)", tostring(msg))
 	check(msg == "Thanks! Your report was sent. The developer reads every one.", "the thanks message (%s)", tostring(msg))
@@ -198,6 +207,8 @@ do
 	check(v ~= nil and count(T.D.values) == 1, "saved once under %s", key)
 	if v then
 		check(v.kind == "Bug" and v.text == "The car falls through the bridge.", "kind and cleaned text (%s)", tostring(v.text))
+		check(v.filtered == "[for all] The car falls through the bridge.", "filtered at send time for everyone (%s)", tostring(v.filtered))
+		check(#filterCalls == 1 and filterCalls[1] == 501, "filtered as its author")
 		check(v.userId == 501 and v.name == "Racer" and v.displayName == "Racer Display", "who")
 		check(v.time == T.sched.os.time() and v.placeVersion == 42 and v.jobId == "job-1", "when and where")
 		check(v.platform == "Touch", "platform")
@@ -310,13 +321,20 @@ do
 		local text = if i == 20 then "Please BREAK the filter" else ("Report number %d here"):format(i)
 		check(T.send(makePlayer(1000 + i, "P" .. i), if i % 2 == 0 then "Suggestion" else "Bug", text, "Touch") == true, "report %d saved", i)
 	end
+	local broke
+	for _, v in T.D.values do
+		if v.userId == 1020 then
+			broke = v
+		end
+	end
+	check(broke and broke.filtered == nil, "a failed filter at send: still saved, without a filtered text")
 	T.sched.advance(600)
 	table.clear(filterCalls)
 	local ok, msg, rows = T.sched.run(T.Feedback.list, owner, "first")
 	check(ok == true and rows and #rows == 30, "a page of 30 (%s)", tostring(msg))
 	if rows and #rows == 30 then
 		check(rows[1].name == "P35" and rows[30].name == "P6", "newest first (%s .. %s)", rows[1].name, rows[30].name)
-		check(rows[1].text == ("[for %d] Report number 35 here"):format(OWNER), "filtered for the owner (%s)", rows[1].text)
+		check(rows[1].text == "[for all] Report number 35 here", "the text filtered at send time (%s)", rows[1].text)
 		check(rows[1].kind == "Bug" and rows[2].kind == "Suggestion", "kinds")
 		check(rows[1].age == "10 minutes ago", "age (%s)", rows[1].age)
 		check(rows[1].platform == "Touch", "platform")
@@ -326,9 +344,9 @@ do
 				broken = r
 			end
 		end
-		check(broken and broken.text == "(could not filter)", "a failed filter shows (could not filter)")
+		check(broken and broken.text == "(could not filter)", "no filtered text and a failed filter now: (could not filter)")
 	end
-	check(#filterCalls == 30 and filterCalls[1] >= 1001, "each text filtered as its author")
+	check(#filterCalls == 1 and filterCalls[1] == 1020, "only the report without a filtered text is filtered when listed (%d)", #filterCalls)
 	check(T.D.gets == 0, "the reports this server saved are read from memory")
 	local ok2, msg2, rows2 = T.sched.run(T.Feedback.list, owner, "older")
 	check(ok2 and rows2 and #rows2 == 5 and rows2[1].name == "P5" and rows2[5].name == "P1", "OLDER: the last 5 (%s)", tostring(msg2))
@@ -345,6 +363,30 @@ do
 	check(okF and rowsF and #rowsF == 30 and F.D.gets == 30, "another server reads them (%d reads)", F.D.gets)
 	check(rowsF and rowsF[1] and rowsF[1].name == "P35" and rowsF[30].name == "P6", "in order after parallel reads")
 	check(F.sched.now - t0 < 1, "read side by side, not one after another (%.1f s)", F.sched.now - t0)
+
+	-- an old report (saved before the send-time filter) is filtered for the owner when listed;
+	-- with the filter down (its author long gone) the stored text still shows, the old one cannot
+	local O = setup()
+	local now = O.sched.os.time()
+	O.D.values.r_old = { kind = "Bug", text = "An old report text", userId = 1500, name = "Old", time = now - 60, platform = "Touch" }
+	O.D.index.r_old = now - 60
+	O.D.values.r_new = { kind = "Bug", text = "A new report text", filtered = "[for all] A new report text", userId = 1501, name = "New", time = now - 30, platform = "Touch" }
+	O.D.index.r_new = now - 30
+	table.clear(filterCalls)
+	local okO, _, rowsO = O.sched.run(O.Feedback.list, owner, "first")
+	check(okO and rowsO and #rowsO == 2, "old and new listed")
+	if rowsO and #rowsO == 2 then
+		check(rowsO[1].text == "[for all] A new report text", "new: the stored filtered text (%s)", rowsO[1].text)
+		check(rowsO[2].text == ("[for %d] An old report text"):format(OWNER), "old: filtered for the owner now (%s)", rowsO[2].text)
+	end
+	check(#filterCalls == 1 and filterCalls[1] == 1500, "only the old one filtered at read time")
+	filterDown = true
+	local D2 = setup()
+	D2.D.values, D2.D.index = O.D.values, O.D.index
+	local _, _, rowsD = D2.sched.run(D2.Feedback.list, owner, "first")
+	check(rowsD and rowsD[1] and rowsD[1].text == "[for all] A new report text", "filter down: the stored text still shows")
+	check(rowsD and rowsD[2] and rowsD[2].text == "(could not filter)", "filter down: the old one cannot be filtered")
+	filterDown = false
 end
 
 C.finish()

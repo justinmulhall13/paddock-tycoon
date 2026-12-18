@@ -10,12 +10,17 @@
 --
 -- Storage (DESIGN.md "Feedback"):
 --   DataStore "Feedback1", key "r_<os.time()>_<userId>", value
---     { kind, text, userId, name, displayName, time, placeVersion, jobId, platform,
+--     { kind, text, filtered, userId, name, displayName, time, placeVersion, jobId, platform,
 --       team, plot, cash, season }   (team, plot, cash and season when the player has them)
+--     filtered: the text through TextService at send time, while the author is in the server
+--     (FilterStringAsync as the author, then the broadcast non-chat string); left out when the
+--     filter fails, the report is saved all the same.
 --     written with the author's user id attached (SetAsync userIds) for data erasure requests.
 --   OrderedDataStore "Feedback1Index", same key -> time: the newest first for the REPORTS list.
--- The raw text stays in the DataStore (Creator Hub, Data Stores Manager). The REPORTS list sends
--- it to the owner's screen only through TextService filtering for the owner.
+-- The raw text stays in the DataStore (Creator Hub, Data Stores Manager). The REPORTS list shows
+-- the stored filtered text; a report without one (saved before 2026-12-18, or its filter failed)
+-- is filtered for the owner when listed, which can fail once its author has left ("(could not
+-- filter)").
 -- In Studio without Studio Access to API Services every save fails gracefully with a message saying so.
 --
 -- API: Feedback.init()
@@ -115,6 +120,19 @@ local function context(player: Player, value: { [string]: any })
 	end)
 end
 
+-- The text filtered at send time for anyone to read (author -> broadcast), or nil if it fails.
+local function filterAtSend(text: string, authorId: number): string?
+	local ok, result = pcall(function()
+		local r = TextService:FilterStringAsync(text, authorId, Enum.TextFilterContext.PublicChat)
+		return r:GetNonChatStringForBroadcastAsync()
+	end)
+	if ok and type(result) == "string" then
+		return result
+	end
+	warn("[Feedback] could not filter a report at send time: " .. tostring(result))
+	return nil
+end
+
 local function submit(player: Player, kind: any, text: any, platform: any): (boolean, string)
 	local uid = player.UserId
 	if busy[uid] then
@@ -146,6 +164,7 @@ local function submit(player: Player, kind: any, text: any, platform: any): (boo
 		jobId = game.JobId,
 		platform = plat,
 	}
+	value.filtered = filterAtSend(cleaned, uid)
 	context(player, value)
 	local saved = retry("save " .. key, function()
 		return (ds :: DataStore):SetAsync(key, value, { uid })
@@ -165,7 +184,8 @@ local function submit(player: Player, kind: any, text: any, platform: any): (boo
 	return true, "Thanks! Your report was sent. The developer reads every one."
 end
 
--- The text filtered for the owner's eyes (TextService, author -> owner), or NO_FILTER.
+-- The text filtered for the owner's eyes now (TextService, author -> owner), or NO_FILTER: for
+-- reports without a send-time filtered text.
 local function filtered(text: string, authorId: number, ownerId: number): string
 	local ok, result = pcall(function()
 		local r = TextService:FilterStringAsync(text, authorId, Enum.TextFilterContext.PublicChat)
@@ -177,7 +197,8 @@ local function filtered(text: string, authorId: number, ownerId: number): string
 	return NO_FILTER
 end
 
--- One REPORTS row for a key: the saved value (cached), its text filtered for the owner.
+-- One REPORTS row for a key: the saved value (cached), its text as filtered at send time, or
+-- filtered for the owner now when the report has none.
 local function row(key: string, ownerId: number, now: number): Row?
 	local value = cache[key]
 	if not value then
@@ -197,13 +218,21 @@ local function row(key: string, ownerId: number, now: number): Row?
 	local v = value :: { [string]: any }
 	local text = if type(v.text) == "string" then v.text else ""
 	local authorId = tonumber(v.userId) or 0
+	local shown: string
+	if type(v.filtered) == "string" and v.filtered ~= "" then
+		shown = v.filtered
+	elseif text ~= "" and authorId > 0 then
+		shown = filtered(text, authorId, ownerId)
+	else
+		shown = NO_FILTER
+	end
 	local time = tonumber(v.time) or now
 	return {
 		key = key,
 		kind = tostring(v.kind or "Bug"),
 		name = tostring(v.name or "?"),
 		age = Rules.ageText(now - time),
-		text = if text ~= "" and authorId > 0 then filtered(text, authorId, ownerId) else NO_FILTER,
+		text = shown,
 		platform = tostring(v.platform or ""),
 		season = tonumber(v.season),
 	}
