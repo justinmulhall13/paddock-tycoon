@@ -84,6 +84,8 @@ local L = {
 	COL_W = 192, -- cash panel (176 before the livery); it widens when the chips or the rate need the room
 	CHIP_TOP = 10, -- the team and season chips straddle the cash panel's top edge
 	CHIP_H = 20,
+	MORE_H = 24, -- the MORE hint under a side menu that scrolls
+	MORE_GAP = 4, -- between the menu's last visible row and MORE
 	CHIP_PAD = 8, -- chip text inset, each side
 	CHIP_INSET = 8, -- chips from the cash panel's left and right ends
 	CASH_H = 52,
@@ -207,6 +209,7 @@ type Ui = {
 	bonusChip: Frame,
 	bonusText: TextLabel,
 	grid: ScrollingFrame,
+	more: TextButton,
 	livery: Frame,
 	tape: Frame,
 }
@@ -609,11 +612,24 @@ end
 -- Build
 
 local CHIP_TEXT = 14
+local MORE_TEXT = "MORE" -- the scroll hint under a side menu that scrolls
+local MORE_TEXT_SIZE = 14
 -- The cash amount's y with the rate line under it, and centred without it. The rate line sits
 -- 2 px higher than before the kerb tape, whose top outline is at CASH_H - 6.
 local AMOUNT_Y_RATE = 8
 local AMOUNT_Y_ALONE = (L.CASH_H - 26) // 2
 local RATE_Y = 31
+
+local scrollMax = 0 -- canvas units the side menu can scroll (0 = it fits); set by layout
+
+-- MORE shows while the side menu scrolls and its end is still out of view.
+local function moreVisible()
+	local u = ui
+	if not u then
+		return
+	end
+	u.more.Visible = u.grid.Visible and scrollMax > 0 and u.grid.CanvasPosition.Y < scrollMax - 2
+end
 
 local function chip(parent: Instance, name: string, color: Color3): (Frame, TextLabel)
 	local f = Kit.frame({
@@ -864,6 +880,41 @@ local function build(): Ui
 	grid.ZIndex = 2
 	grid.Parent = root
 
+	-- MORE hint under a grid that scrolls (2026-12-18, the owner: on a short phone screen only the
+	-- first row shows and nothing said the rest scrolls). A tap scrolls one row; hidden at the end.
+	local more = Instance.new("TextButton")
+	more.Name = "More"
+	more.AutoButtonColor = true
+	more.BackgroundColor3 = C.Carbon
+	more.BorderSizePixel = 0
+	more.Text = ""
+	more.Size = UDim2.fromOffset(even(fredokaWidth(MORE_TEXT, MORE_TEXT_SIZE) + 2 * L.CHIP_PAD), L.MORE_H)
+	more.ZIndex = 5
+	more.Visible = false
+	Kit.corner(more, 8)
+	Kit.stroke(more, C.Outline, 2, 0)
+	Kit.text({
+		Name = "Text",
+		Text = MORE_TEXT,
+		Font = Kit.Fonts.Title,
+		TextSize = MORE_TEXT_SIZE,
+		Color = Kit.inkOn(C.Carbon, MORE_TEXT_SIZE),
+		XAlign = Enum.TextXAlignment.Center,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 6,
+		Parent = more,
+	})
+	more.Parent = root
+	more.Activated:Connect(function()
+		-- canvas units, like CanvasSize: one row of buttons and their caption tags per tap
+		local maxY = math.max(0, scrollMax)
+		local target = math.min(maxY, grid.CanvasPosition.Y + L.BTN + TAG_HANG + L.ROW_GAP)
+		TweenService:Create(grid, SLIDE, { CanvasPosition = Vector2.new(0, target) }):Play()
+	end)
+	grid:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		moreVisible()
+	end)
+
 	gui.Parent = player:WaitForChild("PlayerGui")
 
 	return {
@@ -884,6 +935,7 @@ local function build(): Ui
 		bonusChip = bonusChip,
 		bonusText = bonusText,
 		grid = grid,
+		more = more,
 		livery = livery,
 		tape = tape,
 	}
@@ -1129,7 +1181,7 @@ local function layout(animated: boolean)
 	local viewH = gridH
 	if (HEAD + gridH) * s > avail then
 		local firstRow = L.PAD_T + L.BTN + TAG_HANG + L.PAD_B
-		viewH = math.max(math.min(gridH, firstRow), math.floor(avail / s) - HEAD)
+		viewH = math.max(math.min(gridH, firstRow), math.floor(avail / s) - HEAD - L.MORE_GAP - L.MORE_H)
 	end
 	local scrolls = viewH < gridH
 
@@ -1150,9 +1202,12 @@ local function layout(animated: boolean)
 	u.grid.CanvasSize = UDim2.fromOffset(0, gridH)
 	u.grid.ScrollingEnabled = scrolls
 	u.grid.ScrollBarThickness = if scrolls then 4 else 0
+	scrollMax = if scrolls then gridH - viewH else 0
+	u.more.Position = UDim2.fromOffset(L.BTN_X, HEAD + viewH + L.MORE_GAP)
+	moreVisible()
 
 	local w = math.max(cashW, gw - L.PAD_L)
-	local h = HEAD + viewH
+	local h = HEAD + viewH + (if scrolls then L.MORE_GAP + L.MORE_H else 0)
 	u.root.Size = UDim2.fromOffset(w, h)
 	u.scale.Scale = s
 	-- hugs the corner: straight under the Roblox top bar

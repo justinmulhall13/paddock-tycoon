@@ -1139,7 +1139,9 @@ the centre, is `docs/specs/island.md`.
   countdown while the offer runs, 2X CASH / VIP / FLY CAR (each hides once owned). No
   pulsing or shine on the Robux buttons, and the Starter Pack popup waits 10 minutes, not 90 s
   (2026-11-19, the owner: the buttons were too big and the Robux too in your face). It keeps
-  the bottom 40% of the screen clear for the on-foot thumbstick and scrolls instead.
+  the bottom 40% of the screen clear for the on-foot thumbstick and scrolls instead; while it
+  scrolls, a small Carbon MORE pill under it says so (a tap scrolls one row; hidden once the last
+  row is in view; 2026-12-18, the owner's pick: on a short phone only the first row showed).
   `TopBar.button(name)` hands out a side button (nil while it or the menu is hidden) for the
   how-to-play rings.
 - **How-to-play card** (`UI/Tutorial`, DisplayOrder 7: over the side menu, under toasts and

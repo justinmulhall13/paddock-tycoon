@@ -26,6 +26,12 @@ than 2026-12-03 are in [`docs/history/STATUS-2026-11.md`](history/STATUS-2026-11
   KB); `tools/run_all_checks.sh` runs every offline check and GitHub Actions runs it on every push
   and pull request (`.github/workflows/checks.yml`).
 
+- **Phone side menu (2026-12-18):** on a short touch screen only the first row of the side menu
+  showed and nothing said it scrolls. Owner's pick: a scroll hint. `TopBar` shows a MORE pill under
+  the menu while it scrolls (tap: one row; hidden at the end). Studio check: Device Simulator at a
+  phone size (Galaxy A16, 684x338), the pill under the first row, a tap scrolls, it hides at the
+  end, the thumbstick area stays clear; desktop shows no pill.
+
 **Open Studio checks** (one list from the sections below and the island's "Still open"; the
 details, coordinates and steps are in each section):
 - Cleanup work (PR 1), still open after the 2026-12-18 review: a season trim on a driven car,
