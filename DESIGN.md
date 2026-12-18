@@ -1694,7 +1694,7 @@ the 2026-12-02 pacing prices (`-a 120 1000`; before them in brackets, from `docs
 | Leaderboards | OrderedDataStores with budget checks, debounced writes, in-server fallback | World boards (SurfaceGuis) |
 | Shop | ProcessReceipt, pass cache, boosts, Race Day | Live prices, shop UI |
 | Retention | Trophies (laps, cars, tracks, seasons, races, podiums, wins), daily streak, playtime gifts | Panels and toasts |
-| Feedback | `Feedback`: the `SendFeedback` RemoteFunction validates (Util/FeedbackRules), rate-limits and saves player reports to `Feedback1` + `Feedback1Index`; `list` for the owner's REPORTS view, filtered by TextService | `UI/Feedback`: the FEEDBACK button and panel |
+| Feedback | `Feedback`: the `SendFeedback` RemoteFunction validates (Util/FeedbackRules), rate-limits and saves player reports to `Feedback1` + `Feedback1Index`; `list` for the owner's REPORTS view (text filtered by TextService when sent) | `UI/Feedback`: the FEEDBACK button and panel |
 | Admin | `AdminService`: the `Admin` RemoteFunction runs test commands (cash, unlocks, races, tyre wear (refused on a bicycle), passes, time of day, save reset) only for the user ids in `Config/Admins`, rate-limited, every call printed to the server output | `UI/AdminPanel`: an ADMIN button and panel plus chat commands, built only for an admin |
 
 ## Feedback
@@ -1713,15 +1713,19 @@ Owner, 2026-12-05: "a tab somewhere to report bugs or suggestions" before the ga
   id, in the server's memory (a different server starts its own count); one request in flight per
   player. A refused or failed report does not use up the minute.
 - **Storage** (`Services/Feedback`): DataStore `Feedback1`, key `r_<os.time()>_<userId>`, value
-  `{ kind, text, userId, name, displayName, time, placeVersion, jobId, platform, team, plot, cash,
-  season }` (team and plot when claimed, cash and season when the save is loaded), written with the
+  `{ kind, text, filtered, userId, name, displayName, time, placeVersion, jobId, platform, team,
+  plot, cash, season }` (team and plot when claimed, cash and season when the save is loaded), written with the
   author's user id attached for erasure requests; OrderedDataStore `Feedback1Index`, same key to
   `time`, so the newest can be listed. Every call in pcall with 3 tries; when they fail the player
   is told to try again in a minute, or in Studio that Studio Access to API Services is off.
 - **Reading** (ADMIN panel, owner only): READ REPORTS lists the newest 30 (kind, player, age,
-  device, season, text), OLDER the next 30, NEWEST starts again. Each text goes through
-  `TextService:FilterStringAsync(text, author)` and `GetNonChatStringForUserAsync(owner)` on the
-  server before it is sent; a failure shows "(could not filter)". The raw text is read in Creator
+  device, season, text), OLDER the next 30, NEWEST starts again. The text is filtered when it is
+  sent, while its author is still in the server (`TextService:FilterStringAsync(text, author)`,
+  then `GetNonChatStringForBroadcastAsync()`), and stored as `filtered` beside the raw text; a
+  filter failure leaves `filtered` out and the report is saved all the same. The list shows the
+  stored filtered text. A report without one (saved before 2026-12-18, or its send-time filter
+  failed) is filtered for the owner when listed (`GetNonChatStringForUserAsync(owner)`), which can
+  fail once the author has left the server: "(could not filter)". The raw text is read in Creator
   Hub's Data Stores Manager.
 
 ## Robux shop
@@ -1763,8 +1767,15 @@ Owner, 2026-12-05: "a tab somewhere to report bugs or suggestions" before the ga
   plays the Purchase celebration (PASS UNLOCKED / PURCHASE COMPLETE) as well as the toast.
 
 ## Seasonal: Christmas
-- **The switch:** `Season.Christmas` in `src/shared/Config/Season.luau` (true for December 2026).
-  Everything below reads it at server and client start; nothing else needs changing.
+- **When:** automatic by date, from 1 December to 6 January inclusive (UTC).
+  `src/shared/Config/Season.luau` decides `Season.Christmas` once, when the module is first
+  required; everything below reads it at server and client start. A server keeps what it started
+  with until it restarts: one started on 6 January keeps the snow and decorations until then, and
+  one started on 30 November stays green. The server writes its answer to the workspace attribute
+  `Christmas`, and clients take that (so a client joining that server on 7 January still gets the
+  snowfall, and a client's own clock never matters); by date only if the attribute is missing.
+  `Season.OVERRIDE` (true / false; nil, the committed value, = by date) forces it for testing.
+  `tools/test_season.luau` checks the dates (UTC, both ends, every day of a year) and the override.
 - **What it changes:**
   - Terrain colours: Grass, LeafyGrass and Ground in `Config/Island.MaterialColors` become blue-whites
     (`Season.TerrainColors`), and so does the far view's hub stand-in (`FarView.hubColor`). Sand, rock,
@@ -1789,9 +1800,12 @@ Owner, 2026-12-05: "a tab somewhere to report bugs or suggestions" before the ga
   in all (tagged NightLight, on at night only), the rest is Neon. About 2,800 parts.
   `tools/test_festive.luau` keeps every footprint off the roads, the circuit, the pit lane, the gates
   and the plaza props.
-- **Turning it off:** set `Season.Christmas = false` and restart the server: the normal colours,
-  materials and light come back, no snow falls and no `workspace.Festive` is built (an old one is
-  removed). If `Terrain.Decoration` was unticked by hand, tick it again.
+- **Turning it off:** nothing to do: from 7 January each newly started server builds the normal
+  colours, materials and light, no snow falls and no `workspace.Festive` is built (an old one is
+  removed); servers still running from before keep the snow until they restart (shut them down from
+  Creator Hub to switch everyone at once). To force it either way set `Season.OVERRIDE`. The place
+  file has `Terrain.Decoration` unticked by hand (since 2026-12-05) and the server never turns it
+  back on: tick it again in Studio and publish after the season if the grass blades should return.
 
 ## Art direction
 - Clean, bright, readable; every team colour shows up on the HQ, kerbs, barriers and cars.
