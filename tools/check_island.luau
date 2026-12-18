@@ -1384,6 +1384,34 @@ do
 			fail("lavaAt resets a car on the shelf at radius %d (ground %.1f)", r, gy)
 		end
 	end
+	-- on foot (VehicleService's walker guard: the feet, 3 under the HumanoidRootPart's centre): every
+	-- column of the lava surface (the Lava zone) resets a walker standing on it, and no basalt
+	-- shelf column does
+	do
+		local missed, shelf, lavaCols = 0, 0, 0
+		local Zn = IslandShape.Zone
+		for gx = -260, 260, 4 do
+			for gz = -260, 260, 4 do
+				local x, z = V.x + gx, V.z + gz
+				local h, zone = IslandShape.sample(x, z)
+				if zone == Zn.Lava then
+					lavaCols += 1
+					if not IslandShape.lavaAt(x, h, z) then
+						missed += 1
+					end
+				elseif zone == Zn.Crater and IslandShape.lavaAt(x, h, z) and h > V.lake + 0.5 then
+					shelf += 1
+				end
+			end
+		end
+		print(("lava on foot: %d lava surface columns, %d a walker stands on unreset, %d shelf columns reset"):format(lavaCols, missed, shelf))
+		if lavaCols == 0 or missed > 0 then
+			fail("lavaAt misses a walker on %d of %d lava surface columns", missed, lavaCols)
+		end
+		if shelf > 0 then
+			fail("lavaAt resets a walker on %d basalt shelf columns", shelf)
+		end
+	end
 	for _, l in Island.CausewayLamps do
 		local _, s, d = RoadPath.nearest(l[1], l[2], 60)
 		local e = d - RoadPath.halfAt(cr, s)

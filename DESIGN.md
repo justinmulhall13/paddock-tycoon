@@ -2059,6 +2059,15 @@ and the yachts still float.
   comes every fold / twist per stud, so the twisted strips there fold by the class fold at most. Each asphalt strip is two exact triangles; where they would
   fold by more than the class fold (the helical twist of a graded curve, a tee warp) the strip is
   split across the road into up to 6 strips (`Island.RoadBuild`).
+- **Merged runs.** Where consecutive strips of the asphalt, a kerb or a skirt each came out as one
+  box Part, end to end in one plane and one line (a straight on one grade, or a curve so gentle
+  every corner stays within 0.002), the run is one Part up to 256 long (the streaming minimum
+  radius), so the look is the same with fewer joints: 1,912 fewer road parts (kerbs 816, skirts
+  633, asphalt 463; the kerbs and skirts went from 25,138 parts to 23,689). Hairpin kerbs (white
+  and grey) never merge.
+  The documented hope of 10,000 to 15,000 does not hold: on straights the strips are already up to
+  64 long, and nearly all the kerb and skirt parts are on curves (trapezoids with end wedges, and
+  triangles), where no two strips share a plane.
 - **Folds as built.** `tools/measure_island.luau` measures the fold across every edge between
   asphalt faces in the built parts, and fails where a road folds by more than twice its class fold
   (0.03 on the ring, coast and express roads, 0.05 on the rest). The largest per road: 0.015 on
@@ -2176,11 +2185,17 @@ and the yachts still float.
   bridge and the arch. FredokaOne, white on dark green or brown, every name in full. Direction and
   region signs stand on the right of travel (the road's lateral +1, (-tz, tx), is heading x Up: a
   driver's right going +s) and their turn arrows point the way the road goes; where the right has
-  no clear spot a direction sign stands on the left (4 of 39: the Crater Road turnoff on Ember Basin
+  no clear spot a direction sign stands on the left (4 of 41: the Crater Road turnoff on Ember Basin
   Road from the east, the Windward Ladder turnoff on the Sentinel Coast Road from the east and the
   Harebell turnoff on the Frostcrown Road going up, each on the side the branch leaves on, and the
-  Anvil Road's own sign at Bayshore Road East) and a region sign is left out (47 stand). Six of the
-  45 direction signs have no clear spot on either side and are not built (spec 3.8).
+  Anvil Road's own sign at Bayshore Road East) and a region sign is left out (47 stand). Where
+  neither side has a spot 70 to 270 before a tee, the sign takes the first clear spot nearer it, up
+  to the mouth: Ember Basin Road eastbound at the Lava Track turnoff stands 18 before the tee, just
+  off the Cinder Lands Viaduct, and the Anvil Road toward Bayshore Road East at the Anvil Climb
+  turnoff 28 before it. Four of the 45 direction signs, all on branches, have no clear spot and are
+  not built (spec 3.8). Each suspension bridge is named on a brown sign on both its pads, on the
+  right of the traffic heading onto it, 2 beside the deck's edge (besides the bridges builder's
+  plaques on the anchorages).
   `measure_island` checks every arrow and side from the boards as built. The Crater Road's
   turnoffs read Mount Emberhold and the Anvil Road's read Anvil Brink; Harebell Pass Road's read Harebell Pass at its Coast Road
   end and Driftwood Cove at its Frostcrown Road end (`Island.SignDestinations`, a name per end).
@@ -2249,8 +2264,10 @@ and the yachts still float.
   (`rbxasset://textures/particles/smoke_main.dds`, no uploaded asset; the default particle is a
   hard sparkle star). The heat haze over the lava uses the same texture. Six orange lights glow
   at the lake and flicker on the client.
-- A free-roam car that touches the lava (inside radius 221, under 463) goes back to the causeway
-  at once.
+- A free-roam car that touches the lava (the lava surface, about radius 195, under 464) goes back
+  to the causeway at once, and so does anyone on foot whose feet are in it (the walker guard, every
+  player, 4 times a second; `check_island` checks that every lava surface column resets a walker
+  and no basalt shelf column does).
 
 ### Free roam
 - **Roam mode.** `VehicleService` has a third vehicle mode, Roam, beside Plot (your own track)
@@ -2538,12 +2555,12 @@ holds a part model calibrated to the same counts (`tools/lib/island_cal.luau`).
 
 | Budget | Cap | Measured |
 |---|---|---|
-| Island parts | 75,000 | 65,484: Roads 49,252, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 885 |
-| Island parts in any 1,024-stud circle | 14,000 | 11,315: 10,430 at the Windward Ladder's windings under the summit (-3,584, 3,328), plus the 885 Persistent |
-| Gate circles, hub parts and Persistent included | 14,000 | West Gate 9,180, East Gate 7,819 |
+| Island parts | 75,000 | 63,590: Roads 47,358, Bridges 5,600, Landmarks 9,747 (9,000 of them dressing), Silhouettes 885 |
+| Island parts in any 1,024-stud circle | 14,000 | 11,174: 10,289 at the Windward Ladder's windings under the summit (-3,584, 3,328), plus the 885 Persistent |
+| Gate circles, hub parts and Persistent included | 14,000 | West Gate 9,345, East Gate 7,781 |
 | Persistent parts | 900 | 885 |
 | Lights | 170, 40 per circle | 110, 26 |
-| SurfaceGuis | 140, 30 per circle | 127, 13 |
+| SurfaceGuis | 140, 30 per circle | 133, 14 |
 | Dressing | 9,000, 1,500 per circle | 9,000, 1,048 (the offline scatter) |
 | Height function | 10 µs per column with native code | 3.8 µs island average, 4.8 on land chunks (check_island on a quiet machine; it is load-sensitive, and master measured 8.9 at load 6) |
 

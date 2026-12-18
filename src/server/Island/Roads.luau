@@ -44,7 +44,9 @@
 -- SURF_TOL and no two strips overlap. A branch's end edge at a flared tee and its mouth's corners
 -- lie on the through road's surface, and the corner flares follow the kerb lines' bends. Inside a
 -- vertical curve the chord is fold * R, at least RoadBuild.minVChord. The terrain
--- (IslandShape.sample) sits 1.5 under every slab top and 0.3 under every skirt.
+-- (IslandShape.sample) sits 1.5 under every slab top and 0.3 under every skirt. Once a road's
+-- pieces are built, runs of asphalt, kerb and skirt strips that each came out as one box in one
+-- plane and line are merged into one Part (mergeRuns).
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -124,6 +126,9 @@ local RAIL_TURN_MIN, TRAIL_ROOM = 7, 2.25
 local WALL_E0, WALL_E1 = 6, 14 -- crib wall band beyond the kerb edge
 local SIGN_PPS = 20
 local SIGN_CLEAR = 8 -- signs stand at least this far beyond the verge
+local BRIDGE_SIGN_W = 22 -- a bridge's name sign on its pad (the direction boards' width)
+local BRIDGE_SIGN_GAP = 2 -- its board's inner edge beyond the deck slab's edge
+local BRIDGE_SIGN_INSETS = { 6, 10, 14, 18, 24, 30 } -- its board from the pad edge, nearest first
 local FONT = Font.fromEnum(Enum.Font.FredokaOne)
 local MAT = Enum.Material
 
@@ -255,6 +260,16 @@ local function planeY(p1: Vector3, p2: Vector3, p3: Vector3, x: number, z: numbe
 	return p1.Y - (n.X * (x - p1.X) + n.Z * (z - p1.Z)) / n.Y
 end
 
+-- Parts made by the strip builders below (rect, trapezoid, triangle), and the last box Part among
+-- them: segment() reads them to note the kerbs, skirts and asphalt strips that came out as one box
+-- Part each (see mergeRuns)
+local made = 0
+local lastBox: Part? = nil
+local function rect(m: Instance, p1: Vector3, p2: Vector3, p3: Vector3, p4: Vector3, thick: number, props: Props)
+	lastBox = Geometry.rect(m, p1, p2, p3, p4, thick, props)
+	made += 1
+end
+
 -- A planar trapezoid whose sides q1 -> q4 and q2 -> q3 are parallel (same direction): one Part over
 -- their overlap and a right wedge at each end where one side runs past the other (a sheared or
 -- tapered strip is never split into triangles). False if the overlap is too short.
@@ -270,7 +285,13 @@ local function trapezoid(m: Instance, q1: Vector3, q2: Vector3, q3: Vector3, q4:
 		return false
 	end
 	local A0, A1 = q1 + u * o0, q1 + u * o1
-	Geometry.rect(m, A0, A0 + w, A1 + w, A1, thick, props)
+	rect(m, A0, A0 + w, A1 + w, A1, thick, props)
+	if math.abs(s2) > 1e-3 then
+		made += 1
+	end
+	if math.abs(s3 - lP) > 1e-3 then
+		made += 1
+	end
 	if s2 > 1e-3 then
 		Geometry.rightWedge(m, A0, q2, q1, thick, props)
 	elseif s2 < -1e-3 then
@@ -338,6 +359,7 @@ end
 -- Geometry.triangle, except that a skirt's wedge buried in the ground is left out (SKIRT_BURIED)
 local function triangle(m: Instance, a: Vector3, b: Vector3, c: Vector3, thick: number, props: Props)
 	local w1, w2 = Geometry.triangle(m, a, b, c, thick, props)
+	made += 2
 	if props ~= SKIRT or (w1 == nil and w2 == nil) then
 		return
 	end
@@ -459,7 +481,7 @@ end
 local function squareStrip(m: Instance, a1: Vector3, b1: Vector3, drop: Vector3, thick: number, props: Props)
 	local d = (b1 - a1).Unit
 	local w = drop - d * drop:Dot(d)
-	Geometry.rect(m, a1, a1 + w, b1 + w, b1, thick, props)
+	rect(m, a1, a1 + w, b1 + w, b1, thick, props)
 end
 
 -- A box from a to b (centre line), w wide, h tall, extended extA / extB past the ends.
@@ -784,11 +806,12 @@ type Info = {
 	walls: { [number]: { Range } },
 	root: Model?,
 	pieces: { [number]: Model },
+	boxes: { [number]: { [string]: Part } }, -- per segment: its strips built as one box Part (segment)
 }
 
 local infos: { [string]: Info } = {}
 local infoList: { Info } = {}
-local padMouths: { [string]: { { edge: string, off: number, w: number, skirtW: number } } } = {}
+local padMouths: { [string]: { { edge: string, off: number, w: number, skirtW: number, bridge: string? } } } = {}
 local mouthCircles: { { number } } = {} -- x, z, r: crib walls stay out of tee mouths
 
 local function endName(info: Info, atEnd: boolean): string
@@ -841,6 +864,7 @@ local function setup()
 			walls = { [-1] = {}, [1] = {} },
 			root = nil,
 			pieces = {},
+			boxes = {},
 		}
 		infos[p.id] = info
 		table.insert(infoList, info)
@@ -902,7 +926,13 @@ local function setup()
 					list = {}
 					padMouths[pad.id] = list
 				end
-				table.insert(list, { edge = j.edge, off = off, w = w, skirtW = if branch.kind == "bridge" then w else w + SKIRT_W })
+				table.insert(list, {
+					edge = j.edge,
+					off = off,
+					w = w,
+					skirtW = if branch.kind == "bridge" then w else w + SKIRT_W,
+					bridge = if branch.kind == "bridge" then branch.name else nil,
+				})
 			end
 		end
 	end
@@ -1882,8 +1912,17 @@ local function segment(info: Info, index: number)
 	-- asphalt as planned (one rectangle, a planar strip, or two exact triangles, split across the
 	-- road where the triangles would fold by more than the class fold)
 	local aR, aL, bL, bR = plan.aR, plan.aL, plan.bL, plan.bR
+	-- the strips that come out as one box Part each, for mergeRuns
+	local boxes: { [string]: Part } = {}
+	info.boxes[index] = boxes
+	local made0 = made
+	local function note(key: string)
+		if made == made0 + 1 and lastBox ~= nil then
+			boxes[key] = lastBox :: Part
+		end
+	end
 	if plan.rect then
-		Geometry.rect(m, aR, bR, bL, aL, SLAB, ASPHALT)
+		rect(m, aR, bR, bL, aL, SLAB, ASPHALT)
 	elseif plan.flat then
 		buildStrip(m, aR, aL, bL, bR, true, SLAB, ASPHALT)
 	else
@@ -1908,6 +1947,7 @@ local function segment(info: Info, index: number)
 			end
 		end
 	end
+	note("road")
 	local pin = inHairpin(p, mid)
 	for _, side in { -1, 1 } do
 		-- this side's asphalt edge as built
@@ -1947,14 +1987,16 @@ local function segment(info: Info, index: number)
 				-- still hangs from the kerb's design edge
 				local sink = UP * KERB_SINK
 				local kr = plan.kerb[side]
+				made0 = made
 				if kr then
-					Geometry.rect(m, kr[1] - sink, kr[4] - sink, kr[3] - sink, kr[2] - sink, SLAB, props)
+					rect(m, kr[1] - sink, kr[4] - sink, kr[3] - sink, kr[2] - sink, SLAB, props)
 					oa, ob = kr[2], kr[3]
 				else
 					oa = corner(p, JA, kk, qa, nil, 0)
 					local _, fb = strip(m, ea - sink, oa - sink, corner(p, JB, kk, qb, nil, 0) - sink, eb - sink, SLAB, props, SURF_TOL, false)
 					ob = fb + sink
 				end
+				note("k" .. side)
 			elseif mode.kerb == "mouth" then
 				local mo = mode.mouth :: Mouth
 				strip(m, ea, mouthEdge(mo, A.s), mouthEdge(mo, B.s), eb, SLAB, MOUTH, SURF_TOL, false)
@@ -1978,8 +2020,9 @@ local function segment(info: Info, index: number)
 			end
 			if mode.skirt then
 				local sr = plan.skirt[side]
+				made0 = made
 				if sr then
-					Geometry.rect(m, sr[1], sr[4], sr[3], sr[2], SKIRT_T, SKIRT)
+					rect(m, sr[1], sr[4], sr[3], sr[2], SKIRT_T, SKIRT)
 				else
 					local dy = -SKIRT_TOP - SKIRT_DROP
 					local sa = oa - UP * SKIRT_TOP
@@ -1991,6 +2034,7 @@ local function segment(info: Info, index: number)
 						strip(m, sa, da, corner(p, JB, dk, qb + side * SKIRT_W, qb, dy), sb, SKIRT_T, SKIRT, SURF_TOL, false)
 					end
 				end
+				note("s" .. side)
 			end
 		end
 	end
@@ -2000,6 +2044,150 @@ local function segment(info: Info, index: number)
 			local gwA, gwB = 0.6 * hsA, 0.6 * hsB
 			strip(m, at(A, -gwA, -GIRDER_TOP), at(A, gwA, -GIRDER_TOP), at(B, gwB, -GIRDER_TOP), at(B, -gwB, -GIRDER_TOP), GIRDER_T, GIRDER, HIDDEN_TOL, true)
 		end
+	end
+end
+
+-- Runs of one-box strips merged into one Part (island spec §3.7, merged runs). Where consecutive
+-- segments built the same strip (the asphalt, a kerb or a skirt) as one box Part each, end to end
+-- in one plane and one line (a plan straight on one grade, or a curve so gentle that the strips
+-- stay within MERGE_TOL), the run becomes one Part: the first box, stretched over the run and moved
+-- into the piece that holds the run's middle; the others are destroyed. Every corner of every box
+-- in a run lies within MERGE_TOL of the merged box (KERB_SINK is ten times that), and a run ends at
+-- any colour change (the hairpin kerbs), at any strip that is not one box, at a gap of more than
+-- MERGE_GAP between two ends, and at MERGE_MAX studs.
+local MERGE_TOL = 0.002
+local MERGE_GAP = 0.01
+local MERGE_MAX = 256 -- Island.Streaming.minRadius: no point of a run is more than 128 from its middle, in its piece
+local MERGE_KEYS = { "road", "k-1", "k1", "s-1", "s1" }
+
+type BoxEnd = { part: Part, s0: Vector3, s1: Vector3, d: Vector3, w: number }
+
+-- a box's top face as a strip along the road (tangent tx, tz): its start and end centres, its
+-- direction and its width
+local function boxEnd(part: Part, tx: number, tz: number): BoxEnd
+	local cf, size = part.CFrame, part.Size
+	local r, l = cf.RightVector, cf.LookVector
+	local alongX = math.abs(r.X * tx + r.Z * tz) >= math.abs(l.X * tx + l.Z * tz)
+	local d = if alongX then r else l
+	local len = if alongX then size.X else size.Z
+	local w = if alongX then size.Z else size.X
+	if d.X * tx + d.Z * tz < 0 then
+		d = -d
+	end
+	local c = cf.Position + cf.UpVector * (size.Y / 2)
+	return { part = part, s0 = c - d * (len / 2), s1 = c + d * (len / 2), d = d, w = w }
+end
+
+-- the merged box of a run (first start to last end, the first box's up and width), or nil if a
+-- corner of any box in it lies more than MERGE_TOL off that box
+local function mergedBox(run: { BoxEnd }): (CFrame?, Vector3?)
+	local a, b = run[1], run[#run]
+	local span = b.s1 - a.s0
+	local len = span.Magnitude
+	if len > MERGE_MAX then
+		return nil, nil
+	end
+	local dir = span / len
+	local up0 = a.part.CFrame.UpVector
+	local up = (up0 - dir * up0:Dot(dir)).Unit
+	local lat = dir:Cross(up)
+	local h, hw = a.part.Size.Y, a.w / 2
+	for _, e in run do
+		local cf, size = e.part.CFrame, e.part.Size / 2
+		for _, cx in { -1, 1 } do
+			for _, cy in { -1, 1 } do
+				for _, cz in { -1, 1 } do
+					local v = cf:PointToWorldSpace(V(cx * size.X, cy * size.Y, cz * size.Z)) - a.s0
+					local y = v:Dot(up)
+					local t = v:Dot(dir)
+					if
+						math.abs(math.abs(v:Dot(lat)) - hw) > MERGE_TOL
+						or math.min(math.abs(y), math.abs(y + h)) > MERGE_TOL
+						or t < -MERGE_TOL
+						or t > len + MERGE_TOL
+					then
+						return nil, nil
+					end
+				end
+			end
+		end
+	end
+	return CFrame.fromMatrix(a.s0 + span / 2 - up * (h / 2), dir, up), V(len, h, a.w)
+end
+
+local function sameKind(a: Part, b: Part): boolean
+	return a.Name == b.Name
+		and a.Color == b.Color
+		and a.Material == b.Material
+		and a.CastShadow == b.CastShadow
+		and math.abs(a.Size.Y - b.Size.Y) < 1e-4
+end
+
+local function mergeRuns(info: Info, yieldFn: (() -> ())?)
+	local yield = yieldFn or noYield
+	local J = info.J
+	local n = #J - 1
+	local function tangent(i: number): (number, number)
+		local A, B = J[i].t, J[i + 1].t
+		local tx, tz = A.tx + B.tx, A.tz + B.tz
+		local l = math.sqrt(tx * tx + tz * tz)
+		return tx / l, tz / l
+	end
+	local function flush(run: { BoxEnd }, cf: CFrame?, size: Vector3?, s0: number, s1: number)
+		if #run < 2 or cf == nil or size == nil then
+			return
+		end
+		local keep = run[1].part
+		keep.Size = size
+		keep.CFrame = cf
+		keep.Parent = piece(info, (s0 + s1) / 2)
+		for k = 2, #run do
+			run[k].part:Destroy()
+		end
+	end
+	for _, key in MERGE_KEYS do
+		local run: { BoxEnd } = {}
+		local cf: CFrame?, size: Vector3? = nil, nil
+		local runS0 = 0
+		for i = 1, n do
+			local bx = info.boxes[i]
+			local part = if bx ~= nil then bx[key] else nil
+			local e: BoxEnd? = nil
+			if part ~= nil and part.Parent ~= nil then
+				local tx, tz = tangent(i)
+				e = boxEnd(part, tx, tz)
+			end
+			local joined = false
+			if e ~= nil and #run > 0 then
+				local last = run[#run]
+				if
+					sameKind(last.part, e.part)
+					and math.abs(last.w - e.w) < 1e-3
+					and (last.s1 - e.s0).Magnitude <= MERGE_GAP
+					and last.d:Dot(e.d) > 0.999
+				then
+					table.insert(run, e)
+					local c2, z2 = mergedBox(run)
+					if c2 ~= nil then
+						cf, size, joined = c2, z2, true
+					else
+						table.remove(run)
+					end
+				end
+			end
+			if not joined then
+				flush(run, cf, size, runS0, J[i].t.s)
+				run, cf, size = {}, nil, nil
+				if e ~= nil then
+					run = { e }
+					runS0 = J[i].t.s
+				end
+			end
+			if i % 64 == 0 then
+				yield()
+			end
+		end
+		flush(run, cf, size, runS0, J[n + 1].t.s)
 	end
 end
 
@@ -2893,6 +3081,19 @@ local function teeSigns(yield: () -> ())
 				if c == nil then
 					c, ts = findSpot(info, sSign, -side, w, -travel)
 				end
+				if c == nil then
+					-- nothing clear 70 to 270 before the tee (Ember Basin Road eastbound comes off the
+					-- Cinder Lands Viaduct 23 before the Lava Track's mouth): the first clear spot
+					-- nearer the tee, every 2 studs up to the mouth's near edge, right then left
+					local sNear = if travel > 0 then mo.lo else mo.hi
+					for _, sd in { side, -side } do
+						local sq = sSign + travel * 2
+						while c == nil and (sNear - sq) * travel >= 0 do
+							c, ts = signSpot(info, sq, sd, w)
+							sq += travel * 2
+						end
+					end
+				end
 				if c and ts then
 					local cc, tt = c :: Vector3, ts :: Sta
 					local facing = V(-tt.tx * travel, 0, -tt.tz * travel)
@@ -3691,6 +3892,7 @@ local function pad(root: Instance, pd: Island.Pad)
 	end
 	-- lamps near the corners, clear of holes, bays and mouths
 	local lit = pd.id == "DC" or pd.id == "SUMMIT" or pd.id == "BRINK"
+	local lampAt: { { number } } = {} -- u, v of each lamp post
 	local function clear(u: number, v: number): boolean
 		for _, h in holes do
 			if u > h.u0 - 4 and u < h.u1 + 4 and v > h.v0 - 4 and v < h.v1 + 4 then
@@ -3733,6 +3935,7 @@ local function pad(root: Instance, pd: Island.Pad)
 				local inward = (P(0, 0, 0) - base)
 				inward = V(inward.X, 0, inward.Z).Unit
 				lamp(m, base, 16, inward, lit)
+				table.insert(lampAt, { u, v })
 				break
 			end
 		end
@@ -3770,6 +3973,69 @@ local function pad(root: Instance, pd: Island.Pad)
 			local facing = V(ux * fu + vx * fv, 0, uz * fu + vz * fv)
 			placeSign(m, V(c.X, Y + 4 + 3.4, c.Z), facing, 26, pd.name, nil, nil)
 			break
+		end
+	end
+	-- the bridge's name where a suspension bridge leaves the pad (the bridges builder's plaques sit
+	-- on the anchorages beyond): a place sign on the right of the traffic heading onto the bridge,
+	-- BRIDGE_SIGN_GAP beside the deck slab's edge and inset from the pad edge, facing that traffic;
+	-- the first inset clear of the lamps, the kerb ring and every other mouth
+	for _, mo in mouths do
+		local name = mo.bridge
+		if name == nil then
+			continue
+		end
+		local W = BRIDGE_SIGN_W
+		-- the outward heading through the mouth (du, dv), its right (-dv, du), the edge's half length
+		local du, dv, ext, len = 1, 0, hx, hz
+		if mo.edge == "W" then
+			du, dv = -1, 0
+		elseif mo.edge == "N" then
+			du, dv, ext, len = 0, 1, hz, hx
+		elseif mo.edge == "S" then
+			du, dv, ext, len = 0, -1, hz, hx
+		end
+		local ru, rv = -dv, du
+		local eu, ev = du * ext + (if du == 0 then mo.off else 0), dv * ext + (if dv == 0 then mo.off else 0)
+		local lat = mo.w + BRIDGE_SIGN_GAP + W / 2
+		local along = mo.off + (ru + rv) * lat -- the board centre's along-edge coordinate (ru + rv is +-1)
+		if math.abs(along) + W / 2 > len - K - 0.5 then
+			continue -- no room between the deck and the pad's kerb
+		end
+		for _, inset in BRIDGE_SIGN_INSETS do
+			local cu, cv = eu - du * inset + ru * lat, ev - dv * inset + rv * lat
+			local ok = true
+			for _, L in lampAt do
+				-- the lamp post's distance from the board's plan segment
+				local a = (L[1] - cu) * ru + (L[2] - cv) * rv
+				local b = (L[1] - cu) * du + (L[2] - cv) * dv
+				local da = math.max(0, math.abs(a) - W / 2)
+				if math.sqrt(da * da + b * b) < 3 then
+					ok = false
+				end
+			end
+			for _, other in mouths do
+				if other ~= mo then
+					for _, k in { -W / 2, 0, W / 2 } do
+						local u, v = cu + ru * k, cv + rv * k
+						local t, d
+						if other.edge == "N" or other.edge == "S" then
+							t, d = u, hz - math.abs(v)
+						else
+							t, d = v, hx - math.abs(u)
+						end
+						local near = (other.edge == "N" and v > 0) or (other.edge == "S" and v < 0) or (other.edge == "E" and u > 0) or (other.edge == "W" and u < 0)
+						if near and d < 40 and math.abs(t - other.off) < other.w + 6 then
+							ok = false
+						end
+					end
+				end
+			end
+			if ok then
+				local c = P(cu, cv, 0)
+				local facing = V(-(ux * du + vx * dv), 0, -(uz * du + vz * dv))
+				placeSign(m, V(c.X, Y + 4 + 3.4, c.Z), facing, W, name, nil, nil)
+				break
+			end
 		end
 	end
 end
@@ -3917,6 +4183,14 @@ function Roads.build(parent: Instance, sliceMs: number): Model
 				end,
 			})
 		end
+		-- the runs of one-box strips merged, once every piece of the road is built
+		table.insert(jobs, {
+			d = math.huge,
+			essential = false,
+			run = function()
+				mergeRuns(info, yield)
+			end,
+		})
 		-- the rest of the road's furniture as one job each
 		local x, z = RoadPath.planAt(p, p.length / 2)
 		local dMid = math.sqrt(x * x + z * z)
