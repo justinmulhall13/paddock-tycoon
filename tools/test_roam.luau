@@ -1,11 +1,14 @@
 -- Offline tests of VehicleService free roam (island spec §6) under plain luau. From the repo root:
 --
---   luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"
+--   luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)" \
+--     "$(cat src/server/Services/VehicleServiceParts/Body.luau)" "$(cat src/server/Services/VehicleServiceParts/Roam.luau)"
 --
--- (the luau CLI has no file reading, so the shell hands the script VehicleService's source).
+-- (the luau CLI has no file reading, so the shell hands the script VehicleService's source and its
+-- two parts; tools/run_all_checks.sh does it through tools/lib/argrun.py).
 -- Loads that REAL source through loadstring with a mocked Roblox environment (fake players, cars,
 -- workspace, task scheduler and clock) and a test hook appended before its final return that
--- exposes the locals driven here; requires the REAL island modules (Config/Island,
+-- exposes the locals driven here, and its parts (VehicleServiceParts/Body and Roam) the same way
+-- when it requires them; requires the REAL island modules (Config/Island,
 -- Island/IslandShape, Island/RoadPath) and Vehicles/VehicleSpecs. Part 1 checks the pure rules in
 -- VehicleService.Roam against real island points; part 2 drives the real guardCar (the Plot / Roam
 -- handover at the plot box, no ROAM button), spawn, endRoam, exit and flight code paths on fake cars;
@@ -30,7 +33,7 @@ local function vehicleServiceSource(): string
 	end
 	text = string.gsub(text, "%s+$", "")
 	if string.sub(text, -#TAIL) ~= TAIL then
-		print('usage (repo root): luau tools/test_roam.luau -a "$(cat src/server/Services/VehicleService.luau)"')
+		print('usage (repo root): python3 tools/lib/argrun.py tools/test_roam.luau @src/server/Services/VehicleService.luau @src/server/Services/VehicleServiceParts/Body.luau @src/server/Services/VehicleServiceParts/Roam.luau')
 		error("no VehicleService source on the command line (it must end with '" .. TAIL .. "')", 0)
 	end
 	local hook = "VehicleService.__t = { guardCar = guardCar, active = active, "
@@ -41,6 +44,15 @@ local function vehicleServiceSource(): string
 	return string.sub(text, 1, #text - #TAIL) .. hook .. TAIL .. "\n"
 end
 local source: string = vehicleServiceSource()
+-- VehicleService's parts (VehicleServiceParts/Body and Roam), loaded as it requires them
+local parts: { [string]: string } = {}
+for i, name in { "Body", "Roam" } do
+	local text = args[i + 1]
+	if type(text) ~= "string" or string.sub(string.gsub(text, "%s+$", ""), -#("return " .. name)) ~= "return " .. name then
+		error(("no VehicleServiceParts/%s source on the command line (argument %d)"):format(name, i + 1), 0)
+	end
+	parts["Services.VehicleServiceParts." .. name] = text
+end
 local Vector3: any = Shim.Vector3
 local CFrame: any = Shim.CFrame
 
@@ -360,6 +372,7 @@ end, PlayerRemoving = signal() }, ReplicatedStorage = {
 		return if n == "Shared" then shared else proxy(n)
 	end,
 }, CollectionService = { AddTag = function() end } }
+local loadPart: (path: string) -> any
 local env: any = setmetatable({
 	game = {
 		GetService = function(_self: any, n: string): any
@@ -370,6 +383,10 @@ local env: any = setmetatable({
 	workspace = workspaceMock,
 	require = function(p: any): any
 		local m = stubs[p.__path]
+		if m == nil and parts[p.__path] then
+			m = loadPart(p.__path)
+			stubs[p.__path] = m
+		end
 		assert(m ~= nil, "no stub for " .. tostring(p.__path))
 		return m
 	end,
@@ -401,6 +418,12 @@ local env: any = setmetatable({
 	end,
 }, { __index = _G })
 
+-- a part loads in the same environment with its own script (script.Parent.Parent is Services)
+loadPart = function(path: string): any
+	local partChunk = assert(loadstring(parts[path], "=" .. string.match(path, "[^.]+$")))
+	setfenv(partChunk, setmetatable({ script = proxy(path) }, { __index = env }))
+	return partChunk()
+end
 local chunk = assert(loadstring(source, "=VehicleService"))
 setfenv(chunk, env)
 local VS: any = chunk()

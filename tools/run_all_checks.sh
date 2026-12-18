@@ -42,7 +42,8 @@ run "selene src" selene src
 run check_compile sh tools/check_compile.sh
 run test_services sh tools/test_services.sh
 run check_generated sh tools/check_generated.sh
-run test_roam python3 tools/lib/argrun.py tools/test_roam.luau @src/server/Services/VehicleService.luau
+run test_roam python3 tools/lib/argrun.py tools/test_roam.luau @src/server/Services/VehicleService.luau \
+	@src/server/Services/VehicleServiceParts/Body.luau @src/server/Services/VehicleServiceParts/Roam.luau
 run test_island_build python3 tools/lib/argrun.py tools/test_island_build.luau @src/server/Island/IslandBuild.luau
 
 for f in tools/test_*.luau tools/check_*.luau; do
